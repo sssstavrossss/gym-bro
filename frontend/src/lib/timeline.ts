@@ -1,19 +1,23 @@
 // The workout as a timeline (README, *Logging a workout*; docs/training.md, decisions 12 and 14), drawn like a git
 // graph: a rail down the left with a node for each event (the start, each exercise, each set, the rest between sets,
-// the end of a superset) and the rows beside it: numbers only, everything else is on the rail and its menus. The rail is solid up to where the workout is now and dotted ahead, where it is
-// still the plan. A superset of two branches into a second lane and merges back; a circuit of three or more stays on
-// one lane with its exercises lettered. An exercise, or a superset, folds to its heading and opens in place.
+// each merge) and the rows beside it: numbers only, everything else is on the rail and its menus. The rail is solid
+// up to where the workout is now and dotted ahead, where it is still the plan. The first lane is the main line: each
+// exercise branches off it, its sets run down the branch with its own + at the end while it's going, and it merges
+// back. A superset of two is two branches that join each other, then the main line; a circuit of three or more stays
+// on one branch with its exercises lettered. An exercise, or a superset, folds to its heading and opens in place.
 // This file lays it out; components/WorkoutTimeline.vue measures where the nodes landed and draws the rail.
 
 import { exerciseGroups, partHeading, type DraftExercise, type DraftSet, type SetField } from "./workout";
 
 export type RowState = "done" | "now" | "next";
-export type Lane = 0 | 1;
+export type Lane = 0 | 1 | 2;
 
 interface RowBase {
   key: string;
   lane: Lane;
   state: RowState;
+  /** In a superset of two: a third lane, so the rows sit further in. */
+  wide?: boolean;
 }
 
 export type TimelineRow = RowBase & (
@@ -32,6 +36,10 @@ export type TimelineRow = RowBase & (
   /** The rest running, on the rail just before the set it leads to, in place of its pause. */
   | { type: "rest" }
   | { type: "merge"; head: string }
+  /** The + at the end of an exercise's branch: a set for that exercise. */
+  | { type: "addset"; exercise: string }
+  /** A superset's second branch joining the first, before both go back to the main line. */
+  | { type: "knot"; head: string }
   | { type: "add" }
 );
 
@@ -83,15 +91,17 @@ export function timelineRows(input: TimelineInput): TimelineRow[] {
     const current = !!now && run.some((exercise) => exercise.key === now.key);
     const open = input.isOpen(head, current);
     const multi = run.length > 1;
-    // Two exercises take a lane each; a circuit of three or more stays on one, lettered.
-    const laneOf = (k: number): Lane => (run.length === 2 && k === 1 ? 1 : 0);
+    // Each exercise is a branch off the main line. A superset of two takes a branch each (and its rows sit further in,
+    // past the second); a circuit of three or more stays on one, lettered.
+    const pair = run.length === 2;
+    const laneOf = (k: number): Lane => (pair && k === 1 ? 2 : 1);
     const letterOf = (k: number) => (multi ? LETTERS[k] ?? null : null);
     const started = run.some(anyDone);
     if (multi || run[0].timed) {
       rows.push({ key: `run:${head}`, type: "run", lane: 0, state: started ? "done" : current ? "now" : "next", head, size: run.length });
     }
     const exerciseRow = (exercise: DraftExercise, k: number): TimelineRow => ({
-      key: `ex:${exercise.key}`, type: "exercise", lane: laneOf(k), exercise: exercise.key, head, letter: letterOf(k), open,
+      key: `ex:${exercise.key}`, type: "exercise", lane: laneOf(k), wide: pair || undefined, exercise: exercise.key, head, letter: letterOf(k), open,
       // A past workout has no "now": an exercise with a set ticked off is done.
       state: isDone(exercise) ? "done" : !input.live ? (anyDone(exercise) ? "done" : "next") : current || anyDone(exercise) ? "now" : "next",
     });
@@ -103,32 +113,41 @@ export function timelineRows(input: TimelineInput): TimelineRow[] {
       const between = before && (run.length === 1 || before.index !== index) ? before : null;
       before = { exercise, index };
       if (isNow && input.resting) {
-        rows.push({ key: "rest", type: "rest", lane, state: "now" });
+        rows.push({ key: "rest", type: "rest", lane, state: "now", wide: pair || undefined });
         restShown = true;
       } else if (between && pauses) {
         const from = between.exercise.sets[between.index].doneAt;
         const to = exercise.sets[index].doneAt;
         const seconds = from && to ? Math.max(0, Math.round((Date.parse(to) - Date.parse(from)) / 1000)) : null;
         rows.push({
-          key: `pause:${between.exercise.key}:${between.index}`, type: "pause", lane: lane === 1 ? 0 : lane,
+          key: `pause:${between.exercise.key}:${between.index}`, type: "pause", lane: 1, wide: pair || undefined,
           state: from ? "done" : "next", exercise: between.exercise.key, index: between.index, seconds: Number.isNaN(seconds) ? null : seconds,
         });
       }
       rows.push({
-        key: `set:${exercise.key}:${index}`, type: "set", lane, exercise: exercise.key, index,
+        key: `set:${exercise.key}:${index}`, type: "set", lane, exercise: exercise.key, index, wide: pair || undefined,
         state: exercise.sets[index].doneAt ? "done" : isNow ? "now" : "next",
       });
     };
 
+    const done = run.every(isDone);
+    const plus = (exercise: DraftExercise, k: number): TimelineRow => ({
+      key: `addset:${exercise.key}`, type: "addset", lane: laneOf(k), state: "next", exercise: exercise.key, wide: pair || undefined,
+    });
     if (!multi) {
       const exercise = run[0];
       rows.push(exerciseRow(exercise, 0));
-      if (open) exercise.sets.forEach((_, index) => setRows(exercise, index, 0));
+      if (open) exercise.sets.forEach((_, index) => setRows(exercise, index, 1));
+      // Its own + at the end of the branch while it's going; a finished or folded one just merges.
+      if (open && input.live && !done) rows.push(plus(exercise, 0));
+      rows.push({ key: `merge:${head}`, type: "merge", lane: 0, state: done ? "done" : "next", head });
       return;
     }
     run.forEach((exercise, k) => rows.push(exerciseRow(exercise, k)));
     if (open) for (const { exercise, index } of roundOrder(run)) setRows(exercise, index, laneOf(run.indexOf(exercise)));
-    rows.push({ key: `merge:${head}`, type: "merge", lane: 0, state: run.every(isDone) ? "done" : "next", head });
+    if (open && input.live && !done) run.forEach((exercise, k) => rows.push(plus(exercise, k)));
+    if (pair) rows.push({ key: `knot:${head}`, type: "knot", lane: 1, state: done ? "done" : "next", head, wide: true });
+    rows.push({ key: `merge:${head}`, type: "merge", lane: 0, state: done ? "done" : "next", head });
   });
 
   // A rest whose next set is folded away (or after the last set) waits at the end.
@@ -152,30 +171,46 @@ export interface TimelineEdge {
 }
 
 /**
- * The rail between the nodes: each node joins the one before on its lane. The second lane leaves from the superset's
- * heading, and the merge takes both lanes back. A stretch is solid when it leads to a node that is done or on the way
- * to the next set.
+ * The rail between the nodes: each node joins the one before on its lane. The main line runs from merge to merge; each
+ * exercise branches off it (a superset's from its heading), a superset's second branch joins the first at its knot,
+ * and the merge takes the branch back. A stretch is solid when it leads to a node that is done or on the way to the
+ * next set.
  */
 export function timelineEdges(rows: readonly TimelineRow[]): TimelineEdge[] {
   const edges: TimelineEdge[] = [];
-  const last: (TimelineRow | null)[] = [null, null];
+  const last: (TimelineRow | null)[] = [null, null, null];
   let split: TimelineRow | null = null;
-  const join = (from: TimelineRow, to: TimelineRow) => {
+  const join = (from: TimelineRow | null, to: TimelineRow) => {
+    if (!from) return;
     edges.push({ from: from.key, to: to.key, fromLane: from.lane, toLane: to.lane, kind: from.type === "rest" ? "rest" : to.state === "next" ? "next" : "done" });
   };
   for (const row of rows) {
     if (!hasNode(row)) continue;
-    if (row.type === "run") split = row;
-    if (row.type === "merge") {
-      if (last[0]) join(last[0], row);
-      if (last[1]) join(last[1], row);
+    if (row.type === "run") {
+      join(last[0], row);
       last[0] = row;
-      last[1] = null;
+      split = row;
+      continue;
+    }
+    if (row.type === "knot") {
+      join(last[1], row);
+      join(last[2], row);
+      last[1] = row;
+      last[2] = null;
+      continue;
+    }
+    if (row.type === "merge") {
+      // The main line runs on past the branch, and the branch comes back into it.
+      join(last[0], row);
+      join(last[1], row);
+      join(last[2], row);
+      last[0] = row;
+      last[1] = last[2] = null;
       split = null;
       continue;
     }
-    const parent = row.lane === 1 ? last[1] ?? split : last[0];
-    if (parent) join(parent, row);
+    if (row.lane > 0 && !last[row.lane]) join(split ?? last[0], row);
+    else join(row.lane > 0 ? last[row.lane] : last[0], row);
     last[row.lane] = row;
   }
   return edges;

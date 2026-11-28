@@ -97,6 +97,7 @@ After the roadmap:
    - **Blocked places open no gap** and say why while the finger is there.
    - **Never a superset of an exercise with itself:** saved as one block, the two would come back as one exercise. One left that way (a circuit A, B, A with B taken out) is split off when saved.
    - Ships as 4 PRs: the rules, dragging sets, dragging exercises, and dropping onto an exercise to superset.
+16. **The timeline as branches** (2026-11-28, tried in a local mock first). The rail's first lane is the main line, from the start to the + at the end. Each exercise is a branch off it that merges back when it's over, with its own **+ Set** at the end of the branch while it's going. A superset of two is two branches that join each other at a knot, then merge into the main line; a circuit stays on one branch. The rows keep their hairlines and sit 8px further right than before (84px; 112px past a superset's second branch). While something is dragged, the branches' + and merge dots fold away, so an exercise is one row again and the drag rules are unchanged.
 
 ## Rules (proposed)
 

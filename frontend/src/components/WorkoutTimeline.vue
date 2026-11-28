@@ -170,6 +170,11 @@ async function join(exercise: DraftExercise) {
   if (run.length) overrides.set(run[0].key, true);
   toast(`${groupName(run.length)}: ${run.map((each) => nameOf(each)).join(" + ")}`);
 }
+/** The + at the end of a branch: one more set of that exercise, like the last. */
+function branchAdd(exercise: DraftExercise) {
+  addSet(exercise.key);
+  toast(`Added a set · ${nameOf(exercise)}`);
+}
 function remove(exercise: DraftExercise) {
   const removed = removeExercise(exercise.key);
   if (removed) toast(`${nameOf(exercise)} removed`, { label: "Undo", run: () => restoreExercise(removed) });
@@ -332,7 +337,11 @@ const settling = ref(false);
 let boxes: Box[] = [];
 let lift: { anchor: Element; y: number; pointerId: number; startY: number; lastY: number; travelled: number; scroller: HTMLElement | null } | null = null;
 let scrollRaf = 0;
-const shownRows = computed(() => (drag.value ? rows.value.filter((row) => row.type !== "pause") : rows.value));
+// While something's up, the timeline closes up to what can be moved past: the rests, each branch's +, a superset's
+// knot and a lone exercise's merge fold away, so an exercise is one row again and a set's neighbours are sets.
+const folds = (row: TimelineRow) =>
+  row.type === "pause" || row.type === "addset" || row.type === "knot" || (row.type === "merge" && runOf(row.head).length < 2);
+const shownRows = computed(() => (drag.value ? rows.value.filter((row) => !folds(row)) : rows.value));
 const scrollTop = () => lift?.scroller?.scrollTop ?? 0;
 
 function measure() {
@@ -668,8 +677,8 @@ onBeforeUnmount(() => {
 
 // ---- The rail ----
 // Drawn from where the nodes landed, so it follows the rows whatever they hold and at any text size.
-// The same as --lane0 and --lane1 in the styles.
-const LANE_X: Record<Lane, number> = { 0: 21, 1: 49 };
+// The same as --lane0, --lane1 and --lane2 in the styles: the main line, a branch, a superset's second branch.
+const LANE_X: Record<Lane, number> = { 0: 21, 1: 49, 2: 77 };
 interface Stretch { d: string; kind: "done" | "next" | "rest"; lane: Lane; x0: number; y0: number; y1: number }
 const stretches = ref<Stretch[]>([]);
 const railH = ref(0);
@@ -693,9 +702,9 @@ function draw() {
     // A branch leaves at once and runs down its own lane; a merge runs down and joins at the last moment.
     const bend = Math.min(26, (y1 - y0) / 2);
     const d = x0 === x1 ? `M${x0} ${y0} V${y1}`
-      : edge.toLane === 1 ? `M${x0} ${y0} C${x0} ${y0 + bend / 2} ${x1} ${y0 + bend / 2} ${x1} ${y0 + bend} V${y1}`
+      : edge.toLane > edge.fromLane ? `M${x0} ${y0} C${x0} ${y0 + bend / 2} ${x1} ${y0 + bend / 2} ${x1} ${y0 + bend} V${y1}`
       : `M${x0} ${y0} V${y1 - bend} C${x0} ${y1 - bend / 2} ${x1} ${y1 - bend / 2} ${x1} ${y1}`;
-    out.push({ d, kind: edge.kind, lane: edge.toLane === 1 || edge.fromLane === 1 ? 1 : 0, x0, y0, y1 });
+    out.push({ d, kind: edge.kind, lane: (Math.max(edge.toLane, edge.fromLane) > 0 ? 1 : 0) as Lane, x0, y0, y1 });
   }
   stretches.value = out;
 }
@@ -721,7 +730,7 @@ onMounted(() => {
 onBeforeUnmount(() => observer?.disconnect());
 watch(rows, () => void nextTick(draw), { deep: true });
 
-const rowClass = (row: TimelineRow) => ["ev", row.type, row.state, `l${row.lane}`];
+const rowClass = (row: TimelineRow) => ["ev", row.type, row.state, `l${row.lane}`, { wide: row.wide }];
 const laneAt = (lane: Lane) => ({ left: `${LANE_X[lane]}px` });
 const infoLines = (exercise: DraftExercise) => Object.entries(info(exercise)).some(([field, text]) => field !== "kind" && text);
 </script>
@@ -730,7 +739,7 @@ const infoLines = (exercise: DraftExercise) => Object.entries(info(exercise)).so
   <ol ref="list" class="tl" :class="{ dragging: !!drag, settling }" aria-label="The workout, in order" data-timeline
     :style="drag ? { paddingTop: `${drag.pad}px`, paddingBottom: `${drag.tail}px`, '--pad': `${drag.pad}px`, '--tail': `${drag.tail}px` } : undefined" @selectstart.prevent @pointerdown.capture="fingerDown"
   >
-    <svg class="rail" :height="railH" width="76" aria-hidden="true">
+    <svg class="rail" :height="railH" width="110" aria-hidden="true">
       <path v-for="path in paths" :key="path.key" :d="path.d" :class="path.cls" fill="none" />
     </svg>
 
@@ -749,9 +758,9 @@ const infoLines = (exercise: DraftExercise) => Object.entries(info(exercise)).so
       @click.capture="headClick"
     >
       <!-- Joining: where the exercise lifted would go, branching off this one -->
-      <svg v-if="drag?.verdict?.ok && drag.join?.keys.at(-1) === row.key" class="ghost" width="76" height="30" aria-hidden="true" data-join-ghost>
-        <path :d="`M${LANE_X[0]} 0 C${LANE_X[0]} 14 ${LANE_X[1]} 8 ${LANE_X[1]} 20`" fill="none" />
-        <circle :cx="LANE_X[1]" cy="20" r="7" />
+      <svg v-if="drag?.verdict?.ok && drag.join?.keys.at(-1) === row.key" class="ghost" width="110" height="30" aria-hidden="true" data-join-ghost>
+        <path :d="`M${LANE_X[1]} 0 C${LANE_X[1]} 14 ${LANE_X[2]} 8 ${LANE_X[2]} 20`" fill="none" />
+        <circle :cx="LANE_X[2]" cy="20" r="7" />
       </svg>
       <!-- An exercise or a set throws a line out of its node that runs on under the row -->
       <svg v-if="row.type === 'exercise' || row.type === 'set'" class="tie" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
@@ -799,6 +808,12 @@ const infoLines = (exercise: DraftExercise) => Object.entries(info(exercise)).so
         >
           <span class="node" :data-node="row.key"><Icon name="plus" :size="13" /></span>
         </button>
+        <button
+          v-else-if="row.type === 'addset'" type="button" class="nodehit" :style="laneAt(row.lane)"
+          :aria-label="`Add a set to ${nameOf(ex(row.exercise))}`" data-branch-add @click="branchAdd(ex(row.exercise))"
+        >
+          <span class="node" :data-node="row.key"><Icon name="plus" :size="11" :sw="2.6" /></span>
+        </button>
         <span v-else class="nodehit" :style="laneAt(row.lane)" aria-hidden="true">
           <span class="node" :data-node="row.key"><Icon v-if="row.type === 'pause'" name="timer" :size="10" /></span>
         </span>
@@ -845,7 +860,13 @@ const infoLines = (exercise: DraftExercise) => Object.entries(info(exercise)).so
         ><Icon name="check" :size="14" :sw="3" /></button>
       </div>
 
-      <span v-else-if="row.type === 'merge'" class="t-capn c3">{{ row.state === "done" ? `${groupName(runOf(row.head).length)} done` : "" }}</span>
+      <span v-else-if="row.type === 'merge' && runOf(row.head).length > 1" class="t-capn c3">{{ row.state === "done" ? `${groupName(runOf(row.head).length)} done` : "" }}</span>
+      <span v-else-if="row.type === 'merge' || row.type === 'knot'" />
+
+      <!-- The branch's own +: a set for this exercise -->
+      <button v-else-if="row.type === 'addset'" type="button" class="addword t-capn c3" tabindex="-1" aria-hidden="true" @click="branchAdd(ex(row.exercise))">
+        {{ letterOf(ex(row.exercise)) ? `Set · ${letterOf(ex(row.exercise))}` : "Set" }}
+      </button>
 
       <!-- The one + : what can come next -->
       <button v-else-if="row.type === 'add'" type="button" class="addword t-label c2" tabindex="-1" aria-hidden="true" @click="addMenu($event.currentTarget as Element)">
@@ -894,10 +915,10 @@ const infoLines = (exercise: DraftExercise) => Object.entries(info(exercise)).so
 .tnum { font-variant-numeric: tabular-nums; }
 .ell { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 
-/* The rail's gutter holds both lanes; the rows sit to its right. No text selection or iOS callout on it: a long
-   press is the set's menu. iOS ignores user-select on a long hold, so the list also cancels selectstart. */
+/* The rail's gutter holds the main line and a branch (and a superset's second branch, past which its rows sit further
+   in); the rows sit to its right. No text selection or iOS callout on it: a long press is the set's menu. iOS ignores user-select on a long hold, so the list also cancels selectstart. */
 .tl {
-  --gutter: 76px; --lane0: 21px; --lane1: 49px; position: relative; list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column;
+  --gutter: 84px; --gutter-wide: 112px; --lane0: 21px; --lane1: 49px; --lane2: 77px; position: relative; list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column;
   -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
 }
 .rail { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
@@ -908,7 +929,15 @@ const infoLines = (exercise: DraftExercise) => Object.entries(info(exercise)).so
 .rail .fill { stroke: var(--color-action); stroke-width: 3; }
 
 .ev { position: relative; display: flex; align-items: center; min-height: var(--control-hit); padding-left: var(--gutter); min-width: 0; }
-.ev.start, .ev.merge { min-height: 28px; }
+.ev.start { min-height: 28px; }
+/* A merge, or a superset's knot, is a small dot on the line; a branch's + is a smaller row than the one at the end */
+.ev.merge, .ev.knot { min-height: 22px; }
+.ev.addset { min-height: 36px; }
+.ev.wide { padding-left: var(--gutter-wide); --tie-end: var(--gutter-wide); }
+.ev.l2 { --lx: var(--lane2); }
+.ev.addset .node { width: 20px; height: 20px; color: var(--text-secondary); box-shadow: inset 0 0 0 1.5px var(--color-border-strong); }
+.ev.knot .node, .ev.merge .node { width: 8px; height: 8px; box-shadow: inset 0 0 0 1.5px var(--color-border-strong); }
+.ev.knot.done .node, .ev.merge.done .node { background: var(--text-primary); box-shadow: none; }
 .ev.pause { min-height: 28px; }
 .ev.part { min-height: 0; padding-top: var(--space-m); }
 .ev.run { flex-direction: column; align-items: stretch; margin-top: var(--space-s); }
@@ -967,7 +996,7 @@ button.nodehit:disabled { opacity: 1; }
 .ev.set .node { width: 20px; height: 20px; }
 .nn { font-size: 10px; font-weight: 700; line-height: 1; letter-spacing: -0.02em; }
 .ev.set.done .node { width: 18px; height: 18px; background: var(--text-primary); box-shadow: none; color: var(--color-bg); }
-.ev.l1.set.done .node { background: var(--text-secondary); }
+.ev.l1.set.done .node, .ev.l2.set.done .node { background: var(--text-secondary); }
 .ev.set.now .node {
   width: 22px; height: 22px; color: var(--text-primary);
   box-shadow: inset 0 0 0 2px var(--color-action), 0 0 0 4px color-mix(in srgb, var(--color-action) 18%, transparent);
@@ -1018,14 +1047,14 @@ button.nodehit:disabled { opacity: 1; }
 .ev.lifted + .ev.lifted { border-top-left-radius: 0; border-top-right-radius: 0; }
 .ev.lifted:has(+ .ev.lifted) { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
 .tl.dragging .rail { opacity: 0; }
-/* While something's up the rail is one dotted line down the first lane, so the timeline still reads as one; an
-   exercise on the second lane hangs off it. */
+/* While something's up the rail is one dotted line down the main line, so the timeline still reads as one; each
+   branch's rows hang off it. */
 .tl.dragging::before {
   content: ""; position: absolute; left: calc(var(--lane0) - var(--line-rail) / 2); top: calc(var(--pad, 0px) + 22px); bottom: calc(var(--tail, 0px) + 22px); width: var(--line-rail);
   background: repeating-linear-gradient(to bottom, var(--color-border-strong) 0 2px, transparent 2px 7px); pointer-events: none;
 }
-.tl.dragging .ev.l1 > .nodehit::before {
-  content: ""; position: absolute; right: 50%; top: 50%; width: calc(var(--lane1) - var(--lane0)); height: 0; border-top: var(--line-rail) dotted var(--color-border-strong);
+.tl.dragging .ev:is(.l1, .l2) > .nodehit::before {
+  content: ""; position: absolute; right: 50%; top: 50%; width: calc(var(--lx) - var(--lane0)); height: 0; border-top: var(--line-rail) dotted var(--color-border-strong);
 }
 /* An exercise lifted is a chip: its photo and name, no wider than they need */
 .ev.lifted.exup { align-self: flex-start; padding-right: var(--space-l); }

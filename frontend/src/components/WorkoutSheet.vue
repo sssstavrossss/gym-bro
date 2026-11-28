@@ -245,7 +245,7 @@ async function deletePastNow() {
 </script>
 
 <template>
-  <BottomSheet :open="open" :label="label" full @close="closeSheet">
+  <BottomSheet :open="open" :label="label" full class="wsheet" @close="closeSheet">
     <template #header>
       <div v-if="showSummary" class="row hdr">
         <h2 class="t-head m0 grow">Workout done</h2>
@@ -436,4 +436,7 @@ html.dt-xl .endacts .btn { flex-basis: 100%; }
 .dname { gap: var(--space-2xs); }
 .best { color: var(--color-action); display: inline-flex; align-items: baseline; gap: var(--space-2xs); }
 .best :deep(svg) { flex: none; align-self: center; }
+/* The workout scrolls without a scrollbar beside the timeline. */
+.wsheet :deep(.sheet-body) { scrollbar-width: none; }
+.wsheet :deep(.sheet-body::-webkit-scrollbar) { display: none; }
 </style>
