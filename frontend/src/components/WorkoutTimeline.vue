@@ -55,6 +55,7 @@ import {
   workout,
 } from "../state/workout";
 import { openDial, openExercise, toast } from "../ui";
+import { toolView } from "../state/workoutTools";
 
 // The workout as one timeline, drawn like a git graph (README, *Logging a workout*; docs/training.md, decisions 12
 // and 14). lib/timeline.ts lays out the rows; this draws them and the rail beside them: solid up to the set to do,
@@ -95,7 +96,7 @@ async function openRun(key: string) {
   await nextTick();
   list.value?.querySelector(`[data-workout-exercise="${byKey.value.get(key)?.exerciseId}"]`)?.scrollIntoView?.({ block: "nearest" });
 }
-defineExpose({ openRun });
+defineExpose({ openRun, rows, list, join, editRest, exerciseRow: (key: string) => list.value?.querySelector<HTMLElement>(`[data-row="ex:${key}"]`) ?? null });
 
 // The set to do comes into view as the workout moves on.
 watch(() => (nowSet.value ? `${nowSet.value.key}:${nowSet.value.index}` : ""), async (at, before) => {
@@ -618,7 +619,7 @@ const DOCK_GAP = 6;
 /** Where a row is drawn while a set is up: the lifted ones follow the finger; the others make room. */
 function shift(key: string): string | undefined {
   const current = drag.value;
-  if (!current) return undefined;
+  if (!current) return toolShift(key);
   // Over an exercise it would join, the lifted one waits just over it on the second lane, so the one it joins shows.
   if (current.unit.includes(key)) {
     const top = unitBoxes(current)[0]?.top ?? 0;
@@ -730,14 +731,25 @@ onMounted(() => {
 onBeforeUnmount(() => observer?.disconnect());
 watch(rows, () => void nextTick(draw), { deep: true });
 
-const rowClass = (row: TimelineRow) => ["ev", row.type, row.state, `l${row.lane}`, { wide: row.wide }];
+const rowClass = (row: TimelineRow) => ["ev", row.type, row.state, `l${row.lane}`, {
+  wide: row.wide, toolon: toolView.on === row.key, tooloff: toolView.held && toolView.off.includes(row.key),
+}];
+/** A tool from the strip held over the timeline (components/WorkoutTools.vue): the rows under its shadow slide down. */
+function toolShift(key: string): string | undefined {
+  const slide = toolView.slide;
+  if (!slide) return undefined;
+  const at = shownRows.value.findIndex((row) => row.key === slide.row);
+  const own = shownRows.value.findIndex((row) => row.key === key);
+  if (at < 0 || own < 0) return undefined;
+  return own > at || (own === at && slide.edge === "top") ? `translateY(${slide.by}px)` : undefined;
+}
 const laneAt = (lane: Lane) => ({ left: `${LANE_X[lane]}px` });
 const infoLines = (exercise: DraftExercise) => Object.entries(info(exercise)).some(([field, text]) => field !== "kind" && text);
 </script>
 
 <template>
-  <ol ref="list" class="tl" :class="{ dragging: !!drag, settling }" aria-label="The workout, in order" data-timeline
-    :style="drag ? { paddingTop: `${drag.pad}px`, paddingBottom: `${drag.tail}px`, '--pad': `${drag.pad}px`, '--tail': `${drag.tail}px` } : undefined" @selectstart.prevent @pointerdown.capture="fingerDown"
+  <ol ref="list" class="tl" :class="{ dragging: !!drag, settling, tooling: toolView.held && toolView.adds }" aria-label="The workout, in order" data-timeline
+    :style="drag ? { paddingTop: `${drag.pad}px`, paddingBottom: `${drag.tail}px`, '--pad': `${drag.pad}px`, '--tail': `${drag.tail}px` } : toolView.slide ? { '--tail': `-${toolView.slide.by}px` } : undefined" @selectstart.prevent @pointerdown.capture="fingerDown"
   >
     <svg class="rail" :height="railH" width="110" aria-hidden="true">
       <path v-for="path in paths" :key="path.key" :d="path.d" :class="path.cls" fill="none" />
@@ -1041,19 +1053,19 @@ button.nodehit:disabled { opacity: 1; }
 .trophy { display: inline-flex; flex: none; color: var(--color-action); }
 
 /* A set lifted: it floats over the rest and follows the finger; the others slide to make room. The rail waits. */
-.ev { transition: transform .18s cubic-bezier(.2, .8, .2, 1); }
+.ev { transition: transform .18s cubic-bezier(.2, .8, .2, 1), opacity .15s, background-color .15s; }
 .tl.settling .ev, .tl.dragging .ev.lifted { transition: none; }
 .ev.lifted { z-index: 3; background: var(--color-surface); box-shadow: var(--d-float); border-radius: var(--radius-m); }
 .ev.lifted + .ev.lifted { border-top-left-radius: 0; border-top-right-radius: 0; }
 .ev.lifted:has(+ .ev.lifted) { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
-.tl.dragging .rail { opacity: 0; }
+.tl.dragging .rail, .tl.tooling .rail { opacity: 0; }
 /* While something's up the rail is one dotted line down the main line, so the timeline still reads as one; each
    branch's rows hang off it. */
-.tl.dragging::before {
+.tl.dragging::before, .tl.tooling::before {
   content: ""; position: absolute; left: calc(var(--lane0) - var(--line-rail) / 2); top: calc(var(--pad, 0px) + 22px); bottom: calc(var(--tail, 0px) + 22px); width: var(--line-rail);
   background: repeating-linear-gradient(to bottom, var(--color-border-strong) 0 2px, transparent 2px 7px); pointer-events: none;
 }
-.tl.dragging .ev:is(.l1, .l2) > .nodehit::before {
+:is(.tl.dragging, .tl.tooling) .ev:is(.l1, .l2) > .nodehit::before {
   content: ""; position: absolute; right: 50%; top: 50%; width: calc(var(--lx) - var(--lane0)); height: 0; border-top: var(--line-rail) dotted var(--color-border-strong);
 }
 /* An exercise lifted is a chip: its photo and name, no wider than they need */
@@ -1071,6 +1083,9 @@ button.nodehit:disabled { opacity: 1; }
 .dragnote.blocked { background: var(--color-surface-2); color: var(--text-primary); }
 /* What a lifted exercise would join: lit while it's over it, or greyed where it can't */
 .ev.join { background: color-mix(in srgb, var(--color-action) 14%, var(--color-bg)); box-shadow: inset 3px 0 0 var(--color-action); }
+/* A tool from the strip that changes a row: the row it's over lights, the rows it doesn't fit step back */
+.ev.toolon { background: color-mix(in srgb, var(--color-action) 14%, var(--color-bg)); box-shadow: inset 3px 0 0 var(--color-action); }
+.ev.tooloff { opacity: .4; }
 .ev.nojoin { opacity: .5; }
 .askh { gap: var(--space-2xs); padding: var(--space-xs) var(--space-s) var(--space-s); border-bottom: 1px solid var(--color-border); margin-bottom: var(--space-xs); max-width: 18rem; }
 
