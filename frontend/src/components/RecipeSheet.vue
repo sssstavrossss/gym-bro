@@ -19,7 +19,7 @@ import { scaleSource, valuesOf, type NutrientSource } from "../lib/nutrients";
 import { acceptSearchResult, preparedSearch, searchDebounceMs } from "../lib/foodSearch";
 import { addNeedsTime, amountForRecent, logTimeForAdd } from "../lib/foodSheet";
 import { bindPick, clickPick } from "../lib/cleanTap";
-import { armReplace, primeKeyboard, selectField } from "../lib/focusField";
+import { armReplace, primeAmount, primeKeyboard, selectField } from "../lib/focusField";
 import { afterInsertion, markWholeSelection, nextQuickInput, tookWholeSelection } from "../lib/quickEntry";
 import { useFoodAmount } from "../lib/useFoodAmount";
 import { keyboardEntry } from "../lib/viewport";
@@ -607,11 +607,12 @@ function foodFacts(food: CatalogFood): string {
 }
 
 function backStep() {
-  primeKeyboard();
-  closePad();
   const editingImport = recipeImport.editing != null;
-  if (step.value === "amount") step.value = amountBack.value;
-  else step.value = editingImport && step.value === "search" ? "import" : "form";
+  const next = step.value === "amount" ? amountBack.value : editingImport && step.value === "search" ? "import" : "form";
+  // Only the search takes focus as it opens; back to the form or the import list, a keyboard would come up empty.
+  primeAmount(next === "search");
+  closePad();
+  step.value = next;
   if (step.value === "import") recipeImport.editing = null;
 }
 
@@ -725,7 +726,7 @@ function pickIngredient(event: MouseEvent, food: FoodSearchRow) {
   clickPick(event, () => { void chooseFood(food); });
 }
 async function chooseFood(food: FoodSearchRow) {
-  primeKeyboard();
+  primeAmount(keyboardEntry.value);
   const last = isRecentRow(food) ? { amount: food.amount, unit: food.unit } : null;
   let current: CatalogFood = food;
   try {

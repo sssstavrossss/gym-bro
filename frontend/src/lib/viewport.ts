@@ -10,10 +10,13 @@ const QUERIES = {
 
 export const vp = reactive({ tablet: false, desktop: false, wide: false, hover: false });
 
-for (const [k, q] of Object.entries(QUERIES) as [keyof typeof QUERIES, string][]) {
-  const m = window.matchMedia(q);
-  vp[k] = m.matches;
-  m.addEventListener("change", (e) => (vp[k] = e.matches));
+// Outside a browser (unit tests of modules that import this one) everything stays false: a phone, no keyboard entry.
+if (typeof window !== "undefined" && typeof window.matchMedia === "function") {
+  for (const [k, q] of Object.entries(QUERIES) as [keyof typeof QUERIES, string][]) {
+    const m = window.matchMedia(q);
+    vp[k] = m.matches;
+    m.addEventListener("change", (e) => (vp[k] = e.matches));
+  }
 }
 
 export const keyboardEntry = computed(() => vp.hover);

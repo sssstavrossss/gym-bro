@@ -334,3 +334,83 @@ test("a desktop pointer also focuses and selects the primary field", async ({ pa
   const weight = page.getByRole("dialog", { name: "Log weight" });
   await expectReplace(page, weight.getByRole("textbox", { name: "Weight in kilograms" }), "70", "caret");
 });
+
+/** Whether the phone keyboard would be up: the proxy that raises it, or a typing field, holds focus. */
+async function keyboardUp(page: Page): Promise<boolean> {
+  return page.evaluate(() => {
+    const active = document.activeElement;
+    if (!(active instanceof HTMLElement)) return false;
+    if (active.classList.contains("kb-proxy")) return true;
+    if (active instanceof HTMLTextAreaElement) return true;
+    return active instanceof HTMLInputElement && !["button", "checkbox", "radio", "hidden", "date", "time"].includes(active.type);
+  });
+}
+
+test.describe("amounts on a phone", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  test("adding a recipe, picking an ingredient and editing an entry open on the wheel, with no keyboard over them", async ({ page }) => {
+    const oid = `e2e-amount-kb-${Date.now()}-${test.info().project.name}`;
+    const when = await clock(page);
+    await putWeighIn(page.request, oid, when.today, when.zone);
+    await putProfile(page.request, oid, when.zone);
+    const food = await page.request.post("/api/foods", {
+      headers: headers(oid),
+      data: { name: "Keyboard oats", kcalPer100: 380, proteinPer100: 13, fatPer100: 7, carbsPer100: 67, basis: "g", nutrientBasis: "per_100" },
+    });
+    expect(food.ok(), await food.text()).toBeTruthy();
+    const foodId = (await food.json()).id as string;
+    const recipe = await page.request.post("/api/recipes", {
+      headers: headers(oid),
+      data: { name: "Keyboard porridge", portions: 2, ingredients: [{ foodId, amount: 160, unit: "g" }] },
+    });
+    expect(recipe.ok(), await recipe.text()).toBeTruthy();
+    const logged = await page.request.post("/api/log-entries", {
+      headers: headers(oid),
+      data: { idempotencyKey: `kb-${oid}`, localDate: when.today, timeZone: when.zone, time: "08:00", foodId, amount: 50, unit: "g", kcal: 190, protein: 6.5, fat: 3.5, carbs: 33.5 },
+    });
+    expect(logged.ok(), await logged.text()).toBeTruthy();
+    await sign(page, oid);
+    await page.goto("/log");
+
+    // A logged food tapped to edit opens on its amount, a button for the wheel: no keyboard.
+    await page.locator("main button.frow").filter({ hasText: "Keyboard oats" }).click();
+    const sheet = page.getByRole("dialog", { name: /food/i });
+    await expect(sheet.locator("[data-amount-pick]")).toBeVisible();
+    expect(await keyboardUp(page)).toBe(false);
+    await page.keyboard.press("Escape");
+    await expect(sheet).toHaveCount(0);
+
+    // Add food → Recipes → the recipe: its portions are on the wheel, no keyboard.
+    await openAddFood(page);
+    const add = page.getByRole("dialog", { name: "Add food" });
+    await add.getByRole("button", { name: /Recipes/ }).click();
+    await add.locator(".rrow").filter({ hasText: "Keyboard porridge" }).first().click();
+    const log = page.getByRole("dialog").filter({ has: page.locator("[data-amount-pick]") }).last();
+    await expect(log.locator("[data-amount-pick]")).toBeVisible();
+    expect(await keyboardUp(page)).toBe(false);
+    await page.keyboard.press("Escape");
+
+    // Quick Add opens on Calories, on the wheel: no keyboard.
+    await expect(add).toBeVisible();
+    await add.getByRole("radio", { name: "Quick add" }).click();
+    await expect(add.getByRole("button", { name: "Calories" })).toHaveClass(/\bon\b/);
+    expect(await keyboardUp(page)).toBe(false);
+    await page.keyboard.press("Escape");
+    await expect(add).toHaveCount(0);
+
+    // A new recipe's ingredient: its search types, then the food picked opens on its amount with no keyboard.
+    await openAddFood(page);
+    await add.getByRole("button", { name: /Recipes/ }).click();
+    await add.getByRole("button", { name: "New recipe" }).click();
+    const making = page.getByRole("dialog", { name: "New recipe" });
+    await making.getByRole("button", { name: "Add ingredient" }).click();
+    await making.getByRole("searchbox", { name: "Search foods" }).fill("Keyboard oats");
+    await making.getByRole("button", { name: /Keyboard oats/ }).first().click();
+    await expect(making.locator("[data-amount-pick]")).toBeVisible();
+    expect(await keyboardUp(page)).toBe(false);
+    // Back to the search, it types again.
+    await making.getByRole("button", { name: "Back" }).click();
+    await expect(making.getByRole("searchbox", { name: "Search foods" })).toBeFocused();
+  });
+});
