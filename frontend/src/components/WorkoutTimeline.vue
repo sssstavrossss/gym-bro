@@ -669,7 +669,7 @@ onBeforeUnmount(() => {
 // ---- The rail ----
 // Drawn from where the nodes landed, so it follows the rows whatever they hold and at any text size.
 // The same as --lane0 and --lane1 in the styles.
-const LANE_X: Record<Lane, number> = { 0: 16, 1: 44 };
+const LANE_X: Record<Lane, number> = { 0: 21, 1: 49 };
 interface Stretch { d: string; kind: "done" | "next" | "rest"; lane: Lane; x0: number; y0: number; y1: number }
 const stretches = ref<Stretch[]>([]);
 const railH = ref(0);
@@ -730,7 +730,7 @@ const infoLines = (exercise: DraftExercise) => Object.entries(info(exercise)).so
   <ol ref="list" class="tl" :class="{ dragging: !!drag, settling }" aria-label="The workout, in order" data-timeline
     :style="drag ? { paddingTop: `${drag.pad}px`, paddingBottom: `${drag.tail}px`, '--pad': `${drag.pad}px`, '--tail': `${drag.tail}px` } : undefined" @selectstart.prevent @pointerdown.capture="fingerDown"
   >
-    <svg class="rail" :height="railH" width="70" aria-hidden="true">
+    <svg class="rail" :height="railH" width="76" aria-hidden="true">
       <path v-for="path in paths" :key="path.key" :d="path.d" :class="path.cls" fill="none" />
     </svg>
 
@@ -749,9 +749,13 @@ const infoLines = (exercise: DraftExercise) => Object.entries(info(exercise)).so
       @click.capture="headClick"
     >
       <!-- Joining: where the exercise lifted would go, branching off this one -->
-      <svg v-if="drag?.verdict?.ok && drag.join?.keys.at(-1) === row.key" class="ghost" width="70" height="30" aria-hidden="true" data-join-ghost>
+      <svg v-if="drag?.verdict?.ok && drag.join?.keys.at(-1) === row.key" class="ghost" width="76" height="30" aria-hidden="true" data-join-ghost>
         <path :d="`M${LANE_X[0]} 0 C${LANE_X[0]} 14 ${LANE_X[1]} 8 ${LANE_X[1]} 20`" fill="none" />
         <circle :cx="LANE_X[1]" cy="20" r="7" />
+      </svg>
+      <!-- An exercise or a set throws a line out of its node that runs on under the row -->
+      <svg v-if="row.type === 'exercise' || row.type === 'set'" class="tie" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+        <path d="M0 0 C55 0 45 100 100 100" vector-effect="non-scaling-stroke" />
       </svg>
       <!-- Its node on the rail: a button wherever it does something, in its own 44px -->
       <template v-if="hasNode(row)">
@@ -893,7 +897,7 @@ const infoLines = (exercise: DraftExercise) => Object.entries(info(exercise)).so
 /* The rail's gutter holds both lanes; the rows sit to its right. No text selection or iOS callout on it: a long
    press is the set's menu. iOS ignores user-select on a long hold, so the list also cancels selectstart. */
 .tl {
-  --gutter: 70px; --lane0: 16px; --lane1: 44px; position: relative; list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column;
+  --gutter: 76px; --lane0: 21px; --lane1: 49px; position: relative; list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column;
   -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
 }
 .rail { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
@@ -909,11 +913,22 @@ const infoLines = (exercise: DraftExercise) => Object.entries(info(exercise)).so
 .ev.part { min-height: 0; padding-top: var(--space-m); }
 .ev.run { flex-direction: column; align-items: stretch; margin-top: var(--space-s); }
 .ev.run > :deep(*) { min-width: 0; }
-/* A hairline under each exercise and set, from where the text starts: the rail runs clear of it. */
-.ev.exercise::after, .ev.set::after {
-  content: ""; position: absolute; left: var(--gutter); right: 0; bottom: 0; height: 1px; background: var(--color-border); pointer-events: none;
+/* Each exercise and set throws a hairline out of the side of its node: it curves down under the row and runs on to
+   the right edge. --lx is the node's lane, --nr how far its face (and ring) reaches from the middle. */
+.ev { --lx: var(--lane0); --tie-end: var(--gutter); }
+.ev.l1 { --lx: var(--lane1); }
+.ev.exercise { --nr: 20px; }
+.ev.set { --nr: 10px; }
+.ev.set.now { --nr: 15px; }
+.tie {
+  position: absolute; left: calc(var(--lx) + var(--nr) + 3px); width: calc(var(--tie-end) - var(--lx) - var(--nr) - 3px);
+  top: 50%; height: calc(50% - .5px); overflow: visible; pointer-events: none;
 }
-.ev.lifted::after, .ev.join::after { display: none; }
+.tie path { fill: none; stroke: var(--color-border); stroke-width: 1px; }
+.ev.exercise::after, .ev.set::after {
+  content: ""; position: absolute; left: var(--tie-end); right: 0; bottom: 0; height: 1px; background: var(--color-border); pointer-events: none;
+}
+.ev.lifted::after, .ev.join::after, .ev.lifted > .tie, .ev.join > .tie { display: none; }
 
 /* Every node sits in its own 44px, centred on its lane */
 .nodehit {
@@ -932,7 +947,7 @@ button.nodehit:disabled { opacity: 1; }
 .ev.start.done .node, .ev.run.done .node, .ev.merge.done .node { background: var(--text-primary); box-shadow: none; }
 
 /* The exercise: its photo on the rail, ⋯ on its corner */
-.ev.exercise .node { width: 32px; height: 32px; background: none; box-shadow: none; }
+.ev.exercise .node { width: 36px; height: 36px; background: none; box-shadow: none; }
 .ph {
   width: 100%; height: 100%; border-radius: 50%; overflow: hidden; display: flex; align-items: center; justify-content: center;
   background: var(--color-surface-2); box-shadow: 0 0 0 1.5px var(--color-border-strong);
