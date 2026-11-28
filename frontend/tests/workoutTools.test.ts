@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { timelineRows } from "../src/lib/timeline";
 import { emptySet, type DraftExercise, type DraftSet } from "../src/lib/workout";
-import { dropKg, nearestSpot, seeHint, toolMark, toolSpots, type ToolContext, type ToolId } from "../src/lib/workoutTools";
+import { dropKg, foldedHead, nearestSpot, opensFor, seeHint, toolMark, toolSpots, type ToolContext, type ToolId } from "../src/lib/workoutTools";
 
 const done = (kg: number, reps: number, type: DraftSet["type"] = "working"): DraftSet => ({ ...emptySet(type), kg, reps, doneAt: "2026-11-28T18:00:00Z" });
 const todo = (kg: number | null = null, reps: number | null = null, type: DraftSet["type"] = "working"): DraftSet => ({ ...emptySet(type), kg, reps });
@@ -142,5 +142,34 @@ describe("picking the spot and the hint", () => {
     }
     expect(shows).toEqual([true, true, true, true, false]);
     expect(seen).toEqual({ count: 4, last: "w4" });
+  });
+});
+
+describe("a folded exercise a tool waits on", () => {
+  const folded = (exercises: DraftExercise[], shut: string) =>
+    timelineRows({ exercises, live: true, started: true, resting: false, isOpen: (head) => head !== shut });
+  const opens = (id: ToolId, exercises: DraftExercise[], head: string) => opensFor(id, head, rowsOf(exercises), exercises, context);
+
+  it("opens for a set, a drop set or failure that would go inside it", () => {
+    const list = [ex("bench", [done(80, 8), todo(80, 8)]), ex("row", [todo(60, 10), todo(60, 10)])];
+    expect(opens("set", list, "row")).toBe(true);
+    expect(opens("drop", list, "row")).toBe(true);
+    expect(opens("failure", list, "row")).toBe(true);
+  });
+
+  it("not for a tool that goes by a heading, nor where the tool fits nowhere inside", () => {
+    const list = [ex("bench", [todo(80, 8)]), ex("row", [todo(60, 10)])];
+    for (const id of ["exercise", "warmup", "superset", "rest"] as ToolId[]) expect(opens(id, list, "row")).toBe(false);
+    expect(opens("drop", [ex("pull", [todo(null, 8)])], "pull")).toBe(false);
+    expect(opens("set", [ex("plank", [todo(), todo()], { timed: { format: "emom", minutes: 10 } as never })], "plank")).toBe(false);
+  });
+
+  it("knows a folded heading, an exercise's or a superset's, from an open one", () => {
+    const list = [ex("bench", [todo(80, 8)]), ex("row", [todo(60, 10)]), ex("pull", [todo()], { superset: true })];
+    const rows = folded(list, "row");
+    expect(foldedHead(rows.find((row) => row.key === "run:row")!, rows)).toBe("row");
+    expect(foldedHead(rows.find((row) => row.key === "ex:pull")!, rows)).toBe("row");
+    expect(foldedHead(rows.find((row) => row.key === "ex:bench")!, rows)).toBeNull();
+    expect(foldedHead(rows.find((row) => row.type === "set")!, rows)).toBeNull();
   });
 });

@@ -234,6 +234,34 @@ export function nearestSpot<T extends { y: number }>(spots: readonly T[], at: nu
   return best;
 }
 
+/** How long a tool waits on a folded exercise before it opens (README, *Tools*). */
+export const SPRING_MS = 450;
+
+/**
+ * Spring-open: whether a folded run (by its first exercise's key) opens for a tool that waits on its heading. It does
+ * when, laid out open (`openRows`), the run has a place for the tool among its own rows: a spot a set or drop set would
+ * go, or a set it would change. A tool that goes by a heading (an exercise, warm-ups, a superset, a rest) needs none.
+ */
+export function opensFor(id: ToolId, head: string, openRows: readonly TimelineRow[], exercises: readonly DraftExercise[], context: ToolContext): boolean {
+  const keys = new Set(openRows.flatMap((row) => (row.type === "exercise" && row.head === head ? [row.exercise] : [])));
+  if (!keys.size) return false;
+  const inside = (row: TimelineRow | undefined) => !!row && row.type !== "exercise" && "exercise" in row && keys.has(row.exercise);
+  const tool = toolById(id);
+  if (!tool) return false;
+  if (tool.adds) {
+    const byKey = new Map(openRows.map((row) => [row.key, row]));
+    return toolSpots(id, openRows, exercises, context).some((spot) => inside(byKey.get(spot.row)));
+  }
+  return openRows.some((row) => inside(row) && !!toolMark(id, row, exercises, context));
+}
+
+/** The run a folded heading row stands for (an exercise's heading, or a superset's), or null. */
+export function foldedHead(row: TimelineRow | null, rows: readonly TimelineRow[]): string | null {
+  if (!row || (row.type !== "exercise" && row.type !== "run")) return null;
+  const heading = rows.find((each) => each.type === "exercise" && each.head === row.head);
+  return heading?.type === "exercise" && !heading.open ? row.head : null;
+}
+
 /** The line over the strip ("Drag a tool onto the timeline") shows for the first few workouts only. */
 export const HINT_WORKOUTS = 3;
 export interface HintSeen { count: number; last: string }
