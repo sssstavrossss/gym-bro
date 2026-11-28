@@ -208,6 +208,9 @@ test("today empty, quick add, on target, edit, undo, and no sideways scroll", as
 
   await page.locator("main button.frow").filter({ hasText: "Fictional bar" }).click();
   await deleteButton.click();
+  // Delete sits above Save now, where the toast lands once the sheet closes; a mouse resting there would hold it
+  // (WebKit counts the toast moving under it as a move).
+  await page.mouse.move(0, 0);
   // Earlier toasts are cut short; wait for the delete's own Undo to come to the front.
   const undo = page.locator(".toast.front").filter({ hasText: "Deleted Fictional bar" }).getByRole("button", { name: "Undo" });
   await expect(undo).toBeVisible();
