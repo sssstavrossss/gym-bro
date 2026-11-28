@@ -36,10 +36,18 @@ test("Describe a workout: the words become exercises with their sets ticked off,
   await setup(page);
   await page.goto("/train");
 
+  // An empty workout's + opens Add exercise; Describe is on its header, and ← goes back one screen at a time.
   await page.getByRole("button", { name: "Empty workout" }).click();
-  await addToWorkout(page, "describe-workout");
+  await addToWorkout(page, "add-exercise");
+  const add = page.getByRole("dialog", { name: "Add exercise" });
+  await add.locator("[data-describe-workout]").click();
   const sheet = page.getByRole("dialog", { name: "Describe a workout" });
   await expect(sheet).toBeVisible();
+  await sheet.getByRole("button", { name: "Back to Add exercise" }).click();
+  await add.getByRole("button", { name: "Back to the workout" }).click();
+  await expect(page.locator("[data-timeline] [data-timeline-add]")).toBeVisible();
+  await addToWorkout(page, "add-exercise");
+  await add.locator("[data-describe-workout]").click();
 
   // Words the test model finds nothing in say so, and stay to be changed.
   await sheet.getByLabel("What you did").fill("juggling and knitting");
@@ -59,8 +67,9 @@ test("Describe a workout: the words become exercises with their sets ticked off,
   await workout.locator("[data-describe-unmatched]").getByRole("button", { name: "Dismiss" }).click();
   await expect(workout.locator("[data-describe-unmatched]")).toHaveCount(0);
 
-  // Describe, from the timeline's +, adds more to it.
-  await addToWorkout(page, "describe-workout");
+  // Describe, from Add exercise, adds more to it.
+  await addToWorkout(page, "add-exercise");
+  await add.locator("[data-describe-workout]").click();
   await sheet.getByLabel("What you did").fill("squat 2x5 100 kg");
   await sheet.getByRole("button", { name: "Find exercises" }).click();
   await expect(workout.locator("[data-workout-status]")).toContainText("9 of 9 sets");

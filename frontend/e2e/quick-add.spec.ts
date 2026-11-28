@@ -94,8 +94,12 @@ test("Quick start: the workout starts now on its timeline, an empty one closes t
 
   // It ended an hour after it started: End says when, and saves that.
   await chip.click();
-  await live.getByRole("radio", { name: "At a time" }).click();
-  await live.getByLabel("Time it ended").fill(end.time);
+  await live.getByLabel("Still going. Set when it ended").fill(end.time);
+  await expect(chip).toHaveText(`${start.time} – ${end.time}`);
+  // × beside the end takes it back: still going.
+  await live.getByRole("button", { name: "Still going: clear the end" }).click();
+  await expect(chip).toHaveText(`${start.time} – now`);
+  await live.getByLabel("Still going. Set when it ended").fill(end.time);
   await expect(chip).toHaveText(`${start.time} – ${end.time}`);
   const endNow = workout.locator("[data-workout-end-now]");
   await expect(endNow).toHaveText(`End at ${end.time}`);

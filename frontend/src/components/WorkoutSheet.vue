@@ -50,7 +50,32 @@ const past = computed(() => workout.past);
 const current = computed(() => past.value?.draft ?? active.value);
 const pastError = ref("");
 const today = computed(() => todayInZone(deviceTimeZone(), new Date(now.value)));
-const view = ref<"log" | "add" | "swap" | "describe">("log");
+type View = "log" | "add" | "swap" | "describe";
+const view = ref<View>("log");
+/** The screens ← goes back through, latest last: Describe opened from Add exercise goes back to Add exercise. */
+const trail = ref<View[]>([]);
+/** Opens a screen; ← comes back to this one. */
+function go(next: View) {
+  if (next === view.value) return;
+  trail.value.push(view.value);
+  view.value = next;
+}
+/** One screen back, or out of the sheet from the screen it opened on (Describe opened from Train goes back to Train). */
+function back() {
+  const previous = trail.value.pop();
+  if (previous) view.value = previous;
+  else closeSheet();
+}
+/** Done on a screen (an exercise picked, exercises found, a swap): back on the workout, with nothing behind it. */
+function home() {
+  trail.value = [];
+  view.value = "log";
+}
+const BACK_TO: Record<View, string> = { log: "Back to the workout", add: "Back to Add exercise", describe: "Back to Describe a workout", swap: "Back to the swap" };
+const backLabel = computed(() => {
+  const previous = trail.value[trail.value.length - 1];
+  return previous ? BACK_TO[previous] : "Back";
+});
 const timeline = ref<InstanceType<typeof WorkoutTimeline> | null>(null);
 /** The exercise being swapped, on the swap screen. */
 const swapping = ref<{ key: string; exerciseId: string } | null>(null);
@@ -84,6 +109,7 @@ watch(open, (shown) => {
     pastError.value = "";
     closePast();
     resetWorkoutDescribe();
+    trail.value = [];
     return;
   }
   void loadExercises();
@@ -93,6 +119,8 @@ watch(open, (shown) => {
   // A live workout opens on its timeline, an empty one too (Quick start, README *Logging a workout*). With none, or a
   // past one still empty (Log past), it opens on Add exercise.
   view.value = active.value && !past.value ? "log" : !current.value || !current.value.exercises.length ? "add" : "log";
+  // A past workout opened empty (Log past) starts on Add exercise with its day and Save behind it.
+  trail.value = view.value === "add" && past.value ? ["log"] : [];
   // Train's start card can open it on Describe a workout (once; the next open is the usual one).
   if (ui.workoutView === "describe" && !past.value) {
     workoutDescribe.error = "";
@@ -106,13 +134,14 @@ onBeforeUnmount(() => window.clearInterval(timer));
 const insertAt = ref<{ before: string | null; part: WorkoutPart | null } | null>(null);
 function addAt(before: string | null, part: WorkoutPart | null) {
   insertAt.value = { before, part };
-  view.value = "add";
+  go("add");
 }
 function addEnd() {
   insertAt.value = null;
-  view.value = "add";
+  go("add");
 }
-watch(view, (next) => { if (next !== "add") insertAt.value = null; });
+// Kept through Describe and back; dropped once back on the workout.
+watch(view, (next) => { if (next === "log") insertAt.value = null; });
 /** The tools show on the live workout's timeline once it has an exercise. */
 const showTools = computed(() => !!active.value && !past.value && view.value === "log" && !showSummary.value && !confirming.value && active.value.exercises.length > 0);
 
@@ -122,7 +151,7 @@ async function pick(exerciseId: string) {
   const key = await addExercise(exerciseId);
   if (key && at) placeExercise(key, at.before, at.part);
   timesOpen.value = false;
-  view.value = "log";
+  home();
   await nextTick();
   if (key) void timeline.value?.openRun(key);
 }
@@ -132,19 +161,19 @@ const describeLeft = computed(() => (describe.left <= describeLeftShownAt ? left
 
 function startDescribe() {
   workoutDescribe.error = "";
-  view.value = "describe";
+  go("describe");
 }
 
 async function findNow() {
   if (!canFind.value) return;
   // Back on the workout, the first exercise with sets to do opens.
   if (!(await findExercises())) return;
-  view.value = "log";
+  home();
 }
 
 function startSwap(exercise: { key: string; exerciseId: string }) {
   swapping.value = { key: exercise.key, exerciseId: exercise.exerciseId };
-  view.value = "swap";
+  go("swap");
 }
 
 async function swapTo(exerciseId: string) {
@@ -152,7 +181,7 @@ async function swapTo(exerciseId: string) {
   if (!from) return;
   const key = await swapExercise(from.key, exerciseId);
   swapping.value = null;
-  view.value = "log";
+  home();
   if (!key) return;
   const name = (id: string) => exerciseItem(id)?.name ?? "Exercise";
   toast(`Swapped ${name(from.exerciseId)} for ${name(exerciseId)}`);
@@ -270,24 +299,22 @@ async function deletePastNow() {
         <button type="button" class="cbtn" aria-label="Close" @click="closeDone"><Icon name="x" :size="18" /></button>
       </div>
       <div v-else-if="view === 'add'" class="row hdr">
-        <button v-if="!fresh" type="button" class="cbtn" aria-label="Back to the workout" @click="view = 'log'"><Icon name="left" :size="18" /></button>
+        <button v-if="trail.length" type="button" class="cbtn" :aria-label="backLabel" @click="back"><Icon name="left" :size="18" /></button>
         <h2 class="t-head m0 grow">Add exercise</h2>
         <button
           v-if="fresh" type="button" class="btn sm secondary t-label tnum" :aria-expanded="timesOpen" aria-label="Times: starts now"
           data-workout-times-chip @click="timesOpen = !timesOpen"
         ><Icon name="clock" :size="14" /> {{ times.timesSet ? timesLabel(times) : "Now" }}</button>
         <button v-if="describe.available" type="button" class="btn sm secondary t-label" data-describe-workout @click="startDescribe"><Icon name="sparkle" :size="14" /> Describe</button>
-        <button v-if="fresh" type="button" class="cbtn" aria-label="Close" @click="closeSheet"><Icon name="x" :size="18" /></button>
+        <button v-if="!trail.length" type="button" class="cbtn" aria-label="Close" @click="closeSheet"><Icon name="x" :size="18" /></button>
       </div>
       <div v-else-if="view === 'describe'" class="row hdr">
-        <!-- With no workout yet there is nothing to go back to: ← goes to Add exercise. -->
-        <button
-          type="button" class="cbtn" :aria-label="fresh ? 'Back to Add exercise' : 'Back to the workout'" @click="view = fresh ? 'add' : 'log'"
-        ><Icon name="left" :size="18" /></button>
+        <!-- ← goes back where Describe was opened from: Add exercise, the workout, or (opened from Train) out of the sheet. -->
+        <button type="button" class="cbtn" :aria-label="backLabel" @click="back"><Icon name="left" :size="18" /></button>
         <h2 class="t-head m0 grow">Describe a workout</h2>
       </div>
       <div v-else-if="view === 'swap'" class="row hdr">
-        <button type="button" class="cbtn" aria-label="Back to the workout" @click="view = 'log'"><Icon name="left" :size="18" /></button>
+        <button type="button" class="cbtn" :aria-label="backLabel" @click="back"><Icon name="left" :size="18" /></button>
         <h2 class="t-head m0 grow">{{ swapTitle }}</h2>
       </div>
       <div v-else-if="past" class="row hdr">
@@ -349,12 +376,9 @@ async function deletePastNow() {
         <span class="t-label grow">{{ workoutDescribe.unmatched }}</span>
         <button type="button" class="cbtn" aria-label="Dismiss" @click="workoutDescribe.unmatched = ''"><Icon name="x" :size="16" /></button>
       </div>
-      <div v-if="!past.draft.exercises.length" class="card inset empty">
-        <span class="t-label c2">No exercises yet. Add one, then tick off each set you did.</span>
-      </div>
       <WorkoutTimeline
         ref="timeline" :exercises="past.draft.exercises" :live="false" :now="now" :started-at="past.draft.startedAt" :day="past.draft.date"
-        @add="view = 'add'" @describe="startDescribe" @swap="startSwap"
+        @add="go('add')" @swap="startSwap"
       />
     </div>
 
@@ -364,12 +388,9 @@ async function deletePastNow() {
         <span class="t-label grow">{{ workoutDescribe.unmatched }}</span>
         <button type="button" class="cbtn" aria-label="Dismiss" @click="workoutDescribe.unmatched = ''"><Icon name="x" :size="16" /></button>
       </div>
-      <div v-if="!active.exercises.length" class="card inset empty">
-        <span class="t-label c2">No exercises yet. Add the first one to start ticking off sets.</span>
-      </div>
       <WorkoutTimeline
         ref="timeline" :exercises="active.exercises" :live="true" :now="now" :started-at="active.startedAt"
-        @add="addEnd" @describe="startDescribe" @swap="startSwap"
+        @add="addEnd" @swap="startSwap"
       />
     </div>
 
@@ -439,7 +460,6 @@ async function deletePastNow() {
 html.dt-xl .row.endacts { flex-wrap: wrap; }
 html.dt-xl .endacts .btn { flex-basis: 100%; }
 .tnum { font-variant-numeric: tabular-nums; }
-.empty { padding: var(--space-m); }
 .row.unmatched { gap: var(--space-s); flex-wrap: nowrap; align-items: center; }
 .dleft { margin: var(--space-s) 0 0; text-align: center; }
 .pastacts { gap: var(--space-s); flex-wrap: nowrap; }
