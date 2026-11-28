@@ -651,7 +651,7 @@ export async function removeEntry(entry: LogEntry): Promise<boolean> {
   return removeEntries([entry]);
 }
 
-interface Removal {
+export interface Removal {
   entry: LogEntry;
   /** Deleted in the queue, not on the server. */
   queued: boolean;
@@ -690,7 +690,14 @@ async function putBack(item: Removal): Promise<boolean> {
 /** Soft-deletes every row. Undo restores the same ids. A refusal puts back any that already went. */
 export async function removeEntries(entries: LogEntry[], options?: { announce?: boolean }): Promise<boolean> {
   if (!entries.length) return false;
-  const announce = options?.announce !== false;
+  const removed = await dropEntries(entries);
+  if (!removed) return false;
+  if (options?.announce !== false) deletedToast(removed);
+  return true;
+}
+
+/** The deletes behind removeEntries, without a toast. Null when the server refused one (and the rest came back). */
+async function dropEntries(entries: LogEntry[]): Promise<Removal[] | null> {
   const removed: Removal[] = [];
   try {
     for (const entry of entries) {
@@ -712,7 +719,7 @@ export async function removeEntries(entries: LogEntry[], options?: { announce?: 
       ? "Couldn't delete those entries. They're still here."
       : "Couldn't delete that entry. It's still here.";
     toastError(error instanceof ApiError ? error.message : fallback);
-    return false;
+    return null;
   }
   if (removed.some((item) => item.queued)) sendSoon();
   bump(removed.map(({ entry }) => entry.localDate));
@@ -722,8 +729,7 @@ export async function removeEntries(entries: LogEntry[], options?: { announce?: 
     noteIfEmpty(entry.localDate);
   }
   rememberViewed();
-  if (announce) deletedToast(removed);
-  return true;
+  return removed;
 }
 
 async function undoDeletes(items: Removal[]): Promise<void> {
@@ -787,6 +793,45 @@ export async function copySelected(
 /** Undo a copy by soft-deleting the new rows. The originals stay. */
 export async function discardCopies(entries: LogEntry[]): Promise<void> {
   await removeEntries(entries, { announce: false });
+}
+
+/** What a move did, for its Undo: the rows on the new day, and the originals it deleted. */
+export interface Move {
+  copies: LogEntry[];
+  removed: Removal[];
+}
+
+/**
+ * Moves entries to another day, keeping their times: a copy on that day, then the originals deleted, so it queues
+ * like a copy and a delete do when the server can't be reached. If the deletes are refused, the copies go again.
+ */
+export async function moveSelected(
+  entries: LogEntry[],
+  localDate: string,
+  keys: Record<string, string>,
+): Promise<{ ok: true; move: Move } | { ok: false; message: string }> {
+  const copied = await copySelected(entries, localDate, keys);
+  if (!copied.ok) return { ok: false, message: copied.message === "Couldn't copy those entries." ? "Couldn't move those entries." : copied.message };
+  const removed = await dropEntries(entries);
+  if (!removed) {
+    await removeEntries(copied.copies, { announce: false });
+    return { ok: false, message: entries.length > 1 ? "Couldn't move those entries." : "Couldn't move that entry." };
+  }
+  return { ok: true, move: { copies: copied.copies, removed } };
+}
+
+/** Undo a move: the originals come back and the copies on the new day go. */
+export async function undoMove(move: Move): Promise<void> {
+  const left: Removal[] = [];
+  for (const item of move.removed) {
+    if (!(await putBack(item))) left.push(item);
+  }
+  sendSoon();
+  if (left.length) {
+    toastError(left.length > 1 ? "Couldn't put those entries back." : "Couldn't put that entry back.");
+    return;
+  }
+  await removeEntries(move.copies, { announce: false });
 }
 
 /** A queued add got its server id: an open sheet or a selection follows it. */

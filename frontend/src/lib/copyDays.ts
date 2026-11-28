@@ -26,3 +26,14 @@ export function copyDayLabel(day: string, today: string): "Tomorrow" | "Today" |
   if (day === addDays(today, -1)) return "Yesterday";
   return null;
 }
+
+/**
+ * Where Move to… starts: today, or yesterday when the entries are already on today (the usual slip is logging
+ * yesterday's dinner this morning), else the first other day on the list. Never the day they're on.
+ */
+export function moveStart(from: string, today: string, days: readonly string[]): string {
+  const yesterday = addDays(today, -1);
+  if (from !== today && days.includes(today)) return today;
+  if (from !== yesterday && days.includes(yesterday)) return yesterday;
+  return days.find((day) => day !== from) ?? addDays(today, 1);
+}

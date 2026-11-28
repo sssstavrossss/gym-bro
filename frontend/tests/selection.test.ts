@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { acceptCopyDate, copyDates, copyDayLabel } from "../src/lib/copyDays";
+import { acceptCopyDate, copyDates, copyDayLabel, moveStart } from "../src/lib/copyDays";
 import {
   activateMark,
   activateRow,
@@ -69,5 +69,17 @@ describe("copy dates", () => {
     expect(copyDayLabel("2026-11-09", "2026-11-09")).toBe("Today");
     expect(copyDayLabel("2026-11-07", "2026-11-09")).toBeNull();
     expect(copyDayLabel("2026-11-08", "2026-11-09")).toBe("Yesterday");
+  });
+});
+
+describe("move start", () => {
+  const days = copyDates("2026-11-09", "2026-11-01");
+  it("starts on today, or yesterday for entries already on today, never on their own day", () => {
+    expect(moveStart("2026-11-05", "2026-11-09", days)).toBe("2026-11-09");
+    expect(moveStart("2026-11-10", "2026-11-09", days)).toBe("2026-11-09");
+    expect(moveStart("2026-11-09", "2026-11-09", days)).toBe("2026-11-08");
+  });
+  it("falls back to tomorrow when the account started today", () => {
+    expect(moveStart("2026-11-09", "2026-11-09", copyDates("2026-11-09", "2026-11-09"))).toBe("2026-11-10");
   });
 });

@@ -43,7 +43,7 @@ export const ui = reactive({
   foodDate: todayIso(),
   accReturn: null as null | "weight",
   keepWeightDraft: false,
-  /** Log multi-select. The bar offers Copy to…, Save as group, and Delete. */
+  /** Log multi-select. The bar offers Copy to…, Move to…, Save as group, and Delete. */
   selecting: false,
   selected: [] as string[],
   /** Last row clicked, so Shift can extend a range. */
@@ -52,6 +52,8 @@ export const ui = reactive({
   copySingle: false,
   /** Copy to… was opened from Add food's "added" card, so closing it goes back there. */
   copyReturn: null as null | "food",
+  /** The day sheet copies the entries, or moves them (Move to…: the originals go). */
+  copyMode: "copy" as "copy" | "move",
   /** Edit food was opened from a row on Add food's "added" card, so leaving it goes back to the search. */
   editFromAdded: false,
   /** Select mode on Add food's "added" card. The card's own buttons act on it, apart from the log's selection. */
@@ -440,11 +442,17 @@ export function endSelect(): void {
  * Copies the entries in `ui.selected`. single: opened from one row's Copy to…, so closing it also leaves select mode.
  * returnTo "food": from Add food's card, which comes back with its search when Copy to… closes.
  */
-export function openCopy(single = false, returnTo: "food" | null = null): void {
+export function openCopy(single = false, returnTo: "food" | null = null, mode: "copy" | "move" = "copy"): void {
   primeKeyboard();
   ui.copySingle = single;
   ui.copyReturn = returnTo;
+  ui.copyMode = mode;
   ui.sheet = "copy";
+}
+
+/** Move to…: the same day sheet as Copy to…, but the entries leave the day they're on. */
+export function openMove(single = false, returnTo: "food" | null = null): void {
+  openCopy(single, returnTo, "move");
 }
 
 export function openGroupSheet(ids: string[], returnTo: "food" | null): void {

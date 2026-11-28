@@ -7,7 +7,7 @@ import { vp } from "../lib/viewport";
 import { findEntry, removeEntries, viewed, type LogEntry } from "../state/log";
 import { canSaveGroup } from "../lib/groups";
 import { canSaveRecipe, recipeFoodEntries } from "../lib/recipes";
-import { endSelect, openCopy, openGroupSheet, openRecipeFromEntries, ui } from "../ui";
+import { endSelect, openCopy, openGroupSheet, openMove, openRecipeFromEntries, ui } from "../ui";
 
 const entries = computed(() => ui.selected.map((id) => findEntry(id)).filter((entry): entry is LogEntry => entry !== null));
 const kcal = computed(() => entries.value.reduce((sum, entry) => sum + entry.kcal, 0));
@@ -41,6 +41,9 @@ async function del() {
     <span class="grow" />
     <button type="button" class="hit act" :disabled="!entries.length" aria-label="Copy to…" @click="openCopy()">
       <Icon name="copy" :size="18" /><span class="cap">Copy</span>
+    </button>
+    <button type="button" class="hit act" :disabled="!entries.length" aria-label="Move to…" @click="openMove()">
+      <Icon name="move" :size="18" /><span class="cap">Move</span>
     </button>
     <button type="button" class="hit act" :disabled="!canGroup" :title="canGroup ? 'Save as group' : 'Select 2 or more'" aria-label="Save as group" @click="openGroupSheet(entries.map((entry) => entry.id), null)">
       <Icon name="layers" :size="18" /><span class="cap">Group</span>

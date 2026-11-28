@@ -78,7 +78,7 @@ import { deleteSavedGroup, loadGroups, readdSavedGroup, restoreSavedGroup, saved
 import { loadRecipes, savedRecipes } from "../state/recipes";
 import { foodAmount, foodUnit } from "../state/units";
 import { addChosen, describe, loadDescribe, resetDescribe, setRowAmount } from "../state/describe";
-import { closeFoodLayer, closeSheet, editAdded, openDial, endAddedPick, leaveAddedEdit, openCopy, openFoodScan, openGroupSheet, openRecipeCreate, openRecipeEdit, openRecipeFromEntries, openRecipeLog, toast, toastError, ui, type FoodTab } from "../ui";
+import { closeFoodLayer, closeSheet, editAdded, openDial, endAddedPick, leaveAddedEdit, openCopy, openFoodScan, openMove, openGroupSheet, openRecipeCreate, openRecipeEdit, openRecipeFromEntries, openRecipeLog, toast, toastError, ui, type FoodTab } from "../ui";
 
 const open = computed(() => ui.sheet === "food");
 const editing = computed(() => findEntry(ui.editEntryId));
@@ -910,11 +910,11 @@ function holdAdded(entry: LogEntry) {
   holdButtonsHeight();
   ui.addedPick = { selecting: true, selected: [entry.id], anchor: entry.id };
 }
-function copyAdded(entries: LogEntry[], single: boolean) {
+function copyAdded(entries: LogEntry[], single: boolean, mode: "copy" | "move" = "copy") {
   if (!entries.length) return;
   ui.selected = entries.map((entry) => entry.id);
   ui.anchor = entries[0].id;
-  openCopy(single, "food");
+  openCopy(single, "food", mode);
 }
 async function deleteAdded(entries: LogEntry[]) {
   if (!entries.length) return;
@@ -1258,17 +1258,18 @@ async function addDetail() {
   }
 }
 
-function copyEdited() {
+function copyEdited(mode: "copy" | "move" = "copy") {
   const entry = editing.value;
   if (!entry || saving.value) return;
   if (ui.editFromAdded) {
     leaveAddedEdit();
-    copyAdded([entry], true);
+    copyAdded([entry], true, mode);
     return;
   }
   ui.selected = [entry.id];
   ui.anchor = entry.id;
-  openCopy(true);
+  if (mode === "move") openMove(true);
+  else openCopy(true);
 }
 
 async function deleteEdited() {
@@ -1348,16 +1349,19 @@ async function deleteEdited() {
         <template v-else><kbd>Enter</kbd> {{ editing ? "save" : "add" }} · <kbd>Esc</kbd> {{ editing ? "close" : "back to search" }}</template>
       </template>
       <template #actions>
-        <button v-if="editing && editing.queued !== 'failed'" type="button" class="btn secondary t-bodys" aria-label="Copy to another day" :disabled="saving" @click="copyEdited">
+        <button v-if="editing && editing.queued !== 'failed'" type="button" class="btn secondary t-bodys trio" aria-label="Copy to another day" :disabled="saving" @click="copyEdited()">
           <Icon name="copy" :size="16" /><span>Copy</span>
         </button>
-        <button v-if="editing" type="button" class="btn secondary t-bodys" aria-label="Delete" :disabled="saving" @click="deleteEdited">
+        <button v-if="editing && editing.queued !== 'failed'" type="button" class="btn secondary t-bodys trio" aria-label="Move to another day" :disabled="saving" @click="copyEdited('move')">
+          <Icon name="move" :size="16" /><span>Move</span>
+        </button>
+        <button v-if="editing" type="button" class="btn secondary t-bodys trio" aria-label="Delete" :disabled="saving" @click="deleteEdited">
           <Icon name="trash" :size="16" /><span>Delete</span>
         </button>
         <button v-if="describing" type="button" class="btn primary block t-bodys grow" @click="useDescribed">
           Use · {{ int(preview.kcal) }} kcal
         </button>
-        <button v-else type="button" class="btn primary block t-bodys grow" :disabled="saving || (!editing && needTime)" @click="addDetail">
+        <button v-else type="button" class="btn primary block t-bodys grow" :class="{ wide: editing }" :disabled="saving || (!editing && needTime)" @click="addDetail">
           {{ saveError ? "Try again" : addVerb }}<template v-if="!needTime"> · {{ int(preview.kcal) }} kcal</template>
         </button>
       </template>
@@ -1553,6 +1557,7 @@ async function deleteEdited() {
             @tap="tapAdded(entry, $event)"
             @check="checkAdded(entry, $event)"
             @copy="copyAdded([entry], true)"
+            @move="copyAdded([entry], true, 'move')"
             @delete="deleteAdded([entry])"
             @hold="holdAdded(entry)"
           />
@@ -1627,13 +1632,16 @@ async function deleteEdited() {
       <p v-if="keyboardEntry" class="t-capn c3 khint keyhint"><kbd>Tab</kbd> next field · <kbd>Enter</kbd> {{ editing ? "save" : "add" }} · <kbd>Esc</kbd> close</p>
       <OfflineNote :entry="editing" />
       <div class="row gap8 actions" data-toast-floor>
-        <button v-if="editing && editing.queued !== 'failed'" type="button" class="btn secondary t-bodys" aria-label="Copy to another day" :disabled="saving" @click="copyEdited">
+        <button v-if="editing && editing.queued !== 'failed'" type="button" class="btn secondary t-bodys trio" aria-label="Copy to another day" :disabled="saving" @click="copyEdited()">
           <Icon name="copy" :size="16" /><span>Copy</span>
         </button>
-        <button v-if="editing" type="button" class="btn secondary t-bodys" aria-label="Delete" :disabled="saving" @click="deleteEdited">
+        <button v-if="editing && editing.queued !== 'failed'" type="button" class="btn secondary t-bodys trio" aria-label="Move to another day" :disabled="saving" @click="copyEdited('move')">
+          <Icon name="move" :size="16" /><span>Move</span>
+        </button>
+        <button v-if="editing" type="button" class="btn secondary t-bodys trio" aria-label="Delete" :disabled="saving" @click="deleteEdited">
           <Icon name="trash" :size="16" /><span>Delete</span>
         </button>
-        <button type="button" class="btn primary block t-bodys grow" :disabled="saving || (!editing && needTime) || !qKcal || qSaveNeedsName" @click="addQuick">
+        <button type="button" class="btn primary block t-bodys grow" :class="{ wide: editing }" :disabled="saving || (!editing && needTime) || !qKcal || qSaveNeedsName" @click="addQuick">
           {{ saveError ? "Try again" : addVerb }}<template v-if="!needTime"> · {{ int(qKcal) }} kcal</template>
         </button>
       </div>
@@ -1677,9 +1685,11 @@ async function deleteEdited() {
 .offask { align-self: flex-start; margin: var(--space-s) 0; }
 .skl { padding: var(--space-m) 0; }
 .actions { flex: none; flex-wrap: wrap; }
-/* As on the amount screen: Copy, Delete and Save in one row. */
+/* As on the amount screen. Editing an entry: Copy, Move and Delete share a row, with Save under them. */
 .actions .btn { padding-inline: var(--space-m); }
 .actions .btn.primary { width: auto; flex: 1 1 auto; min-width: 0; }
+.btn.trio { flex: 1 1 0; min-width: 0; }
+.btn.btn.primary.wide { flex: 1 1 100%; }
 .base { min-width: 0; max-width: 100%; display: flex; align-items: baseline; gap: var(--space-s); flex-wrap: wrap; }
 /* The Home nutrient card, the same size, on the sheet's grey. */
 .headcol { display: flex; flex-direction: column; gap: var(--space-m); }
