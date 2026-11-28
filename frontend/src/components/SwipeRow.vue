@@ -1,13 +1,13 @@
 <script setup lang="ts">
-// Touch: drag the row left to reveal Copy to… and Delete. A pointer uses hover actions instead.
-import { ref, watch } from "vue";
+// Touch: drag the row left to reveal Copy to…, Move to… and Delete. A pointer uses hover actions instead.
+import { computed, ref, watch } from "vue";
 import Icon from "./Icon.vue";
 import { settledSwipe } from "../lib/selection";
 import { openRowId } from "./swipeState";
 
-const props = withDefaults(defineProps<{ id: string; swipe?: boolean; copyLabel: string; deleteLabel: string }>(), { swipe: true });
-const emit = defineEmits<{ copy: []; delete: [] }>();
-const width = 144;
+const props = withDefaults(defineProps<{ id: string; swipe?: boolean; copyLabel: string; moveLabel?: string; deleteLabel: string }>(), { swipe: true, moveLabel: "" });
+const emit = defineEmits<{ copy: []; move: []; delete: [] }>();
+const width = computed(() => (props.moveLabel ? 216 : 144));
 const x = ref(0);
 const dragging = ref(false);
 let sx = 0;
@@ -50,14 +50,14 @@ function move(event: PointerEvent) {
   if (mode !== "h") return;
   let next = base + dx;
   if (next > 0) next /= 4;
-  if (next < -width) next = -width + (next + width) / 4;
+  if (next < -width.value) next = -width.value + (next + width.value) / 4;
   x.value = next;
 }
 function up() {
   if (!dragging.value) return;
   dragging.value = false;
   if (mode === "h") {
-    x.value = settledSwipe(x.value, width);
+    x.value = settledSwipe(x.value, width.value);
     if (x.value === 0 && openRowId.value === props.id) openRowId.value = null;
   }
   mode = "none";
@@ -76,10 +76,11 @@ function swallow(event: MouseEvent) {
     event.stopPropagation();
   }
 }
-function act(kind: "copy" | "delete") {
+function act(kind: "copy" | "move" | "delete") {
   x.value = 0;
   openRowId.value = null;
   if (kind === "copy") emit("copy");
+  else if (kind === "move") emit("move");
   else emit("delete");
 }
 </script>
@@ -89,6 +90,9 @@ function act(kind: "copy" | "delete") {
     <div v-if="swipe" class="actions" :style="{ opacity: x < 0 ? 1 : 0 }">
       <button type="button" class="act copy" :aria-label="copyLabel" @click="act('copy')">
         <Icon name="copy" :size="16" /><span class="t-capn">Copy to…</span>
+      </button>
+      <button v-if="moveLabel" type="button" class="act copy move" :aria-label="moveLabel" @click="act('move')">
+        <Icon name="move" :size="16" /><span class="t-capn">Move to…</span>
       </button>
       <button type="button" class="act del" :aria-label="deleteLabel" @click="act('delete')">
         <Icon name="trash" :size="16" /><span class="t-capn">Delete</span>
@@ -114,6 +118,7 @@ function act(kind: "copy" | "delete") {
 .actions { position: absolute; top: 0; right: 0; bottom: 0; display: flex; }
 .act { width: 72px; min-height: 44px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-2xs); color: var(--color-action); }
 .act.copy { background: var(--color-surface-2); color: var(--text-primary); }
+.act.move { border-left: 1px solid var(--color-border); }
 .act.del { background: var(--shade-off); }
 .fg { position: relative; min-width: 0; max-width: 100%; background: var(--color-bg); touch-action: pan-y; transition: transform .22s cubic-bezier(.2, .8, .2, 1); }
 .card .fg { background: var(--color-surface); }

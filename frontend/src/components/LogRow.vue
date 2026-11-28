@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // One logged food, as Home, Log and Add food's "added" card show it: a select box, the time, the name with its
-// amount and macros, and the kcal. Touch swipes it for Copy to… and Delete and holds it to start selecting;
-// a pointer gets the same two as hover buttons. The list around it owns what selecting and tapping do.
+// amount and macros, and the kcal. Touch swipes it for Copy to…, Move to… and Delete and holds it to start selecting;
+// a pointer gets the same three as hover buttons. The list around it owns what selecting and tapping do.
 import { ref } from "vue";
 import Icon from "./Icon.vue";
 import SelectMark from "./SelectMark.vue";
@@ -13,7 +13,7 @@ import type { LogEntry } from "../state/log";
 import { foodAmount } from "../state/units";
 
 const props = defineProps<{ entry: LogEntry; selected: boolean; selecting: boolean; oneline?: boolean }>();
-const emit = defineEmits<{ tap: [MouseEvent]; check: [MouseEvent]; copy: []; delete: []; hold: [] }>();
+const emit = defineEmits<{ tap: [MouseEvent]; check: [MouseEvent]; copy: []; move: []; delete: []; hold: [] }>();
 
 function amountOf(entry: LogEntry): string {
   if (entry.unit && entry.amount) return foodAmount(entry.amount, entry.unit);
@@ -60,8 +60,10 @@ function onMenu(event: Event) {
     :id="entry.id"
     :swipe="!vp.hover && !selecting"
     :copy-label="`Copy ${entry.name} to another day`"
+    :move-label="entry.queued === 'failed' ? '' : `Move ${entry.name} to another day`"
     :delete-label="`Delete ${entry.name}`"
     @copy="emit('copy')"
+    @move="emit('move')"
     @delete="emit('delete')"
   >
     <div
@@ -103,6 +105,9 @@ function onMenu(event: Event) {
         <button v-if="entry.queued !== 'failed'" type="button" class="hbtn" :aria-label="`Copy ${entry.name} to another day`" title="Copy to…" @click.stop="emit('copy')">
           <Icon name="copy" :size="16" />
         </button>
+        <button v-if="entry.queued !== 'failed'" type="button" class="hbtn" :aria-label="`Move ${entry.name} to another day`" title="Move to…" @click.stop="emit('move')">
+          <Icon name="move" :size="16" />
+        </button>
         <button type="button" class="hbtn" :aria-label="`Delete ${entry.name}`" title="Delete" @click.stop="emit('delete')">
           <Icon name="trash" :size="16" />
         </button>
@@ -141,7 +146,8 @@ function onMenu(event: Event) {
 /* "waiting" and "couldn't send" ride on the detail line, icon and word together. */
 .qmark { display: inline-flex; align-items: center; gap: 3px; vertical-align: -2px; white-space: nowrap; }
 .mark { position: relative; width: 44px; height: 44px; flex: none; }
-.hacts { position: absolute; right: 0; top: 0; bottom: 0; gap: var(--space-xs); align-items: center; opacity: 0; pointer-events: none; }
+/* Three 44px hits that touch, so they cover as little of the row as they can; the faces inside still stand apart. */
+.hacts { position: absolute; right: 0; top: 0; bottom: 0; gap: 0; align-items: center; opacity: 0; pointer-events: none; }
 .hbtn {
   position: relative; width: var(--control-hit); height: var(--control-hit);
   display: flex; align-items: center; justify-content: center; color: var(--text-secondary); background: transparent; isolation: isolate;

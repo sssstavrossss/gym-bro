@@ -11,7 +11,7 @@ import { activateMark, activateRow, type Selection } from "../lib/selection";
 import { removeEntries, type LogEntry } from "../state/log";
 import { loadGroups, readdSavedGroup, savedGroups } from "../state/groups";
 import { deviceTimeZone } from "../state/profile";
-import { endSelect, openCopy, openEdit, openFood, startSelect, toast, toastError, ui } from "../ui";
+import { endSelect, openCopy, openEdit, openFood, openMove, startSelect, toast, toastError, ui } from "../ui";
 
 const props = defineProps<{ date: string; today: string; entries: LogEntry[]; compact?: boolean; showEmpty?: boolean; home?: boolean; maxRows?: number }>();
 const rows = computed(() => byTime(props.entries));
@@ -51,6 +51,11 @@ function copy(entry: LogEntry) {
   ui.selected = [entry.id];
   ui.anchor = entry.id;
   openCopy(true);
+}
+function move(entry: LogEntry) {
+  ui.selected = [entry.id];
+  ui.anchor = entry.id;
+  openMove(true);
 }
 async function del(entry: LogEntry) {
   await removeEntries([entry]);
@@ -135,6 +140,7 @@ function hold(id: string) {
         @tap="tap(entry, $event)"
         @check="check(entry, $event)"
         @copy="copy(entry)"
+        @move="move(entry)"
         @delete="del(entry)"
         @hold="hold(entry.id)"
       />
