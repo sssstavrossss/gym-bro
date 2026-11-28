@@ -791,7 +791,8 @@ function focusFor() {
 }
 function onAddTabPointer(event: PointerEvent) {
   const next = (event.target as HTMLElement).closest("button")?.dataset.value;
-  if ((next === "quick" || next === "describe") && next !== ui.foodTab) primeKeyboard();
+  // Describe's words are typed; Quick Add's numbers are typed only with a keyboard and mouse (on a phone, the wheel).
+  if ((next === "describe" || (next === "quick" && keyboardEntry.value)) && next !== ui.foodTab) primeKeyboard();
 }
 watch(searchFocused, (focused) => {
   if (!focused) {
@@ -989,7 +990,7 @@ function searchDescribed(query: string) {
   q.value = query;
 }
 function quickDescribed(name: string) {
-  primeKeyboard();
+  if (keyboardEntry.value) primeKeyboard();
   fill(null);
   qName.value = name.slice(0, 80);
   ui.foodTab = "quick";

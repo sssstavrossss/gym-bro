@@ -1,7 +1,8 @@
 import { reactive } from "vue";
 import { todayInZone, todayIso } from "./lib/dates";
 import { lastPlanDate } from "./lib/dayLog";
-import { primeKeyboard, rememberOpener } from "./lib/focusField";
+import { primeAmount, primeKeyboard, rememberOpener } from "./lib/focusField";
+import { keyboardEntry } from "./lib/viewport";
 import type { PageCard } from "./lib/cardPages";
 import type { DialSpec } from "./lib/dial";
 import type { ExerciseArea } from "./lib/exercises";
@@ -366,7 +367,7 @@ export function closeSheet(): void {
 
 /** A row on Add food's "added" card opens Edit food in the same sheet. Save, Delete or Back return to the search. */
 export function editAdded(id: string): void {
-  primeKeyboard();
+  primeAmount(keyboardEntry.value);
   ui.addedPick = emptySelection();
   ui.editFromAdded = true;
   ui.editEntryId = id;
@@ -390,8 +391,8 @@ export function openAdd(): void {
 export function openFood(tab: FoodTab = "search", date?: string, page: FoodPage = "recent"): void {
   // Search and Describe open on a list (recent foods, recent descriptions) and
   // Describe on its photo button: raising the iOS keyboard would cover them, so
-  // only Quick Add primes, like the other sheets.
-  if (tab === "quick") primeKeyboard();
+  // only Quick Add primes, and only where its numbers are typed (on a phone they are picked on the wheel).
+  if (tab === "quick" && keyboardEntry.value) primeKeyboard();
   const today = todayInZone(deviceTimeZone());
   ui.editEntryId = null;
   ui.detailFoodId = null;
@@ -481,7 +482,7 @@ export function openRecipeEdit(id: string, returnTo: "food" | "log" = "food"): v
 }
 
 export function openRecipeLog(id: string): void {
-  primeKeyboard();
+  primeAmount(keyboardEntry.value);
   ui.recipeMode = "log";
   ui.recipeId = id;
   ui.recipeEntryIds = [];
@@ -558,7 +559,7 @@ export function closeCopy(done = false): void {
 }
 
 export function openEdit(id: string, date?: string): void {
-  primeKeyboard();
+  primeAmount(keyboardEntry.value);
   const today = todayInZone(deviceTimeZone());
   ui.editEntryId = id;
   ui.foodDate = date && date <= lastPlanDate(today) ? date : ui.foodDate || today;

@@ -90,6 +90,16 @@ export function primeKeyboard(): void {
 }
 
 /**
+ * For a tap that opens an amount: on a keyboard and mouse the amount is a typed field, so the keyboard is primed; on a
+ * phone it's a button for the number wheel, and a primed keyboard would come up empty over the whole sheet, so the tap
+ * only records where focus goes back to.
+ */
+export function primeAmount(typed: boolean): void {
+  if (typed) primeKeyboard();
+  else rememberOpener();
+}
+
+/**
  * Record the control that opens a sheet, so focus can go back to it on close,
  * without raising the keyboard. For sheets whose numbers are picked on the number wheel.
  */
