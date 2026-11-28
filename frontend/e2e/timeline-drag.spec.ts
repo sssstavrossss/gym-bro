@@ -44,7 +44,13 @@ async function drag(page: Page, from: Locator, to: Locator, at: number, keep = f
   await page.mouse.down();
   await page.waitForTimeout(600);
   for (let n = 0; n < 4; n++) {
-    const box = (await to.boundingBox())!;
+    // Where the target is laid out, not where it slid to make room: rows are hit-tested where they were, so
+    // chasing a slid row lands past it. Measured each time, as the sheet can scroll under the drag.
+    const box = await to.evaluate((el) => {
+      const rect = el.getBoundingClientRect();
+      const row = el.closest("li") ?? el;
+      return { y: rect.top - new DOMMatrixReadOnly(getComputedStyle(row).transform).m42, height: rect.height };
+    });
     await page.mouse.move(x, box.y + box.height * at, { steps: 6 });
     await page.waitForTimeout(150);
   }

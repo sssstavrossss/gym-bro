@@ -1,6 +1,12 @@
 // Plate maths for a barbell (docs/training.md, phase 5): what to load on each side for a weight.
 import { BAR_KG } from "./warmup";
 
+/**
+ * Off: the plates line under the set to do and the kg wheel's hint are hidden. The list didn't change what anyone
+ * does in a set (two 10s load the same as a 20). The maths stays, tested, should a use for it come back.
+ */
+export const SHOW_PLATES = false;
+
 /** The plates a gym has, heaviest first. */
 export const PLATES = [25, 20, 15, 10, 5, 2.5, 1.25] as const;
 

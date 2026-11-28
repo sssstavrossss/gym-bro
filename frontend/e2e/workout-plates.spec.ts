@@ -32,43 +32,25 @@ async function setup(page: Page): Promise<string> {
   return oid;
 }
 
-test("a barbell lift shows the plates a side for the set you're on", async ({ page }) => {
+// Plates are hidden for now (SHOW_PLATES in lib/plates.ts; README *Plates*): the maths is unit tested in
+// tests/plates.test.ts, and neither the set nor the kg wheel shows it.
+test("a barbell lift shows no plates, on the set or on the wheel", async ({ page }) => {
   await page.goto("/");
   await setup(page);
   await page.goto("/train");
   await page.getByRole("button", { name: "Empty workout" }).click();
-  // Quick start opens the workout on its timeline; + Exercise opens Add exercise.
   await addToWorkout(page, "add-exercise");
   const adding = page.getByRole("dialog", { name: "Add exercise" });
   await adding.getByLabel("Search exercises").fill("barbell squat");
   await adding.getByRole("button", { name: "Add Barbell Squat", exact: true }).click();
 
   const workout = page.getByRole("dialog", { name: "Workout" });
-  // On the set to do's scoreboard.
-  const plates = workout.locator("[data-plates]");
-  await expect(plates).toHaveText("Plates show for the weight you type");
-
-  await pick(page, workout.getByLabel("Set 1, kg", { exact: true }), 100);
-  await expect(plates).toHaveText("Plates for 100 kg: 25 + 15 a side");
-  await pick(page, workout.getByLabel("Set 1, Reps", { exact: true }), 5);
-  await workout.getByRole("button", { name: "Set 1 done" }).click();
-
-  // The next set takes set 1's weight until another is picked; the wheel says the plates too.
-  await expect(plates).toHaveText("Plates for 100 kg: 25 + 15 a side");
-  await workout.getByLabel("Set 2, kg", { exact: true }).click();
-  await expect(page.locator("[data-dial]")).toContainText("Plates for 100 kg");
-  await page.keyboard.press("Escape");
-  await pick(page, workout.getByLabel("Set 2, kg", { exact: true }), 102.5);
-  await expect(plates).toHaveText("Plates for 102.5 kg: 25 + 15 + 1.25 a side");
-  await pick(page, workout.getByLabel("Set 2, kg", { exact: true }), 101);
-  await expect(plates).toHaveText("Plates for 101 kg: 25 + 15 a side (100 kg)");
-
-  // Not for kit that doesn't go on a bar.
-  await workout.getByRole("button", { name: "Set 2 done" }).click();
-  await workout.getByRole("button", { name: "Set 3 done" }).click();
-  await addToWorkout(page, "add-exercise");
-  await adding.getByLabel("Search exercises").fill("dumbbell bench press");
-  await adding.getByRole("button", { name: "Add Dumbbell Bench Press", exact: true }).click();
-  await expect(setRow(workout, "dumbbell-bench-press", 0)).toHaveAttribute("data-set-state", "now");
+  await expect(setRow(workout, "barbell-squat", 0)).toHaveAttribute("data-set-state", "now");
   await expect(workout.locator("[data-plates]")).toHaveCount(0);
+  await pick(page, workout.getByLabel("Set 1, kg", { exact: true }), 100);
+  await expect(workout.locator("[data-plates]")).toHaveCount(0);
+  await workout.getByLabel("Set 1, kg", { exact: true }).click();
+  await expect(page.locator("[data-dial]")).toBeVisible();
+  await expect(page.locator("[data-dial]")).not.toContainText("Plates");
+  await page.keyboard.press("Escape");
 });

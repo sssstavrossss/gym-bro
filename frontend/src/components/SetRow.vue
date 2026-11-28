@@ -5,7 +5,7 @@ import { clockTime, FIELD_LABELS, measureFields, setHints, type DraftExercise, t
 import { setName } from "../lib/setEntry";
 import { dialSpec, fieldDial } from "../lib/dial";
 import { FIELD_CAPTIONS, fieldParts, type RowState } from "../lib/timeline";
-import { plateLine } from "../lib/plates";
+import { plateLine, SHOW_PLATES } from "../lib/plates";
 import { paceLine } from "../lib/cardio";
 import { exerciseItem, exerciseSuggestion, pickValue, toggleDone, workout } from "../state/workout";
 import { openDial } from "../ui";
@@ -37,12 +37,12 @@ const isNow = computed(() => props.state === "now");
 /** A done set shows only what was logged: no "RIR —" after it. */
 const showing = computed(() => fields.value.filter((field) => !set.value.doneAt || set.value[field] != null || field !== "rir"));
 
-/** A barbell lift says what to load a side; a run, ride or row its pace. */
-const plates = computed(() => (isNow.value && !props.past && item.value?.equipment === "barbell" && measure.value === "weight_reps" ? plateLine(shown("kg")) : ""));
+/** A barbell lift says what to load a side (hidden for now, see SHOW_PLATES); a run, ride or row its pace. */
+const plates = computed(() => (SHOW_PLATES && isNow.value && !props.past && item.value?.equipment === "barbell" && measure.value === "weight_reps" ? plateLine(shown("kg")) : ""));
 const pace = computed(() => (isNow.value && measure.value === "distance_time" ? paceLine(props.exercise, props.index) : ""));
 
 function hintFor(field: SetField, value: number | null): string | undefined {
-  if (field === "kg" && item.value?.equipment === "barbell") return plateLine(value);
+  if (SHOW_PLATES && field === "kg" && item.value?.equipment === "barbell") return plateLine(value);
   const target = props.exercise.target;
   if (field === "reps" && target?.repMin != null && target.repMax != null) return target.repMin === target.repMax ? `Aim: ${target.repMin}` : `Aim: ${target.repMin}–${target.repMax}`;
   if (field === "rir") return "Reps in reserve: 0 is all-out";
