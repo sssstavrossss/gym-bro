@@ -4,11 +4,11 @@
 // where it would land and the rows under it slide aside; one that changes a row lights the row it's over and shows
 // the change on it. While it's up, the footer says what it does and is the place to put it back. A tap only says
 // what it does. Where each tool fits and what a drop does is lib/workoutTools.ts.
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import Icon from "./Icon.vue";
 import type { TimelineRow } from "../lib/timeline";
 import type { DraftExercise, WorkoutPart } from "../lib/workout";
-import { nearestSpot, seeHint, TOOLS, toolMark, toolSpots, type HintSeen, type Tool, type ToolAction, type ToolContext, type ToolMark, type ToolSpot } from "../lib/workoutTools";
+import { foldedHead, nearestSpot, opensFor, seeHint, SPRING_MS, TOOLS, toolMark, toolSpots, type HintSeen, type Tool, type ToolAction, type ToolContext, type ToolMark, type ToolSpot } from "../lib/workoutTools";
 import { exerciseItem, exerciseRest, addWarmups, insertSet, setExercises, setValue } from "../state/workout";
 import { clearToolView, toolView } from "../state/workoutTools";
 import { toast } from "../ui";
@@ -20,6 +20,9 @@ interface TimelineHandle {
   join: (exercise: DraftExercise) => Promise<void>;
   editRest: (exercise: DraftExercise, from: Element) => void;
   exerciseRow: (key: string) => HTMLElement | null;
+  springOpen: (head: string) => void;
+  springBack: (keep: string | null) => void;
+  rowsOpen: (head: string) => TimelineRow[];
 }
 const props = defineProps<{ timeline: TimelineHandle | null; exercises: DraftExercise[]; workoutId: string }>();
 const emit = defineEmits<{ exercise: [before: string | null, part: WorkoutPart | null] }>();
@@ -99,7 +102,11 @@ const drag = reactive({
   shadow: null as { top: number; left: number; width: number; height: number; node: number; text: number } | null,
   badge: null as { top: number; right: number } | null,
   note: { top: 0, left: 0, right: 0 },
+  /** Waiting on a folded exercise, to open it: what the note calls it. */
+  waiting: "",
 });
+let springTimer = 0;
+let springHead = "";
 let pending: { tool: Tool; x: number; y: number; id: number; touch: boolean } | null = null;
 let holdTimer = 0;
 let raf = 0;
@@ -120,6 +127,28 @@ function paint() {
   drag.away = !!tray && y >= tray.top - 8;
   const sc = scroller()?.getBoundingClientRect();
   drag.note = { top: (sc?.top ?? 0) + 8, left: (sc?.left ?? 16) + 8, right: window.innerWidth - (sc?.right ?? window.innerWidth - 16) + 8 };
+
+  // The row under the tool, where it sits with nothing slid.
+  let over: TimelineRow | null = null;
+  if (!drag.away) {
+    for (const row of rows) {
+      const el = rowEl(row.key);
+      if (!el) continue;
+      const at = edges(el);
+      if (y >= at.top && y < at.bottom) { over = row; break; }
+    }
+  }
+
+  // Waiting on a folded exercise it could go inside: the heading fills, then the exercise opens.
+  const head = foldedHead(over, rows);
+  const waits = head && opensFor(tool.id, head, props.timeline!.rowsOpen(head), props.exercises, context) ? head : null;
+  spring(waits, over);
+  if (waits) {
+    Object.assign(drag, { spot: null, mark: null, markRow: "", shadow: null, badge: null });
+    toolView.slide = null;
+    toolView.on = "";
+    return;
+  }
 
   if (tool.adds) {
     const room = tool.id === "exercise"
@@ -145,15 +174,6 @@ function paint() {
   }
 
   // A tool that changes a row: the row under it, if it fits there.
-  let over: TimelineRow | null = null;
-  if (!drag.away) {
-    for (const row of rows) {
-      const el = rowEl(row.key);
-      if (!el) continue;
-      const at = edges(el);
-      if (y >= at.top && y < at.bottom) { over = row; break; }
-    }
-  }
   const mark = over ? toolMark(tool.id, over, props.exercises, context) : null;
   drag.mark = mark;
   drag.markRow = mark && over ? over.key : "";
@@ -163,6 +183,40 @@ function paint() {
     const at = edges(el);
     drag.badge = { top: (at.top + at.bottom) / 2, right: window.innerWidth - box.right };
   } else drag.badge = null;
+}
+
+/** Starts (or keeps, or stops) the wait on a folded exercise's heading. */
+function spring(head: string | null, row: TimelineRow | null) {
+  if (head === (springHead || null)) return;
+  window.clearTimeout(springTimer);
+  springHead = head ?? "";
+  toolView.spring = head && row ? row.key : "";
+  drag.waiting = "";
+  if (!head || !row) return;
+  const run = props.exercises.filter((exercise) => props.timeline?.rows.some((each) => each.type === "exercise" && each.head === head && each.exercise === exercise.key));
+  drag.waiting = run.length > 1 ? "the superset" : run[0] ? nameOf(run[0]) : "it";
+  springTimer = window.setTimeout(async () => {
+    if (!drag.tool || springHead !== head) return;
+    props.timeline?.springOpen(head);
+    springHead = "";
+    toolView.spring = "";
+    drag.waiting = "";
+    await nextTick();
+    if (!drag.tool) return;
+    toolView.off = offRows(drag.tool);
+    paint();
+  }, SPRING_MS);
+}
+
+/** The rows a tool that changes rows doesn't fit: they step back. A folded exercise it could open into stays. */
+function offRows(tool: Tool): string[] {
+  if (tool.adds) return [];
+  const rows = props.timeline!.rows;
+  const opens = (row: TimelineRow) => {
+    const head = foldedHead(row, rows);
+    return !!head && opensFor(tool.id, head, props.timeline!.rowsOpen(head), props.exercises, context);
+  };
+  return rows.filter((row) => row.type !== "start" && row.type !== "add" && !toolMark(tool.id, row, props.exercises, context) && !opens(row)).map((row) => row.key);
 }
 
 function autoScroll() {
@@ -191,8 +245,7 @@ function begin(tool: Tool, x: number, y: number, touch: boolean) {
   Object.assign(drag, { tool, x, y, touch });
   toolView.held = true;
   toolView.adds = tool.adds;
-  // The rows a tool that changes rows doesn't fit step back.
-  toolView.off = tool.adds ? [] : props.timeline!.rows.filter((row) => row.type !== "start" && row.type !== "add" && !toolMark(tool.id, row, props.exercises, context)).map((row) => row.key);
+  toolView.off = offRows(tool);
   document.documentElement.classList.add("tool-held");
   navigator.vibrate?.(10);
   listen(true);
@@ -202,18 +255,23 @@ function begin(tool: Tool, x: number, y: number, touch: boolean) {
 
 function clear() {
   cancelAnimationFrame(raf);
+  window.clearTimeout(springTimer);
+  springHead = "";
   listen(false);
   clearToolView();
   document.documentElement.classList.remove("tool-held");
-  Object.assign(drag, { tool: null, spot: null, mark: null, markRow: "", shadow: null, badge: null, away: false });
+  Object.assign(drag, { tool: null, spot: null, mark: null, markRow: "", shadow: null, badge: null, away: false, waiting: "" });
 }
 
 function end() {
   const { spot, mark, markRow, away } = drag;
   const anchor = markRow ? rowEl(markRow) : props.timeline?.list ?? null;
+  const action = away ? undefined : spot?.action ?? mark?.action;
+  // The exercises the tool opened on the way fold back, except the one it went into.
+  const target = action && "exercise" in action ? action.exercise : null;
+  const keep = props.timeline?.rows.flatMap((row) => (row.type === "exercise" && row.exercise === target ? [row.head] : []))[0] ?? null;
   clear();
-  if (away) return;
-  const action = spot?.action ?? mark?.action;
+  props.timeline?.springBack(keep);
   if (action && anchor) run(action, anchor);
 }
 
@@ -329,6 +387,7 @@ const noteText = computed(() => {
   const tool = drag.tool;
   if (!tool) return "";
   if (drag.away) return "Let go to put it back";
+  if (drag.waiting) return `Hold here to open ${drag.waiting}`;
   return plan.value?.note ?? tool.aim;
 });
 </script>
@@ -367,10 +426,10 @@ const noteText = computed(() => {
   <Teleport to="body">
     <!-- What the drop would do, at the top of the timeline -->
     <div
-      v-if="drag.tool" class="tnote t-label" :class="{ blocked: !plan || drag.away }" role="status"
+      v-if="drag.tool" class="tnote t-label" :class="{ blocked: (!plan && !drag.waiting) || drag.away }" role="status"
       :style="{ top: `${drag.note.top}px`, left: `${drag.note.left}px`, right: `${drag.note.right}px` }" data-tool-note
     >
-      <Icon :name="drag.away ? 'trash' : plan ? drag.tool.icon : 'info'" :size="16" />
+      <Icon :name="drag.away ? 'trash' : drag.waiting ? 'down' : plan ? drag.tool.icon : 'info'" :size="16" />
       <span class="grow">{{ noteText }}</span>
     </div>
 

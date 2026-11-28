@@ -129,3 +129,45 @@ test("an exercise dragged in goes where it was let go, once it's picked", async 
     return order.filter((id, at) => order.indexOf(id) === at);
   }).toEqual(["bent-over-barbell-row", "barbell-bench-press-medium-grip"]);
 });
+
+test("a folded exercise opens when a tool waits on it, and folds back unless the tool went in", async ({ page }) => {
+  await page.goto("/");
+  await setup(page);
+  await page.goto("/train");
+  await page.getByRole("button", { name: "Empty workout" }).click();
+  const adding = page.getByRole("dialog", { name: "Add exercise" });
+  for (const [search, name] of [["barbell bench press", "Barbell Bench Press - Medium Grip"], ["bent over barbell row", "Bent Over Barbell Row"]]) {
+    await addToWorkout(page, "add-exercise");
+    await adding.getByLabel("Search exercises").fill(search);
+    await adding.getByRole("button", { name: `Add ${name}`, exact: true }).click();
+    await expect(adding).toHaveCount(0);
+  }
+  const workout = page.getByRole("dialog", { name: "Workout" });
+  const rowSets = workout.locator('[data-set][data-exercise="bent-over-barbell-row"]');
+  const heading = workout.locator('[data-row^="ex:"]').nth(1);
+  // The row opened as it was added: fold it.
+  await heading.locator('button[aria-expanded="true"]').click();
+  await expect(rowSets).toHaveCount(0);
+
+  // A set waiting on its heading: the note says so, and it opens.
+  const at = await middle(heading);
+  await lift(page, "set", at.x, at.y);
+  await expect(page.locator("[data-tool-note]")).toHaveText(/Hold here to open Bent Over Barbell Row/);
+  await expect(rowSets.first()).toBeVisible();
+  const sets = await rowSets.count();
+  // Put back: it folds again.
+  const end = (await page.locator("[data-workout-end]").boundingBox())!;
+  await page.mouse.move(end.x + end.width / 2, end.y + end.height / 2, { steps: 8 });
+  await page.mouse.up();
+  await expect(rowSets).toHaveCount(0);
+
+  // Opened again and the set let go inside it: it stays open, with one more set.
+  await lift(page, "set", at.x, at.y);
+  await expect(rowSets.first()).toBeVisible();
+  const first = await middle(workout.locator('[data-row^="set:"]').filter({ has: page.locator('[data-exercise="bent-over-barbell-row"]') }).first());
+  await page.mouse.move(first.x, first.bottom + 6, { steps: 6 });
+  await expect(page.locator("[data-tool-note]")).toContainText("Add a set after Set 1 of Bent Over Barbell Row");
+  await page.mouse.up();
+  await expect(rowSets).toHaveCount(sets + 1);
+  await expect(workout.locator('[data-row^="ex:"]').nth(1).locator('button[aria-expanded="true"]')).toHaveCount(1);
+});

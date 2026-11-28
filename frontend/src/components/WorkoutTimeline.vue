@@ -96,7 +96,30 @@ async function openRun(key: string) {
   await nextTick();
   list.value?.querySelector(`[data-workout-exercise="${byKey.value.get(key)?.exerciseId}"]`)?.scrollIntoView?.({ block: "nearest" });
 }
-defineExpose({ openRun, rows, list, join, editRest, exerciseRow: (key: string) => list.value?.querySelector<HTMLElement>(`[data-row="ex:${key}"]`) ?? null });
+// ---- A tool waiting on a folded exercise opens it (WorkoutTools, README *Tools*) ----
+/** The runs a tool opened, with how they were before. */
+const sprung = new Map<string, boolean | undefined>();
+function springOpen(head: string) {
+  if (!sprung.has(head)) sprung.set(head, overrides.get(head));
+  overrides.set(head, true);
+}
+/** Once the tool is let go, the runs it opened fold back, except the one it went into. */
+function springBack(keep: string | null) {
+  for (const [head, before] of sprung) {
+    if (head === keep) continue;
+    if (before === undefined) overrides.delete(head);
+    else overrides.set(head, before);
+  }
+  sprung.clear();
+}
+/** The rows with one more run open: where a tool could go once it opens. */
+const rowsOpen = (head: string) => timelineRows({
+  exercises: props.exercises, isOpen: (each, current) => each === head || isOpen(each, current), live: props.live, started: !!props.startedAt || !props.live, resting: left.value != null,
+});
+defineExpose({
+  openRun, rows, list, join, editRest, springOpen, springBack, rowsOpen,
+  exerciseRow: (key: string) => list.value?.querySelector<HTMLElement>(`[data-row="ex:${key}"]`) ?? null,
+});
 
 // The set to do comes into view as the workout moves on.
 watch(() => (nowSet.value ? `${nowSet.value.key}:${nowSet.value.index}` : ""), async (at, before) => {
@@ -732,7 +755,7 @@ onBeforeUnmount(() => observer?.disconnect());
 watch(rows, () => void nextTick(draw), { deep: true });
 
 const rowClass = (row: TimelineRow) => ["ev", row.type, row.state, `l${row.lane}`, {
-  wide: row.wide, toolon: toolView.on === row.key, tooloff: toolView.held && toolView.off.includes(row.key),
+  wide: row.wide, toolon: toolView.on === row.key, tooloff: toolView.held && toolView.off.includes(row.key), springing: toolView.spring === row.key,
 }];
 /** A tool from the strip held over the timeline (components/WorkoutTools.vue): the rows under its shadow slide down. */
 function toolShift(key: string): string | undefined {
@@ -1086,6 +1109,13 @@ button.nodehit:disabled { opacity: 1; }
 /* A tool from the strip that changes a row: the row it's over lights, the rows it doesn't fit step back */
 .ev.toolon { background: color-mix(in srgb, var(--color-action) 14%, var(--color-bg)); box-shadow: inset 3px 0 0 var(--color-action); }
 .ev.tooloff { opacity: .4; }
+/* A tool waiting on a folded exercise: its heading fills from the left, then the exercise opens */
+.ev.springing {
+  background-image: linear-gradient(color-mix(in srgb, var(--color-action) 16%, transparent), color-mix(in srgb, var(--color-action) 16%, transparent));
+  background-repeat: no-repeat; background-size: 0% 100%; animation: tool-spring .45s linear forwards;
+}
+@keyframes tool-spring { to { background-size: 100% 100%; } }
+@media (prefers-reduced-motion: reduce) { .ev.springing { animation: none; background-size: 100% 100%; } }
 .ev.nojoin { opacity: .5; }
 .askh { gap: var(--space-2xs); padding: var(--space-xs) var(--space-s) var(--space-s); border-bottom: 1px solid var(--color-border); margin-bottom: var(--space-xs); max-width: 18rem; }
 
