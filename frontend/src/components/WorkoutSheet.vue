@@ -5,9 +5,10 @@ import ExerciseBrowser from "./ExerciseBrowser.vue";
 import SwapList from "./SwapList.vue";
 import Icon from "./Icon.vue";
 import WorkoutTimeline from "./WorkoutTimeline.vue";
+import WorkoutTools from "./WorkoutTools.vue";
 import WorkoutDescribe from "./WorkoutDescribe.vue";
 import WorkoutTimes from "./WorkoutTimes.vue";
-import { clockTime, exerciseGroups, exerciseSummary, shortDay, timesLabel, undoneSets, workoutStatus, workoutTotals } from "../lib/workout";
+import { clockTime, exerciseGroups, exerciseSummary, shortDay, timesLabel, undoneSets, workoutStatus, workoutTotals, type WorkoutPart } from "../lib/workout";
 import { todayInZone } from "../lib/dates";
 import { newBestLine } from "../lib/records";
 import { loadExercises } from "../state/exercises";
@@ -22,6 +23,7 @@ import {
   exerciseItem,
   finishWorkout,
   forgetQuickTimes,
+  placeExercise,
   quickTimes,
   restorePast,
   restoreWorkout,
@@ -100,9 +102,25 @@ watch(open, (shown) => {
 }, { immediate: true });
 onBeforeUnmount(() => window.clearInterval(timer));
 
+/** Where the Exercise tool was dropped (WorkoutTools): the exercise picked next goes there. */
+const insertAt = ref<{ before: string | null; part: WorkoutPart | null } | null>(null);
+function addAt(before: string | null, part: WorkoutPart | null) {
+  insertAt.value = { before, part };
+  view.value = "add";
+}
+function addEnd() {
+  insertAt.value = null;
+  view.value = "add";
+}
+watch(view, (next) => { if (next !== "add") insertAt.value = null; });
+/** The tools show on the live workout's timeline once it has an exercise. */
+const showTools = computed(() => !!active.value && !past.value && view.value === "log" && !showSummary.value && !confirming.value && active.value.exercises.length > 0);
+
 /** An exercise added opens on the timeline, in view. */
 async function pick(exerciseId: string) {
+  const at = insertAt.value;
   const key = await addExercise(exerciseId);
+  if (key && at) placeExercise(key, at.before, at.part);
   timesOpen.value = false;
   view.value = "log";
   await nextTick();
@@ -245,7 +263,7 @@ async function deletePastNow() {
 </script>
 
 <template>
-  <BottomSheet :open="open" :label="label" full class="wsheet" @close="closeSheet">
+  <BottomSheet :open="open" :label="label" full class="wsheet" :class="{ tooled: showTools }" @close="closeSheet">
     <template #header>
       <div v-if="showSummary" class="row hdr">
         <h2 class="t-head m0 grow">Workout done</h2>
@@ -351,7 +369,7 @@ async function deletePastNow() {
       </div>
       <WorkoutTimeline
         ref="timeline" :exercises="active.exercises" :live="true" :now="now" :started-at="active.startedAt"
-        @add="view = 'add'" @describe="startDescribe" @swap="startSwap"
+        @add="addEnd" @describe="startDescribe" @swap="startSwap"
       />
     </div>
 
@@ -392,11 +410,14 @@ async function deletePastNow() {
           </div>
         </template>
       </div>
-      <div v-else class="row endacts" data-workout-end>
-        <button type="button" class="btn secondary t-bodys" data-workout-discard @click="discard"><Icon name="trash" :size="16" /> Discard</button>
-        <button type="button" class="btn primary t-bodys fill" :disabled="workout.saving" data-workout-end-now @click="finish()">
-          <span class="tnum">{{ endWhen ? `${endLabel} · ${endWhen}` : endLabel }}</span>
-        </button>
+      <div v-else class="toolfoot">
+        <WorkoutTools v-if="showTools" :timeline="(timeline as any)" :exercises="active.exercises" :workout-id="active.id" @exercise="addAt" />
+        <div class="row endacts" data-workout-end>
+          <button type="button" class="btn secondary t-bodys" data-workout-discard @click="discard"><Icon name="trash" :size="16" /> Discard</button>
+          <button type="button" class="btn primary t-bodys fill" :disabled="workout.saving" data-workout-end-now @click="finish()">
+            <span class="tnum">{{ endWhen ? `${endLabel} · ${endWhen}` : endLabel }}</span>
+          </button>
+        </div>
       </div>
     </template>
   </BottomSheet>
@@ -438,5 +459,8 @@ html.dt-xl .endacts .btn { flex-basis: 100%; }
 .best :deep(svg) { flex: none; align-self: center; }
 /* The workout scrolls without a scrollbar beside the timeline. */
 .wsheet :deep(.sheet-body) { scrollbar-width: none; }
+/* The tools float over the bottom of the timeline: room under it so its + clears them. */
+.wsheet.tooled :deep(.sheet-body) { padding-bottom: 96px; }
+.toolfoot { position: relative; }
 .wsheet :deep(.sheet-body::-webkit-scrollbar) { display: none; }
 </style>

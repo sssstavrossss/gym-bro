@@ -39,6 +39,11 @@ function follow() {
   if (frontEl.value) frontHeight.value = frontEl.value.offsetHeight;
   frame = ui.toasts.length ? requestAnimationFrame(follow) : 0;
 }
+// Measured as the first toast is made, before it's drawn, so it comes in at its spot rather than sliding up to it
+// over a bar it would cover.
+watch(() => ui.toasts.length > 0, (any) => {
+  if (any && !frame) floor.value = measureFloor();
+}, { flush: "sync" });
 watch(() => ui.toasts.length > 0, (any) => {
   if (any && !frame) frame = requestAnimationFrame(follow);
 }, { immediate: true, flush: "post" });

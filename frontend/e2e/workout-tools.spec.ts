@@ -1,0 +1,131 @@
+import { expect, test, type Locator, type Page } from "@playwright/test";
+import { addToWorkout } from "./timeline";
+
+// The workout's tools (README, *Tools*): a strip of pieces dragged onto the timeline. A drag adds or changes
+// something where it lands, a drag back to the footer puts the tool back, and a tap only says what it does.
+
+function headers(oid: string) {
+  return { "X-Test-Oid": oid, "X-Test-Name": "Test User", "Content-Type": "application/json" };
+}
+
+test.use({ viewport: { width: 390, height: 844 } });
+
+async function setup(page: Page): Promise<void> {
+  const oid = `e2e-tools-${Date.now()}-${test.info().project.name}`;
+  const when = await page.evaluate(() => {
+    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+    const today = new Intl.DateTimeFormat("en-CA", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+    return { zone, today };
+  });
+  expect((await page.request.put(`/api/weigh-ins/${when.today}`, { headers: headers(oid), data: { kg: 83.6, timeZone: when.zone } })).ok()).toBeTruthy();
+  const profile = await page.request.put("/api/profile", {
+    headers: headers(oid),
+    data: {
+      sex: "male", birthYear: 1990, heightCm: 180, activity: "moderate", goal: "lose",
+      rateKgPerWeek: 0.5, goalWeightKg: 80, proteinSetting: "normal", proteinGramsPerKg: 2,
+      fatSetting: "normal", fatPercent: 25, timeZone: when.zone,
+    },
+  });
+  expect(profile.ok(), await profile.text()).toBeTruthy();
+  await page.addInitScript((id) => {
+    sessionStorage.setItem("gymbro-e2e", "1");
+    sessionStorage.setItem("gymbro-e2e-oid", id);
+  }, oid);
+}
+
+/** Picks a tool up from the strip and moves it to (x, y) with the mouse, leaving it held. */
+async function lift(page: Page, tool: string, x: number, y: number): Promise<void> {
+  const box = (await page.locator(`[data-tool="${tool}"]`).boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(x, y, { steps: 12 });
+}
+
+/** Where a row is once it has stopped moving (rows slide back after a drop). */
+async function middle(row: Locator): Promise<{ x: number; y: number; bottom: number; top: number }> {
+  let box = (await row.boundingBox())!;
+  await expect.poll(async () => {
+    const next = (await row.boundingBox())!;
+    const still = next.y === box.y;
+    box = next;
+    return still;
+  }, { intervals: [100] }).toBe(true);
+  return { x: box.x + box.width / 2, y: box.y + box.height / 2, top: box.y, bottom: box.y + box.height };
+}
+
+test("tools drag onto the timeline: a set goes in where it's let go, a set goes to failure, a tool dropped on the footer goes back, a tap only says what it does", async ({ page }) => {
+  await page.goto("/");
+  await setup(page);
+  await page.goto("/train");
+  await page.getByRole("button", { name: "Empty workout" }).click();
+  await addToWorkout(page, "add-exercise");
+  const adding = page.getByRole("dialog", { name: "Add exercise" });
+  await adding.getByLabel("Search exercises").fill("barbell bench press");
+  await adding.getByRole("button", { name: "Add Barbell Bench Press - Medium Grip", exact: true }).click();
+
+  const workout = page.getByRole("dialog", { name: "Workout" });
+  const bench = "barbell-bench-press-medium-grip";
+  const sets = workout.locator(`[data-set][data-exercise="${bench}"]`);
+  await expect(page.locator("[data-tools]")).toBeVisible();
+  // The first workouts say how the tools work.
+  await expect(page.locator("[data-tools-hint]")).toHaveText("Drag a tool onto the timeline");
+  const count = await sets.count();
+
+  // A tap says what the tool does, and does nothing.
+  await page.locator('[data-tool="drop"]').click();
+  await expect(page.locator("[data-tools-hint]")).toContainText("Drop set · A lighter set straight after one");
+  await expect(sets).toHaveCount(count);
+
+  // A set, held just under the first set: a shadow opens there and says what it adds; let go, it's in.
+  const first = await middle(workout.locator('[data-row^="set:"]').nth(0));
+  await lift(page, "set", first.x, first.bottom + 6);
+  await expect(page.locator("[data-tool-shadow]")).toBeVisible();
+  await expect(page.locator("[data-tool-note]")).toContainText("Add a set after Set 1 of Barbell Bench Press");
+  await expect(page.locator("[data-tool-bin]")).toHaveText(/Drop here to put it back/);
+  await page.mouse.up();
+  await expect(sets).toHaveCount(count + 1);
+  await expect(page.locator(".toast").filter({ hasText: "Added a set" })).toBeVisible();
+  await expect(page.locator("[data-tool-shadow]")).toHaveCount(0);
+
+  // To failure, held over a set: the row says RIR 0; let go, the set is taken to failure.
+  const second = await middle(workout.locator('[data-row^="set:"]').nth(1));
+  await lift(page, "failure", second.x, second.y);
+  await expect(page.locator("[data-tool-badge]")).toHaveText("RIR 0");
+  await page.mouse.up();
+  await expect(page.locator(".toast").filter({ hasText: "To failure" })).toBeVisible();
+  await expect(workout.locator('[data-row^="set:"]').nth(1)).toContainText(/RIR\s*0/);
+
+  // Taken back down to the footer, a tool goes back and nothing changes.
+  const end = (await page.locator("[data-workout-end]").boundingBox())!;
+  await lift(page, "set", end.x + end.width / 2, end.y + end.height / 2);
+  await expect(page.locator("[data-tool-bin]")).toHaveText(/Let go to put it back/);
+  await page.mouse.up();
+  await expect(page.locator("[data-tool-bin]")).toHaveCount(0);
+  await expect(sets).toHaveCount(count + 1);
+});
+
+test("an exercise dragged in goes where it was let go, once it's picked", async ({ page }) => {
+  await page.goto("/");
+  await setup(page);
+  await page.goto("/train");
+  await page.getByRole("button", { name: "Empty workout" }).click();
+  await addToWorkout(page, "add-exercise");
+  const adding = page.getByRole("dialog", { name: "Add exercise" });
+  await adding.getByLabel("Search exercises").fill("barbell bench press");
+  await adding.getByRole("button", { name: "Add Barbell Bench Press - Medium Grip", exact: true }).click();
+
+  const workout = page.getByRole("dialog", { name: "Workout" });
+  const heading = await middle(workout.locator('[data-row^="ex:"]').first());
+  await lift(page, "exercise", heading.x, heading.top + 2);
+  await expect(page.locator("[data-tool-note]")).toContainText("Add an exercise before Barbell Bench Press");
+  await page.mouse.up();
+
+  await expect(adding).toBeVisible();
+  await adding.getByLabel("Search exercises").fill("bent over barbell row");
+  await adding.getByRole("button", { name: "Add Bent Over Barbell Row", exact: true }).click();
+  await expect(adding).toHaveCount(0);
+  await expect.poll(async () => {
+    const order = await workout.locator("[data-workout-exercise]").evaluateAll((all) => all.map((el) => el.getAttribute("data-workout-exercise")));
+    return order.filter((id, at) => order.indexOf(id) === at);
+  }).toEqual(["bent-over-barbell-row", "barbell-bench-press-medium-grip"]);
+});

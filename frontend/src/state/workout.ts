@@ -362,6 +362,13 @@ export function setSetType(key: string, index: number, type: SetType): void {
   set.type = type;
   save();
 }
+/** A set dragged in from the tools (lib/workoutTools.ts): `set` goes in at `index`, not ticked off. */
+export function insertSet(key: string, index: number, set: DraftSet): void {
+  const exercise = find(key);
+  if (!exercise) return;
+  exercise.sets.splice(Math.max(0, Math.min(index, exercise.sets.length)), 0, { ...set, doneAt: null });
+  save();
+}
 /** From a set's menu: the same numbers again, right after it, not ticked off. */
 export function duplicateSet(key: string, index: number): void {
   const exercise = find(key);
@@ -506,6 +513,23 @@ export function setExercises(exercises: DraftExercise[]): DraftExercise[] {
   active.exercises = exercises;
   save();
   return before;
+}
+
+/**
+ * An exercise just added, put where the Exercise tool was dropped: before `before` (at the end when null), in `part`,
+ * on its own.
+ */
+export function placeExercise(key: string, before: string | null, part: WorkoutPart | null): void {
+  const active = editing();
+  const exercise = active?.exercises.find((each) => each.key === key);
+  if (!active || !exercise) return;
+  const rest = active.exercises.filter((each) => each !== exercise);
+  const at = before ? rest.findIndex((each) => each.key === before) : -1;
+  exercise.part = part ?? null;
+  exercise.superset = false;
+  rest.splice(at < 0 ? rest.length : at, 0, exercise);
+  active.exercises = rest;
+  save();
 }
 
 /** Joins an exercise to the one before it as a superset, or splits it off. */

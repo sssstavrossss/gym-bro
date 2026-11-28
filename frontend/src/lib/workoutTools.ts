@@ -1,0 +1,245 @@
+// The workout's tools (README, *Tools*; docs/training.md, decision 17): seven pieces in a strip over the footer that are
+// dragged onto the timeline. A tool that adds (an exercise, a set, warm-ups, a drop set) opens a shadow row where it
+// would land; a tool that changes a row (to failure, superset, rest) lights the row it's over and shows the change on
+// it. This file says where each tool fits and what a drop does, from the timeline's rows (lib/timeline.ts) and the
+// exercises; components/WorkoutTools.vue does the dragging. A tap on a tool only says what it does: the + at the end
+// of the timeline (and each branch's + Set) covers the quick adds.
+
+import { setName } from "./setEntry";
+import type { ExerciseMeasure } from "./exercises";
+import type { Lane, TimelineRow } from "./timeline";
+import { canJoin, emptySet, exerciseGroups, measureFields, samePart, type DraftExercise, type DraftSet, type WorkoutPart } from "./workout";
+
+export type ToolId = "exercise" | "set" | "warmup" | "drop" | "failure" | "superset" | "rest";
+
+export interface Tool {
+  id: ToolId;
+  icon: string;
+  label: string;
+  /** Under its icon in the strip. */
+  short: string;
+  /** What it does, on the footer while it's held. */
+  about: string;
+  /** Adds a row (and opens a shadow row where it lands), or changes one. */
+  adds: boolean;
+  /** At the top of the timeline while it's held over nowhere it fits. */
+  aim: string;
+}
+
+export const TOOLS: readonly Tool[] = [
+  { id: "exercise", icon: "dumbbell", label: "Exercise", short: "Exercise", adds: true, about: "Goes between two exercises; you pick which when you let go", aim: "Drop it between two exercises" },
+  { id: "set", icon: "plus", label: "Set", short: "Set", adds: true, about: "A copy of the set it lands after", aim: "Drop it after a set" },
+  { id: "warmup", icon: "flame", label: "Warm-up", short: "Warm-up", adds: true, about: "Sets that ramp up to the first working weight", aim: "Drop it on an exercise you haven't started" },
+  { id: "drop", icon: "stairs", label: "Drop set", short: "Drop", adds: true, about: "A lighter set straight after one, at about 80%", aim: "Drop it after a set with a weight" },
+  { id: "failure", icon: "bolt", label: "To failure", short: "Failure", adds: false, about: "Takes a set to failure: RIR 0", aim: "Drop it on a set" },
+  { id: "superset", icon: "link", label: "Superset", short: "Superset", adds: false, about: "Joins an exercise with the one above it", aim: "Drop it on an exercise" },
+  { id: "rest", icon: "timer", label: "Rest", short: "Rest", adds: false, about: "The rest after each set of an exercise", aim: "Drop it on an exercise" },
+];
+
+export function toolById(id: string): Tool | undefined {
+  return TOOLS.find((tool) => tool.id === id);
+}
+
+/** What a drop does. */
+export type ToolAction =
+  /** Opens Add exercise; the one picked goes before `before` (at the end when null), in `part`. */
+  | { type: "exercise"; before: string | null; part: WorkoutPart | null }
+  /** A set (or a drop set) into an exercise's sets at `at`. */
+  | { type: "insert"; exercise: string; at: number; set: DraftSet }
+  | { type: "warmup"; exercise: string }
+  | { type: "failure"; exercise: string; index: number }
+  | { type: "superset"; exercise: string }
+  | { type: "rest"; exercise: string };
+
+/** The row a tool that adds would open where it lands. */
+export interface ToolShadow {
+  kind: "set" | "exercise";
+  icon: string;
+  kg?: number | null;
+  reps?: number | null;
+  text?: string;
+  tag?: string;
+}
+
+/** A place a tool that adds can go: against the top or the bottom edge of a row of the timeline. */
+export interface ToolSpot {
+  row: string;
+  edge: "top" | "bottom";
+  lane: Lane;
+  wide: boolean;
+  note: string;
+  shadow: ToolShadow;
+  action: ToolAction;
+}
+
+/** A tool that changes a row, over a row it fits: what the drop would do, and the change shown on the row. */
+export interface ToolMark {
+  note: string;
+  badge: string;
+  action: ToolAction;
+}
+
+export interface ToolContext {
+  nameOf: (exerciseId: string) => string;
+  measureOf: (exerciseId: string) => ExerciseMeasure;
+  /** The rest after each of an exercise's sets, in seconds. */
+  restOf: (exercise: DraftExercise) => number;
+}
+
+/** "Barbell Bench Press - Medium Grip" reads "Barbell Bench Press" in a note. */
+const short = (exercise: DraftExercise, context: ToolContext) => context.nameOf(exercise.exerciseId).replace(/ - .*$/, "");
+const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.max(0, Math.round(seconds % 60))).padStart(2, "0")}`;
+/** A drop set's weight: about 80% of the set it drops from, to the nearest 2.5 kg. */
+export const dropKg = (kg: number | null) => (kg == null ? null : Math.round((kg * 0.8) / 2.5) * 2.5);
+
+/** A copy of a set to add: its numbers, not ticked off. A drop set's copy copies the set it drops from. */
+function copyOf(sets: readonly DraftSet[], index: number): DraftSet {
+  let from = index;
+  while (from > 0 && sets[from].type === "drop") from--;
+  const set = sets[from];
+  return { ...emptySet(set.type === "drop" ? "working" : set.type), kg: set.kg, reps: set.reps, rir: set.rir, seconds: set.seconds, metres: set.metres };
+}
+
+/**
+ * Where a tool that adds could go. Never between two sets already done (done sets keep the order they were done
+ * in), nor between a set and its drop sets, nor above an exercise already started. Clocked blocks keep their own sets.
+ */
+export function toolSpots(id: ToolId, rows: readonly TimelineRow[], exercises: readonly DraftExercise[], context: ToolContext): ToolSpot[] {
+  const byKey = new Map(exercises.map((exercise) => [exercise.key, exercise]));
+  const runs = exerciseGroups(exercises);
+  const runOf = (key: string) => runs.find((run) => run.some((exercise) => exercise.key === key)) ?? [];
+  const weights = (exercise: DraftExercise) => context.measureOf(exercise.exerciseId) === "weight_reps";
+  const out: ToolSpot[] = [];
+  // After a set: under the rest that follows it, where the next set starts.
+  const after = (at: number) => {
+    const next = rows[at + 1];
+    const row = rows[at];
+    return next && row.type === "set" && (next.type === "rest" || (next.type === "pause" && next.exercise === row.exercise && next.index === row.index)) ? next.key : row.key;
+  };
+
+  if (id === "exercise") {
+    // Below the last exercise started, before each run, and at the end.
+    let lastStarted = -1;
+    runs.forEach((run, at) => { if (run.some((exercise) => exercise.sets.some((set) => set.doneAt))) lastStarted = at; });
+    runs.forEach((run, at) => {
+      if (at <= lastStarted) return;
+      const head = run[0];
+      const row = rows.find((each) => each.key === `run:${head.key}`) ?? rows.find((each) => each.key === `ex:${head.key}`);
+      if (!row) return;
+      out.push({
+        row: row.key, edge: "top", lane: 1, wide: false, note: `Add an exercise before ${short(head, context)}`,
+        shadow: { kind: "exercise", icon: "dumbbell", text: "New exercise", tag: "You pick it next" },
+        action: { type: "exercise", before: head.key, part: head.part ?? null },
+      });
+    });
+    const last = exercises[exercises.length - 1];
+    out.push({
+      row: "add", edge: "top", lane: 1, wide: false, note: last ? "Add an exercise at the end" : "Add the first exercise",
+      shadow: { kind: "exercise", icon: "dumbbell", text: "New exercise", tag: "You pick it next" },
+      action: { type: "exercise", before: null, part: last?.part ?? null },
+    });
+    return out;
+  }
+
+  rows.forEach((row, at) => {
+    if (id === "warmup" && row.type === "exercise") {
+      const exercise = byKey.get(row.exercise);
+      if (!exercise || runOf(exercise.key).length > 1 || exercise.timed || exercise.part || !weights(exercise)) return;
+      if (exercise.sets.some((set) => set.type === "warmup" || set.doneAt)) return;
+      const work = exercise.sets.find((set) => set.type === "working" && set.kg != null)?.kg;
+      out.push({
+        row: row.key, edge: "bottom", lane: row.lane, wide: !!row.wide, note: `Warm up for ${short(exercise, context)}`,
+        shadow: { kind: "set", icon: "flame", text: "Warm-up sets", tag: work != null ? `up to ${work} kg` : undefined },
+        action: { type: "warmup", exercise: exercise.key },
+      });
+      return;
+    }
+    // In a superset or a circuit the sets go in rounds, so a set more goes at the end, by each exercise's own +.
+    if (id === "set" && row.type === "addset") {
+      const exercise = byKey.get(row.exercise);
+      if (!exercise || runOf(exercise.key).length < 2 || !exercise.sets.length) return;
+      out.push({
+        row: row.key, edge: "top", lane: row.lane, wide: !!row.wide, note: `Add a set to ${short(exercise, context)}`,
+        shadow: { kind: "set", icon: "plus", ...numbers(copyOf(exercise.sets, exercise.sets.length - 1)) },
+        action: { type: "insert", exercise: exercise.key, at: exercise.sets.length, set: copyOf(exercise.sets, exercise.sets.length - 1) },
+      });
+      return;
+    }
+    if ((id !== "set" && id !== "drop") || row.type !== "set") return;
+    const exercise = byKey.get(row.exercise);
+    const set = exercise?.sets[row.index];
+    if (!exercise || !set || runOf(exercise.key).length > 1 || runOf(exercise.key)[0]?.timed) return;
+    const next = exercise.sets[row.index + 1];
+    // Not between done sets, nor inside a set and its drop sets.
+    if (next?.doneAt || next?.type === "drop") return;
+    if (id === "set") {
+      // One more warm-up goes after the last of them.
+      if (set.type === "warmup" && next?.type === "warmup") return;
+      const copy = copyOf(exercise.sets, row.index);
+      out.push({
+        row: after(at), edge: "bottom", lane: row.lane, wide: !!row.wide, note: `Add a set after ${setName(exercise.sets, row.index)} of ${short(exercise, context)}`,
+        shadow: { kind: "set", icon: copy.type === "warmup" ? "flame" : "plus", ...numbers(copy) },
+        action: { type: "insert", exercise: exercise.key, at: row.index + 1, set: copy },
+      });
+      return;
+    }
+    if (set.type === "warmup" || !weights(exercise)) return;
+    const kg = dropKg(set.kg);
+    const drop: DraftSet = { ...emptySet("drop"), kg, reps: set.reps };
+    out.push({
+      row: after(at), edge: "bottom", lane: row.lane, wide: !!row.wide, note: `Drop set after ${set.kg ?? "–"} kg × ${set.reps ?? "–"}`,
+      shadow: { kind: "set", icon: "stairs", kg, reps: set.reps, tag: "Drop set" },
+      action: { type: "insert", exercise: exercise.key, at: row.index + 1, set: drop },
+    });
+  });
+  return out;
+}
+
+const numbers = (set: DraftSet) => ({ kg: set.kg, reps: set.reps });
+
+/** What a tool that changes a row would do to `row`, or null where it doesn't fit. */
+export function toolMark(id: ToolId, row: TimelineRow, exercises: readonly DraftExercise[], context: ToolContext): ToolMark | null {
+  const runs = exerciseGroups(exercises);
+  const runOf = (key: string) => runs.find((run) => run.some((exercise) => exercise.key === key)) ?? [];
+  if (id === "failure") {
+    if (row.type !== "set") return null;
+    const exercise = exercises.find((each) => each.key === row.exercise);
+    const set = exercise?.sets[row.index];
+    if (!exercise || !set || set.type === "warmup" || set.rir === 0 || !measureFields(context.measureOf(exercise.exerciseId)).includes("rir")) return null;
+    const name = setName(exercise.sets, row.index);
+    return { note: `Take ${name} of ${short(exercise, context)} to failure`, badge: "RIR 0", action: { type: "failure", exercise: exercise.key, index: row.index } };
+  }
+  if (row.type !== "exercise") return null;
+  const exercise = exercises.find((each) => each.key === row.exercise);
+  if (!exercise) return null;
+  const run = runOf(exercise.key);
+  if (run[0]?.timed) return null;
+  if (id === "rest") {
+    return { note: `Change the rest for ${short(exercise, context)}`, badge: `Rest ${clock(context.restOf(exercise))} ›`, action: { type: "rest", exercise: exercise.key } };
+  }
+  if (id !== "superset" || run.length > 1) return null;
+  // As the exercise's menu offers it: with the one before, in the same part, never with itself.
+  const before = exercises[exercises.indexOf(exercise) - 1];
+  if (!before || !samePart(before, exercise) || !canJoin(before, exercise) || runOf(before.key)[0]?.timed) return null;
+  return {
+    note: `Superset ${short(exercise, context)} with ${short(before, context)}`, badge: `With ${short(before, context)}`,
+    action: { type: "superset", exercise: exercise.key },
+  };
+}
+
+/** The spot whose shadow (`room` tall, from its edge `y`) would be centred nearest to the tool at `at`. */
+export function nearestSpot<T extends { y: number }>(spots: readonly T[], at: number, room: number): T | null {
+  let best: T | null = null;
+  for (const spot of spots) if (!best || Math.abs(spot.y + room / 2 - at) < Math.abs(best.y + room / 2 - at)) best = spot;
+  return best;
+}
+
+/** The line over the strip ("Drag a tool onto the timeline") shows for the first few workouts only. */
+export const HINT_WORKOUTS = 3;
+export interface HintSeen { count: number; last: string }
+/** Counts the workout `id` once, and says whether the hint shows in it. */
+export function seeHint(seen: HintSeen | null, id: string): { seen: HintSeen; show: boolean } {
+  const before = seen ?? { count: 0, last: "" };
+  const next = before.last === id ? before : { count: before.count + 1, last: id };
+  return { seen: next, show: next.count <= HINT_WORKOUTS };
+}

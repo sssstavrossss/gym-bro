@@ -38,6 +38,9 @@ async function setup(page: Page): Promise<void> {
  * make room, and lets go unless `keep`.
  */
 async function drag(page: Page, from: Locator, to: Locator, at: number, keep = false): Promise<void> {
+  // Picked up clear of the tools strip, which floats over the bottom of the timeline.
+  await from.evaluate((el) => el.scrollIntoView({ block: "center" }));
+  await page.waitForTimeout(100);
   const start = (await from.boundingBox())!;
   const x = start.x + 100;
   await page.mouse.move(x, start.y + start.height / 2);
