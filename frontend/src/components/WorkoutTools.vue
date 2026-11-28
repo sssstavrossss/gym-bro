@@ -8,7 +8,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } 
 import Icon from "./Icon.vue";
 import type { TimelineRow } from "../lib/timeline";
 import type { DraftExercise, WorkoutPart } from "../lib/workout";
-import { foldedHead, nearestSpot, opensFor, seeHint, SPRING_MS, TOOLS, toolMark, toolSpots, type HintSeen, type Tool, type ToolAction, type ToolContext, type ToolMark, type ToolSpot } from "../lib/workoutTools";
+import { foldedHead, nearestSpot, opensFor, runRows, seeHint, spotsInside, SPRING_MS, TOOLS, toolMark, toolSpots, type HintSeen, type Tool, type ToolAction, type ToolContext, type ToolMark, type ToolSpot } from "../lib/workoutTools";
 import { exerciseItem, exerciseRest, addWarmups, insertSet, setExercises, setValue } from "../state/workout";
 import { clearToolView, toolView } from "../state/workoutTools";
 import { toast } from "../ui";
@@ -107,6 +107,8 @@ const drag = reactive({
 });
 let springTimer = 0;
 let springHead = "";
+/** The run the tool just opened: it aims only inside it until it leaves it, so it doesn't land just above it. */
+let aimInside = "";
 let pending: { tool: Tool; x: number; y: number; id: number; touch: boolean } | null = null;
 let holdTimer = 0;
 let raf = 0;
@@ -155,8 +157,16 @@ function paint() {
       ? (list.querySelector<HTMLElement>(":scope > li.exercise")?.offsetHeight ?? 64)
       : (list.querySelector<HTMLElement>(":scope > li.set:not(.now)")?.offsetHeight ?? 44);
     const inside = !drag.away && y > box.top - 24 && y < box.bottom + 24;
+    let found = inside ? toolSpots(tool.id, rows, props.exercises, context) : [];
+    if (aimInside) {
+      const own = runRows(aimInside, rows);
+      const first = own.length ? rowEl(own[0].key) : null;
+      const last = own.length ? rowEl(own[own.length - 1].key) : null;
+      if (first && last && y >= edges(first).top - 8 && y <= edges(last).bottom + 8) found = spotsInside(found, aimInside, rows);
+      else aimInside = "";
+    }
     const spots = inside
-      ? toolSpots(tool.id, rows, props.exercises, context).flatMap((spot) => {
+      ? found.flatMap((spot) => {
         const el = rowEl(spot.row);
         if (!el) return [];
         const at = edges(el);
@@ -198,6 +208,7 @@ function spring(head: string | null, row: TimelineRow | null) {
   springTimer = window.setTimeout(async () => {
     if (!drag.tool || springHead !== head) return;
     props.timeline?.springOpen(head);
+    aimInside = head;
     springHead = "";
     toolView.spring = "";
     drag.waiting = "";
@@ -257,6 +268,7 @@ function clear() {
   cancelAnimationFrame(raf);
   window.clearTimeout(springTimer);
   springHead = "";
+  aimInside = "";
   listen(false);
   clearToolView();
   document.documentElement.classList.remove("tool-held");

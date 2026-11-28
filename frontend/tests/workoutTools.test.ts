@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { timelineRows } from "../src/lib/timeline";
 import { emptySet, type DraftExercise, type DraftSet } from "../src/lib/workout";
-import { dropKg, foldedHead, nearestSpot, opensFor, seeHint, toolMark, toolSpots, type ToolContext, type ToolId } from "../src/lib/workoutTools";
+import { dropKg, foldedHead, nearestSpot, opensFor, runRows, spotsInside, seeHint, toolMark, toolSpots, type ToolContext, type ToolId } from "../src/lib/workoutTools";
 
 const done = (kg: number, reps: number, type: DraftSet["type"] = "working"): DraftSet => ({ ...emptySet(type), kg, reps, doneAt: "2026-11-28T18:00:00Z" });
 const todo = (kg: number | null = null, reps: number | null = null, type: DraftSet["type"] = "working"): DraftSet => ({ ...emptySet(type), kg, reps });
@@ -162,6 +162,15 @@ describe("a folded exercise a tool waits on", () => {
     for (const id of ["exercise", "warmup", "superset", "rest"] as ToolId[]) expect(opens(id, list, "row")).toBe(false);
     expect(opens("drop", [ex("pull", [todo(null, 8)])], "pull")).toBe(false);
     expect(opens("set", [ex("plank", [todo(), todo()], { timed: { format: "emom", minutes: 10 } as never })], "plank")).toBe(false);
+  });
+
+  it("once it opens, aims only inside it: a set goes among its sets, not after the exercise above", () => {
+    const list = [ex("bench", [done(80, 8), todo(80, 8)]), ex("row", [todo(60, 10), todo(60, 10)]), ex("pull", [todo()])];
+    const rows = rowsOf(list);
+    expect(runRows("row", rows).map((row) => row.key)).toEqual(["ex:row", "set:row:0", "pause:row:0", "set:row:1", "addset:row", "merge:row"]);
+    const found = spotsInside(toolSpots("set", rows, list, context), "row", rows);
+    expect(found.map((spot) => spot.row)).toEqual(["pause:row:0", "set:row:1"]);
+    expect(spots("set", list).map((spot) => spot.row)).toContain("set:bench:1");
   });
 
   it("knows a folded heading, an exercise's or a superset's, from an open one", () => {

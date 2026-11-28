@@ -255,6 +255,23 @@ export function opensFor(id: ToolId, head: string, openRows: readonly TimelineRo
   return openRows.some((row) => inside(row) && !!toolMark(id, row, exercises, context));
 }
 
+/**
+ * A run's own rows (by its first exercise's key): its heading, its exercises and their sets, rests and + Set, down to
+ * where it merges back. Once a tool opens a run, these are where it aims until it leaves them.
+ */
+export function runRows(head: string, rows: readonly TimelineRow[]): TimelineRow[] {
+  const keys = new Set(rows.flatMap((row) => (row.type === "exercise" && row.head === head ? [row.exercise] : [])));
+  return rows.filter((row) =>
+    ((row.type === "run" || row.type === "exercise" || row.type === "merge" || row.type === "knot") && row.head === head)
+    || ("exercise" in row && keys.has(row.exercise)));
+}
+
+/** The spots a tool has inside a run it opened: there, and nowhere else, while the tool stays over the run. */
+export function spotsInside<T extends { row: string }>(spots: readonly T[], head: string, rows: readonly TimelineRow[]): T[] {
+  const own = new Set(runRows(head, rows).filter((row) => row.type !== "exercise" && row.type !== "run").map((row) => row.key));
+  return spots.filter((spot) => own.has(spot.row));
+}
+
 /** The run a folded heading row stands for (an exercise's heading, or a superset's), or null. */
 export function foldedHead(row: TimelineRow | null, rows: readonly TimelineRow[]): string | null {
   if (!row || (row.type !== "exercise" && row.type !== "run")) return null;
