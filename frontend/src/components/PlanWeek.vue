@@ -4,8 +4,8 @@ import { blockNote, dayNames, eachMinutes, mobilityLine, splitLabel, WEEKDAYS, w
 import { exercises } from "../state/exercises";
 
 // What a plan makes, before it starts: its split and block, the week, and each workout with its days and exercises.
-// New plan and Explore → Plans show it.
-const props = defineProps<{ preview: PlanPreview; weekdays: number[]; minutes: number }>();
+// New plan and Explore → Plans show it. New plan has its day picker right above, so it leaves out the week's strip.
+const props = withDefaults(defineProps<{ preview: PlanPreview; weekdays: number[]; minutes: number; strip?: boolean }>(), { strip: true });
 
 const nameOf = (id: string) => exercises.items.find((item) => item.id === id)?.name ?? id;
 const days = computed(() => workoutDays(props.weekdays, props.preview.workouts.length));
@@ -23,7 +23,7 @@ const week = computed(() => WEEKDAYS.map((day, index) => {
       <div><dt class="t-capn c2">Block</dt><dd class="t-bodys">{{ preview.blockWeeks }} weeks</dd></div>
       <div><dt class="t-capn c2">Each</dt><dd class="t-bodys">~{{ eachMinutes(preview.workouts, minutes) }} min</dd></div>
     </dl>
-    <ol class="wkstrip" aria-label="Your week" data-plan-week>
+    <ol v-if="strip" class="wkstrip" aria-label="Your week" data-plan-week>
       <li v-for="day in week" :key="day.day" class="wkday" :data-state="day.name ? 'planned' : 'rest'">
         <span class="wkdisc t-bodys" aria-hidden="true">{{ day.letter }}</span>
         <span class="sr-only">{{ day.label }}</span>

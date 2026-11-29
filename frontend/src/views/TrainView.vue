@@ -2,16 +2,15 @@
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import Icon from "../components/Icon.vue";
 import OfflineLine from "../components/OfflineLine.vue";
-import Segmented from "../components/Segmented.vue";
 import { todayInZone } from "../lib/dates";
 import { EXERCISE_AREAS } from "../lib/exercises";
-import { answersOf, dayLabel, GOALS, mobilityLine, nextLine, PLAN_KINDS, planLine, projectDays, splitFor, splitLabel, toggled, upNext, WEEKDAYS, weekLine, workoutLine } from "../lib/plan";
+import { answersOf, dayLabel, mobilityLine, nextLine, PLAN_KINDS, planLine, projectDays, upNext, weekLine, workoutLine } from "../lib/plan";
 import { planBehindLine, trainingChanges, trainingFrom, usingLine } from "../lib/training";
 import { lastWorkout, repeatName, startText, trainCards, weekDiscs } from "../lib/train";
 import { historyLine, shortDay, workoutStatus, workoutTotals } from "../lib/workout";
 import { describe, loadDescribe } from "../state/describe";
 import { exercises, loadExercises } from "../state/exercises";
-import { loadPlan, plan, planDraft } from "../state/plan";
+import { loadPlan, plan } from "../state/plan";
 import { training } from "../state/training";
 import { deviceTimeZone } from "../state/profile";
 import { loadHistory, newPast, openPast, quickStart, readyQuickAdd, repeatWorkout, skipPlanWorkout, startPlanWorkout, unskipPlanWorkout, workout, workoutHistory } from "../state/workout";
@@ -67,12 +66,8 @@ async function repeat() {
 }
 const areas = EXERCISE_AREAS.filter((area) => area.id !== "all");
 
-// Make a plan: the split follows the goal and the days. A plan needs a day, so the last one stays on.
-const draftSplit = computed(() => splitFor(planDraft.weekdays.length, planDraft.goal));
-function toggleDay(day: number) {
-  const next = toggled(planDraft.weekdays, day, [0, 1, 2, 3, 4, 5, 6]);
-  if (next.length) planDraft.weekdays = next;
-}
+/** Something logged, saved or waiting to send: Import offers more of it rather than asking if you trained before. */
+const hasHistory = computed(() => workoutHistory.rows.length > 0 || workout.pending.length > 0);
 
 // Up next: the plan's next workout, counting finished ones still waiting to send.
 const next = computed(() => {
@@ -165,6 +160,20 @@ function logPast() {
       <button type="button" class="btn sm primary t-label" @click="openWorkout()"><Icon name="play" :size="14" /> Resume</button>
     </section>
 
+    <!-- Start one now: empty, described in words, or the last one again. Home's "Log your first food today" shape. -->
+    <div v-if="cards.start" class="card prompt row" data-start-workout>
+      <span class="tdisc" aria-hidden="true"><Icon name="bolt" :size="18" /></span>
+      <button type="button" class="ptext col grow" @click="start">
+        <span class="t-bodys">{{ startCopy.title }}</span>
+        <span class="t-capn c2">{{ startCopy.caption }}</span>
+      </button>
+      <span class="apill" role="group" :aria-label="startCopy.title">
+        <button type="button" aria-label="Empty workout" data-start-empty @click="start"><Icon name="plus" :size="16" :sw="2.6" /></button>
+        <button v-if="describe.available" type="button" aria-label="Describe a workout" data-start-describe @click="startDescribed"><Icon name="sparkle" :size="16" /></button>
+        <button v-if="again" type="button" :aria-label="`Repeat ${repeatName(again)}`" :disabled="repeating" data-start-repeat @click="repeat"><Icon name="refresh" :size="16" /></button>
+      </span>
+    </div>
+
     <!-- Up next: the plan's next workout, with this week above it. -->
     <section v-if="plan.current && next" class="card" aria-labelledby="next-title" data-up-next :data-position="next.position">
       <div class="row thead">
@@ -193,20 +202,6 @@ function logPast() {
       </div>
     </section>
 
-    <!-- Start one now: empty, described in words, or the last one again. Home's "Log your first food today" shape. -->
-    <div v-if="cards.start" class="card prompt row" data-start-workout>
-      <span class="tdisc" aria-hidden="true"><Icon name="bolt" :size="18" /></span>
-      <button type="button" class="ptext col grow" @click="start">
-        <span class="t-bodys">{{ startCopy.title }}</span>
-        <span class="t-capn c2">{{ startCopy.caption }}</span>
-      </button>
-      <span class="apill" role="group" :aria-label="startCopy.title">
-        <button type="button" aria-label="Empty workout" data-start-empty @click="start"><Icon name="plus" :size="16" :sw="2.6" /></button>
-        <button v-if="describe.available" type="button" aria-label="Describe a workout" data-start-describe @click="startDescribed"><Icon name="sparkle" :size="16" /></button>
-        <button v-if="again" type="button" :aria-label="`Repeat ${repeatName(again)}`" :disabled="repeating" data-start-repeat @click="repeat"><Icon name="refresh" :size="16" /></button>
-      </span>
-    </div>
-
     <section v-if="plan.current" class="card" aria-labelledby="plan-title" data-plan-card>
       <div class="row thead">
         <span class="col grow g2">
@@ -229,77 +224,15 @@ function logPast() {
         </li>
       </ol>
     </section>
-    <!-- Make a plan: goal and days here, the rest from Your training. See my plan shows it before it starts. -->
-    <section v-else-if="cards.makePlan" class="card" aria-labelledby="plan-title" data-plan-card>
-      <div class="row thead">
-        <h2 id="plan-title" class="section-title c2 grow m0">Make a plan</h2>
-        <span class="t-capn c3">Gets harder week by week</span>
-      </div>
-      <Segmented v-model="planDraft.goal" size="compact" class="full" label="Goal" :options="GOALS" />
-      <div class="dpick" role="group" aria-label="Days you train" data-plan-days>
-        <button
-          v-for="(day, index) in WEEKDAYS" :key="day" type="button" class="dbtn" :aria-pressed="planDraft.weekdays.includes(index)" :aria-label="day"
-          @click="toggleDay(index)"
-        ><span class="t-label">{{ day[0] }}</span></button>
-      </div>
-      <dl class="gstats" data-plan-stats>
-        <div><dt class="t-capn c2">Split</dt><dd class="t-bodys">{{ splitLabel(draftSplit) }}</dd></div>
-        <div><dt class="t-capn c2">Each week</dt><dd class="t-bodys">{{ planDraft.weekdays.length === 1 ? "1 workout" : `${planDraft.weekdays.length} workouts` }}</dd></div>
-        <div><dt class="t-capn c2">Each</dt><dd class="t-bodys">{{ training.minutes }} min</dd></div>
-      </dl>
-      <div class="row g8 mkbtns">
-        <button type="button" class="btn sm primary t-label" data-see-plan @click="openPlan()">See my plan</button>
-        <button type="button" class="btn sm secondary t-label" data-build-own @click="openPlan('custom')">Build your own</button>
-      </div>
-    </section>
-
-    <!-- Your training: what every plan is made from. With a plan made from older answers, Update plan. -->
-    <div class="card prompt row" data-training-card>
-      <span class="tdisc" aria-hidden="true"><Icon name="user" :size="18" /></span>
-      <button type="button" class="ptext col grow" data-training-open @click="openTraining">
-        <span class="t-bodys">Your training</span>
-        <span class="t-capn c2">{{ usingLine(training) }}</span>
-        <span v-if="behind.length" class="t-capn c2" data-training-behind>{{ planBehindLine(behind) }}</span>
+    <!-- Make a plan: one row. Goal and days are asked in the sheet, with the week they make. -->
+    <div v-else-if="cards.makePlan" class="card prompt row" data-plan-card>
+      <span class="tdisc" aria-hidden="true"><Icon name="layers" :size="18" /></span>
+      <button type="button" class="ptext col grow" @click="openPlan()">
+        <span class="t-bodys">Make a plan</span>
+        <span class="t-capn c2">Workouts for your week that get harder week by week</span>
       </button>
-      <button v-if="behind.length" type="button" class="btn sm primary t-label" data-training-update @click="openPlanUpdate">Update plan</button>
-      <button v-else type="button" class="btn sm secondary t-label" aria-label="Change Your training" @click="openTraining">Change</button>
+      <button type="button" class="btn sm primary t-label" data-see-plan @click="openPlan()">Make one</button>
     </div>
-
-    <!-- New here: look around the library first. -->
-    <section v-if="cards.explore" class="card" aria-labelledby="explore-title" data-explore>
-      <h2 id="explore-title" class="section-title c2 m0">Explore</h2>
-      <button type="button" class="row xrow" data-explore-plans @click="openPlans">
-        <span class="tdisc" aria-hidden="true"><Icon name="layers" :size="18" /></span>
-        <span class="col grow g2">
-          <span class="t-bodys">Plans</span>
-          <span class="t-capn c2">{{ PLAN_KINDS.length }} kinds, with a week of each to look at</span>
-        </span>
-        <Icon name="right" :size="16" class="c3" />
-      </button>
-      <button type="button" class="row xrow" data-explore-exercises @click="openExercises()">
-        <span class="tdisc" aria-hidden="true"><Icon name="dumbbell" :size="18" :sw="2.2" /></span>
-        <span class="col grow g2">
-          <span class="t-bodys">Exercises</span>
-          <span class="t-capn c2">{{ exercises.state === "ready" ? `${exercises.items.length} with photos and how-tos` : "With photos and how-tos" }}</span>
-        </span>
-        <Icon name="right" :size="16" class="c3" />
-      </button>
-      <div class="xareas" role="group" aria-label="Exercises by body area">
-        <button v-for="area in areas" :key="area.id" type="button" class="chip t-label" :data-explore-area="area.id" @click="openExercises(area.id)">{{ area.label }}</button>
-      </div>
-    </section>
-
-    <!-- Nothing logged yet: bring in what you did before. -->
-    <section v-if="cards.trainedBefore" class="card" aria-labelledby="trained-before-title" data-trained-before>
-      <span class="col g2">
-        <h2 id="trained-before-title" class="t-bodys m0">Trained before?</h2>
-        <span class="t-capn c2">Bring your history, so loads and new bests start from it</span>
-      </span>
-      <div class="row acts">
-        <button type="button" class="btn sm secondary t-label" data-import-open @click="openImport"><Icon name="download" :size="14" /> Import from Strong or Hevy</button>
-        <button type="button" class="btn sm secondary t-label" @click="logPast"><Icon name="plus" :size="14" /> Log past</button>
-      </div>
-    </section>
 
     <section v-if="cards.history" class="card" aria-labelledby="history-title" data-workout-history>
       <div class="chead">
@@ -330,7 +263,54 @@ function logPast() {
         <span class="t-label c2 grow">Couldn't load your workouts.</span>
         <button type="button" class="btn sm secondary t-label" @click="loadHistory">Try again</button>
       </div>
+      <p v-else class="t-capn c2 m0" data-history-empty>Workouts you finish show here.</p>
       <button v-if="workoutHistory.rows.length > shown" type="button" class="btn sm secondary t-label more" @click="shown += 10">Show more</button>
+    </section>
+
+    <!-- Your training: what every plan is made from. With a plan made from older answers, Update plan. -->
+    <div class="card prompt row" data-training-card>
+      <span class="tdisc" aria-hidden="true"><Icon name="user" :size="18" /></span>
+      <button type="button" class="ptext col grow" data-training-open @click="openTraining">
+        <span class="t-bodys">Your training</span>
+        <span class="t-capn c2">{{ usingLine(training) }}</span>
+        <span v-if="behind.length" class="t-capn c2" data-training-behind>{{ planBehindLine(behind) }}</span>
+      </button>
+      <button v-if="behind.length" type="button" class="btn sm primary t-label" data-training-update @click="openPlanUpdate">Update plan</button>
+      <button v-else type="button" class="btn sm secondary t-label" aria-label="Change Your training" @click="openTraining">Change</button>
+    </div>
+
+    <!-- Import: workouts from Strong or Hevy. With nothing logged yet, it asks if you trained before. -->
+    <div class="card prompt row" data-import-card>
+      <span class="tdisc" aria-hidden="true"><Icon name="download" :size="18" /></span>
+      <button type="button" class="ptext col grow" @click="openImport">
+        <span class="t-bodys">Import</span>
+        <span class="t-capn c2">{{ hasHistory ? "Bring in workouts from Strong or Hevy" : "Trained before? Bring your history from Strong or Hevy" }}</span>
+      </button>
+      <button type="button" class="btn sm secondary t-label" aria-label="Import from Strong or Hevy" data-import-open @click="openImport">Import</button>
+    </div>
+
+    <!-- The library: plans and exercises to look at. -->
+    <section class="card" aria-labelledby="explore-title" data-explore>
+      <h2 id="explore-title" class="section-title c2 m0">Explore</h2>
+      <button type="button" class="row xrow" data-explore-plans @click="openPlans">
+        <span class="tdisc" aria-hidden="true"><Icon name="layers" :size="18" /></span>
+        <span class="col grow g2">
+          <span class="t-bodys">Plans</span>
+          <span class="t-capn c2">{{ PLAN_KINDS.length }} kinds, with a week of each to look at</span>
+        </span>
+        <Icon name="right" :size="16" class="c3" />
+      </button>
+      <button type="button" class="row xrow" data-explore-exercises @click="openExercises()">
+        <span class="tdisc" aria-hidden="true"><Icon name="dumbbell" :size="18" :sw="2.2" /></span>
+        <span class="col grow g2">
+          <span class="t-bodys">Exercises</span>
+          <span class="t-capn c2">{{ exercises.state === "ready" ? `${exercises.items.length} with photos and how-tos` : "With photos and how-tos" }}</span>
+        </span>
+        <Icon name="right" :size="16" class="c3" />
+      </button>
+      <div class="xareas" role="group" aria-label="Exercises by body area">
+        <button v-for="area in areas" :key="area.id" type="button" class="chip t-label" :data-explore-area="area.id" @click="openExercises(area.id)">{{ area.label }}</button>
+      </div>
     </section>
   </main>
 </template>
@@ -342,9 +322,6 @@ function logPast() {
 .hbtn:last-child { margin-right: calc((var(--control-s) - var(--control-hit)) / 2); }
 .g2 { gap: var(--space-2xs); min-width: 0; }
 .dt-xl .card.prompt { flex-wrap: wrap; }
-.acts { gap: var(--space-s); flex-wrap: wrap; }
-/* At XL each action takes the width, and a long one wraps inside its pill. */
-.dt-xl .acts .btn { flex: 1 1 100%; max-width: 100%; }
 /* At XL the library row keeps its disc beside the words; only the words wrap. */
 .dt-xl .xrow { flex-wrap: nowrap; }
 /* Explore: a library row, then its body areas as chips that open it there. */
@@ -362,8 +339,6 @@ function logPast() {
 .pwhead > .grow { flex-shrink: 0; }
 .g8 { gap: var(--space-s); }
 .nbtns { flex-wrap: wrap; }
-.mkbtns { flex-wrap: wrap; }
-.dt-xl .mkbtns .btn { flex: 1 1 100%; }
 .thead { gap: var(--space-s); flex-wrap: nowrap; }
 .names { overflow-wrap: anywhere; }
 .list { list-style: none; margin: 0; padding: 0; }

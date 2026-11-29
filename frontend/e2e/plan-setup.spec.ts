@@ -41,17 +41,10 @@ test("A plan: answer the questions, see the preview, create it, edit it and end 
   const oid = await setup(page);
   await page.goto("/train");
 
-  // Goal and days on the card: three days make a full-body plan, a fourth makes it Upper / Lower.
+  // No plan: one row, Make a plan. The rest is Your training, in its own card.
   const make = page.locator("[data-plan-card]");
-  const stats = make.locator("[data-plan-stats]");
-  await expect(stats).toContainText("Full body");
-  await expect(stats).toContainText("3 workouts");
-  await make.getByRole("button", { name: "Thursday" }).click();
-  await expect(make.getByRole("button", { name: "Thursday" })).toHaveAttribute("aria-pressed", "true");
-  await expect(stats).toContainText("Upper / Lower");
-  await expect(stats).toContainText("4 workouts");
-
-  // The rest is Your training, in its own card under the plan's.
+  await expect(make).toContainText("Make a plan");
+  await expect(make.locator("[data-plan-days]")).toHaveCount(0);
   await page.locator("[data-training-open]").click();
   const training = page.getByRole("dialog", { name: "Your training" });
   await settled(training);
@@ -63,15 +56,20 @@ test("A plan: answer the questions, see the preview, create it, edit it and end 
   await training.getByRole("button", { name: "Close" }).click();
   await expect(page.locator("[data-training-card]")).toContainText("Dumbbells · 55 min · Some experience");
 
-  // See my plan: the plan before it starts, with its week and each workout's days.
-  await make.getByRole("button", { name: "See my plan" }).click();
+  // Make one: goal and days in the sheet, then the plan before it starts, with its week and each workout's days.
+  // Three days make a full-body plan, a fourth makes it Upper / Lower.
+  await make.getByRole("button", { name: "Make one" }).click();
   const sheet = page.getByRole("dialog", { name: "New plan" });
   await settled(sheet);
   const preview = sheet.locator("[data-plan-preview]");
+  await expect(preview).toContainText("Full body");
+  await sheet.getByRole("button", { name: "Thursday" }).click();
+  await expect(sheet.getByRole("button", { name: "Thursday" })).toHaveAttribute("aria-pressed", "true");
   await expect(preview).toContainText("Upper / Lower");
   await expect(sheet.locator("[data-plan-new-workout]")).toHaveCount(4);
   await expect(sheet.locator('[data-plan-new-workout="Upper A"]')).toContainText("Mon");
-  await expect(sheet.locator('[data-plan-week] [data-state="planned"]')).toHaveCount(4);
+  await expect(sheet.locator('[data-plan-days] [aria-pressed="true"]')).toHaveCount(4);
+  await expect(sheet.locator("[data-plan-week]")).toHaveCount(0);
   // Going easy on an area eases in.
   await expect(sheet.locator("[data-plan-block-note]")).toContainText("The first 2 weeks ease in.");
   await expect(sheet.getByText("check with them before you start")).toBeVisible();

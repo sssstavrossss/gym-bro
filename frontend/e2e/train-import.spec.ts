@@ -60,7 +60,7 @@ test("Import from Strong: match the rest, then the workouts count as done", asyn
   const { oid, today } = await setup(page);
   await page.goto("/train");
 
-  await page.locator("[data-trained-before]").getByRole("button", { name: "Import from Strong or Hevy" }).click();
+  await page.locator("[data-import-card]").getByRole("button", { name: "Import from Strong or Hevy" }).click();
   await settled(page.getByRole("dialog", { name: "Import workouts" }));
   // The sheet's name follows its view (Import workouts, then Match …).
   const sheet = page.getByRole("dialog").filter({ has: page.locator("[data-import], [data-import-pick]") });
@@ -90,7 +90,7 @@ test("Import from Strong: match the rest, then the workouts count as done", asyn
   await expect(sheet).toBeHidden();
   await expect(page.locator(".toast").filter({ hasText: "Imported 2 workouts" })).toBeVisible();
   await expect(page.locator("[data-workout-history]")).toBeVisible();
-  await expect(page.locator("[data-trained-before]")).toHaveCount(0);
+  await expect(page.locator("[data-import-card]")).toContainText("Bring in workouts from Strong or Hevy");
 
   const list = await (await page.request.get(`/api/workouts?from=${daysBefore(today, 10)}&to=${today}`, { headers: headers(oid) })).json();
   expect(list.workouts.map((item: { name: string }) => item.name)).toEqual(["Legs", "Push"]);

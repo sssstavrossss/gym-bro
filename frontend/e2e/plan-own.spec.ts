@@ -41,9 +41,11 @@ test("Build your own: empty workouts in turn, fill and rename one, and fewer day
   await setup(page);
   await page.goto("/train");
 
-  await page.locator("[data-build-own]").click();
+  await page.locator("[data-see-plan]").click();
   const setupSheet = page.getByRole("dialog", { name: "New plan" });
   await settled(setupSheet);
+  await setupSheet.locator("[data-build-own]").click();
+  await expect(setupSheet.locator("[data-build-own]")).toHaveCount(0);
   await expect(setupSheet.locator("[data-plan-preview]")).toContainText("Your own");
   await expect(setupSheet.locator("[data-plan-new-workout]")).toHaveCount(3);
   await expect(setupSheet.locator("[data-plan-block-note]")).toContainText("The workouts start empty.");

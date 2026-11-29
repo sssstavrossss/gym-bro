@@ -32,17 +32,19 @@ async function setup(page: Page): Promise<string> {
   return oid;
 }
 
-test("A first visit: start a workout, make a plan, explore by body area, and log what you did before, with no empty History", async ({ page }) => {
+test("A first visit: start a workout, make a plan, explore by body area, and log what you did before, in the page's order", async ({ page }) => {
   await page.goto("/");
   await setup(page);
   await page.goto("/train");
 
-  // Nothing logged yet: no History card, just the prompt to log past workouts.
-  const before = page.locator("[data-trained-before]");
-  await expect(before).toContainText("Trained before?");
-  await expect(page.locator("[data-workout-history]")).toHaveCount(0);
+  // The order: Quick start, Make a plan, History (empty, saying what goes in it), Your training, Import, Explore.
   await expect(page.locator("[data-start-workout]")).toContainText("Quick start");
   await expect(page.locator("[data-plan-card]")).toContainText("Make a plan");
+  await expect(page.locator("[data-history-empty]")).toHaveText("Workouts you finish show here.");
+  const names = ["data-start-workout", "data-plan-card", "data-workout-history", "data-training-card", "data-import-card", "data-explore"];
+  const order = await page.locator(".screen.train > .card").evaluateAll((cards, all) => cards.map((card) => all.find((name) => card.hasAttribute(name)) ?? "?"), names);
+  expect(order).toEqual(names);
+  await expect(page.locator("[data-import-card]")).toContainText("Trained before?");
 
   // A body area opens the library on that area.
   const explore = page.locator("[data-explore]");
@@ -75,8 +77,9 @@ test("A first visit: start a workout, make a plan, explore by body area, and log
   await expect(page.locator("[data-workout-card]")).toHaveCount(0);
   await expect(page.locator("[data-start-workout]")).toBeVisible();
 
-  // Log past from the prompt; once saved, History takes the prompt's place.
-  await before.getByRole("button", { name: "Log past" }).click();
+  // Log past from History; once saved, it shows there and Import stops asking if you trained before.
+  const history = page.locator("[data-workout-history]");
+  await history.getByRole("button", { name: "Log past" }).click();
   const add = page.getByRole("dialog", { name: "Add exercise" });
   await add.getByLabel("Search exercises").fill("plank");
   await add.locator('[data-exercise="plank"]:visible').click();
@@ -85,8 +88,9 @@ test("A first visit: start a workout, make a plan, explore by body area, and log
   await log.getByRole("button", { name: "Set 1 done" }).click();
   await log.getByRole("button", { name: "Save", exact: true }).click();
   await expect(log).toHaveCount(0);
-  await expect(page.locator("[data-workout-history]")).toContainText("Plank");
-  await expect(before).toHaveCount(0);
+  await expect(history).toContainText("Plank");
+  await expect(page.locator("[data-history-empty]")).toHaveCount(0);
+  await expect(page.locator("[data-import-card]")).toContainText("Bring in workouts from Strong or Hevy");
 
   const results = await new AxeBuilder({ page }).include("main").analyze();
   const serious = results.violations.filter((item) => item.impact === "serious" || item.impact === "critical");

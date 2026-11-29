@@ -40,7 +40,7 @@ const confirmingEnd = ref(false);
 const preview = ref<PlanPreview | null>(null);
 const previewState = ref<"loading" | "ready" | "failed">("loading");
 
-/** A new plan: its goal and days from Train's card, the rest from Your training. */
+/** A new plan: its goal and days as last picked (here, or a kind in Explore → Plans), the rest from Your training. */
 function newAnswers(split: Split | null): PlanAnswers {
   return { ...withTraining(defaultAnswers(), training.value), goal: planDraft.goal, weekdays: [...planDraft.weekdays], split };
 }
@@ -53,6 +53,12 @@ watch(open, (shown) => {
   confirmingEnd.value = false;
   reviewing.value = editing.value && ui.planUpdate;
   if (reviewing.value) void loadExercises();
+});
+// A new plan's goal and days are kept for next time, and for the weeks Explore → Plans shows.
+watch(() => [answers.value.goal, answers.value.weekdays] as const, ([goal, weekdays]) => {
+  if (!open.value || editing.value) return;
+  planDraft.goal = goal;
+  planDraft.weekdays = [...weekdays];
 });
 // Your training opens over the sheet from its line; the plan follows what changes there.
 watch(training, () => {
@@ -156,10 +162,17 @@ async function end() {
       </div>
     </template>
 
-    <!-- A new plan: what it makes, before it starts. Goal and days come from Train's card, the rest from Your training. -->
+    <!-- A new plan: goal and days, then what they make before it starts. The rest comes from Your training. -->
     <div v-if="!editing" class="col setup" data-plan-new>
+      <Segmented v-model="answers.goal" size="compact" class="full" label="Goal" :options="GOALS" />
+      <div class="dpick" role="group" aria-label="Days you train" data-plan-days>
+        <button
+          v-for="(day, index) in WEEKDAYS" :key="day" type="button" class="dbtn" :aria-pressed="answers.weekdays.includes(index)"
+          :aria-label="day" @click="toggleDay(index)"
+        ><span class="t-label">{{ day[0] }}</span></button>
+      </div>
       <div class="col g16" data-plan-preview aria-live="polite">
-        <PlanWeek v-if="preview && previewState === 'ready'" :preview="preview" :weekdays="answers.weekdays" :minutes="answers.minutes" />
+        <PlanWeek v-if="preview && previewState === 'ready'" :preview="preview" :weekdays="answers.weekdays" :minutes="answers.minutes" :strip="false" />
         <div v-else class="well col g4">
           <template v-if="previewState === 'failed'">
             <span class="t-bodys">Couldn't show the plan</span>
@@ -310,9 +323,13 @@ async function end() {
         <button type="button" class="btn primary block t-bodys" :disabled="!!missing || plan.saving || !trainingChanged || previewState !== 'ready'" data-plan-update-save @click="save">Update plan</button>
         <button type="button" class="btn secondary block t-bodys" data-plan-update-edit @click="reviewing = false">Edit plan</button>
       </div>
-      <button v-else type="button" class="btn primary block t-bodys" :disabled="!!missing || plan.saving || (!editing && previewState !== 'ready')" data-plan-save @click="save">
-        {{ editing ? "Save plan" : "Start this plan" }}
-      </button>
+      <div v-else class="col g8">
+        <button type="button" class="btn primary block t-bodys" :disabled="!!missing || plan.saving || (!editing && previewState !== 'ready')" data-plan-save @click="save">
+          {{ editing ? "Save plan" : "Start this plan" }}
+        </button>
+        <!-- A new plan of your own: empty workouts, one for each day, to fill. -->
+        <button v-if="!editing && split !== 'custom'" type="button" class="btn secondary block t-bodys" data-build-own @click="pickSplit('custom')">Build your own</button>
+      </div>
     </template>
   </BottomSheet>
 </template>
