@@ -22,7 +22,7 @@ import {
 import { setLabels, setName } from "../lib/setEntry";
 import { hasNode, nextSet, timelineEdges, timelineRows, type Lane, type TimelineRow } from "../lib/timeline";
 import { targetLine } from "../lib/plan";
-import { FIRST_TIME_LINE, suggestionLine } from "../lib/progression";
+import { FIRST_TIME_LINE, moreLine, suggestionLine } from "../lib/progression";
 import { maxText } from "../lib/records";
 import { formatLabel } from "../lib/timed";
 import { dialSpec, REST_HINTS, restDial } from "../lib/dial";
@@ -36,6 +36,7 @@ import {
   addWarmups,
   exerciseItem,
   exerciseLoadTarget,
+  exerciseMore,
   exerciseNewBest,
   exerciseRest,
   exerciseSuggestion,
@@ -146,14 +147,15 @@ function info(exercise: DraftExercise) {
   const suggestion = exerciseSuggestion(exercise);
   const load = exerciseLoadTarget(exercise);
   const known = exercise.exerciseId in workout.previous;
-  const advice = !load || !item ? "" : suggestion ? suggestionLine(suggestion, load) : known && !last && item.equipment !== "body only" ? FIRST_TIME_LINE : "";
+  const more = suggestion ? null : exerciseMore(exercise);
+  const advice = more ? moreLine(more) : !load || !item ? "" : suggestion ? suggestionLine(suggestion, load) : known && !last && item.equipment !== "body only" ? FIRST_TIME_LINE : "";
   let lastLine = "";
   if (last) {
     const line = exerciseSummary(last.sets.map((set) => ({ ...set, doneAt: last.date })), item?.measure ?? "weight_reps", exercise.exerciseId);
     lastLine = `Last time, ${shortDay(last.date)}${line ? `: ${line}` : ""}`;
   } else if (known && advice !== FIRST_TIME_LINE) lastLine = "First time";
   const best = exerciseNewBest(exercise);
-  return { target, advice, kind: suggestion?.kind ?? "first", last: lastLine, best: best ? `New best: est. max ${maxText(best.estimatedMax)}` : "" };
+  return { target, advice, kind: suggestion?.kind ?? more?.kind ?? "first", last: lastLine, best: best ? `New best: est. max ${maxText(best.estimatedMax)}` : "" };
 }
 function letterOf(exercise: DraftExercise) {
   const run = groupOf(props.exercises, exercise.key);

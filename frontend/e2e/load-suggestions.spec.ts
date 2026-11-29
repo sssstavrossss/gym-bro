@@ -105,3 +105,32 @@ test("a free workout learns the range from the reps done, and asks for a rep mor
   await expect(setRow(workout, legPress, 0).getByLabel("Set 1, Reps")).toContainText("13");
   await expect(setRow(workout, legPress, 2).getByLabel("Set 3, Reps")).toContainText("12");
 });
+
+test("a body-weight move asks for a rep more, and a hold for 5 s more", async ({ page }) => {
+  await page.goto("/");
+  const { oid, zone, days } = await setup(page);
+  const doneAt = new Date().toISOString();
+  const sets = [
+    { exerciseId: "pullups", block: 0, type: "working", reps: 8, doneAt },
+    { exerciseId: "pullups", block: 0, type: "working", reps: 8, doneAt },
+    { exerciseId: "pullups", block: 0, type: "working", reps: 7, doneAt },
+    { exerciseId: "plank", block: 1, type: "working", seconds: 45, doneAt },
+    { exerciseId: "plank", block: 1, type: "working", seconds: 45, doneAt },
+  ];
+  const saved = await page.request.put(`/api/workouts/${crypto.randomUUID()}`, { headers: headers(oid), data: { date: days[1], timeZone: zone, name: "Core", kind: "strength", status: "done", sets } });
+  expect(saved.ok(), await saved.text()).toBeTruthy();
+
+  await page.goto("/train");
+  await page.locator("[data-start-workout]").getByRole("button", { name: "Repeat Core", exact: true }).click();
+  const workout = page.getByRole("dialog", { name: "Core" });
+  await expect((await exerciseMenu(page, "pullups")).locator('[data-load-suggestion="more"]')).toHaveText("Aim for 9, 9, 8 reps, a rep more than last time");
+  await closeMenu(page);
+  await expect(setRow(workout, "pullups", 0).getByLabel("Set 1, Reps")).toContainText("9");
+  await expect(setRow(workout, "pullups", 2).getByLabel("Set 3, Reps")).toContainText("8");
+
+  await workout.locator('[data-workout-exercise="plank"]').getByRole("button").first().click();
+  await expect(workout.locator('[data-workout-exercise="plank"][data-open]')).toBeVisible();
+  await expect((await exerciseMenu(page, "plank")).locator('[data-load-suggestion="more"]')).toHaveText("Hold 50 s a set, 5 s more than last time");
+  await closeMenu(page);
+  await expect(setRow(workout, "plank", 0).getByLabel("Set 1, Time")).toContainText("0:50");
+});
