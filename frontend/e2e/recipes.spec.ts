@@ -1,5 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { chooseUnit, unitMenu, unitWord } from "./amountUnit";
 
 function headers(oid: string): Record<string, string> {
   return { "X-Test-Oid": oid, "X-Test-Name": "Test User", "Content-Type": "application/json" };
@@ -158,13 +159,15 @@ test("create a recipe, see per-portion protein update, log it, and retire it", a
   await again.getByRole("button", { name: "Log recipe Chicken pot" }).click();
   const logging = page.getByRole("dialog", { name: "Log Chicken pot" });
   await expect(logging.locator("[data-macro='p'] [data-adding]")).toHaveText("+50");
-  await expect(logging.getByRole("radio", { name: "grams" })).toBeVisible();
+  await expect(unitWord(logging)).toHaveText("portion");
+  await expect((await unitMenu(page, logging)).getByRole("menuitemradio", { name: "grams" })).toBeVisible();
+  await page.keyboard.press("Escape");
   await logging.getByRole("button", { name: /Add · 200 kcal/ }).click();
   await expect(page.getByText(/Added 1 portion Chicken pot · 200 kcal/)).toBeVisible();
 
   await again.getByRole("button", { name: "Log recipe Chicken pot" }).click();
   const grams = page.getByRole("dialog", { name: "Log Chicken pot" });
-  await grams.getByRole("radio", { name: "grams" }).click();
+  await chooseUnit(page, grams, "grams");
   await grams.getByLabel("Amount to log").fill("100");
   await expect(grams.locator("[data-macro='p'] [data-adding]")).toHaveText("+50");
   await grams.getByRole("button", { name: /Add · 200 kcal/ }).click();

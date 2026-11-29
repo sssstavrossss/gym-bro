@@ -22,6 +22,7 @@ import {
   foodAmountLabel,
   isConverted,
   quickChips,
+  unitName,
   fromShown,
   readField,
   servingErrorIn,
@@ -96,7 +97,11 @@ export function useFoodAmount(options: FoodAmountOptions) {
   });
   const adding = computed<MacroAmounts>(() => ({ kcal: preview.value.kcal, p: preview.value.protein, f: preview.value.fat, c: preview.value.carbs }));
   const isCount = computed(() => unit.value !== "g" && unit.value !== "ml");
-  const unitWord = computed(() => foodAmountLabel(amountNumber.value || 0, unit.value, setting.value).replace(/^[\d.]+ /, ""));
+/** The chosen unit's short name, as on its chips: "g", "oz", "stk", "slices". */
+  const unitWord = computed(() => {
+    const choice = units.value.find((item) => item.unit === unit.value);
+    return choice ? unitName(choice, amountNumber.value || 0, setting.value) : foodAmountLabel(amountNumber.value || 0, unit.value, setting.value).replace(/^[\d.]+ /, "");
+  });
   const gramsEach = computed(() => units.value.find((item) => item.unit === unit.value)?.gramsEach ?? null);
   /** Under an amount typed in ounces, what is saved: "= 113 g". */
   const metricLine = computed(() => (isConverted(unit.value, setting.value) ? `= ${int(amountNumber.value)} ${normalizeUnit(unit.value)}` : ""));
@@ -106,8 +111,21 @@ export function useFoodAmount(options: FoodAmountOptions) {
     const logged = shown && !entry.value ? options.lastLogged?.(shown.id) : null;
     return shown && logged ? lastAmountFor(shown, logged.amount, logged.unit) : null;
   });
-  /** Quick chips in the unit typed, led by the amount last logged. */
-  const quickAmounts = computed(() => quickChips(unit.value, setting.value, lastAmount.value));
+  /** Quick chips in every unit, led by the amount last logged. */
+  const quickAmounts = computed(() => quickChips(units.value, setting.value, lastAmount.value));
+  /**
+   * Beside the amount, what it comes to: a count's total weight ("= 112 g"), the grams saved for ounces
+   * ("= 113 g"), or a weight in the food's first piece or serving ("≈ 1.8 stk").
+   */
+  const sizeLine = computed(() => {
+    const grams = preview.value.grams;
+    if (isCount.value) return grams != null && gramsEach.value ? `= ${size(grams, true)}` : "";
+    if (metricLine.value) return metricLine.value;
+    const piece = units.value.find((item) => item.unit !== "g" && item.unit !== "ml" && item.gramsEach);
+    if (!piece?.gramsEach || !grams) return "";
+    const count = Math.round((grams / piece.gramsEach) * 10) / 10;
+    return `≈ ${count} ${unitName(piece, count, setting.value)}`;
+  });
   /** The unit the amount field is typed in, for its label: "g", "oz", "fl oz", "serving". */
   const fieldUnit = computed(() => (isConverted(unit.value, setting.value) ? shownWeightWord(unit.value, setting.value) : unit.value));
   /** The word for the serving form's weight: g or oz. */
@@ -207,6 +225,8 @@ export function useFoodAmount(options: FoodAmountOptions) {
   /** A quick chip: its amount, and for the last-logged one its unit as well. */
   function pickChip(chip: QuickChip) {
     if (chip.stored == null) {
+      const choice = units.value.find((item) => item.unit === chip.unit);
+      if (choice) setUnit(choice);
       setAmount(chip.shown);
       return;
     }
@@ -374,6 +394,7 @@ export function useFoodAmount(options: FoodAmountOptions) {
     metricLine,
     fieldUnit,
     quickAmounts,
+    sizeLine,
     servingWord,
     size,
     title,

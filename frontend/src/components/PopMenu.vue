@@ -8,7 +8,10 @@ import { holdNoSelect } from "../lib/noSelect";
 // below, or slides up until it fits; a tap outside or Esc closes it and focus goes back to the anchor.
 export interface MenuItem {
   id: string;
-  icon: string;
+  /** Not needed on a choice (`checked` set): a choice shows a tick when it's the one chosen. */
+  icon?: string;
+  /** Set on one of several choices, like the amount screen's units: true on the one chosen. */
+  checked?: boolean;
   label: string;
   /** Shown at the end of the row, quieter: "2:00". */
   value?: string;
@@ -45,7 +48,7 @@ async function place(anchor: Element) {
   const vh = window.innerHeight;
   const top = box.bottom + GAP + h <= vh - PAD ? box.bottom + GAP : box.top - GAP - h >= PAD ? box.top - GAP - h : Math.max(PAD, vh - PAD - h);
   style.value = { ...style.value, top: `${top}px`, visibility: "visible" };
-  menu.querySelector<HTMLElement>("[role=menuitem]:not(:disabled)")?.focus({ preventScroll: true });
+  menu.querySelector<HTMLElement>("[data-menu-item]:not(:disabled)")?.focus({ preventScroll: true });
 }
 
 function onKey(event: KeyboardEvent) {
@@ -63,7 +66,7 @@ function onKey(event: KeyboardEvent) {
     return;
   }
   if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
-  const items = [...(el.value?.querySelectorAll<HTMLElement>("[role=menuitem]:not(:disabled)") ?? [])];
+  const items = [...(el.value?.querySelectorAll<HTMLElement>("[data-menu-item]:not(:disabled)") ?? [])];
   if (!items.length) return;
   event.preventDefault();
   const at = items.indexOf(document.activeElement as HTMLElement);
@@ -121,10 +124,11 @@ function pick(item: MenuItem) {
         <template v-for="(section, i) in sections" :key="i">
           <div v-if="section.title" class="t-capn c2 title" :class="{ split: i > 0 || $slots.head }">{{ section.title }}</div>
           <button
-            v-for="item in section.items" :key="item.id" type="button" role="menuitem" class="item t-label" :class="{ apart: item.apart }"
-            :disabled="item.disabled" :data-menu-item="item.id" @click="pick(item)"
+            v-for="item in section.items" :key="item.id" type="button" :role="item.checked == null ? 'menuitem' : 'menuitemradio'" class="item t-label" :class="{ apart: item.apart }"
+            :aria-checked="item.checked == null ? undefined : item.checked" :disabled="item.disabled" :data-menu-item="item.id" @click="pick(item)"
           >
-            <Icon :name="item.icon" :size="16" />
+            <Icon v-if="item.checked != null" name="check" :size="16" :sw="2.4" :class="{ off: !item.checked }" />
+            <Icon v-else-if="item.icon" :name="item.icon" :size="16" />
             <span class="grow label">{{ item.label }}</span>
             <span v-if="item.value" class="c2 tnum">{{ item.value }}</span>
           </button>
@@ -152,6 +156,8 @@ function pick(item: MenuItem) {
 }
 .item:active, .item:focus-visible { background: var(--color-surface-2); }
 .item:disabled { opacity: .4; }
+/* A choice not chosen keeps the tick's room, so the labels line up. */
+.item :deep(svg.off) { visibility: hidden; }
 .item :deep(svg) { flex: none; color: var(--text-secondary); }
 .label { min-width: 0; overflow-wrap: anywhere; }
 .item.apart { margin-top: var(--space-2xs); border-top: 1px solid var(--color-border); border-radius: 0 0 var(--radius-m) var(--radius-m); }

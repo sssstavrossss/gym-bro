@@ -56,10 +56,10 @@ test("food in ounces: typed in oz, saved in grams, untouched amounts kept exactl
   await sheet(page).getByRole("searchbox", { name: "Search foods" }).blur();
   await sheet(page).getByRole("button", { name: /My foods/ }).click();
   await sheet(page).getByRole("button", { name: /^Fictional oat bowl/ }).click();
-  await expect(sheet(page).getByRole("radio", { name: "oz", exact: true })).toBeChecked();
+  await expect(sheet(page).locator("[data-amount-unit]")).toHaveText("oz");
   await expect(sheet(page).getByRole("button", { name: /^Amount in oz, / })).toBeVisible();
   await sheet(page).getByRole("button", { name: "4 oz", exact: true }).click();
-  await expect(sheet(page).locator("[data-metric-line]")).toHaveText("= 113 g");
+  await expect(sheet(page).locator("[data-amount-size]")).toHaveText("= 113 g");
   await sheet(page).getByRole("button", { name: /Add · 227 kcal/ }).click();
   await expect(page.locator("[data-session] button.frow").filter({ hasText: "Fictional oat bowl" })).toContainText("4 oz");
   await sheet(page).getByRole("button", { name: "Done" }).click();

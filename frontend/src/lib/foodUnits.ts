@@ -76,26 +76,60 @@ export function sizeLabel(gramsOrMl: number, base: "g" | "ml", setting: FoodUnit
   return foodAmountLabel(gramsOrMl, base, setting);
 }
 
-/** A quick amount chip. `shown` is in the unit typed; the last-logged chip also keeps its stored amount. */
+/** A quick amount chip. `shown` is in the chip's unit as typed; the last-logged chip also keeps its stored amount. */
 export interface QuickChip {
   id: string;
   label: string;
   shown: number;
+  /** The unit the chip switches to, when it isn't the one chosen. */
   unit: string;
   /** Set on the chip for the amount last logged: grams or a count, as stored. */
   stored?: string;
 }
 
+const isWeight = (unit: string) => {
+  const kind = normalizeUnit(unit);
+  return kind === "g" || kind === "ml";
+};
+
 /**
- * The quick chips for the unit typed, led by the amount last logged ("170 g · last time"), which
- * may be in another unit: tapping it switches to that unit. A fixed chip with the same amount
- * becomes that chip, so the same amount never shows twice.
+ * A unit's short name, as on the amount box and its chips: "g" or "oz", the food's own word for a
+ * piece ("stk", "porsjon"), else the unit counted: "pieces", "servings", "slices" for a serving the person added.
  */
-export function quickChips(unit: string, setting: FoodUnit, last?: { amount: string; unit: string } | null): QuickChip[] {
-  const fixed = quickAmountsFor(unit, setting).map((shown) => ({ id: `${unit}:${shown}`, label: shownAmountLabel(shown, unit, setting), shown, unit }));
+export function unitName(choice: UnitChoice, amount: number, setting: FoodUnit): string {
+  if (isWeight(choice.unit)) return shownWeightWord(choice.unit, setting);
+  const label = choice.label.trim();
+  // Only a word or two: a label like "1 bar (40 g)" reads badly after a number.
+  const word = !choice.named && label.length <= 16 && /^\p{L}[\p{L}.-]*( \p{L}[\p{L}.-]*)?$/u.test(label);
+  if (word && label.toLocaleLowerCase() !== choice.unit) return label;
+  return amountLabel(amount, choice.unit).replace(/^[\d.]+ /, "");
+}
+
+/** A chip's text: "150 g", "4 oz", "2 stk", "1 slice". */
+function chipLabel(shown: number, choice: UnitChoice, setting: FoodUnit): string {
+  return isWeight(choice.unit) ? shownAmountLabel(shown, choice.unit, setting) : `${shown} ${unitName(choice, shown, setting)}`;
+}
+
+/**
+ * The quick chips under the amount, whatever unit is chosen. Each sets the unit as well as the amount.
+ * First the amount last logged ("2 stk · last time"), then one and two of each piece or serving, then
+ * three weights. A food with only servings gets ½ to 3 of them. A chip with the same amount as the
+ * last-logged one isn't shown twice.
+ */
+export function quickChips(units: readonly UnitChoice[], setting: FoodUnit, last?: { amount: string; unit: string } | null): QuickChip[] {
+  const counts = units.filter((choice) => !isWeight(choice.unit));
+  const fixed: QuickChip[] = [];
+  for (const choice of counts) {
+    const amounts = units.length === 1 ? quickAmountsFor(choice.unit, setting) : [1, 2];
+    for (const shown of amounts) fixed.push({ id: `${choice.unit}:${shown}`, label: chipLabel(shown, choice, setting), shown, unit: choice.unit });
+  }
+  for (const choice of units.filter((item) => isWeight(item.unit))) {
+    for (const shown of quickAmountsFor(choice.unit, setting)) fixed.push({ id: `${choice.unit}:${shown}`, label: chipLabel(shown, choice, setting), shown, unit: choice.unit });
+  }
   if (!last) return fixed;
+  const lastChoice = units.find((choice) => choice.unit === last.unit) ?? { unit: last.unit, label: last.unit, gramsEach: null };
   const shown = parseAmount(shownField(last.amount, last.unit, setting).text);
-  const lead = { id: `last:${last.unit}:${last.amount}`, label: `${foodAmountLabel(Number(last.amount), last.unit, setting)} · last time`, shown, unit: last.unit, stored: last.amount };
+  const lead = { id: `last:${last.unit}:${last.amount}`, label: `${chipLabel(shown, lastChoice, setting)} · last time`, shown, unit: last.unit, stored: last.amount };
   return [lead, ...fixed.filter((chip) => chip.unit !== last.unit || chip.shown !== shown)];
 }
 

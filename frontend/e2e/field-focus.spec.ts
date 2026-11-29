@@ -173,7 +173,8 @@ for (const width of [375, 390]) {
       await expect(food.locator("[data-amount-pick]")).toHaveText("55");
       await fieldsAtLeast16(food);
 
-      await food.getByRole("button", { name: "Add a serving" }).click();
+      await food.locator("[data-amount-unit]").click();
+      await page.getByRole("menuitem", { name: "Add a serving" }).click();
       await expectReplace(page, food.getByRole("textbox", { name: "Serving name" }), "cup");
 
       const time = food.getByLabel(/Change time/);

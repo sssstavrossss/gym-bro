@@ -219,23 +219,38 @@ const logSource = computed<NutrientSource>(() => {
 });
 const logValues = computed(() => valuesOf(logSource.value));
 const servingLine = computed(() => (snapshot.value ? recipeServingLine(snapshot.value) : ""));
+const eachPortionText = computed(() => (eachPortion.value == null ? "" : foodUnit() === "oz" ? foodAmount(eachPortion.value, "g") : `${int(eachPortion.value)} g`));
 const logUnits = computed<AmountUnit[]>(() => (snapshot.value?.finishedGrams
   ? [
-    { id: "portion", label: "portion", on: logUnit.value === "portion" },
+    { id: "portion", label: "portion", detail: eachPortionText.value || undefined, on: logUnit.value === "portion" },
     { id: "g", label: weightName.value, on: logUnit.value === "g" },
   ]
   : []));
-const eachPortionText = computed(() => (eachPortion.value == null ? "" : foodUnit() === "oz" ? foodAmount(eachPortion.value, "g") : `${int(eachPortion.value)} g`));
-/** Chip amounts in portions or grams; with Food set to oz the gram chips are 2, 4 and 8 oz. The last is the whole recipe. */
+/**
+ * Chips in portions and in grams, each with its unit: ½, 1 and 2 portions, then 100, 150 and 200 g
+ * (2, 4 and 8 oz with Food set to oz) and the whole recipe. Grams only once the recipe has a weight.
+ */
 const logChips = computed(() => {
-  if (logUnit.value === "portion") return [0.5, 1, 2];
-  const chips = quickAmountsFor("g", foodUnit()).map((value) => fromShown(value, "g", foodUnit()));
+  const chips: { unit: "portion" | "g"; amount: number }[] = [0.5, 1, 2].map((amount) => ({ unit: "portion", amount }));
+  if (!snapshot.value?.finishedGrams) return chips;
+  const grams = quickAmountsFor("g", foodUnit()).map((value) => fromShown(value, "g", foodUnit()));
   const full = finished.value;
   const whole = full != null && full > 0 && full <= 10000 ? full : null;
-  if (whole != null && !chips.some((grams) => foodAmount(grams, "g") === foodAmount(whole, "g"))) chips.push(whole);
-  return chips;
+  if (whole != null && !grams.some((amount) => foodAmount(amount, "g") === foodAmount(whole, "g"))) grams.push(whole);
+  return [...chips, ...grams.map((amount) => ({ unit: "g" as const, amount }))];
 });
-const logChipRows = computed<AmountChip[]>(() => logChips.value.map((amount) => ({ id: String(amount), label: foodAmount(amount, logUnit.value) })));
+const logChipRows = computed<AmountChip[]>(() => logChips.value.map((chip) => ({ id: `${chip.unit}:${chip.amount}`, label: foodAmount(chip.amount, chip.unit) })));
+const logUnitWord = computed(() => (logUnit.value === "g" ? weightWord.value : foodAmount(parseAmount(logAmount.value) || 0, "portion").replace(/^[\d.]+ /, "")));
+/** Beside the amount: a count of portions as its weight ("= 600 g"), a weight as portions ("≈ 1.5 portions"). */
+const logSizeLine = computed(() => {
+  const each = eachPortion.value;
+  if (each == null || each <= 0) return "";
+  const amount = metric(logAmount.value, logUnit.value, logOrigin.value);
+  if (!(amount > 0)) return "";
+  if (logUnit.value === "portion") return `= ${foodUnit() === "oz" ? foodAmount(amount * each, "g") : `${int(amount * each)} g`}`;
+  const count = Math.round((amount / each) * 10) / 10;
+  return `≈ ${foodAmount(count, "portion")}`;
+});
 
 // Edit on Log recipe swaps the mode while the sheet stays open, so that starts over too.
 watch(() => [open.value, ui.recipeMode, ui.recipeId] as const, ([isOpen]) => {
@@ -559,7 +574,10 @@ function onPadFocus(target: "log" | "portions" | "finished" | "line", event: Foc
 }
 
 function setLogChip(id: string) {
-  fillLog(Number(id), logUnit.value);
+  const chip = logChips.value.find((item) => `${item.unit}:${item.amount}` === id);
+  if (!chip) return;
+  fillLog(chip.amount, chip.unit);
+  logUnit.value = chip.unit;
 }
 
 function pickLogUnit(id: string) {
@@ -895,7 +913,7 @@ async function addLog() {
       :title="loadedName"
       :amount-text="logAmount"
       field-label="Amount to log"
-      :unit-word="logUnit === 'g' ? weightWord : 'portion'"
+      :unit-word="logUnitWord"
       :units="logUnits"
       units-label="Log by"
       :chips="logChipRows"
@@ -915,9 +933,7 @@ async function addLog() {
       <template #notice>
         <p v-if="needTime" class="t-label need" role="status">Logging to {{ dayMonth(ui.foodDate) }} — pick the time you ate it.</p>
       </template>
-      <template #subline>
-        <span v-if="eachPortion" data-recipe-each>1 portion = {{ eachPortionText }}</span>
-      </template>
+      <template #subline>{{ logSizeLine }}</template>
       <template #card>
         <NutrientCard :title="logTitle" :goal="logGoal" :eaten="logAfter" :adding="logAdding" :values="logValues" :entries="[logSource]" :carbs="logAdding.c" portion label="Recipe nutrients" />
       </template>

@@ -1,5 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { unitMenu, unitWord } from "./amountUnit";
 
 function headers(oid: string): Record<string, string> {
   return { "X-Test-Oid": oid, "X-Test-Name": "Test User", "Content-Type": "application/json" };
@@ -96,14 +97,15 @@ test("add a private serving, log with it, and keep the old gram snapshot", async
   await openAdd(page);
   await foodSheet(page).getByRole("button", { name: /My foods/ }).click();
   await foodSheet(page).getByRole("button", { name: /^Fictional serving bar/ }).click();
-  await expect(foodSheet(page).getByRole("radio", { name: /^serving/ })).toBeVisible();
-  await expect(foodSheet(page).getByRole("button", { name: "Add a serving", exact: true })).toHaveCount(0);
+  // Servings only, and no way to add one: the unit is a plain word, not a menu.
+  await expect(foodSheet(page).locator("[data-amount-box]")).toContainText("serving");
+  await expect(unitWord(foodSheet(page))).toHaveCount(0);
   await foodSheet(page).getByRole("button", { name: "Back", exact: true }).click();
 
   await foodSheet(page).getByRole("button", { name: /^Fictional rye bread/ }).click();
   await expect(foodSheet(page).getByRole("heading", { name: "Fictional rye bread" })).toBeVisible();
-  await expect(foodSheet(page).getByRole("radio", { name: "g", exact: true })).toBeVisible();
-  const addServing = foodSheet(page).getByRole("button", { name: "Add a serving", exact: true });
+  await expect(unitWord(foodSheet(page))).toHaveText("g");
+  const addServing = (await unitMenu(page, foodSheet(page))).getByRole("menuitem", { name: "Add a serving", exact: true });
   await expect(addServing).toBeVisible();
   await addServing.click();
   await expect(foodSheet(page).getByText("Private — only you see your servings.")).toBeVisible();
@@ -111,8 +113,10 @@ test("add a private serving, log with it, and keep the old gram snapshot", async
   await foodSheet(page).getByRole("textbox", { name: "Grams in one serving" }).fill("35");
   await foodSheet(page).getByRole("button", { name: "Save", exact: true }).click();
 
-  const slice = foodSheet(page).getByRole("radio", { name: "slice · 35 g your serving" });
-  await expect(slice).toBeChecked();
+  await expect(unitWord(foodSheet(page))).toHaveText("slice");
+  const saved = await unitMenu(page, foodSheet(page));
+  await expect(saved.getByRole("menuitemradio", { name: "slice 35 g" })).toHaveAttribute("aria-checked", "true");
+  await page.keyboard.press("Escape");
   await expect(foodSheet(page).getByText("= 35 g", { exact: true })).toBeVisible();
   await expect(foodSheet(page).getByRole("button", { name: /Add · 70 kcal/ })).toBeVisible();
   const results = await new AxeBuilder({ page }).analyze();
@@ -137,8 +141,11 @@ test("add a private serving, log with it, and keep the old gram snapshot", async
 
   await logged.click();
   await expect(page.getByRole("dialog", { name: "Edit food" })).toBeVisible();
-  await expect(foodSheet(page).getByRole("radio", { name: "slice · 35 g your serving" })).toBeChecked();
-  await expect(foodSheet(page).getByRole("button", { name: "Add a serving", exact: true })).toHaveCount(0);
+  await expect(unitWord(foodSheet(page))).toHaveText("slice");
+  const editing = await unitMenu(page, foodSheet(page));
+  await expect(editing.getByRole("menuitemradio", { name: "slice 35 g" })).toHaveAttribute("aria-checked", "true");
+  await expect(editing.getByRole("menuitem", { name: "Add a serving" })).toHaveCount(0);
+  await page.keyboard.press("Escape");
   await foodSheet(page).getByRole("button", { name: "2 slices" }).click();
   await expect(foodSheet(page).getByRole("button", { name: /Save · 140 kcal/ })).toBeVisible();
   await foodSheet(page).getByRole("button", { name: /Save · 140 kcal/ }).click();

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, reactive, ref } from "vue";
-import AmountScreen, { type AmountChip, type AmountUnit } from "./AmountScreen.vue";
+import AmountScreen, { type AmountChip, type AmountUnit, type AmountUnitAction } from "./AmountScreen.vue";
 import Icon from "./Icon.vue";
 import NumberField from "./NumberField.vue";
 import NutrientCard from "./NutrientCard.vue";
@@ -40,14 +40,16 @@ const after = computed<MacroAmounts>(() => ({
   c: props.before.c + a.adding.c,
 }));
 
-// A serving this person added reads like a piece: "slice · 35 g", not "1 slice = 35 g".
+// In the unit menu a serving this person added reads like a piece: "slice  35 g", not "1 slice = 35 g".
 const units = computed<AmountUnit[]>(() => a.units.map((choice) => ({
   id: choice.unit,
   label: choice.named ? choice.unit : choice.label,
-  detail: choice.gramsEach && choice.unit !== "g" && choice.unit !== "ml" ? ` · ${a.size(choice.gramsEach)}` : undefined,
-  spoken: choice.named ? " your serving" : undefined,
+  detail: choice.gramsEach && choice.unit !== "g" && choice.unit !== "ml" ? a.size(choice.gramsEach) : undefined,
   on: choice.unit === a.unit,
 })));
+const unitActions = computed<AmountUnitAction[]>(() => (a.canAddServing
+  ? [{ id: "serving", icon: a.servingOpen ? "x" : "plus", label: a.servingOpen ? "Close the serving form" : "Add a serving" }]
+  : []));
 const chips = computed<AmountChip[]>(() => a.quickAmounts.map((chip) => ({ id: chip.id, label: chip.label })));
 
 function setUnit(id: string) {
@@ -87,11 +89,13 @@ function editServing(row: OwnServing) {
     :unit-word="a.unitWord"
     :units="units"
     units-label="Unit"
+    :unit-actions="unitActions"
     :chips="chips"
     @focus="a.fresh = true"
     @input="a.input"
     @submit="emit('submit')"
     @unit="setUnit"
+    @unit-action="toggleServing"
     @chip="setChip"
     @pick="pickAmount"
   >
@@ -101,14 +105,7 @@ function editServing(row: OwnServing) {
       <slot name="meta-end" />
     </template>
     <template #notice><slot name="notice" /></template>
-    <template #subline>
-      <!-- One piece's size is on its unit chip, so this is only the total. -->
-      <span v-if="a.isCount && a.preview.grams != null && a.gramsEach" aria-live="polite">= {{ a.size(a.preview.grams, true) }}</span>
-      <span v-else-if="a.metricLine" aria-live="polite" data-metric-line>{{ a.metricLine }}</span>
-    </template>
-    <template #units-end>
-      <button v-if="a.canAddServing" type="button" class="btn sm secondary t-label addsv" aria-label="Add a serving" :aria-expanded="a.servingOpen" @click="toggleServing"><Icon name="plus" :size="16" :sw="2.4" /></button>
-    </template>
+    <template #subline>{{ a.sizeLine }}</template>
     <template #extra>
       <div v-if="a.servingOpen" class="well svform col">
         <div class="row gap8 wrapc">
@@ -142,7 +139,6 @@ function editServing(row: OwnServing) {
 
 <style scoped>
 .per100 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.addsv { padding-inline: var(--space-s); min-width: 36px; justify-content: center; }
 .gap8 { gap: var(--space-s); }
 .wrapc { flex-wrap: wrap; justify-content: center; }
 .svform { gap: var(--space-s); align-items: center; width: 100%; }

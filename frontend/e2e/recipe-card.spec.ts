@@ -79,7 +79,7 @@ test("log recipe is an amount screen with the day's card, and its cog opens over
   await expect(logging.getByRole("heading", { name: "Card pot" })).toBeVisible();
   await expect(logging.locator("[data-recipe-serving]")).toHaveText("2 portions · 600 kcal each");
   // No finished weight, so no portion/grams switch.
-  await expect(logging.getByRole("radio")).toHaveCount(0);
+  await expect(logging.locator("[data-amount-unit]")).toHaveCount(0);
   const card = logging.locator(".preview");
   await expect(card.getByText("Today after adding")).toBeVisible();
   await expect(card.locator("[data-macro='kcal'] [data-adding]")).toHaveText("+600");
