@@ -238,6 +238,8 @@ const fields = [
 const macroText = { kcal, protein, fat, carbs };
 /** On the wheel, a value per 100 g tops out at 1,200 kcal or 100 g; per serving at 10,000 kcal or 1,000 g. */
 const per = computed(() => (basis.value === "100g" ? "per 100 g" : "per serving"));
+/** The extras' names on the wheel's ‹ › when it steps through the nutrients, short enough for the chip. */
+const EXTRA_SHORT: Record<string, string> = { saturatedFat: "Sat. fat", sugars: "Sugars", fiber: "Fibre", salt: "Salt" };
 const kcalMax = computed(() => (basis.value === "100g" ? 1200 : 10000));
 const gramsMax = computed(() => (basis.value === "100g" ? 100 : 1000));
 </script>
@@ -291,7 +293,7 @@ const gramsMax = computed(() => (basis.value === "100g" ? 100 : 1000));
         <span class="t-capm c2">{{ label }}<span v-if="key === 'kcal'" aria-hidden="true"> *</span> <span class="sub">{{ basis === "100g" ? "/100 g" : "/serving" }}</span></span>
         <span class="field t-body" :class="{ bad: key === 'kcal' && errKcal }">
           <NumberField
-            v-model="macroText[key].value" class="bare grow t-body" :dial="key === 'kcal' ? 'label.kcal' : 'label.grams'" :label="`${label} ${per}`"
+            v-model="macroText[key].value" class="bare grow t-body" :dial="key === 'kcal' ? 'label.kcal' : 'label.grams'" :label="`${label} ${per}`" :group="`Nutrition ${per}`" :short="key === 'kcal' ? 'kcal' : label"
             :max="key === 'kcal' ? kcalMax : gramsMax" placeholder="0" :invalid="key === 'kcal' && errKcal"
           />
           <span class="c2">{{ unit }}</span>
@@ -306,7 +308,7 @@ const gramsMax = computed(() => (basis.value === "100g" ? 100 : 1000));
       <label v-for="key in EXTRA_KEYS" :key="key" class="fl col">
         <span class="t-capm c2">{{ EXTRA_LABELS[key] }} <span class="sub">{{ basis === "100g" ? "/100 g" : "/serving" }}</span></span>
         <span class="field t-body">
-          <NumberField v-model="extra[key]" class="bare grow t-body" dial="label.grams" :label="`${EXTRA_LABELS[key]} ${per}`" :max="gramsMax" placeholder="optional" />
+          <NumberField v-model="extra[key]" class="bare grow t-body" dial="label.grams" :label="`${EXTRA_LABELS[key]} ${per}`" :group="`Nutrition ${per}`" :short="EXTRA_SHORT[key]" :max="gramsMax" placeholder="optional" />
           <span class="c2">g</span>
         </span>
       </label>

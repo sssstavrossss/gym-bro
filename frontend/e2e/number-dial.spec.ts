@@ -198,3 +198,44 @@ test("A set's numbers are one row on the wheel: ‹ › a swipe or Tab move alon
   await expect(reps).not.toHaveClass(/\bhinted\b/);
   await expect(rir).toHaveClass(/\bhinted\b/);
 });
+
+test.describe("on a phone", () => {
+  test.use({ hasTouch: true, isMobile: true });
+
+  test("A form's numbers that go together are one row on the wheel: Setup's About you, then its weights", async ({ page }) => {
+    const oid = `e2e-number-row-${Date.now()}-${test.info().project.name}`;
+    await page.addInitScript((id) => {
+      sessionStorage.setItem("gymbro-e2e", "1");
+      sessionStorage.setItem("gymbro-e2e-oid", id);
+    }, oid);
+    await page.goto("/setup");
+    const born = page.getByRole("button", { name: /^Birth year, / });
+    const height = page.getByRole("button", { name: /^Height in centimetres, / });
+    await born.click();
+    const dial = page.locator("[data-dial]");
+    await expect(dial.locator("[data-dial-track]")).toBeFocused();
+    // Titled by the row, the number showing named by the wheel; a name too long to sit with its number keeps the name.
+    await expect(dial.locator("[data-dial-title]")).toHaveText("About you");
+    await expect(dial).toHaveAccessibleName("Birth year");
+    await expect(dial.locator("[data-dial-next]")).toContainText("Height");
+    await page.keyboard.type("1988");
+    await dial.locator("[data-dial-next]").click();
+    await expect(dial).toHaveAccessibleName("Height in centimetres");
+    await expect(dial.locator("[data-dial-title]")).toHaveText("About you");
+    await expect(dial.locator("[data-dial-prev]")).toContainText("Born");
+    await page.keyboard.type("182");
+    await expect(dial.locator("[data-dial-value]")).toHaveText("182cm");
+    await dial.locator("[data-dial-keep]").click();
+    await expect(dial).toHaveCount(0);
+    await expect(born).toHaveAccessibleName("Birth year, 1988, change");
+    await expect(height).toHaveAccessibleName("Height in centimetres, 182, change");
+
+    // The weights are a row of their own: × leaves both as they were.
+    await page.getByRole("button", { name: /^Goal weight in kilograms, / }).click();
+    await expect(dial.locator("[data-dial-title]")).toHaveText("Weight");
+    await expect(dial.locator("[data-dial-next]")).toContainText("Start");
+    await dial.locator("[data-dial-cancel]").click();
+    await expect(dial).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /^Goal weight in kilograms, / })).toHaveAccessibleName("Goal weight in kilograms, not set, change");
+  });
+});

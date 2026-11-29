@@ -147,6 +147,21 @@ function beside(by: number) {
   const f = row.fields[alongRow(row.at, by, row.fields.length)];
   return { name: f.name, value: dialText(f.spec.value, f.spec.format, f.spec.step, f.spec.value) };
 }
+// The ‹ › chips have a fixed width, so nothing moves: when a name and its number don't both fit ("Birth year 1988"),
+// the chip keeps the name. Measured before the frame is drawn, so the number never shows and then goes.
+const prevChip = ref<HTMLElement | null>(null);
+const nextChip = ref<HTMLElement | null>(null);
+const nameOnly = ref({ prev: false, next: false });
+const squeezed = (chip: HTMLElement | null) => {
+  const name = chip?.querySelector<HTMLElement>(".sn");
+  return !!name && name.scrollWidth > name.clientWidth + 1;
+};
+watch(() => [ui.dial?.at, ui.dial?.fields], () => (nameOnly.value = { prev: false, next: false }), { flush: "pre" });
+watch(() => [ui.dial?.at, ui.dial?.fields, nameOnly.value], () => {
+  if (!many.value) return;
+  const now = { prev: nameOnly.value.prev || squeezed(prevChip.value), next: nameOnly.value.next || squeezed(nextChip.value) };
+  if (now.prev !== nameOnly.value.prev || now.next !== nameOnly.value.next) nameOnly.value = now;
+}, { flush: "post" });
 // A swipe off the ring moves along the row; the ring itself turns the number.
 let swipe: { x: number; y: number; id: number } | null = null;
 let swiped = false;
@@ -261,11 +276,11 @@ function key(event: KeyboardEvent) {
       </div>
       <div class="row bottom">
         <template v-if="many">
-          <button type="button" class="chip side prev" :aria-label="`Back to ${beside(-1).name}`" data-dial-prev @click="go(-1)">
-            <Icon name="left" :size="14" :sw="2.4" /><span class="sn">{{ beside(-1).name }}</span><span class="tnum sv">{{ beside(-1).value }}</span>
+          <button ref="prevChip" type="button" class="chip side prev" :aria-label="`Back to ${beside(-1).name}`" data-dial-prev @click="go(-1)">
+            <Icon name="left" :size="14" :sw="2.4" /><span class="sn">{{ beside(-1).name }}</span><span v-if="!nameOnly.prev" class="tnum sv">{{ beside(-1).value }}</span>
           </button>
-          <button type="button" class="chip side next" :aria-label="`On to ${beside(1).name}`" data-dial-next @click="go(1)">
-            <span class="sn">{{ beside(1).name }}</span><span class="tnum sv">{{ beside(1).value }}</span><Icon name="right" :size="14" :sw="2.4" />
+          <button ref="nextChip" type="button" class="chip side next" :aria-label="`On to ${beside(1).name}`" data-dial-next @click="go(1)">
+            <span class="sn">{{ beside(1).name }}</span><span v-if="!nameOnly.next" class="tnum sv">{{ beside(1).value }}</span><Icon name="right" :size="14" :sw="2.4" />
           </button>
         </template>
         <button type="button" class="cbtn scrimbtn" :disabled="current === tidy(start, step)" :aria-label="`Back to ${text(start)} ${spec.unit}`" data-dial-reset @click="reset"><Icon name="undo" :size="18" /></button>
