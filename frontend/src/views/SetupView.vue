@@ -55,7 +55,7 @@ async function onContinue() {
       </div>
       <label class="frow">
         <span class="t-body c2">Birth year</span>
-        <NumberField v-model="profile.form.birthYear" class="ninput" dial="body.year" label="Birth year" inputmode="numeric" :maxlength="4" :min="year - 100" :max="year - 13" :live="(y) => `${year - y} y`" autofocus />
+        <NumberField v-model="profile.form.birthYear" class="ninput" dial="body.year" label="Birth year" group="About you" short="Born" inputmode="numeric" :maxlength="4" :min="year - 100" :max="year - 13" :live="(y) => `${year - y} y`" autofocus />
         <span v-if="age !== null" class="t-label c2">{{ age }} y</span>
       </label>
       <div class="frow unitrow">
@@ -70,14 +70,14 @@ async function onContinue() {
       </div>
       <label v-if="profile.form.heightUnit === 'cm'" class="frow">
         <span class="t-body c2">Height</span>
-        <NumberField v-model="profile.form.heightCm" class="ninput" dial="body.height.cm" label="Height in centimetres" />
+        <NumberField v-model="profile.form.heightCm" class="ninput" dial="body.height.cm" label="Height in centimetres" group="About you" short="Height" />
         <span class="t-label c2">cm</span>
       </label>
       <div v-else class="frow" role="group" aria-label="Height">
         <span class="t-body c2">Height</span>
-        <NumberField v-model="profile.form.heightFt" class="ninput ft" dial="body.height.ft" label="Height, feet" inputmode="numeric" :maxlength="1" />
+        <NumberField v-model="profile.form.heightFt" class="ninput ft" dial="body.height.ft" label="Height, feet" group="About you" short="ft" inputmode="numeric" :maxlength="1" />
         <span class="t-label c2">ft</span>
-        <NumberField v-model="profile.form.heightIn" class="ninput inch" dial="body.height.in" label="Height, inches" :maxlength="4" />
+        <NumberField v-model="profile.form.heightIn" class="ninput inch" dial="body.height.in" label="Height, inches" group="About you" short="in" :maxlength="4" />
         <span class="t-label c2">in</span>
       </div>
       <button type="button" class="frow" :aria-expanded="actOpen" @click="actOpen = !actOpen">
@@ -108,7 +108,7 @@ async function onContinue() {
       </div>
       <label class="frow">
         <span class="t-body c2">Goal weight</span>
-        <NumberField v-model="profile.form.goalWeight" class="ninput" :dial="weightDial('goal', profile.form.weightUnit)" :label="`Goal weight in ${weightWord}`" />
+        <NumberField v-model="profile.form.goalWeight" class="ninput" :dial="weightDial('goal', profile.form.weightUnit)" :label="`Goal weight in ${weightWord}`" group="Weight" short="Goal" />
         <span class="t-label c2">{{ profile.form.weightUnit }}</span>
       </label>
     </section>
@@ -117,7 +117,7 @@ async function onContinue() {
       <h2 class="t-head section-title">Your starting weight</h2>
       <label class="frow last">
         <span class="t-body c2">Today</span>
-        <NumberField v-model="profile.form.weighIn" class="ninput" :dial="weightDial('weight', profile.form.weightUnit)" :label="`Starting weight in ${weightWord}`" />
+        <NumberField v-model="profile.form.weighIn" class="ninput" :dial="weightDial('weight', profile.form.weightUnit)" :label="`Starting weight in ${weightWord}`" group="Weight" short="Start" />
         <span class="t-label c2">{{ profile.form.weightUnit }}</span>
       </label>
       <p class="t-label c2">Saved as your first weigh-in, in {{ profile.form.timeZone }}. The trend that day is this weight. A comma or a point both work.</p>

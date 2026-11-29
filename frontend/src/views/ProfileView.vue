@@ -242,14 +242,14 @@ function onTextCommit() {
               <label class="frow">
                 <span class="t-body c2">Exact protein</span>
                 <span class="fval">
-                  <NumberField v-model="profile.form.proteinGramsPerKg" class="ninput" dial="profile.protein" label="Exact protein, grams per kilogram" :format="(v) => v.toFixed(1)" @commit="onExactProtein" />
+                  <NumberField v-model="profile.form.proteinGramsPerKg" class="ninput" dial="profile.protein" label="Exact protein, grams per kilogram" group="Exact macros" short="Protein" :format="(v) => v.toFixed(1)" @commit="onExactProtein" />
                   <span class="t-label c2">g/kg</span>
                 </span>
               </label>
               <label class="frow last">
                 <span class="t-body c2">Exact fat</span>
                 <span class="fval">
-                  <NumberField v-model="profile.form.fatPercent" class="ninput" dial="profile.fat" label="Exact fat, percent" @commit="onExactFat" />
+                  <NumberField v-model="profile.form.fatPercent" class="ninput" dial="profile.fat" label="Exact fat, percent" group="Exact macros" short="Fat" @commit="onExactFat" />
                   <span class="t-label c2">%</span>
                 </span>
               </label>
@@ -272,23 +272,23 @@ function onTextCommit() {
           <label class="frow">
             <span class="t-body c2">Birth year</span>
             <span class="fval">
-              <NumberField v-model="profile.form.birthYear" class="ninput" dial="body.year" label="Birth year" inputmode="numeric" :maxlength="4" :min="year - 100" :max="year - 13" :live="(y) => `${year - y} y`" @commit="onTextCommit" />
+              <NumberField v-model="profile.form.birthYear" class="ninput" dial="body.year" label="Birth year" group="About you" short="Born" inputmode="numeric" :maxlength="4" :min="year - 100" :max="year - 13" :live="(y) => `${year - y} y`" @commit="onTextCommit" />
               <span v-if="age !== null" class="t-label c2">{{ age }} y</span>
             </span>
           </label>
           <label v-if="heightUnit() === 'cm'" class="frow">
             <span class="t-body c2">Height</span>
             <span class="fval">
-              <NumberField v-model="profile.form.heightCm" class="ninput" dial="body.height.cm" label="Height in centimetres" @commit="onTextCommit" />
+              <NumberField v-model="profile.form.heightCm" class="ninput" dial="body.height.cm" label="Height in centimetres" group="About you" short="Height" @commit="onTextCommit" />
               <span class="t-label c2">cm</span>
             </span>
           </label>
           <div v-else class="frow" role="group" aria-label="Height">
             <span class="t-body c2">Height</span>
             <span class="fval">
-              <NumberField v-model="profile.form.heightFt" class="ninput ft" dial="body.height.ft" label="Height, feet" inputmode="numeric" :maxlength="1" @commit="onTextCommit" />
+              <NumberField v-model="profile.form.heightFt" class="ninput ft" dial="body.height.ft" label="Height, feet" group="About you" short="ft" inputmode="numeric" :maxlength="1" @commit="onTextCommit" />
               <span class="t-label c2">ft</span>
-              <NumberField v-model="profile.form.heightIn" class="ninput inch" dial="body.height.in" label="Height, inches" :maxlength="4" @commit="onTextCommit" />
+              <NumberField v-model="profile.form.heightIn" class="ninput inch" dial="body.height.in" label="Height, inches" group="About you" short="in" :maxlength="4" @commit="onTextCommit" />
               <span class="t-label c2">in</span>
             </span>
           </div>
