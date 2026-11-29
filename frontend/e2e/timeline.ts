@@ -8,9 +8,21 @@ export function menu(page: Page): Locator {
   return page.locator("[data-menu]");
 }
 
-/** Taps the timeline's one + and picks `item` from its menu: "add-exercise", "add-set", "add-warmup", "describe-workout"… */
+/** Taps the timeline's one + and picks `item` from its menu: "add-exercise", "add-set", "add-warmup"… */
 export async function addToWorkout(page: Page, item: string): Promise<void> {
-  await page.locator("[data-timeline] [data-timeline-add]").click();
+  // On a workout with no exercise yet there is nothing else to add: + opens Add exercise without a menu.
+  const add = page.locator("[data-timeline] [data-timeline-add]");
+  await expect(add).toBeVisible();
+  if ((await page.locator("[data-timeline] [data-workout-exercise]").count()) === 0) {
+    expect(item, "an empty workout's + only adds an exercise").toBe("add-exercise");
+    // WebKit can drop a tap made while the sheet is still sliding in; tap again until Add exercise opens.
+    await expect(async () => {
+      if (await add.isVisible()) await add.click({ timeout: 1000 });
+      await expect(page.getByRole("dialog", { name: "Add exercise" })).toBeVisible({ timeout: 1000 });
+    }).toPass();
+    return;
+  }
+  await add.click();
   await menu(page).locator(`[data-menu-item="${item}"]`).click();
   await expect(menu(page)).toHaveCount(0);
 }

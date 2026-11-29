@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
-import Segmented from "./Segmented.vue";
-import { atLocal, clockTime, localDay, timesProblem } from "../lib/workout";
+import Icon from "./Icon.vue";
+import PickChip from "./PickChip.vue";
+import { atLocal, clockTime, localDay, startDayLabel, timesProblem } from "../lib/workout";
 import { quickTimes, setWorkoutTimes, workout } from "../state/workout";
 
-// The live workout's times, opened from the header's time chip: when it started (the day and the time) and
-// whether it is still going or ended at a time. A quick workout starts "now"; moving the start back logs one done
+// The live workout's times, opened from the header's time chip: one line, the start's day and time → "Still going"
+// or the time it ended (× takes the end back). A quick workout starts "now"; moving the start back logs one done
 // earlier, and an end makes End save it as ending then. On Add exercise before any workout exists (Describe opened
 // from Train), the times wait in `quickTimes` and the first exercise starts it with them.
 const props = defineProps<{ now: number }>();
@@ -47,48 +48,59 @@ function apply(quiet = false) {
   if (!why) setWorkoutTimes(start, end);
 }
 
-function setEnds(value: "going" | "at") {
-  ends.value = value;
-  if (value === "at" && !endTime.value) endTime.value = clockTime(Date.now());
-  // Picking "At a time" offers now as the end; it is only questioned once a time is typed.
-  apply(value === "at");
+/** The end chip: a time picked sets the end; × goes back to still going. */
+function setEnd(value: string) {
+  if (!value) return;
+  endTime.value = value;
+  ends.value = "at";
+  apply();
+}
+function stillGoing() {
+  ends.value = "going";
+  apply();
+}
+function setStart(field: "day" | "time", value: string) {
+  if (!value) return;
+  if (field === "day") startDay.value = value;
+  else startTime.value = value;
+  apply();
 }
 
 const today = computed(() => localDay(props.now));
-const ENDS = [{ value: "going" as const, label: "Still going" }, { value: "at" as const, label: "At a time" }];
+const dayLabel = computed(() => startDayLabel(startDay.value, today.value));
+const nowTime = () => clockTime(Date.now());
 </script>
 
 <template>
-  <section v-if="active" class="card outline col times" aria-label="Times" data-workout-times>
-    <div class="col g4">
-      <span class="t-label c2">Started</span>
-      <div class="row tins">
-        <input v-model="startDay" class="field t-body tin" type="date" :max="today" min="2000-01-01" aria-label="Day it started" data-no-autofocus data-start-day @change="apply()" />
-        <input v-model="startTime" class="field t-body tin" type="time" aria-label="Time it started" data-no-autofocus data-start-time @change="apply()" />
-      </div>
-    </div>
-    <div class="row trow">
-      <span class="t-body c2 grow">Ends</span>
-      <Segmented :model-value="ends" size="compact" label="Ends" :options="ENDS" @update:model-value="setEnds" />
-    </div>
-    <div v-if="ends === 'at'" class="row trow">
-      <span class="t-body c2 grow">Ended</span>
-      <input v-model="endTime" class="field t-body tin end" type="time" aria-label="Time it ended" data-no-autofocus data-end-time @change="apply()" />
+  <section v-if="active" class="col times" aria-label="Times" data-workout-times>
+    <div class="row strip">
+      <PickChip
+        type="date" icon="cal" :value="startDay" :label="dayLabel" :max="today" min="2000-01-01" :aria-label="`Day it started: ${dayLabel}`"
+        data-start-day @change="setStart('day', $event)"
+      />
+      <PickChip type="time" :value="startTime" :label="startTime" :aria-label="`Time it started: ${startTime}`" data-start-time @change="setStart('time', $event)" />
+      <Icon name="right" :size="16" class="c3 arrow" aria-hidden="true" />
+      <span v-if="ends === 'at'" class="row endpair">
+        <PickChip type="time" :value="endTime" :label="endTime" tone="set" :aria-label="`Time it ended: ${endTime}`" data-end-time @change="setEnd" />
+        <button type="button" class="cbtn clr" aria-label="Still going: clear the end" data-still-going @click="stillGoing"><Icon name="x" :size="14" /></button>
+      </span>
+      <PickChip
+        v-else type="time" value="" label="Still going" :prime="nowTime" tone="quiet" aria-label="Still going. Set when it ended" data-end-time
+        @change="setEnd"
+      ><span class="live" aria-hidden="true" /><span>Still going</span></PickChip>
     </div>
     <p v-if="problem" class="t-label m0" role="alert" data-times-problem>{{ problem }}</p>
-    <p v-else class="t-capn c2 m0">Did it earlier? Move the start back, and set when it ended.</p>
   </section>
 </template>
 
 <style scoped>
 .m0 { margin: 0; }
-.times { gap: var(--space-s); padding: var(--space-m); }
-/* The large text sizes wrap every .row (main.css); a label and its fields stay on one line. */
-.row.trow { gap: var(--space-s); flex-wrap: nowrap; min-height: var(--control-hit); }
-.g4 { gap: var(--space-2xs); }
-/* The day and the time share the card's width; a date field is wide in some browsers, so they get a row of their own. */
-.row.tins { gap: var(--space-s); flex-wrap: nowrap; }
-.tin { flex: 1 1 0; min-width: 0; width: auto; color-scheme: dark; font-variant-numeric: tabular-nums; }
-.tin.end { flex: 0 1 50%; }
-html.dt-xl .row.trow { flex-wrap: wrap; }
+.times { gap: var(--space-2xs); }
+/* One line under the header: the start's day and time, an arrow, and the end. It wraps only when it must. */
+.row.strip { gap: var(--space-xs) var(--space-s); flex-wrap: wrap; min-height: var(--control-hit); }
+.row.endpair { gap: var(--space-2xs); flex-wrap: nowrap; }
+.arrow { flex: none; }
+.live { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--color-action); box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-action) 25%, transparent); }
+/* A 30px face in a 44px hit, beside the end time. */
+.cbtn.clr { width: var(--control-hit); height: var(--control-hit); margin-left: calc(-1 * var(--space-2xs)); }
 </style>

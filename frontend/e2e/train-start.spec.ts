@@ -61,17 +61,15 @@ test("A first visit: start a workout, make a plan, explore by body area, and log
   await expect(library.getByRole("group", { name: "Type" }).getByRole("button", { name: "All", exact: true })).toHaveAttribute("aria-pressed", "true");
   await page.keyboard.press("Escape");
 
-  // ✨ opens Describe with nothing started (the exercises found start it); ← is Add exercise, as there is no workout yet.
+  // ✨ opens Describe with nothing started (the exercises found start it); ← goes back where it came from, Train.
   await page.getByRole("button", { name: "Describe a workout" }).click();
   const describe = page.getByRole("dialog", { name: "Describe a workout" });
   await expect(describe.getByLabel("What you did")).toBeVisible();
-  const picker = page.getByRole("dialog", { name: "Add exercise" });
   // WebKit can drop a tap made while the sheet is still sliding in; tap again until it lands.
   await expect(async () => {
-    await describe.getByRole("button", { name: "Back to Add exercise" }).click();
-    await expect(picker).toBeVisible({ timeout: 1000 });
+    await describe.getByRole("button", { name: "Back", exact: true }).click();
+    await expect(describe).toHaveCount(0, { timeout: 1000 });
   }).toPass();
-  await picker.getByRole("button", { name: "Close" }).click();
 
   // Nothing was added, so nothing started: Quick start is back, with no workout in progress.
   await expect(page.locator("[data-workout-card]")).toHaveCount(0);

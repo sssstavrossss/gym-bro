@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { atLocal, clockTime, localDay, timesLabel, timesProblem, workoutStatus, type DraftWorkout } from "../src/lib/workout";
+import { atLocal, clockTime, localDay, startDayLabel, timesLabel, timesProblem, workoutStatus, type DraftWorkout } from "../src/lib/workout";
 
 // Built from the device's own clock, so the tests hold in any time zone.
 const at = (hours: number, minutes: number, day = 27) => new Date(2026, 10, day, hours, minutes).toISOString();
@@ -12,6 +12,13 @@ describe("workout times", () => {
     expect(atLocal("2026-11-27", "18:05")).toBe(at(18, 5));
     expect(atLocal("2026-11-27", "")).toBeNull();
     expect(atLocal("27.11.2026", "18:05")).toBeNull();
+  });
+
+  it("names the start's day: today, yesterday, or the date", () => {
+    expect(startDayLabel("2026-11-29", "2026-11-29")).toBe("Today");
+    expect(startDayLabel("2026-11-28", "2026-11-29")).toBe("Yesterday");
+    expect(startDayLabel("2026-11-26", "2026-11-29")).toBe("26 Nov");
+    expect(startDayLabel("2026-11-30", "2026-12-01")).toBe("Yesterday");
   });
 
   it("labels the time chip: going, or ended", () => {

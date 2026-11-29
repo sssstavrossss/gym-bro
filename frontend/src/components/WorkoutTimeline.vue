@@ -31,7 +31,6 @@ import { exercisePlace, joinAt, landing, raiseFor, runBlocks, setPlace, shiftOf,
 import { scrollParent } from "../lib/cleanTap";
 import { holdNoSelect } from "../lib/noSelect";
 import { exercises as library } from "../state/exercises";
-import { describe } from "../state/describe";
 import {
   addSet,
   addWarmups,
@@ -62,7 +61,7 @@ import { toolView } from "../state/workoutTools";
 // dotted ahead, a superset of two on a second lane. Rows carry only numbers; what can be done lives on the nodes.
 // `live` is the workout in progress; a past one (logged or edited afterwards) has every exercise open and no rest.
 const props = defineProps<{ exercises: DraftExercise[]; live: boolean; now: number; startedAt: string | null; day?: string }>();
-const emit = defineEmits<{ add: []; describe: []; swap: [DraftExercise] }>();
+const emit = defineEmits<{ add: []; swap: [DraftExercise] }>();
 
 const list = ref<HTMLOListElement | null>(null);
 const byKey = computed(() => new Map(props.exercises.map((exercise) => [exercise.key, exercise])));
@@ -257,21 +256,20 @@ const current = computed<DraftExercise[]>(() => {
 });
 function addMenu(anchor: Element) {
   const run = current.value;
-  const one = run.length === 1 ? run[0] : null;
-  const sections: MenuSection[] = [];
-  if (run.length) {
-    const items: MenuItem[] = [{
-      id: "add-set", icon: "plus", label: one ? "Set" : "Round",
-      run: () => run.forEach((exercise) => addSet(exercise.key)),
-    }];
-    if (one && isWeights(one) && !one.part && !one.timed) items.push({ id: "add-warmup", icon: "flame", label: "Warm-up sets", run: () => warmUp(one) });
-    if (one && isWeights(one) && !one.timed) items.push({ id: "add-drop", icon: "stairs", label: "Drop set", run: () => addSet(one.key, "drop") });
-    sections.push({ items });
+  // With nothing to add a set to, + goes straight to Add exercise (Describe is on that page's header).
+  if (!run.length) {
+    emit("add");
+    return;
   }
-  const next: MenuItem[] = [{ id: "add-exercise", icon: "dumbbell", label: "Exercise", run: () => emit("add") }];
-  if (describe.available) next.push({ id: "describe-workout", icon: "sparkle", label: "Describe it", run: () => emit("describe") });
-  sections.push({ title: run.length ? "Next" : undefined, items: next });
-  menu.value = { key: "add", anchor, label: "Add", sections, head: run.length ? run : undefined };
+  const one = run.length === 1 ? run[0] : null;
+  const items: MenuItem[] = [{
+    id: "add-set", icon: "plus", label: one ? "Set" : "Round",
+    run: () => run.forEach((exercise) => addSet(exercise.key)),
+  }];
+  if (one && isWeights(one) && !one.part && !one.timed) items.push({ id: "add-warmup", icon: "flame", label: "Warm-up sets", run: () => warmUp(one) });
+  if (one && isWeights(one) && !one.timed) items.push({ id: "add-drop", icon: "stairs", label: "Drop set", run: () => addSet(one.key, "drop") });
+  const sections: MenuSection[] = [{ items }, { title: "Next", items: [{ id: "add-exercise", icon: "dumbbell", label: "Exercise", run: () => emit("add") }] }];
+  menu.value = { key: "add", anchor, label: "Add", sections, head: run };
 }
 function exerciseMenu(exercise: DraftExercise, anchor: Element) {
   const items: MenuItem[] = [
@@ -838,8 +836,8 @@ const infoLines = (exercise: DraftExercise) => Object.entries(info(exercise)).so
           <span class="node" :data-node="row.key" :style="{ '--p': restShare }"><Icon name="timer" :size="12" /></span>
         </button>
         <button
-          v-else-if="row.type === 'add'" type="button" class="nodehit" :style="laneAt(row.lane)" aria-haspopup="menu" :aria-expanded="menuOpen('add')"
-          aria-label="Add" data-timeline-add @click="addMenu($event.currentTarget as Element)"
+          v-else-if="row.type === 'add'" type="button" class="nodehit" :style="laneAt(row.lane)" :aria-haspopup="exercises.length ? 'menu' : undefined"
+          :aria-expanded="exercises.length ? menuOpen('add') : undefined" :aria-label="exercises.length ? 'Add' : 'Add the first exercise'" data-timeline-add @click="addMenu($event.currentTarget as Element)"
         >
           <span class="node" :data-node="row.key"><Icon name="plus" :size="13" /></span>
         </button>

@@ -1,6 +1,6 @@
 // A workout being logged, as pure data and rules (docs/training.md, phase 2). The state module keeps it
 // on the phone while it runs; the API stores it whole when it finishes (README → Workouts).
-import { parse } from "./dates";
+import { addDays, dayMonth, parse } from "./dates";
 import { cardioSet, distanceText, paceUnit } from "./cardio";
 import type { ExerciseItem, ExerciseMeasure } from "./exercises";
 import type { PlanTarget } from "./plan";
@@ -387,6 +387,12 @@ export function fromSaved(saved: {
     id: saved.id, date: saved.date, startedAt: saved.startedAt, endedAt: saved.endedAt, name: saved.name, exercises, restEndsAt: null, restFor: 0,
     plan, skipped: saved.status === "skipped",
   };
+}
+
+/** The time strip's day chip: "Today", "Yesterday", or "26 Nov". */
+export function startDayLabel(day: string, today: string): string {
+  if (day === today) return "Today";
+  return day === addDays(today, -1) ? "Yesterday" : dayMonth(day);
 }
 
 /** "Mon 23 Nov". */
