@@ -4,7 +4,14 @@ import { addDays, dayMonth, parse } from "./dates";
 import { cardioSet, distanceText, paceUnit } from "./cardio";
 import type { ExerciseItem, ExerciseMeasure } from "./exercises";
 import type { PlanTarget } from "./plan";
-import { suggestedReps, type LoadSuggestion } from "./progression";
+import { perSet } from "./progression";
+
+/** What a suggestion puts in a working set's hints: a weight, and reps or seconds set by set (lib/progression.ts). */
+export interface SetSuggestion {
+  kg?: number;
+  reps?: number[];
+  seconds?: number[];
+}
 import { fromBlockBody, stopped, toBlockBody, type TimedBlockBody, type TimedState } from "./timed";
 
 export type SetType = "warmup" | "working" | "drop";
@@ -106,14 +113,14 @@ export function emptySet(type: SetType = "working"): DraftSet {
 
 /**
  * Grey hints for a set that hasn't been typed in: this workout's set before it when that one is done,
- * else the same set last time, else last time's final set, with the suggested weight and reps on working sets.
+ * else the same set last time, else last time's final set, with the suggested weight, reps or seconds on working sets.
  * Ticking a set takes its hints as values.
  */
 export function setHints(
   exercise: DraftExercise,
   index: number,
   lastTime: readonly SavedSet[],
-  suggestion?: Pick<LoadSuggestion, "kg" | "reps"> | null,
+  suggestion?: SetSuggestion | null,
 ): WorkoutSetValues {
   const before = exercise.sets[index - 1];
   // A warm-up done before it doesn't set a working set's weight.
@@ -121,7 +128,7 @@ export function setHints(
   const source: WorkoutSetValues | undefined = fromBefore
     ? before
     : lastTime.filter((set) => set.type !== "warmup")[index - warmupsBefore(exercise, index)] ?? lastTime[lastTime.length - 1];
-  // A working set not following one done today takes the suggested weight, and the reps to aim for.
+  // A working set not following one done today takes the suggested weight, and the reps or seconds to aim for.
   const suggested = !fromBefore && suggestion && exercise.sets[index]?.type === "working" ? suggestion : null;
   const workingIndex = exercise.sets.slice(0, index).filter((set) => set.type === "working").length;
   // A plan's target sets this week's reps in reserve, a hold's time until there is a last time, a set number of reps
@@ -129,9 +136,9 @@ export function setHints(
   const fixed = exercise.target?.repMin != null && exercise.target.repMin === exercise.target.repMax ? exercise.target.repMin : null;
   return {
     kg: suggested?.kg ?? source?.kg ?? null,
-    reps: (suggested ? suggestedReps(suggested, workingIndex) : null) ?? source?.reps ?? fixed,
+    reps: perSet(suggested?.reps, workingIndex) ?? source?.reps ?? fixed,
     rir: exercise.target?.circuit ? null : exercise.target?.rir ?? source?.rir ?? null,
-    seconds: source?.seconds ?? exercise.target?.seconds ?? null,
+    seconds: perSet(suggested?.seconds, workingIndex) ?? source?.seconds ?? exercise.target?.seconds ?? null,
     metres: exercise.target?.metres ?? source?.metres ?? null,
   };
 }

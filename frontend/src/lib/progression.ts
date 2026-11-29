@@ -215,9 +215,9 @@ export function suggestLoad(
   return { kind: "hold", kg, change: 0, reps, more: reps.some((value, index) => value > top.sets[index].reps), lastKg: kg };
 }
 
-/** The reps for working set `index` (0 is the first working set). */
-export function suggestedReps(suggestion: Pick<LoadSuggestion, "reps">, index: number): number | null {
-  return suggestion.reps.length ? suggestion.reps[Math.min(index, suggestion.reps.length - 1)] : null;
+/** Working set `index`'s value from a suggestion's per-set list (0 is the first working set); past the end, the last. */
+export function perSet(values: readonly number[] | undefined, index: number): number | null {
+  return values?.length ? values[Math.min(index, values.length - 1)] : null;
 }
 
 const kgText = (kg: number) => `${Number(kg.toFixed(2))} kg`;
@@ -240,6 +240,101 @@ export function suggestionLine(suggestion: LoadSuggestion, target: Pick<LoadTarg
       return suggestion.more
         ? `Stay at ${kgText(suggestion.kg)} and aim for ${repsText(suggestion.reps)}`
         : `Stay at ${kgText(suggestion.kg)} until every set reaches ${target.repMax}`;
+  }
+}
+
+/** A set of a body-weight move or a hold, as far as the rules need it. */
+export interface CountedSet {
+  type: "warmup" | "working" | "drop";
+  reps: number | null;
+  seconds: number | null;
+  rir: number | null;
+}
+
+export type MoreKind = "more" | "top" | "hold" | "lighter";
+
+/** What a body-weight move or a hold aims for next: reps or seconds, set by set, up to a top. */
+export interface MoreSuggestion {
+  kind: MoreKind;
+  /** Reps to aim for on each working set, in order (a body-weight move). */
+  reps?: number[];
+  /** Seconds to hold on each working set, in order (a plank). */
+  seconds?: number[];
+  /** The top of the range, or the longest hold worth timing. */
+  top: number;
+}
+
+/** Body-weight moves aim for 8–15 reps (a compound) or 10–20 (isolation), as a plan's do. */
+export function bodyRange(mechanic: string | null | undefined): Range {
+  return mechanic === "compound" ? { repMin: 8, repMax: 15 } : { repMin: 10, repMax: 20 };
+}
+
+/** A hold grows 5 s at a time, up to 90 s; past that a harder version does more than a longer hold. */
+export const HOLD_STEP = 5;
+export const HOLD_TOP = 90;
+
+/**
+ * Next time's reps or seconds for a move with no load to step: a body-weight move (reps), or a hold (time).
+ * - Reps: the plan's range, else as for a free workout's weights (`loadTargetOf`) with 8–15 or 10–20 as the usual.
+ *   A rep more on each set under the top, unless it was all-out (RIR 0). Every set at the top: "top", time to add
+ *   weight or a harder version. A plan's lighter week takes 3 off, at least 1.
+ * - Seconds: 5 s more on each set, up to 90 s (or the plan's hold, if longer). Every set there: "top".
+ * Null with nothing to go on, a set number of reps (a circuit's 20 wall balls), a circuit, or a lighter week's hold.
+ */
+export function suggestMore(
+  last: readonly CountedSet[],
+  target: { repMin: number | null; repMax: number | null; seconds: number | null; circuit?: boolean; lighter?: boolean } | null | undefined,
+  measure: string,
+  mechanic: string | null | undefined,
+  planned?: { repMin: number | null; repMax: number | null } | null,
+): MoreSuggestion | null {
+  if (target?.circuit) return null;
+  const sets = last.filter((set) => set.type === "working");
+  if (measure === "time") {
+    const held = sets.flatMap((set) => (set.seconds != null && set.seconds > 0 ? [set.seconds] : []));
+    if (!held.length || target?.lighter) return null;
+    const top = Math.max(HOLD_TOP, target?.seconds ?? 0);
+    if (held.every((value) => value >= top)) return { kind: "top", seconds: held, top };
+    return { kind: "more", seconds: held.map((value) => (value >= top ? value : Math.min(top, value + HOLD_STEP))), top };
+  }
+  if (measure !== "reps" && measure !== "weight_reps") return null;
+  const rows = sets.flatMap((set) => (set.reps != null && set.reps > 0 ? [{ reps: set.reps, rir: set.rir }] : []));
+  if (!rows.length) return null;
+  if (target?.repMin != null && target.repMin === target.repMax) return null;
+  const range = target?.repMin != null && target.repMax != null
+    ? { repMin: target.repMin, repMax: target.repMax }
+    : planned?.repMin != null && planned.repMax != null && planned.repMin < planned.repMax
+      ? { repMin: planned.repMin, repMax: planned.repMax }
+      : rangeFor([...rows].map((row) => row.reps).sort((a, b) => a - b)[Math.floor((rows.length - 1) / 2)], bodyRange(mechanic));
+  const top = range.repMax;
+  if (target?.lighter) return { kind: "lighter", reps: rows.map((row) => Math.max(1, row.reps - 3)), top };
+  if (rows.every((row) => row.reps >= top)) return { kind: "top", reps: rows.map((row) => row.reps), top };
+  const reps = rows.map((row) => (row.reps >= top || row.rir === 0 ? row.reps : row.reps + 1));
+  return { kind: reps.some((value, index) => value > rows[index].reps) ? "more" : "hold", reps, top };
+}
+
+/** "50 s a set" when they're all the same, else "50, 45, 45 s". */
+function secondsText(seconds: readonly number[]): string {
+  return seconds.every((value) => value === seconds[0]) ? `${seconds[0]} s a set` : `${seconds.join(", ")} s`;
+}
+
+/** The line in an exercise's menu for a body-weight move or a hold. */
+export function moreLine(suggestion: MoreSuggestion): string {
+  if (suggestion.seconds) {
+    return suggestion.kind === "top"
+      ? `Every set held ${suggestion.top} s: try a harder version`
+      : `Hold ${secondsText(suggestion.seconds)}, ${HOLD_STEP} s more than last time`;
+  }
+  const reps = suggestion.reps ?? [];
+  switch (suggestion.kind) {
+    case "top":
+      return `Every set reached ${suggestion.top}: add weight or try a harder version`;
+    case "lighter":
+      return `Lighter week: ${repsText(reps)}`;
+    case "more":
+      return `Aim for ${repsText(reps)}, a rep more than last time`;
+    case "hold":
+      return `Same reps until every set reaches ${suggestion.top}`;
   }
 }
 

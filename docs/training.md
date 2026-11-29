@@ -112,6 +112,7 @@ After the roadmap:
   - The weight judged is the one of the best set by estimated max, not simply the heaviest.
   - A free workout learns its range from the reps done (3–6, 6–10, 10–15, 15–20, 20–30), or takes the plan's range for the same exercise. It has no RIR target; logged RIR still counts lightly (all-out holds the reps, a lot in reserve steps further). RIR guesses run about 2 reps out near failure and more further away (Zourdos et al.), so it never decides alone.
   - Steps are capped, so a jump is never more than two plate steps, or about 10%.
+  - Moves with no load to step progress by reps: a rep more a set up to the top of the range (8–15 compound, 10–20 isolation, or the plan's), then add weight or a harder version. Strength holds add 5 s a set up to 90 s. Distance work isn't pushed: an easy run shouldn't get faster every time.
 - **First time on an exercise:** "pick a weight that leaves about 3 reps". The logged set becomes the baseline.
 - **Ease in** (when on): weeks 1–2 use RIR 4 then 3, and half load steps.
 - **Block:** about 5 weeks with RIR stepping from 3 to 1, then a lighter week (half the sets, RIR 4). Then it repeats, optionally rotating some exercises.

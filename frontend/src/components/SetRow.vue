@@ -7,7 +7,7 @@ import { dialSpec, fieldDial } from "../lib/dial";
 import { FIELD_CAPTIONS, fieldParts, type RowState } from "../lib/timeline";
 import { plateLine, SHOW_PLATES } from "../lib/plates";
 import { paceLine } from "../lib/cardio";
-import { exerciseItem, exerciseSuggestion, pickValue, toggleDone, workout } from "../state/workout";
+import { exerciseHint, exerciseItem, pickValue, toggleDone, workout } from "../state/workout";
 import { openDial } from "../ui";
 
 // One set on the workout's timeline (README, *Logging a workout*): its numbers on one line, each a button that opens
@@ -26,7 +26,7 @@ const set = computed(() => props.exercise.sets[props.index]);
 const hints = computed(() => setHints(
   props.exercise, props.index,
   props.past ? [] : workout.previous[props.exercise.exerciseId]?.sets ?? [],
-  props.past ? null : exerciseSuggestion(props.exercise),
+  props.past ? null : exerciseHint(props.exercise),
 ));
 const name = computed(() => setName(props.exercise.sets, props.index));
 const exName = computed(() => item.value?.name ?? props.exercise.exerciseId);

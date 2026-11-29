@@ -28,7 +28,7 @@ import {
 } from "../lib/workout";
 import { targetOf, weekSets, type PlanExercise, type UpNext } from "../lib/plan";
 import type { RepeatSource } from "../lib/train";
-import { loadTargetOf, suggestLoad, type LoadSuggestion, type LoadTarget } from "../lib/progression";
+import { loadStep, loadTargetOf, suggestLoad, suggestMore, type LoadSuggestion, type LoadTarget, type MoreSuggestion } from "../lib/progression";
 import { newBests, type NewBest } from "../lib/records";
 import { warmupRamp, workingKg } from "../lib/warmup";
 import { carryOn } from "../lib/timeline";
@@ -589,6 +589,23 @@ export function exerciseSuggestion(exercise: DraftExercise): LoadSuggestion | nu
   return suggestLoad(last.sets, last.earlier?.sets ?? null, target, exerciseItem(exercise.exerciseId)?.equipment);
 }
 
+/**
+ * Next time's reps or seconds for a body-weight move or a strength hold (a plank) in the live workout, from last time
+ * (lib/progression.ts `suggestMore`). Not for kit with a load to step, warm-up and cool-down moves, or cardio.
+ */
+export function exerciseMore(exercise: DraftExercise): MoreSuggestion | null {
+  const last = workout.previous[exercise.exerciseId];
+  const item = exerciseItem(exercise.exerciseId);
+  if (!last || !item || item.category !== "strength" || exercise.part) return null;
+  if (item.measure === "weight_reps" && loadStep(item.equipment) != null) return null;
+  return suggestMore(last.sets, exercise.target, item.measure, item.mechanic, exercise.target ? null : plannedRange(exercise.exerciseId));
+}
+
+/** What a set's hints take from the suggestion: the load one, else the body-weight or hold one. */
+export function exerciseHint(exercise: DraftExercise): LoadSuggestion | MoreSuggestion | null {
+  return exerciseSuggestion(exercise) ?? exerciseMore(exercise);
+}
+
 /** A new personal record set in the live workout so far on this exercise (every card of it), or null. */
 export function exerciseNewBest(exercise: DraftExercise): NewBest | null {
   const same = workout.active?.exercises.filter((item) => item.exerciseId === exercise.exerciseId) ?? [exercise];
@@ -604,7 +621,7 @@ export function toggleDone(key: string, index: number, now = new Date()): void {
   if (!active || !exercise || !set) return;
   const fields = measureFields(item?.measure ?? "weight_reps");
   const live = active === workout.active;
-  const hints = setHints(exercise, index, workout.previous[exercise.exerciseId]?.sets ?? [], live ? exerciseSuggestion(exercise) : null);
+  const hints = setHints(exercise, index, workout.previous[exercise.exerciseId]?.sets ?? [], live ? exerciseHint(exercise) : null);
   const next = toggleSet(set, hints, fields, now);
   exercise.sets[index] = next;
   if (!live) return;
