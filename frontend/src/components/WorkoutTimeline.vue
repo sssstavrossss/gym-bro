@@ -20,7 +20,7 @@ import {
   type WorkoutPart,
 } from "../lib/workout";
 import { setLabels, setName } from "../lib/setEntry";
-import { hasNode, nextSet, timelineEdges, timelineRows, type Lane, type TimelineRow } from "../lib/timeline";
+import { nextSet, pastRests, timelineEdges, timelineRows, type Lane, type TimelineRow } from "../lib/timeline";
 import { targetLine } from "../lib/plan";
 import { FIRST_TIME_LINE, moreLine, suggestionLine } from "../lib/progression";
 import { maxText } from "../lib/records";
@@ -61,7 +61,13 @@ import { toolView } from "../state/workoutTools";
 // and 14). lib/timeline.ts lays out the rows; this draws them and the rail beside them: solid up to the set to do,
 // dotted ahead, a superset of two on a second lane. Rows carry only numbers; what can be done lives on the nodes.
 // `live` is the workout in progress; a past one (logged or edited afterwards) has every exercise open and no rest.
-const props = defineProps<{ exercises: DraftExercise[]; live: boolean; now: number; startedAt: string | null; day?: string }>();
+/** `endedAt`: a past workout's end, for its last node. */
+const props = defineProps<{ exercises: DraftExercise[]; live: boolean; now: number; startedAt: string | null; endedAt?: string | null; day?: string }>();
+/** Each part's node on the main line. */
+const PART_ICONS: Record<string, string> = { warmup: "flame", main: "dumbbell", cooldown: "stretch" };
+/** A past workout recorded as it went shows its rests too; one with an end time ends on its own node. */
+const restsShown = computed(() => !props.live && pastRests(props.exercises, props.startedAt, props.endedAt ?? null));
+const ended = computed(() => !props.live && !!props.startedAt && !!props.endedAt);
 const emit = defineEmits<{ add: []; swap: [DraftExercise] }>();
 
 const list = ref<HTMLOListElement | null>(null);
@@ -85,7 +91,9 @@ watch(doneHeads, (done, before) => {
 
 const left = computed(() => (props.live && workout.active ? restLeft(workout.active, props.now) : null));
 const restFor = computed(() => workout.active?.restFor ?? 0);
-const rows = computed(() => timelineRows({ exercises: props.exercises, isOpen, live: props.live, started: !!props.startedAt || !props.live, resting: left.value != null }));
+const rows = computed(() => timelineRows({
+  exercises: props.exercises, isOpen, live: props.live, started: !!props.startedAt || !props.live, resting: left.value != null, pastRests: restsShown.value, ended: ended.value,
+}));
 const nowSet = computed(() => (props.live ? nextSet(props.exercises) : null));
 
 /** Opens the run an exercise is in and brings it into view: after adding or swapping one. */
@@ -114,7 +122,7 @@ function springBack(keep: string | null) {
 }
 /** The rows with one more run open: where a tool could go once it opens. */
 const rowsOpen = (head: string) => timelineRows({
-  exercises: props.exercises, isOpen: (each, current) => each === head || isOpen(each, current), live: props.live, started: !!props.startedAt || !props.live, resting: left.value != null,
+  exercises: props.exercises, isOpen: (each, current) => each === head || isOpen(each, current), live: props.live, started: !!props.startedAt || !props.live, resting: left.value != null, pastRests: restsShown.value, ended: ended.value,
 });
 defineExpose({
   openRun, rows, list, join, editRest, springOpen, springBack, rowsOpen,
@@ -167,7 +175,17 @@ function runLabel(run: readonly DraftExercise[]) {
   const kind = run[0]?.timed ? formatLabel(run[0].timed) : groupName(run.length);
   return `${kind}: ${run.map((exercise) => nameOf(exercise)).join(", ")}`;
 }
-const startLine = computed(() => (!props.live ? (props.day ? shortDay(props.day) : "") : props.startedAt ? `Started ${clockTime(props.startedAt)}` : "Starts with the first set"));
+const startLine = computed(() => {
+  if (props.live) return props.startedAt ? `Started ${clockTime(props.startedAt)}` : "Starts with the first set";
+  const day = props.day ? shortDay(props.day) : "";
+  return props.startedAt ? [day, `started ${clockTime(props.startedAt)}`].filter(Boolean).join(" · ") : day;
+});
+/** "Ended 18:49 · 47 min". */
+const endLine = computed(() => {
+  if (!props.startedAt || !props.endedAt) return "";
+  const minutes = Math.max(1, Math.round((Date.parse(props.endedAt) - Date.parse(props.startedAt)) / 60_000));
+  return `Ended ${clockTime(props.endedAt)} · ${minutes} min`;
+});
 function photo(exercise: DraftExercise) {
   const item = exerciseItem(exercise.exerciseId);
   return item?.images && library.photos && !broken.has(exercise.exerciseId) ? photoUrl(library.photos, exercise.exerciseId, 0) : "";
@@ -755,6 +773,7 @@ onBeforeUnmount(() => observer?.disconnect());
 watch(rows, () => void nextTick(draw), { deep: true });
 
 const rowClass = (row: TimelineRow) => ["ev", row.type, row.state, `l${row.lane}`, {
+  open: row.type === "merge" && row.open,
   wide: row.wide, toolon: toolView.on === row.key, tooloff: toolView.held && toolView.off.includes(row.key), springing: toolView.spring === row.key,
 }];
 /** A tool from the strip held over the timeline (components/WorkoutTools.vue): the rows under its shadow slide down. */
@@ -802,57 +821,64 @@ const infoLines = (exercise: DraftExercise) => Object.entries(info(exercise)).so
         <path d="M0 0 C55 0 45 100 100 100" vector-effect="non-scaling-stroke" />
       </svg>
       <!-- Its node on the rail: a button wherever it does something, in its own 44px -->
-      <template v-if="hasNode(row)">
-        <button
-          v-if="row.type === 'exercise'" type="button" class="nodehit" :style="laneAt(row.lane)" aria-haspopup="menu"
-          :aria-expanded="menuOpen(row.key)" :aria-label="`${nameOf(ex(row.exercise))}: more`" :data-exercise-menu="ex(row.exercise).exerciseId"
-          @click="exerciseMenu(ex(row.exercise), $event.currentTarget as Element)"
-        >
-          <span class="node" :data-node="row.key">
-            <span class="ph"><img v-if="photo(ex(row.exercise))" :src="photo(ex(row.exercise))" alt="" @error="broken.add(ex(row.exercise).exerciseId)" /></span>
-            <span class="badge"><Icon name="more" :size="10" :sw="3" /></span>
-          </span>
-        </button>
-        <button
-          v-else-if="row.type === 'set'" type="button" class="nodehit" :style="laneAt(row.lane)"
-          :aria-label="`${setName(ex(row.exercise).sets, row.index)} done`" :aria-pressed="setDone(ex(row.exercise), row.index)"
-          :aria-hidden="row.state === 'now' ? 'true' : undefined" :tabindex="row.state === 'now' ? -1 : undefined" :disabled="workout.saving"
-          :data-set-node="`${ex(row.exercise).exerciseId}-${row.index}`" @click="toggleDone(row.exercise, row.index)"
-        >
-          <span class="node" :data-node="row.key">
-            <Icon v-if="row.state === 'done'" name="check" :size="9" :sw="3.6" />
-            <Icon v-else-if="ex(row.exercise).sets[row.index]?.type === 'warmup'" name="flame" :size="10" />
-            <Icon v-else-if="ex(row.exercise).sets[row.index]?.type === 'drop'" name="stairs" :size="10" />
-            <span v-else class="nn tnum">{{ nodeLabel(ex(row.exercise), row.index) }}</span>
-          </span>
-        </button>
-        <button
-          v-else-if="row.type === 'pause' && row.state === 'next' && live" type="button" class="nodehit" :style="laneAt(row.lane)"
-          aria-hidden="true" tabindex="-1" @click="editRest(ex(row.exercise), $event.currentTarget as Element)"
-        >
-          <span class="node" :data-node="row.key"><Icon name="timer" :size="10" /></span>
-        </button>
-        <button
-          v-else-if="row.type === 'rest'" type="button" class="nodehit" :style="laneAt(row.lane)" aria-hidden="true" tabindex="-1" @click="editRunning"
-        >
-          <span class="node" :data-node="row.key" :style="{ '--p': restShare }"><Icon name="timer" :size="12" /></span>
-        </button>
-        <button
-          v-else-if="row.type === 'add'" type="button" class="nodehit" :style="laneAt(row.lane)" :aria-haspopup="exercises.length ? 'menu' : undefined"
-          :aria-expanded="exercises.length ? menuOpen('add') : undefined" :aria-label="exercises.length ? 'Add' : 'Add the first exercise'" data-timeline-add @click="addMenu($event.currentTarget as Element)"
-        >
-          <span class="node" :data-node="row.key"><Icon name="plus" :size="13" /></span>
-        </button>
-        <button
-          v-else-if="row.type === 'addset'" type="button" class="nodehit" :style="laneAt(row.lane)"
-          :aria-label="`Add a set to ${nameOf(ex(row.exercise))}`" data-branch-add @click="branchAdd(ex(row.exercise))"
-        >
-          <span class="node" :data-node="row.key"><Icon name="plus" :size="11" :sw="2.6" /></span>
-        </button>
-        <span v-else class="nodehit" :style="laneAt(row.lane)" aria-hidden="true">
-          <span class="node" :data-node="row.key"><Icon v-if="row.type === 'pause'" name="timer" :size="10" /></span>
+      <button
+        v-if="row.type === 'exercise'" type="button" class="nodehit" :style="laneAt(row.lane)" aria-haspopup="menu"
+        :aria-expanded="menuOpen(row.key)" :aria-label="`${nameOf(ex(row.exercise))}: more`" :data-exercise-menu="ex(row.exercise).exerciseId"
+        @click="exerciseMenu(ex(row.exercise), $event.currentTarget as Element)"
+      >
+        <span class="node" :data-node="row.key">
+          <span class="ph"><img v-if="photo(ex(row.exercise))" :src="photo(ex(row.exercise))" alt="" @error="broken.add(ex(row.exercise).exerciseId)" /></span>
+          <span class="badge"><Icon name="more" :size="10" :sw="3" /></span>
         </span>
-      </template>
+      </button>
+      <button
+        v-else-if="row.type === 'set'" type="button" class="nodehit" :style="laneAt(row.lane)"
+        :aria-label="`${setName(ex(row.exercise).sets, row.index)} done`" :aria-pressed="setDone(ex(row.exercise), row.index)"
+        :aria-hidden="row.state === 'now' ? 'true' : undefined" :tabindex="row.state === 'now' ? -1 : undefined" :disabled="workout.saving"
+        :data-set-node="`${ex(row.exercise).exerciseId}-${row.index}`" @click="toggleDone(row.exercise, row.index)"
+      >
+        <span class="node" :data-node="row.key">
+          <!-- What kind of set it is stays on its node once it's done: a warm-up, a drop, one to failure -->
+          <Icon v-if="ex(row.exercise).sets[row.index]?.type === 'warmup'" name="flame" :size="10" :sw="row.state === 'done' ? 2.6 : 2" />
+          <Icon v-else-if="ex(row.exercise).sets[row.index]?.type === 'drop'" name="stairs" :size="10" :sw="row.state === 'done' ? 2.6 : 2" />
+          <Icon v-else-if="ex(row.exercise).sets[row.index]?.rir === 0" name="bolt" :size="10" :sw="row.state === 'done' ? 2.6 : 2" />
+          <Icon v-else-if="row.state === 'done'" name="check" :size="9" :sw="3.6" />
+          <span v-else class="nn tnum">{{ nodeLabel(ex(row.exercise), row.index) }}</span>
+        </span>
+      </button>
+      <button
+        v-else-if="row.type === 'pause' && row.state === 'next' && live" type="button" class="nodehit" :style="laneAt(row.lane)"
+        aria-hidden="true" tabindex="-1" @click="editRest(ex(row.exercise), $event.currentTarget as Element)"
+      >
+        <span class="node" :data-node="row.key"><Icon name="timer" :size="10" /></span>
+      </button>
+      <button
+        v-else-if="row.type === 'rest'" type="button" class="nodehit" :style="laneAt(row.lane)" aria-hidden="true" tabindex="-1" @click="editRunning"
+      >
+        <span class="node" :data-node="row.key" :style="{ '--p': restShare }"><Icon name="timer" :size="12" /></span>
+      </button>
+      <button
+        v-else-if="row.type === 'add'" type="button" class="nodehit" :style="laneAt(row.lane)" :aria-haspopup="exercises.length ? 'menu' : undefined"
+        :aria-expanded="exercises.length ? menuOpen('add') : undefined" :aria-label="exercises.length ? 'Add' : 'Add the first exercise'" data-timeline-add @click="addMenu($event.currentTarget as Element)"
+      >
+        <span class="node" :data-node="row.key"><Icon name="plus" :size="13" /></span>
+      </button>
+      <button
+        v-else-if="row.type === 'addset'" type="button" class="nodehit" :style="laneAt(row.lane)"
+        :aria-label="`Add a set to ${nameOf(ex(row.exercise))}`" data-branch-add @click="branchAdd(ex(row.exercise))"
+      >
+        <span class="node" :data-node="row.key"><Icon name="plus" :size="11" :sw="2.6" /></span>
+      </button>
+      <span v-else class="nodehit" :style="laneAt(row.lane)" aria-hidden="true">
+        <!-- The main line's events: the start, each part, each exercise back on a ✓, the end -->
+        <span class="node" :data-node="row.key">
+          <Icon v-if="row.type === 'pause'" name="timer" :size="10" />
+          <Icon v-else-if="row.type === 'start'" name="play" :size="9" :sw="2.6" />
+          <Icon v-else-if="row.type === 'part'" :name="PART_ICONS[row.part] ?? 'dumbbell'" :size="11" :sw="2.4" />
+          <Icon v-else-if="row.type === 'merge' && row.state === 'done'" name="check" :size="9" :sw="3.4" />
+          <Icon v-else-if="row.type === 'end'" name="flag" :size="10" :sw="2.6" />
+        </span>
+      </span>
 
       <span v-if="row.type === 'start'" class="t-capn c2 tnum" data-timeline-start>{{ startLine }}</span>
 
@@ -895,6 +921,7 @@ const infoLines = (exercise: DraftExercise) => Object.entries(info(exercise)).so
         ><Icon name="check" :size="14" :sw="3" /></button>
       </div>
 
+      <span v-else-if="row.type === 'end'" class="t-capn c2 tnum" data-timeline-end>{{ endLine }}</span>
       <span v-else-if="row.type === 'merge' && runOf(row.head).length > 1" class="t-capn c3">{{ row.state === "done" ? `${groupName(runOf(row.head).length)} done` : "" }}</span>
       <span v-else-if="row.type === 'merge' || row.type === 'knot'" />
 
@@ -974,7 +1001,7 @@ const infoLines = (exercise: DraftExercise) => Object.entries(info(exercise)).so
 .ev.knot .node, .ev.merge .node { width: 8px; height: 8px; box-shadow: inset 0 0 0 1.5px var(--color-border-strong); }
 .ev.knot.done .node, .ev.merge.done .node { background: var(--text-primary); box-shadow: none; }
 .ev.pause { min-height: 28px; }
-.ev.part { min-height: 0; padding-top: var(--space-m); }
+.ev.part { min-height: var(--control-hit); }
 .ev.run { flex-direction: column; align-items: stretch; margin-top: var(--space-s); }
 .ev.run > :deep(*) { min-width: 0; }
 /* Each exercise and set throws a hairline out of the side of its node: it curves down under the row and runs on to
@@ -1010,6 +1037,16 @@ button.nodehit:disabled { opacity: 1; }
 }
 .ev.start.done .node, .ev.run.done .node, .ev.merge.done .node { background: var(--text-primary); box-shadow: none; }
 
+/* The main line's events, each with its icon: the start (▶), a part (its flame, dumbbell or stretch), an exercise back
+   on a ✓, the end (a flag). Filled once done, a ring while still to come. A branch still going in the live workout
+   doesn't come back yet: its merge has no node. */
+.ev.start .node, .ev.end .node { width: 18px; height: 18px; }
+.ev.part .node { width: 22px; height: 22px; box-shadow: inset 0 0 0 1.5px var(--color-border-strong); }
+.ev.start.done .node, .ev.part.done .node, .ev.end .node, .ev.merge.done .node { background: var(--text-primary); color: var(--color-bg); box-shadow: none; }
+.ev.merge.done .node { width: 16px; height: 16px; }
+.ev.merge.done { min-height: 30px; }
+.ev.merge.open .node { visibility: hidden; }
+
 /* The exercise: its photo on the rail, ⋯ on its corner */
 .ev.exercise .node { width: 36px; height: 36px; background: none; box-shadow: none; }
 .ph {
@@ -1027,7 +1064,7 @@ button.nodehit:disabled { opacity: 1; }
 }
 .nodehit[aria-expanded="true"] .badge { background: var(--text-primary); color: var(--color-bg); }
 
-/* Sets: the number, a flame for a warm-up, stairs for a drop set, ✓ once done */
+/* Sets: the number, a flame for a warm-up, stairs for a drop set, a bolt for one to failure (kept once done); else ✓ */
 .ev.set .node { width: 20px; height: 20px; }
 .nn { font-size: 10px; font-weight: 700; line-height: 1; letter-spacing: -0.02em; }
 .ev.set.done .node { width: 18px; height: 18px; background: var(--text-primary); box-shadow: none; color: var(--color-bg); }
@@ -1037,9 +1074,11 @@ button.nodehit:disabled { opacity: 1; }
   box-shadow: inset 0 0 0 2px var(--color-action), 0 0 0 4px color-mix(in srgb, var(--color-action) 18%, transparent);
 }
 
-/* Rests: a small timer, filled once over; running, its ring fills with the countdown */
+/* Rests: a small timer, filled once over (grey on a branch, like the sets beside it); running, its ring fills with the
+   countdown */
 .ev.pause .node { width: 18px; height: 18px; box-shadow: none; background: var(--color-surface-2); color: var(--text-tertiary); }
 .ev.pause.done .node { background: var(--text-primary); color: var(--color-bg); }
+.ev.l1.pause.done .node, .ev.l2.pause.done .node { background: var(--text-secondary); }
 .ev.rest .node {
   width: 26px; height: 26px; box-shadow: none; color: var(--color-action);
   background:

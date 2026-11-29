@@ -17,6 +17,10 @@ import { openDial } from "../ui";
 // it's let go where it was); a right click asks for the menu at once.
 /** `title`: in a superset or circuit, which exercise the set to do is ("B · Triceps Pushdown"). */
 const props = defineProps<{ exercise: DraftExercise; index: number; state: RowState; past?: boolean; title?: string }>();
+/** RIR 0 says what it means: the set went to failure. */
+const failure = (field: SetField) => field === "rir" && set.value.rir === 0;
+/** A warm-up or drop set says so after its numbers, the way a set to failure does: an icon and a word. */
+const typeTag = computed(() => (set.value.type === "warmup" ? { icon: "flame", text: "Warm-up" } : set.value.type === "drop" ? { icon: "stairs", text: "Drop" } : null));
 const emit = defineEmits<{ menu: [Element]; hold: [Element, { x: number; y: number; pointerId: number; touch: boolean }] }>();
 
 const item = computed(() => exerciseItem(props.exercise.exerciseId));
@@ -116,12 +120,17 @@ onBeforeUnmount(() => window.clearTimeout(timer));
             type="button" class="nv" :class="{ hinted: !typed(field) && !set.doneAt }" :aria-label="valueLabel(field)"
             :data-cell="`${exercise.key}-${index}-${field}`" @click="edit(field, $event)"
           >
-            <span class="in">
+            <span v-if="failure(field)" class="in fail" data-failure><Icon name="bolt" :size="12" /><span class="n t-label">Failure</span></span>
+            <span v-else class="in">
               <span v-if="field === 'rir'" class="u t-capn rir">RIR</span>
               <span class="n tnum">{{ parts(field).n }}</span>
               <span v-if="unitOf(field)" class="u t-capn">{{ unitOf(field) }}</span>
             </span>
           </button>
+        </template>
+        <template v-if="typeTag">
+          <span class="x t-capn" aria-hidden="true">·</span>
+          <span class="in fail stag" :data-set-tag="set.type"><Icon :name="typeTag.icon" :size="12" /><span class="t-label">{{ typeTag.text }}</span></span>
         </template>
       </span>
       <button
@@ -155,6 +164,11 @@ onBeforeUnmount(() => window.clearTimeout(timer));
 .setr.done { color: var(--text-primary); }
 .setr.next { color: var(--text-secondary); }
 .nv.hinted .n { color: var(--text-tertiary); }
+/* Each number can be tapped to change it: a dotted line under it says so */
+.nv .n { text-decoration: underline dotted var(--color-border-strong); text-decoration-thickness: 2px; text-underline-offset: 5px; }
+/* Failure, a warm-up, a drop: an icon and a word, in the row's quieter ink */
+.fail { align-items: center; gap: var(--space-2xs); color: var(--text-secondary); }
+.stag { min-height: var(--control-hit); padding: 0 var(--space-2xs); }
 .setr.now .nv.hinted .n { color: var(--text-secondary); }
 .at { flex: none; }
 /* The ✓: a small face in its 44px hit, its right edge where the times end on the rows above */

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { carryOn, fieldParts, hasNode, nextSet, roundOrder, timelineEdges, timelineRows, type TimelineInput } from "../src/lib/timeline";
+import { carryOn, fieldParts, nextSet, pastRests, roundOrder, timelineEdges, timelineRows, type TimelineInput } from "../src/lib/timeline";
 import { emptySet, type DraftExercise, type DraftSet } from "../src/lib/workout";
 
 const done = (kg: number, reps: number, type: DraftSet["type"] = "working"): DraftSet => ({ ...emptySet(type), kg, reps, doneAt: "2026-11-28T18:00:00Z" });
@@ -128,7 +128,11 @@ describe("the timeline's rows", () => {
     const rows = timelineRows(input([ex("w", [todo()], { part: "warmup" }), ex("a", [todo()]), ex("c", [todo()], { part: "cooldown" })]));
     const parts = rows.filter((row) => row.type === "part");
     expect(parts.map((row) => row.type === "part" && row.label)).toEqual(["Warm-up", "Workout", "Cool-down"]);
-    expect(parts.some(hasNode)).toBe(false);
+    // Each is a node on the main line, done once a set in it is.
+    expect(parts.map((row) => row.lane)).toEqual([0, 0, 0]);
+    expect(parts.map((row) => row.state)).toEqual(["next", "next", "next"]);
+    const begun = timelineRows(input([ex("w", [done(20, 10)], { part: "warmup" }), ex("a", [todo()])])).filter((row) => row.type === "part");
+    expect(begun.map((row) => row.state)).toEqual(["done", "next"]);
   });
 
   it("say the start is still to come before the workout starts", () => {
@@ -144,11 +148,26 @@ describe("the rail", () => {
     expect(edges.map((edge) => `${edge.from}>${edge.to}:${edge.kind}`)).toEqual([
       "start>ex:bench:done", "ex:bench>set:bench:0:done", "set:bench:0>pause:bench:0:done", "pause:bench:0>set:bench:1:done",
       "set:bench:1>pause:bench:1:next", "pause:bench:1>set:bench:2:next", "set:bench:2>addset:bench:next",
-      // The main line runs on past the branch, and the branch comes back into it.
-      "start>merge:bench:next", "addset:bench>merge:bench:next", "merge:bench>add:next",
+      // The main line runs on past the branch; the branch, still going, keeps its own line and doesn't come back yet.
+      "start>merge:bench:next", "merge:bench>add:next",
     ]);
     expect(edges.find((edge) => edge.to === "ex:bench")).toMatchObject({ fromLane: 0, toLane: 1 });
-    expect(edges.find((edge) => edge.from === "addset:bench")).toMatchObject({ fromLane: 1, toLane: 0 });
+    expect(edges.some((edge) => edge.from === "addset:bench")).toBe(false);
+  });
+
+  it("brings a branch back to the main line once it's done, on a ✓", () => {
+    const squat = ex("squat", [done(100, 5), done(100, 5)]);
+    const bench = ex("bench", [todo()]);
+    const rows = timelineRows(input([squat, bench], { isOpen: () => true }));
+    expect(rows.find((row) => row.key === "merge:squat")).toMatchObject({ state: "done" });
+    expect(rows.find((row) => row.key === "merge:squat")).not.toHaveProperty("open", true);
+    expect(rows.find((row) => row.key === "merge:bench")).toMatchObject({ open: true });
+    const pairs = timelineEdges(rows).map((edge) => `${edge.from}>${edge.to}:${edge.kind}`);
+    expect(pairs).toContain("set:squat:1>merge:squat:done");
+    expect(pairs.some((pair) => pair.startsWith("addset:bench>merge:bench"))).toBe(false);
+    // A past workout has nothing still going: every branch comes back.
+    const past = timelineRows(input([squat, ex("bench", [todo()])], { live: false, isOpen: () => true }));
+    expect(past.filter((row) => row.type === "merge").map((row) => row.type === "merge" && !!row.open)).toEqual([false, false]);
   });
 
   it("runs the rest's stretch into the set it leads to", () => {
@@ -165,12 +184,40 @@ describe("the rail", () => {
     const pairs = edges.map((edge) => `${edge.from}>${edge.to}`);
     expect(pairs).toEqual(expect.arrayContaining([
       "start>run:a", "run:a>ex:a", "run:a>ex:b", "ex:b>set:b:0", "set:a:0>addset:a", "set:b:0>addset:b",
-      "addset:a>knot:a", "addset:b>knot:a", "knot:a>merge:a", "run:a>merge:a", "merge:a>ex:c", "merge:a>merge:c",
+      "addset:a>knot:a", "addset:b>knot:a", "run:a>merge:a", "merge:a>ex:c", "merge:a>merge:c",
     ]));
+    // Still going, the superset keeps its own line: its knot doesn't go back to the main line yet.
+    expect(pairs).not.toContain("knot:a>merge:a");
+    const both = timelineEdges(timelineRows(input([ex("a", [done(20, 10)]), ex("b", [done(20, 10)], { superset: true }), ex("c", [todo()])], { isOpen: () => true })));
+    expect(both.map((edge) => `${edge.from}>${edge.to}`)).toContain("knot:a>merge:a");
     expect(edges.find((edge) => edge.to === "ex:b")).toMatchObject({ fromLane: 0, toLane: 2 });
     expect(edges.find((edge) => edge.from === "addset:b")).toMatchObject({ fromLane: 2, toLane: 1 });
     // Nothing from inside a branch reaches past its merge.
     expect(pairs.filter((pair) => pair.endsWith(">ex:c"))).toEqual(["merge:a>ex:c"]);
+  });
+});
+
+describe("a past workout", () => {
+  const at = (time: string) => `2026-11-28T${time}Z`;
+  const ticked = (time: string): DraftSet => ({ ...done(80, 10), doneAt: at(time) });
+  it("shows its rests when it was ticked as it went", () => {
+    const sets = [ex("a", [ticked("18:05:00"), ticked("18:07:30"), ticked("18:10:00")])];
+    expect(pastRests(sets, at("18:02:00"), at("18:30:00"))).toBe(true);
+    const rows = timelineRows(input(sets, { live: false, isOpen: () => true, pastRests: true }));
+    expect(rows.filter((row) => row.type === "pause").map((row) => row.type === "pause" && row.seconds)).toEqual([150, 150]);
+    // Without it, a past workout has its sets only.
+    expect(timelineRows(input(sets, { live: false, isOpen: () => true })).some((row) => row.type === "pause")).toBe(false);
+  });
+
+  it("doesn't when it was logged afterwards, or has no times", () => {
+    const later = [ex("a", [ticked("20:05:00"), ticked("20:05:10")])];
+    expect(pastRests(later, at("18:02:00"), at("18:30:00"))).toBe(false);
+    expect(pastRests(later, null, null)).toBe(false);
+    expect(pastRests([ex("a", [ticked("18:05:00")])], at("18:02:00"), at("18:30:00"))).toBe(false);
+  });
+
+  it("ends on its own node, before the +", () => {
+    expect(keys([ex("a", [done(80, 10)])], { live: false, ended: true })).toEqual(["start", "ex:a", "merge:a", "end", "add"]);
   });
 });
 
