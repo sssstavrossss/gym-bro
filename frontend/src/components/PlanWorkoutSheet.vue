@@ -148,7 +148,7 @@ function back() {
 </script>
 
 <template>
-  <BottomSheet :open="open" :label="title" full @close="closeSheet">
+  <BottomSheet :open="open" :label="title" full :back="view !== 'edit' ? back : null" @close="closeSheet">
     <template #header>
       <div v-if="view !== 'edit'" class="row hdr">
         <button type="button" class="cbtn" :aria-label="`Back to ${source?.name ?? 'the workout'}`" @click="back"><Icon name="left" :size="18" /></button>

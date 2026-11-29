@@ -1,6 +1,7 @@
 import { createApp } from "vue";
 import { createRouter, createWebHistory } from "vue-router";
 import App from "./App.vue";
+import { installBack } from "./back";
 import { vAutofocus } from "./lib/autofocus";
 import { routes } from "./router";
 import { applyAccent, applyTheme, readAccent, readTheme } from "./lib/theme";
@@ -26,5 +27,7 @@ window.addEventListener("resize", dynamicType);
 if ("serviceWorker" in navigator) {
   void navigator.serviceWorker.register("/sw.js").catch(() => undefined);
 }
+
+installBack(router);
 
 createApp(App).directive("autofocus", vAutofocus).use(router).mount("#app");

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from "vue";
 import Icon from "./Icon.vue";
+import { useBack } from "../back";
 import { useDialogFocus } from "../lib/focusTrap";
 import { arcGap, arcPlace, arcSteps, dialText, indexOf, stepText, tidy, typedValue, valueAt, wheel, ARC_RADIUS } from "../lib/dial";
 import { rememberedStep, rememberStep } from "../state/dialSteps";
@@ -99,6 +100,7 @@ function reset() {
 function close() {
   closeDial();
 }
+useBack(() => open.value, close);
 function save() {
   if (!spec.value) return;
   rememberStep(spec.value.id, step.value);

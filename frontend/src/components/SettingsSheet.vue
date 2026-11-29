@@ -199,7 +199,7 @@ async function onSignOut() {
 </script>
 
 <template>
-  <BottomSheet :open="open" :label="titles[view]" @close="closeSheet">
+  <BottomSheet :open="open" :label="titles[view]" :back="view !== 'main' ? () => (view = 'main') : null" @close="closeSheet">
     <template #header>
       <div class="row hdr">
         <button v-if="view !== 'main'" type="button" class="cbtn back" aria-label="Back to settings" @click="view = 'main'"><Icon name="left" :size="18" /></button>

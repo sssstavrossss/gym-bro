@@ -415,6 +415,11 @@ function back() {
   searchView.value = false;
   keepSearch = false;
 }
+/** System Back: the header's ←, where it shows, then the layers Esc closes (the card's select mode), then the sheet. */
+function stepBack() {
+  if (showDetail.value || showEditor.value || showScan.value || ui.editFromAdded) back();
+  else if (!closeFoodLayer()) closeSheet();
+}
 function openNewFood(seedName?: string) {
   primeKeyboard();
   ui.foodEditor = { seed: seedName ? { name: seedName } : undefined, ret: "list" };
@@ -1283,7 +1288,7 @@ async function deleteEdited() {
 </script>
 
 <template>
-  <BottomSheet :open="open" :label="sheetLabel" full @close="closeSheet">
+  <BottomSheet :open="open" :label="sheetLabel" full :back="stepBack" @close="closeSheet">
     <template #header>
       <div class="headcol">
       <div class="row hdr">

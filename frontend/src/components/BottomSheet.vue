@@ -1,11 +1,17 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import { useBack } from "../back";
 import { useDialogFocus } from "../lib/focusTrap";
 import { keyboardInset } from "../lib/layout";
 import { vp } from "../lib/viewport";
 
-const props = defineProps<{ open: boolean; label: string; full?: boolean }>();
+/** back: what system Back does while the sheet shows a screen with a ← (that ←). Without it, Back closes the sheet. */
+const props = defineProps<{ open: boolean; label: string; full?: boolean; back?: (() => void) | null }>();
 const emit = defineEmits<{ close: [] }>();
+useBack(
+  () => props.open,
+  () => (props.back ? props.back() : emit("close")),
+);
 const root = ref<HTMLElement | null>(null);
 const restoreFocus = useDialogFocus(() => props.open, root);
 const dy = ref(0);

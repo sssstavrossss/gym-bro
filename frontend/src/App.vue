@@ -29,6 +29,7 @@ import CardPagesSheet from "./components/CardPagesSheet.vue";
 import FanPagesSheet from "./components/FanPagesSheet.vue";
 import RecalculateSheet from "./components/RecalculateSheet.vue";
 import WeightSheet from "./components/WeightSheet.vue";
+import { useBack } from "./back";
 import { e2eSession } from "./auth/e2e";
 import { isConfigured, loadPublicConfig } from "./auth/publicConfig";
 import { currentAccount } from "./auth/session";
@@ -51,6 +52,8 @@ watch(kbProxy, (el) => bindFocusProxy(el));
 const showNav = computed(() => profile.hasSaved && route.path !== "/setup");
 const layoutName = computed(() => screenLayoutFromFlags({ tablet: vp.tablet, desktop: vp.desktop, wide: vp.wide }));
 const sheetOpen = computed(() => ui.sheet != null);
+// Select mode is a step of its own: Back ends it, after any sheet opened from it (Copy to…) has closed.
+useBack(() => ui.selecting, endSelect);
 
 onMounted(async () => {
   window.addEventListener("keydown", onKey);
