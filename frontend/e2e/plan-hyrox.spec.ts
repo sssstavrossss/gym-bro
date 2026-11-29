@@ -43,12 +43,10 @@ test("a Hyrox plan: strength days between station circuits and runs, and Station
   const oid = await setup(page);
   await page.goto("/train");
 
-  const make = page.locator("[data-plan-card]");
-  await make.getByRole("radiogroup", { name: "Goal" }).getByRole("radio", { name: "Hyrox" }).click();
-  await expect(make.locator("[data-plan-stats]")).toContainText("Hyrox");
-  await make.locator("[data-see-plan]").click();
+  await page.locator("[data-see-plan]").click();
   const sheet = page.getByRole("dialog", { name: "New plan" });
   await settled(sheet);
+  await sheet.getByRole("radiogroup", { name: "Goal" }).getByRole("radio", { name: "Hyrox" }).click();
   await expect(sheet.locator("[data-plan-new-workout]")).toHaveText([/^Strength A/, /^Stations A/, /^Runs A/, /^Strength B/, /^Stations B/, /^Runs B/]);
   // Three days take the first three; the rest come the week after.
   await expect(sheet.locator('[data-plan-new-workout="Strength B"]')).toContainText("From week 2");

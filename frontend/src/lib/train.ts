@@ -24,24 +24,17 @@ export interface TrainCards {
   start: boolean;
   /** Make a plan, once the plan has loaded and there is none. */
   makePlan: boolean;
-  /** Explore the library, for someone without a plan yet. */
-  explore: boolean;
-  /** "Trained before?": log what you did, once history has loaded and holds nothing. */
-  trainedBefore: boolean;
-  /** History, once it holds something (or failed to load, to say so and try again). */
+  /** History, once it has loaded (empty, it says what goes in it; failed, it says so), or with a workout waiting to send. */
   history: boolean;
 }
 
+/** Which cards show. Your training, Import and Explore always do; the order is the page's. */
 export function trainCards(input: TrainInput): TrainCards {
-  const noPlan = input.planState === "ready" && !input.hasPlan;
-  const anyHistory = input.historyRows > 0 || input.waiting > 0;
   return {
     inProgress: input.active,
     start: !input.active,
-    makePlan: noPlan,
-    explore: noPlan,
-    trainedBefore: input.historyState === "ready" && !anyHistory,
-    history: anyHistory || input.historyState === "failed",
+    makePlan: input.planState === "ready" && !input.hasPlan,
+    history: input.historyState === "ready" || input.historyState === "failed" || input.historyRows > 0 || input.waiting > 0,
   };
 }
 

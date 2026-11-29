@@ -5,31 +5,25 @@ import { startingSets } from "../src/lib/workout";
 const first: TrainInput = { active: false, planState: "ready", hasPlan: false, historyState: "ready", historyRows: 0, waiting: 0 };
 
 describe("trainCards", () => {
-  it("shows a first visit the plan, the start, the library and the history prompt, but no History", () => {
-    expect(trainCards(first)).toEqual({ inProgress: false, start: true, makePlan: true, explore: true, trainedBefore: true, history: false });
+  it("shows a first visit the start, Make a plan and an empty History", () => {
+    expect(trainCards(first)).toEqual({ inProgress: false, start: true, makePlan: true, history: true });
   });
 
-  it("shows History once there is a workout, saved or waiting to send", () => {
-    expect(trainCards({ ...first, historyRows: 3 })).toMatchObject({ history: true, trainedBefore: false });
-    expect(trainCards({ ...first, waiting: 1 })).toMatchObject({ history: true, trainedBefore: false });
-  });
-
-  it("shows neither History nor the prompt while history loads, so nothing jumps", () => {
+  it("holds History back while it loads, so nothing jumps, unless a workout is waiting to send", () => {
     for (const historyState of ["idle", "loading"] as const) {
-      expect(trainCards({ ...first, historyState })).toMatchObject({ history: false, trainedBefore: false });
+      expect(trainCards({ ...first, historyState })).toMatchObject({ history: false });
     }
-    // A finished workout waiting to send shows straight away.
     expect(trainCards({ ...first, historyState: "loading", waiting: 1 })).toMatchObject({ history: true });
   });
 
   it("keeps History up when it fails to load, to say so", () => {
-    expect(trainCards({ ...first, historyState: "failed" })).toMatchObject({ history: true, trainedBefore: false });
+    expect(trainCards({ ...first, historyState: "failed" })).toMatchObject({ history: true });
   });
 
-  it("drops Make a plan and Explore with a plan, or until the plan has loaded", () => {
-    expect(trainCards({ ...first, hasPlan: true })).toMatchObject({ makePlan: false, explore: false });
-    expect(trainCards({ ...first, planState: "loading" })).toMatchObject({ makePlan: false, explore: false });
-    expect(trainCards({ ...first, planState: "failed" })).toMatchObject({ makePlan: false, explore: false });
+  it("drops Make a plan with a plan, or until the plan has loaded", () => {
+    expect(trainCards({ ...first, hasPlan: true })).toMatchObject({ makePlan: false });
+    expect(trainCards({ ...first, planState: "loading" })).toMatchObject({ makePlan: false });
+    expect(trainCards({ ...first, planState: "failed" })).toMatchObject({ makePlan: false });
   });
 
   it("swaps the start for the workout in progress", () => {
