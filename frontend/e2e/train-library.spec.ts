@@ -148,3 +148,50 @@ test("Train opens the exercise library in a sheet: search, body areas, rows a st
   const serious3 = page3.violations.filter((item) => item.impact === "serious" || item.impact === "critical");
   expect(serious3, JSON.stringify(serious3.map((item) => item.id))).toEqual([]);
 });
+
+test.describe("on a phone", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  test("searching folds the chips away so the list gets the room the keyboard leaves, and picked filters still apply", async ({ page }) => {
+    await page.goto("/");
+    await setup(page);
+    await page.goto("/train");
+    await page.getByRole("button", { name: "Exercises", exact: true }).tap();
+    const add = page.getByRole("dialog", { name: "Exercises" });
+    await expect(add).toBeVisible();
+
+    const types = add.getByRole("group", { name: "Type" });
+    const groups = add.getByRole("group", { name: "Muscle group" });
+    const search = add.getByLabel("Search exercises");
+    await types.getByRole("button", { name: "Strength" }).tap();
+    await groups.getByRole("button", { name: "Chest", exact: true }).tap();
+
+    // The search takes the keyboard: the type chips, the muscle chips and the dots fold away.
+    if (await search.evaluate((el) => el === document.activeElement)) await search.blur();
+    await expect(types).toBeVisible();
+    await search.tap();
+    await expect(search).toBeFocused();
+    await expect(types).toBeHidden();
+    await expect(groups).toBeHidden();
+    const filters = add.locator("[data-exercise-filters]");
+    await expect(filters).toContainText("Strength · Chest");
+
+    // The filters still apply while folded.
+    await search.fill("press");
+    const chest = add.locator('[data-exercise-page="chest"]');
+    await expect(chest.locator('[data-exercise="barbell-bench-press-medium-grip"]')).toBeInViewport();
+    await expect(chest.locator('[data-exercise="standing-military-press"]')).toHaveCount(0);
+
+    // Show all drops them and keeps the keyboard up. The line stays, so nothing new slides under the finger.
+    await filters.getByRole("button", { name: "Show all" }).tap();
+    await expect(filters).toHaveText("All exercises");
+    await expect(search).toBeFocused();
+    await expect(add.locator('[data-exercise-page="all"] [data-exercise="standing-military-press"]')).toBeInViewport();
+
+    // A tap outside the field and the list puts the keyboard away, and the chips come back.
+    await add.locator("[data-exercise-total]").tap();
+    await expect(search).not.toBeFocused();
+    await expect(types).toBeVisible();
+    await expect(types.getByRole("button", { name: "All", exact: true })).toHaveAttribute("aria-pressed", "true");
+  });
+});

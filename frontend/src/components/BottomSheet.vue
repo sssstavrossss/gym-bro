@@ -67,7 +67,7 @@ const sheetStyle = computed(() => {
   <Transition name="sheet" @after-leave="restoreFocus">
     <div v-if="open" ref="root" class="sheet-root" :class="{ panel: vp.desktop }" role="dialog" aria-modal="true" :aria-label="label" tabindex="-1">
       <div class="scrim" @click="emit('close')" />
-      <div class="sheet" :class="{ dragging, full: full && !vp.desktop }" :style="sheetStyle">
+      <div class="sheet" :class="{ dragging, full: full && !vp.desktop, kb: keyboard > 0 }" :style="sheetStyle">
         <div class="drag-zone" @pointerdown="down" @pointermove="move" @pointerup="up" @pointercancel="up">
           <div class="grabber-row"><div class="grabber" /></div>
           <slot name="header" />
@@ -79,6 +79,8 @@ const sheetStyle = computed(() => {
           <slot name="footer" />
         </div>
       </div>
+      <!-- Behind the keyboard: iOS's keyboard and its ^ ˅ ✓ bar float with gaps and glass that showed the page under the sheet. -->
+      <div v-if="keyboard > 0 && !vp.tablet && !vp.desktop" class="kbfill" :style="{ height: `${keyboard}px` }" aria-hidden="true" />
     </div>
   </Transition>
 </template>
@@ -99,6 +101,9 @@ const sheetStyle = computed(() => {
   box-shadow: var(--d-edge), 0 -10px 30px rgb(0 0 0 / .45);
 }
 .sheet.dragging { transition: none; }
+/* With the keyboard up the home indicator is under it, so the sheet needs no room for it. */
+.sheet.kb { padding-bottom: var(--space-s); }
+.kbfill { position: absolute; left: 0; right: 0; bottom: 0; background: var(--color-surface); pointer-events: none; }
 .drag-zone { display: flex; flex-direction: column; gap: var(--space-m); touch-action: none; flex: none; }
 .grabber-row { display: flex; justify-content: center; }
 .grabber { width: 36px; height: 5px; border-radius: 3px; background: var(--color-track); }

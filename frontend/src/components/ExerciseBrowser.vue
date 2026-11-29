@@ -20,6 +20,8 @@ import {
   type ExerciseType,
 } from "../lib/exercises";
 import { exercises, loadExercises } from "../state/exercises";
+import { keyboardInset } from "../lib/layout";
+import { keyboardEntry } from "../lib/viewport";
 import { loadHistory, workout, workoutHistory } from "../state/workout";
 
 // The exercise library: search, then two rows. The first is the type (a filter, All first); the second names the
@@ -32,6 +34,40 @@ const props = withDefaults(defineProps<{
 const emit = defineEmits<{ pick: [string] }>();
 const start = areaFilter(props.startArea);
 const query = ref("");
+/**
+ * The search has the phone's keyboard (Add food does the same): the title, both rows of chips and the pager's dots fold
+ * away so the list gets the room the keyboard leaves. Picked filters still apply, named on one quiet line.
+ */
+const focused = ref(false);
+/** The field was tapped (a phone raises its keyboard for a tap), or the keyboard is up anyway. */
+const tapped = ref(false);
+const keyboardUp = ref(false);
+const searching = computed(() => !keyboardEntry.value && focused.value && (tapped.value || keyboardUp.value));
+const searchEl = ref<HTMLInputElement | null>(null);
+function searchFocus() {
+  focused.value = true;
+}
+function searchBlur() {
+  // After the tap that moved focus has landed, so a row tapped under the field isn't moved by the chips coming back.
+  window.setTimeout(() => {
+    if (document.activeElement === searchEl.value) return;
+    focused.value = false;
+    tapped.value = false;
+  }, 0);
+}
+/** A focus with no tap (the library opening ready to type) folds only once iOS really shows its keyboard. */
+function syncKeyboard() {
+  const viewport = window.visualViewport;
+  keyboardUp.value = !!viewport && keyboardInset(window.innerHeight, viewport.height, viewport.offsetTop) > 120;
+}
+/** A press outside the field and the list puts the keyboard away (Add food's rule), and the chips come back. */
+function outsideSearch(event: PointerEvent) {
+  if (!searching.value || !(event.target instanceof Node)) return;
+  if (searchEl.value?.closest("label")?.contains(event.target)) return;
+  if (root.value?.querySelector("[data-exercise-filters]")?.contains(event.target)) return;
+  if (root.value?.querySelector(".pager")?.contains(event.target)) return;
+  searchEl.value?.blur();
+}
 const type = ref<ExerciseType>(start.type);
 const page = ref(Math.max(0, MUSCLE_GROUPS.findIndex((group) => group.id === start.group)));
 /** The pager's position while it moves, for the chips' sliding pill. */
@@ -46,6 +82,15 @@ function pickPage(at: number) {
   else page.value = at;
 }
 
+/** "Strength · Chest" while the chips are folded and either isn't All. */
+const foldedFilters = computed(() => [type.value !== "all" ? typeName.value : "", page.value ? MUSCLE_GROUPS[page.value].label : ""].filter(Boolean).join(" · "));
+/** The line shows from the moment the chips fold with a filter on, and stays until they're back, so Show all leaves nothing new under the finger. */
+const filterLine = ref(false);
+watch(searching, (folded) => { filterLine.value = folded && !!foldedFilters.value; });
+function showAll() {
+  type.value = "all";
+  pickPage(0);
+}
 /** Every match of the type, ranked once; each page keeps its muscle group's share in that order. */
 const matches = computed(() => searchExercises(exercises.items, query.value, type.value));
 /** All's list leaves out what Recent shows above it, so no exercise is listed twice. */
@@ -111,11 +156,17 @@ function watchMore(element: HTMLElement | null) {
   observer.observe(element);
 }
 onMounted(() => {
+  window.addEventListener("pointerdown", outsideSearch, true);
+  window.visualViewport?.addEventListener("resize", syncKeyboard);
   if (props.recent && workoutHistory.state === "idle") void loadHistory();
   void nextTick(() => watchMore(more.value));
 });
 watch(more, (element) => { void nextTick(() => watchMore(element)); });
-onBeforeUnmount(() => observer?.disconnect());
+onBeforeUnmount(() => {
+  observer?.disconnect();
+  window.removeEventListener("pointerdown", outsideSearch, true);
+  window.visualViewport?.removeEventListener("resize", syncKeyboard);
+});
 
 // A new search or type starts every page back at its top.
 watch([query, type], () => {
@@ -127,25 +178,30 @@ watch([query, type], () => {
   <section ref="root" class="col lib" :aria-labelledby="titleId">
     <!-- The search and both rows of chips stay put at the top of the sheet; only the exercises scroll under them. -->
     <div class="col head" data-exercise-head>
-    <div v-if="!bare" class="row lhead">
+    <div v-if="!bare" v-show="!searching" class="row lhead">
       <h2 :id="titleId" class="t-cap c3 section-title grow">{{ title }}</h2>
       <span v-if="exercises.state === 'ready'" class="t-capn c3" data-exercise-count>{{ shownCount }}</span>
     </div>
     <label class="field row">
       <Icon name="search" :size="18" class="c2" />
       <input
-        v-model="query" :data-no-autofocus="focusSearch ? undefined : ''" class="t-body grow" type="search" placeholder="Squat, hyrox, chest, kettlebell…" aria-label="Search exercises"
-        autocomplete="off" enterkeyhint="search"
+        ref="searchEl" v-model="query" :data-no-autofocus="focusSearch ? undefined : ''" class="t-body grow" type="search" placeholder="Squat, hyrox, chest, kettlebell…" aria-label="Search exercises"
+        autocomplete="off" enterkeyhint="search" @pointerdown="tapped = true" @focus="searchFocus" @blur="searchBlur"
       />
       <button v-if="query" type="button" class="clr c2" aria-label="Clear search" @click="query = ''"><Icon name="x" :size="16" /></button>
     </label>
-    <div class="row types" role="group" aria-label="Type" data-exercise-types>
+    <div v-show="!searching" class="row types" role="group" aria-label="Type" data-exercise-types>
       <button
         v-for="entry in EXERCISE_TYPES" :key="entry.id" type="button" class="chip ring t-label" :class="{ on: type === entry.id }"
         :aria-pressed="type === entry.id" :data-exercise-type="entry.id" @click="type = entry.id"
       ><Icon v-if="entry.icon" :name="entry.icon" :size="14" /><span>{{ entry.label }}</span></button>
     </div>
-    <PageChips :pages="chips" :current="page" :position="position" label="Muscle group" @pick="pickPage" />
+    <PageChips v-show="!searching" :pages="chips" :current="page" :position="position" label="Muscle group" @pick="pickPage" />
+    <div v-if="searching && filterLine" class="row folded" data-exercise-filters>
+      <span class="t-capn c2 grow">{{ foldedFilters || "All exercises" }}</span>
+      <!-- Acts on the press, kept from moving focus, so the keyboard stays up (WebKit then sends no click); a key still clicks. -->
+      <button v-if="foldedFilters" type="button" class="btn sm secondary t-label showall" data-exercise-show-all @pointerdown.prevent="showAll" @click="showAll">Show all</button>
+    </div>
     </div>
 
     <p v-if="exercises.state === 'loading' || exercises.state === 'idle'" class="t-label c2 m0 note">Loading exercises…</p>
@@ -155,7 +211,7 @@ watch([query, type], () => {
     </div>
     <SwipePanels
       v-else ref="pager" class="pager" :count="MUSCLE_GROUPS.length" :start="page" :names="chips.map((chip) => chip.label)" label="Muscle groups"
-      tight hide-offscreen quiet-dots :edges="false" @change="(at) => (page = at)" @progress="(at) => (position = at)"
+      tight hide-offscreen quiet-dots :edges="false" :hold="searching" @change="(at) => (page = at)" @progress="(at) => (position = at)"
     >
       <div v-for="(group, at) in MUSCLE_GROUPS" :key="group.id" class="col page" :data-exercise-page="group.id">
         <template v-if="near.has(at)">
@@ -215,4 +271,7 @@ watch([query, type], () => {
 .note { padding-block: var(--space-m); gap: var(--space-s); }
 .list { list-style: none; margin: 0; padding: 0; }
 .more { align-self: center; margin-top: var(--space-s); }
+/* The filters still in force while the chips are folded: one quiet line, Show all at its end (its 44px hit overhangs the short row). */
+.row.folded { gap: var(--space-s); flex-wrap: nowrap; min-height: var(--control-chip); }
+.showall { margin-block: calc((var(--control-hit) - var(--control-chip)) / -2); }
 </style>
