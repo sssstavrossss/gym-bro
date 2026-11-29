@@ -260,3 +260,9 @@ export function amountDial(shown: string, count: boolean): DialId {
   if (shown === "oz" || shown === "fl oz") return "food.oz";
   return shown === "ml" ? "food.ml" : "food.grams";
 }
+
+/** The number `by` along a row of `count` on the wheel (`openDialRow`), round from the last to the first and back. */
+export function alongRow(at: number, by: number, count: number): number {
+  if (count <= 0) return 0;
+  return (((at + by) % count) + count) % count;
+}

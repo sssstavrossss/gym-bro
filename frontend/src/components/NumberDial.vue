@@ -3,9 +3,9 @@ import { computed, nextTick, ref, watch } from "vue";
 import Icon from "./Icon.vue";
 import { useBack } from "../back";
 import { useDialogFocus } from "../lib/focusTrap";
-import { arcGap, arcPlace, arcSteps, dialText, indexOf, stepText, tidy, typedValue, valueAt, wheel, ARC_RADIUS } from "../lib/dial";
+import { alongRow, arcGap, arcPlace, arcSteps, dialText, indexOf, stepText, tidy, typedValue, valueAt, wheel, ARC_RADIUS } from "../lib/dial";
 import { rememberedStep, rememberStep } from "../state/dialSteps";
-import { closeDial, keepDial, ui } from "../ui";
+import { closeDial, ui } from "../ui";
 
 /**
  * The number wheel, "the arc" (README, *Picking a number*): the numbers on a ring round the ✓, on a dark scrim like the
@@ -14,8 +14,23 @@ import { closeDial, keepDial, ui } from "../ui";
  * drawn from where that strip is. The steps are the preset's (lib/dial.ts); the person can pick another, and it is
  * kept for next time. ↺ goes back to where it started, × or the scrim cancel. On a keyboard: ←/→ step, digits type a
  * number, Enter keeps it, Esc cancels.
+ *
+ * It can hold a row of numbers that go together (`openDialRow` in ui.ts: a set's kg, reps and RIR): ‹ and › either
+ * side of the ✓ say which number is before and after and what it is now, and a tap on one, a swipe off the ring or Tab
+ * moves there, round from the last to the first. The number left stays on the wheel; ✓ keeps every one that changed,
+ * × and the scrim keep none. The title, the hint's line and the steps' row keep their place, so moving along the row
+ * never moves anything.
  */
-const spec = computed(() => ui.dial?.spec ?? null);
+const field = computed(() => (ui.dial ? ui.dial.fields[ui.dial.at] ?? null : null));
+const spec = computed(() => field.value?.spec ?? null);
+/** More than one number: the ‹ › buttons and the swipe. */
+const many = computed(() => (ui.dial?.fields.length ?? 0) > 1);
+/** The row's numbers as it opened, and the ones the wheel showed: ✓ keeps those that changed or were looked at (a
+ * hint looked at and kept becomes the number, as on a wheel of one). */
+let starts: number[] = [];
+const seen = new Set<number>();
+/** Which way the last move went, for the slide: 1 on to the next, -1 back. */
+const dir = ref(0);
 const open = computed(() => spec.value != null);
 const root = ref<HTMLElement | null>(null);
 const scroller = ref<HTMLElement | null>(null);
@@ -75,6 +90,15 @@ watch(spec, async (now, before) => {
   step.value = kept != null && now.steps.includes(kept) ? kept : now.step;
   start.value = now.value;
   typed.value = "";
+  // Moving along the row: the next number slides in, and the wheel stays where it is.
+  if (before) {
+    await centreOn(now.value);
+    scroller.value?.focus({ preventScroll: true });
+    return;
+  }
+  starts = ui.dial?.fields.map((each) => each.spec.value) ?? [];
+  seen.clear();
+  dir.value = 0;
   shown.value = false;
   await centreOn(now.value);
   // The strip takes the keys at once, so the focus trap leaves focus there.
@@ -100,11 +124,66 @@ function reset() {
 function close() {
   closeDial();
 }
+/** Keeps the number showing on the wheel, so coming back to it shows it (the step it was on too). */
+function keepHere() {
+  const row = ui.dial;
+  const f = field.value;
+  if (!row || !f) return;
+  rememberStep(f.spec.id, step.value);
+  row.fields[row.at] = { ...f, spec: { ...f.spec, value: current.value, step: step.value } };
+}
+/** On to the next number in the row, or back: round from the last to the first, like every swipe in the app. */
+function go(by: number) {
+  const row = ui.dial;
+  if (!row || !many.value) return;
+  keepHere();
+  dir.value = by;
+  seen.add(row.at);
+  row.at = alongRow(row.at, by, row.fields.length);
+}
+/** The number one along the row, for its button: its name and what it is now. */
+function beside(by: number) {
+  const row = ui.dial!;
+  const f = row.fields[alongRow(row.at, by, row.fields.length)];
+  return { name: f.name, value: dialText(f.spec.value, f.spec.format, f.spec.step, f.spec.value) };
+}
+// A swipe off the ring moves along the row; the ring itself turns the number.
+let swipe: { x: number; y: number; id: number } | null = null;
+let swiped = false;
+function swipeStart(event: PointerEvent) {
+  if (!many.value || (event.target as Element).closest(".track, .ok, .scrimbtn, .chip")) return;
+  swipe = { x: event.clientX, y: event.clientY, id: event.pointerId };
+  swiped = false;
+}
+function swipeEnd(event: PointerEvent) {
+  if (!swipe || swipe.id !== event.pointerId) return;
+  const dx = event.clientX - swipe.x;
+  const dy = event.clientY - swipe.y;
+  swipe = null;
+  if (Math.abs(dx) < 40 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+  swiped = true;
+  go(dx < 0 ? 1 : -1);
+}
+/** A tap on the dim cancels, but not the one that ends a swipe. */
+function scrim() {
+  if (swiped) {
+    swiped = false;
+    return;
+  }
+  close();
+}
 useBack(() => open.value, close);
+/** ✓: every number in the row that changed or was looked at is kept, each by its own screen. */
 function save() {
-  if (!spec.value) return;
-  rememberStep(spec.value.id, step.value);
-  keepDial(current.value, step.value);
+  const row = ui.dial;
+  if (!row || !spec.value) return;
+  keepHere();
+  seen.add(row.at);
+  const fields = row.fields;
+  closeDial();
+  fields.forEach((each, i) => {
+    if (seen.has(i) || each.spec.value !== starts[i]) each.save(each.spec.value, each.spec.step);
+  });
 }
 function nudge(by: number) {
   scroller.value?.scrollBy({ left: by * SLOT, behavior: "smooth" });
@@ -136,7 +215,8 @@ function typeKey(key: string) {
   typing = window.setTimeout(() => (typed.value = ""), 1500);
 }
 function key(event: KeyboardEvent) {
-  if (event.key === "ArrowLeft" || event.key === "ArrowDown") nudge(-1);
+  if (event.key === "Tab" && many.value) go(event.shiftKey ? -1 : 1);
+  else if (event.key === "ArrowLeft" || event.key === "ArrowDown") nudge(-1);
   else if (event.key === "ArrowRight" || event.key === "ArrowUp") nudge(1);
   else if (event.key === "Enter") save();
   else if (event.key === "Escape") close();
@@ -153,12 +233,22 @@ function key(event: KeyboardEvent) {
     <div
       v-if="spec" ref="root" class="dial-root" :class="{ shown }" role="dialog" aria-modal="true" :aria-label="spec.label"
       :style="{ '--ox': from.x, '--oy': from.y, '--slot': `${SLOT}px`, '--arc-r': `${ARC_RADIUS}px` }"
-      data-dial @click.self="close" @keydown="key"
+      data-dial @click.self="scrim" @keydown="key" @pointerdown="swipeStart" @pointerup="swipeEnd" @pointercancel="swipe = null"
     >
-      <div class="col top" @click.self="close">
-        <span class="t-label dlabel">{{ spec.label }}</span>
-        <span v-if="spec.hint" class="t-capn dhint">{{ spec.hint }}</span>
+      <div class="col top" @click.self="scrim">
+        <span class="t-label dlabel" data-dial-title>{{ ui.dial?.title ?? spec.label }}</span>
+        <!-- The hint's line is always there, so moving between numbers never moves anything -->
+        <span class="t-capn dhint hintline" data-dial-hint>{{ spec.hint ?? "" }}</span>
         <span v-if="spec.live" class="t-capn dlive tnum" aria-live="polite" data-dial-live>{{ spec.live(current) }}</span>
+      </div>
+      <!-- The ring, its middle at the bottom of its space, over the steps -->
+      <div class="arcspace" @click.self="scrim">
+        <div :key="ui.dial?.at" class="point" :class="{ slidel: dir > 0, slider: dir < 0 }">
+          <div class="arcring" aria-hidden="true">
+            <span v-for="i in near" :key="i" class="an tnum" :class="{ mid: i === index }" :style="place(i)">{{ text(valueAt(w, i)) }}</span>
+            <span class="readout tnum" data-dial-value>{{ text(current) }}<span class="t-body runit">{{ spec.unit }}</span></span>
+          </div>
+        </div>
       </div>
       <div class="row steps" role="group" aria-label="Step">
         <template v-if="spec.steps.length > 1">
@@ -169,14 +259,15 @@ function key(event: KeyboardEvent) {
           >{{ stepText(s, spec.format) }}</button>
         </template>
       </div>
-      <div class="arcspace" @click.self="close" />
       <div class="row bottom">
-        <div class="point">
-          <div class="arcring" aria-hidden="true">
-            <span v-for="i in near" :key="i" class="an tnum" :class="{ mid: i === index }" :style="place(i)">{{ text(valueAt(w, i)) }}</span>
-            <span class="readout tnum" data-dial-value>{{ text(current) }}<span class="t-body runit">{{ spec.unit }}</span></span>
-          </div>
-        </div>
+        <template v-if="many">
+          <button type="button" class="chip side prev" :aria-label="`Back to ${beside(-1).name}`" data-dial-prev @click="go(-1)">
+            <Icon name="left" :size="14" :sw="2.4" /><span class="sn">{{ beside(-1).name }}</span><span class="tnum sv">{{ beside(-1).value }}</span>
+          </button>
+          <button type="button" class="chip side next" :aria-label="`On to ${beside(1).name}`" data-dial-next @click="go(1)">
+            <span class="sn">{{ beside(1).name }}</span><span class="tnum sv">{{ beside(1).value }}</span><Icon name="right" :size="14" :sw="2.4" />
+          </button>
+        </template>
         <button type="button" class="cbtn scrimbtn" :disabled="current === tidy(start, step)" :aria-label="`Back to ${text(start)} ${spec.unit}`" data-dial-reset @click="reset"><Icon name="undo" :size="18" /></button>
         <button type="button" class="ok" :aria-label="`Keep ${text(current)} ${spec.unit}`" data-dial-keep @click="save"><Icon name="check" :size="26" :sw="2.6" /></button>
         <button type="button" class="cbtn scrimbtn" aria-label="Cancel" data-dial-cancel @click="close"><Icon name="x" :size="18" /></button>
@@ -215,7 +306,7 @@ function key(event: KeyboardEvent) {
 .track {
   position: absolute; left: 0; right: 0; z-index: 2; display: flex; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory;
   padding-inline: calc(50% - var(--slot) / 2); scrollbar-width: none; overscroll-behavior-x: contain;
-  bottom: calc(var(--sab) + var(--space-m) + var(--control-fab) / 2 + var(--space-xl)); height: var(--arc-r);
+  bottom: calc(var(--sab) + var(--space-m) * 3 + var(--control-fab) + var(--control-hit) + var(--space-xl)); height: var(--arc-r);
 }
 .track::-webkit-scrollbar { display: none; }
 /* Its focus shows on the readout instead. */
@@ -223,15 +314,20 @@ function key(event: KeyboardEvent) {
 .slot { flex: none; width: var(--slot); scroll-snap-align: center; }
 .dial-root:has(.track:focus-visible) .readout { outline: var(--line-rail) solid var(--text-on-scrim); outline-offset: var(--space-s); border-radius: var(--radius-m); }
 
-.row.steps { gap: var(--space-xs); flex-wrap: nowrap; justify-content: center; min-height: var(--control-hit); order: -1; }
-.top { order: -2; }
+/* Top to bottom: the title and hint, the ring, the steps, then ↺ ✓ × with the row's ‹ › at its edges */
+.row.steps { gap: var(--space-xs); flex-wrap: nowrap; justify-content: center; min-height: var(--control-hit); }
+.hintline { min-height: 0.8235rem; }
 .steps .chip { color: var(--text-on-scrim); }
 .steps .chip.ring::before { box-shadow: inset 0 0 0 1px var(--scrim-line); }
 .steps .chip.ring.on::before { box-shadow: inset 0 0 0 var(--line-rail) var(--text-on-scrim); }
 .steps .chip.ring.on { color: var(--text-on-scrim); }
 
-.arcspace { width: 100%; height: calc(var(--arc-r) + var(--space-s)); }
-.point { position: absolute; left: 50%; top: 50%; width: 0; height: 0; }
+.arcspace { position: relative; width: 100%; height: calc(var(--arc-r) + var(--space-xs)); }
+.point { position: absolute; left: 50%; bottom: 0; width: 0; height: 0; }
+.point.slidel { animation: slidel .22s var(--fan-spring); }
+.point.slider { animation: slider .22s var(--fan-spring); }
+@keyframes slidel { from { opacity: 0; translate: 48px 0; } }
+@keyframes slider { from { opacity: 0; translate: -48px 0; } }
 .arcring { position: absolute; left: 0; top: 0; width: 0; height: 0; }
 /* Capped in px like the fan's labels: the ring's spacing is in degrees, so bigger numbers would run into each other. */
 .an { position: absolute; left: 0; top: 0; font-size: min(1.15rem, 21px); font-weight: 600; white-space: nowrap; will-change: transform, opacity; }
@@ -250,6 +346,17 @@ function key(event: KeyboardEvent) {
   background: var(--color-action); color: var(--color-on-action); display: flex; align-items: center; justify-content: center; box-shadow: var(--d-action);
 }
 .ok:active { transform: scale(.92); }
+/* The numbers before and after: the shared chip (30px face in its 44px hit) on the scrim's grey, a fixed width so
+   nothing moves as their numbers change */
+.side {
+  position: absolute; top: 50%; translate: 0 -50%; z-index: 3; width: 80px; gap: 3px; padding-inline: var(--space-xs);
+  --btn-bg: var(--scrim-button); color: var(--text-on-scrim); border: 0; font-size: min(0.8rem, 15px); font-weight: 600; white-space: nowrap;
+}
+.side.prev { right: calc(50% + 100px); }
+.side.next { left: calc(50% + 100px); }
+.side:active { transform: scale(.94); }
+.sn { opacity: .7; font-weight: 500; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.sv { flex: none; }
 .fade-enter-active, .fade-leave-active { transition: opacity .2s; }
 .fade-enter-from, .fade-leave-to { opacity: 0; }
 @media (prefers-reduced-motion: reduce) {

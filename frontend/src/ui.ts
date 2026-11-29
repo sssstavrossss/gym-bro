@@ -20,8 +20,11 @@ export type SettingsView = "main" | "home" | "country" | "reset";
 
 export const ui = reactive({
   sheet: null as SheetName | null,
-  /** The number wheel (NumberDial), open over whatever is on screen, and where it springs out of. */
-  dial: null as null | { spec: DialSpec; origin: { x: number; y: number } | null },
+  /**
+   * The number wheel (NumberDial), open over whatever is on screen, and where it springs out of: a row of numbers
+   * (`fields`, one for most screens) on the one at `at`, under `title`.
+   */
+  dial: null as null | { title: string; fields: DialField[]; at: number; origin: { x: number; y: number } | null },
   foodTab: "search" as FoodTab,
   /** The Add food page the Search tab opens on (the fan's Recipes, My foods and Groups open on theirs). */
   foodPage: "recent" as FoodPage,
@@ -575,26 +578,31 @@ export function openEdit(id: string, date?: string): void {
   ui.sheet = "food";
 }
 
-/** What the open number wheel does with the number kept. Not reactive: only the wheel calls it. */
-let dialSave: ((value: number, step: number) => void) | null = null;
+/** One number in a row on the wheel: its short name for the ‹ › buttons ("Reps"), its wheel, and where it's kept. */
+export interface DialField {
+  name: string;
+  spec: DialSpec;
+  save: (value: number, step: number) => void;
+}
 
 /**
  * Opens the number wheel over the screen for one number (lib/dial.ts `dialSpec`). It springs out of `from`, the
  * number tapped. ✓ calls `save` with the number and the step it was picked on; × and the scrim close it.
  */
 export function openDial(spec: DialSpec, from: Element | null, save: (value: number, step: number) => void): void {
+  openDialRow(spec.label, [{ name: spec.unit, spec, save }], 0, from);
+}
+
+/**
+ * Opens the wheel on a row of numbers that go together (a set's kg, reps and RIR), on `fields[at]`, under `title`
+ * ("Leg Press · Set 3"). ‹ and › by the ✓, a swipe off the ring, or Tab move to the number before or after, round
+ * from the last to the first. ✓ keeps every number that changed, each with its own `save`; × and the scrim keep none.
+ */
+export function openDialRow(title: string, fields: DialField[], at: number, from: Element | null): void {
   const box = from?.getBoundingClientRect();
-  dialSave = save;
-  ui.dial = { spec, origin: box ? { x: box.left + box.width / 2, y: box.top + box.height / 2 } : null };
+  ui.dial = { title, fields, at, origin: box ? { x: box.left + box.width / 2, y: box.top + box.height / 2 } : null };
 }
 
 export function closeDial(): void {
   ui.dial = null;
-  dialSave = null;
-}
-
-export function keepDial(value: number, step: number): void {
-  const save = dialSave;
-  closeDial();
-  save?.(value, step);
 }

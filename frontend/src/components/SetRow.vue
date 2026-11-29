@@ -8,7 +8,7 @@ import { FIELD_CAPTIONS, fieldParts, type RowState } from "../lib/timeline";
 import { plateLine, SHOW_PLATES } from "../lib/plates";
 import { paceLine } from "../lib/cardio";
 import { exerciseHint, exerciseItem, pickValue, toggleDone, workout } from "../state/workout";
-import { openDial } from "../ui";
+import { openDialRow } from "../ui";
 
 // One set on the workout's timeline (README, *Logging a workout*): its numbers on one line, each a button that opens
 // the number wheel. The set to do is the same line a touch bigger, with its ✓ to log it; any other set is ticked or
@@ -53,12 +53,17 @@ function hintFor(field: SetField, value: number | null): string | undefined {
   return undefined;
 }
 
+/** A tap on a number opens the wheel on it, with the set's other numbers a ‹ › or a swipe away (kg → reps → RIR). */
 function edit(field: SetField, event: MouseEvent) {
   if (held) return;
-  const before = shown(field);
-  const id = fieldDial(field, item.value?.equipment);
-  const spec = dialSpec(id, { label: `${exName.value} · ${name.value} · ${FIELD_CAPTIONS[field]}`, hint: hintFor(field, before), value: before });
-  openDial(spec, event.currentTarget as Element, (value) => pickValue(props.exercise.key, props.index, field, value, before));
+  const row = fields.value.map((each) => {
+    const before = shown(each);
+    const spec = dialSpec(fieldDial(each, item.value?.equipment), {
+      label: `${exName.value} · ${name.value} · ${FIELD_CAPTIONS[each]}`, hint: hintFor(each, before), value: before,
+    });
+    return { name: FIELD_CAPTIONS[each], spec, save: (value: number) => pickValue(props.exercise.key, props.index, each, value, before) };
+  });
+  openDialRow(`${exName.value} · ${name.value}`, row, Math.max(0, fields.value.indexOf(field)), event.currentTarget as Element);
 }
 const valueLabel = (field: SetField) => `${name.value}, ${FIELD_LABELS[field]}`;
 /** Between kg and reps a ×, as a set is said: 60 × 10; before reps in reserve a dot. */
