@@ -93,7 +93,7 @@ test("tools drag onto the timeline: a set goes in where it's let go, a set goes 
   await expect(page.locator("[data-tool-badge]")).toHaveText("RIR 0");
   await page.mouse.up();
   await expect(page.locator(".toast").filter({ hasText: "To failure" })).toBeVisible();
-  await expect(workout.locator('[data-row^="set:"]').nth(1)).toContainText(/RIR\s*0/);
+  await expect(workout.locator('[data-row^="set:"]').nth(1).locator("[data-failure]")).toHaveText("Failure");
 
   // Taken back down to the footer, a tool goes back and nothing changes.
   const end = (await page.locator("[data-workout-end]").boundingBox())!;

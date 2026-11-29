@@ -377,7 +377,7 @@ async function deletePastNow() {
         <button type="button" class="cbtn" aria-label="Dismiss" @click="workoutDescribe.unmatched = ''"><Icon name="x" :size="16" /></button>
       </div>
       <WorkoutTimeline
-        ref="timeline" :exercises="past.draft.exercises" :live="false" :now="now" :started-at="past.draft.startedAt" :day="past.draft.date"
+        ref="timeline" :exercises="past.draft.exercises" :live="false" :now="now" :started-at="past.draft.startedAt" :ended-at="past.draft.endedAt" :day="past.draft.date"
         @add="go('add')" @swap="startSwap"
       />
     </div>

@@ -47,9 +47,11 @@ test("each exercise branches off the main line with its own + Set, and a superse
   const rowId = "bent-over-barbell-row";
   const bench = "Barbell Bench Press - Medium Grip";
 
-  // One exercise: a branch with its own + at the end, and a merge back into the main line.
+  // One exercise: a branch with its own + at the end. Still going, it keeps its own line: its merge is open, no node.
   await expect(workout.locator(`[data-workout-exercise="${benchId}"][data-open]`)).toBeVisible();
   await expect(workout.locator('[data-row^="merge:"]')).toHaveCount(1);
+  await expect(workout.locator('[data-row^="merge:"]')).toHaveClass(/\bopen\b/);
+  await expect(workout.locator('[data-row="start"]')).toContainText("Started");
   await expect(workout.locator('[data-row^="ex:"]')).toHaveClass(/\bl1\b/);
   const plus = workout.locator("[data-branch-add]");
   await expect(plus).toHaveCount(1);
@@ -97,4 +99,10 @@ test("each exercise branches off the main line with its own + Set, and a superse
   const sheet = page.getByRole("dialog", { name: "Edit workout" });
   await expect(sheet.locator('[data-row^="merge:"]').first()).toBeAttached();
   await expect(sheet.locator("[data-branch-add]")).toHaveCount(0);
+  // A past workout's branches all come back, and it ends on its own node with its time, above the +.
+  await expect(sheet.locator('[data-row^="merge:"].open')).toHaveCount(0);
+  await expect(sheet.locator("[data-timeline-start]")).toContainText("started");
+  await expect(sheet.locator("[data-timeline-end]")).toHaveText(/^Ended \d{1,2}:\d{2} · \d+ min$/);
+  const rows = await sheet.locator("[data-row]").evaluateAll((els) => els.map((el) => el.getAttribute("data-row")));
+  expect(rows.slice(-2)).toEqual(["end", "add"]);
 });
