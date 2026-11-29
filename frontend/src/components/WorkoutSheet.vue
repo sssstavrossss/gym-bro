@@ -292,7 +292,7 @@ async function deletePastNow() {
 </script>
 
 <template>
-  <BottomSheet :open="open" :label="label" full class="wsheet" :class="{ tooled: showTools }" @close="closeSheet">
+  <BottomSheet :open="open" :label="label" full class="wsheet" :class="{ tooled: showTools }" :back="back" @close="closeSheet">
     <template #header>
       <div v-if="showSummary" class="row hdr">
         <h2 class="t-head m0 grow">Workout done</h2>

@@ -54,7 +54,7 @@ function use() {
 </script>
 
 <template>
-  <BottomSheet :open="open" :label="kind ? splitLabel(kind.split) : 'Plans'" full @close="closeSheet">
+  <BottomSheet :open="open" :label="kind ? splitLabel(kind.split) : 'Plans'" full :back="kind ? () => (kind = null) : null" @close="closeSheet">
     <template #header>
       <div class="row hdr">
         <button v-if="kind" type="button" class="cbtn" aria-label="Back to Plans" @click="kind = null"><Icon name="left" :size="18" /></button>

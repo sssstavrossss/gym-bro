@@ -857,7 +857,7 @@ async function addLog() {
 </script>
 
 <template>
-  <BottomSheet :open="open" :label="title" full @close="closeRecipeSheet">
+  <BottomSheet :open="open" :label="title" full :back="step !== 'form' ? backStep : null" @close="closeRecipeSheet">
     <template #header>
       <div class="hwrap">
         <div class="row hdr">

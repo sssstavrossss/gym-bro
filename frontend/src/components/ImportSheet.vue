@@ -157,7 +157,7 @@ async function send() {
 </script>
 
 <template>
-  <BottomSheet :open="open" :label="picking ? `Match ${picking}` : 'Import workouts'" full @close="closeImport">
+  <BottomSheet :open="open" :label="picking ? `Match ${picking}` : 'Import workouts'" full :back="picking ? () => (picking = null) : null" @close="closeImport">
     <template #header>
       <div class="row hdr">
         <button v-if="picking" type="button" class="cbtn" aria-label="Back to Import" @click="picking = null"><Icon name="left" :size="18" /></button>

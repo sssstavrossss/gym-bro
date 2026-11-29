@@ -10,6 +10,7 @@ import Icon from "./Icon.vue";
 import { viewed } from "../state/log";
 import { describe, loadDescribe } from "../state/describe";
 import { newPast, quickStart } from "../state/workout";
+import { useBack } from "../back";
 import { closeSheet, openFanPages, openFood, openFoodWithScan, openNewFoodFrom, openRecipeCreate, openWeight, openWorkout, ui } from "../ui";
 
 /**
@@ -19,6 +20,7 @@ import { closeSheet, openFanPages, openFood, openFoodWithScan, openNewFoodFrom, 
  * and it finishes or springs back. A dot or ←/→ rolls it the whole way. Pages wrap. The + under it turns into the close button.
  */
 const open = computed(() => ui.sheet === "chooser");
+useBack(() => open.value, closeSheet);
 const root = ref<HTMLElement | null>(null);
 const restoreFocus = useDialogFocus(() => open.value, root);
 
