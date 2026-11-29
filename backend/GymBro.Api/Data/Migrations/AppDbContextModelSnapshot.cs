@@ -2165,6 +2165,14 @@ namespace GymBro.Api.Data.Migrations
                         .HasColumnType("character varying(16)")
                         .HasColumnName("goal");
 
+                    b.Property<int?>("LighterFrom")
+                        .HasColumnType("integer")
+                        .HasColumnName("lighter_from");
+
+                    b.Property<bool>("LighterWeek")
+                        .HasColumnType("boolean")
+                        .HasColumnName("lighter_week");
+
                     b.Property<int>("Minutes")
                         .HasColumnType("integer")
                         .HasColumnName("minutes");

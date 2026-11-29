@@ -203,10 +203,10 @@ public static class ExportTables
     /// <summary>The training plan, one row per exercise in each plan workout, with the plan's answers repeated.</summary>
     private static ExportTable Plan(TrainingPlan? plan) => new(
         "training_plan",
-        ["goal", "split", "weekdays", "minutes", "experience", "equipment", "go_easy", "ease_in", "start_date", "workout", "exercise", "sets", "rep_min", "rep_max", "seconds", "rest_seconds"],
+        ["goal", "split", "weekdays", "minutes", "experience", "equipment", "go_easy", "ease_in", "lighter_week", "start_date", "workout", "exercise", "sets", "rep_min", "rep_max", "seconds", "rest_seconds"],
         plan is null ? [] : [.. Training.PlanWorkouts.Parse(plan.Workouts).SelectMany(workout => workout.Exercises.Select(item => new object?[]
         {
             plan.Goal, plan.Split, string.Join(' ', plan.Weekdays), plan.Minutes, plan.Experience, string.Join(' ', plan.Equipment), string.Join(' ', plan.GoEasy),
-            plan.EaseIn, plan.StartDate, workout.Name, item.ExerciseId, item.Sets, item.RepMin, item.RepMax, item.Seconds, item.RestSeconds,
+            plan.EaseIn, plan.LighterWeek, plan.StartDate, workout.Name, item.ExerciseId, item.Sets, item.RepMin, item.RepMax, item.Seconds, item.RestSeconds,
         }))]);
 }

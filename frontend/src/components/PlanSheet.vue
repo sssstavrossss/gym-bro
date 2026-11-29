@@ -12,6 +12,7 @@ import {
   droppedOwn,
   easeInFor,
   GOALS,
+  lighterCaption,
   previewSummary,
   remakes,
   splitFor,
@@ -109,7 +110,8 @@ const splits = computed(() => splitsFor(answers.value.goal));
 watch(() => answers.value.goal, (goal) => {
   if (answers.value.split && !splitsFor(goal).some((item) => item.id === answers.value.split)) answers.value.split = null;
 });
-const summary = computed(() => (preview.value ? previewSummary(preview.value) : null));
+const lighterWeek = computed(() => answers.value.lighterWeek ?? true);
+const summary = computed(() => (preview.value ? previewSummary(preview.value, lighterWeek.value) : null));
 const easeIn = computed(() => easeInFor(answers.value));
 /** Saving remakes every workout from the answers, so hand edits go (not when only the warm-up or cool-down changes). */
 const editedNames = computed(() =>
@@ -172,7 +174,7 @@ async function end() {
         ><span class="t-label">{{ day[0] }}</span></button>
       </div>
       <div class="col g16" data-plan-preview aria-live="polite">
-        <PlanWeek v-if="preview && previewState === 'ready'" :preview="preview" :weekdays="answers.weekdays" :minutes="answers.minutes" :strip="false" />
+        <PlanWeek v-if="preview && previewState === 'ready'" :preview="preview" :weekdays="answers.weekdays" :minutes="answers.minutes" :strip="false" :lighter-week="lighterWeek" />
         <div v-else class="well col g4">
           <template v-if="previewState === 'failed'">
             <span class="t-bodys">Couldn't show the plan</span>
@@ -265,6 +267,7 @@ async function end() {
       </div>
 
       <SwitchRow title="Ease in" caption="The first 2 weeks stop further from failure, with smaller load steps." :on="easeIn" data-plan-ease-in @toggle="answers.easeIn = !easeIn" />
+      <SwitchRow title="Lighter week" :caption="lighterCaption(plan.current?.blockWeeks ?? 6)" :on="lighterWeek" data-plan-lighter-week @toggle="answers.lighterWeek = !lighterWeek" />
 
       <div class="well col g4" data-plan-preview aria-live="polite">
         <template v-if="missing">

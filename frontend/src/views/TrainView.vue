@@ -4,13 +4,13 @@ import Icon from "../components/Icon.vue";
 import OfflineLine from "../components/OfflineLine.vue";
 import { todayInZone } from "../lib/dates";
 import { EXERCISE_AREAS } from "../lib/exercises";
-import { answersOf, dayLabel, mobilityLine, nextLine, PLAN_KINDS, planLine, projectDays, upNext, weekLine, workoutLine } from "../lib/plan";
+import { answersOf, dayLabel, droppingLine, lighterOffer, mobilityLine, nextLine, PLAN_KINDS, planLine, projectDays, upNext, weekLine, workoutLine } from "../lib/plan";
 import { planBehindLine, trainingChanges, trainingFrom, usingLine } from "../lib/training";
 import { lastWorkout, repeatName, startText, trainCards, weekDiscs } from "../lib/train";
 import { historyLine, shortDay, workoutStatus, workoutTotals } from "../lib/workout";
 import { describe, loadDescribe } from "../state/describe";
 import { exercises, loadExercises } from "../state/exercises";
-import { loadPlan, plan } from "../state/plan";
+import { loadPlan, plan, setLighter } from "../state/plan";
 import { training } from "../state/training";
 import { deviceTimeZone } from "../state/profile";
 import { loadHistory, newPast, openPast, quickStart, readyQuickAdd, repeatWorkout, skipPlanWorkout, startPlanWorkout, unskipPlanWorkout, workout, workoutHistory } from "../state/workout";
@@ -97,6 +97,24 @@ function startNext() {
   if (!next.value) return;
   if (!workout.active) startPlanWorkout(next.value);
   openWorkout();
+}
+
+// A lighter week early (docs/training.md, Rules → A lighter week early): offered when several lifts dropped two
+// sessions running; Go lighter takes it now, and Undo gives it back until a workout of it is done or skipped.
+const offerFor = (lighter: boolean) => {
+  if (!plan.current || !next.value) return null;
+  const dropping = lighterOffer(plan.current, { week: next.value.week, lighter });
+  return dropping ? droppingLine(dropping.map(nameOf)) : null;
+};
+const offer = computed(() => (next.value ? offerFor(next.value.lighter) : null));
+const undoable = computed(() => !!next.value?.early && plan.current?.lighterFrom === next.value.position);
+const AFTER_LIGHTER = "After it, a new block starts at week 1";
+// Go lighter and Undo swap the offer and the line after it in one slot, as tall as the taller, so the buttons stay put.
+const hiddenLine = computed(() => (offer.value ? AFTER_LIGHTER : undoable.value ? offerFor(false) : null));
+
+async function goLighter(position: number | null) {
+  const error = await setLighter(position);
+  if (error) toastError(error);
 }
 
 async function skipNext() {
@@ -192,12 +210,19 @@ function logPast() {
         <span class="t-capn c2">{{ nextLine(next) }}</span>
         <span class="t-capn c2">{{ weekLine(next, plan.current.blockWeeks) }}</span>
         <span v-if="next.workout.exercises.length" class="t-capn c3 names">{{ next.workout.exercises.map((exercise) => nameOf(exercise.exerciseId)).join(" · ") }}</span>
+        <span v-if="offer || next.early" class="swap">
+          <span v-if="offer" class="row t-capn c2 drop" data-lighter-offer><Icon name="alert" :size="14" class="c2" /> {{ offer }}</span>
+          <span v-else class="t-capn c3" data-lighter-after>{{ AFTER_LIGHTER }}</span>
+          <span v-if="hiddenLine" class="row t-capn drop ghost" aria-hidden="true"><Icon name="alert" :size="14" /> {{ hiddenLine }}</span>
+        </span>
       </span>
       <p v-if="workout.active && !nextRunning" class="t-capn c2 m0">End the workout in progress to start this one.</p>
       <div class="row g8 nbtns">
         <span v-if="nextRunning" class="t-label c2" data-up-next-running>In progress</span>
         <button v-else-if="!next.workout.exercises.length" type="button" class="btn sm primary t-label" :aria-label="`Add exercises to ${next.workout.name}`" data-up-next-fill @click="openPlanWorkout(next.workout.id)"><Icon name="plus" :size="14" /> Add exercises</button>
         <button v-else-if="!workout.active" type="button" class="btn sm primary t-label" :aria-label="`Start ${next.workout.name}`" @click="startNext"><Icon name="play" :size="14" /> Start</button>
+        <button v-if="offer && !nextRunning" type="button" class="btn sm secondary t-label" :disabled="plan.saving" data-go-lighter @click="goLighter(next.position)">Go lighter</button>
+        <button v-else-if="undoable && !nextRunning" type="button" class="btn sm secondary t-label" aria-label="Undo the lighter week" :disabled="plan.saving" data-undo-lighter @click="goLighter(null)">Undo</button>
         <button v-if="!nextRunning" type="button" class="btn sm secondary t-label" :aria-label="`Skip ${next.workout.name}`" :disabled="skipping" @click="skipNext">Skip</button>
       </div>
     </section>
@@ -339,6 +364,10 @@ function logPast() {
 .pwhead > .grow { flex-shrink: 0; }
 .g8 { gap: var(--space-s); }
 .nbtns { flex-wrap: wrap; }
+.drop { gap: var(--space-xs); flex-wrap: nowrap; align-items: center; }
+.swap { display: grid; }
+.swap > * { grid-area: 1 / 1; }
+.ghost { visibility: hidden; }
 .thead { gap: var(--space-s); flex-wrap: nowrap; }
 .names { overflow-wrap: anywhere; }
 .list { list-style: none; margin: 0; padding: 0; }

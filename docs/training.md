@@ -108,7 +108,7 @@ After the roadmap:
 - **Double progression with RIR.** Each exercise has a rep range (compounds about 6–10, isolation about 10–15) and an RIR target.
   - When every working set reaches the top of the range at or under the target effort, the next session adds the smallest load step (two when every set left 2 more in reserve than the target, within 10%).
   - Below the top, the next session asks for a rep more per set at the same weight (adding reps works about as well as adding load for size: Plotkin et al. 2022). A set done all-out keeps its reps.
-  - Missing the bottom of the range holds the load, or eases it about 10% after a second miss.
+  - Missing the bottom of the range holds the load, or eases it about 10% after a second miss. A miss is more than half the sets under the range, and it never eases when the best set's estimated max went up since last time (agreed 2026-11-29): one tired last set, or a session that got stronger but still fell short, isn't failing.
   - Reps at a new weight come from each set's estimated max, not the bottom of the range.
   - The weight judged is the one of the best set by estimated max, not simply the heaviest.
   - A free workout learns its range from the reps done (3–6, 6–10, 10–15, 15–20, 20–30), or takes the plan's range for the same exercise. It has no RIR target; logged RIR still counts lightly (all-out holds the reps, a lot in reserve steps further). RIR guesses run about 2 reps out near failure and more further away (Zourdos et al.), so it never decides alone.
@@ -116,7 +116,8 @@ After the roadmap:
   - Moves with no load to step progress by reps: a rep more a set up to the top of the range (8–15 compound, 10–20 isolation, or the plan's), then add weight or a harder version. Strength holds add 5 s a set up to 90 s. Distance work isn't pushed: an easy run shouldn't get faster every time.
 - **First time on an exercise:** "pick a weight that leaves about 3 reps". The logged set becomes the baseline.
 - **Ease in** (when on): weeks 1–2 use RIR 4 then 3, and half load steps.
-- **Block:** about 5 weeks with RIR stepping from 3 to 1, then a lighter week (half the sets, RIR 4). Then it repeats, optionally rotating some exercises.
+- **Block:** about 5 weeks with RIR stepping from 3 to 1, then a lighter week (half the sets, RIR 4). Then it repeats, optionally rotating some exercises. The lighter week is a switch in Edit plan, on by default; off, the block works all six weeks (3, 3, 3, 2, 2, 1).
+- **A lighter week early** (agreed 2026-11-29). A lift is dropping when its estimated max (each day's best working set) fell two sessions running, by at least 1% each time. Up next offers Go lighter only when at least 2 lifts, and at least a third of the plan's tracked lifts, are dropping. Not in weeks 1–2 of a block, in a lighter week, or the week before the planned one when the switch is on. It's only an offer, written as what happened ("Squat and Bench press dropped two sessions running"), never "failed". Go lighter takes the whole lighter week now, and the block restarts after it. Undo works until a workout of that week is done or skipped.
 - **Volume:** working sets per muscle per week, about 8–10 for new, 10–14 for some experience, and 14–18 for experienced, spread over at least 2 days a week where the split allows.
 - **Session time:** sets × (work + rest) + changeovers.
   - Under about 20 minutes, the generator uses supersets or a circuit of 2–3 exercises.

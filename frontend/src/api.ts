@@ -1733,6 +1733,20 @@ export async function putPlanWorkout(id: string, exercises: PlanExercise[], name
   }));
 }
 
+/** Go lighter: the lighter week starts at this place in the sequence, the next workout's. The plan comes back. */
+export async function putPlanLighter(position: number): Promise<Plan> {
+  return jsonOrThrow(await request("/api/plan/lighter", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ position }),
+  }));
+}
+
+/** Undo Go lighter, until a workout of that week is done or skipped (409 then). The plan comes back. */
+export async function deletePlanLighter(): Promise<Plan> {
+  return jsonOrThrow(await request("/api/plan/lighter", { method: "DELETE" }));
+}
+
 /** Ends your plan. Workouts done from it stay. */
 export async function deletePlan(): Promise<void> {
   const response = await request("/api/plan", { method: "DELETE" });

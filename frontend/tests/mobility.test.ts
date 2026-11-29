@@ -42,6 +42,9 @@ describe("onlyMobilityChanged", () => {
       split: "full_body", warmUp: false, coolDown: false, blockWeeks: 6, startDate: "2026-11-23", updatedAt: "", workouts: [], lastPosition: null,
     } as Plan;
     expect(remakes(plan, "full_body", { ...answersOf(plan), coolDown: true })).toBe(false);
+    // The lighter week is a setting: switching it keeps the workouts too, but not with another change.
+    expect(remakes(plan, "full_body", { ...answersOf(plan), lighterWeek: false })).toBe(false);
+    expect(remakes(plan, "full_body", { ...answersOf(plan), lighterWeek: false, minutes: 45 })).toBe(true);
     expect(remakes(plan, "full_body", answersOf(plan))).toBe(true);
     expect(remakes(plan, "full_body")).toBe(true);
   });

@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using GymBro.Api.Endpoints;
 using GymBro.Api.Training;
 
 namespace GymBro.Api.Tests;
@@ -414,6 +415,44 @@ public sealed class PlanRulesTests
     }
 }
 
+public sealed class LiftTrendTests
+{
+    private static readonly DateOnly Day = new(2026, 11, 1);
+
+    private static ScoredSet Set(int day, string exercise, decimal kg, int reps, int? rir = 2) =>
+        new(Day.AddDays(day), exercise, SetTypes.Working, kg, reps, rir);
+
+    [Fact]
+    public void A_lift_is_dropping_when_its_best_set_fell_two_days_running()
+    {
+        var sets = new[]
+        {
+            // 100 × 8, × 7, × 6: down about 2.5% each time.
+            Set(0, "barbell-squat", 100, 8), Set(3, "barbell-squat", 100, 7), Set(6, "barbell-squat", 100, 6),
+            // A tired last set each day, the best one held: not dropping.
+            Set(0, "bench", 80, 8), Set(0, "bench", 80, 5), Set(3, "bench", 80, 8), Set(3, "bench", 80, 4), Set(6, "bench", 80, 8), Set(6, "bench", 80, 3),
+            // Heavier for fewer reps is no drop: 60 × 10, 65 × 8, 70 × 6 go up.
+            Set(0, "row", 60, 10), Set(3, "row", 65, 8), Set(6, "row", 70, 6),
+            // Down once, then back: not two running.
+            Set(0, "press", 50, 8), Set(3, "press", 50, 7), Set(6, "press", 50, 8),
+            // Two days aren't enough to judge, and a lift not in the plan isn't looked at.
+            Set(0, "deadlift", 140, 5), Set(3, "deadlift", 130, 5),
+            Set(0, "curl", 20, 12), Set(3, "curl", 18, 12), Set(6, "curl", 16, 12),
+        };
+        var trend = LiftTrends.Of(sets, new HashSet<string> { "barbell-squat", "bench", "row", "press", "deadlift" });
+        Assert.Equal(["barbell-squat"], trend.Dropping);
+        Assert.Equal(4, trend.Tracked);
+    }
+
+    [Fact]
+    public void A_fall_under_one_percent_is_noise()
+    {
+        // 200 × 5, 199 × 5, 198 × 5: each about half a percent.
+        var sets = new[] { Set(0, "barbell-squat", 200, 5), Set(3, "barbell-squat", 199, 5), Set(6, "barbell-squat", 198, 5) };
+        Assert.Empty(LiftTrends.Of(sets, new HashSet<string> { "barbell-squat" }).Dropping);
+    }
+}
+
 [Collection(ApiCollection.Name)]
 public sealed class PlanEndpointTests(ApiFactory factory)
 {
@@ -425,8 +464,9 @@ public sealed class PlanEndpointTests(ApiFactory factory)
         return new DateOnly(2026, 11, 25);
     }
 
-    private static object Answers(int[]? days = null, int minutes = 60, string? split = null) => new
+    private static object Answers(int[]? days = null, int minutes = 60, string? split = null, bool? lighterWeek = null) => new
     {
+        lighterWeek,
         goal = "muscle",
         weekdays = days ?? [0, 2, 4, 6],
         minutes,
@@ -801,5 +841,73 @@ public sealed class PlanEndpointTests(ApiFactory factory)
             Assert.Equal(JsonValueKind.Null, item.GetProperty("warmUp").ValueKind);
             Assert.Equal(JsonValueKind.Null, item.GetProperty("coolDown").ValueKind);
         });
+    }
+
+    [Fact]
+    public async Task The_lighter_week_is_a_setting_and_can_be_taken_early_until_a_workout_of_it_is_done()
+    {
+        var client = factory.AsUser(TestData.NewUser("plan-lighter"));
+        using var made = JsonDocument.Parse(await (await client.PutAsJsonAsync("/api/plan", Answers())).Content.ReadAsStringAsync());
+        var plan = made.RootElement;
+        Assert.True(plan.GetProperty("lighterWeek").GetBoolean());
+        Assert.Equal(JsonValueKind.Null, plan.GetProperty("lighterFrom").ValueKind);
+        Assert.Equal(0, plan.GetProperty("lifts").GetProperty("tracked").GetInt32());
+
+        // Off is a setting: the workouts stay as they are, and answers sent without it keep it.
+        using var off = JsonDocument.Parse(await (await client.PutAsJsonAsync("/api/plan", Answers(lighterWeek: false))).Content.ReadAsStringAsync());
+        Assert.False(off.RootElement.GetProperty("lighterWeek").GetBoolean());
+        Assert.Equal(plan.GetProperty("workouts").GetRawText(), off.RootElement.GetProperty("workouts").GetRawText());
+        using var kept = JsonDocument.Parse(await (await client.PutAsJsonAsync("/api/plan", Answers(minutes: 45))).Content.ReadAsStringAsync());
+        Assert.False(kept.RootElement.GetProperty("lighterWeek").GetBoolean());
+
+        async Task<JsonElement> Lighter(HttpResponseMessage response, HttpStatusCode status = HttpStatusCode.OK)
+        {
+            Assert.Equal(status, response.StatusCode);
+            using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            return json.RootElement.Clone();
+        }
+
+        // Go lighter, then Undo.
+        Assert.Equal(0, (await Lighter(await client.PutAsJsonAsync("/api/plan/lighter", new { position = 0 }))).GetProperty("lighterFrom").GetInt32());
+        Assert.Equal(JsonValueKind.Null, (await Lighter(await client.DeleteAsync("/api/plan/lighter"))).GetProperty("lighterFrom").ValueKind);
+
+        // Once a workout of it is done, it stays, and a place already done can't start one.
+        await client.PutAsJsonAsync("/api/plan/lighter", new { position = 0 });
+        var ids = WorkoutIds(plan);
+        Assert.True((await client.PutAsJsonAsync($"/api/workouts/{Guid.NewGuid()}", new { date = Today, timeZone = "UTC", status = "done", planWorkoutId = ids[0], sequencePosition = 0 })).IsSuccessStatusCode);
+        Assert.Contains(PlanEndpoints.LighterBegun, (await Lighter(await client.DeleteAsync("/api/plan/lighter"), HttpStatusCode.Conflict)).GetRawText());
+        Assert.Contains(PlanEndpoints.LighterDone, (await Lighter(await client.PutAsJsonAsync("/api/plan/lighter", new { position = 0 }), HttpStatusCode.BadRequest)).GetRawText());
+
+        // A new split starts the sequence again, and drops the early lighter week with it.
+        using var split = JsonDocument.Parse(await (await client.PutAsJsonAsync("/api/plan", Answers(split: "full_body"))).Content.ReadAsStringAsync());
+        Assert.Equal(JsonValueKind.Null, split.RootElement.GetProperty("lighterFrom").ValueKind);
+        Assert.Equal(HttpStatusCode.NotFound, (await factory.AsUser(TestData.NewUser("plan-lighter-none")).PutAsJsonAsync("/api/plan/lighter", new { position = 0 })).StatusCode);
+    }
+
+    [Fact]
+    public async Task The_plan_says_which_of_its_lifts_are_dropping()
+    {
+        var client = factory.AsUser(TestData.NewUser("plan-dropping"));
+        using var made = JsonDocument.Parse(await (await client.PutAsJsonAsync("/api/plan", Answers())).Content.ReadAsStringAsync());
+        var lift = made.RootElement.GetProperty("workouts").EnumerateArray()
+            .SelectMany(item => item.GetProperty("exercises").EnumerateArray())
+            .Select(item => item.GetProperty("exerciseId").GetString()!)
+            .First(id => id.StartsWith("barbell", StringComparison.Ordinal));
+        // Three days, each best set lower: 100 × 8, × 7, × 6 (RIR 2).
+        var reps = new[] { 8, 7, 6 };
+        for (var i = 0; i < 3; i++)
+        {
+            var body = new
+            {
+                date = Today.AddDays(-6 + i * 3), timeZone = "UTC", status = "done",
+                sets = new[] { new { exerciseId = lift, block = 0, type = "working", kg = 100m, reps = reps[i], rir = 2, doneAt = DateTimeOffset.UtcNow } },
+            };
+            Assert.True((await client.PutAsJsonAsync($"/api/workouts/{Guid.NewGuid()}", body)).IsSuccessStatusCode);
+        }
+
+        using var json = JsonDocument.Parse(await client.GetStringAsync("/api/plan"));
+        var lifts = json.RootElement.GetProperty("plan").GetProperty("lifts");
+        Assert.Equal([lift], lifts.GetProperty("dropping").EnumerateArray().Select(item => item.GetString()));
+        Assert.Equal(1, lifts.GetProperty("tracked").GetInt32());
     }
 }
