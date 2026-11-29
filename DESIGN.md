@@ -13,6 +13,7 @@ These are the rules the app's screens follow. Read this before you add or change
 ## Buttons and controls
 
 - **Primary** actions (Save, Add food, Log weight, Recalculate) are filled with the action colour: white in Mono, the accent's main colour otherwise. They are filled, but not big. **Secondary** actions (Cancel, Dismiss, Delete, Reset) are grey.
+- **On and off in the accent.** A thing that is on, chosen or done is filled with the action colour, its icon in `--color-on-action`; off or still to come, it's an outline in the action colour on the background. The workout timeline follows it: its badges, the main line, the ticks and the rests taken are in the accent, what's ahead is dotted grey.
 - **Two sizes only.** A regular button is 44px tall (`--control-btn`). A small button (`.btn.sm`), chip, compact switch or pill has a **30px face** (`--control-chip`) and `--space-m` padding at the sides. Its icon is 14px beside a label and 16px when the icon is the whole button (the + on an amount, the add pill).
 - **Every tap target is at least 44px** (`--control-hit`). A small control gets there with a 44px hit area around its 30px face, never by drawing the face bigger. The first Home add pill did that: its face was 34px with 18px icons, and it looked heavier than every button around it.
 - **A small control beside a card title** is centred on the title and overhangs the title row, so the row stays as tall as the title (see `.chead`).

@@ -4,7 +4,7 @@ import Icon from "./Icon.vue";
 import SetRow from "./SetRow.vue";
 import TimedBlock from "./TimedBlock.vue";
 import PopMenu, { type MenuItem, type MenuSection } from "./PopMenu.vue";
-import { photoUrl } from "../lib/exercises";
+import { kindIcon, photoUrl } from "../lib/exercises";
 import {
   clock,
   clockTime,
@@ -74,6 +74,15 @@ const list = ref<HTMLOListElement | null>(null);
 const byKey = computed(() => new Map(props.exercises.map((exercise) => [exercise.key, exercise])));
 const runs = computed(() => exerciseGroups(props.exercises));
 const runOf = (head: string) => runs.value.find((run) => run[0].key === head) ?? [];
+/**
+ * Each exercise (or superset, circuit or clocked block) leaves the main line at its own badge: its type's icon and its
+ * place in the workout. A run with a heading wears it on the heading's node; a lone exercise on a node above its photo,
+ * where its branch leaves. Filled with the accent once under way, an outline while still to come.
+ */
+const placeOf = (head: string) => runs.value.findIndex((run) => run[0].key === head) + 1;
+const kindOf = (head: string) => kindIcon(exerciseItem(runOf(head)[0]?.exerciseId ?? ""));
+const badge = (row: TimelineRow) => (row.type === "exercise" || row.type === "run" ? { n: placeOf(row.head), kind: kindOf(row.head) } : { n: 0, kind: "dumbbell" });
+const forked = (row: TimelineRow) => row.type === "exercise" && runOf(row.head).length === 1 && !runOf(row.head)[0]?.timed;
 
 // ---- Which runs are open ----
 // The run with the set to do is open, the others folded; a tap opens or folds one by hand until it is done.
@@ -741,6 +750,13 @@ function draw() {
     if (y0 == null || y1 == null) continue;
     const x0 = LANE_X[edge.fromLane];
     const x1 = LANE_X[edge.toLane];
+    // A lone exercise's branch leaves the main line at its badge, just above its photo (the main line runs on past it).
+    const fork = edge.fromLane === 0 && edge.toLane === 1 ? ys.get(`fork:${edge.to}`) : undefined;
+    if (fork != null) {
+      const bend = Math.min(26, (y1 - fork) / 2);
+      out.push({ d: `M${x0} ${fork} C${x0} ${fork + bend / 2} ${x1} ${fork + bend / 2} ${x1} ${fork + bend} V${y1}`, kind: edge.kind, lane: 1, x0, y0: fork, y1 });
+      continue;
+    }
     // A branch leaves at once and runs down its own lane; a merge runs down and joins at the last moment.
     const bend = Math.min(26, (y1 - y0) / 2);
     const d = x0 === x1 ? `M${x0} ${y0} V${y1}`
@@ -773,6 +789,7 @@ onBeforeUnmount(() => observer?.disconnect());
 watch(rows, () => void nextTick(draw), { deep: true });
 
 const rowClass = (row: TimelineRow) => ["ev", row.type, row.state, `l${row.lane}`, {
+  forked: forked(row),
   open: row.type === "merge" && row.open,
   wide: row.wide, toolon: toolView.on === row.key, tooloff: toolView.held && toolView.off.includes(row.key), springing: toolView.spring === row.key,
 }];
@@ -820,6 +837,11 @@ const infoLines = (exercise: DraftExercise) => Object.entries(info(exercise)).so
       <svg v-if="row.type === 'exercise' || row.type === 'set'" class="tie" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
         <path d="M0 0 C55 0 45 100 100 100" vector-effect="non-scaling-stroke" />
       </svg>
+      <!-- A lone exercise's badge on the main line, where its branch leaves -->
+      <span
+        v-if="forked(row)" class="fork above" :class="{ on: row.state !== 'next' }" :data-node="`fork:${row.key}`"
+        :data-exercise-badge="badge(row).n" :data-kind="badge(row).kind" aria-hidden="true"
+      ><Icon :name="badge(row).kind" :size="13" :sw="2.4" /><span class="forkn tnum">{{ badge(row).n }}</span></span>
       <!-- Its node on the rail: a button wherever it does something, in its own 44px -->
       <button
         v-if="row.type === 'exercise'" type="button" class="nodehit" :style="laneAt(row.lane)" aria-haspopup="menu"
@@ -869,6 +891,11 @@ const infoLines = (exercise: DraftExercise) => Object.entries(info(exercise)).so
       >
         <span class="node" :data-node="row.key"><Icon name="plus" :size="11" :sw="2.6" /></span>
       </button>
+      <span v-else-if="row.type === 'run'" class="nodehit" :style="laneAt(row.lane)" aria-hidden="true">
+        <span
+          class="node fork" :class="{ on: row.state !== 'next' }" :data-node="row.key" :data-exercise-badge="badge(row).n" :data-kind="badge(row).kind"
+        ><Icon :name="badge(row).kind" :size="13" :sw="2.4" /><span class="forkn tnum">{{ badge(row).n }}</span></span>
+      </span>
       <span v-else class="nodehit" :style="laneAt(row.lane)" aria-hidden="true">
         <!-- The main line's events: the start, each part, each exercise back on a ✓, the end -->
         <span class="node" :data-node="row.key">
@@ -984,9 +1011,32 @@ const infoLines = (exercise: DraftExercise) => Object.entries(info(exercise)).so
   -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
 }
 .rail { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
+/* What's done is drawn in the accent: the main line and its events, the branches (a little softer), the sets ticked
+   off and the rests taken. What's ahead stays dotted grey. Mono's accent is white, so there a branch stays grey under
+   the white main line, as before. */
+.tl {
+  --tl-done: var(--color-action); --tl-on-done: var(--color-on-action);
+  --tl-branch: var(--rail-branch); --tl-branch-node: var(--rail-branch-done);
+}
+
+/* The badge where each exercise leaves the main line: its type's icon, its place in the workout on its corner. An
+   outline in the accent while to come, filled once under way. A lone exercise's sits in the room above its row. */
+.ev.forked { margin-top: 42px; }
+.tl .fork {
+  position: relative; box-sizing: border-box; width: 22px; height: 22px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
+  background: var(--color-bg); color: var(--color-action); box-shadow: inset 0 0 0 1.75px var(--color-action);
+}
+.tl .fork.above { position: absolute; z-index: 1; left: var(--lane0); top: -21px; transform: translate(-50%, -50%); pointer-events: none; }
+.tl .fork.on { background: var(--color-action); color: var(--color-on-action); box-shadow: none; }
+.tl .forkn {
+  position: absolute; left: 12px; top: 10px; box-sizing: border-box; min-width: 14px; height: 14px; padding: 0 3px; border-radius: 7px;
+  display: flex; align-items: center; justify-content: center; font-size: 9px; font-weight: 800; line-height: 1;
+  background: var(--color-bg); color: var(--color-action); box-shadow: 0 0 0 2px var(--color-surface), inset 0 0 0 1.5px var(--color-action);
+}
+.tl .fork.on .forkn { background: var(--color-action); color: var(--color-on-action); box-shadow: 0 0 0 2px var(--color-surface); }
 .rail path { stroke-width: var(--line-rail); stroke-linecap: round; }
-.rail .done { stroke: var(--text-primary); }
-.rail .done.lane1 { stroke: var(--text-secondary); }
+.rail .done { stroke: var(--tl-done); }
+.rail .done.lane1 { stroke: var(--tl-branch); }
 .rail .next { stroke: var(--color-border-strong); stroke-dasharray: 2 5; }
 .rail .fill { stroke: var(--color-action); stroke-width: 3; }
 
@@ -999,7 +1049,7 @@ const infoLines = (exercise: DraftExercise) => Object.entries(info(exercise)).so
 .ev.l2 { --lx: var(--lane2); }
 .ev.addset .node { width: 20px; height: 20px; color: var(--text-secondary); box-shadow: inset 0 0 0 1.5px var(--color-border-strong); }
 .ev.knot .node, .ev.merge .node { width: 8px; height: 8px; box-shadow: inset 0 0 0 1.5px var(--color-border-strong); }
-.ev.knot.done .node, .ev.merge.done .node { background: var(--text-primary); box-shadow: none; }
+.ev.knot.done .node, .ev.merge.done .node { background: var(--tl-done); box-shadow: none; }
 .ev.pause { min-height: 28px; }
 .ev.part { min-height: var(--control-hit); }
 .ev.run { flex-direction: column; align-items: stretch; margin-top: var(--space-s); }
@@ -1035,14 +1085,14 @@ button.nodehit:disabled { opacity: 1; }
   width: 12px; height: 12px; border-radius: 50%; background: var(--color-bg); box-shadow: inset 0 0 0 2px var(--color-border-strong);
   display: flex; align-items: center; justify-content: center; color: var(--text-tertiary);
 }
-.ev.start.done .node, .ev.run.done .node, .ev.merge.done .node { background: var(--text-primary); box-shadow: none; }
+.ev.start.done .node, .ev.run.done .node, .ev.merge.done .node { background: var(--tl-done); box-shadow: none; }
 
 /* The main line's events, each with its icon: the start (▶), a part (its flame, dumbbell or stretch), an exercise back
    on a ✓, the end (a flag). Filled once done, a ring while still to come. A branch still going in the live workout
    doesn't come back yet: its merge has no node. */
 .ev.start .node, .ev.end .node { width: 18px; height: 18px; }
 .ev.part .node { width: 22px; height: 22px; box-shadow: inset 0 0 0 1.5px var(--color-border-strong); }
-.ev.start.done .node, .ev.part.done .node, .ev.end .node, .ev.merge.done .node { background: var(--text-primary); color: var(--color-bg); box-shadow: none; }
+.ev.start.done .node, .ev.part.done .node, .ev.end .node, .ev.merge.done .node { background: var(--tl-done); color: var(--tl-on-done); box-shadow: none; }
 .ev.merge.done .node { width: 16px; height: 16px; }
 .ev.merge.done { min-height: 30px; }
 .ev.merge.open .node { visibility: hidden; }
@@ -1054,7 +1104,7 @@ button.nodehit:disabled { opacity: 1; }
   background: var(--color-surface-2); box-shadow: 0 0 0 1.5px var(--color-border-strong);
 }
 .ph img { width: 100%; height: 100%; object-fit: cover; }
-.ev.exercise.done .ph { box-shadow: 0 0 0 1.5px var(--text-primary); }
+.ev.exercise.done .ph { box-shadow: 0 0 0 1.5px var(--tl-done); }
 .ev.exercise.now .ph { box-shadow: 0 0 0 2px var(--color-action); }
 .ev.exercise.next .ph { opacity: .8; }
 .badge {
@@ -1067,8 +1117,8 @@ button.nodehit:disabled { opacity: 1; }
 /* Sets: the number, a flame for a warm-up, stairs for a drop set, a bolt for one to failure (kept once done); else ✓ */
 .ev.set .node { width: 20px; height: 20px; }
 .nn { font-size: 10px; font-weight: 700; line-height: 1; letter-spacing: -0.02em; }
-.ev.set.done .node { width: 18px; height: 18px; background: var(--text-primary); box-shadow: none; color: var(--color-bg); }
-.ev.l1.set.done .node, .ev.l2.set.done .node { background: var(--text-secondary); }
+.ev.set.done .node { width: 18px; height: 18px; background: var(--tl-done); box-shadow: none; color: var(--tl-on-done); }
+.ev.l1.set.done .node, .ev.l2.set.done .node { background: var(--tl-branch-node); }
 .ev.set.now .node {
   width: 22px; height: 22px; color: var(--text-primary);
   box-shadow: inset 0 0 0 2px var(--color-action), 0 0 0 4px color-mix(in srgb, var(--color-action) 18%, transparent);
@@ -1077,8 +1127,8 @@ button.nodehit:disabled { opacity: 1; }
 /* Rests: a small timer, filled once over (grey on a branch, like the sets beside it); running, its ring fills with the
    countdown */
 .ev.pause .node { width: 18px; height: 18px; box-shadow: none; background: var(--color-surface-2); color: var(--text-tertiary); }
-.ev.pause.done .node { background: var(--text-primary); color: var(--color-bg); }
-.ev.l1.pause.done .node, .ev.l2.pause.done .node { background: var(--text-secondary); }
+.ev.pause.done .node { background: var(--tl-done); color: var(--tl-on-done); }
+.ev.l1.pause.done .node, .ev.l2.pause.done .node { background: var(--tl-branch-node); }
 .ev.rest .node {
   width: 26px; height: 26px; box-shadow: none; color: var(--color-action);
   background:

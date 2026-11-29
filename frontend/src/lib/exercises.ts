@@ -114,6 +114,14 @@ export function ofType(item: ExerciseItem, type: ExerciseType): boolean {
   return EXERCISE_TYPES.find((entry) => entry.id === type)?.categories?.includes(item.category) ?? false;
 }
 
+/**
+ * The icon of an exercise's type, for the timeline's badge where the exercise branches off. It goes by the category
+ * alone (a rower is cardio, not Hybrid); a dumbbell for strength and for an exercise not in the library.
+ */
+export function kindIcon(item: ExerciseItem | null | undefined): string {
+  return (item && EXERCISE_TYPES.find((entry) => entry.categories?.includes(item.category))?.icon) || "dumbbell";
+}
+
 /** The type named on a row when the list shows every type: Hybrid first, since it cuts across the others. */
 export function typeLabel(item: ExerciseItem): string {
   if (HYBRID_IDS.has(item.id)) return "Hybrid";
