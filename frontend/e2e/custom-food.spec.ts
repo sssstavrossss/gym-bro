@@ -104,8 +104,9 @@ test("create, save from quick add, search my food, and keep past entries", async
   await expect(foodSheet(page).getByRole("heading", { name: "Fictional home shake" })).toBeVisible();
   await expect(foodSheet(page).getByText("my food")).toBeVisible();
   await expect(foodSheet(page).getByText(/Northbar/)).toBeVisible();
-  await expect(foodSheet(page).getByRole("radio", { name: /^serving/ })).toBeVisible();
-  await expect(foodSheet(page).getByRole("radio", { name: /^g/ })).toHaveCount(0);
+  // Servings only: the unit is a plain word, with no menu of units.
+  await expect(foodSheet(page).locator("[data-amount-box]")).toContainText("serving");
+  await expect(foodSheet(page).locator("[data-amount-unit]")).toHaveCount(0);
   await expect(foodSheet(page).getByRole("button", { name: /Add · 100 kcal/ })).toBeVisible();
   await page.screenshot({ path: "/opt/cursor/artifacts/custom-food-serving-only.png", fullPage: true });
   await foodSheet(page).getByRole("button", { name: /Add · 100 kcal/ }).click();

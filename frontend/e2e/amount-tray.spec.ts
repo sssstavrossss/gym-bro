@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { unitMenu, unitWord } from "./amountUnit";
 import { pick } from "./dial";
 
 function headers(oid: string): Record<string, string> {
@@ -11,7 +12,7 @@ function foodSheet(page: Page) {
 
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
-async function setUp(page: Page, name: string) {
+async function setUp(page: Page, name: string, extra: Record<string, unknown> = {}) {
   const oid = `e2e-amount-tray-${Date.now()}-${test.info().project.name}`;
   const when = await page.evaluate(() => {
     const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
@@ -29,7 +30,7 @@ async function setUp(page: Page, name: string) {
   })).ok()).toBeTruthy();
   const food = await page.request.post("/api/foods", {
     headers: headers(oid),
-    data: { name, nutrientBasis: "per_100", basis: "g", kcalPer100: 100, proteinPer100: 10, fatPer100: 3, carbsPer100: 4 },
+    data: { name, nutrientBasis: "per_100", basis: "g", kcalPer100: 100, proteinPer100: 10, fatPer100: 3, carbsPer100: 4, ...extra },
   });
   expect(food.ok(), await food.text()).toBeTruthy();
   await page.addInitScript((id) => {
@@ -55,11 +56,13 @@ async function geometry(page: Page) {
     const dialog = [...document.querySelectorAll("[role=dialog]")].at(-1)!;
     const body = dialog.querySelector(".sheet-body")!.getBoundingClientRect();
     const lead = dialog.querySelector(".amount-screen .lead")!.getBoundingClientRect();
+    const card = dialog.querySelector(".amount-screen .preview")!.getBoundingClientRect();
     const tray = dialog.querySelector("[data-amount-tray]")!.getBoundingClientRect();
     const page = dialog.querySelector(".amount-screen .page")!;
     const chips = dialog.querySelector("[data-amount-tray] .chips")!;
     return {
       leadGap: lead.top - body.top,
+      cardGap: tray.top - card.bottom,
       trayBottom: tray.bottom,
       viewport: innerHeight,
       pageScrolls: page.scrollHeight > page.clientHeight + 1,
@@ -68,20 +71,24 @@ async function geometry(page: Page) {
   });
 }
 
-test("the amount tray stays at the bottom and the page starts at the top", async ({ page }) => {
+test("the amount tray stays at the bottom with the amount in it, and the name and card sit right above it", async ({ page }) => {
   const name = "Fictional tray skyr";
   await setUp(page, name);
   await openFood(page, name);
 
   const sheet = foodSheet(page);
   const tray = sheet.locator("[data-amount-tray]");
-  await expect(sheet.locator("[data-amount-box] [data-amount-pick]")).toHaveText("100");
+  await expect(tray.locator("[data-amount-box] [data-amount-pick]")).toHaveText("100");
   await expect(tray.getByRole("group", { name: "Quick amounts" }).getByRole("button", { name: "150 g", exact: true })).toBeVisible();
   await expect(tray.getByRole("button", { name: /^Add · \d+ kcal/ })).toBeVisible();
-  await expect(sheet.getByRole("button", { name: "Add a serving" })).toBeVisible();
+  await expect(unitWord(sheet)).toHaveText("g");
+  await expect((await unitMenu(page, sheet)).getByRole("menuitem", { name: "Add a serving" })).toBeVisible();
+  await page.keyboard.press("Escape");
 
+  // Low, by the thumb: the room left over is under the header, not between the card and the tray.
   const tall = await geometry(page);
-  expect(tall.leadGap).toBeLessThanOrEqual(4);
+  expect(tall.leadGap).toBeGreaterThan(100);
+  expect(tall.cardGap).toBeLessThanOrEqual(20);
   expect(tall.trayBottom).toBeLessThanOrEqual(tall.viewport);
   expect(tall.chipLines).toBe(1);
 
@@ -92,6 +99,46 @@ test("the amount tray stays at the bottom and the page starts at the top", async
   expect(small.pageScrolls).toBe(true);
   expect(small.trayBottom).toBeLessThanOrEqual(small.viewport);
   expect(small.leadGap).toBeLessThanOrEqual(4);
+});
+
+test("a tap anywhere on the amount box opens the wheel, the unit word its menu, and a chip sets the unit too", async ({ page }) => {
+  const name = "Fictional tray egg";
+  await setUp(page, name, { servingQuantity: 56, servingLabel: "stk" });
+  await openFood(page, name);
+
+  const sheet = foodSheet(page);
+  const box = sheet.locator("[data-amount-box]");
+  const amount = box.locator("[data-amount-pick]");
+  const chips = sheet.locator("[data-amount-tray]").getByRole("group", { name: "Quick amounts" });
+  await expect(box.locator("[data-amount-size]")).toHaveText("≈ 1.8 stk");
+  await expect(chips.getByRole("button")).toHaveText(["1 stk", "2 stk", "100 g", "150 g", "200 g"]);
+
+  // The box's empty middle, away from the number and the unit.
+  const at = (await box.boundingBox())!;
+  await page.touchscreen.tap(at.x + at.width * 0.6, at.y + at.height / 2);
+  const dial = page.locator("[data-dial]");
+  await expect(dial).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dial).toHaveCount(0);
+
+  // The unit word opens its menu, not the wheel.
+  const units = await unitMenu(page, sheet);
+  await expect(dial).toHaveCount(0);
+  await expect(units.getByRole("menuitemradio", { name: "g", exact: true })).toHaveAttribute("aria-checked", "true");
+  await units.getByRole("menuitemradio", { name: "stk 56 g" }).click();
+  await expect(unitWord(sheet)).toHaveText("stk");
+  await expect(amount).toHaveText("1");
+  await expect(box.locator("[data-amount-size]")).toHaveText("= 56 g");
+
+  // A chip in grams switches to grams, and one in pieces back.
+  await chips.getByRole("button", { name: "150 g", exact: true }).click();
+  await expect(unitWord(sheet)).toHaveText("g");
+  await expect(amount).toHaveText("150");
+  await chips.getByRole("button", { name: "2 stk", exact: true }).click();
+  await expect(unitWord(sheet)).toHaveText("stk");
+  await expect(amount).toHaveText("2");
+  await expect(box.locator("[data-amount-size]")).toHaveText("= 112 g");
+  await expect(sheet.getByRole("button", { name: /^Add · 112 kcal/ })).toBeVisible();
 });
 
 test("the first quick amount is the one logged last time", async ({ page }) => {

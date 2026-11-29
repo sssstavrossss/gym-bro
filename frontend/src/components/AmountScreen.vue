@@ -1,32 +1,39 @@
 <script setup lang="ts">
-import { ref } from "vue";
+import { computed, ref } from "vue";
+import Icon from "./Icon.vue";
+import PopMenu, { type MenuSection } from "./PopMenu.vue";
 import { markWholeSelection } from "../lib/quickEntry";
 import { keyboardEntry } from "../lib/viewport";
 
 /**
- * The amount screen's layout. The page starts at the top: the name, a box with the amount in large
- * type and its units, and the nutrient card. Under it, a tray stays at the bottom of the sheet: the
- * quick amounts and the buttons. On a touch screen the amount is a button that opens the number
- * wheel (the screen asks for it with `pick`); with a keyboard it is a field. When the page is taller
- * than the room above the tray (a small phone, large text), the page scrolls and the tray stays.
- * Logging a food, adding an ingredient and logging a recipe all use it. The state stays with the
- * screen that shows it.
+ * The amount screen's layout. The page holds what you read: the name, then the nutrient card, both
+ * low on the screen, right above the tray. The tray stays at the bottom of the sheet with everything
+ * you tap, by the thumb: a box with the amount in large type and its unit, the quick amounts and the
+ * buttons. On a touch screen a tap anywhere on the box opens the number wheel (the screen asks for
+ * it with `pick`); with a keyboard the amount is a field. The unit word opens a menu of the units.
+ * When the page is taller than the room above the tray (a small phone, large text), the page scrolls
+ * and the tray stays. Logging a food, adding an ingredient and logging a recipe all use it. The
+ * state stays with the screen that shows it.
  */
 export interface AmountUnit {
   id: string;
   label: string;
-  /** Beside the label in a lighter colour: " · 150 g". */
+  /** At the end of its row in the menu, quieter: "56 g". */
   detail?: string;
-  /** Read out after the label only. */
-  spoken?: string;
   on: boolean;
 }
 export interface AmountChip {
   id: string;
   label: string;
 }
+/** A row under the units in the unit menu: "Add a serving". */
+export interface AmountUnitAction {
+  id: string;
+  icon: string;
+  label: string;
+}
 
-defineProps<{
+const props = withDefaults(defineProps<{
   title: string;
   amountText: string;
   /** The field's name for a screen reader: "Amount in g". */
@@ -34,20 +41,40 @@ defineProps<{
   unitWord: string;
   units: readonly AmountUnit[];
   unitsLabel: string;
+  unitActions?: readonly AmountUnitAction[];
   chips: readonly AmountChip[];
-}>();
+}>(), { unitActions: () => [] });
 const emit = defineEmits<{
   input: [event: Event];
   focus: [event: FocusEvent];
   submit: [];
   unit: [id: string];
+  unitAction: [id: string];
   chip: [id: string];
   /** The amount was tapped on a touch screen: open the number wheel from it. */
   pick: [from: Element];
 }>();
 
 const field = ref<HTMLInputElement | null>(null);
+const figure = ref<HTMLButtonElement | null>(null);
 defineExpose({ field });
+
+/** A tap anywhere on the box is a tap on the amount; the unit word has its own menu. */
+function tapBox() {
+  if (field.value) field.value.focus();
+  else if (figure.value) emit("pick", figure.value);
+}
+
+// The unit word is a menu when there is something to choose: another unit, or Add a serving.
+const hasMenu = computed(() => props.units.length > 1 || props.unitActions.length > 0);
+const menuAt = ref<Element | null>(null);
+const menu = computed<MenuSection[]>(() => [{
+  title: props.unitsLabel,
+  items: [
+    ...props.units.map((choice) => ({ id: choice.id, checked: choice.on, label: choice.label, value: choice.detail, run: () => emit("unit", choice.id) })),
+    ...props.unitActions.map((action, i) => ({ id: action.id, icon: action.icon, label: action.label, apart: i === 0 && props.units.length > 0, run: () => emit("unitAction", action.id) })),
+  ],
+}]);
 </script>
 
 <template>
@@ -58,8 +85,15 @@ defineExpose({ field });
         <span class="row gap6 t-label c2 meta"><slot name="meta" /></span>
         <slot name="notice" />
       </div>
-      <!-- The number and its unit, then the units: beside them when they fit, on their own line when not. -->
-      <div class="amount-box" data-amount-box>
+      <div class="preview" aria-live="polite">
+        <slot name="card" />
+      </div>
+      <slot name="extra" />
+    </div>
+    <div class="tray" data-amount-tray data-toast-floor>
+      <slot name="alerts" />
+      <!-- The number and its unit, and on the right what it comes to. The whole box opens the wheel. -->
+      <div class="amount-box" :class="{ tap: !keyboardEntry }" data-amount-box @click="tapBox">
         <div class="base">
           <!-- The mirror sizes the field to its digits, so the unit sits right after the number. -->
           <span v-if="keyboardEntry" class="autosize">
@@ -68,28 +102,17 @@ defineExpose({ field });
               @beforeinput="markWholeSelection" @focus="emit('focus', $event)" @input="emit('input', $event)" @keydown.enter.prevent="emit('submit')" />
           </span>
           <button
-            v-else type="button" class="fig gpick tnum" :aria-label="`${fieldLabel}, ${amountText || '0'}, change`" data-amount-pick
-            @click="emit('pick', $event.currentTarget as Element)"
+            v-else ref="figure" type="button" class="fig gpick tnum" :aria-label="`${fieldLabel}, ${amountText || '0'}, change`" data-amount-pick
+            @click.stop="emit('pick', $event.currentTarget as Element)"
           >{{ amountText || "0" }}</button>
-          <span class="t-head c2 unitword">{{ unitWord }}</span>
-          <span class="t-capn c2 subline"><slot name="subline" /></span>
+          <button
+            v-if="hasMenu" type="button" class="unitpick t-head" aria-haspopup="menu" :aria-expanded="Boolean(menuAt)" :aria-label="`${unitsLabel}, ${unitWord}, change`" data-amount-unit
+            @click.stop="menuAt = $event.currentTarget as Element"
+          >{{ unitWord }}<Icon name="down" :size="16" /></button>
+          <span v-else class="t-head c2 unitword">{{ unitWord }}</span>
         </div>
-        <div v-if="units.length || $slots['units-end']" class="row units">
-          <div v-if="units.length" class="unit-radios" role="radiogroup" :aria-label="unitsLabel">
-            <button v-for="choice in units" :key="choice.id" type="button" role="radio" class="chip t-label" :class="{ on: choice.on }" :aria-checked="choice.on" @click="emit('unit', choice.id)">
-              {{ choice.label }}<span v-if="choice.detail" class="ug">{{ choice.detail }}</span><span v-if="choice.spoken" class="sr-only">{{ choice.spoken }}</span>
-            </button>
-          </div>
-          <slot name="units-end" />
-        </div>
+        <span class="t-capn c2 subline" aria-live="polite" data-amount-size><slot name="subline" /></span>
       </div>
-      <slot name="extra" />
-      <div class="preview" aria-live="polite">
-        <slot name="card" />
-      </div>
-    </div>
-    <div class="tray" data-amount-tray data-toast-floor>
-      <slot name="alerts" />
       <!-- One line that scrolls sideways when long serving names or large text don't fit. -->
       <div v-if="chips.length" class="row chips" role="group" aria-label="Quick amounts">
         <button v-for="chip in chips" :key="chip.id" type="button" class="chip t-label" @click="emit('chip', chip.id)">{{ chip.label }}</button>
@@ -101,6 +124,7 @@ defineExpose({ field });
         <slot name="actions" />
       </div>
     </div>
+    <PopMenu :anchor="menuAt" :label="unitsLabel" :sections="menu" @close="menuAt = null" />
   </div>
 </template>
 
@@ -112,16 +136,21 @@ defineExpose({ field });
 .tray { flex: none; display: flex; flex-direction: column; gap: var(--space-m); padding-top: var(--space-m); border-top: 1px solid var(--color-border); }
 .gap6, .gap8 { gap: var(--space-s); }
 .lead { gap: 0; }
+/* The name and card sit low, right above the tray; the room left over goes under the header. */
+.page > .lead { margin-top: auto; }
 .lead .meta { flex-wrap: nowrap; max-width: 100%; }
 .dname { margin: 0; overflow-wrap: anywhere; font-size: max(16px, 0.8824rem); line-height: 1.1; }
 
 .amount-box {
   display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
-  column-gap: var(--space-s); row-gap: var(--space-xs);
+  column-gap: var(--space-s); row-gap: 0;
   padding: var(--space-s) var(--space-m); border-radius: var(--radius-l); background: var(--color-surface-2);
-  box-shadow: var(--d-sunk);
+  box-shadow: var(--d-sunk); cursor: text;
 }
-.base { min-width: 0; max-width: 100%; display: flex; align-items: baseline; column-gap: var(--space-xs); flex-wrap: wrap; }
+/* On a touch screen the box is one button: it presses as one, but not while the unit is the one pressed. */
+.amount-box.tap { cursor: pointer; -webkit-tap-highlight-color: transparent; transition: background-color .12s; }
+.amount-box.tap:active:not(:has(.unitpick:active)) { background: var(--color-hover); }
+.base { min-width: 0; max-width: 100%; display: flex; align-items: baseline; column-gap: var(--space-xs); }
 .autosize { display: inline-grid; min-height: 44px; min-width: 0; max-width: 100%; }
 .autosize > * { grid-area: 1 / 1; }
 /* The Weight sheet's big number, a little smaller so the name and card keep their room. */
@@ -129,16 +158,17 @@ defineExpose({ field });
 .mirror { visibility: hidden; white-space: pre; padding-right: 0.08em; }
 /* On a touch screen the number is a button that opens the wheel, as big as the field it replaces. */
 .gpick { min-height: 44px; padding: 0 var(--space-xs); margin-left: calc(-1 * var(--space-xs)); border: 0; border-radius: var(--radius-m); background: none; color: var(--text-primary); white-space: nowrap; }
-.gpick:active { background: var(--color-hover); }
 .tnum { font-variant-numeric: tabular-nums; }
 .ginput { width: 0; min-width: 100%; background: transparent; border: 0; outline: 0; padding: 0; caret-color: var(--text-primary); }
-.unitword { font-size: max(16px, 0.8824rem); line-height: 1.1; }
+.unitword, .unitpick { font-size: max(16px, 0.8824rem); line-height: 1.1; }
+/* The unit word with a ▾: a menu of the units, 44px tall like the number beside it. */
+.unitpick {
+  display: inline-flex; align-items: center; gap: 2px; min-height: 44px; min-width: 0; padding: 0 var(--space-xs);
+  border: 0; border-radius: var(--radius-m); background: none; color: var(--text-secondary); white-space: nowrap;
+}
+.unitpick:active { background: var(--color-hover); }
+.subline { text-align: right; margin-left: auto; }
 .subline:empty { display: none; }
-/* Never squeezed beside the number: the whole row moves under it instead. */
-.units { flex: 0 0 auto; max-width: 100%; gap: var(--space-xs); flex-wrap: wrap; }
-.unit-radios { display: flex; gap: var(--space-xs); flex-wrap: wrap; }
-.ug { color: var(--text-secondary); }
-.chip.on .ug { color: var(--color-on-action); }
 
 .preview { display: flex; flex-direction: column; height: var(--nutrient-card-height); padding: var(--space-box) var(--space-box) 0; border-radius: var(--radius-l); background: var(--color-surface-2); flex: none; width: 100%; align-self: stretch; box-sizing: border-box; box-shadow: var(--d-edge); }
 
