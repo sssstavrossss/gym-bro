@@ -720,6 +720,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
         plan.Property(p => p.CoolDown).HasColumnName("cool_down");
         plan.Property(p => p.Split).HasColumnName("split").HasMaxLength(24);
         plan.Property(p => p.BlockWeeks).HasColumnName("block_weeks");
+        plan.Property(p => p.LighterWeek).HasColumnName("lighter_week");
+        plan.Property(p => p.LighterFrom).HasColumnName("lighter_from");
         plan.Property(p => p.StartDate).HasColumnName("start_date");
         plan.Property(p => p.Workouts).HasColumnName("workouts").HasColumnType("jsonb");
         plan.Property(p => p.CreatedAt).HasColumnName("created_at");

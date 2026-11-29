@@ -108,16 +108,28 @@ describe("load suggestions", () => {
   });
 
   it("eases off about 10% after missing the bottom of the range twice running, with reps for the new weight", () => {
-    const missed = [set(100, 6), set(100, 5)];
+    const missed = [set(100, 5), set(100, 4)];
     expect(suggestLoad(missed, null, range, "barbell")!.kind).toBe("hold");
     expect(suggestLoad(missed, [set(100, 7)], range, "barbell")!.kind).toBe("hold");
     expect(suggestLoad(missed, [set(97.5, 5)], range, "barbell")!.kind).toBe("hold");
     const ease = suggestLoad(missed, [set(100, 5), set(100, 4)], range, "barbell");
-    expect(ease).toEqual({ kind: "ease", kg: 90, change: -10, reps: [8, 6], more: false, lastKg: 100 });
+    expect(ease).toEqual({ kind: "ease", kg: 90, change: -10, reps: [6, 6], more: false, lastKg: 100 });
     expect(suggestionLine(ease!, range)).toBe("Try 90 kg, down 10: short of the range twice");
     // At least one step, and never to nothing.
     expect(suggestLoad([set(12, 4)], [set(12, 4)], range, "dumbbell")).toMatchObject({ kind: "ease", kg: 10, change: -2 });
     expect(suggestLoad([set(2, 4)], [set(2, 4)], range, "dumbbell")!.kind).toBe("hold");
+  });
+
+  it("doesn't ease off for one tired set, or when the lift is going up", () => {
+    // Half the sets short isn't more than half: the last set of three tiring is normal.
+    expect(suggestLoad([set(100, 8), set(100, 8), set(100, 5)], [set(100, 8), set(100, 7), set(100, 5)], range, "barbell")!.kind).toBe("hold");
+    expect(suggestLoad([set(100, 8), set(100, 5)], [set(100, 5), set(100, 5)], range, "barbell")!.kind).toBe("hold");
+    // Two of three short, twice: down.
+    expect(suggestLoad([set(100, 8), set(100, 5), set(100, 5)], [set(100, 8), set(100, 5), set(100, 4)], range, "barbell")!.kind).toBe("ease");
+    // Short twice, but more reps than last time at the same weight: the estimated max went up, so hold.
+    expect(suggestLoad([set(100, 6), set(100, 5), set(100, 5)], [set(100, 5), set(100, 5), set(100, 5)], range, "barbell")!.kind).toBe("hold");
+    // Or the same reps with more in reserve.
+    expect(suggestLoad([set(100, 5, 2), set(100, 5, 2)], [set(100, 5, 0), set(100, 5, 0)], range, "barbell")!.kind).toBe("hold");
   });
 
   it("keeps the weight in a lighter week and takes the reps that leave its reps in reserve", () => {

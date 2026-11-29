@@ -40,6 +40,18 @@ public sealed class TrainingPlan
 
     public int BlockWeeks { get; set; }
 
+    /// <summary>
+    /// Each block ends with a lighter week. Off, the weeks of a block all work, and a lighter week comes only when
+    /// asked for (<see cref="LighterFrom"/>). On unless turned off.
+    /// </summary>
+    public bool LighterWeek { get; set; } = true;
+
+    /// <summary>
+    /// The place in the sequence where a lighter week taken early began (Go lighter), or null. It runs a week of
+    /// workouts, then a new block starts. Cleared when the sequence starts again.
+    /// </summary>
+    public int? LighterFrom { get; set; }
+
     /// <summary>The person's day the plan began, kept when the plan is changed.</summary>
     public DateOnly StartDate { get; set; }
 

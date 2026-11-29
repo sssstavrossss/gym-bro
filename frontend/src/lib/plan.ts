@@ -53,6 +53,15 @@ export interface PlanAnswers {
   /** A mobility warm-up and a cool-down of stretches in each workout. Off unless on. */
   warmUp: boolean;
   coolDown: boolean;
+  /** Each block ends with a lighter week. Left out, the plan keeps its setting (on for a new plan). */
+  lighterWeek?: boolean;
+}
+
+/** How the plan's lifts are going (server `LiftTrends`): those with 3 days to judge, and those dropping. */
+export interface LiftTrend {
+  /** Lifts whose estimated max fell two sessions running, most done first. */
+  dropping: string[];
+  tracked: number;
 }
 
 export interface Plan {
@@ -75,6 +84,11 @@ export interface Plan {
   lastPosition: number | null;
   /** Each workout's kind by its id, as it will be saved once done (strength, cardio, hybrid, mobility, sport). Absent from an older server. */
   kinds?: Record<string, string>;
+  /** Each block ends with a lighter week; off, one comes only when asked for. Absent from an older server: on. */
+  lighterWeek?: boolean;
+  /** Where a lighter week taken early began (Go lighter), or null. */
+  lighterFrom?: number | null;
+  lifts?: LiftTrend;
 }
 
 export interface PlanPreview {
@@ -138,7 +152,7 @@ export const MAX_MINUTES = 120;
 export const MINUTE_STEP = 5;
 
 export function defaultAnswers(): PlanAnswers {
-  return { goal: "muscle", weekdays: [0, 2, 4], minutes: 60, experience: "some", equipment: ["gym"], goEasy: [], easeIn: null, split: null, warmUp: false, coolDown: false };
+  return { goal: "muscle", weekdays: [0, 2, 4], minutes: 60, experience: "some", equipment: ["gym"], goEasy: [], easeIn: null, split: null, warmUp: false, coolDown: false, lighterWeek: true };
 }
 
 /** A saved plan's answers, for editing it. */
@@ -155,6 +169,7 @@ export function answersOf(plan: Plan): PlanAnswers {
     // A plan from before these settings has neither.
     warmUp: plan.warmUp ?? false,
     coolDown: plan.coolDown ?? false,
+    lighterWeek: plan.lighterWeek ?? true,
   };
 }
 
@@ -286,24 +301,35 @@ export function droppedOwn(current: Pick<Plan, "split" | "workouts"> | null, spl
 
 /**
  * Saving these answers makes the workouts again from scratch, so edits by hand go. Your own plan keeps its own,
- * and so does a change to only the warm-up or cool-down (`answers` against `current`'s).
+ * and so does a change to only the warm-up or cool-down, or only the lighter week (`answers` against `current`'s).
  */
 export function remakes(current: (Pick<Plan, "split"> & Partial<Plan>) | null, split: Split, answers?: PlanAnswers): boolean {
   if (!current || (current.split === "custom" && split === "custom")) return false;
-  return !(answers && current.workouts && onlyMobilityChanged(answersOf(current as Plan), answers));
+  if (!answers || !current.workouts) return true;
+  const was = answersOf(current as Plan);
+  return !onlyMobilityChanged(was, answers) && !onlyLighterChanged(was, answers);
 }
 
 /** Only the warm-up or cool-down differs: the server keeps the workouts and makes just those again. */
 export function onlyMobilityChanged(current: PlanAnswers, next: PlanAnswers): boolean {
+  return (current.warmUp !== next.warmUp || current.coolDown !== next.coolDown) && sameWorkouts(current, next);
+}
+
+/** Only the lighter week switch differs: the server keeps the workouts as they are (`PlanRules.Unchanged`). */
+export function onlyLighterChanged(current: PlanAnswers, next: PlanAnswers): boolean {
+  return (current.lighterWeek ?? true) !== (next.lighterWeek ?? true)
+    && current.warmUp === next.warmUp && current.coolDown === next.coolDown && sameWorkouts(current, next);
+}
+
+function sameWorkouts(current: PlanAnswers, next: PlanAnswers): boolean {
   const same = (a: readonly unknown[], b: readonly unknown[]) => a.length === b.length && [...a].sort().every((item, index) => item === [...b].sort()[index]);
-  return (current.warmUp !== next.warmUp || current.coolDown !== next.coolDown)
-    && current.goal === next.goal && same(current.weekdays, next.weekdays) && current.minutes === next.minutes
+  return current.goal === next.goal && same(current.weekdays, next.weekdays) && current.minutes === next.minutes
     && current.experience === next.experience && same(current.equipment, next.equipment) && same(current.goEasy, next.goEasy)
     && easeInFor(current) === easeInFor(next) && (current.split ?? splitFor(current.weekdays.length, current.goal)) === (next.split ?? splitFor(next.weekdays.length, next.goal));
 }
 
 /** The setup's summary of what the answers make: a title and a line under it. */
-export function previewSummary(preview: PlanPreview): { title: string; line: string } {
+export function previewSummary(preview: PlanPreview, lighterWeek = true): { title: string; line: string } {
   const count = preview.workouts.length;
   if (preview.split === "custom") {
     return {
@@ -315,7 +341,7 @@ export function previewSummary(preview: PlanPreview): { title: string; line: str
   const sets = Math.round(preview.workouts.reduce((sum, workout) => sum + setCount(workout), 0) / Math.max(1, count));
   return {
     title: `${splitLabel(preview.split)}, ${count} ${count === 1 ? "workout" : "workouts"} in turn`,
-    line: `About ${exercises} exercises and ${sets} sets each · ${preview.blockWeeks}-week blocks, the last week lighter`,
+    line: `About ${exercises} exercises and ${sets} sets each · ${preview.blockWeeks}-week blocks, lighter week ${lighterWeek ? "on" : "off"}`,
   };
 }
 
@@ -358,6 +384,8 @@ export interface UpNext {
   rir: number;
   /** The block's last week: half the sets, further from failure. */
   lighter: boolean;
+  /** A lighter week taken early (Go lighter): a new block starts after it. */
+  early: boolean;
   /** Ease in's first two weeks of the first block: further from failure, half load steps. */
   easing: boolean;
 }
@@ -367,38 +395,88 @@ export interface UpNext {
  * (3, 3, 2, 2, 1 in a 6-week block), and the last week is lighter at 4. Easing in, the plan's first two
  * weeks are 4, then 3.
  */
-export function weekRir(week: number, blockWeeks: number, easing: boolean): number {
-  if (week >= blockWeeks) return 4;
+export function weekRir(week: number, blockWeeks: number, easing: boolean, lighterWeek = true): number {
+  if (lighterWeek && week >= blockWeeks) return 4;
   if (easing && week <= 2) return week === 1 ? 4 : 3;
-  const working = Math.max(1, blockWeeks - 1);
+  // With no lighter week, every week of the block works: 3 down to 1 over all of them.
+  const working = Math.max(1, lighterWeek ? blockWeeks - 1 : blockWeeks);
   return 3 - Math.floor(((week - 1) * 2) / Math.max(1, working - 1));
+}
+
+/** Where a place in the sequence sits: its block and week, from 1, and whether it's an early lighter week. */
+export function blockAt(
+  position: number,
+  plan: Pick<Plan, "weekdays" | "blockWeeks"> & Partial<Pick<Plan, "lighterFrom">>,
+): { block: number; week: number; early: boolean } {
+  const perWeek = Math.max(1, plan.weekdays.length);
+  const blockWeeks = Math.max(1, plan.blockWeeks);
+  const count = (from: number) => {
+    const weeks = Math.floor(from / perWeek);
+    return { block: Math.floor(weeks / blockWeeks) + 1, week: (weeks % blockWeeks) + 1 };
+  };
+  const from = plan.lighterFrom;
+  if (from == null || position < from) return { ...count(position), early: false };
+  // Go lighter: a week of workouts from there is the lighter week, in the week it took over; then a new block.
+  const there = count(from);
+  if (position < from + perWeek) return { ...there, early: true };
+  const after = count(position - from - perWeek);
+  return { block: there.block + after.block, week: after.week, early: false };
 }
 
 /**
  * The next workout: the one after the latest done or skipped, counting the finished ones still waiting to
  * send. A week of the block is as many plan workouts as days a week, so a missed day doesn't move it on.
+ * With the lighter week off, the block's last week works like the others; Go lighter puts one in early.
  */
 export function upNext(
-  plan: Pick<Plan, "workouts" | "weekdays" | "blockWeeks" | "easeIn" | "lastPosition">,
+  plan: Pick<Plan, "workouts" | "weekdays" | "blockWeeks" | "easeIn" | "lastPosition"> & Partial<Pick<Plan, "lighterWeek" | "lighterFrom">>,
   waiting: readonly { workoutId: string; position: number }[] = [],
 ): UpNext | null {
   if (!plan.workouts.length) return null;
   const ids = new Set(plan.workouts.map((item) => item.id));
   const last = Math.max(plan.lastPosition ?? -1, ...waiting.filter((item) => ids.has(item.workoutId)).map((item) => item.position));
   const position = last + 1;
-  const weeks = Math.floor(position / Math.max(1, plan.weekdays.length));
   const blockWeeks = Math.max(1, plan.blockWeeks);
-  const block = Math.floor(weeks / blockWeeks) + 1;
-  const week = (weeks % blockWeeks) + 1;
+  const lighterWeek = plan.lighterWeek ?? true;
+  const { block, week, early } = blockAt(position, plan);
+  const lighter = early || (lighterWeek && week === blockWeeks);
   return {
     workout: plan.workouts[position % plan.workouts.length],
     position,
     block,
     week,
-    rir: weekRir(week, blockWeeks, plan.easeIn && block === 1),
-    lighter: week === blockWeeks,
-    easing: plan.easeIn && block === 1 && week <= 2 && week < blockWeeks,
+    rir: lighter ? 4 : weekRir(week, blockWeeks, plan.easeIn && block === 1, lighterWeek),
+    lighter,
+    early,
+    easing: !lighter && plan.easeIn && block === 1 && week <= 2 && week < blockWeeks,
   };
+}
+
+/** Lifts dropping before a lighter week is offered early: at least this many, and this share of those judged. */
+export const DROPPING_LIFTS = 2;
+export const DROPPING_SHARE = 1 / 3;
+
+/**
+ * A lighter week offered early (docs/training.md, Rules → A lighter week early): the lifts dropping, when at least
+ * 2 are and they're at least a third of the plan's lifts with 3 days to judge; never in the block's first 2 weeks,
+ * in a lighter week, or the week before the block's own. Null otherwise. Only an offer: Go lighter takes it.
+ */
+export function lighterOffer(
+  plan: Pick<Plan, "blockWeeks"> & Partial<Pick<Plan, "lighterWeek" | "lifts">>,
+  next: Pick<UpNext, "week" | "lighter">,
+): string[] | null {
+  const lifts = plan.lifts;
+  if (!lifts || next.lighter || next.week <= 2) return null;
+  if ((plan.lighterWeek ?? true) && next.week >= plan.blockWeeks - 1) return null;
+  const dropping = lifts.dropping.length;
+  return dropping >= DROPPING_LIFTS && dropping >= lifts.tracked * DROPPING_SHARE ? lifts.dropping : null;
+}
+
+/** "Squat and Bench press dropped two sessions running", "Squat, Bench press and Row …", more as "and 2 more". */
+export function droppingLine(names: readonly string[]): string {
+  const shown = names.length > 3 ? [...names.slice(0, 2), `${names.length - 2} more`] : [...names];
+  const list = shown.length > 1 ? `${shown.slice(0, -1).join(", ")} and ${shown[shown.length - 1]}` : shown[0] ?? "";
+  return `${list} dropped two sessions running`;
 }
 
 /** A lighter week does half the working sets, at least one. */
@@ -407,7 +485,8 @@ export function weekSets(exercise: PlanExercise, lighter: boolean): number {
 }
 
 /** "Week 2 of 6 · 3 reps in reserve", "Week 6 of 6 · lighter week". */
-export function weekLine(next: Pick<UpNext, "week" | "rir" | "lighter"> & { workout?: PlanWorkout }, blockWeeks: number): string {
+export function weekLine(next: Pick<UpNext, "week" | "rir" | "lighter"> & Partial<Pick<UpNext, "early">> & { workout?: PlanWorkout }, blockWeeks: number): string {
+  if (next.early) return `Week ${next.week} of ${blockWeeks} · lighter week, early`;
   if (next.lighter) return `Week ${next.week} of ${blockWeeks} · lighter week`;
   // A circuit on the clock or run intervals go by time, not reps in reserve.
   if (next.workout && conditioning(next.workout)) return `Week ${next.week} of ${blockWeeks}`;
@@ -531,10 +610,17 @@ export function eachMinutes(workouts: readonly Pick<PlanWorkout, "minutes" | "ex
   return Math.round(timed.reduce((sum, workout) => sum + workout.minutes, 0) / timed.length / 5) * 5;
 }
 
+/** The Lighter week switch's caption: "Every 6th week, or sooner if several lifts drop two sessions running." */
+export function lighterCaption(blockWeeks: number): string {
+  return `Every ${blockWeeks}th week, or sooner if several lifts drop two sessions running.`;
+}
+
 /** How the block runs, in a line. */
-export function blockNote(preview: Pick<PlanPreview, "split" | "easeIn" | "blockWeeks">): string {
+export function blockNote(preview: Pick<PlanPreview, "split" | "easeIn" | "blockWeeks">, lighterWeek = true): string {
   if (preview.split === "custom") return "The workouts start empty. Once the plan starts, tap each one under Your plan to add exercises.";
-  const build = `Each week adds a little, then week ${preview.blockWeeks} is lighter so you recover.`;
+  const build = lighterWeek
+    ? `Each week adds a little, then week ${preview.blockWeeks} is lighter so you recover.`
+    : `Each week adds a little for ${preview.blockWeeks} weeks, then a new block starts.`;
   return preview.easeIn ? `The first 2 weeks ease in. ${build}` : build;
 }
 

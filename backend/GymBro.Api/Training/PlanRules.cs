@@ -127,6 +127,9 @@ public sealed class PlanRequest
     /// <summary>A cool-down of held stretches after each workout (<see cref="Mobility"/>). Null is off.</summary>
     public bool? CoolDown { get; set; }
 
+    /// <summary>Each block ends with a lighter week. Null keeps the plan's setting (on for a new plan).</summary>
+    public bool? LighterWeek { get; set; }
+
     /// <summary>The person's time zone, so a new plan starts on their today.</summary>
     public string? TimeZone { get; set; }
 }
@@ -172,8 +175,17 @@ public static class PlanRules
     /// warm-ups and cool-downs are made again; any other change remakes the workouts.
     /// </summary>
     public static bool OnlyMobilityChanged(PlanAnswers current, PlanAnswers next) =>
-        (current.WarmUp != next.WarmUp || current.CoolDown != next.CoolDown)
-        && current.Goal == next.Goal && current.Weekdays.SequenceEqual(next.Weekdays) && current.Minutes == next.Minutes
+        (current.WarmUp != next.WarmUp || current.CoolDown != next.CoolDown) && SameWorkouts(current, next);
+
+    /// <summary>
+    /// Nothing that makes the workouts changed: the same answers, or only a setting like the lighter week. Then the
+    /// plan keeps its workouts as they are.
+    /// </summary>
+    public static bool Unchanged(PlanAnswers current, PlanAnswers next) =>
+        current.WarmUp == next.WarmUp && current.CoolDown == next.CoolDown && SameWorkouts(current, next);
+
+    private static bool SameWorkouts(PlanAnswers current, PlanAnswers next) =>
+        current.Goal == next.Goal && current.Weekdays.SequenceEqual(next.Weekdays) && current.Minutes == next.Minutes
         && current.Experience == next.Experience && current.Equipment.Order().SequenceEqual(next.Equipment.Order())
         && current.GoEasy.SequenceEqual(next.GoEasy) && current.EaseIn == next.EaseIn && current.Split == next.Split;
 

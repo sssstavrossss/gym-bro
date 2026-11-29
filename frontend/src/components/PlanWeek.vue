@@ -5,7 +5,7 @@ import { exercises } from "../state/exercises";
 
 // What a plan makes, before it starts: its split and block, the week, and each workout with its days and exercises.
 // New plan and Explore → Plans show it. New plan has its day picker right above, so it leaves out the week's strip.
-const props = withDefaults(defineProps<{ preview: PlanPreview; weekdays: number[]; minutes: number; strip?: boolean }>(), { strip: true });
+const props = withDefaults(defineProps<{ preview: PlanPreview; weekdays: number[]; minutes: number; strip?: boolean; lighterWeek?: boolean }>(), { strip: true, lighterWeek: true });
 
 const nameOf = (id: string) => exercises.items.find((item) => item.id === id)?.name ?? id;
 const days = computed(() => workoutDays(props.weekdays, props.preview.workouts.length));
@@ -37,7 +37,7 @@ const week = computed(() => WEEKDAYS.map((day, index) => {
         <span v-if="mobilityLine(item)" class="t-capn c3">{{ mobilityLine(item) }}</span>
       </li>
     </ol>
-    <p class="t-capn c2 m0" data-plan-block-note>{{ blockNote(preview) }}</p>
+    <p class="t-capn c2 m0" data-plan-block-note>{{ blockNote(preview, lighterWeek) }}</p>
   </div>
 </template>
 

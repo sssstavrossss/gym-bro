@@ -24,7 +24,13 @@ public sealed record PlanView(
     DateTimeOffset UpdatedAt,
     IReadOnlyList<PlanWorkout> Workouts,
     int? LastPosition,
-    IReadOnlyDictionary<Guid, string> Kinds);
+    IReadOnlyDictionary<Guid, string> Kinds,
+    bool LighterWeek,
+    int? LighterFrom,
+    LiftTrend Lifts);
+
+/// <summary>Go lighter: the lighter week starts at this place in the sequence, the next workout's.</summary>
+public sealed record LighterRequest(int Position);
 
 /// <summary>What a set of answers would make, before it's saved.</summary>
 public sealed record PlanPreview(string Split, bool EaseIn, bool WarmUp, bool CoolDown, int BlockWeeks, IReadOnlyList<PlanWorkout> Workouts);
@@ -42,11 +48,13 @@ public static class PlanEndpoints
         api.MapPost("/plan/preview", Preview);
         api.MapPut("/plan", Put);
         api.MapPut("/plan/workouts/{id:guid}", PutWorkout);
+        api.MapPut("/plan/lighter", PutLighter);
+        api.MapDelete("/plan/lighter", DeleteLighter);
         api.MapDelete("/plan", Delete);
         return api;
     }
 
-    private static async Task<IResult> Get(ClaimsPrincipal principal, AppDbContext db, CancellationToken cancellationToken)
+    private static async Task<IResult> Get(ClaimsPrincipal principal, AppDbContext db, TimeProvider clock, CancellationToken cancellationToken)
     {
         if (Caller.MissingOid(principal) is { } denied)
         {
@@ -55,7 +63,7 @@ public static class PlanEndpoints
 
         var userId = Caller.Id(principal);
         var plan = await db.TrainingPlans.AsNoTracking().FirstOrDefaultAsync(row => row.UserId == userId, cancellationToken);
-        return Results.Ok(new { plan = plan is null ? null : await ViewAsync(db, plan, cancellationToken) });
+        return Results.Ok(new { plan = plan is null ? null : await ViewAsync(db, plan, clock, cancellationToken) });
     }
 
     /// <summary>The plan the answers would make, not saved, so the setup can show it before Create.</summary>
@@ -114,9 +122,11 @@ public static class PlanEndpoints
         // Your own plan keeps the workouts you made; a generated one is made again from the answers.
         var current = PlanWorkouts.Parse(plan.Workouts);
         var keep = plan.Split == answers.Split ? current.Select(item => item.Id).ToList() : null;
+        // Turning the lighter week on or off is a setting: the workouts stay as they are.
+        var lighterOnly = !created && body.LighterWeek is { } lighter && lighter != plan.LighterWeek && PlanRules.Unchanged(PlanRules.AnswersOf(plan), answers);
         // Kept workouts get their warm-up and cool-down made again, as the answers now ask. Switching only those
         // keeps the workouts as they are, edits and all.
-        IReadOnlyList<PlanWorkout> workouts = answers.Split == Splits.Custom && plan.Split == Splits.Custom
+        IReadOnlyList<PlanWorkout> workouts = lighterOnly ? current : answers.Split == Splits.Custom && plan.Split == Splits.Custom
             ? [.. PlanGenerator.KeepCustom(current, answers.Weekdays.Count).Select(item => Mobility.Attach(item, answers, ExerciseCatalog.Current))]
             : !created && PlanRules.OnlyMobilityChanged(PlanRules.AnswersOf(plan), answers)
                 ? [.. current.Select(item => Mobility.Attach(item, answers, ExerciseCatalog.Current))]
@@ -132,6 +142,13 @@ public static class PlanEndpoints
         plan.WarmUp = answers.WarmUp;
         plan.CoolDown = answers.CoolDown;
         plan.BlockWeeks = PlanRules.BlockWeeks;
+        plan.LighterWeek = body.LighterWeek ?? plan.LighterWeek;
+        // A new split's workouts start the sequence again, and an early lighter week with it.
+        if (keep is null)
+        {
+            plan.LighterFrom = null;
+        }
+
         plan.Workouts = PlanWorkouts.Serialize(workouts);
         plan.UpdatedAt = now;
         // The next plan starts from these answers (Your training).
@@ -141,7 +158,7 @@ public static class PlanEndpoints
         }
 
         await db.SaveChangesAsync(cancellationToken);
-        return Results.Json(await ViewAsync(db, plan, cancellationToken), statusCode: created ? StatusCodes.Status201Created : StatusCodes.Status200OK);
+        return Results.Json(await ViewAsync(db, plan, clock, cancellationToken), statusCode: created ? StatusCodes.Status201Created : StatusCodes.Status200OK);
     }
 
     /// <summary>
@@ -188,8 +205,71 @@ public static class PlanEndpoints
         plan.Workouts = PlanWorkouts.Serialize(workouts);
         plan.UpdatedAt = clock.GetUtcNow();
         await db.SaveChangesAsync(cancellationToken);
-        return Results.Ok(await ViewAsync(db, plan, cancellationToken));
+        return Results.Ok(await ViewAsync(db, plan, clock, cancellationToken));
     }
+
+    /// <summary>
+    /// Go lighter (docs/training.md, Rules → A lighter week early): the lighter week starts now, at the next
+    /// workout's place, and a new block starts after it. 404 with no plan; 400 for a place already done.
+    /// </summary>
+    private static async Task<IResult> PutLighter(
+        ClaimsPrincipal principal,
+        LighterRequest body,
+        AppDbContext db,
+        TimeProvider clock,
+        CancellationToken cancellationToken)
+    {
+        if (Caller.MissingOid(principal) is { } denied)
+        {
+            return denied;
+        }
+
+        var userId = Caller.Id(principal);
+        var plan = await db.TrainingPlans.FirstOrDefaultAsync(row => row.UserId == userId, cancellationToken);
+        if (plan is null)
+        {
+            return Results.NotFound();
+        }
+
+        if (body.Position <= (await LastPositionAsync(db, plan, cancellationToken) ?? -1))
+        {
+            return ApiResults.Error(LighterDone);
+        }
+
+        plan.LighterFrom = body.Position;
+        plan.UpdatedAt = clock.GetUtcNow();
+        await db.SaveChangesAsync(cancellationToken);
+        return Results.Ok(await ViewAsync(db, plan, clock, cancellationToken));
+    }
+
+    /// <summary>Undo Go lighter, before a workout of the lighter week is done or skipped. 409 once one is.</summary>
+    private static async Task<IResult> DeleteLighter(ClaimsPrincipal principal, AppDbContext db, TimeProvider clock, CancellationToken cancellationToken)
+    {
+        if (Caller.MissingOid(principal) is { } denied)
+        {
+            return denied;
+        }
+
+        var userId = Caller.Id(principal);
+        var plan = await db.TrainingPlans.FirstOrDefaultAsync(row => row.UserId == userId, cancellationToken);
+        if (plan is null)
+        {
+            return Results.NotFound();
+        }
+
+        if (plan.LighterFrom is { } from && (await LastPositionAsync(db, plan, cancellationToken) ?? -1) >= from)
+        {
+            return Results.Json(new { error = LighterBegun }, statusCode: StatusCodes.Status409Conflict);
+        }
+
+        plan.LighterFrom = null;
+        plan.UpdatedAt = clock.GetUtcNow();
+        await db.SaveChangesAsync(cancellationToken);
+        return Results.Ok(await ViewAsync(db, plan, clock, cancellationToken));
+    }
+
+    public const string LighterDone = "That workout is already done or skipped.";
+    public const string LighterBegun = "The lighter week has begun: a workout from it is done or skipped.";
 
     /// <summary>Ends the plan. Workouts done from it stay in the history.</summary>
     private static async Task<IResult> Delete(ClaimsPrincipal principal, AppDbContext db, CancellationToken cancellationToken)
@@ -208,17 +288,39 @@ public static class PlanEndpoints
     /// The plan with how far its sequence has got: the highest place done or skipped from one of its workouts.
     /// A new split has new workout ids, so it starts again at the first workout.
     /// </summary>
-    private static async Task<PlanView> ViewAsync(AppDbContext db, TrainingPlan plan, CancellationToken cancellationToken)
+    private static async Task<PlanView> ViewAsync(AppDbContext db, TrainingPlan plan, TimeProvider clock, CancellationToken cancellationToken)
     {
         var workouts = PlanWorkouts.Parse(plan.Workouts);
-        var ids = workouts.Select(item => (Guid?)item.Id).ToList();
-        var last = await db.WorkoutSessions
-            .Where(row => row.UserId == plan.UserId && row.PlanWorkoutId != null && ids.Contains(row.PlanWorkoutId))
-            .MaxAsync(row => row.SequencePosition, cancellationToken);
-        return ToView(plan, workouts, last);
+        var last = await LastPositionAsync(db, plan, cancellationToken);
+        return ToView(plan, workouts, last, await TrendAsync(db, plan, workouts, clock, cancellationToken));
     }
 
-    private static PlanView ToView(TrainingPlan plan, IReadOnlyList<PlanWorkout> workouts, int? lastPosition) => new(
+    private static async Task<int?> LastPositionAsync(AppDbContext db, TrainingPlan plan, CancellationToken cancellationToken)
+    {
+        var ids = PlanWorkouts.Parse(plan.Workouts).Select(item => (Guid?)item.Id).ToList();
+        return await db.WorkoutSessions
+            .Where(row => row.UserId == plan.UserId && row.PlanWorkoutId != null && ids.Contains(row.PlanWorkoutId))
+            .MaxAsync(row => row.SequencePosition, cancellationToken);
+    }
+
+    /// <summary>The plan's lifts over the last weeks of done workouts, from any workout (<see cref="LiftTrends"/>).</summary>
+    private static async Task<LiftTrend> TrendAsync(AppDbContext db, TrainingPlan plan, IReadOnlyList<PlanWorkout> workouts, TimeProvider clock, CancellationToken cancellationToken)
+    {
+        var lifts = workouts.SelectMany(item => item.Exercises).Select(item => item.ExerciseId).ToHashSet(StringComparer.Ordinal);
+        var today = await ProgressEndpoints.TodayAsync(plan.UserId, db, clock, cancellationToken);
+        var from = today.AddDays(-LiftTrends.Days);
+        var done = db.WorkoutSessions.AsNoTracking()
+            .Where(row => row.UserId == plan.UserId && row.Status == WorkoutStatuses.Done && row.LocalDate >= from && row.LocalDate <= today);
+        var ids = lifts.ToList();
+        var sets = await db.WorkoutSets.AsNoTracking()
+            .Where(set => set.UserId == plan.UserId && set.Type == SetTypes.Working && ids.Contains(set.ExerciseId))
+            .Join(done, set => set.SessionId, row => row.Id,
+                (set, row) => new ScoredSet(row.LocalDate, set.ExerciseId, set.Type, set.Kg, set.Reps, set.Rir))
+            .ToListAsync(cancellationToken);
+        return LiftTrends.Of(sets, lifts);
+    }
+
+    private static PlanView ToView(TrainingPlan plan, IReadOnlyList<PlanWorkout> workouts, int? lastPosition, LiftTrend lifts) => new(
         plan.Id,
         plan.Goal,
         plan.Weekdays,
@@ -235,5 +337,8 @@ public static class PlanEndpoints
         plan.UpdatedAt,
         workouts,
         lastPosition,
-        PlanWorkouts.Kinds(workouts, ExerciseCatalog.Current));
+        PlanWorkouts.Kinds(workouts, ExerciseCatalog.Current),
+        plan.LighterWeek,
+        plan.LighterFrom,
+        lifts);
 }

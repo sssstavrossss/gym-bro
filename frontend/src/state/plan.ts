@@ -1,5 +1,5 @@
 import { markRaw, reactive } from "vue";
-import { ApiError, deletePlan, getPlan, putPlan, putPlanWorkout } from "../api";
+import { ApiError, deletePlan, deletePlanLighter, getPlan, putPlan, putPlanLighter, putPlanWorkout } from "../api";
 import { defaultAnswers, type Plan, type PlanAnswers, type PlanExercise, type PlanGoal } from "../lib/plan";
 import { trainingFrom } from "../lib/training";
 import { deviceTimeZone, profile } from "./profile";
@@ -50,6 +50,23 @@ export async function savePlanWorkout(id: string, exercises: PlanExercise[], nam
   plan.saving = true;
   try {
     plan.current = markRaw(await putPlanWorkout(id, exercises, name));
+    return null;
+  } catch (error) {
+    return error instanceof ApiError ? error.message : PLAN_OFFLINE;
+  } finally {
+    plan.saving = false;
+  }
+}
+
+/**
+ * Go lighter from `position` (the next workout's), or undo it with null. Returns null when saved, else what went
+ * wrong (docs/training.md, Rules → A lighter week early).
+ */
+export async function setLighter(position: number | null): Promise<string | null> {
+  if (plan.saving) return null;
+  plan.saving = true;
+  try {
+    plan.current = markRaw(await (position === null ? deletePlanLighter() : putPlanLighter(position)));
     return null;
   } catch (error) {
     return error instanceof ApiError ? error.message : PLAN_OFFLINE;

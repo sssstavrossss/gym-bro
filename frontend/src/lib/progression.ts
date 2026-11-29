@@ -159,7 +159,8 @@ const SPARE = 2;
  * of last time's best set by estimated max.
  * - Every set reached the top of the range, at or under the target effort: one step up. Two steps when every set
  *   left 2 more in reserve than the target (2 in a free workout) and two steps stay within 10%.
- * - A set missed the bottom of the range for the second time running at this weight or more: about 10% down.
+ * - More than half the sets missed the bottom of the range for the second time running, at this weight or more,
+ *   and the best set's estimated max didn't go up: about 10% down. One tired last set isn't falling short.
  * - A plan's lighter week: the same weight, with the reps that leave its reps in reserve.
  * - Otherwise the same weight, and a rep more on each set below the top, unless it was all-out (RIR 0).
  * Reps come from each set's estimated max at the new weight and effort, inside the range, so a step up from 80 × 12
@@ -199,8 +200,9 @@ export function suggestLoad(
   }
 
   const before = earlier ? judgedSets(earlier) : null;
-  const missed = (sets: Row[]) => sets.some((row) => row.reps < target.repMin);
-  if (missed(top.sets) && before && before.kg >= kg && missed(before.sets)) {
+  const missed = (sets: Row[]) => sets.filter((row) => row.reps < target.repMin).length * 2 > sets.length;
+  const best = (sets: Row[]) => Math.max(...sets.map((row) => estimatedMax(row, assumed)));
+  if (missed(top.sets) && before && before.kg >= kg && missed(before.sets) && best(top.sets) <= best(before.sets)) {
     const down = Math.max(step, Math.round((kg * 0.1) / step) * step);
     const to = quarter(kg - down);
     // Sets that fell short were likely all-out: a set with no RIR counts as 0 here.

@@ -15,6 +15,8 @@ import {
   targetLine,
   targetOf,
   upNext,
+  lighterOffer,
+  droppingLine,
   weekdayOf,
   weekLine,
   weekRir,
@@ -44,7 +46,7 @@ const workout = (name: string, sets: number[], minutes = 50): PlanWorkout => ({
 describe("plan setup", () => {
   it("starts with three days, an hour and a full gym", () => {
     expect(defaultAnswers()).toEqual({
-      goal: "muscle", weekdays: [0, 2, 4], minutes: 60, experience: "some", equipment: ["gym"], goEasy: [], easeIn: null, split: null, warmUp: false, coolDown: false,
+      goal: "muscle", weekdays: [0, 2, 4], minutes: 60, experience: "some", equipment: ["gym"], goEasy: [], easeIn: null, split: null, warmUp: false, coolDown: false, lighterWeek: true,
     });
   });
 
@@ -89,7 +91,7 @@ describe("plan setup", () => {
       easeIn: true, split: "full_body", warmUp: false, coolDown: true, blockWeeks: 6, startDate: "2026-11-25", updatedAt: "", workouts: [], lastPosition: null,
     };
     const answers = answersOf(plan);
-    expect(answers).toEqual({ goal: "strength", weekdays: [1, 3], minutes: 45, experience: "new", equipment: ["dumbbells"], goEasy: ["wrists"], easeIn: true, split: "full_body", warmUp: false, coolDown: true });
+    expect(answers).toEqual({ goal: "strength", weekdays: [1, 3], minutes: 45, experience: "new", equipment: ["dumbbells"], goEasy: ["wrists"], easeIn: true, split: "full_body", warmUp: false, coolDown: true, lighterWeek: true });
     answers.weekdays.push(5);
     expect(plan.weekdays).toEqual([1, 3]);
   });
@@ -142,8 +144,10 @@ describe("plan lines", () => {
     });
     expect(summary).toEqual({
       title: "Upper / Lower, 4 workouts in turn",
-      line: "About 5 exercises and 14 sets each · 6-week blocks, the last week lighter",
+      line: "About 5 exercises and 14 sets each · 6-week blocks, lighter week on",
     });
+    expect(previewSummary({ split: "full_body", easeIn: false, warmUp: false, coolDown: false, blockWeeks: 6, workouts: [workout("A", [3])] }, false).line)
+      .toBe("About 1 exercises and 3 sets each · 6-week blocks, lighter week off");
   });
 
   it("writes sets and reps, or seconds for a hold", () => {
@@ -190,6 +194,50 @@ describe("up next", () => {
     // Half load steps in the first two weeks only.
     expect([2, 3, 7].map((lastPosition) => upNext({ ...easing, lastPosition })!.easing)).toEqual([true, true, false]);
     expect(upNext(plan)!.easing).toBe(false);
+  });
+
+  it("works every week of the block with the lighter week off", () => {
+    expect([1, 2, 3, 4, 5, 6].map((week) => weekRir(week, 6, false, false))).toEqual([3, 3, 3, 2, 2, 1]);
+    const off = { ...plan, lighterWeek: false };
+    expect(upNext({ ...off, lastPosition: 20 })).toMatchObject({ week: 6, lighter: false, early: false, rir: 1 });
+    expect(upNext({ ...off, lastPosition: 23 })).toMatchObject({ block: 2, week: 1 });
+  });
+
+  it("takes a lighter week early from where Go lighter was tapped, then starts a new block", () => {
+    // Four a week; Go lighter at the 13th workout (week 4).
+    const early = { ...plan, lighterFrom: 12 };
+    expect(upNext({ ...early, lastPosition: 10 })).toMatchObject({ position: 11, block: 1, week: 3, lighter: false, early: false });
+    expect(upNext({ ...early, lastPosition: 11 })).toMatchObject({ position: 12, block: 1, week: 4, lighter: true, early: true, rir: 4 });
+    expect(upNext({ ...early, lastPosition: 15 })).toMatchObject({ position: 16, block: 2, week: 1, lighter: false, early: false, rir: 3 });
+    // The new block's own lighter week comes 6 weeks on, and so does the block after.
+    expect(upNext({ ...early, lastPosition: 35 })).toMatchObject({ block: 2, week: 6, lighter: true, early: false });
+    expect(upNext({ ...early, lastPosition: 39 })).toMatchObject({ block: 3, week: 1 });
+    // Easing in is for the first block's first weeks: not again after an early lighter week.
+    expect(upNext({ ...early, easeIn: true, lastPosition: 15 })).toMatchObject({ block: 2, easing: false, rir: 3 });
+    // With the lighter week off, Go lighter still gives one.
+    expect(upNext({ ...early, lighterWeek: false, lastPosition: 11 })).toMatchObject({ lighter: true, early: true });
+    expect(weekLine(upNext({ ...early, lastPosition: 11 })!, 6)).toBe("Week 4 of 6 · lighter week, early");
+  });
+
+  it("offers a lighter week early when at least 2 lifts, and a third of them, dropped", () => {
+    const lifts = (dropping: string[], tracked: number) => ({ blockWeeks: 6, lifts: { dropping, tracked } });
+    const week = (number: number) => ({ week: number, lighter: false });
+    expect(lighterOffer(lifts(["squat", "bench"], 6), week(4))).toEqual(["squat", "bench"]);
+    expect(lighterOffer(lifts(["squat"], 2), week(4))).toBeNull();
+    expect(lighterOffer(lifts(["squat", "bench"], 7), week(4))).toBeNull();
+    expect(lighterOffer(lifts([], 0), week(4))).toBeNull();
+    // Not in the block's first 2 weeks, in a lighter week, or the week before the planned one.
+    expect(lighterOffer(lifts(["squat", "bench"], 3), week(2))).toBeNull();
+    expect(lighterOffer(lifts(["squat", "bench"], 3), { week: 4, lighter: true })).toBeNull();
+    expect(lighterOffer(lifts(["squat", "bench"], 3), week(5))).toBeNull();
+    expect(lighterOffer({ ...lifts(["squat", "bench"], 3), lighterWeek: false }, week(5))).toEqual(["squat", "bench"]);
+    expect(lighterOffer({ blockWeeks: 6 }, week(4))).toBeNull();
+  });
+
+  it("names the lifts that dropped", () => {
+    expect(droppingLine(["Squat", "Bench press"])).toBe("Squat and Bench press dropped two sessions running");
+    expect(droppingLine(["Squat", "Bench press", "Row"])).toBe("Squat, Bench press and Row dropped two sessions running");
+    expect(droppingLine(["Squat", "Bench press", "Row", "Curl"])).toBe("Squat, Bench press and 2 more dropped two sessions running");
   });
 
   it("halves the sets in a lighter week", () => {
@@ -275,6 +323,7 @@ describe("a new plan's preview", () => {
     expect(blockNote({ split: "full_body", easeIn: false, blockWeeks: 6 })).toBe("Each week adds a little, then week 6 is lighter so you recover.");
     expect(blockNote({ split: "upper_lower", easeIn: true, blockWeeks: 6 })).toMatch(/^The first 2 weeks ease in\. /);
     expect(blockNote({ split: "custom", easeIn: false, blockWeeks: 6 })).toMatch(/start empty/);
+    expect(blockNote({ split: "full_body", easeIn: false, blockWeeks: 6 }, false)).toBe("Each week adds a little for 6 weeks, then a new block starts.");
   });
 });
 
