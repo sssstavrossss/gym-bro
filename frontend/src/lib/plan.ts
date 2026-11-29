@@ -341,6 +341,8 @@ export interface PlanTarget {
   restSeconds: number;
   /** Ease in's first weeks: load suggestions take half steps. Missing on drafts from before it was added. */
   easing?: boolean;
+  /** The block's lighter week: load suggestions keep the weight and take fewer reps. */
+  lighter?: boolean;
 }
 
 /** The plan's next workout and where it sits in the block. */
@@ -440,10 +442,11 @@ export function nextLine(next: UpNext): string {
 }
 
 /** An exercise's target for this session. */
-export function targetOf(exercise: PlanExercise, next: Pick<UpNext, "rir"> & Partial<Pick<UpNext, "easing">>): PlanTarget {
+export function targetOf(exercise: PlanExercise, next: Pick<UpNext, "rir"> & Partial<Pick<UpNext, "easing" | "lighter">>): PlanTarget {
   return {
     repMin: exercise.repMin, repMax: exercise.repMax, seconds: exercise.seconds, metres: exercise.metres ?? null,
     rir: next.rir, restSeconds: exercise.restSeconds, easing: next.easing ?? false,
+    ...(next.lighter ? { lighter: true } : {}),
     ...(exercise.superset || exercise.format ? { circuit: true } : {}),
   };
 }

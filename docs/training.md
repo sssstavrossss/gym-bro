@@ -105,9 +105,13 @@ After the roadmap:
 
 - **Suggestions are fixed rules, not AI.** Claude may later parse "describe a workout" and explain a suggestion. It never sets loads.
 - **Double progression with RIR.** Each exercise has a rep range (compounds about 6–10, isolation about 10–15) and an RIR target.
-  - When every working set reaches the top of the range at or under the target effort, the next session adds the smallest load step.
-  - Missing the bottom of the range holds the load, or eases it after a second miss.
-  - Steps are capped, so a jump is never more than one plate step, or about 5–10%.
+  - When every working set reaches the top of the range at or under the target effort, the next session adds the smallest load step (two when every set left 2 more in reserve than the target, within 10%).
+  - Below the top, the next session asks for a rep more per set at the same weight (adding reps works about as well as adding load for size: Plotkin et al. 2022). A set done all-out keeps its reps.
+  - Missing the bottom of the range holds the load, or eases it about 10% after a second miss.
+  - Reps at a new weight come from each set's estimated max, not the bottom of the range.
+  - The weight judged is the one of the best set by estimated max, not simply the heaviest.
+  - A free workout learns its range from the reps done (3–6, 6–10, 10–15, 15–20, 20–30), or takes the plan's range for the same exercise. It has no RIR target; logged RIR still counts lightly (all-out holds the reps, a lot in reserve steps further). RIR guesses run about 2 reps out near failure and more further away (Zourdos et al.), so it never decides alone.
+  - Steps are capped, so a jump is never more than two plate steps, or about 10%.
 - **First time on an exercise:** "pick a weight that leaves about 3 reps". The logged set becomes the baseline.
 - **Ease in** (when on): weeks 1–2 use RIR 4 then 3, and half load steps.
 - **Block:** about 5 weeks with RIR stepping from 3 to 1, then a lighter week (half the sets, RIR 4). Then it repeats, optionally rotating some exercises.

@@ -104,9 +104,10 @@ test("A workout: start it, add an exercise, tick off sets, rest, finish, and see
   await expect(workout.locator(`[data-set][data-exercise="${id}"]`)).toHaveCount(2);
   await expect((await exerciseMenu(page, id)).locator("[data-last-time]")).toContainText("60 kg × 10, 10");
   await closeMenu(page);
-  // Every set reached the top of the range, so the first set offers 2.5 kg more.
+  // Every set reached the top of the range, so the first set offers 2.5 kg more, with the reps 10 at 60 kg makes
+  // likely at 62.5.
   await expect(bench(0).getByLabel("Set 1, kg")).toHaveText(/^62.5\s?kg$/);
-  await expect(bench(0).getByLabel("Set 1, Reps")).toHaveText(/6$/);
+  await expect(bench(0).getByLabel("Set 1, Reps")).toHaveText(/8$/);
 
   // The how-to opens over the workout, and Esc goes back to it.
   await fromExerciseMenu(page, id, "how-to");

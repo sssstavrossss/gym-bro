@@ -34,7 +34,7 @@ import { warmupRamp, workingKg } from "../lib/warmup";
 import { carryOn } from "../lib/timeline";
 import { fitSets, MAX_EVERY, MAX_EXTRA_REPS, MAX_MINUTES, MIN_MINUTES, newTimed, nextRoundSet, plannedRounds, stopped, type BlockFormat, type TimedState } from "../lib/timed";
 import { exercises } from "./exercises";
-import { loadPlan } from "./plan";
+import { loadPlan, plan } from "./plan";
 import { deviceTimeZone } from "./profile";
 
 /**
@@ -565,10 +565,20 @@ export function exerciseItem(exerciseId: string) {
   return exercises.items.find((item) => item.id === exerciseId) ?? null;
 }
 
+/** The plan's range for an exercise, for a free workout that has it (lib/progression.ts `loadTargetOf`). */
+function plannedRange(exerciseId: string): PlanExercise | null {
+  for (const each of plan.current?.workouts ?? []) {
+    const found = each.exercises.find((exercise) => exercise.exerciseId === exerciseId && exercise.repMin != null);
+    if (found) return found;
+  }
+  return null;
+}
+
 /** What an exercise in the live workout progresses against; null for one it doesn't apply to. */
 export function exerciseLoadTarget(exercise: DraftExercise): LoadTarget | null {
   const item = exerciseItem(exercise.exerciseId);
-  return item ? loadTargetOf(exercise.target, item.measure, item.mechanic) : null;
+  if (!item) return null;
+  return loadTargetOf(exercise.target, item.measure, item.mechanic, workout.previous[exercise.exerciseId]?.sets, exercise.target ? null : plannedRange(exercise.exerciseId));
 }
 
 /** The suggested weight for an exercise in the live workout, from its last two times (lib/progression.ts). */

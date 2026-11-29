@@ -73,15 +73,17 @@ describe("hints and ticking", () => {
     expect(setHints(wall, 0, [])).toMatchObject({ reps: 20, metres: null, rir: null });
   });
 
-  it("hints the suggested weight on working sets until one is done today, and not after a warm-up", () => {
+  it("hints the suggested weight and each working set's reps until one is done today, and not after a warm-up", () => {
     const squat = exercise("a", [emptySet("warmup"), emptySet(), emptySet()]);
-    const up = { kg: 82.5, reps: 6 };
+    const up = { kg: 82.5, reps: [10, 9] };
     expect(setHints(squat, 0, last, up)).toMatchObject({ kg: 80, reps: 8 });
-    expect(setHints(squat, 1, last, up)).toMatchObject({ kg: 82.5, reps: 6 });
+    expect(setHints(squat, 1, last, up)).toMatchObject({ kg: 82.5, reps: 10 });
+    expect(setHints(squat, 2, last, up)).toMatchObject({ kg: 82.5, reps: 9 });
     squat.sets[0] = { ...squat.sets[0], kg: 40, reps: 10, doneAt: now.toISOString() };
-    expect(setHints(squat, 1, last, up)).toMatchObject({ kg: 82.5, reps: 6 });
-    // A hold keeps last time's reps.
-    expect(setHints(squat, 2, last, { kg: 80, reps: null })).toMatchObject({ kg: 80, reps: 7 });
+    expect(setHints(squat, 1, last, up)).toMatchObject({ kg: 82.5, reps: 10 });
+    // A set past the suggestion's takes its last reps; one with none keeps last time's.
+    expect(setHints(exercise("c", [emptySet(), emptySet(), emptySet()]), 2, last, up)).toMatchObject({ kg: 82.5, reps: 9 });
+    expect(setHints(squat, 2, last, { kg: 80, reps: [] })).toMatchObject({ kg: 80, reps: 7 });
     squat.sets[1] = { ...squat.sets[1], kg: 85, reps: 5, doneAt: now.toISOString() };
     expect(setHints(squat, 2, last, up)).toMatchObject({ kg: 85, reps: 5 });
   });
