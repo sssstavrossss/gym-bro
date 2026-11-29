@@ -11,6 +11,7 @@ import {
   ofType,
   recentExercises,
   typeLabel,
+  kindIcon,
   moreRows,
   muscleLabel,
   photoUrl,
@@ -92,6 +93,14 @@ describe("types and groups", () => {
     expect(typeLabel(clean)).toBe("Olympic");
     expect(typeLabel(boxSquat)).toBe("Strength");
     expect(typeLabel(stretch)).toBe("Stretching");
+  });
+
+  it("gives each exercise its type's icon for the timeline's badge", () => {
+    expect(kindIcon(boxSquat)).toBe("dumbbell");
+    expect(kindIcon(skierg)).toBe("pulse");
+    expect(kindIcon(clean)).toBe("trophy");
+    expect(kindIcon(stretch)).toBe("stretch");
+    expect(kindIcon(null)).toBe("dumbbell");
   });
 
   it("groups by main muscle, and maps Explore's areas onto the two rows", () => {

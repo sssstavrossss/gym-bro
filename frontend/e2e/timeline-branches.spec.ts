@@ -106,3 +106,57 @@ test("each exercise branches off the main line with its own + Set, and a superse
   const rows = await sheet.locator("[data-row]").evaluateAll((els) => els.map((el) => el.getAttribute("data-row")));
   expect(rows.slice(-2)).toEqual(["end", "add"]);
 });
+
+test("each exercise leaves the main line at its own badge, and what's done is in the accent", async ({ page }) => {
+  await page.goto("/");
+  await setup(page);
+  await page.goto("/train");
+  await page.getByRole("button", { name: "Empty workout" }).click();
+  const adding = page.getByRole("dialog", { name: "Add exercise" });
+  const workout = page.getByRole("dialog", { name: "Workout" });
+  for (const [query, name] of [["barbell bench press", "Barbell Bench Press - Medium Grip"], ["rowing stationary", "Rowing, Stationary"]]) {
+    await addToWorkout(page, "add-exercise");
+    await adding.getByLabel("Search exercises").fill(query);
+    await adding.getByRole("button", { name: `Add ${name}`, exact: true }).click();
+  }
+  const benchId = "barbell-bench-press-medium-grip";
+
+  // A badge per exercise: its type's icon and its place, filled for the one under way, an outline for the one ahead.
+  const badges = workout.locator("[data-exercise-badge]");
+  await expect(badges).toHaveCount(2);
+  await expect(badges.nth(0)).toHaveAttribute("data-exercise-badge", "1");
+  await expect(badges.nth(0)).toHaveAttribute("data-kind", "dumbbell");
+  await expect(badges.nth(0)).toHaveClass(/\bon\b/);
+  await expect(badges.nth(1)).toHaveAttribute("data-exercise-badge", "2");
+  await expect(badges.nth(1)).toHaveAttribute("data-kind", "pulse");
+  await expect(badges.nth(1)).not.toHaveClass(/\bon\b/);
+  await expect(badges.nth(0)).toContainText("1");
+
+  // The start stands alone: the badge sits on the main line between it and the exercise's photo.
+  const start = await workout.locator('[data-node="start"]').boundingBox();
+  const badge = await badges.nth(0).boundingBox();
+  const photo = await workout.locator(`[data-exercise-menu="${benchId}"] .node`).boundingBox();
+  expect(start && badge && photo).toBeTruthy();
+  expect(badge!.y).toBeGreaterThan(start!.y + start!.height);
+  expect(badge!.y + badge!.height).toBeLessThan(photo!.y);
+  expect(Math.abs(badge!.x + badge!.width / 2 - (start!.x + start!.width / 2))).toBeLessThan(2);
+
+  // With an accent, a set ticked off is filled with it, like the badge.
+  await page.evaluate(() => { document.documentElement.dataset.accent = "glacier"; });
+  const set1 = setRow(workout, benchId, 0);
+  await pick(page, set1.getByLabel("Set 1, kg", { exact: true }), 60);
+  await pick(page, set1.getByLabel("Set 1, Reps", { exact: true }), 8);
+  await set1.getByRole("button", { name: "Set 1 done" }).click();
+  const fill = (selector: string) => workout.locator(selector).first().evaluate((el) => getComputedStyle(el).backgroundColor);
+  const accent = await page.evaluate(() => {
+    const probe = document.createElement("div");
+    probe.style.background = "var(--color-action)";
+    document.body.append(probe);
+    const colour = getComputedStyle(probe).backgroundColor;
+    probe.remove();
+    return colour;
+  });
+  await expect(workout.locator('[data-row^="set:"].done')).toHaveCount(1);
+  await expect.poll(() => fill('[data-row^="set:"].done .node')).toBe(accent);
+  expect(await fill("[data-exercise-badge].on")).toBe(accent);
+});
