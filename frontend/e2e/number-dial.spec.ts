@@ -114,3 +114,87 @@ test("The number wheel: an exercise's rest is picked on the arc, by finger, step
   await expect(restButton).toHaveText("4:00");
   await expect(workout.locator("[data-rest-length]")).toHaveText("of 4:00");
 });
+
+test("A set's numbers are one row on the wheel: ‹ › a swipe or Tab move along it, ✓ keeps them all, × none", async ({ page }) => {
+  await page.goto("/");
+  await setup(page);
+  await page.goto("/train");
+  await page.getByRole("button", { name: "Empty workout" }).click();
+  await addToWorkout(page, "add-exercise");
+  const add = page.getByRole("dialog", { name: "Add exercise" });
+  await add.getByLabel("Search exercises").fill("barbell bench press");
+  await add.getByRole("button", { name: "Add Barbell Bench Press - Medium Grip", exact: true }).click();
+  const workout = page.getByRole("dialog", { name: "Workout" });
+  const kg = workout.getByLabel("Set 1, kg", { exact: true });
+  const reps = workout.getByLabel("Set 1, Reps", { exact: true });
+  const rir = workout.getByLabel("Set 1, RIR", { exact: true });
+
+  // The wheel opens on kg, titled by the set; ‹ and › say what is either side, round from RIR back to kg.
+  await kg.click();
+  const dial = page.locator("[data-dial]");
+  const value = dial.locator("[data-dial-value]");
+  const track = dial.locator("[data-dial-track]");
+  await expect(track).toBeFocused();
+  await expect(dial.locator("[data-dial-title]")).toHaveText("Barbell Bench Press - Medium Grip · Set 1");
+  await expect(dial).toHaveAccessibleName("Barbell Bench Press - Medium Grip · Set 1 · kg");
+  await expect(dial.locator("[data-dial-prev]")).toContainText("RIR");
+  await expect(dial.locator("[data-dial-next]")).toContainText("Reps");
+  await page.keyboard.type("60");
+  await expect(value).toHaveText("60kg");
+  // Nothing moves as the wheel goes from one number to the next.
+  // (Measured once the wheel has finished opening, or sliding in the next number.)
+  const boxes = () => dial.evaluate(async (el) => {
+    await new Promise((done) => requestAnimationFrame(done));
+    await Promise.all(el.getAnimations({ subtree: true }).map((each) => each.finished.catch(() => null)));
+    return ["[data-dial-title]", "[data-dial-hint]", "[data-dial-value]", "[data-dial-keep]", "[data-dial-prev]", "[data-dial-next]"]
+      .map((selector) => Math.round(el.querySelector(selector)!.getBoundingClientRect().top));
+  });
+  await expect(dial).toHaveClass(/\bshown\b/);
+  const before = await boxes();
+  await dial.locator("[data-dial-next]").click();
+  await expect(dial).toHaveAccessibleName("Barbell Bench Press - Medium Grip · Set 1 · Reps");
+  await expect(track).toBeFocused();
+  await expect(dial.locator("[data-dial-prev]")).toHaveText(/kg\s*60/);
+  await page.keyboard.type("10");
+  await expect(value).toHaveText("10reps");
+  expect(await boxes()).toEqual(before);
+  await page.keyboard.press("Tab");
+  await expect(dial).toHaveAccessibleName("Barbell Bench Press - Medium Grip · Set 1 · RIR");
+  await expect(dial.locator("[data-dial-hint]")).toHaveText("Reps in reserve: 0 is all-out");
+  expect(await boxes()).toEqual(before);
+  await page.keyboard.press("Shift+Tab");
+  await expect(value).toHaveText("10reps");
+
+  // × cancels the whole row: nothing changed.
+  await dial.locator("[data-dial-cancel]").click();
+  await expect(dial).toHaveCount(0);
+  // (A number not picked yet shows as a hint.)
+  for (const each of [kg, reps, rir]) await expect(each).toHaveClass(/\bhinted\b/);
+  await expect(kg).not.toContainText("60");
+  await expect(reps).not.toContainText("10");
+
+  // A swipe off the ring moves on too; ✓ keeps what changed, and RIR, never looked at, stays as it was.
+  await kg.click();
+  await expect(track).toBeFocused();
+  await page.keyboard.type("60");
+  await expect(value).toHaveText("60kg");
+  await expect(dial).toHaveClass(/\bshown\b/);
+  const y = (await boxes())[0] - 60;
+  await page.mouse.move(320, y);
+  await page.mouse.down();
+  await page.mouse.move(200, y, { steps: 4 });
+  await page.mouse.move(80, y, { steps: 4 });
+  await page.mouse.up();
+  await expect(dial).toHaveAccessibleName("Barbell Bench Press - Medium Grip · Set 1 · Reps");
+  await expect(dial).toHaveCount(1);
+  await track.focus();
+  await page.keyboard.type("10");
+  await expect(value).toHaveText("10reps");
+  await dial.locator("[data-dial-keep]").click();
+  await expect(dial).toHaveCount(0);
+  await expect(kg).toContainText("60");
+  await expect(kg).not.toHaveClass(/\bhinted\b/);
+  await expect(reps).toContainText("10");
+  await expect(reps).not.toHaveClass(/\bhinted\b/);
+  await expect(rir).toHaveClass(/\bhinted\b/);
+});

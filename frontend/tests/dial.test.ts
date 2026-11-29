@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  alongRow,
   amountDial, arcGap, arcPlace, quickDial, arcSteps, DIAL_PRESETS, dialSpec, dialText, fieldDial, indexOf, loadDial, restDial, stepText, tidy, typedValue, valueAt, weightDial, wheel,
 } from "../src/lib/dial";
 
@@ -247,5 +248,16 @@ describe("the forms' wheels", () => {
     expect(dialSpec("label.kcal", { label: "Calories per 100 g", value: 370, max: 1200 }).max).toBe(1200);
     expect(dialSpec("label.grams", { label: "Fat per serving", value: null, max: 1000 })).toMatchObject({ max: 1000, value: 0 });
     expect(DIAL_PRESETS["label.grams"].steps).toContain(0.1);
+  });
+});
+
+describe("a row of numbers", () => {
+  it("moves along and round, both ways", () => {
+    expect(alongRow(0, 1, 3)).toBe(1);
+    expect(alongRow(2, 1, 3)).toBe(0);
+    expect(alongRow(0, -1, 3)).toBe(2);
+    expect(alongRow(1, -4, 3)).toBe(0);
+    expect(alongRow(0, 1, 1)).toBe(0);
+    expect(alongRow(0, 1, 0)).toBe(0);
   });
 });
