@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createBackStack, isGuard, type HistoryPort } from "../src/lib/backStack";
+import { createBackStack, isGuard, isSpent, type HistoryPort } from "../src/lib/backStack";
 
 /** A session history like the browser's: push drops Forward, and back() lands later, as a popstate. */
 function fakeHistory(start: Record<string, unknown> = { position: 0 }) {
@@ -116,14 +116,38 @@ describe("back stack", () => {
     expect(history.entries.slice(0, history.at + 1)).toHaveLength(1);
   });
 
-  it("takes the guard back off when the app closes the last step", () => {
-    const { stack, history, tick } = setup();
+  it("marks the guard spent when the app closes the last step, and never calls back() itself", () => {
+    const { stack, history, pop, tick } = setup();
+    let backs = 0;
+    const real = history.port.back;
+    history.port.back = () => {
+      backs += 1;
+      real();
+    };
     const close = stack.add(() => undefined);
     close();
-    expect(history.at).toBe(1);
     tick();
-    expect(history.at).toBe(0);
-    expect(isGuard(history.port.state())).toBe(false);
+    expect(backs).toBe(0);
+    expect(history.at).toBe(1);
+    expect(isSpent(history.port.state())).toBe(true);
+    // Back from it lands on the same page, so it goes on to the page before: one press.
+    history.go(-1, pop);
+    expect(backs).toBe(1);
+  });
+
+  it("reuses a spent entry, so there is never more than one extra", () => {
+    const { stack, history, pop, tick } = setup();
+    for (let i = 0; i < 5; i++) {
+      stack.add(() => undefined)();
+      tick();
+    }
+    const ran: string[] = [];
+    stack.add(() => ran.push("sheet"));
+    expect(history.entries).toHaveLength(2);
+    expect(isGuard(history.port.state())).toBe(true);
+    history.go(-1, pop);
+    tick();
+    expect(ran).toEqual(["sheet"]);
   });
 
   it("keeps the guard when one sheet closes as the next opens", () => {
@@ -136,25 +160,10 @@ describe("back stack", () => {
     expect(isGuard(history.port.state())).toBe(true);
   });
 
-  it("re-arms when a sheet opens while its guard is on its way out", () => {
-    const { stack, history, pop, later, tick } = setup();
-    stack.add(() => undefined)();
-    later();
-    // back() was asked for; a sheet opens before its popstate lands. No second guard on top of the leaving one.
-    const ran: string[] = [];
-    stack.add(() => ran.push("next"));
-    expect(history.entries).toHaveLength(2);
-    history.traverse(pop);
-    expect(history.at).toBe(1);
-    expect(isGuard(history.port.state())).toBe(true);
-    history.go(-1, pop);
-    tick();
-    expect(ran).toEqual(["next"]);
-  });
-
-  it("skips a guard left behind when Back lands on it with nothing open", () => {
+  it("leaves a guard under a page opened from a sheet, and Back onto it shows that page with nothing to undo", () => {
     const { stack, history, pop, tick } = setup();
-    const close = stack.add(() => undefined);
+    const ran: string[] = [];
+    const close = stack.add(() => ran.push("sheet"));
     // A button in the sheet opens a page and closes the sheet.
     history.route({ position: 1, page: "train" });
     stack.navigated();
@@ -163,8 +172,12 @@ describe("back stack", () => {
     expect(history.at).toBe(2);
     history.go(-1, pop);
     tick();
-    expect(history.at).toBe(0);
-    expect(isGuard(history.port.state())).toBe(false);
+    expect(ran).toEqual([]);
+    expect(isSpent(history.port.state())).toBe(true);
+    // The next Back goes on past the page under it.
+    history.go(-1, pop);
+    tick();
+    expect(history.at).toBe(-1);
   });
 
   it("guards a page opened while a sheet stays open", () => {
@@ -209,10 +222,10 @@ describe("back stack", () => {
     }
   });
 
-  it("clears a guard the page was reloaded on", () => {
+  it("counts a guard the page was reloaded on as spent", () => {
     const history = fakeHistory({ position: 3, gymbroBack: true });
     const stack = createBackStack(() => undefined);
     stack.attach(history.port);
-    expect(history.port.state()).toEqual({ position: 3 });
+    expect(history.port.state()).toEqual({ position: 3, gymbroBack: "spent" });
   });
 });
