@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { defaultRange, loadStep, loadTargetOf, suggestLoad, suggestionLine, type LoadTarget, type LoggedSet } from "../src/lib/progression";
+import { defaultRange, loadStep, loadTargetOf, rangeFor, suggestedReps, suggestLoad, suggestionLine, type LoadTarget, type LoggedSet } from "../src/lib/progression";
 
 const set = (kg: number | null, reps: number | null, rir: number | null = null, type: LoggedSet["type"] = "working"): LoggedSet => ({ type, kg, reps, rir });
 const range: LoadTarget = { repMin: 6, repMax: 10, rir: 2, easing: false };
@@ -23,45 +23,111 @@ describe("load steps", () => {
   it("takes the plan's range and effort, else the default with any effort; nothing for holds or other measures", () => {
     const target = { repMin: 8, repMax: 12, seconds: null, rir: 3, easing: true };
     expect(loadTargetOf(target, "weight_reps", "compound")).toEqual({ repMin: 8, repMax: 12, rir: 3, easing: true });
+    expect(loadTargetOf({ ...target, rir: 4, easing: false, lighter: true }, "weight_reps", "compound")).toEqual({ repMin: 8, repMax: 12, rir: 4, easing: false, lighter: true });
     expect(loadTargetOf(null, "weight_reps", "compound")).toEqual({ repMin: 6, repMax: 10, rir: null, easing: false });
     expect(loadTargetOf({ ...target, repMin: null, repMax: null, seconds: 45 }, "weight_reps", null)).toBeNull();
     expect(loadTargetOf(null, "reps", "compound")).toBeNull();
   });
+
+  it("settles a free workout's range on the reps done, with the usual one when they fit", () => {
+    expect(rangeFor(8, { repMin: 6, repMax: 10 })).toEqual({ repMin: 6, repMax: 10 });
+    expect(rangeFor(12, { repMin: 6, repMax: 10 })).toEqual({ repMin: 10, repMax: 15 });
+    expect(rangeFor(8, { repMin: 10, repMax: 15 })).toEqual({ repMin: 6, repMax: 10 });
+    // A top that is the next range's bottom stays in the lower one, so reaching it steps the weight up.
+    expect(rangeFor(15, { repMin: 6, repMax: 10 })).toEqual({ repMin: 10, repMax: 15 });
+    expect(rangeFor(1, { repMin: 6, repMax: 10 })).toEqual({ repMin: 3, repMax: 6 });
+    expect(rangeFor(40, { repMin: 6, repMax: 10 })).toEqual({ repMin: 20, repMax: 30 });
+  });
+
+  it("in a free workout takes the plan's range for the exercise, else the middle set's reps last time", () => {
+    const legPress = [set(80, 12, 2), set(80, 12, 2), set(80, 11, 2)];
+    expect(loadTargetOf(null, "weight_reps", "compound", legPress)).toEqual({ repMin: 10, repMax: 15, rir: null, easing: false });
+    // One set over the top of the usual range doesn't move it: the middle set decides.
+    expect(loadTargetOf(null, "weight_reps", "compound", [set(80, 12), set(80, 10), set(80, 9)])).toMatchObject({ repMin: 6, repMax: 10 });
+    expect(loadTargetOf(null, "weight_reps", "compound", legPress, { repMin: 8, repMax: 12 })).toEqual({ repMin: 8, repMax: 12, rir: null, easing: false });
+    // A plan's fixed reps (a circuit's 20 wall balls) isn't a range to progress in.
+    expect(loadTargetOf(null, "weight_reps", "compound", legPress, { repMin: 20, repMax: 20 })).toMatchObject({ repMin: 10, repMax: 15 });
+    expect(loadTargetOf(null, "weight_reps", "isolation", [set(null, 12)])).toMatchObject({ repMin: 10, repMax: 15 });
+  });
 });
 
 describe("load suggestions", () => {
-  it("steps up once every set reaches the top of the range at or under the target effort", () => {
+  it("steps up once every set reaches the top of the range, with reps worked out for the new weight", () => {
     const up = suggestLoad([set(40, 8, null, "warmup"), set(60, 10, 2), set(60, 10, 3), set(60, 11, 2)], null, range, "barbell");
-    expect(up).toEqual({ kind: "up", kg: 62.5, change: 2.5, reps: 6, lastKg: 60 });
-    expect(suggestionLine(up!, range)).toBe("Try 62.5 kg, up 2.5: every set reached 10 last time");
+    expect(up).toEqual({ kind: "up", kg: 62.5, change: 2.5, reps: [8, 9, 9], more: false, lastKg: 60 });
+    expect(suggestionLine(up!, range)).toBe("Try 62.5 kg for 8, 9, 9 reps, up 2.5: every set reached 10 last time");
+    // 80 × 12 with 2 in reserve, in a plan's 6–10: 82.5 kg for about 10, not the bottom of the range.
+    const legPress = suggestLoad([set(80, 12, 2), set(80, 12, 2), set(80, 12, 2)], null, range, "machine");
+    expect(legPress).toMatchObject({ kind: "up", kg: 82.5, reps: [10, 10, 10] });
+    expect(suggestionLine(legPress!, range)).toBe("Try 82.5 kg for 10 reps a set, up 2.5: every set reached 10 last time");
+    // Never under the bottom of the range.
+    expect(suggestLoad([set(20, 10, 2)], null, range, "cable")!.reps).toEqual([7]);
+    expect(suggestLoad([set(10, 10, 2)], null, range, "dumbbell")).toMatchObject({ kg: 12, reps: [6] });
   });
 
-  it("holds when a set fell short of the top, or got there harder than the target", () => {
-    const short = suggestLoad([set(60, 10), set(60, 9)], null, range, "barbell");
-    expect(short).toMatchObject({ kind: "hold", kg: 60, change: 0, reps: null });
-    expect(suggestionLine(short!, range)).toBe("Stay at 60 kg until every set reaches 10");
-    expect(suggestLoad([set(60, 10, 2), set(60, 10, 1)], null, range, "barbell")!.kind).toBe("hold");
-    // A free workout has no effort target, and a set with no RIR counts as on target.
+  it("steps up two when every set had 2 more in reserve than the target, if that stays within 10%", () => {
+    expect(suggestLoad([set(100, 10, 4), set(100, 10, 5)], null, range, "barbell")).toMatchObject({ kind: "up", kg: 105, change: 5 });
+    expect(suggestLoad([set(100, 10, 4), set(100, 10, 3)], null, range, "barbell")).toMatchObject({ kg: 102.5 });
+    expect(suggestLoad([set(100, 10, 4), set(100, 10, null)], null, range, "barbell")).toMatchObject({ kg: 102.5 });
+    expect(suggestLoad([set(40, 10, 4)], null, range, "barbell")).toMatchObject({ kg: 42.5 });
+    expect(suggestLoad([set(100, 10, 4)], null, { ...range, easing: true }, "barbell")).toMatchObject({ kg: 101.25 });
+    // A free workout counts 4 in reserve as room to spare.
+    const free = { ...range, rir: null };
+    expect(suggestLoad([set(100, 10, 4)], null, free, "barbell")).toMatchObject({ kg: 105 });
+    expect(suggestLoad([set(100, 10, 3)], null, free, "barbell")).toMatchObject({ kg: 102.5 });
+  });
+
+  it("holds and asks for a rep more on each set under the top, unless it was all-out", () => {
+    const short = suggestLoad([set(60, 10), set(60, 9), set(60, 8)], null, range, "barbell");
+    expect(short).toEqual({ kind: "hold", kg: 60, change: 0, reps: [10, 10, 9], more: true, lastKg: 60 });
+    expect(suggestionLine(short!, range)).toBe("Stay at 60 kg and aim for 10, 10, 9 reps");
+    expect(suggestLoad([set(60, 8), set(60, 8)], null, range, "barbell")!.reps).toEqual([9, 9]);
+    const allOut = suggestLoad([set(60, 10, 2), set(60, 8, 0)], null, range, "barbell");
+    expect(allOut).toMatchObject({ kind: "hold", reps: [10, 8], more: false });
+    expect(suggestionLine(allOut!, range)).toBe("Stay at 60 kg until every set reaches 10");
+    // Got to the top harder than the target: hold, and that set stays at the top.
+    expect(suggestLoad([set(60, 10, 2), set(60, 10, 1)], null, range, "barbell")).toMatchObject({ kind: "hold", reps: [10, 10], more: false });
+  });
+
+  it("takes a tighter target into the reps: a week closer to failure asks for more than one", () => {
+    expect(suggestLoad([set(60, 7, 3), set(60, 7, 3)], null, { ...range, rir: 1 }, "barbell")!.reps).toEqual([9, 9]);
+  });
+
+  it("takes any effort in a free workout, and a set with no RIR counts as on target", () => {
     expect(suggestLoad([set(60, 10, 0)], null, { ...range, rir: null }, "barbell")!.kind).toBe("up");
     expect(suggestLoad([set(60, 10, null)], null, range, "barbell")!.kind).toBe("up");
   });
 
-  it("judges the heaviest working sets, not warm-ups, drops or lighter back-off sets", () => {
+  it("judges the weight of the best set by estimated max, so a heavy single or a failed top set doesn't set it", () => {
     const sets = [set(100, 3, null, "warmup"), set(80, 10), set(70, 12), set(50, 20, null, "drop")];
     expect(suggestLoad(sets, null, range, "barbell")).toMatchObject({ kind: "up", kg: 82.5, lastKg: 80 });
+    const single = [set(90, 2), set(75, 10), set(75, 10), set(75, 10)];
+    expect(suggestLoad(single, null, range, "barbell")).toMatchObject({ kind: "up", kg: 77.5, lastKg: 75 });
+    const fell = [set(80, 4), set(70, 9), set(70, 8)];
+    expect(suggestLoad(fell, null, range, "barbell")).toMatchObject({ kind: "hold", kg: 70, reps: [10, 9] });
   });
 
-  it("eases off about 10% after missing the bottom of the range twice running", () => {
+  it("eases off about 10% after missing the bottom of the range twice running, with reps for the new weight", () => {
     const missed = [set(100, 6), set(100, 5)];
     expect(suggestLoad(missed, null, range, "barbell")!.kind).toBe("hold");
     expect(suggestLoad(missed, [set(100, 7)], range, "barbell")!.kind).toBe("hold");
     expect(suggestLoad(missed, [set(97.5, 5)], range, "barbell")!.kind).toBe("hold");
     const ease = suggestLoad(missed, [set(100, 5), set(100, 4)], range, "barbell");
-    expect(ease).toEqual({ kind: "ease", kg: 90, change: -10, reps: null, lastKg: 100 });
+    expect(ease).toEqual({ kind: "ease", kg: 90, change: -10, reps: [8, 6], more: false, lastKg: 100 });
     expect(suggestionLine(ease!, range)).toBe("Try 90 kg, down 10: short of the range twice");
     // At least one step, and never to nothing.
     expect(suggestLoad([set(12, 4)], [set(12, 4)], range, "dumbbell")).toMatchObject({ kind: "ease", kg: 10, change: -2 });
     expect(suggestLoad([set(2, 4)], [set(2, 4)], range, "dumbbell")!.kind).toBe("hold");
+  });
+
+  it("keeps the weight in a lighter week and takes the reps that leave its reps in reserve", () => {
+    const lighter = { ...range, rir: 4, lighter: true };
+    const week = suggestLoad([set(100, 9, 1), set(100, 8, 1)], null, lighter, "barbell");
+    expect(week).toEqual({ kind: "lighter", kg: 100, change: 0, reps: [6, 5], more: false, lastKg: 100 });
+    expect(suggestionLine(week!, lighter)).toBe("Lighter week: stay at 100 kg for 6, 5 reps");
+    // Even after reaching the top: no step up in a lighter week.
+    expect(suggestLoad([set(100, 10, 1)], null, lighter, "barbell")).toMatchObject({ kind: "lighter", kg: 100, reps: [7] });
+    expect(suggestLoad([set(100, 2, 0)], null, lighter, "barbell")!.reps).toEqual([1]);
   });
 
   it("halves a bar's or a stack's step when easing in or when a step is over 10%; dumbbells and bells can't", () => {
@@ -76,5 +142,11 @@ describe("load suggestions", () => {
     expect(suggestLoad([set(0, 12)], null, range, "barbell")).toBeNull();
     expect(suggestLoad([set(20, 10, null, "warmup")], null, range, "barbell")).toBeNull();
     expect(suggestLoad([set(10, 12)], null, range, "body only")).toBeNull();
+  });
+
+  it("gives each working set its reps, and a set past the last the last one's", () => {
+    expect(suggestedReps({ reps: [10, 9] }, 0)).toBe(10);
+    expect(suggestedReps({ reps: [10, 9] }, 3)).toBe(9);
+    expect(suggestedReps({ reps: [] }, 0)).toBeNull();
   });
 });

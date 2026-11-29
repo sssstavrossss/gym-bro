@@ -8,7 +8,7 @@ export interface LoggedSet {
   rir: number | null;
 }
 
-/** What the exercise aims for: a plan's target, or the default range for a free workout (no effort target). */
+/** What the exercise aims for: a plan's target, or a range for a free workout (no effort target). */
 export interface LoadTarget {
   repMin: number;
   repMax: number;
@@ -16,9 +16,11 @@ export interface LoadTarget {
   rir: number | null;
   /** The plan's first weeks of Ease in: half steps. */
   easing: boolean;
+  /** The plan's lighter week: the same weight, stopping further from failure. */
+  lighter?: boolean;
 }
 
-export type SuggestionKind = "up" | "hold" | "ease";
+export type SuggestionKind = "up" | "hold" | "ease" | "lighter";
 
 export interface LoadSuggestion {
   kind: SuggestionKind;
@@ -26,8 +28,13 @@ export interface LoadSuggestion {
   kg: number;
   /** The change from last time, in kg (0 for hold). */
   change: number;
-  /** Reps to start from after a step up: the bottom of the range. Null keeps last time's. */
-  reps: number | null;
+  /**
+   * The reps to aim for on each working set, in order: last time's sets at that weight, worked out again for the new
+   * weight and effort. A set past the last one takes the last.
+   */
+  reps: number[];
+  /** Hold: whether any set is asked for more reps than last time. */
+  more: boolean;
   /** The weight last time, for the line. */
   lastKg: number;
 }
@@ -51,50 +58,114 @@ export function loadStep(equipment: string | null | undefined): number | null {
   return STEPS[equipment ?? ""] ?? null;
 }
 
+type Range = { repMin: number; repMax: number };
+
 /** Compounds aim for 6–10 reps, isolation for 10–15 (docs/training.md → Rules). */
-export function defaultRange(mechanic: string | null | undefined): { repMin: number; repMax: number } {
+export function defaultRange(mechanic: string | null | undefined): Range {
   return mechanic === "compound" ? { repMin: 6, repMax: 10 } : { repMin: 10, repMax: 15 };
 }
 
+/** The ranges a free workout can settle on, by the reps done. Each top is the next one's bottom. */
+const RANGES: readonly Range[] = [
+  { repMin: 3, repMax: 6 },
+  { repMin: 6, repMax: 10 },
+  { repMin: 10, repMax: 15 },
+  { repMin: 15, repMax: 20 },
+  { repMin: 20, repMax: 30 },
+];
+
 /**
- * The rep range and effort an exercise progresses against: the plan's target, else the default for the kind of lift.
- * Null for anything not weight × reps, and for a plan's timed hold.
+ * The range for reps done: `usual` when they're in it, else the first range that holds them. At a top that is also
+ * the next range's bottom, the lower range wins, so reaching the top steps the weight up rather than moving the range.
+ */
+export function rangeFor(reps: number, usual: Range): Range {
+  if (reps >= usual.repMin && reps <= usual.repMax) return usual;
+  return RANGES.find((range) => reps <= range.repMax) ?? RANGES[RANGES.length - 1];
+}
+
+/**
+ * The rep range and effort an exercise progresses against. Null for anything not weight × reps, and for a plan's
+ * timed hold.
+ * - In a plan workout: the plan's target.
+ * - In a free workout: the plan's range for the same exercise when the plan has it (`planned`), else the range last
+ *   time's reps were in (the middle set of the ones judged), else the default for the kind of lift. No effort target.
  */
 export function loadTargetOf(
-  target: { repMin: number | null; repMax: number | null; seconds: number | null; rir: number; easing?: boolean } | null | undefined,
+  target: { repMin: number | null; repMax: number | null; seconds: number | null; rir: number; easing?: boolean; lighter?: boolean } | null | undefined,
   measure: string,
   mechanic: string | null | undefined,
+  last?: readonly LoggedSet[] | null,
+  planned?: { repMin: number | null; repMax: number | null } | null,
 ): LoadTarget | null {
   if (measure !== "weight_reps" || target?.seconds != null) return null;
-  if (target?.repMin != null && target.repMax != null) return { repMin: target.repMin, repMax: target.repMax, rir: target.rir, easing: !!target.easing };
-  return { ...defaultRange(mechanic), rir: null, easing: false };
+  if (target?.repMin != null && target.repMax != null) {
+    return { repMin: target.repMin, repMax: target.repMax, rir: target.rir, easing: !!target.easing, ...(target.lighter ? { lighter: true } : {}) };
+  }
+  const free = { rir: null, easing: false };
+  if (planned?.repMin != null && planned.repMax != null && planned.repMin < planned.repMax) return { repMin: planned.repMin, repMax: planned.repMax, ...free };
+  const usual = defaultRange(mechanic);
+  const judged = last ? judgedSets(last) : null;
+  if (!judged) return { ...usual, ...free };
+  const reps = judged.sets.map((set) => set.reps).sort((a, b) => a - b);
+  return { ...rangeFor(reps[Math.floor((reps.length - 1) / 2)], usual), ...free };
 }
+
+type Row = { kg: number; reps: number; rir: number | null };
 
 /** Working sets with a weight and reps. */
-function working(sets: readonly LoggedSet[]): { kg: number; reps: number; rir: number | null }[] {
-  return sets.flatMap((set) => (set.type === "working" && set.kg != null && set.kg > 0 && set.reps != null ? [{ kg: set.kg, reps: set.reps, rir: set.rir }] : []));
+function working(sets: readonly LoggedSet[]): Row[] {
+  return sets.flatMap((set) => (set.type === "working" && set.kg != null && set.kg > 0 && set.reps != null && set.reps > 0 ? [{ kg: set.kg, reps: set.reps, rir: set.rir }] : []));
 }
 
-/** The heaviest working weight, and the sets done at it. */
-function topSets(sets: readonly LoggedSet[]) {
+/** Past this many reps the estimate drifts (lib/records.ts MAX_REPS). */
+const SCORE_REPS = 20;
+
+/** Epley with reps in reserve, kg × (1 + (reps + RIR) / 30); no RIR counts as `assumed`. */
+function estimatedMax(row: Row, assumed: number): number {
+  return row.kg * (1 + (Math.min(row.reps, SCORE_REPS) + Math.max(0, row.rir ?? assumed)) / 30);
+}
+
+/**
+ * The weight to judge: the one of the set with the best estimated max (the heavier one on a tie), and the sets done
+ * at it. So a heavy single before the real work, or a heavier set that fell apart, doesn't set the weight.
+ */
+function judgedSets(sets: readonly LoggedSet[]): { kg: number; sets: Row[] } | null {
   const rows = working(sets);
   if (!rows.length) return null;
-  const kg = Math.max(...rows.map((row) => row.kg));
-  return { kg, sets: rows.filter((row) => row.kg === kg) };
+  let best = rows[0];
+  for (const row of rows) {
+    const score = estimatedMax(row, 0);
+    const bestScore = estimatedMax(best, 0);
+    if (score > bestScore + 1e-9 || (Math.abs(score - bestScore) <= 1e-9 && row.kg > best.kg)) best = row;
+  }
+  return { kg: best.kg, sets: rows.filter((row) => row.kg === best.kg) };
 }
 
-const missed = (top: NonNullable<ReturnType<typeof topSets>>, target: LoadTarget) => top.sets.some((set) => set.reps < target.repMin);
+/** The reps at `kg` that leave `rir` in reserve, from a set done: Epley turned round. */
+function repsAt(row: Row, assumed: number, kg: number, rir: number): number {
+  return Math.floor(30 * (estimatedMax(row, assumed) / kg - 1) - rir + 1e-6);
+}
+
+const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value));
 
 /** To the nearest 0.25 kg, the finest a set is saved to. */
 const quarter = (kg: number) => Math.round(kg * 4) / 4;
 
+/** Reps in reserve left on every set with room to spare: two over the target (2 in a free workout). */
+const SPARE = 2;
+
 /**
- * The next session's weight from the last one (and the one before):
- * - every set at the top weight reached the top of the range, at or under the target effort: one step up;
- * - a set missed the bottom of the range for the second time running at this weight or more: about 10% down;
- * - otherwise the same weight.
- * The step is the kit's smallest. On a bar or a stack it's halved when easing in, or when it would be more than 10%.
- * Null when there's nothing to go on: no weighted working sets last time, or kit that doesn't step.
+ * The next session's weight and reps from the last one (and the one before). The sets judged are those at the weight
+ * of last time's best set by estimated max.
+ * - Every set reached the top of the range, at or under the target effort: one step up. Two steps when every set
+ *   left 2 more in reserve than the target (2 in a free workout) and two steps stay within 10%.
+ * - A set missed the bottom of the range for the second time running at this weight or more: about 10% down.
+ * - A plan's lighter week: the same weight, with the reps that leave its reps in reserve.
+ * - Otherwise the same weight, and a rep more on each set below the top, unless it was all-out (RIR 0).
+ * Reps come from each set's estimated max at the new weight and effort, inside the range, so a step up from 80 × 12
+ * suggests about 10, not the bottom of the range. The step is the kit's smallest; on a bar or a stack it's halved
+ * when easing in, or when it would be more than 10%. Null when there's nothing to go on: no weighted working sets
+ * last time, or kit that doesn't step.
  */
 export function suggestLoad(
   last: readonly LoggedSet[],
@@ -103,33 +174,72 @@ export function suggestLoad(
   equipment: string | null | undefined,
 ): LoadSuggestion | null {
   const step = loadStep(equipment);
-  const top = topSets(last);
+  const top = judgedSets(last);
   if (step == null || !top) return null;
-  const halves = HALVES.has(equipment ?? "");
-  const up = halves && (target.easing || step > top.kg * 0.1) ? step / 2 : step;
-  const reachedTop = top.sets.every((set) => set.reps >= target.repMax && (target.rir == null || set.rir == null || set.rir >= target.rir));
-  if (reachedTop) return { kind: "up", kg: quarter(top.kg + up), change: up, reps: target.repMin, lastKg: top.kg };
+  const kg = top.kg;
+  // A set with no RIR is taken as on target; one in a free workout as 2 short of failure. Before a lighter week, the
+  // week was at 1.
+  const assumed = target.lighter ? 1 : target.rir ?? 2;
+  // The effort to aim for: the target's, or in a free workout the same as last time.
+  const aim = (row: Row) => target.rir ?? row.rir ?? assumed;
+  const at = (to: number, low: number) => top.sets.map((row) => clamp(repsAt(row, assumed, to, aim(row)), low, target.repMax));
 
-  const before = earlier ? topSets(earlier) : null;
-  if (missed(top, target) && before && before.kg >= top.kg && missed(before, target)) {
-    const down = Math.max(step, Math.round((top.kg * 0.1) / step) * step);
-    const kg = quarter(top.kg - down);
-    if (kg > 0) return { kind: "ease", kg, change: -down, reps: null, lastKg: top.kg };
+  if (target.lighter) {
+    return { kind: "lighter", kg, change: 0, reps: top.sets.map((row) => clamp(repsAt(row, assumed, kg, target.rir ?? 4), 1, Math.min(row.reps, target.repMax))), more: false, lastKg: kg };
   }
-  return { kind: "hold", kg: top.kg, change: 0, reps: null, lastKg: top.kg };
+
+  const halves = HALVES.has(equipment ?? "");
+  const one = halves && (target.easing || step > kg * 0.1) ? step / 2 : step;
+  const reachedTop = top.sets.every((row) => row.reps >= target.repMax && (target.rir == null || row.rir == null || row.rir >= target.rir));
+  if (reachedTop) {
+    const spare = !target.easing && top.sets.every((row) => row.rir != null && row.rir >= (target.rir ?? SPARE) + SPARE);
+    const up = spare && one * 2 <= kg * 0.1 ? one * 2 : one;
+    const to = quarter(kg + up);
+    return { kind: "up", kg: to, change: up, reps: at(to, target.repMin), more: false, lastKg: kg };
+  }
+
+  const before = earlier ? judgedSets(earlier) : null;
+  const missed = (sets: Row[]) => sets.some((row) => row.reps < target.repMin);
+  if (missed(top.sets) && before && before.kg >= kg && missed(before.sets)) {
+    const down = Math.max(step, Math.round((kg * 0.1) / step) * step);
+    const to = quarter(kg - down);
+    // Sets that fell short were likely all-out: a set with no RIR counts as 0 here.
+    const reps = top.sets.map((row) => clamp(repsAt(row, 0, to, target.rir ?? row.rir ?? 0), target.repMin, target.repMax));
+    if (to > 0) return { kind: "ease", kg: to, change: -down, reps, more: false, lastKg: kg };
+  }
+
+  const reps = top.sets.map((row) => {
+    if (row.reps >= target.repMax || row.rir === 0) return row.reps;
+    return Math.min(target.repMax, Math.max(row.reps + 1, repsAt(row, assumed, kg, aim(row))));
+  });
+  return { kind: "hold", kg, change: 0, reps, more: reps.some((value, index) => value > top.sets[index].reps), lastKg: kg };
+}
+
+/** The reps for working set `index` (0 is the first working set). */
+export function suggestedReps(suggestion: Pick<LoadSuggestion, "reps">, index: number): number | null {
+  return suggestion.reps.length ? suggestion.reps[Math.min(index, suggestion.reps.length - 1)] : null;
 }
 
 const kgText = (kg: number) => `${Number(kg.toFixed(2))} kg`;
+
+/** "9 reps a set" when they're all the same, else "10, 9, 9 reps". */
+function repsText(reps: readonly number[]): string {
+  return reps.every((value) => value === reps[0]) ? `${reps[0]} ${reps[0] === 1 ? "rep" : "reps"} a set` : `${reps.join(", ")} reps`;
+}
 
 /** The line under an exercise's target: "Try 62.5 kg, up 2.5: every set reached 10 last time". */
 export function suggestionLine(suggestion: LoadSuggestion, target: Pick<LoadTarget, "repMax">): string {
   switch (suggestion.kind) {
     case "up":
-      return `Try ${kgText(suggestion.kg)}, up ${Number(suggestion.change.toFixed(2))}: every set reached ${target.repMax} last time`;
+      return `Try ${kgText(suggestion.kg)} for ${repsText(suggestion.reps)}, up ${Number(suggestion.change.toFixed(2))}: every set reached ${target.repMax} last time`;
     case "ease":
       return `Try ${kgText(suggestion.kg)}, down ${Number((-suggestion.change).toFixed(2))}: short of the range twice`;
+    case "lighter":
+      return `Lighter week: stay at ${kgText(suggestion.kg)} for ${repsText(suggestion.reps)}`;
     case "hold":
-      return `Stay at ${kgText(suggestion.kg)} until every set reaches ${target.repMax}`;
+      return suggestion.more
+        ? `Stay at ${kgText(suggestion.kg)} and aim for ${repsText(suggestion.reps)}`
+        : `Stay at ${kgText(suggestion.kg)} until every set reaches ${target.repMax}`;
   }
 }
 

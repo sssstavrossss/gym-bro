@@ -63,15 +63,17 @@ test("a plan workout suggests each lift's weight from the last two times, and ti
 
   const benchSet = setRow(workout, bench, 0);
   // The exercise's menu, from its photo on the rail, says what to lift and why.
-  await expect((await exerciseMenu(page, bench)).locator('[data-load-suggestion="up"]')).toHaveText("Try 62.5 kg, up 2.5: every set reached 10 last time");
+  await expect((await exerciseMenu(page, bench)).locator('[data-load-suggestion="up"]')).toHaveText("Try 62.5 kg for 8, 8, 9 reps, up 2.5: every set reached 10 last time");
   await closeMenu(page);
   // The suggestion is the set's grey hint, and ticking it off takes it.
   await expect(benchSet.getByLabel("Set 1, kg")).toContainText("62.5");
-  await expect(benchSet.getByLabel("Set 1, Reps")).toContainText("6");
+  // The reps are worked out for the new weight, not the bottom of the range.
+  await expect(benchSet.getByLabel("Set 1, Reps")).toContainText("8");
+  await expect(setRow(workout, bench, 2).getByLabel("Set 3, Reps")).toContainText("9");
   await benchSet.getByRole("button", { name: "Set 1 done" }).click();
   await expect(benchSet).toHaveAttribute("data-done", "");
   await expect(benchSet.getByLabel("Set 1, kg")).toContainText("62.5");
-  await expect(benchSet.getByLabel("Set 1, Reps")).toContainText("6");
+  await expect(benchSet.getByLabel("Set 1, Reps")).toContainText("8");
 
   await workout.locator(`[data-workout-exercise="${row}"]`).getByRole("button").first().click();
   await expect(workout.locator(`[data-workout-exercise="${row}"][data-open]`)).toBeVisible();
@@ -83,4 +85,23 @@ test("a plan workout suggests each lift's weight from the last two times, and ti
   await expect(press.locator('[data-load-suggestion="first"]')).toHaveText("First time: pick a weight that leaves about 3 reps");
   await expect(press.locator('[data-info="standing-military-press"]')).not.toContainText("· First time");
   await closeMenu(page);
+});
+
+test("a free workout learns the range from the reps done, and asks for a rep more at the same weight", async ({ page }) => {
+  await page.goto("/");
+  const { oid, zone, days } = await setup(page);
+  // Leg press at 80 kg for 12, 12, 11: past a compound's usual 6–10, so the range is 10–15 and the weight stays.
+  const legPress = "leg-press";
+  const sets = [set(legPress, 80, 12, 2), set(legPress, 80, 12, 2), set(legPress, 80, 11, 2)];
+  const saved = await page.request.put(`/api/workouts/${crypto.randomUUID()}`, { headers: headers(oid), data: { date: days[1], timeZone: zone, name: "Legs", kind: "strength", status: "done", sets } });
+  expect(saved.ok(), await saved.text()).toBeTruthy();
+
+  await page.goto("/train");
+  await page.locator("[data-start-workout]").getByRole("button", { name: "Repeat Legs", exact: true }).click();
+  const workout = page.getByRole("dialog", { name: "Legs" });
+  await expect((await exerciseMenu(page, legPress)).locator('[data-load-suggestion="hold"]')).toHaveText("Stay at 80 kg and aim for 13, 13, 12 reps");
+  await closeMenu(page);
+  await expect(setRow(workout, legPress, 0).getByLabel("Set 1, kg")).toContainText("80");
+  await expect(setRow(workout, legPress, 0).getByLabel("Set 1, Reps")).toContainText("13");
+  await expect(setRow(workout, legPress, 2).getByLabel("Set 3, Reps")).toContainText("12");
 });
