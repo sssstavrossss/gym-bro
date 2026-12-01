@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ExerciseItem } from "../src/lib/exercises";
-import { inferDay, PICKER_FILTER, pickerResults, pickerTitle, rankPicks, shortName } from "../src/lib/exercisePicker";
+import { inferDay, PICKER_FILTER, pickerResults, pickerTitle, rankPicks, shortName, trayPages } from "../src/lib/exercisePicker";
 
 const item = (id: string, primaryMuscles: string[], extra: Partial<ExerciseItem> = {}): ExerciseItem => ({
   id, name: id.replace(/-/g, " "), category: "strength", equipment: "barbell", level: "beginner", mechanic: null, force: null,
@@ -85,5 +85,29 @@ describe("shortName", () => {
     expect(shortName("Barbell Bench Press - Medium Grip")).toBe("Bench Press");
     expect(shortName("Dumbbell Shoulder Press")).toBe("Shoulder Press");
     expect(shortName("Pullups (Neutral)")).toBe("Pullups");
+  });
+});
+
+describe("trayPages", () => {
+  it("has the day's page, one for each of its muscles, Recent and New to you, each without what the workout has", () => {
+    const pages = trayPages(library, "push", ["dumbbell-flyes", "barbell-curl"], new Set(["barbell-bench-press-medium-grip"]));
+    expect(pages.map((page) => `${page.id}:${page.label}`)).toEqual(["day:Push day", "chest:Chest", "shoulders:Shoulders", "triceps:Triceps", "recent:Recent", "new:New to you"]);
+    const of = (id: string) => pages.find((page) => page.id === id)!.picks.map((each) => each.id);
+    // Yours for the day first; no stretches, nothing the workout has.
+    expect(of("day")[0]).toBe("dumbbell-flyes");
+    expect(of("day")).not.toContain("barbell-bench-press-medium-grip");
+    expect(of("day")).not.toContain("chest-stretch");
+    expect(of("chest")).toEqual(["dumbbell-flyes", "aaa-chest-thing"]);
+    // Recent is anything done, newest first, whatever the day.
+    expect(of("recent")).toEqual(["dumbbell-flyes", "barbell-curl"]);
+    expect(of("new")).not.toContain("dumbbell-flyes");
+  });
+
+  it("keeps to five a page, names a full body day plainly, and leaves out a page with nothing on it", () => {
+    const many = Array.from({ length: 9 }, (_, at) => item(`squat-${at}`, ["quadriceps"]));
+    const pages = trayPages([...library, ...many], "full", [], new Set());
+    expect(pages[0].label).toBe("Full body");
+    expect(pages.every((page) => page.picks.length <= 5)).toBe(true);
+    expect(pages.map((page) => page.id)).not.toContain("recent");
   });
 });

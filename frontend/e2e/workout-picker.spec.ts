@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { addToWorkout } from "./timeline";
+import { addToWorkout, toTools } from "./timeline";
 
 // The picker over the workout (README *Logging a workout* → *Picker*): + Add → Exercise and the Exercise tool open
 // it for their place instead of leaving the workout; a tap adds; its filters narrow the list; typing folds them away.
@@ -43,9 +43,10 @@ test("+ Add → Exercise opens the picker over the workout: its day, filters, a 
   await setup(page);
   await page.goto("/train");
   await page.getByRole("button", { name: "Empty workout" }).click();
-  // An empty workout's + still opens Add exercise, the full screen.
+  // An empty workout's + opens the picker straight away (README *Tray*).
   await addToWorkout(page, "add-exercise");
   const screen = page.getByRole("dialog", { name: "Add exercise" });
+  await expect(screen).toHaveAttribute("data-workout-picker", "");
   await screen.getByLabel("Search exercises").fill("barbell bench press");
   await screen.getByRole("button", { name: "Add Barbell Bench Press - Medium Grip", exact: true }).click();
   await expect(screen).toHaveCount(0);
@@ -114,6 +115,7 @@ test("the Exercise tool opens the picker for its place; ⌄, Esc and Back put it
   // The Exercise tool dropped on the bench press's heading: the picker adds before it.
   const heading = page.locator('[data-timeline] [data-row^="ex:"]').first();
   const box = (await heading.boundingBox())!;
+  await toTools(page);
   const tool = (await page.locator('[data-tool="exercise"]').boundingBox())!;
   await page.mouse.move(tool.x + tool.width / 2, tool.y + tool.height / 2);
   await page.mouse.down();

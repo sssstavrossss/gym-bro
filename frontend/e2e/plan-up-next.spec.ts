@@ -82,6 +82,9 @@ test("Up next: skip with Undo, start the plan workout prefilled, finish it, and 
   const workout = page.getByRole("dialog", { name: "Upper A" });
   await expect(workout).toBeVisible();
   await expect(workout.locator("[data-workout-exercise]")).toHaveCount(upperA.exercises.length);
+  // A plan's workout has the tools alone: no tray of suggestions (README *Tray*).
+  await expect(page.locator('[data-tools] [data-tool="set"]')).toBeVisible();
+  await expect(page.locator("[data-tray-find]")).toHaveCount(0);
   const bench = "barbell-bench-press-medium-grip";
   await expect(workout.locator(`[data-workout-exercise="${bench}"][data-open]`)).toBeVisible();
   await expect((await exerciseMenu(page, bench)).locator(`[data-info="${bench}"]`)).toContainText("6–10 reps · 3 in reserve");

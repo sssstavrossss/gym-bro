@@ -100,7 +100,7 @@ test("A workout: start it, add an exercise, tick off sets, rest, finish, and see
   // Quick start opens the workout on its timeline; + Exercise opens Add exercise.
   await addToWorkout(page, "add-exercise");
   await page.getByRole("dialog", { name: "Add exercise" }).getByLabel("Search exercises").fill("barbell bench press");
-  await page.getByRole("button", { name: "Add Barbell Bench Press - Medium Grip" }).click();
+  await page.getByRole("dialog", { name: "Add exercise" }).getByRole("button", { name: "Add Barbell Bench Press - Medium Grip" }).click();
   await expect(workout.locator(`[data-set][data-exercise="${id}"]`)).toHaveCount(2);
   await expect((await exerciseMenu(page, id)).locator("[data-last-time]")).toContainText("60 kg × 10, 10");
   await closeMenu(page);
@@ -164,6 +164,19 @@ test("History: open a past workout to edit it, delete it with Undo, and log one 
   // Log past: a new workout on a day of your choosing.
   await history.getByRole("button", { name: "Log past" }).click();
   const add = page.getByRole("dialog", { name: "Add exercise" });
+  // Only the exercises scroll, like Add food: the sheet itself has nothing to scroll, and each muscle group's page
+  // scrolls on its own under the search and both rows of chips.
+  await expect(add.locator("[data-exercise]:visible").nth(12)).toBeVisible();
+  // Measured from the sheet body in one go, since the sheet may still be sliding up.
+  const headOffset = () => add.evaluate((d) => Math.round(d.querySelector("[data-exercise-head]")!.getBoundingClientRect().top - d.querySelector(".sheet-body")!.getBoundingClientRect().top));
+  const top = await headOffset();
+  const sheetBody = await add.locator(".sheet-body").evaluate((el) => ({ scroll: el.scrollHeight, client: el.clientHeight }));
+  expect(sheetBody.scroll, "the sheet scrolls, dragging the search and chips with it").toBeLessThanOrEqual(sheetBody.client);
+  const allPage = add.locator('[data-exercise-page="all"]');
+  await allPage.evaluate((el) => { el.scrollTop = 800; });
+  await expect.poll(() => allPage.evaluate((el) => el.scrollTop)).toBeGreaterThan(400);
+  expect(await headOffset()).toBe(top);
+  await expect(add.getByLabel("Search exercises")).toBeInViewport();
   await add.getByLabel("Search exercises").fill("plank");
   await add.locator('[data-exercise="plank"]:visible').click();
   const log = page.getByRole("dialog", { name: "Log a workout" });

@@ -142,3 +142,44 @@ export function pickerTitle(filter: PickerFilter, count: number, before: string 
 export function shortName(name: string): string {
   return name.replace(/ - .*$/, "").replace(/\s*\(.*\)$/, "").replace(/^(Barbell|Dumbbell|Cable|Seated|Standing|Lying|Machine) /, "");
 }
+
+/** A page of the tools' tray on a free workout (README *Tools* → *Tray*): a few exercises to tap or drag in. */
+export interface TrayPage {
+  /** "day", a PICKER_MUSCLES id, "recent" or "new": the same page keeps its id as the workout changes. */
+  id: string;
+  label: string;
+  picks: ExerciseItem[];
+}
+/** As many as fit across the tray's card. */
+export const TRAY_PICKS = 5;
+
+/**
+ * The tray's suggestion pages for the kind of day: yours for it (what you've done for its muscles, then the common
+ * lifts), one for each of its muscles, what you did last, and common lifts for it you've never done. What the
+ * workout has is left out; a page with nothing on it isn't shown.
+ */
+export function trayPages(items: readonly ExerciseItem[], day: PickerDay, done: readonly string[], have: ReadonlySet<string>): TrayPage[] {
+  const lifts = items.filter((item) => LIFTS.has(item.category));
+  const doneSet = new Set(done);
+  const free = (list: readonly ExerciseItem[]) => {
+    const seen = new Set<string>();
+    return list.filter((item) => !have.has(item.id) && !seen.has(item.id) && !!seen.add(item.id)).slice(0, TRAY_PICKS);
+  };
+  const dayMuscles = musclesOf(DAY_MUSCLES[day]);
+  const forDay = rankPicks(lifts.filter((item) => hits(item, dayMuscles)), done);
+  const yours = forDay.filter((item) => doneSet.has(item.id));
+  const byId = new Map(items.map((item) => [item.id, item]));
+  const dayLabel = PICKER_DAYS.find((each) => each.id === day)!.label;
+  const pages: TrayPage[] = [
+    { id: "day", label: day === "full" ? dayLabel : `${dayLabel} day`, picks: free([...yours, ...forDay]) },
+    ...DAY_MUSCLES[day].map((id) => ({
+      id, label: muscleSpec(id)!.label, picks: free(rankPicks(lifts.filter((item) => hits(item, musclesOf([id]))), done)),
+    })),
+    { id: "recent", label: "Recent", picks: free(done.flatMap((id) => byId.get(id) ?? [])) },
+    {
+      id: "new", label: "New to you",
+      picks: free(forDay.filter((item) => !doneSet.has(item.id) && common.has(item.id) && !!item.images && item.category !== "plyometrics")),
+    },
+  ];
+  return pages.filter((page) => page.picks.length > 0);
+}

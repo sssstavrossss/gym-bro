@@ -36,15 +36,14 @@ test("Describe a workout: the words become exercises with their sets ticked off,
   await setup(page);
   await page.goto("/train");
 
-  // An empty workout's + opens Add exercise; Describe is on its header, and ← goes back one screen at a time.
+  // An empty workout's + opens the picker; Describe is on its header, and ← goes back to the workout.
   await page.getByRole("button", { name: "Empty workout" }).click();
   await addToWorkout(page, "add-exercise");
   const add = page.getByRole("dialog", { name: "Add exercise" });
   await add.locator("[data-describe-workout]").click();
   const sheet = page.getByRole("dialog", { name: "Describe a workout" });
   await expect(sheet).toBeVisible();
-  await sheet.getByRole("button", { name: "Back to Add exercise" }).click();
-  await add.getByRole("button", { name: "Back to the workout" }).click();
+  await sheet.getByRole("button", { name: "Back to the workout" }).click();
   await expect(page.locator("[data-timeline] [data-timeline-add]")).toBeVisible();
   await addToWorkout(page, "add-exercise");
   await add.locator("[data-describe-workout]").click();

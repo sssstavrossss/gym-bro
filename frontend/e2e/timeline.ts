@@ -10,18 +10,24 @@ export function menu(page: Page): Locator {
 
 /** Taps the timeline's one + and picks `item` from its menu: "add-exercise", "add-set", "add-warmup"… */
 export async function addToWorkout(page: Page, item: string): Promise<void> {
-  // On a workout with no exercise yet there is nothing else to add: + opens Add exercise without a menu.
+  // On a workout with no exercise yet there is nothing else to add: + opens the picker (a live workout) or Add
+  // exercise (a past one) without a menu. With one, it's + → Exercise. An exercise just picked may still be on its
+  // way onto the timeline, so either can come up: go on until the picker or Add exercise is open.
   const add = page.locator("[data-timeline] [data-timeline-add]");
   await expect(add).toBeVisible();
-  if ((await page.locator("[data-timeline] [data-workout-exercise]").count()) === 0) {
-    expect(item, "an empty workout's + only adds an exercise").toBe("add-exercise");
-    // WebKit can drop a tap made while the sheet is still sliding in; tap again until Add exercise opens.
+  if (item === "add-exercise") {
+    const adding = page.getByRole("dialog", { name: "Add exercise" });
+    // WebKit can drop a tap made while the sheet is still sliding in; tap again until it opens.
     await expect(async () => {
-      if (await add.isVisible()) await add.click({ timeout: 1000 });
-      await expect(page.getByRole("dialog", { name: "Add exercise" })).toBeVisible({ timeout: 1000 });
+      if (!(await adding.isVisible())) {
+        if (await menu(page).isVisible()) await menu(page).locator('[data-menu-item="add-exercise"]').click({ timeout: 1000 });
+        else if (await add.isVisible()) await add.click({ timeout: 1000 });
+      }
+      await expect(adding).toBeVisible({ timeout: 1000 });
     }).toPass();
     return;
   }
+  expect(await page.locator("[data-timeline] [data-workout-exercise]").count(), "an empty workout's + only adds an exercise").toBeGreaterThan(0);
   await add.click();
   await menu(page).locator(`[data-menu-item="${item}"]`).click();
   await expect(menu(page)).toHaveCount(0);
@@ -44,4 +50,27 @@ export async function fromExerciseMenu(page: Page, exerciseId: string, item: str
 export async function closeMenu(page: Page): Promise<void> {
   await page.keyboard.press("Escape");
   await expect(menu(page)).toHaveCount(0);
+}
+
+/** On a free workout the tools are the first page of a tray (README *Tray*): turn to them if another page shows. */
+export async function toTools(page: Page): Promise<void> {
+  const chip = page.getByRole("group", { name: "Tray" }).getByRole("button", { name: "Tools", exact: true });
+  const set = page.locator('[data-tools] [data-tool="set"]');
+  // The tray's pages are set again as an exercise comes in, so a tap just then can be lost: tap until the tools show.
+  await expect(async () => {
+    if ((await chip.count()) && !(await set.evaluate((el) => {
+      const box = el.getBoundingClientRect();
+      return box.left >= 0 && box.right <= window.innerWidth;
+    }))) await chip.click({ timeout: 1000 });
+    await expect(set).toBeInViewport({ ratio: 1, timeout: 1000 });
+  }).toPass();
+  // The page glides in: wait until it has come to rest before anything is picked up from it.
+  let last = "";
+  await expect.poll(async () => {
+    const box = await set.boundingBox();
+    const now = box ? `${Math.round(box.x)},${Math.round(box.y)}` : "";
+    const still = now !== "" && now === last;
+    last = now;
+    return still;
+  }, { intervals: [100] }).toBe(true);
 }

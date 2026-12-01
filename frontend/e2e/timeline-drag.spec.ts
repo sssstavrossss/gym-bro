@@ -274,6 +274,8 @@ test("exercises drag by their heading: reordered with Undo, joined, out of a sup
 test("on a touch screen the rows held float over the finger, and the note sits at the top of the timeline", async ({ page, browserName }) => {
   // Touches only Chromium can send (CDP); WebKit runs the same code with a mouse in the tests above.
   test.skip(browserName !== "chromium", "touch drag needs CDP");
+  // Tall enough that the two exercises fit above the tray without scrolling, as this test has always had them.
+  await page.setViewportSize({ width: 390, height: 960 });
   await page.goto("/");
   await setup(page);
   await page.goto("/train");
