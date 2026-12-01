@@ -95,7 +95,7 @@ public static class ExerciseEndpoints
         });
     }
 
-    /// <summary>One exercise in full: the steps, and where it came from.</summary>
+    /// <summary>One exercise in full: the steps, its key points, and where it came from.</summary>
     private static IResult Detail(ClaimsPrincipal principal, string id)
     {
         if (Caller.MissingOid(principal) is { } denied)
@@ -121,6 +121,7 @@ public static class ExerciseEndpoints
             item.PrimaryMuscles,
             item.SecondaryMuscles,
             item.Instructions,
+            keyPoints = ExerciseKeyPoints.For(item.Id),
             item.Images,
             photos = item.Images > 0 ? ExerciseCatalog.PhotoBase : null,
             item.Source,

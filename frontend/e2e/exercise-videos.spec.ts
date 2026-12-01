@@ -56,8 +56,11 @@ test("An exercise's videos sit under its muscles: sorts, a swipe each, play on t
   await expect(caption).toContainText("Form Channel · 1.2M views · 31K likes");
   await expect(squat.locator('[data-video="testvideo01"]')).toContainText("4:05");
 
-  // Under the muscles and over the folded steps, so the thumb reaches them.
+  // Key points first, then the muscles; the videos under them and over the folded steps, so the thumb reaches them.
   const top = async (selector: string) => (await squat.locator(selector).first().boundingBox())!.y;
+  await expect(squat.getByRole("heading", { name: "Key points" })).toBeVisible();
+  expect(await squat.locator("[data-exercise-points] li").count()).toBeGreaterThanOrEqual(3);
+  expect(await top("[data-exercise-points]")).toBeLessThan(await top("[data-exercise-muscles]"));
   expect(await top("[data-exercise-muscles]")).toBeLessThan(await top("[data-exercise-videos]"));
   expect(await top("[data-exercise-videos]")).toBeLessThan(await top("[data-exercise-fold]"));
   await expect(squat.locator("[data-exercise-steps]")).toHaveCount(0);

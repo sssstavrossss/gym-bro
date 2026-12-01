@@ -1571,6 +1571,8 @@ export interface ExercisesResponse {
 
 export interface ExerciseDetail extends ExerciseItem {
   instructions: string[];
+  /** 3 or 4 short cues from the steps, at the top of the how-to card; none when it has no steps. */
+  keyPoints: string[];
   /** The photo folder, or null when the exercise has no photos. */
   photos: string | null;
   source: string;
