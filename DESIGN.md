@@ -2,6 +2,14 @@
 
 These are the rules the app's screens follow. Read this before you add or change anything on screen, and check new work against the list at the end before opening a PR. The token values and the shared classes are listed in README → *Design tokens*.
 
+## What the app is for
+
+Every rule below serves these three. A new screen or control is checked against them first.
+
+- **Dense information without bloat.** Show what the next decision needs, packed tight: a line of numbers rather than a card per number, and a quiet value at the end of a row rather than a row of its own. No decoration, no repeated headings, no empty space for show. When something is added, something is usually taken away.
+- **One operation, as few screens as it takes.** An operation is a workout, a food log, a recipe. It happens in one place, and what's done inside it (pick an exercise, change a set, look up how to do it) comes over that place and goes back to it: a sheet, a menu, a picker. It never becomes a trail of pages. When it does need a second screen, Back returns to the first as it was left (*Back comes back to what was open*).
+- **One thumb first.** Anything done often can be reached and done with the thumb of the hand holding the phone. The main actions sit low, and a drag or a hold does what would otherwise take a trip to a button. This matters most mid-workout, and holds everywhere it can. Whatever pops up by the finger (the actions on a held row) comes up above it, never where the thumb covers it. The layout must work as well for a left thumb as for a right one (#239), so don't build in that the thumb comes from the right.
+
 ## One look everywhere
 
 - **Tokens, not pixels.** Spacing, corners, control sizes and colours come from the tokens in `frontend/src/styles/main.css`. New code never sets its own padding, height, corner or colour in raw numbers. If a token is missing, add it to `main.css` and use it, rather than writing the number in one place.
@@ -59,10 +67,11 @@ These are the rules the app's screens follow. Read this before you add or change
 
 ## Before a PR with UI changes
 
-1. Every new size, gap, corner and colour is a token.
-2. Each new control has the same face height, padding and icon size as the existing control of its kind. Screenshot them side by side: a new pill next to "Done" or "Log weight", a new switch next to Goal's.
-3. Every tap target is at least 44px.
-4. Nothing moves when switching modes, swiping, or loading, or when a value is empty or long.
-5. Check it at the phone width (390px), at the largest text size, and in one non-Mono accent. Don't reuse the class `.preview` or `[data-nutrient-card]` for anything else: `main.css` pins their type near the default size at the largest text size, so the rest of the sheet would grow around them. To check the largest text size, set the system text size (or `html { font-size: 30px }` in a stylesheet), not an inline style on `<html>`: an inline size hides a scoped rule that resizes the root.
-6. In a scoped style, write a text-size rule as `html.dt-xl .thing { … }`, never `:global(html.dt-xl) .thing`: Vue compiles that to a bare `html.dt-xl { … }`, which styles the root instead (a test fails on it).
-7. The README describes the new behaviour, and this file has any new rule.
+1. It holds to *What the app is for*: nothing added for show, no new page inside an operation, and the thumb can reach and do it.
+2. Every new size, gap, corner and colour is a token.
+3. Each new control has the same face height, padding and icon size as the existing control of its kind. Screenshot them side by side: a new pill next to "Done" or "Log weight", a new switch next to Goal's.
+4. Every tap target is at least 44px.
+5. Nothing moves when switching modes, swiping, or loading, or when a value is empty or long.
+6. Check it at the phone width (390px), at the largest text size, and in one non-Mono accent. Don't reuse the class `.preview` or `[data-nutrient-card]` for anything else: `main.css` pins their type near the default size at the largest text size, so the rest of the sheet would grow around them. To check the largest text size, set the system text size (or `html { font-size: 30px }` in a stylesheet), not an inline style on `<html>`: an inline size hides a scoped rule that resizes the root.
+7. In a scoped style, write a text-size rule as `html.dt-xl .thing { … }`, never `:global(html.dt-xl) .thing`: Vue compiles that to a bare `html.dt-xl { … }`, which styles the root instead (a test fails on it).
+8. The README describes the new behaviour, and this file has any new rule.
