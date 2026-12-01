@@ -6,6 +6,7 @@ import SwapList from "./SwapList.vue";
 import Icon from "./Icon.vue";
 import WorkoutTimeline from "./WorkoutTimeline.vue";
 import WorkoutTools from "./WorkoutTools.vue";
+import WorkoutPicker from "./WorkoutPicker.vue";
 import WorkoutDescribe from "./WorkoutDescribe.vue";
 import WorkoutTimes from "./WorkoutTimes.vue";
 import { clockTime, exerciseGroups, exerciseSummary, shortDay, timesLabel, undoneSets, workoutStatus, workoutTotals, type WorkoutPart } from "../lib/workout";
@@ -53,6 +54,8 @@ const pastError = ref("");
 const today = computed(() => todayInZone(deviceTimeZone(), new Date(now.value)));
 type View = "log" | "add" | "swap" | "describe";
 const view = ref<View>("log");
+/** On a live workout with an exercise, the picker opens over it for that place instead (README *Picker*). */
+const picking = ref<{ at: { before: string | null; part: WorkoutPart | null } | null } | null>(null);
 /** The screens ← goes back through, latest last: Describe opened from Add exercise goes back to Add exercise. */
 const trail = ref<View[]>([]);
 /** Opens a screen; ← comes back to this one. */
@@ -144,6 +147,7 @@ watch(open, (shown) => {
     closePast();
     resetWorkoutDescribe();
     trail.value = [];
+    picking.value = null;
     place = null;
     letGo();
     return;
@@ -168,16 +172,41 @@ onBeforeUnmount(() => window.clearInterval(timer));
 
 /** Where the Exercise tool was dropped (WorkoutTools): the exercise picked next goes there. */
 const insertAt = ref<{ before: string | null; part: WorkoutPart | null } | null>(null);
+const canPick = computed(() => !!active.value && !past.value && view.value === "log" && active.value.exercises.length > 0);
 function addAt(before: string | null, part: WorkoutPart | null) {
+  if (canPick.value) {
+    picking.value = { at: { before, part } };
+    return;
+  }
   insertAt.value = { before, part };
   go("add");
 }
 function addEnd() {
+  if (canPick.value) {
+    picking.value = { at: null };
+    return;
+  }
   insertAt.value = null;
   go("add");
 }
+const showPicker = computed(() => !!picking.value && canPick.value && !showSummary.value && !confirming.value);
+/** A tap in the picker: the exercise goes where it was opened for (or at the end), and opens on the timeline. */
+async function pickHere(exerciseId: string) {
+  const at = picking.value?.at ?? null;
+  picking.value = null;
+  const key = await addExercise(exerciseId);
+  if (key && at) placeExercise(key, at.before, at.part);
+  if (!key) return;
+  await nextTick();
+  // As after Add exercise: the one added opens, the others fold as usual.
+  timeline.value?.setFolds([]);
+  void timeline.value?.openRun(key);
+}
 // Kept through Describe and back; dropped once back on the workout.
-watch(view, (next) => { if (next === "log") insertAt.value = null; });
+watch(view, (next) => {
+  if (next === "log") insertAt.value = null;
+  else picking.value = null;
+});
 /** The tools show on the live workout's timeline once it has an exercise. */
 const showTools = computed(() => !!active.value && !past.value && view.value === "log" && !showSummary.value && !confirming.value && active.value.exercises.length > 0);
 
@@ -469,6 +498,10 @@ async function deletePastNow() {
       </div>
       <div v-else class="toolfoot">
         <WorkoutTools v-if="showTools" :timeline="(timeline as any)" :exercises="active.exercises" :workout-id="active.id" @exercise="addAt" />
+        <WorkoutPicker
+          v-if="showPicker" :exercises="active.exercises" :before="picking?.at?.before ?? null" :describe="describe.available"
+          @pick="pickHere" @close="picking = null" @describe="picking = null; startDescribe()"
+        />
         <div class="row endacts" data-workout-end>
           <button type="button" class="btn secondary t-bodys" data-workout-discard @click="discard"><Icon name="trash" :size="16" /> Discard</button>
           <button type="button" class="btn primary t-bodys fill" :disabled="workout.saving" data-workout-end-now @click="finish()">
