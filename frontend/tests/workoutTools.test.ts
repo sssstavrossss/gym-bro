@@ -74,8 +74,23 @@ describe("warm-ups dragged in", () => {
     expect(found[0]).toMatchObject({ row: "ex:row", edge: "bottom", note: "Warm up for Bent Over Barbell Row", shadow: { tag: "up to 60 kg" }, action: { type: "warmup", exercise: "row" } });
   });
 
-  it("not where there are warm-ups already, in a warm-up part, or in a superset", () => {
-    expect(spots("warmup", [ex("bench", [todo(40, 8, "warmup"), todo(80, 8)])])).toEqual([]);
+  it("add one more after the warm-ups already there, done or not, until a working set is done", () => {
+    const bench = ex("bench", [done(40, 8, "warmup"), todo(60, 5, "warmup"), todo(80, 8)]);
+    const found = spots("warmup", [bench]);
+    expect(found).toHaveLength(1);
+    // Under the last warm-up's rest, where the work starts.
+    expect(found[0]).toMatchObject({ row: "pause:bench:1", edge: "bottom", note: "One more warm-up for Barbell Bench Press", shadow: { icon: "flame", text: "One more warm-up" }, action: { type: "warmup", exercise: "bench" } });
+    expect(spots("warmup", [ex("bench", [todo(40, 8, "warmup"), todo(80, 8)])])).toHaveLength(1);
+    expect(spots("warmup", [ex("bench", [done(40, 8, "warmup"), done(80, 8), todo(80, 8)])])).toEqual([]);
+  });
+
+  it("with warm-ups, on the heading while the exercise is folded", () => {
+    const bench = ex("bench", [todo(40, 8, "warmup"), todo(80, 8)]);
+    const rows = timelineRows({ exercises: [bench], live: true, started: true, resting: false, isOpen: () => false });
+    expect(toolSpots("warmup", rows, [bench], context)[0]).toMatchObject({ row: "ex:bench", edge: "bottom" });
+  });
+
+  it("not in a warm-up part or in a superset", () => {
     expect(spots("warmup", [ex("bench", [todo(80, 8)], { part: "warmup" })])).toEqual([]);
     expect(spots("warmup", [ex("bench", [todo(80, 8)]), ex("row", [todo(60, 8)], { superset: true })])).toEqual([]);
   });
