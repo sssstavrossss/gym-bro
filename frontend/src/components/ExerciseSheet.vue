@@ -10,7 +10,7 @@ import { VIDEO_SORTS, sortVideos, videoEmbed, videoLength, videoMeta, videoPage,
 import { exercises } from "../state/exercises";
 import { closeExercise, ui } from "../ui";
 
-// How to do one exercise: its muscles, then videos low for the thumb (README → Exercise library → How-to videos),
+// How to do one exercise: its key points, its muscles, then videos low for the thumb (README → Exercise library → How-to videos),
 // then the steps in a fold. What the list already knows shows at once; the steps and videos load from the API.
 // Without videos the photos take their place. From a workout or the library it opens over that sheet, which stays
 // open under it.
@@ -111,6 +111,13 @@ const stepsLine = computed(() => {
       </div>
     </template>
     <div v-if="shown" class="col body" data-exercise-sheet>
+      <section v-if="detail?.keyPoints?.length" class="col gap-s" aria-labelledby="exercise-points" data-exercise-points>
+        <h3 id="exercise-points" class="t-label c2 m0">Key points</h3>
+        <ul class="t-body points">
+          <li v-for="point in detail.keyPoints" :key="point"><Icon name="check" :size="14" :sw="2.6" class="tick" /><span>{{ point }}</span></li>
+        </ul>
+      </section>
+
       <section class="row muscles" aria-label="Muscles" data-exercise-muscles>
         <MuscleMap :primary="shown.primaryMuscles" :secondary="shown.secondaryMuscles" />
         <div class="col grow groups">
@@ -220,6 +227,9 @@ const stepsLine = computed(() => {
 .dot.help { background: var(--muscle-help); }
 .tags { flex-wrap: wrap; gap: var(--space-xs); }
 .g2 { gap: var(--space-2xs); min-width: 0; }
+.points { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-s); }
+.points li { display: flex; gap: var(--space-s); align-items: baseline; }
+.tick { color: var(--color-action); flex: none; position: relative; top: 2px; }
 .tnum { font-variant-numeric: tabular-nums; }
 .media { gap: var(--space-xs); }
 .row.sorts { flex-wrap: nowrap; justify-content: safe center; gap: var(--space-xs); overflow-x: auto; scrollbar-width: none; margin-inline: calc(-1 * var(--space-screen)); padding-inline: var(--space-screen); }

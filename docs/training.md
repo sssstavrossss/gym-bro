@@ -73,8 +73,8 @@ After the roadmap:
    The split follows from the days and can be changed. Muscle priorities come later. Equipment presets can be combined (e.g. Dumbbells + Kettlebells). Hybrid/Hyrox isn't offered until phase 6 (not shown greyed out either). There are no starting-strength questions; the first session of an exercise asks for a weight that leaves about 3 reps, and the app learns from there.
 4. **RIR** (reps in reserve) is logged per set. It's pre-filled with the target and can be switched off, but is never required.
 5. **Exercise library.** All of free-exercise-db (public domain, 876 exercises, with photos), plus our own Hyrox and conditioning stations.
-   - A `core` flag marks the well-known lifts. The generator picks from those, and they get our own short cues (Set up / Do / Avoid).
-   - Other exercises keep their original text until their cues are written.
+   - A `core` flag marks the well-known lifts. The generator picks from those.
+   - Every exercise with steps has 3 or 4 key points on its card, written once from its steps and reviewed (README *Key points*). The steps keep their original text, folded under the videos.
    - Videos come from YouTube, found by the exercise's name, kept for everyone up to 30 days and played in the no-cookie player (README *How-to videos*). None is hosted. "More on YouTube" opens a search.
    - Before going public, check where free-exercise-db's photos came from.
 6. **Nutrition is unchanged.** Workouts don't change the calorie target. The weekly recalculation already learns real burn from intake and weight change.

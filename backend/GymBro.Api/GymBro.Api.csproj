@@ -12,6 +12,7 @@
     <EmbeddedResource Include="Profiles\zone-countries.tsv" />
     <EmbeddedResource Include="Training\free-exercise-db.json" />
     <EmbeddedResource Include="Training\gym-bro-exercises.json" />
+    <EmbeddedResource Include="Training\exercise-key-points.json" />
   </ItemGroup>
 
   <ItemGroup>
