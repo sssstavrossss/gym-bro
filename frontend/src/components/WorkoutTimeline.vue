@@ -133,8 +133,14 @@ function springBack(keep: string | null) {
 const rowsOpen = (head: string) => timelineRows({
   exercises: props.exercises, isOpen: (each, current) => each === head || isOpen(each, current), live: props.live, started: !!props.startedAt || !props.live, resting: left.value != null, pastRests: restsShown.value, ended: ended.value,
 });
+/** The runs opened or folded by hand, kept while another screen shows (WorkoutSheet puts the timeline back as it was). */
+const foldState = () => [...overrides];
+function setFolds(kept: readonly (readonly [string, boolean])[]) {
+  overrides.clear();
+  for (const [head, open] of kept) overrides.set(head, open);
+}
 defineExpose({
-  openRun, rows, list, join, editRest, springOpen, springBack, rowsOpen,
+  openRun, rows, list, join, editRest, springOpen, springBack, rowsOpen, folds: foldState, setFolds,
   exerciseRow: (key: string) => list.value?.querySelector<HTMLElement>(`[data-row="ex:${key}"]`) ?? null,
 });
 

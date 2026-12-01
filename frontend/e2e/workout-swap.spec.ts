@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { pick, setRow } from "./dial";
-import { addToWorkout, fromExerciseMenu } from "./timeline";
+import { addToWorkout, exerciseMenu, fromExerciseMenu, menu } from "./timeline";
 
 function headers(oid: string) {
   return { "X-Test-Oid": oid, "X-Test-Name": "Test User", "Content-Type": "application/json" };
@@ -72,4 +72,50 @@ test("Swap an exercise: similar ones first, ticked sets stay, the rest move", as
   // The ticked set stays with the squat.
   await expect(workout.locator('[data-workout-exercise="barbell-squat"]')).toContainText("100 kg × 5");
   await expect(workout.locator('[data-workout-exercise="leg-press"]')).toContainText("2 sets");
+});
+
+test("Back from the swap screen, the timeline is where it was left", async ({ page }) => {
+  await page.goto("/");
+  await setup(page);
+  await page.goto("/train");
+  await page.getByRole("button", { name: "Empty workout" }).click();
+  const adding = page.getByRole("dialog", { name: "Add exercise" });
+  for (const name of ["Barbell Squat", "Leg Press", "Hack Squat", "Dumbbell Bench Press"]) {
+    await addToWorkout(page, "add-exercise");
+    await adding.getByLabel("Search exercises").fill(name.toLowerCase());
+    await adding.getByRole("button", { name: `Add ${name}`, exact: true }).click();
+    await expect(adding).toHaveCount(0);
+  }
+  const workout = page.getByRole("dialog", { name: "Workout" });
+  // Every exercise open, so the timeline is long enough to scroll.
+  for (const id of ["barbell-squat", "leg-press", "hack-squat"]) {
+    const head = workout.locator(`[data-workout-exercise="${id}"]:not([data-open]) .exbtn`);
+    if (await head.count()) await head.click();
+  }
+  // The sheet's own scroller, whatever the screen (the dialog's name changes with it).
+  const body = page.locator(".wsheet .sheet-body");
+  const scrolled = await body.evaluate((el) => {
+    el.scrollTop = Math.round((el.scrollHeight - el.clientHeight) * 0.6);
+    return el.scrollTop;
+  });
+  expect(scrolled).toBeGreaterThan(80);
+  // An exercise whose photo is on screen at that place.
+  const seen = await body.evaluate((el) => {
+    const box = el.getBoundingClientRect();
+    const photo = [...el.querySelectorAll<HTMLElement>("[data-exercise-menu]")].find((each) => {
+      const r = each.getBoundingClientRect();
+      return r.top > box.top + 20 && r.bottom < box.bottom - 120;
+    });
+    return photo?.dataset.exerciseMenu ?? "";
+  });
+  expect(seen).not.toBe("");
+  await exerciseMenu(page, seen);
+  // Where the timeline is as Swap is tapped (opening the menu can bring the photo into view).
+  const left = await body.evaluate((el) => el.scrollTop);
+  expect(left).toBeGreaterThan(80);
+  await menu(page).locator('[data-menu-item="swap"]').click();
+  await expect(page.getByRole("dialog", { name: /^Swap / })).toBeVisible();
+  await page.getByRole("button", { name: "Back to the workout" }).click();
+  await expect(workout.locator("[data-timeline]")).toBeVisible();
+  await expect.poll(() => body.evaluate((el) => el.scrollTop)).toBe(left);
 });

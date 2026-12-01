@@ -33,6 +33,7 @@ import {
 import { distanceText } from "../lib/cardio";
 import { scoreLine } from "../lib/timed";
 import { canDescribe } from "../lib/describeWorkout";
+import { holdScroll, type Holding } from "../lib/scrollPlace";
 import { leftLine, describeLeftShownAt } from "../lib/describe";
 import { connection } from "../state/connection";
 import { describe, loadDescribe } from "../state/describe";
@@ -77,6 +78,34 @@ const backLabel = computed(() => {
   return previous ? BACK_TO[previous] : "Back";
 });
 const timeline = ref<InstanceType<typeof WorkoutTimeline> | null>(null);
+const sheet = ref<InstanceType<typeof BottomSheet> | null>(null);
+// ---- Back on the timeline where it was left (README *Logging a workout*) ----
+/** How far the timeline was scrolled when another screen opened over it, and the runs opened or folded by hand. */
+let place: { y: number; folds: [string, boolean][] } | null = null;
+let holding: Holding | null = null;
+watch(view, (next, previous) => {
+  const body = sheet.value?.body;
+  if (previous === "log" && next !== "log" && body) place = { y: body.scrollTop, folds: timeline.value?.folds() ?? [] };
+}, { flush: "pre" });
+watch(view, (next) => {
+  const body = sheet.value?.body;
+  if (next !== "log" || !place || !body) return;
+  timeline.value?.setFolds(place.folds);
+  holding?.stop();
+  holding = holdScroll(body, place.y);
+  place = null;
+}, { flush: "post" });
+/** A touch or a wheel on the sheet is the person scrolling: the place stops being put back. */
+function letGo() {
+  holding?.stop();
+  holding = null;
+}
+/** The place settled, then `run` (opening the exercise just added or swapped in, which scrolls it into view). */
+async function afterPlace(run: () => void) {
+  await nextTick();
+  await holding?.done;
+  run();
+}
 /** The exercise being swapped, on the swap screen. */
 const swapping = ref<{ key: string; exerciseId: string } | null>(null);
 /** End's check, in the footer where End was tapped: sets not ticked off, or nothing ticked off at all. */
@@ -110,6 +139,8 @@ watch(open, (shown) => {
     closePast();
     resetWorkoutDescribe();
     trail.value = [];
+    place = null;
+    letGo();
     return;
   }
   void loadExercises();
@@ -152,8 +183,7 @@ async function pick(exerciseId: string) {
   if (key && at) placeExercise(key, at.before, at.part);
   timesOpen.value = false;
   home();
-  await nextTick();
-  if (key) void timeline.value?.openRun(key);
+  if (key) await afterPlace(() => void timeline.value?.openRun(key));
 }
 
 const canFind = computed(() => !workoutDescribe.finding && !connection.offline && describe.left > 0 && canDescribe(workoutDescribe.text));
@@ -185,8 +215,7 @@ async function swapTo(exerciseId: string) {
   if (!key) return;
   const name = (id: string) => exerciseItem(id)?.name ?? "Exercise";
   toast(`Swapped ${name(from.exerciseId)} for ${name(exerciseId)}`);
-  await nextTick();
-  void timeline.value?.openRun(key);
+  await afterPlace(() => void timeline.value?.openRun(key));
 }
 
 /** End now, or at the end set on the time card. Sets not ticked off are left out, after asking. */
@@ -292,7 +321,7 @@ async function deletePastNow() {
 </script>
 
 <template>
-  <BottomSheet :open="open" :label="label" full class="wsheet" :class="{ tooled: showTools }" :back="back" @close="closeSheet">
+  <BottomSheet ref="sheet" :open="open" :label="label" full class="wsheet" :class="{ tooled: showTools }" :back="back" @close="closeSheet" @pointerdown.capture="letGo" @wheel.capture.passive="letGo">
     <template #header>
       <div v-if="showSummary" class="row hdr">
         <h2 class="t-head m0 grow">Workout done</h2>
