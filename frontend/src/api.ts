@@ -1600,6 +1600,29 @@ export async function getExercise(id: string): Promise<ExerciseDetail> {
   return cachedJson(`/api/exercises/${encodeURIComponent(id)}`);
 }
 
+/** One how-to video from YouTube (README → Exercise library → How-to videos). Likes are null when hidden. */
+export interface HowToVideo {
+  id: string;
+  title: string;
+  channel: string;
+  seconds: number;
+  views: number;
+  likes: number | null;
+  published: string;
+}
+
+export interface ExerciseVideosResponse {
+  /** False when videos can't be had now (no key, YouTube down or out of quota): the card shows its search link. */
+  available: boolean;
+  /** YouTube's best match first. */
+  videos: HowToVideo[];
+}
+
+/** Not kept for offline: the videos need the network to play anyway. */
+export async function getExerciseVideos(id: string): Promise<ExerciseVideosResponse> {
+  return jsonOrThrow(await request(`/api/exercises/${encodeURIComponent(id)}/videos`));
+}
+
 /** A saved workout (README → Workouts). */
 export interface WorkoutResponse {
   id: string;

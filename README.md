@@ -257,6 +257,7 @@ Fill in:
 | `MATVARETABELLEN_URL` | Official foods.json used by the import. |
 | `ANTHROPIC_API_KEY` | Optional. Turns on Describe a meal. Blank hides it. Never committed. |
 | `DESCRIBE_MODEL` | Optional. The Claude model Describe uses. Default `claude-haiku-5-5`. |
+| `YOUTUBE_API_KEY` | Optional. How-to videos on an exercise's card (YouTube Data API v3). Blank shows the search link alone. Never committed. |
 
 `POSTGRES_HOST=localhost` is for `dotnet run` on the host. Compose overrides the app container's host to `postgres` so the container does not try to talk to itself.
 
@@ -692,6 +693,17 @@ Training is being built in small steps; [docs/training.md](docs/training.md) hol
 
   The app serves them as static files, with `Cache-Control: public, max-age=31536000, immutable`, since the commit is in the path. The API gives that folder as `photos` (on the list, and on an exercise that has photos), so a native app can point it at photos it ships with. For photos in development, run `sh tools/exercise-photos/build.sh backend/GymBro.Api/wwwroot/exercise-photos` (needs git and `cwebp`); the folder is gitignored, and the Vite dev server sends `/exercise-photos` to the API.
 
+### How-to videos
+
+`GET /api/exercises/{id}/videos` gives an exercise's how-to videos from YouTube (`Videos/`): `available`, and up to six videos, best match first, each with its YouTube id, title, channel, length in seconds, views, likes (null when hidden) and when it was published.
+
+- **Kept for everyone.** One row per exercise in `exercise_videos` (migration `20261209090000_AddExerciseVideos`): the exercise id, when it was fetched, and the list as JSON. There is no user on it. The search sends YouTube only the exercise's name ("Barbell Squat exercise form"); who opened it isn't sent or kept.
+- **Fetched when first opened**, then used by everyone for 28 days, then fetched again. YouTube's terms allow keeping its data 30 days, so a list that can't be refreshed by then is deleted, and a sweep every six hours (`VideoSweepHostedService`) deletes any past 30 days that nobody opened. A list with nothing found is kept too, so it isn't searched again each time.
+- **What's kept.** The search asks for 12 embeddable videos with safe search on; then the videos call drops any that aren't public, can't be embedded, are live or over 30 minutes, and keeps the first six.
+- **Quota.** YouTube gives 10,000 units a day; a search costs 100 and the details 1, so about 99 new exercises a day. One search runs at a time, one person can start 30 a day, and after YouTube says no the app waits (an hour when out of quota, a minute otherwise). Meanwhile a kept list still shows, and otherwise `available` is false and the card shows its photos and search link.
+- **Key.** `YOUTUBE_API_KEY` (a YouTube Data API v3 key from Google Cloud). Blank: no videos, `available` false. It's sent in a header, never in a URL. Tests and e2e use `RuleVideoSource`, three made-up videos for every exercise, and never call YouTube.
+- The page's security policy allows thumbnails from `https://i.ytimg.com` and frames from `https://www.youtube-nocookie.com`, and nothing else from YouTube. Nothing from YouTube loads until a card is opened, and the player only on a tap.
+
 ## Workouts
 
 A workout is stored as a session with its sets (`workout_sessions`, `workout_sets`, migration `20261203090000_AddWorkouts`; entities in `Data/`, rules in `Training/WorkoutRules.cs`, endpoints in `Endpoints/WorkoutEndpoints.cs`). The data model is in [docs/training.md](docs/training.md).
@@ -845,11 +857,13 @@ The search button in Train's header opens **Exercises** with the search field re
 
 The list is kept on the device, and an unchanged library costs a 304 on the next visit. Tapping a row opens **how to** (`ExerciseSheet.vue`, `openExercise` in `ui.ts`) over the library, which stays open under it; Esc or × goes back to the list:
 - the name and "Barbell · compound · beginner";
-- the start and end photos side by side;
 - the **body map** (`MuscleMap.vue`, shapes in `lib/muscleMap.ts`): our own front and back drawing, with the main muscles in the action colour and the helping ones in a mix of it. Beside it, **Main** and **Helping** list the same muscles as tags, each with a dot in its map colour. The map is decorative for screen readers, since the tags say the same. It has a shape for each of the 17 muscle groups the library names, and a test fails if the library gains one it can't draw;
-- the numbered steps;
-- a credit line ("Photos and steps: free-exercise-db, public domain", or "Steps written for Gym Bro");
-- **Watch a demo**, which opens a YouTube search for the exercise in a new tab. No video is hosted.
+- the **videos**, low on the card where the thumb reaches them (see *How-to videos*). Five at a time, one a swipe (`SwipePanels`, wrapping), each a thumbnail with its length and a play disc. A tap plays it right there, in YouTube's no-cookie player; closing the card stops it. Over them, centred, the sorts: **Top** (YouTube's best match for the exercise's name), **Rating** (share of views liked, counted only past 10K views), **Views**, **Short** and **New** (`lib/videos.ts`). Under them, the one in view: its title on two lines always, so a swipe never moves what's below, then "Jeff Nippard · 5.3M views · 126K likes" (the share liked under Rating, the year under New), and a quiet ↗ that opens it on YouTube. While they load their room is kept. With none to show (no key, YouTube down or out of quota, nothing found) the start and end photos take their place;
+- **Step by step**, a box that folds: "6 steps, from free-exercise-db" (or "written for Gym Bro") with a chevron disc; tapped, the numbered steps open inside it;
+- a credit line ("Steps: free-exercise-db, public domain · Videos: YouTube", "Photos and steps: free-exercise-db, public domain" when the photos show, or "Steps written for Gym Bro");
+- **More on YouTube**, which opens a YouTube search for the exercise in a new tab.
+
+e2e `exercise-videos.spec.ts`.
 
 The service worker keeps each photo once it has been shown (`gymbro-exercise-photos`), so it shows offline after that. At the largest text sizes the search field, the chips and the rows stay on one line.
 

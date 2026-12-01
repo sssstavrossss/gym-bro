@@ -368,6 +368,29 @@ namespace GymBro.Api.Data.Migrations
                         });
                 });
 
+            modelBuilder.Entity("GymBro.Api.Data.ExerciseVideoList", b =>
+                {
+                    b.Property<string>("ExerciseId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("exercise_id");
+
+                    b.Property<DateTimeOffset>("FetchedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("fetched_at");
+
+                    b.Property<string>("Videos")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("videos");
+
+                    b.HasKey("ExerciseId");
+
+                    b.HasIndex("FetchedAt");
+
+                    b.ToTable("exercise_videos", (string)null);
+                });
+
             modelBuilder.Entity("GymBro.Api.Data.Food", b =>
                 {
                     b.Property<Guid>("Id")

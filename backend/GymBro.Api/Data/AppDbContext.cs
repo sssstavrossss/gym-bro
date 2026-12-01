@@ -45,6 +45,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
 
     public DbSet<MealDescription> MealDescriptions => Set<MealDescription>();
 
+    public DbSet<ExerciseVideoList> ExerciseVideoLists => Set<ExerciseVideoList>();
+
     public DbSet<WorkoutSession> WorkoutSessions => Set<WorkoutSession>();
 
     public DbSet<WorkoutSet> WorkoutSets => Set<WorkoutSet>();
@@ -639,6 +641,14 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
         credit.Property(c => c.Citation).HasColumnName("citation").HasMaxLength(300);
         credit.Property(c => c.ImportedAt).HasColumnName("imported_at");
         credit.Property(c => c.FoodCount).HasColumnName("food_count");
+
+        var videos = modelBuilder.Entity<ExerciseVideoList>();
+        videos.ToTable("exercise_videos");
+        videos.HasKey(v => v.ExerciseId);
+        videos.Property(v => v.ExerciseId).HasColumnName("exercise_id").HasMaxLength(128);
+        videos.Property(v => v.FetchedAt).HasColumnName("fetched_at");
+        videos.Property(v => v.Videos).HasColumnName("videos");
+        videos.HasIndex(v => v.FetchedAt);
 
         var described = modelBuilder.Entity<MealDescription>();
         described.ToTable("meal_descriptions");

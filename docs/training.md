@@ -8,7 +8,7 @@ Shipped so far:
 - The exercise library API: `GET /api/exercises` and `/api/exercises/{id}`, with 884 exercises (free-exercise-db plus our 8 stations), each with a `measure`. See *Exercise library* in the README.
 - Exercise photos: made in the Docker build from the pinned commit, served from `/exercise-photos/f00c92c/<id>/<n>.webp`. The API names the folder, which is where a native app would point at its own copies.
 
-- The Train tab in Log's place, with the exercise library (search, area chips) and the how-to sheet (photos, muscles, steps, Watch a demo). See *Screens* in the README.
+- The Train tab in Log's place, with the exercise library (search, area chips) and the how-to sheet (muscles, YouTube videos with photos as the fallback, steps in a fold, More on YouTube). See *Screens* in the README.
 - The muscle map: our own front and back SVG (`lib/muscleMap.ts`, `MuscleMap.vue`), in the how-to sheet beside Main and Helping. This week and Progress reuse it later.
 
 Phase 1 is done. Phase 2 (log a free workout), shipped so far:
@@ -75,7 +75,7 @@ After the roadmap:
 5. **Exercise library.** All of free-exercise-db (public domain, 876 exercises, with photos), plus our own Hyrox and conditioning stations.
    - A `core` flag marks the well-known lifts. The generator picks from those, and they get our own short cues (Set up / Do / Avoid).
    - Other exercises keep their original text until their cues are written.
-   - "Watch a demo" opens a YouTube search; no video is hosted.
+   - Videos come from YouTube, found by the exercise's name, kept for everyone up to 30 days and played in the no-cookie player (README *How-to videos*). None is hosted. "More on YouTube" opens a search.
    - Before going public, check where free-exercise-db's photos came from.
 6. **Nutrition is unchanged.** Workouts don't change the calorie target. The weekly recalculation already learns real burn from intake and weight change.
 7. **The + fan** gains "Start workout" and "Log a workout". New actions start in "Not in the fan".
