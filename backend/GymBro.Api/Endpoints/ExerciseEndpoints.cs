@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using GymBro.Api.Data;
 using GymBro.Api.Training;
+using GymBro.Api.Videos;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Net.Http.Headers;
 
@@ -21,6 +22,7 @@ public static class ExerciseEndpoints
         api.MapGet("/exercises", List);
         api.MapGet("/exercises/{id}", Detail);
         api.MapGet("/exercises/{id}/swaps", SwapsFor);
+        api.MapGet("/exercises/{id}/videos", VideosFor);
         api.MapPost("/exercises/match", Match);
         return api;
     }
@@ -124,6 +126,27 @@ public static class ExerciseEndpoints
             item.Source,
             licence = item.Source == ExerciseCatalog.FreeExerciseDb ? "Unlicense (public domain)" : "Gym Bro",
         });
+    }
+
+    /// <summary>
+    /// How-to videos for an exercise, from YouTube, kept for everyone up to 30 days (<see cref="ExerciseVideos"/>).
+    /// "available" is false when they can't be had (no key, YouTube out of quota or down): the card shows its search
+    /// link alone.
+    /// </summary>
+    private static async Task<IResult> VideosFor(ClaimsPrincipal principal, string id, ExerciseVideos videos, CancellationToken cancellationToken)
+    {
+        if (Caller.MissingOid(principal) is { } denied)
+        {
+            return denied;
+        }
+
+        if (ExerciseCatalog.Current.Find(id) is not { } item)
+        {
+            return ApiResults.Error(UnknownExercise, StatusCodes.Status404NotFound);
+        }
+
+        var answer = await videos.ForAsync(item.Id, item.Name, Caller.Id(principal), cancellationToken);
+        return Results.Ok(new { available = answer.Available, videos = answer.Videos });
     }
 
     /// <summary>

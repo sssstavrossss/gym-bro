@@ -8,6 +8,7 @@ using GymBro.Api.Foods;
 using GymBro.Api.Hosting;
 using GymBro.Api.Training;
 using GymBro.Api.Users;
+using GymBro.Api.Videos;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
@@ -42,6 +43,9 @@ if (testing || e2e)
     builder.Services.AddSingleton<IWorkoutModel, RuleWorkoutModel>();
     builder.Services.AddSingleton<IRecipePageFetcher, RulePageFetcher>();
     builder.Services.AddSingleton(new DescribeSwitch(true));
+    // Nor YouTube: the same few videos for every exercise.
+    builder.Services.AddSingleton<RuleVideoSource>();
+    builder.Services.AddSingleton<IVideoSource>(services => services.GetRequiredService<RuleVideoSource>());
 }
 else
 {
@@ -51,7 +55,17 @@ else
     builder.Services.AddSingleton<IWorkoutModel, ClaudeWorkoutModel>();
     builder.Services.AddSingleton<IRecipePageFetcher, PublicPageFetcher>();
     builder.Services.AddSingleton(new DescribeSwitch(describe.IsConfigured));
+    builder.Services.AddHttpClient<IVideoSource, YouTubeVideoSource>(client =>
+    {
+        client.BaseAddress = new Uri(YouTubeVideoSource.ApiUrl);
+        client.Timeout = TimeSpan.FromSeconds(8);
+        client.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+    });
 }
+
+builder.Services.Configure<YouTubeOptions>(builder.Configuration.GetSection(YouTubeOptions.SectionName));
+builder.Services.AddSingleton<VideoGate>();
+builder.Services.AddScoped<ExerciseVideos>();
 
 builder.Services.AddScoped<MealDescriber>();
 builder.Services.AddSingleton<OpenFoodFactsGate>();
@@ -81,6 +95,7 @@ builder.Services.AddHttpClient("livsmedelsverket", client =>
 if (!testing && !e2e)
 {
     builder.Services.AddHostedService<MondayReminderHostedService>();
+    builder.Services.AddHostedService<VideoSweepHostedService>();
 }
 
 var database = builder.Configuration.GetSection(DatabaseOptions.SectionName).Get<DatabaseOptions>() ?? new DatabaseOptions();

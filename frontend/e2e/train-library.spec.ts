@@ -31,6 +31,8 @@ async function setup(page: Page) {
 }
 
 test("Train opens the exercise library in a sheet: search, body areas, rows a step at a time, and how to do one", async ({ page }) => {
+  // The how-to's videos are the test server's own; nothing reaches YouTube.
+  await page.route(/^https:\/\/(i\.ytimg\.com|www\.youtube-nocookie\.com)\//, (route) => route.abort());
   await page.goto("/");
   await setup(page);
   await page.goto("/today");
@@ -104,9 +106,12 @@ test("Train opens the exercise library in a sheet: search, body areas, rows a st
 
   const sheet = page.getByRole("dialog", { name: "SkiErg" });
   await expect(sheet).toBeVisible();
+  // The steps sit folded under the videos.
+  await expect(sheet.getByText("3 steps, written for Gym Bro")).toBeVisible();
+  await sheet.getByRole("button", { name: /Step by step/ }).click();
   await expect(sheet.locator("[data-exercise-steps] li")).toHaveCount(3);
-  await expect(sheet.getByText("Steps written for Gym Bro")).toBeVisible();
-  const demo = sheet.getByRole("link", { name: "Watch a demo" });
+  await expect(sheet.getByText("Steps written for Gym Bro · Videos: YouTube")).toBeVisible();
+  const demo = sheet.getByRole("link", { name: "More on YouTube" });
   await expect(demo).toHaveAttribute("href", /youtube\.com\/results\?search_query=SkiErg/);
   await expect(demo).toHaveAttribute("target", "_blank");
 
@@ -132,8 +137,9 @@ test("Train opens the exercise library in a sheet: search, body areas, rows a st
   await expect(muscles.locator('[data-muscle-view="front"] [data-muscle="quadriceps"]')).toHaveClass(/\bmain\b/);
   await expect(muscles.locator('[data-muscle-view="back"] [data-muscle="glutes"]')).toHaveClass(/\bhelp\b/);
   await expect(muscles.locator('[data-muscle-view="front"] [data-muscle="chest"]')).toHaveClass(/\bidle\b/);
+  await squat.getByRole("button", { name: /Step by step/ }).click();
   await expect(squat.locator("[data-exercise-steps] li").first()).toBeVisible();
-  await expect(squat.getByText("Photos and steps: free-exercise-db, public domain")).toBeVisible();
+  await expect(squat.getByText("Steps: free-exercise-db, public domain · Videos: YouTube")).toBeVisible();
 
   // Esc twice: back to the list, then the library closes.
   await page.keyboard.press("Escape");
