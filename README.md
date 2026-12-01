@@ -1,6 +1,12 @@
 # Gym Bro
 
-Gym Bro is a personal nutrition tracker. You open the web app, sign in with Microsoft Entra External ID, and log food against a target. Today, the food log, Progress, saved groups, recipes, and recalculate are in the app. The first visit asks for a profile and a weigh-in before it shows any targets.
+Gym Bro is a personal nutrition and training tracker. You open the web app, sign in with Microsoft Entra External ID, and log food against a target and workouts against a plan. Today, the food log, Progress, saved groups, recipes, recalculate, workouts and training plans are in the app. The first visit asks for a profile and a weigh-in before it shows any targets.
+
+**What it's for.** Three things decide every screen (DESIGN.md → *What the app is for*):
+
+- **Dense information without bloat.** A screen shows what you need for the next decision, packed tight, and nothing for show.
+- **One operation, as few screens as it takes.** An operation is a workout, a food log, a recipe. It is done in one place, and an action inside it doesn't open a page of its own.
+- **One thumb first.** Anything done often can be done with the thumb of the hand holding the phone. This matters most mid-workout, and holds everywhere it can. Left-handed use should be as quick ([#239](https://github.com/sssstavrossss/gym-bro/issues/239)).
 
 ## Architecture
 
