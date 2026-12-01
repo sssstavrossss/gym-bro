@@ -35,6 +35,7 @@ import { distanceText } from "../lib/cardio";
 import { scoreLine } from "../lib/timed";
 import { canDescribe } from "../lib/describeWorkout";
 import { holdScroll, type Holding } from "../lib/scrollPlace";
+import type { PickerFilter } from "../lib/exercisePicker";
 import { leftLine, describeLeftShownAt } from "../lib/describe";
 import { connection } from "../state/connection";
 import { describe, loadDescribe } from "../state/describe";
@@ -55,7 +56,7 @@ const today = computed(() => todayInZone(deviceTimeZone(), new Date(now.value)))
 type View = "log" | "add" | "swap" | "describe";
 const view = ref<View>("log");
 /** On a live workout with an exercise, the picker opens over it for that place instead (README *Picker*). */
-const picking = ref<{ at: { before: string | null; part: WorkoutPart | null } | null } | null>(null);
+const picking = ref<{ at: { before: string | null; part: WorkoutPart | null } | null; start?: Partial<PickerFilter> } | null>(null);
 /** The screens ← goes back through, latest last: Describe opened from Add exercise goes back to Add exercise. */
 const trail = ref<View[]>([]);
 /** Opens a screen; ← comes back to this one. */
@@ -181,9 +182,9 @@ function addAt(before: string | null, part: WorkoutPart | null) {
   insertAt.value = { before, part };
   go("add");
 }
-function addEnd() {
+function addEnd(start?: Partial<PickerFilter>) {
   if (canPick.value) {
-    picking.value = { at: null };
+    picking.value = { at: null, start };
     return;
   }
   insertAt.value = null;
@@ -522,10 +523,10 @@ watch(() => showTools.value, (on) => { if (!on) carrying.value = false; });
       <div v-else class="toolfoot">
         <WorkoutTools
           v-if="showTools" ref="tools" :timeline="(timeline as any)" :exercises="active.exercises" :workout-id="active.id" :tray="trayOn"
-          @exercise="addAt" @carried="carried" @add="(id) => addHere(id, null)" @find="addEnd"
+          @exercise="addAt" @carried="carried" @add="(id) => addHere(id, null)" @find="(start) => addEnd(start)"
         />
         <WorkoutPicker
-          v-if="showPicker" :exercises="active.exercises" :before="picking?.at?.before ?? null" :describe="describe.available" :carrying="carrying"
+          v-if="showPicker" :exercises="active.exercises" :before="picking?.at?.before ?? null" :describe="describe.available" :carrying="carrying" :start="picking?.start"
           @pick="pickHere" @carry="carry" @close="picking = null" @describe="picking = null; startDescribe()"
         />
         <div class="row endacts" data-workout-end>

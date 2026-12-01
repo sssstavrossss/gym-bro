@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ExerciseItem } from "../src/lib/exercises";
-import { inferDay, PICKER_FILTER, pickerResults, pickerTitle, rankPicks, shortName, trayPages } from "../src/lib/exercisePicker";
+import { inferDay, PICKER_FILTER, pickerResults, pickerTitle, rankPicks, shortName, trayFilter, trayPages } from "../src/lib/exercisePicker";
 
 const item = (id: string, primaryMuscles: string[], extra: Partial<ExerciseItem> = {}): ExerciseItem => ({
   id, name: id.replace(/-/g, " "), category: "strength", equipment: "barbell", level: "beginner", mechanic: null, force: null,
@@ -109,5 +109,18 @@ describe("trayPages", () => {
     expect(pages[0].label).toBe("Full body");
     expect(pages.every((page) => page.picks.length <= 5)).toBe(true);
     expect(pages.map((page) => page.id)).not.toContain("recent");
+  });
+});
+
+describe("trayFilter", () => {
+  it("opens the picker on the page's own list", () => {
+    expect(trayFilter("day", "push")).toEqual({ day: "push" });
+    expect(trayFilter("chest", "push")).toEqual({ day: "push", muscle: "chest" });
+    expect(trayFilter("recent", "full")).toEqual({ day: "full", from: "done" });
+    expect(trayFilter("new", "legs")).toEqual({ day: "legs", from: "new" });
+  });
+  it("the tools' page leaves it as it is", () => {
+    expect(trayFilter("tools", "push")).toEqual({});
+    expect(trayFilter("nope", "push")).toEqual({});
   });
 });

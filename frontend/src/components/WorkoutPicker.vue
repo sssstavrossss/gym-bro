@@ -19,8 +19,9 @@ import { doneExercises, exerciseItem, loadHistory, workoutHistory } from "../sta
  * describe: Describe is on, so ✨ opens it from here as it does from Add exercise.
  * carrying: one of its exercises is on its way to the timeline; the picker stays (the finger's events come from it)
  * but can't be seen.
+ * start: the filters it opens on (the tray page's ⌕, `trayFilter`); the day read from the workout otherwise.
  */
-const props = defineProps<{ exercises: readonly DraftExercise[]; before: string | null; describe?: boolean; carrying?: boolean }>();
+const props = defineProps<{ exercises: readonly DraftExercise[]; before: string | null; describe?: boolean; carrying?: boolean; start?: Partial<PickerFilter> }>();
 const emit = defineEmits<{ pick: [string]; close: []; describe: []; carry: [exerciseId: string, x: number, y: number, touch: boolean] }>();
 useBack(() => true, () => emit("close"));
 
@@ -30,6 +31,11 @@ const inferred = computed(() => inferDay(props.exercises.map((each) => exerciseI
 const chosenDay = ref<PickerDay | null>(null);
 const filter = reactive<PickerFilter>({ ...PICKER_FILTER });
 watch(inferred, (day) => { if (!chosenDay.value) filter.day = day; }, { immediate: true });
+if (props.start) {
+  Object.assign(filter, props.start);
+  // A day other than the one read from the workout is picked, as a tap on its chip would.
+  if (props.start.day && props.start.day !== inferred.value) chosenDay.value = props.start.day;
+}
 function chooseDay(day: PickerDay) {
   chosenDay.value = day === inferred.value ? null : day;
   filter.day = day;
@@ -96,14 +102,38 @@ function noScroll(event: TouchEvent) {
 }
 
 // ---- Size: one height whatever it lists, from the bottom of the tools up to under the sheet's header ----
+// What sits at the top of the workout and has to stay readable (the times card and what it says, Describe's note)
+// counts as header while it's in view.
+const HEADER_LIKE = "[data-workout-times], [data-describe-unmatched]";
 const height = ref(0);
+let bodyEl: Element | null = null;
+let bodySizer: ResizeObserver | null = null;
 function measure() {
   const el = root.value;
   const body = el?.closest(".sheet")?.querySelector(".sheet-body");
   if (!el || !body) return;
+  watchBody(body);
   const bottom = el.getBoundingClientRect().bottom;
-  const top = body.getBoundingClientRect().top;
+  let top = body.getBoundingClientRect().top;
+  for (const each of body.querySelectorAll(HEADER_LIKE)) top = Math.max(top, each.getBoundingClientRect().bottom);
   height.value = Math.max(160, Math.min(window.innerHeight * 0.72, bottom - top - 8));
+}
+/** The times card opened or closed, or the workout scrolled under it: measured again. */
+function watchBody(body: Element) {
+  if (body === bodyEl) return;
+  unwatchBody();
+  bodyEl = body;
+  body.addEventListener("scroll", measure, { passive: true });
+  if (typeof ResizeObserver !== "undefined" && body.firstElementChild) {
+    bodySizer = new ResizeObserver(() => measure());
+    bodySizer.observe(body.firstElementChild);
+  }
+}
+function unwatchBody() {
+  bodyEl?.removeEventListener("scroll", measure);
+  bodySizer?.disconnect();
+  bodyEl = null;
+  bodySizer = null;
 }
 watch(typing, () => void nextTick(measure));
 onMounted(() => {
@@ -120,6 +150,7 @@ onBeforeUnmount(() => {
   window.visualViewport?.removeEventListener("resize", measure);
   window.visualViewport?.removeEventListener("scroll", measure);
   root.value?.removeEventListener("touchmove", noScroll);
+  unwatchBody();
   hold.stop();
 });
 function keydown(event: KeyboardEvent) {
@@ -201,7 +232,7 @@ function keydown(event: KeyboardEvent) {
 /* Over the tools, its bottom on theirs; typing, it goes down onto the keyboard over Discard and End. */
 .picker {
   position: absolute; left: 0; right: 0; bottom: calc(100% + var(--space-m) + 8px); z-index: 3; box-sizing: border-box;
-  gap: var(--space-xs); padding: var(--space-2xs) var(--space-s) var(--space-s); border-radius: var(--radius-l);
+  gap: var(--space-xs); padding: var(--space-s); border-radius: var(--radius-l);
   background: var(--color-float, var(--color-surface)); box-shadow: var(--d-float); outline: none;
   animation: picker-in .22s cubic-bezier(.2, .8, .2, 1); -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
 }

@@ -183,3 +183,15 @@ export function trayPages(items: readonly ExerciseItem[], day: PickerDay, done: 
   ];
   return pages.filter((page) => page.picks.length > 0);
 }
+
+/**
+ * What the picker opens on from a tray page's ⌕: the page's own list, as filters ("Chest" picks the chest, "New to
+ * you" the day's lifts you've never done). The tools' page, or one it doesn't know, opens it as it is.
+ */
+export function trayFilter(pageId: string, day: PickerDay): Partial<PickerFilter> {
+  if (pageId === "day") return { day };
+  if (pageId === "recent") return { day, from: "done" };
+  if (pageId === "new") return { day, from: "new" };
+  if (PICKER_MUSCLES.some((each) => each.id === pageId)) return { day, muscle: pageId };
+  return {};
+}

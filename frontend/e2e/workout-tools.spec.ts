@@ -193,11 +193,13 @@ test("a folded exercise opens when a tool waits on it, and folds back unless the
   await expect(rowSets).toHaveCount(0);
 
   // Opened again: it aims inside it at once, not just above it at the end of the bench press, even with the finger
-  // still on its heading. Let go inside it: it stays open, with one more set.
-  await lift(page, "set", at.x, at.y);
+  // still on its heading. Let go inside it: it stays open, with one more set. (Carried to the footer, the tool
+  // scrolled the timeline on its way: the heading is found again.)
+  const back = await middle(heading);
+  await lift(page, "set", back.x, back.y);
   await expect(rowSets.first()).toBeVisible();
   await expect(page.locator("[data-tool-note]")).toContainText("of Bent Over Barbell Row");
-  await page.mouse.move(at.x, at.y - 4, { steps: 2 });
+  await page.mouse.move(back.x, back.y - 4, { steps: 2 });
   await expect(page.locator("[data-tool-note]")).toContainText("of Bent Over Barbell Row");
   const first = await middle(workout.locator('[data-row^="set:"]').filter({ has: page.locator('[data-exercise="bent-over-barbell-row"]') }).first());
   await page.mouse.move(first.x, first.bottom + 6, { steps: 6 });

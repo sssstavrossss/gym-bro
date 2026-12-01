@@ -12,7 +12,7 @@ import { photoUrl, type ExerciseItem } from "../lib/exercises";
 import { holdLift } from "../lib/holdLift";
 import type { TimelineRow } from "../lib/timeline";
 import type { DraftExercise, WorkoutPart } from "../lib/workout";
-import { inferDay, shortName, trayPages } from "../lib/exercisePicker";
+import { inferDay, shortName, trayFilter, trayPages, type PickerFilter } from "../lib/exercisePicker";
 import { carriedSpot, foldedHead, nearestSpot, opensFor, runRows, seeHint, spotsInside, SPRING_MS, TOOLS, toolMark, toolSpots, type HintSeen, type Tool, type ToolAction, type ToolContext, type ToolMark, type ToolSpot } from "../lib/workoutTools";
 import { exercises as library } from "../state/exercises";
 import { doneExercises, exerciseItem, exerciseRest, addWarmups, insertSet, loadHistory, setExercises, setValue, workoutHistory } from "../state/workout";
@@ -39,8 +39,8 @@ const emit = defineEmits<{
   carried: [drop: { exerciseId: string; before: string | null; part: WorkoutPart | null } | null];
   /** A suggestion tapped in the tray: it goes at the end. */
   add: [exerciseId: string];
-  /** The tray's ⌕: the picker, for anything else. */
-  find: [];
+  /** The tray's ⌕: the picker, opened on the page showing (its filters, from `trayFilter`). */
+  find: [start: Partial<PickerFilter>];
 }>();
 
 const context: ToolContext = {
@@ -440,8 +440,15 @@ function down(tool: Tool, event: PointerEvent) {
 function early(event: PointerEvent) {
   if (!pending || event.pointerId !== pending.id) return;
   if (event.type === "pointermove") {
-    if (Math.hypot(event.clientX - pending.x, event.clientY - pending.y) <= 8) return;
+    const dx = event.clientX - pending.x;
+    const dy = event.clientY - pending.y;
+    if (Math.hypot(dx, dy) <= 8) return;
     const { tool, touch } = pending;
+    // A finger going sideways in the tray is turning its page (the browser takes it over): no lift.
+    if (touch && props.tray && Math.abs(dx) > Math.abs(dy)) {
+      stopEarly();
+      return;
+    }
     stopEarly();
     suppressClick = true;
     begin(tool, event.clientX, event.clientY, touch);
@@ -562,7 +569,7 @@ function runAct(act: RowAct, event: MouseEvent) {
         <div v-else class="tchips" :class="{ away: !!drag.tool }">
           <PageChips :pages="panels.map((each) => ({ label: each.label }))" :current="pageAt" :position="position" label="Tray" @pick="turnTo" />
         </div>
-        <button type="button" class="tfind" :class="{ away: !!drag.tool || acting }" aria-label="Find an exercise" data-tray-find @click="emit('find')">
+        <button type="button" class="tfind" :class="{ away: !!drag.tool || acting }" aria-label="Find an exercise" data-tray-find @click="emit('find', trayFilter(pageId, trayDay))">
           <Icon name="search" :size="16" />
         </button>
       </div>
@@ -778,11 +785,14 @@ html.dt-xl .lbl { display: none; }
 .tfind::after { content: ""; position: absolute; inset: -7px; }
 /* While something is carried the line steps aside (kept, so nothing moves): the card says what it does */
 .away { visibility: hidden; }
-.card { position: relative; border-radius: var(--radius-l); background: var(--color-float, var(--color-surface)); box-shadow: var(--d-float); overflow: hidden; }
+/* As tall as the plain strip: its pages bring their own padding, so the card adds none above or below. */
+.card { position: relative; padding-block: 0; border-radius: var(--radius-l); background: var(--color-float, var(--color-surface)); box-shadow: var(--d-float); overflow: hidden; }
 .card .strip { background: none; box-shadow: none; border-radius: 0; }
 /* The chips name the pages: no dots */
 .tpager > :deep(.strip) { display: none; }
 .tpage { box-sizing: border-box; }
+/* In the tray a sideways move on a tool turns the page, as on a suggestion; up (or held) it lifts. */
+.tpage .cell { touch-action: pan-x; }
 .tpage.picks {
   display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); grid-auto-rows: max-content; align-content: center; padding: 4px;
 }

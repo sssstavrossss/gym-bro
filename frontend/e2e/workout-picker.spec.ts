@@ -217,3 +217,33 @@ test("on a touch screen a swipe scrolls the picker, a hold lifts the exercise", 
   await expect(picker).toHaveCount(0);
   await expect.poll(async () => (await order(page)).at(-1)).toBe(id);
 });
+
+test("the picker stays under the times card, so what it says can be read, and its search has room over it", async ({ page }) => {
+  const picker = await withBench(page);
+  // It slides in: wait for it to come to rest.
+  let last = "";
+  await expect.poll(async () => {
+    const now = String(Math.round((await picker.boundingBox())!.y));
+    const still = now === last;
+    last = now;
+    return still;
+  }, { intervals: [150] }).toBe(true);
+  const box = (await picker.boundingBox())!;
+  const head = (await picker.locator(".phead").boundingBox())!;
+  // As much room over the search row as beside it.
+  expect(Math.round(head.y - box.y)).toBe(Math.round(head.x - box.x));
+
+  // The times card opened while it's up: the picker gets shorter, its top under the card.
+  await page.locator("[data-workout-times-chip]").click();
+  const times = page.locator("[data-workout-times]");
+  await expect(times).toBeVisible();
+  await expect.poll(async () => {
+    const card = (await times.boundingBox())!;
+    const now = (await picker.boundingBox())!;
+    return now.y >= card.y + card.height;
+  }).toBe(true);
+  // Closed again, it takes the room back.
+  await page.locator("[data-workout-times-chip]").click();
+  await expect(times).toHaveCount(0);
+  await expect.poll(async () => Math.round((await picker.boundingBox())!.y)).toBe(Math.round(box.y));
+});

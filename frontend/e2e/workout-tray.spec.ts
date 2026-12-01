@@ -113,3 +113,71 @@ test("an empty Quick start's + opens the picker, and a suggestion held is carrie
   await expect.poll(() => order(page)).toEqual([id, bench]);
   await expect(page.locator("[data-tool-about]")).toHaveCount(0);
 });
+
+test("⌕ opens the picker on the page showing, and on a touch screen a tool turns the page sideways and lifts going up", async ({ page, browserName }) => {
+  await page.goto("/");
+  await setup(page);
+  await page.goto("/train");
+  await page.getByRole("button", { name: "Empty workout" }).click();
+  const picker = page.locator("[data-workout-picker]");
+  await page.locator("[data-timeline] [data-timeline-add]").click();
+  await picker.getByLabel("Search exercises").fill("barbell bench press");
+  await picker.getByRole("button", { name: "Add Barbell Bench Press - Medium Grip", exact: true }).click();
+  await expect(picker).toHaveCount(0);
+
+  // On the Chest page, ⌕ opens the picker on chest for the push day.
+  await expect(chips(page).nth(1)).toHaveText("Push day");
+  await chips(page).filter({ hasText: /^Chest$/ }).click();
+  await expect(chips(page).filter({ hasText: /^Chest$/ })).toHaveAttribute("aria-pressed", "true");
+  await page.locator("[data-tray-find]").click();
+  await expect(picker).toBeVisible();
+  await expect(picker.locator('[data-picker-muscle="chest"]')).toHaveAttribute("aria-pressed", "true");
+  await expect(picker.locator('[data-picker-day="push"]')).toHaveAttribute("aria-pressed", "true");
+  await picker.getByRole("button", { name: "Close the picker" }).click();
+  await expect(picker).toHaveCount(0);
+
+  // New to you: the day's lifts never done.
+  await chips(page).filter({ hasText: /^New to you$/ }).click();
+  await page.locator("[data-tray-find]").click();
+  await expect(picker.locator('[data-picker-from="new"]')).toHaveAttribute("aria-pressed", "true");
+  await expect(picker.locator("[data-picker-muscle][aria-pressed=true]")).toHaveCount(0);
+  await picker.getByRole("button", { name: "Close the picker" }).click();
+
+  // From the tools' page it opens as it was: nothing picked but the day.
+  await chips(page).first().click();
+  await expect(page.locator('[data-tools] [data-tool="set"]')).toBeInViewport();
+  await page.locator("[data-tray-find]").click();
+  await expect(picker.locator("[data-picker-muscle][aria-pressed=true], [data-picker-from][aria-pressed=true]")).toHaveCount(0);
+  await picker.getByRole("button", { name: "Close the picker" }).click();
+  await expect(picker).toHaveCount(0);
+
+  if (browserName !== "chromium") return; // the touches below need CDP
+  const cdp = await page.context().newCDPSession(page);
+  const touch = (type: "touchStart" | "touchMove" | "touchEnd", x: number, y: number) =>
+    cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y, id: 1 }] });
+  const tool = (await page.locator('[data-tools] [data-tool="set"]').boundingBox())!;
+  const x = tool.x + tool.width / 2;
+  const y = tool.y + tool.height / 2;
+
+  // Sideways from a tool: the page turns, nothing lifts.
+  await touch("touchStart", x, y);
+  for (let step = 1; step <= 10; step++) await touch("touchMove", x - step * 20, y);
+  await expect(page.locator("[data-tool-note]")).toHaveCount(0);
+  await touch("touchEnd", x - 200, y);
+  await expect(chips(page).first()).not.toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("[data-tool-note]")).toHaveCount(0);
+
+  // Up from a tool: it lifts; back down onto the card, it goes back.
+  await chips(page).first().click();
+  await expect(page.locator('[data-tools] [data-tool="set"]')).toBeInViewport();
+  const again = (await page.locator('[data-tools] [data-tool="set"]').boundingBox())!;
+  const ax = again.x + again.width / 2;
+  const ay = again.y + again.height / 2;
+  await touch("touchStart", ax, ay);
+  for (let step = 1; step <= 6; step++) await touch("touchMove", ax, ay - step * 15);
+  await expect(page.locator("[data-tool-note]")).toBeVisible();
+  for (let step = 5; step >= 0; step--) await touch("touchMove", ax, ay - step * 15);
+  await touch("touchEnd", ax, ay);
+  await expect(page.locator("[data-tool-note]")).toHaveCount(0);
+  await expect(page.locator('[data-timeline] [data-set][data-exercise="barbell-bench-press-medium-grip"]')).toHaveCount(3);
+});
