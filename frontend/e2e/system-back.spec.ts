@@ -45,7 +45,10 @@ test("system Back goes back one screen in the workout sheet, then closes it, the
   await add.locator("[data-describe-workout]").click();
   await expect(page.getByRole("dialog", { name: "Describe a workout" })).toBeVisible();
 
-  // Describe came from the picker, which it put away: Back goes to the workout.
+  // Describe came from the picker: Back goes to the workout with the picker open again, then closes the picker.
+  await page.goBack();
+  await expect(add).toBeVisible();
+  await expect(workout.locator("[data-timeline] [data-timeline-add]")).toBeVisible();
   await page.goBack();
   await expect(add).toHaveCount(0);
   await expect(workout.locator("[data-timeline] [data-timeline-add]")).toBeVisible();

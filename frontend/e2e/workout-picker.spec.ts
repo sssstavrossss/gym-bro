@@ -247,3 +247,36 @@ test("the picker stays under the times card, so what it says can be read, and it
   await expect(times).toHaveCount(0);
   await expect.poll(async () => Math.round((await picker.boundingBox())!.y)).toBe(Math.round(box.y));
 });
+
+test("Describe opened from the picker goes back to the picker as it was left, by ← or system Back", async ({ page }) => {
+  const picker = await withBench(page);
+  await picker.locator('[data-picker-muscle="back"]').click();
+  await picker.locator('[data-picker-kit="barbell"]').click();
+  await expect(picker.locator('[data-picker-muscle="back"]')).toHaveAttribute("aria-pressed", "true");
+  const results = picker.locator("[data-picker-results]");
+  await results.evaluate((el) => { el.scrollTop = 120; });
+  const scrolled = await results.evaluate((el) => el.scrollTop);
+
+  // ✨ opens Describe; ← comes back to the workout with the picker open on the same filters, as far down.
+  await picker.locator("[data-describe-workout]").click();
+  const describe = page.getByRole("dialog", { name: "Describe a workout" });
+  await expect(describe).toBeVisible();
+  await expect(picker).toHaveCount(0);
+  await describe.getByRole("button", { name: "Back to the workout" }).click();
+  await expect(picker).toBeVisible();
+  await expect(picker.locator('[data-picker-muscle="back"]')).toHaveAttribute("aria-pressed", "true");
+  await expect(picker.locator('[data-picker-kit="barbell"]')).toHaveAttribute("aria-pressed", "true");
+  await expect.poll(() => results.evaluate((el) => el.scrollTop)).toBe(scrolled);
+
+  // The same with system Back.
+  await picker.locator("[data-describe-workout]").click();
+  await expect(describe).toBeVisible();
+  await page.goBack();
+  await expect(picker).toBeVisible();
+  await expect(picker.locator('[data-picker-muscle="back"]')).toHaveAttribute("aria-pressed", "true");
+
+  // Back again closes the picker, as before: the workout's timeline, no picker.
+  await page.goBack();
+  await expect(picker).toHaveCount(0);
+  await expect(page.locator("[data-timeline]")).toBeVisible();
+});

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from "vue";
 import BottomSheet from "./BottomSheet.vue";
 import ExerciseBrowser from "./ExerciseBrowser.vue";
 import SwapList from "./SwapList.vue";
@@ -35,7 +35,8 @@ import { distanceText } from "../lib/cardio";
 import { scoreLine } from "../lib/timed";
 import { canDescribe } from "../lib/describeWorkout";
 import { holdScroll, type Holding } from "../lib/scrollPlace";
-import type { PickerFilter } from "../lib/exercisePicker";
+import type { PickerFilter, PickerStart } from "../lib/exercisePicker";
+import { ScreenTrail } from "../lib/screenTrail";
 import { leftLine, describeLeftShownAt } from "../lib/describe";
 import { connection } from "../state/connection";
 import { describe, loadDescribe } from "../state/describe";
@@ -56,31 +57,37 @@ const today = computed(() => todayInZone(deviceTimeZone(), new Date(now.value)))
 type View = "log" | "add" | "swap" | "describe";
 const view = ref<View>("log");
 /** On a live workout with an exercise, the picker opens over it for that place instead (README *Picker*). */
-const picking = ref<{ at: { before: string | null; part: WorkoutPart | null } | null; start?: Partial<PickerFilter> } | null>(null);
-/** The screens ← goes back through, latest last: Describe opened from Add exercise goes back to Add exercise. */
-const trail = ref<View[]>([]);
-/** Opens a screen; ← comes back to this one. */
+type Picking = { at: { before: string | null; part: WorkoutPart | null } | null; start?: PickerStart };
+const picking = ref<Picking | null>(null);
+/**
+ * The screens ← goes back through, latest last, with what was open over each (lib/screenTrail.ts): Describe opened
+ * from Add exercise goes back to Add exercise, and opened from the picker, back to the picker as it was left.
+ */
+const trail = reactive(new ScreenTrail<View>());
+const pickerRef = ref<InstanceType<typeof WorkoutPicker> | null>(null);
+trail.keep<Picking>("picker", {
+  save: () => (showPicker.value && picking.value ? { at: picking.value.at, start: pickerRef.value?.kept() ?? picking.value.start } : null),
+  restore: (saved) => { picking.value = saved; },
+});
+/** Opens a screen; ← comes back to this one, and to what was open over it. */
 function go(next: View) {
   if (next === view.value) return;
-  trail.value.push(view.value);
+  trail.leave(view.value);
   view.value = next;
 }
 /** One screen back, or out of the sheet from the screen it opened on (Describe opened from Train goes back to Train). */
 function back() {
-  const previous = trail.value.pop();
+  const previous = trail.back();
   if (previous) view.value = previous;
   else closeSheet();
 }
 /** Done on a screen (an exercise picked, exercises found, a swap): back on the workout, with nothing behind it. */
 function home() {
-  trail.value = [];
+  trail.clear();
   view.value = "log";
 }
 const BACK_TO: Record<View, string> = { log: "Back to the workout", add: "Back to Add exercise", describe: "Back to Describe a workout", swap: "Back to the swap" };
-const backLabel = computed(() => {
-  const previous = trail.value[trail.value.length - 1];
-  return previous ? BACK_TO[previous] : "Back";
-});
+const backLabel = computed(() => (trail.last ? BACK_TO[trail.last.screen] : "Back"));
 const timeline = ref<InstanceType<typeof WorkoutTimeline> | null>(null);
 const sheet = ref<InstanceType<typeof BottomSheet> | null>(null);
 // ---- Back on the timeline where it was left (README *Logging a workout*) ----
@@ -147,7 +154,7 @@ watch(open, (shown) => {
     pastError.value = "";
     closePast();
     resetWorkoutDescribe();
-    trail.value = [];
+    trail.clear();
     picking.value = null;
     place = null;
     letGo();
@@ -161,7 +168,8 @@ watch(open, (shown) => {
   // past one still empty (Log past), it opens on Add exercise.
   view.value = active.value && !past.value ? "log" : !current.value || !current.value.exercises.length ? "add" : "log";
   // A past workout opened empty (Log past) starts on Add exercise with its day and Save behind it.
-  trail.value = view.value === "add" && past.value ? ["log"] : [];
+  trail.clear();
+  if (view.value === "add" && past.value) trail.leave("log");
   // Train's start card can open it on Describe a workout (once; the next open is the usual one).
   if (ui.workoutView === "describe" && !past.value) {
     workoutDescribe.error = "";
@@ -182,9 +190,9 @@ function addAt(before: string | null, part: WorkoutPart | null) {
   insertAt.value = { before, part };
   go("add");
 }
-function addEnd(start?: Partial<PickerFilter>) {
+function addEnd(filter?: Partial<PickerFilter>) {
   if (canPick.value) {
-    picking.value = { at: null, start };
+    picking.value = { at: null, start: filter ? { filter } : undefined };
     return;
   }
   insertAt.value = null;
@@ -221,7 +229,8 @@ async function addHere(exerciseId: string, at: { before: string | null; part: Wo
   timeline.value?.setFolds([]);
   void timeline.value?.openRun(key);
 }
-// Kept through Describe and back; dropped once back on the workout.
+// Where the Exercise tool was dropped is kept through Describe and back, and dropped once back on the workout. The
+// picker closes as another screen opens; the trail has kept it, and ← opens it again.
 watch(view, (next) => {
   if (next === "log") insertAt.value = null;
   else picking.value = null;
@@ -388,14 +397,14 @@ watch(() => showTools.value, (on) => { if (!on) carrying.value = false; });
         <button type="button" class="cbtn" aria-label="Close" @click="closeDone"><Icon name="x" :size="18" /></button>
       </div>
       <div v-else-if="view === 'add'" class="row hdr">
-        <button v-if="trail.length" type="button" class="cbtn" :aria-label="backLabel" @click="back"><Icon name="left" :size="18" /></button>
+        <button v-if="trail.steps.length" type="button" class="cbtn" :aria-label="backLabel" @click="back"><Icon name="left" :size="18" /></button>
         <h2 class="t-head m0 grow">Add exercise</h2>
         <button
           v-if="fresh" type="button" class="btn sm secondary t-label tnum" :aria-expanded="timesOpen" aria-label="Times: starts now"
           data-workout-times-chip @click="timesOpen = !timesOpen"
         ><Icon name="clock" :size="14" /> {{ times.timesSet ? timesLabel(times) : "Now" }}</button>
         <button v-if="describe.available" type="button" class="btn sm secondary t-label" data-describe-workout @click="startDescribe"><Icon name="sparkle" :size="14" /> Describe</button>
-        <button v-if="!trail.length" type="button" class="cbtn" aria-label="Close" @click="closeSheet"><Icon name="x" :size="18" /></button>
+        <button v-if="!trail.steps.length" type="button" class="cbtn" aria-label="Close" @click="closeSheet"><Icon name="x" :size="18" /></button>
       </div>
       <div v-else-if="view === 'describe'" class="row hdr">
         <!-- ← goes back where Describe was opened from: Add exercise, the workout, or (opened from Train) out of the sheet. -->
@@ -526,8 +535,8 @@ watch(() => showTools.value, (on) => { if (!on) carrying.value = false; });
           @exercise="addAt" @carried="carried" @add="(id) => addHere(id, null)" @find="(start) => addEnd(start)"
         />
         <WorkoutPicker
-          v-if="showPicker" :exercises="active.exercises" :before="picking?.at?.before ?? null" :describe="describe.available" :carrying="carrying" :start="picking?.start"
-          @pick="pickHere" @carry="carry" @close="picking = null" @describe="picking = null; startDescribe()"
+          v-if="showPicker" ref="pickerRef" :exercises="active.exercises" :before="picking?.at?.before ?? null" :describe="describe.available" :carrying="carrying" :start="picking?.start"
+          @pick="pickHere" @carry="carry" @close="picking = null" @describe="startDescribe"
         />
         <div class="row endacts" data-workout-end>
           <button type="button" class="btn secondary t-bodys" data-workout-discard @click="discard"><Icon name="trash" :size="16" /> Discard</button>
