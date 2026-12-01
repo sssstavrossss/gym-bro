@@ -8,7 +8,8 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } 
 import Icon from "./Icon.vue";
 import type { TimelineRow } from "../lib/timeline";
 import type { DraftExercise, WorkoutPart } from "../lib/workout";
-import { foldedHead, nearestSpot, opensFor, runRows, seeHint, spotsInside, SPRING_MS, TOOLS, toolMark, toolSpots, type HintSeen, type Tool, type ToolAction, type ToolContext, type ToolMark, type ToolSpot } from "../lib/workoutTools";
+import { shortName } from "../lib/exercisePicker";
+import { carriedSpot, foldedHead, nearestSpot, opensFor, runRows, seeHint, spotsInside, SPRING_MS, TOOLS, toolMark, toolSpots, type HintSeen, type Tool, type ToolAction, type ToolContext, type ToolMark, type ToolSpot } from "../lib/workoutTools";
 import { exerciseItem, exerciseRest, addWarmups, insertSet, setExercises, setValue } from "../state/workout";
 import { clearToolView, toolView } from "../state/workoutTools";
 import { toast } from "../ui";
@@ -25,7 +26,11 @@ interface TimelineHandle {
   rowsOpen: (head: string) => TimelineRow[];
 }
 const props = defineProps<{ timeline: TimelineHandle | null; exercises: DraftExercise[]; workoutId: string }>();
-const emit = defineEmits<{ exercise: [before: string | null, part: WorkoutPart | null] }>();
+const emit = defineEmits<{
+  exercise: [before: string | null, part: WorkoutPart | null];
+  /** An exercise carried from the picker, let go: where it goes, or null when it went back. */
+  carried: [drop: { exerciseId: string; before: string | null; part: WorkoutPart | null } | null];
+}>();
 
 const context: ToolContext = {
   nameOf: (id) => exerciseItem(id)?.name ?? id,
@@ -104,6 +109,8 @@ const drag = reactive({
   note: { top: 0, left: 0, right: 0 },
   /** Waiting on a folded exercise, to open it: what the note calls it. */
   waiting: "",
+  /** An exercise held in the picker and carried here: the Exercise tool's places, with the exercise already picked. */
+  carry: null as { id: string; name: string } | null,
 });
 let springTimer = 0;
 let springHead = "";
@@ -174,7 +181,7 @@ function paint() {
       })
       : [];
     const best = nearestSpot(spots, y, room);
-    drag.spot = best?.spot ?? null;
+    drag.spot = best ? (drag.carry ? carriedSpot(best.spot, drag.carry.name) : best.spot) : null;
     toolView.slide = best ? { row: best.spot.row, edge: best.spot.edge, by: room } : null;
     const gutter = best?.spot.wide ? 112 : 84;
     drag.shadow = best
@@ -272,11 +279,11 @@ function clear() {
   listen(false);
   clearToolView();
   document.documentElement.classList.remove("tool-held");
-  Object.assign(drag, { tool: null, spot: null, mark: null, markRow: "", shadow: null, badge: null, away: false, waiting: "" });
+  Object.assign(drag, { tool: null, spot: null, mark: null, markRow: "", shadow: null, badge: null, away: false, waiting: "", carry: null });
 }
 
 function end() {
-  const { spot, mark, markRow, away } = drag;
+  const { spot, mark, markRow, away, carry } = drag;
   const anchor = markRow ? rowEl(markRow) : props.timeline?.list ?? null;
   const action = away ? undefined : spot?.action ?? mark?.action;
   // The exercises the tool opened on the way fold back, except the one it went into.
@@ -284,8 +291,26 @@ function end() {
   const keep = props.timeline?.rows.flatMap((row) => (row.type === "exercise" && row.exercise === target ? [row.head] : []))[0] ?? null;
   clear();
   props.timeline?.springBack(keep);
+  if (carry) {
+    emit("carried", action?.type === "exercise" ? { exerciseId: carry.id, before: action.before, part: action.part } : null);
+    return;
+  }
   if (action && anchor) run(action, anchor);
 }
+
+/**
+ * The picker hands over an exercise held in it (README *Picker*): from here it goes as the Exercise tool does, to the
+ * places an exercise can go, and a drop adds it there. Let go anywhere else and it goes back to the picker.
+ */
+function carry(exerciseId: string, x: number, y: number, touch: boolean) {
+  const tool = TOOLS.find((each) => each.id === "exercise");
+  if (!tool || drag.tool) return;
+  stopEarly();
+  const item = exerciseItem(exerciseId);
+  drag.carry = { id: exerciseId, name: item ? shortName(item.name) || item.name : exerciseId };
+  begin(tool, x, y, touch);
+}
+defineExpose({ carry });
 
 /** A drop: the change, said in a toast with Undo. */
 function run(action: ToolAction, anchor: Element) {
@@ -414,7 +439,8 @@ const noteText = computed(() => {
       <!-- While a tool is up the strip says what it does -->
       <p v-if="drag.tool" class="t-label about" data-tool-about>
         <Icon :name="drag.tool.icon" :size="16" />
-        <span><b class="c1">{{ drag.tool.label }}</b> · {{ drag.tool.about }}</span>
+        <span v-if="drag.carry"><b class="c1">{{ drag.carry.name }}</b> · {{ drag.tool.aim }}</span>
+        <span v-else><b class="c1">{{ drag.tool.label }}</b> · {{ drag.tool.about }}</span>
       </p>
       <template v-else>
         <button
@@ -466,7 +492,7 @@ const noteText = computed(() => {
 
     <!-- The tool in hand: it steps aside once it's over a place it fits, as the shadow or the change takes its place -->
     <div v-if="drag.tool" class="float t-label" :class="{ touch: drag.touch, away: drag.away, snapped: !!plan && !drag.away }" :style="floatStyle">
-      <Icon :name="drag.tool.icon" :size="14" /> {{ drag.tool.label }}
+      <Icon :name="drag.tool.icon" :size="14" /> {{ drag.carry?.name ?? drag.tool.label }}
     </div>
   </Teleport>
 </template>

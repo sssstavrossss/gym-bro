@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { timelineRows } from "../src/lib/timeline";
 import { emptySet, type DraftExercise, type DraftSet } from "../src/lib/workout";
-import { dropKg, foldedHead, nearestSpot, opensFor, runRows, spotsInside, seeHint, toolMark, toolSpots, type ToolContext, type ToolId } from "../src/lib/workoutTools";
+import { carriedSpot, dropKg, foldedHead, nearestSpot, opensFor, runRows, spotsInside, seeHint, toolMark, toolSpots, type ToolContext, type ToolId } from "../src/lib/workoutTools";
 
 const done = (kg: number, reps: number, type: DraftSet["type"] = "working"): DraftSet => ({ ...emptySet(type), kg, reps, doneAt: "2026-11-28T18:00:00Z" });
 const todo = (kg: number | null = null, reps: number | null = null, type: DraftSet["type"] = "working"): DraftSet => ({ ...emptySet(type), kg, reps });
@@ -111,6 +111,18 @@ describe("an exercise dragged in", () => {
     const found = spots("exercise", [ex("bench", [todo()]), ex("row", [todo()]), ex("pull", [todo()], { superset: true })]);
     expect(found.map((spot) => spot.row)).toEqual(["ex:bench", "run:row", "add"]);
     expect(spots("exercise", [])).toMatchObject([{ row: "add", note: "Add the first exercise", action: { before: null, part: null } }]);
+  });
+
+  it("carried from the picker, names the exercise in the note and the shadow and asks nothing next", () => {
+    const found = spots("exercise", [ex("bench", [todo()]), ex("row", [todo()])]);
+    const carried = found.map((spot) => carriedSpot(spot, "Incline Bench"));
+    expect(carried.map((spot) => spot.note)).toEqual(["Add Incline Bench before Barbell Bench Press", "Add Incline Bench before Bent Over Barbell Row", "Add Incline Bench at the end"]);
+    expect(carried[0].shadow).toMatchObject({ kind: "exercise", text: "Incline Bench" });
+    expect(carried[0].shadow.tag).toBeUndefined();
+    expect(carried[0].action).toEqual(found[0].action);
+    expect(carriedSpot(spots("exercise", [])[0], "Squat").note).toBe("Add Squat");
+    const set = spots("set", [ex("bench", [todo()])])[0];
+    expect(carriedSpot(set, "Squat")).toBe(set);
   });
 });
 

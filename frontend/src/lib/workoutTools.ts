@@ -73,6 +73,19 @@ export interface ToolSpot {
   action: ToolAction;
 }
 
+/**
+ * An exercise held in the picker and carried onto the timeline (README *Logging a workout* → *Picker*): it goes where
+ * the Exercise tool would, but it is already picked, so the note and the shadow name it and nothing is asked next.
+ */
+export function carriedSpot(spot: ToolSpot, name: string): ToolSpot {
+  if (spot.action.type !== "exercise") return spot;
+  return {
+    ...spot,
+    note: spot.note.replace(/^Add (an|the first) exercise/, `Add ${name}`),
+    shadow: { ...spot.shadow, text: name, tag: undefined },
+  };
+}
+
 /** A tool that changes a row, over a row it fits: what the drop would do, and the change shown on the row. */
 export interface ToolMark {
   note: string;

@@ -126,3 +126,92 @@ test("the Exercise tool opens the picker for its place; ⌄, Esc and Back put it
   await picker.getByRole("button", { name: "Add Bent Over Barbell Row", exact: true }).click();
   await expect.poll(() => order(page)).toEqual(["bent-over-barbell-row", "barbell-bench-press-medium-grip"]);
 });
+
+async function withBench(page: Page) {
+  await page.goto("/");
+  await setup(page);
+  await page.goto("/train");
+  await page.getByRole("button", { name: "Empty workout" }).click();
+  await addToWorkout(page, "add-exercise");
+  const screen = page.getByRole("dialog", { name: "Add exercise" });
+  await screen.getByLabel("Search exercises").fill("barbell bench press");
+  await screen.getByRole("button", { name: "Add Barbell Bench Press - Medium Grip", exact: true }).click();
+  await expect(screen).toHaveCount(0);
+  await page.locator("[data-timeline] [data-timeline-add]").click();
+  await page.locator('[data-menu] [data-menu-item="add-exercise"]').click();
+  const picker = page.locator("[data-workout-picker]");
+  await expect(picker).toBeVisible();
+  return picker;
+}
+
+test("an exercise pulled out of the picker is carried onto the timeline: it goes where it's let go, or back", async ({ page }) => {
+  const picker = await withBench(page);
+  await picker.getByLabel("Search exercises").fill("bent over barbell row");
+  const cell = picker.locator('[data-picker-item="bent-over-barbell-row"]');
+  await expect(cell).toBeVisible();
+
+  // Pulled out and let go over the bin: back in the picker, nothing added.
+  let from = (await cell.boundingBox())!;
+  await page.mouse.move(from.x + from.width / 2, from.y + 20);
+  await page.mouse.down();
+  await page.mouse.move(from.x + from.width / 2, from.y + 4, { steps: 3 });
+  await expect(picker).toHaveClass(/carrying/);
+  await expect(page.locator("[data-tool-about]")).toContainText("Bent Over Barbell Row");
+  const bin = (await page.locator("[data-tool-bin]").boundingBox())!;
+  await page.mouse.move(bin.x + bin.width / 2, bin.y + bin.height / 2, { steps: 8 });
+  await page.mouse.up();
+  await expect(picker).not.toHaveClass(/carrying/);
+  await expect(picker).toBeVisible();
+  await expect.poll(() => order(page)).toEqual(["barbell-bench-press-medium-grip"]);
+
+  // Held still, it lifts too; let go on the bench press's heading, it goes before it and the picker is done.
+  await picker.getByLabel("Search exercises").fill("bent over barbell row");
+  from = (await cell.boundingBox())!;
+  await page.mouse.move(from.x + from.width / 2, from.y + 20);
+  await page.mouse.down();
+  await expect(picker).toHaveClass(/carrying/);
+  const heading = (await page.locator('[data-timeline] [data-row^="ex:"]').first().boundingBox())!;
+  await page.mouse.move(heading.x + heading.width / 2, heading.y + 2, { steps: 12 });
+  await expect(page.locator("[data-tool-note]")).toContainText("Add Bent Over Barbell Row before Barbell Bench Press");
+  await expect(page.locator("[data-tool-shadow]")).toContainText("Bent Over Barbell Row");
+  await page.mouse.up();
+  await expect(picker).toHaveCount(0);
+  await expect.poll(() => order(page)).toEqual(["bent-over-barbell-row", "barbell-bench-press-medium-grip"]);
+  await expect(page.locator('[data-timeline] [data-workout-exercise="bent-over-barbell-row"][data-open]')).toBeVisible();
+});
+
+test("on a touch screen a swipe scrolls the picker, a hold lifts the exercise", async ({ page, browserName }) => {
+  test.skip(browserName !== "chromium", "touch drag needs CDP");
+  const picker = await withBench(page);
+  const cdp = await page.context().newCDPSession(page);
+  const touch = (type: "touchStart" | "touchMove" | "touchEnd", x: number, y: number) =>
+    cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y, id: 1 }] });
+  const cell = picker.locator("[data-picker-item]").nth(4);
+  const id = await cell.getAttribute("data-picker-item");
+  const box = (await cell.boundingBox())!;
+  const x = box.x + box.width / 2;
+  const y = box.y + box.height / 2;
+
+  // A quick swipe is a scroll: nothing lifts.
+  await touch("touchStart", x, y);
+  for (let step = 1; step <= 6; step++) await touch("touchMove", x, y - step * 10);
+  await page.waitForTimeout(450);
+  await touch("touchEnd", x, y - 60);
+  await expect(picker).not.toHaveClass(/carrying/);
+  await expect(page.locator("[data-tool-note]")).toHaveCount(0);
+
+  // A hold lifts it; carried to the end of the timeline, it's added there.
+  const again = (await picker.locator(`[data-picker-item="${id}"]`).boundingBox())!;
+  const hx = again.x + again.width / 2;
+  const hy = again.y + again.height / 2;
+  await touch("touchStart", hx, hy);
+  await page.waitForTimeout(450);
+  await expect(picker).toHaveClass(/carrying/);
+  const add = (await page.locator("[data-timeline] [data-timeline-add]").boundingBox())!;
+  // The tool rides over the finger, so the finger goes a little under the place.
+  for (let step = 1; step <= 10; step++) await touch("touchMove", hx + ((add.x + 60 - hx) * step) / 10, hy + ((add.y + 40 - hy) * step) / 10);
+  await expect(page.locator("[data-tool-note]")).toContainText("at the end");
+  await touch("touchEnd", add.x + 60, add.y + 40);
+  await expect(picker).toHaveCount(0);
+  await expect.poll(async () => (await order(page)).at(-1)).toBe(id);
+});
