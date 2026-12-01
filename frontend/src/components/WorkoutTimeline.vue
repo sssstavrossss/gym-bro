@@ -57,7 +57,7 @@ import {
 } from "../state/workout";
 import { openDial, openExercise, toast } from "../ui";
 import { clearRowActs, rowActs, toolView } from "../state/workoutTools";
-import type { RowAct, RowInfo } from "../lib/rowActs";
+import { ARC, arcRow, arcStart, type RowAct, type RowInfo } from "../lib/rowActs";
 
 // The workout as one timeline, drawn like a git graph (README, *Logging a workout*; docs/training.md, decisions 12
 // and 14). lib/timeline.ts lays out the rows; this draws them and the rail beside them: solid up to the set to do,
@@ -402,7 +402,7 @@ function showActs(exercise: DraftExercise, index: number | null, x: number, y: n
   Object.assign(rowActs, {
     row: set ? `set:${exercise.key}:${index}` : `ex:${exercise.key}`, what: set ? "set" : "exercise",
     title: set ? `${nameOf(exercise)} · ${setName(exercise.sets, index)}` : nameOf(exercise),
-    acts: set ? setActs(exercise, index) : exerciseActs(exercise), x, y, pinned, over: "", ringGone: false, info: set ? null : rowInfo(exercise),
+    acts: set ? setActs(exercise, index) : exerciseActs(exercise), x, y, ry: arcStart(y), pinned, over: "", near: false, info: set ? null : rowInfo(exercise),
   });
   if (pinned) armScroll();
 }
@@ -443,14 +443,19 @@ function actAt(x: number, y: number): { id: string } | null {
       return { id: cell && !cell.disabled ? cell.dataset.menuItem ?? "" : "" };
     }
   }
-  if (rowActs.ringGone) return null;
-  for (const each of document.querySelectorAll<HTMLButtonElement>("[data-ring-item]")) {
+  // The icons over the finger: each takes its whole slot (58 px wide, its name above to just under it). Between them,
+  // or just past the row's ends, it's none, and the row still waits: a flick that misses does nothing. The column the
+  // finger moves the row in is never theirs.
+  if (Math.abs(x - rowActs.x) < ARC.column) return null;
+  const icons = [...document.querySelectorAll<HTMLButtonElement>("[data-ring-item]")];
+  if (!icons.length || y < rowActs.ry - 44 || y > rowActs.ry + 36) return null;
+  let near = false;
+  for (const each of icons) {
     const at = middleOf(each);
-    if (Math.abs(at.x - x) < 29 && Math.abs(at.y - y) < 40) return { id: each.disabled ? "" : each.dataset.ringItem ?? "" };
+    if (Math.abs(at.x - x) < 29) return { id: each.disabled ? "" : each.dataset.ringItem ?? "" };
+    if (Math.abs(at.x - x) < 58) near = true;
   }
-  // On up or down the timeline: it's a move now, and the icons by the finger go.
-  if (Math.abs(y - rowActs.y) > 48) rowActs.ringGone = true;
-  return null;
+  return near ? { id: "" } : null;
 }
 /** The click a release leaves behind lands on whatever is under the finger: it's not a tap. */
 function swallowClick() {
@@ -751,9 +756,12 @@ function onMove(event: PointerEvent) {
   if (!lift || event.pointerId !== lift.pointerId) return;
   lift.travelled = Math.max(lift.travelled, Math.abs(event.clientY - lift.y));
   if (rowActs.row && !rowActs.pinned) {
+    // The icons ride over the finger while it moves the row, and hold still once it heads for one.
+    rowActs.ry = arcRow(rowActs.ry, event.clientX, event.clientY, rowActs.x);
     const hit = actAt(event.clientX, event.clientY);
     const was = rowActs.over;
     rowActs.over = hit?.id ?? "";
+    rowActs.near = !!hit;
     if (rowActs.over && rowActs.over !== was) navigator.vibrate?.(5);
     if (hit) {
       // On the actions the row waits in its own place, so nothing on the timeline moves under it.
@@ -830,9 +838,11 @@ async function drop(cancelled: boolean) {
     chosen.run(anchor);
     return;
   }
-  if (acting && (!current || !pick || cancelled || current.moved)) clearRowActs();
+  // Let go between the actions (a flick that missed): nothing moves, and they stay up to tap.
+  const missed = acting && !cancelled && !!current && !!pick && rowActs.near;
+  if (acting && !missed && (!current || !pick || cancelled || current.moved)) clearRowActs();
   if (!current || !pick || cancelled) return;
-  if (!current.moved && acting) {
+  if ((!current.moved || missed) && acting) {
     // Let go where it was: what can be done to it stays up, to tap.
     rowActs.over = "";
     rowActs.pinned = true;

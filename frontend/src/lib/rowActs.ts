@@ -37,8 +37,22 @@ export function ringActs(acts: RowAct[]): RowAct[] {
   return [...list.filter((act) => !act.away), ...list.filter((act) => act.away)];
 }
 /**
- * Where those icons go, as their middles: in a row beside the finger on the side with more room (70 px out, then every
- * 58), and what doesn't fit on that side on the other. They sit level with the finger.
+ * How the row of icons keeps out of the thumb's way and within its reach. It comes up `lift` px over the finger, and
+ * the finger moving the row (within `column` px of where it went down, sideways) pulls it along so it stays between
+ * `near` and `far` px over it. Heading sideways for one, it holds still to be landed on. Never higher than `top`.
+ */
+export const ARC = { lift: 64, near: 40, far: 150, column: 30, top: 60 };
+/** Where the icons' row is (its y), the finger at (x, y), the row held from `columnX`. */
+export function arcRow(row: number, x: number, y: number, columnX: number): number {
+  const riding = Math.abs(x - columnX) < ARC.column;
+  const next = riding ? Math.min(Math.max(row, y - ARC.far), y - ARC.near) : row;
+  return Math.max(ARC.top, next);
+}
+/** Where the icons' row first comes up, the finger down at y. */
+export const arcStart = (y: number) => Math.max(ARC.top, y - ARC.lift);
+/**
+ * Where those icons go, as their middles: in a row at height y (over the finger, `arcRow`), beside the column the finger
+ * moves in on the side with more room (70 px out, then every 58), and what doesn't fit on that side on the other.
  */
 export function ringSpots(count: number, x: number, y: number, width: number): { x: number; y: number }[] {
   const dir = x > width / 2 ? -1 : 1;

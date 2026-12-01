@@ -517,9 +517,9 @@ const noteText = computed(() => {
 const acting = computed(() => !!rowActs.row && rowActs.acts.length > 0);
 const actOver = computed(() => rowActs.acts.find((act) => act.id === rowActs.over) ?? null);
 const ring = computed(() => {
-  if (!acting.value || rowActs.ringGone) return [];
+  if (!acting.value) return [];
   const list = ringActs(rowActs.acts);
-  const spots = ringSpots(list.length, rowActs.x, rowActs.y, window.innerWidth);
+  const spots = ringSpots(list.length, rowActs.x, rowActs.ry, window.innerWidth);
   return list.map((act, at) => ({ act, at, ...spots[at] }));
 });
 /** Pinned, a tap does it. */
@@ -678,7 +678,7 @@ function runAct(act: RowAct, event: MouseEvent) {
   </div>
 
   <Teleport to="body">
-    <!-- A few of the actions by the finger: slide sideways onto one (or, pinned, tap it) -->
+    <!-- A few of the actions over the finger: flick up and sideways onto one (or, pinned, tap it) -->
     <button
       v-for="each in ring" :key="each.act.id" type="button" class="ringb" :class="{ over: rowActs.over === each.act.id, takes: each.act.away, pinned: rowActs.pinned }"
       :style="{ left: `${each.x}px`, top: `${each.y}px`, '--i': each.at }" :disabled="each.act.off" :aria-label="each.act.about" :data-ring-item="each.act.id"
@@ -912,7 +912,7 @@ html.dt-xl .lbl { display: none; }
 /* While a tool is up: no toast over what the footer says, and nothing on the page gets selected. */
 html.tool-held .toast { opacity: 0; pointer-events: none; }
 html.tool-held, html.tool-held * { -webkit-user-select: none !important; user-select: none !important; }
-/* The actions by the finger (WorkoutTools, teleported): over the sheet, out of the finger's way */
+/* The actions by the finger (WorkoutTools, teleported): over the sheet, in a row over the finger, out of the thumb's way */
 .ringb {
   position: fixed; z-index: 85; width: 44px; height: 44px; padding: 0; border: 0; font: inherit; margin: -22px 0 0 -22px; border-radius: 50%;
   display: grid; place-items: center; pointer-events: none; background: var(--color-float, var(--color-surface)); color: var(--text-primary); box-shadow: var(--d-float);
@@ -920,12 +920,14 @@ html.tool-held, html.tool-held * { -webkit-user-select: none !important; user-se
   animation: ring-pop .22s cubic-bezier(.2, .8, .2, 1) backwards; animation-delay: calc(var(--i) * 35ms + 40ms);
 }
 .ringb.pinned { pointer-events: auto; }
+/* Its name over it, where the finger coming from below doesn't cover it; the one the finger is on, in the accent. */
 .ringb .ringl {
-  position: absolute; top: calc(100% + 2px); left: 50%; translate: -50% 0; white-space: nowrap; color: var(--text-secondary); pointer-events: none;
+  position: absolute; bottom: calc(100% + 4px); left: 50%; translate: -50% 0; white-space: nowrap; color: var(--text-secondary); pointer-events: none;
   padding: 0 4px; border-radius: 4px; background: var(--color-bg);
 }
-/* At the large text sizes the names would run into each other: the card's caption says what the finger is on. */
-html.dt-l .ringb .ringl { display: none; }
+.ringb.over .ringl { color: var(--color-on-action, var(--color-bg)); background: var(--color-action); }
+/* At the large text sizes the names would run into each other: only the one the finger is on shows. */
+html.dt-l .ringb:not(.over) .ringl { display: none; }
 @keyframes ring-pop { from { opacity: 0; transform: scale(.4); } }
 .ringb.takes { color: var(--color-action); }
 .ringb:disabled { opacity: .4; }
