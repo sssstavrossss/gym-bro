@@ -104,6 +104,35 @@ test("tools drag onto the timeline: a set goes in where it's let go, a set goes 
   await expect(sets).toHaveCount(count + 1);
 });
 
+test("Warm-up goes on an exercise again and again: each drop after the first adds one more after the others", async ({ page }) => {
+  await page.goto("/");
+  await setup(page);
+  await page.goto("/train");
+  await page.getByRole("button", { name: "Empty workout" }).click();
+  await addToWorkout(page, "add-exercise");
+  const adding = page.getByRole("dialog", { name: "Add exercise" });
+  await adding.getByLabel("Search exercises").fill("barbell bench press");
+  await adding.getByRole("button", { name: "Add Barbell Bench Press - Medium Grip", exact: true }).click();
+
+  const workout = page.getByRole("dialog", { name: "Workout" });
+  // No weight to build to yet: the first drop adds one empty warm-up.
+  const heading = await middle(workout.locator('[data-row^="ex:"]').first());
+  await lift(page, "warmup", heading.x, heading.bottom + 6);
+  await expect(page.locator("[data-tool-note]")).toContainText("Warm up for Barbell Bench Press");
+  await page.mouse.up();
+  await expect(workout.getByLabel("Warm-up set, kg", { exact: true })).toBeVisible();
+
+  // Dropped again, it goes after that warm-up, and again after the second.
+  for (const n of [2, 3]) {
+    const last = await middle(workout.locator('[data-row^="set:"]').nth(n - 2));
+    await lift(page, "warmup", last.x, last.bottom + 6);
+    await expect(page.locator("[data-tool-note]")).toContainText("One more warm-up for Barbell Bench Press");
+    await page.mouse.up();
+    await expect(workout.getByLabel(`Warm-up set ${n}, kg`, { exact: true })).toBeVisible();
+  }
+  await expect(page.locator(".toast").filter({ hasText: "Added a warm-up" }).first()).toBeVisible();
+});
+
 test("an exercise dragged in goes where it was let go, once it's picked", async ({ page }) => {
   await page.goto("/");
   await setup(page);

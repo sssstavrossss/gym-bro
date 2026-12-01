@@ -8,6 +8,7 @@
 import { setName } from "./setEntry";
 import type { ExerciseMeasure } from "./exercises";
 import type { Lane, TimelineRow } from "./timeline";
+import { warmupCount } from "./timelineMove";
 import { canJoin, emptySet, exerciseGroups, measureFields, samePart, type DraftExercise, type DraftSet, type WorkoutPart } from "./workout";
 
 export type ToolId = "exercise" | "set" | "warmup" | "drop" | "failure" | "superset" | "rest";
@@ -29,7 +30,7 @@ export interface Tool {
 export const TOOLS: readonly Tool[] = [
   { id: "exercise", icon: "dumbbell", label: "Exercise", short: "Exercise", adds: true, about: "Goes between two exercises; you pick which when you let go", aim: "Drop it between two exercises" },
   { id: "set", icon: "plus", label: "Set", short: "Set", adds: true, about: "A copy of the set it lands after", aim: "Drop it after a set" },
-  { id: "warmup", icon: "flame", label: "Warm-up", short: "Warm-up", adds: true, about: "Sets that ramp up to the first working weight", aim: "Drop it on an exercise you haven't started" },
+  { id: "warmup", icon: "flame", label: "Warm-up", short: "Warm-up", adds: true, about: "Sets that ramp up to the first working weight", aim: "Drop it on an exercise before its working sets" },
   { id: "drop", icon: "stairs", label: "Drop set", short: "Drop", adds: true, about: "A lighter set straight after one, at about 80%", aim: "Drop it after a set with a weight" },
   { id: "failure", icon: "bolt", label: "To failure", short: "Failure", adds: false, about: "Takes a set to failure: RIR 0", aim: "Drop it on a set" },
   { id: "superset", icon: "link", label: "Superset", short: "Superset", adds: false, about: "Joins an exercise with the one above it", aim: "Drop it on an exercise" },
@@ -145,11 +146,25 @@ export function toolSpots(id: ToolId, rows: readonly TimelineRow[], exercises: r
     if (id === "warmup" && row.type === "exercise") {
       const exercise = byKey.get(row.exercise);
       if (!exercise || runOf(exercise.key).length > 1 || exercise.timed || exercise.part || !weights(exercise)) return;
-      if (exercise.sets.some((set) => set.type === "warmup" || set.doneAt)) return;
-      const work = exercise.sets.find((set) => set.type === "working" && set.kg != null)?.kg;
+      // Warm-ups go before the work: not once a working set is done (done warm-ups are fine).
+      if (exercise.sets.some((set) => set.type !== "warmup" && set.doneAt)) return;
+      const count = exercise.sets.filter((set) => set.type === "warmup").length;
+      if (!count) {
+        const work = exercise.sets.find((set) => set.type === "working" && set.kg != null)?.kg;
+        out.push({
+          row: row.key, edge: "bottom", lane: row.lane, wide: !!row.wide, note: `Warm up for ${short(exercise, context)}`,
+          shadow: { kind: "set", icon: "flame", text: "Warm-up sets", tag: work != null ? `up to ${work} kg` : undefined },
+          action: { type: "warmup", exercise: exercise.key },
+        });
+        return;
+      }
+      // With warm-ups already, one more after the last of them (on the heading while the exercise is folded).
+      const lead = warmupCount(exercise.sets);
+      const last = lead ? rows.findIndex((each) => each.type === "set" && each.exercise === exercise.key && each.index === lead - 1) : -1;
+      const place = last < 0 ? row : rows[last];
       out.push({
-        row: row.key, edge: "bottom", lane: row.lane, wide: !!row.wide, note: `Warm up for ${short(exercise, context)}`,
-        shadow: { kind: "set", icon: "flame", text: "Warm-up sets", tag: work != null ? `up to ${work} kg` : undefined },
+        row: last < 0 ? row.key : after(last), edge: "bottom", lane: place.lane, wide: !!place.wide, note: `One more warm-up for ${short(exercise, context)}`,
+        shadow: { kind: "set", icon: "flame", text: "One more warm-up" },
         action: { type: "warmup", exercise: exercise.key },
       });
       return;
