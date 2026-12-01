@@ -189,11 +189,29 @@ function addEnd() {
   insertAt.value = null;
   go("add");
 }
+/** An exercise held in the picker, on its way to the timeline: the tools carry it (README *Picker*). */
+const tools = ref<InstanceType<typeof WorkoutTools> | null>(null);
+const carrying = ref(false);
+function carry(exerciseId: string, x: number, y: number, touch: boolean) {
+  if (!tools.value) return;
+  carrying.value = true;
+  tools.value.carry(exerciseId, x, y, touch);
+}
+/** Let go: on a place, it's added there; anywhere else it's back in the picker. */
+function carried(drop: { exerciseId: string; before: string | null; part: WorkoutPart | null } | null) {
+  if (!carrying.value) return;
+  if (drop) void addHere(drop.exerciseId, { before: drop.before, part: drop.part });
+  else carrying.value = false;
+}
+watch(picking, (next) => { if (!next) carrying.value = false; });
 const showPicker = computed(() => !!picking.value && canPick.value && !showSummary.value && !confirming.value);
 /** A tap in the picker: the exercise goes where it was opened for (or at the end), and opens on the timeline. */
-async function pickHere(exerciseId: string) {
-  const at = picking.value?.at ?? null;
+function pickHere(exerciseId: string) {
+  void addHere(exerciseId, picking.value?.at ?? null);
+}
+async function addHere(exerciseId: string, at: { before: string | null; part: WorkoutPart | null } | null) {
   picking.value = null;
+  carrying.value = false;
   const key = await addExercise(exerciseId);
   if (key && at) placeExercise(key, at.before, at.part);
   if (!key) return;
@@ -354,6 +372,8 @@ async function deletePastNow() {
     run: () => void restorePast(result).then((ok) => { if (!ok) toastError("Couldn't bring the workout back."); }),
   });
 }
+// Last, as it reads what's set up above. Never left hidden: should the tools go (the workout ended, a confirm came up) the carry ends with them.
+watch(() => showTools.value, (on) => { if (!on) carrying.value = false; });
 </script>
 
 <template>
@@ -497,10 +517,10 @@ async function deletePastNow() {
         </template>
       </div>
       <div v-else class="toolfoot">
-        <WorkoutTools v-if="showTools" :timeline="(timeline as any)" :exercises="active.exercises" :workout-id="active.id" @exercise="addAt" />
+        <WorkoutTools v-if="showTools" ref="tools" :timeline="(timeline as any)" :exercises="active.exercises" :workout-id="active.id" @exercise="addAt" @carried="carried" />
         <WorkoutPicker
-          v-if="showPicker" :exercises="active.exercises" :before="picking?.at?.before ?? null" :describe="describe.available"
-          @pick="pickHere" @close="picking = null" @describe="picking = null; startDescribe()"
+          v-if="showPicker" :exercises="active.exercises" :before="picking?.at?.before ?? null" :describe="describe.available" :carrying="carrying"
+          @pick="pickHere" @carry="carry" @close="picking = null" @describe="picking = null; startDescribe()"
         />
         <div class="row endacts" data-workout-end>
           <button type="button" class="btn secondary t-bodys" data-workout-discard @click="discard"><Icon name="trash" :size="16" /> Discard</button>

@@ -12,10 +12,15 @@ import { exerciseItem, loadHistory, workout, workoutHistory } from "../state/wor
 
 // The picker over the workout (README *Logging a workout* → *Picker*): the Exercise tool and the timeline's + Add
 // open it for that place, so the workout is never left. It sits where the tools are, over the bottom of the
-// timeline; typing sits it on the keyboard with the filters folded away. A tap adds the exercise.
-/** describe: Describe is on, so ✨ opens it from here as it does from Add exercise. */
-const props = defineProps<{ exercises: readonly DraftExercise[]; before: string | null; describe?: boolean }>();
-const emit = defineEmits<{ pick: [string]; close: []; describe: [] }>();
+// timeline; typing sits it on the keyboard with the filters folded away. A tap adds the exercise; held, it lifts out
+// and the picker gets out of the way while it's carried onto the timeline (the tools do the carrying).
+/**
+ * describe: Describe is on, so ✨ opens it from here as it does from Add exercise.
+ * carrying: one of its exercises is on its way to the timeline; the picker stays (the finger's events come from it)
+ * but can't be seen.
+ */
+const props = defineProps<{ exercises: readonly DraftExercise[]; before: string | null; describe?: boolean; carrying?: boolean }>();
+const emit = defineEmits<{ pick: [string]; close: []; describe: []; carry: [exerciseId: string, x: number, y: number, touch: boolean] }>();
 useBack(() => true, () => emit("close"));
 
 const root = ref<HTMLElement | null>(null);
@@ -67,6 +72,65 @@ function gridScroll() {
   if (typing.value) search.value?.blur();
 }
 
+// ---- Holding an exercise: it lifts out, to be dropped where it goes on the timeline ----
+/** A touch longer than the tools' hold: the grid scrolls under the same finger. */
+const HOLD_MS = 300;
+const pressing = ref("");
+let held: { id: string; x: number; y: number; pointer: number; touch: boolean } | null = null;
+let holdTimer = 0;
+/** The click after a lift isn't a tap. */
+let lifted = false;
+function press(id: string, event: PointerEvent) {
+  if (event.button !== 0 || props.carrying) return;
+  stopHold();
+  lifted = false;
+  held = { id, x: event.clientX, y: event.clientY, pointer: event.pointerId, touch: event.pointerType !== "mouse" };
+  pressing.value = id;
+  holdTimer = window.setTimeout(() => lift(), HOLD_MS);
+  window.addEventListener("pointermove", watchHold);
+  window.addEventListener("pointerup", watchHold);
+  window.addEventListener("pointercancel", watchHold);
+}
+function watchHold(event: PointerEvent) {
+  if (!held || event.pointerId !== held.pointer) return;
+  if (event.type === "pointermove") {
+    if (Math.hypot(event.clientX - held.x, event.clientY - held.y) <= 8) return;
+    // A mouse pulls it out at once; a finger that moves is scrolling the grid.
+    if (!held.touch) {
+      lift(event.clientX, event.clientY);
+      return;
+    }
+  }
+  stopHold();
+}
+function stopHold() {
+  held = null;
+  pressing.value = "";
+  window.clearTimeout(holdTimer);
+  window.removeEventListener("pointermove", watchHold);
+  window.removeEventListener("pointerup", watchHold);
+  window.removeEventListener("pointercancel", watchHold);
+}
+function lift(x?: number, y?: number) {
+  const at = held;
+  if (!at) return;
+  stopHold();
+  lifted = true;
+  search.value?.blur();
+  emit("carry", at.id, x ?? at.x, y ?? at.y, at.touch);
+}
+function tapCell(id: string) {
+  if (lifted) {
+    lifted = false;
+    return;
+  }
+  emit("pick", id);
+}
+/** Once it's lifted the finger carries it: the grid under it mustn't scroll. Set up front, so the browser waits on it. */
+function noScroll(event: TouchEvent) {
+  if (props.carrying || lifted) event.preventDefault();
+}
+
 // ---- Size: one height whatever it lists, from the bottom of the tools up to under the sheet's header ----
 const height = ref(0);
 function measure() {
@@ -85,11 +149,14 @@ onMounted(() => {
   window.visualViewport?.addEventListener("resize", measure);
   window.visualViewport?.addEventListener("scroll", measure);
   root.value?.focus({ preventScroll: true });
+  root.value?.addEventListener("touchmove", noScroll, { passive: false });
 });
 onBeforeUnmount(() => {
   window.removeEventListener("resize", measure);
   window.visualViewport?.removeEventListener("resize", measure);
   window.visualViewport?.removeEventListener("scroll", measure);
+  root.value?.removeEventListener("touchmove", noScroll);
+  stopHold();
 });
 function keydown(event: KeyboardEvent) {
   if (event.key !== "Escape") return;
@@ -100,7 +167,7 @@ function keydown(event: KeyboardEvent) {
 
 <template>
   <div
-    ref="root" class="picker col" :class="{ typing }" :style="height ? { height: `${height}px` } : undefined"
+    ref="root" class="picker col" :class="{ typing, carrying }" :style="height ? { height: `${height}px` } : undefined"
     role="dialog" aria-label="Add exercise" tabindex="-1" data-workout-picker @keydown="keydown"
   >
     <div class="row phead">
@@ -150,7 +217,8 @@ function keydown(event: KeyboardEvent) {
     <div class="grid" data-picker-results @mousedown.prevent @scroll.passive="gridScroll" @touchmove.passive="gridScroll">
       <button
         v-for="item in results.slice(0, limit)" :key="item.id" type="button" class="pcell" :aria-label="`Add ${nameOf(item.id)}`"
-        :data-picker-item="item.id" @click="emit('pick', item.id)"
+        :class="{ pressing: pressing === item.id }" :data-picker-item="item.id"
+        @pointerdown="press(item.id, $event)" @click="tapCell(item.id)" @contextmenu.prevent
       >
         <span class="ph">
           <img v-if="photo(item.id) && !broken.has(item.id)" :src="photo(item.id)" alt="" draggable="false" loading="lazy" @error="broken.add(item.id)" />
@@ -174,6 +242,8 @@ function keydown(event: KeyboardEvent) {
   animation: picker-in .22s cubic-bezier(.2, .8, .2, 1); -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
 }
 .picker.typing { bottom: 0; }
+/* Carrying one of its exercises: out of sight and out of the way, still there for the finger's events. */
+.picker.carrying { opacity: 0; transform: translateY(16px); pointer-events: none; transition: opacity .15s, transform .15s; }
 @keyframes picker-in { from { opacity: 0; transform: translateY(32px); } }
 @media (prefers-reduced-motion: reduce) { .picker { animation: none; } }
 .phead { gap: var(--space-xs); flex-wrap: nowrap; align-items: center; flex: none; }
@@ -202,7 +272,9 @@ function keydown(event: KeyboardEvent) {
   display: grid; justify-items: center; align-content: start; gap: var(--space-2xs); min-width: 0; min-height: var(--control-hit);
   padding: var(--space-xs) var(--space-2xs); border: 0; background: none; color: var(--text-primary); font: inherit; touch-action: pan-y;
 }
-.ph { position: relative; width: 48px; height: 48px; border-radius: 50%; background: var(--color-surface-2); box-shadow: 0 0 0 1.5px var(--color-border-strong); }
+.ph { position: relative; transition: transform .3s cubic-bezier(.2, .8, .2, 1); width: 48px; height: 48px; border-radius: 50%; background: var(--color-surface-2); box-shadow: 0 0 0 1.5px var(--color-border-strong); }
+/* Held: the photo sinks a little over the hold, so it's clear it's about to lift. */
+.pcell.pressing .ph { transform: scale(.9); }
 .ph img { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; pointer-events: none; }
 .plus {
   position: absolute; right: -3px; bottom: -3px; display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%;
