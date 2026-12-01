@@ -4,6 +4,7 @@ import Icon from "./Icon.vue";
 import { useBack } from "../back";
 import {
   DAY_MUSCLES, inferDay, PICKER_DAYS, PICKER_FILTER, PICKER_KIT, PICKER_MUSCLES, pickerResults, pickerTitle, shortName, type PickerDay, type PickerFilter,
+  type PickerStart,
 } from "../lib/exercisePicker";
 import { photoUrl } from "../lib/exercises";
 import { holdLift } from "../lib/holdLift";
@@ -19,22 +20,29 @@ import { doneExercises, exerciseItem, loadHistory, workoutHistory } from "../sta
  * describe: Describe is on, so ✨ opens it from here as it does from Add exercise.
  * carrying: one of its exercises is on its way to the timeline; the picker stays (the finger's events come from it)
  * but can't be seen.
- * start: the filters it opens on (the tray page's ⌕, `trayFilter`); the day read from the workout otherwise.
+ * start: the filters it opens on (the tray page's ⌕, `trayFilter`), or all of it as it was left (back from Describe);
+ * the day read from the workout otherwise.
  */
-const props = defineProps<{ exercises: readonly DraftExercise[]; before: string | null; describe?: boolean; carrying?: boolean; start?: Partial<PickerFilter> }>();
+const props = defineProps<{ exercises: readonly DraftExercise[]; before: string | null; describe?: boolean; carrying?: boolean; start?: PickerStart }>();
 const emit = defineEmits<{ pick: [string]; close: []; describe: []; carry: [exerciseId: string, x: number, y: number, touch: boolean] }>();
 useBack(() => true, () => emit("close"));
 
 const root = ref<HTMLElement | null>(null);
+const grid = ref<HTMLElement | null>(null);
+/** All of it as it is now, to open it the same way again (WorkoutSheet keeps it on its trail behind Describe). */
+function kept(): PickerStart {
+  return { filter: { ...filter }, limit: limit.value, scroll: grid.value?.scrollTop ?? 0 };
+}
+defineExpose({ kept });
 const search = ref<HTMLInputElement | null>(null);
 const inferred = computed(() => inferDay(props.exercises.map((each) => exerciseItem(each.exerciseId))));
 const chosenDay = ref<PickerDay | null>(null);
 const filter = reactive<PickerFilter>({ ...PICKER_FILTER });
 watch(inferred, (day) => { if (!chosenDay.value) filter.day = day; }, { immediate: true });
 if (props.start) {
-  Object.assign(filter, props.start);
+  Object.assign(filter, props.start.filter);
   // A day other than the one read from the workout is picked, as a tap on its chip would.
-  if (props.start.day && props.start.day !== inferred.value) chosenDay.value = props.start.day;
+  if (props.start.filter.day && props.start.filter.day !== inferred.value) chosenDay.value = props.start.filter.day;
 }
 function chooseDay(day: PickerDay) {
   chosenDay.value = day === inferred.value ? null : day;
@@ -49,7 +57,7 @@ const done = doneExercises;
 const have = computed(() => new Set(props.exercises.map((each) => each.exerciseId)));
 const results = computed(() => pickerResults(library.items, filter, done.value, have.value));
 const STEP = 24;
-const limit = ref(STEP);
+const limit = ref(props.start?.limit ?? STEP);
 watch(() => [filter.query, filter.day, filter.muscle, filter.kit, filter.from], () => { limit.value = STEP; });
 const beforeName = computed(() => {
   const at = props.before ? props.exercises.find((each) => each.key === props.before) : null;
@@ -139,6 +147,8 @@ watch(typing, () => void nextTick(measure));
 onMounted(() => {
   if (workoutHistory.state === "idle") void loadHistory();
   measure();
+  // Back as it was left: as far down the list.
+  if (props.start?.scroll) void nextTick(() => { if (grid.value) grid.value.scrollTop = props.start?.scroll ?? 0; });
   window.addEventListener("resize", measure);
   window.visualViewport?.addEventListener("resize", measure);
   window.visualViewport?.addEventListener("scroll", measure);
@@ -209,7 +219,7 @@ function keydown(event: KeyboardEvent) {
     <p class="t-capn c2 m0 ptitle" data-picker-title>{{ title }} <span class="c3">· tap to add</span></p>
     <!-- A press in the grid keeps the search focused: were it to blur, the filters would come back under the finger
          and move the cell from under it before the tap lands (WebKit). Scrolling still puts the keyboard away. -->
-    <div class="grid" data-picker-results @mousedown.prevent @scroll.passive="gridScroll" @touchmove.passive="gridScroll">
+    <div ref="grid" class="grid" data-picker-results @mousedown.prevent @scroll.passive="gridScroll" @touchmove.passive="gridScroll">
       <button
         v-for="item in results.slice(0, limit)" :key="item.id" type="button" class="pcell" :aria-label="`Add ${nameOf(item.id)}`"
         :class="{ pressing: pressing === item.id }" :data-picker-item="item.id"

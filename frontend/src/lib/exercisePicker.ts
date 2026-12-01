@@ -91,6 +91,13 @@ export interface PickerFilter {
 
 export const PICKER_FILTER: PickerFilter = { query: "", day: "full", muscle: "", kit: "", from: "" };
 
+/** Where the picker opens: on these filters and, coming back to it (lib/screenTrail.ts), as many shown and as far down as it was left. */
+export interface PickerStart {
+  filter: Partial<PickerFilter>;
+  limit?: number;
+  scroll?: number;
+}
+
 /** How many of each of the day's muscles the plain list shows after what you've done for them. */
 const PER_MUSCLE = 8;
 
