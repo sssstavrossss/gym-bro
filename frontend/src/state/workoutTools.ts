@@ -36,18 +36,20 @@ export const rowActs = reactive({
   /** "Barbell Bench Press · Set 2". */
   title: "",
   acts: [] as RowAct[],
-  /** Where the finger went down (or the ⋯ is): the icons come up beside it. */
+  /** Where the finger went down (or the ⋯ is): the icons come up over it, beside the column it moves the row in. */
   x: 0,
   y: 0,
+  /** The height of the icons' row: over the finger, pulled along as it moves the row (`arcRow` in lib/rowActs). */
+  ry: 0,
   /** Let go where it was (or ⋯ tapped): they stay up to tap. */
   pinned: false,
   /** The act the finger is on, by id; "" for none. */
   over: "",
-  /** The finger went on up or down the timeline: the icons by it have gone. */
-  ringGone: false,
+  /** The finger is on the actions or between them: let go there and the row stays where it was. */
+  near: false,
   info: null as RowInfo | null,
 });
 
 export function clearRowActs(): void {
-  Object.assign(rowActs, { row: "", title: "", acts: [], pinned: false, over: "", ringGone: false, info: null });
+  Object.assign(rowActs, { row: "", title: "", acts: [], pinned: false, over: "", near: false, info: null });
 }

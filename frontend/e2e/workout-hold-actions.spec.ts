@@ -1,8 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
 
 // Hold actions (README *Logging a workout* → *Hold actions*): a set or an exercise held on a live workout swaps the
-// tools for what can be done to it, with a few by the finger. Dropped on one, it's done; let go where it was, they
-// stay up until a tap outside; ⋯ on a photo pins an exercise's, with its menu's lines over them.
+// tools for what can be done to it, with a few over the finger. Dropped on one, it's done; let go where it was (or
+// between them), they stay up until a tap outside; ⋯ on a photo pins an exercise's, with its menu's lines over them.
 
 function headers(oid: string) {
   return { "X-Test-Oid": oid, "X-Test-Name": "Test User", "Content-Type": "application/json" };
@@ -113,18 +113,56 @@ test("a button by the finger does it too", async ({ page }) => {
   await expect(page.locator('[data-timeline] [data-set-tag="warmup"]')).toHaveCount(1);
 });
 
+test("the buttons by the finger come up over it, ride along as the set moves, and a flick that misses leaves them up", async ({ page }) => {
+  await benchWorkout(page);
+  const at = await holdSet(page, 0);
+  const ring = page.locator("[data-ring-item]");
+  await expect(ring).toHaveCount(4);
+  const middles = async () => (await ring.evaluateAll((all) => all.map((each) => {
+    const box = each.getBoundingClientRect();
+    return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+  })));
+  // Over the finger, never level with it, where the thumb would cover them.
+  for (const spot of await middles()) expect(spot.y).toBeLessThan(at.y - 30);
+
+  // Moving the set down two rows: they stay up, still over the finger.
+  const down = { x: at.x, y: at.y + 120 };
+  await page.mouse.move(down.x, down.y, { steps: 10 });
+  await expect(ring).toHaveCount(4);
+  for (const spot of await middles()) {
+    expect(spot.y).toBeLessThan(down.y - 30);
+    expect(spot.y).toBeGreaterThan(down.y - 160);
+  }
+
+  // Off the column the set moves in, between it and the nearest button: none is lit, and let go there nothing moves.
+  const spots = await middles();
+  const nearest = spots.reduce((best, spot) => (Math.abs(spot.x - at.x) < Math.abs(best.x - at.x) ? spot : best));
+  const side = Math.sign(nearest.x - at.x);
+  const gap = { x: nearest.x - side * 33, y: nearest.y };
+  await page.mouse.move(gap.x, down.y, { steps: 4 });
+  await page.mouse.move(gap.x, gap.y, { steps: 8 });
+  await expect(page.locator(".ringb.over")).toHaveCount(0);
+  await page.mouse.up();
+  await expect(cap(page)).toHaveText("Tap an action · anywhere else to close");
+  await expect(page.getByText("Set moved")).toHaveCount(0);
+  await expect(sets(page)).toHaveCount(3);
+  await expect(sets(page).nth(0).locator("[data-set-tag]")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(acts(page)).toHaveCount(0);
+});
+
 test("let go where it was, the actions stay until a tap outside, which does nothing else", async ({ page }) => {
   await benchWorkout(page);
   await holdSet(page, 1);
   await page.mouse.up();
   await expect(cap(page)).toHaveText("Tap an action · anywhere else to close");
   await expect(page.locator("[data-menu]")).toBeVisible();
-  await expect(page.locator(`[data-timeline] [data-set-node="${bench}-0"]`)).toBeVisible();
+  await expect(page.locator(`[data-timeline] [data-set-node="${bench}-2"]`)).toBeVisible();
 
-  // A tap on the first set's tick closes them and doesn't tick it.
-  await page.locator(`[data-timeline] [data-set-node="${bench}-0"]`).click();
+  // A tap on the next set's tick (the buttons are over the finger, so it's clear) closes them and doesn't tick it.
+  await page.locator(`[data-timeline] [data-set-node="${bench}-2"]`).click();
   await expect(acts(page)).toHaveCount(0);
-  await expect(sets(page).nth(0)).not.toHaveAttribute("data-done", "");
+  await expect(sets(page).nth(2)).not.toHaveAttribute("data-done", "");
   await expect(tray(page)).toBeVisible();
 
   // Pinned again, an action is a tap: Delete takes the set (with Undo).
