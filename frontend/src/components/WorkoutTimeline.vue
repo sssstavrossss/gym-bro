@@ -46,6 +46,7 @@ import {
   restoreExercise,
   restoreSet,
   setSetType,
+  setValue,
   toggleDone,
   setExerciseRest,
   setExercises,
@@ -55,14 +56,16 @@ import {
   workout,
 } from "../state/workout";
 import { openDial, openExercise, toast } from "../ui";
-import { toolView } from "../state/workoutTools";
+import { clearRowActs, rowActs, toolView } from "../state/workoutTools";
+import type { RowAct, RowInfo } from "../lib/rowActs";
 
 // The workout as one timeline, drawn like a git graph (README, *Logging a workout*; docs/training.md, decisions 12
 // and 14). lib/timeline.ts lays out the rows; this draws them and the rail beside them: solid up to the set to do,
 // dotted ahead, a superset of two on a second lane. Rows carry only numbers; what can be done lives on the nodes.
 // `live` is the workout in progress; a past one (logged or edited afterwards) has every exercise open and no rest.
 /** `endedAt`: a past workout's end, for its last node. */
-const props = defineProps<{ exercises: DraftExercise[]; live: boolean; now: number; startedAt: string | null; endedAt?: string | null; day?: string }>();
+/** `acts`: the tools card is up under the timeline, so what can be done to a row held shows there (README *Hold actions*). */
+const props = defineProps<{ exercises: DraftExercise[]; live: boolean; now: number; startedAt: string | null; endedAt?: string | null; day?: string; acts?: boolean }>();
 /** Each part's node on the main line. */
 const PART_ICONS: Record<string, string> = { warmup: "flame", main: "dumbbell", cooldown: "stretch" };
 /** A past workout recorded as it went shows its rests too; one with an end time ends on its own node. */
@@ -346,6 +349,170 @@ const headSub = computed(() => {
   return muscles.map((muscle) => muscle.replace(/-/g, " ")).join(", ");
 });
 
+// ---- What can be done to a row: on the tools card and by the finger (README *Logging a workout* → *Hold actions*) ----
+// On a live workout with its tools up these take the menus' place: a set or an exercise held shows them while it's
+// up, let go where it was they stay to tap, and an exercise's ⋯ (or a set's right click) shows them at once. A past
+// workout has no tools card, so it keeps the menus.
+function setActs(exercise: DraftExercise, index: number): RowAct[] {
+  const set = exercise.sets[index];
+  if (!set) return [];
+  const working: RowAct = { id: "working", icon: "dumbbell", label: "Working", about: "Make it a working set again", run: () => setSetType(exercise.key, index, "working") };
+  const acts: RowAct[] = [{ id: "duplicate", icon: "copy", label: "Copy", about: "The same numbers again, right after it", run: () => duplicateSet(exercise.key, index) }];
+  if (isWeights(exercise) && !exercise.timed) {
+    acts.push(set.type === "warmup" ? working : { id: "warmup", icon: "flame", label: "Warm-up", about: "Make it a warm-up: it won't count", run: () => setSetType(exercise.key, index, "warmup") });
+    if (set.type !== "warmup") acts.push(set.type === "drop" ? working : { id: "drop", icon: "stairs", label: "Drop", about: "Make it a drop set", run: () => setSetType(exercise.key, index, "drop") });
+    acts.push({ id: "failure", icon: "bolt", label: "Failure", about: "Taken to failure · RIR 0", off: set.type === "warmup" || set.rir === 0, run: () => setValue(exercise.key, index, "rir", 0) });
+  }
+  acts.push({ id: "numbers", icon: "edit", label: "Numbers", about: "Its numbers on the wheel", run: () => openNumbers(exercise, index) });
+  acts.push(exercise.sets.length < 2
+    ? { id: "remove", icon: "trash", label: "Remove", about: "Its only set: the exercise goes, with Undo", away: true, run: () => remove(exercise) }
+    : { id: "delete", icon: "trash", label: "Delete", about: "With Undo", away: true, run: () => deleteSet(exercise, index) });
+  return acts;
+}
+function exerciseActs(exercise: DraftExercise): RowAct[] {
+  const before = prevName(exercise);
+  const acts: RowAct[] = [
+    { id: "how-to", icon: "info", label: "How to", about: "How to do it, with photos", run: () => openExercise(exercise.exerciseId) },
+    { id: "swap", icon: "swap", label: "Swap", about: "Another exercise in its place", run: () => emit("swap", exercise) },
+    {
+      id: "superset", icon: "link", label: exercise.superset ? "Split" : "Superset", off: !before,
+      about: !before ? "Superset with the one before: there's none here" : exercise.superset ? `Split from ${before}` : `Superset with ${before}`,
+      run: () => void join(exercise),
+    },
+  ];
+  if (props.live && !exercise.timed) {
+    const rounds = groupOf(props.exercises, exercise.key).length > 1;
+    acts.push({ id: "rest", icon: "timer", label: "Rest", about: `${rounds ? "Rest between rounds" : "Rest between sets"} · ${clock(exerciseRest(exercise))}`, run: (from) => editRest(exercise, from) });
+  }
+  acts.push({ id: "add-set", icon: "plus", label: "Set", about: "One more set at its end", run: () => addSet(exercise.key) });
+  acts.push({ id: "remove", icon: "trash", label: "Remove", about: "With Undo", away: true, run: () => remove(exercise) });
+  return acts;
+}
+/** A set's numbers on the wheel, as a tap on them opens it. */
+function openNumbers(exercise: DraftExercise, index: number) {
+  list.value?.querySelector<HTMLElement>(`[data-row="set:${CSS.escape(exercise.key)}:${index}"] .nv`)?.click();
+}
+function rowInfo(exercise: DraftExercise): RowInfo {
+  const muscles = exerciseItem(exercise.exerciseId)?.primaryMuscles ?? [];
+  return { exerciseId: exercise.exerciseId, name: nameOf(exercise), sub: muscles.map((muscle) => muscle.replace(/-/g, " ")).join(", "), photo: photo(exercise), ...info(exercise) };
+}
+/** Shows what can be done to a set (`index`) or an exercise (no index), from (x, y). */
+function showActs(exercise: DraftExercise, index: number | null, x: number, y: number, pinned: boolean) {
+  const set = index != null;
+  Object.assign(rowActs, {
+    row: set ? `set:${exercise.key}:${index}` : `ex:${exercise.key}`, what: set ? "set" : "exercise",
+    title: set ? `${nameOf(exercise)} · ${setName(exercise.sets, index)}` : nameOf(exercise),
+    acts: set ? setActs(exercise, index) : exerciseActs(exercise), x, y, pinned, over: "", ringGone: false, info: set ? null : rowInfo(exercise),
+  });
+  if (pinned) armScroll();
+}
+const middleOf = (el: Element) => { const box = el.getBoundingClientRect(); return { x: box.left + box.width / 2, y: box.top + box.height / 2 }; };
+/** An exercise's ⋯ (its photo): what can be done to it, up to tap; again, and they go. */
+function moreFor(exercise: DraftExercise, anchor: Element) {
+  if (!props.acts) {
+    exerciseMenu(exercise, anchor);
+    return;
+  }
+  if (rowActs.pinned && rowActs.row === `ex:${exercise.key}`) {
+    clearRowActs();
+    return;
+  }
+  const at = middleOf(anchor);
+  navigator.vibrate?.(5);
+  showActs(exercise, null, at.x, at.y, true);
+}
+/** A set's right click (a mouse's long press). */
+function setMore(exercise: DraftExercise, index: number, anchor: Element) {
+  if (!props.acts) {
+    setMenu(exercise, index, anchor);
+    return;
+  }
+  const box = anchor.getBoundingClientRect();
+  showActs(exercise, index, box.left + 120, box.top + box.height / 2, true);
+}
+/** The act under (x, y): a cell of the card (the finger anywhere over it, or just over its edge), or an icon by the finger. */
+function actAt(x: number, y: number): { id: string } | null {
+  const card = document.querySelector<HTMLElement>("[data-acts]");
+  if (card) {
+    const box = card.getBoundingClientRect();
+    if (y >= box.top - 12 && y <= box.bottom + 20 && x >= box.left && x <= box.right) {
+      const cell = [...card.querySelectorAll<HTMLButtonElement>("[data-menu-item]")].find((each) => {
+        const at = each.getBoundingClientRect();
+        return x >= at.left && x < at.right;
+      });
+      return { id: cell && !cell.disabled ? cell.dataset.menuItem ?? "" : "" };
+    }
+  }
+  if (rowActs.ringGone) return null;
+  for (const each of document.querySelectorAll<HTMLButtonElement>("[data-ring-item]")) {
+    const at = middleOf(each);
+    if (Math.abs(at.x - x) < 29 && Math.abs(at.y - y) < 40) return { id: each.disabled ? "" : each.dataset.ringItem ?? "" };
+  }
+  // On up or down the timeline: it's a move now, and the icons by the finger go.
+  if (Math.abs(y - rowActs.y) > 48) rowActs.ringGone = true;
+  return null;
+}
+/** The click a release leaves behind lands on whatever is under the finger: it's not a tap. */
+function swallowClick() {
+  const eat = (event: Event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    window.removeEventListener("click", eat, true);
+  };
+  window.addEventListener("click", eat, true);
+  window.setTimeout(() => window.removeEventListener("click", eat, true), 400);
+}
+// Pinned, they go with a tap anywhere else (which does nothing more, as outside a menu), Esc, or the timeline scrolled.
+// Just let go, the timeline is still settling (the rows folded away while it was up come back): what it scrolled
+// then isn't the person scrolling, so the place is read once it has settled.
+let pinnedScroll = Number.NaN;
+let armTimer: number | undefined;
+function armScroll() {
+  pinnedScroll = Number.NaN;
+  window.clearTimeout(armTimer);
+  armTimer = window.setTimeout(() => { pinnedScroll = (list.value ? scrollParent(list.value)?.scrollTop : 0) ?? 0; }, 300);
+}
+function pinnedDown(event: PointerEvent) {
+  if (!rowActs.pinned) return;
+  const target = event.target as Element | null;
+  if (target?.closest("[data-acts], [data-ring-item], [data-acts-info]")) return;
+  // Another exercise's ⋯ shows its own; the same one's closes them (its click is then not a second tap).
+  const more = target?.closest<HTMLElement>("[data-exercise-menu]");
+  const same = !!more && !!rowActs.row && more.closest(`[data-row="${CSS.escape(rowActs.row)}"]`) != null;
+  clearRowActs();
+  if (!more || same) swallowClick();
+}
+function pinnedKey(event: KeyboardEvent) {
+  if (event.key !== "Escape" || !rowActs.pinned) return;
+  event.stopPropagation();
+  event.preventDefault();
+  clearRowActs();
+}
+function pinnedScrolled(event: Event) {
+  if (!Number.isNaN(pinnedScroll) && Math.abs((event.target as HTMLElement).scrollTop - pinnedScroll) > 4) clearRowActs();
+}
+let pinnedSelect: (() => void) | null = null;
+let pinnedScroller: HTMLElement | null = null;
+/** Listens for what closes them while they're pinned; also called on unmount, so nothing is left on the page. */
+function pinListen(on: boolean) {
+  window.removeEventListener("pointerdown", pinnedDown as EventListener, true);
+  window.removeEventListener("keydown", pinnedKey as EventListener, true);
+  pinnedScroller?.removeEventListener("scroll", pinnedScrolled);
+  pinnedScroller = null;
+  // As a menu does: nothing on the page gets selected while they're up (iOS would select the sheet behind them).
+  pinnedSelect?.();
+  pinnedSelect = null;
+  if (!on) return;
+  window.addEventListener("pointerdown", pinnedDown as EventListener, true);
+  window.addEventListener("keydown", pinnedKey as EventListener, true);
+  pinnedScroller = list.value ? scrollParent(list.value) : null;
+  pinnedScroller?.addEventListener("scroll", pinnedScrolled, { passive: true });
+  pinnedSelect = holdNoSelect();
+}
+watch(() => rowActs.pinned && !!rowActs.row, pinListen);
+// Gone with the tools card, or with the row they're about.
+watch(() => props.acts, (on) => { if (!on) clearRowActs(); });
+
 // ---- Dragging a set or an exercise (docs/training.md, decision 15) ----
 // Held, a set lifts (with its drop sets): let go where it was and its menu opens; move it and it drags. The rests
 // between sets fold away while it's up, so the sets close up. An exercise lifts by its heading (a superset by its
@@ -392,7 +559,7 @@ const drag = ref<Drag | null>(null);
 /** Just let go: the rows go to their new places without sliding back first. */
 const settling = ref(false);
 let boxes: Box[] = [];
-let lift: { anchor: Element; y: number; pointerId: number; startY: number; lastY: number; travelled: number; scroller: HTMLElement | null } | null = null;
+let lift: { anchor: Element; y: number; pointerId: number; startY: number; lastY: number; travelled: number; scroller: HTMLElement | null; scroll0: number } | null = null;
 let scrollRaf = 0;
 // While something's up, the timeline closes up to what can be moved past: the rests, each branch's +, a superset's
 // knot and a lone exercise's merge fold away, so an exercise is one row again and a set's neighbours are sets.
@@ -433,9 +600,12 @@ async function pickUp(row: TimelineRow, anchor: Element, from: From, what: Pick<
   const li = anchor.closest("li");
   if (!li || !list.value) return;
   const before = li.getBoundingClientRect().top;
-  const pick: typeof lift = { anchor, y: from.y, pointerId: from.pointerId, startY: 0, lastY: from.y, travelled: 0, scroller: scrollParent(list.value) };
+  const pick: typeof lift = { anchor, y: from.y, pointerId: from.pointerId, startY: 0, lastY: from.y, travelled: 0, scroller: scrollParent(list.value), scroll0: 0 };
   lift = pick;
   drag.value = { ...what, dy: 0, height: 0, gap: -1, open: false, moved: false, place: null, spot: null, grab: 0, raise: 0, viewTop: 0, pad: 0, chip: 0, tail: 0, join: null, verdict: null };
+  // What can be done to it shows while it's up (a superset lifted whole has none).
+  if (props.acts && !what.unit[0].startsWith("run:")) showActs(ex(what.exercise), what.what === "set" ? what.index : null, from.x, from.y, false);
+  else clearRowActs();
   foldAll.value = what.what === "exercise";
   listen(true);
   await nextTick();
@@ -474,6 +644,7 @@ async function pickUp(row: TimelineRow, anchor: Element, from: From, what: Pick<
   }
   const dy0 = target - now();
   pick.startY = from.y - drag.value.raise + scrollTop() - dy0;
+  pick.scroll0 = scrollTop();
   update();
   autoScroll();
 }
@@ -578,8 +749,20 @@ function update() {
 
 function onMove(event: PointerEvent) {
   if (!lift || event.pointerId !== lift.pointerId) return;
-  lift.lastY = event.clientY;
   lift.travelled = Math.max(lift.travelled, Math.abs(event.clientY - lift.y));
+  if (rowActs.row && !rowActs.pinned) {
+    const hit = actAt(event.clientX, event.clientY);
+    const was = rowActs.over;
+    rowActs.over = hit?.id ?? "";
+    if (rowActs.over && rowActs.over !== was) navigator.vibrate?.(5);
+    if (hit) {
+      // On the actions the row waits in its own place, so nothing on the timeline moves under it.
+      lift.lastY = lift.y - (scrollTop() - lift.scroll0);
+      update();
+      return;
+    }
+  }
+  lift.lastY = event.clientY;
   update();
 }
 function onUp(event: PointerEvent) {
@@ -606,7 +789,11 @@ function autoScroll() {
     // Up by where the rows are drawn (over the finger on a touch screen), down by the finger.
     const y = lift.lastY;
     const up = y - drag.value.raise - drag.value.grab;
-    const speed = up < box.top + edge ? -(box.top + edge - up) / 4 : y > box.bottom - edge ? (y - (box.bottom - edge)) / 4 : 0;
+    // With the actions on the tools card, the timeline's bottom edge is just over the card: under it, nothing scrolls.
+    const card = rowActs.row ? document.querySelector("[data-acts]")?.getBoundingClientRect() : null;
+    const low = card ? Math.min(box.bottom, card.top - 12) : box.bottom;
+    const down = y > low - edge && !(card && y >= low) ? (y - (low - edge)) / 4 : 0;
+    const speed = rowActs.over ? 0 : up < box.top + edge ? -(box.top + edge - up) / 4 : down;
     if (speed && lift.travelled > 6 && lift.scroller) {
       lift.scroller.scrollBy(0, speed);
       update();
@@ -619,6 +806,9 @@ function autoScroll() {
 async function drop(cancelled: boolean) {
   const current = drag.value;
   const pick = lift;
+  // Let go on an action: the row goes back where it was, and the action is done.
+  const chosen = !cancelled && rowActs.row && !rowActs.pinned ? rowActs.acts.find((act) => act.id === rowActs.over && !act.off) ?? null : null;
+  const acting = !!rowActs.row && !rowActs.pinned;
   listen(false);
   cancelAnimationFrame(scrollRaf);
   settling.value = true;
@@ -631,7 +821,25 @@ async function drop(cancelled: boolean) {
   const changes = !!verdict?.ok && !(verdict.exercises.length === props.exercises.length && verdict.exercises.every((exercise, at) => exercise === props.exercises[at]));
   // An exercise asking stays folded behind the question, so what changed is in view; otherwise they open again.
   if (!(current?.moved && changes && verdict?.ok && verdict.ask && current.what === "exercise")) foldAll.value = false;
+  if (chosen && current && pick) {
+    clearRowActs();
+    swallowClick();
+    navigator.vibrate?.(10);
+    await nextTick();
+    const anchor = current.what === "set" ? pick.anchor : list.value?.querySelector(`[data-row="ex:${CSS.escape(current.exercise)}"] [data-exercise-menu]`) ?? pick.anchor;
+    chosen.run(anchor);
+    return;
+  }
+  if (acting && (!current || !pick || cancelled || current.moved)) clearRowActs();
   if (!current || !pick || cancelled) return;
+  if (!current.moved && acting) {
+    // Let go where it was: what can be done to it stays up, to tap.
+    rowActs.over = "";
+    rowActs.pinned = true;
+    armScroll();
+    swallowClick();
+    return;
+  }
   if (!current.moved) {
     // Held and let go where it was: its menu, as a hold (or a tap on its photo) always opened.
     await nextTick();
@@ -664,7 +872,7 @@ async function drop(cancelled: boolean) {
 
 const note = computed(() => {
   const current = drag.value;
-  if (!current?.moved || !current.verdict) return null;
+  if (!current?.moved || !current.verdict || rowActs.over) return null;
   if (!current.verdict.ok) return { blocked: true, text: current.verdict.reason };
   return current.verdict.ask ? { blocked: false, text: current.verdict.ask.title } : null;
 });
@@ -725,6 +933,9 @@ function closeAsk() {
 
 onMounted(() => list.value?.addEventListener("touchmove", onTouchMove, { passive: false }));
 onBeforeUnmount(() => {
+  clearRowActs();
+  pinListen(false);
+  window.clearTimeout(armTimer);
   listen(false);
   cancelAnimationFrame(scrollRaf);
   window.clearTimeout(headTimer);
@@ -827,6 +1038,8 @@ const infoLines = (exercise: DraftExercise) => Object.entries(info(exercise)).so
         nojoin: drag?.join?.keys.includes(row.key) && !drag.verdict?.ok,
         docked: !!drag?.join && drag.unit.includes(row.key),
         exup: drag?.what === 'exercise' && drag.unit.includes(row.key),
+        aim: !!drag && !!rowActs.over && drag.unit.includes(row.key),
+        pinned: rowActs.pinned && rowActs.row === row.key,
       }]" :data-row="row.key"
       :style="{ transform: shift(row.key), width: drag?.chip && drag.unit.includes(row.key) ? `${drag.chip}px` : undefined }"
       :role="row.type === 'run' ? 'group' : undefined" :aria-label="row.type === 'run' ? runLabel(runOf(row.head)) : undefined"
@@ -851,8 +1064,8 @@ const infoLines = (exercise: DraftExercise) => Object.entries(info(exercise)).so
       <!-- Its node on the rail: a button wherever it does something, in its own 44px -->
       <button
         v-if="row.type === 'exercise'" type="button" class="nodehit" :style="laneAt(row.lane)" aria-haspopup="menu"
-        :aria-expanded="menuOpen(row.key)" :aria-label="`${nameOf(ex(row.exercise))}: more`" :data-exercise-menu="ex(row.exercise).exerciseId"
-        @click="exerciseMenu(ex(row.exercise), $event.currentTarget as Element)"
+        :aria-expanded="menuOpen(row.key) || (rowActs.pinned && rowActs.row === row.key)" :aria-label="`${nameOf(ex(row.exercise))}: more`" :data-exercise-menu="ex(row.exercise).exerciseId"
+        @click="moreFor(ex(row.exercise), $event.currentTarget as Element)"
       >
         <span class="node" :data-node="row.key">
           <span class="ph"><img v-if="photo(ex(row.exercise))" :src="photo(ex(row.exercise))" alt="" @error="broken.add(ex(row.exercise).exerciseId)" /></span>
@@ -933,7 +1146,7 @@ const infoLines = (exercise: DraftExercise) => Object.entries(info(exercise)).so
       <SetRow
         v-else-if="row.type === 'set'" :exercise="ex(row.exercise)" :index="row.index" :state="row.state" :past="!live"
         :title="boardTitle(ex(row.exercise))" :class="{ held: menuOpen(row.key) }"
-        @menu="(anchor) => setMenu(ex(row.exercise), row.index, anchor)" @hold="(anchor, from) => hold(row, anchor, from)"
+        @menu="(anchor) => setMore(ex(row.exercise), row.index, anchor)" @hold="(anchor, from) => hold(row, anchor, from)"
       />
 
       <!-- A rest between sets: how long it was, or will be -->
@@ -1174,6 +1387,9 @@ button.nodehit:disabled { opacity: 1; }
 .ev { transition: transform .18s cubic-bezier(.2, .8, .2, 1), opacity .15s, background-color .15s; }
 .tl.settling .ev, .tl.dragging .ev.lifted { transition: none; }
 .ev.lifted { z-index: 3; background: var(--color-surface); box-shadow: var(--d-float); border-radius: var(--radius-m); }
+/* On an action (README *Hold actions*): the row held waits in its place, marked; pinned, the row they're about stays marked */
+.ev.lifted.aim { outline: 1.5px dashed var(--color-action); outline-offset: -1.5px; opacity: .8; }
+.ev.pinned { outline: 1.5px dashed var(--color-action); outline-offset: -1.5px; border-radius: var(--radius-m); }
 .ev.lifted + .ev.lifted { border-top-left-radius: 0; border-top-right-radius: 0; }
 .ev.lifted:has(+ .ev.lifted) { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
 .tl.dragging .rail, .tl.tooling .rail { opacity: 0; }

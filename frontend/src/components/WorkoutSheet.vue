@@ -477,7 +477,7 @@ watch(() => showTools.value, (on) => { if (!on) carrying.value = false; });
         <button type="button" class="cbtn" aria-label="Dismiss" @click="workoutDescribe.unmatched = ''"><Icon name="x" :size="16" /></button>
       </div>
       <WorkoutTimeline
-        ref="timeline" :exercises="active.exercises" :live="true" :now="now" :started-at="active.startedAt"
+        ref="timeline" :exercises="active.exercises" :live="true" :now="now" :started-at="active.startedAt" :acts="showTools && !showPicker"
         @add="addEnd" @swap="startSwap"
       />
     </div>
