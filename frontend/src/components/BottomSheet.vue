@@ -13,6 +13,9 @@ useBack(
   () => (props.back ? props.back() : emit("close")),
 );
 const root = ref<HTMLElement | null>(null);
+/** The part that scrolls, for a sheet that puts it back where it was (WorkoutSheet). */
+const body = ref<HTMLElement | null>(null);
+defineExpose({ body });
 const restoreFocus = useDialogFocus(() => props.open, root);
 const dy = ref(0);
 const dragging = ref(false);
@@ -78,7 +81,7 @@ const sheetStyle = computed(() => {
           <div class="grabber-row"><div class="grabber" /></div>
           <slot name="header" />
         </div>
-        <div class="sheet-body">
+        <div ref="body" class="sheet-body">
           <slot />
         </div>
         <div v-if="$slots.footer" class="sheet-foot" data-toast-floor>
