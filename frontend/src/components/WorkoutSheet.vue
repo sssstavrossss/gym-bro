@@ -83,14 +83,19 @@ const sheet = ref<InstanceType<typeof BottomSheet> | null>(null);
 /** How far the timeline was scrolled when another screen opened over it, and the runs opened or folded by hand. */
 let place: { y: number; folds: [string, boolean][] } | null = null;
 let holding: Holding | null = null;
+/** Set by a screen that changed the workout (an exercise added or swapped in): its runs fold as usual, only the scroll comes back. */
+let changed = false;
 watch(view, (next, previous) => {
   const body = sheet.value?.body;
   if (previous === "log" && next !== "log" && body) place = { y: body.scrollTop, folds: timeline.value?.folds() ?? [] };
 }, { flush: "pre" });
 watch(view, (next) => {
+  if (next !== "log") return;
   const body = sheet.value?.body;
-  if (next !== "log" || !place || !body) return;
-  timeline.value?.setFolds(place.folds);
+  const fresh = changed;
+  changed = false;
+  if (!place || !body) return;
+  if (!fresh) timeline.value?.setFolds(place.folds);
   holding?.stop();
   holding = holdScroll(body, place.y);
   place = null;
@@ -182,6 +187,7 @@ async function pick(exerciseId: string) {
   const key = await addExercise(exerciseId);
   if (key && at) placeExercise(key, at.before, at.part);
   timesOpen.value = false;
+  changed = !!key;
   home();
   if (key) await afterPlace(() => void timeline.value?.openRun(key));
 }
@@ -211,6 +217,7 @@ async function swapTo(exerciseId: string) {
   if (!from) return;
   const key = await swapExercise(from.key, exerciseId);
   swapping.value = null;
+  changed = !!key;
   home();
   if (!key) return;
   const name = (id: string) => exerciseItem(id)?.name ?? "Exercise";
