@@ -16,7 +16,8 @@ import { inferDay, shortName, trayPages } from "../lib/exercisePicker";
 import { carriedSpot, foldedHead, nearestSpot, opensFor, runRows, seeHint, spotsInside, SPRING_MS, TOOLS, toolMark, toolSpots, type HintSeen, type Tool, type ToolAction, type ToolContext, type ToolMark, type ToolSpot } from "../lib/workoutTools";
 import { exercises as library } from "../state/exercises";
 import { doneExercises, exerciseItem, exerciseRest, addWarmups, insertSet, loadHistory, setExercises, setValue, workoutHistory } from "../state/workout";
-import { clearToolView, toolView } from "../state/workoutTools";
+import { clearRowActs, clearToolView, rowActs, toolView } from "../state/workoutTools";
+import { ringActs, ringSpots, type RowAct } from "../lib/rowActs";
 import { toast } from "../ui";
 
 interface TimelineHandle {
@@ -502,22 +503,66 @@ const noteText = computed(() => {
   if (drag.waiting) return `Hold here to open ${drag.waiting}`;
   return plan.value?.note ?? tool.aim;
 });
+
+// ---- What can be done to a row held (README *Logging a workout* → *Hold actions*; the timeline fills rowActs) ----
+// The card turns into the actions while a row is up (or they're pinned), laid over the tools so nothing moves, and a
+// few of them come up by the finger.
+const acting = computed(() => !!rowActs.row && rowActs.acts.length > 0);
+const actOver = computed(() => rowActs.acts.find((act) => act.id === rowActs.over) ?? null);
+const ring = computed(() => {
+  if (!acting.value || rowActs.ringGone) return [];
+  const list = ringActs(rowActs.acts);
+  const spots = ringSpots(list.length, rowActs.x, rowActs.y, window.innerWidth);
+  return list.map((act, at) => ({ act, at, ...spots[at] }));
+});
+/** Pinned, a tap does it. */
+function runAct(act: RowAct, event: MouseEvent) {
+  if (act.off) return;
+  navigator.vibrate?.(10);
+  act.run(event.currentTarget as Element);
+  clearRowActs();
+}
 </script>
 
 <template>
-  <div ref="strip" class="tools" :class="{ held: !!drag.tool, tray }" data-tools data-toast-floor>
+  <div
+    ref="strip" class="tools" :class="{ held: !!drag.tool, tray, acting }" :role="rowActs.pinned ? 'menu' : undefined" :aria-label="rowActs.pinned ? rowActs.title : undefined"
+    :data-menu="rowActs.pinned && acting ? '' : undefined" data-tools data-toast-floor
+  >
+    <!-- Pinned for an exercise: what its menu said about it, over the card -->
+    <div v-if="acting && rowActs.pinned && rowActs.info" class="ainfo" data-acts-info>
+      <div class="row ahead">
+        <span class="aph"><img v-if="rowActs.info.photo" :src="rowActs.info.photo" alt="" /></span>
+        <span class="col g2 grow">
+          <span class="t-bodys">{{ rowActs.info.name }}</span>
+          <span v-if="rowActs.info.sub" class="t-capn c2 asub">{{ rowActs.info.sub }}</span>
+        </span>
+      </div>
+      <div v-if="rowActs.info.target || rowActs.info.advice || rowActs.info.last || rowActs.info.best" class="col ainfos" :data-info="rowActs.info.exerciseId">
+        <span v-if="rowActs.info.target" class="t-capn c2">{{ rowActs.info.target }}</span>
+        <span v-if="rowActs.info.advice" class="t-capn" :data-load-suggestion="rowActs.info.kind">{{ rowActs.info.advice }}</span>
+        <span v-if="rowActs.info.last" class="t-capn c2" data-last-time>{{ rowActs.info.last }}</span>
+        <span v-if="rowActs.info.best" class="t-capn abest" data-new-best><Icon name="trophy" :size="12" /><span>{{ rowActs.info.best }}</span></span>
+      </div>
+    </div>
     <template v-if="tray">
       <!-- The line over the card: the pages' names, with ⌕ for anything else. A tool tapped says what it does here
            for a moment, on the same line, so nothing moves. -->
       <div class="thead">
-        <p v-if="teach && !drag.tool" class="t-capn cap teach tcap" aria-live="polite" data-tools-hint>
+        <p v-if="acting" class="t-capn cap tcap acap" :class="{ on: !!actOver }" aria-live="polite" data-acts-cap>
+          <Icon :name="actOver ? actOver.icon : 'grip'" :size="12" />
+          <span v-if="actOver"><b>{{ actOver.label }}</b> · {{ actOver.about }}</span>
+          <span v-else-if="rowActs.pinned">Tap an action · anywhere else to close</span>
+          <span v-else>Drop it on an action, or move it on the timeline</span>
+        </p>
+        <p v-else-if="teach && !drag.tool" class="t-capn cap teach tcap" aria-live="polite" data-tools-hint>
           <Icon :name="TOOLS.find((each) => each.id === teach)!.icon" :size="12" />
           <span>{{ caption }}</span>
         </p>
         <div v-else class="tchips" :class="{ away: !!drag.tool }">
           <PageChips :pages="panels.map((each) => ({ label: each.label }))" :current="pageAt" :position="position" label="Tray" @pick="turnTo" />
         </div>
-        <button type="button" class="tfind" :class="{ away: !!drag.tool }" aria-label="Find an exercise" data-tray-find @click="emit('find')">
+        <button type="button" class="tfind" :class="{ away: !!drag.tool || acting }" aria-label="Find an exercise" data-tray-find @click="emit('find')">
           <Icon name="search" :size="16" />
         </button>
       </div>
@@ -525,7 +570,7 @@ const noteText = computed(() => {
            carried (the finger's events come from it), out of sight under what that does. -->
       <div class="card">
         <SwipePanels
-          ref="pager" :key="panelKey" class="tpager" :class="{ away: !!drag.tool }" :count="panels.length" :start="pageAt"
+          ref="pager" :key="panelKey" class="tpager" :class="{ away: !!drag.tool || acting }" :count="panels.length" :start="pageAt"
           :names="panels.map((each) => each.label)" label="Tray" tight hide-offscreen quiet-dots :edges="false"
           @change="(at) => { pageId = panels[at]?.id ?? pageId; position = null; }" @progress="(at) => (position = at)"
         >
@@ -561,14 +606,32 @@ const noteText = computed(() => {
           <span v-if="drag.carry"><b class="c1">{{ drag.carry.name }}</b> · {{ drag.tool.aim }}</span>
           <span v-else><b class="c1">{{ drag.tool.label }}</b> · {{ drag.tool.about }}</span>
         </p>
+        <div
+          v-if="acting" class="acts over" :class="{ pinned: rowActs.pinned }" role="toolbar" :aria-label="`What to do with ${rowActs.title}`"
+          :style="{ gridTemplateColumns: `repeat(${rowActs.acts.length}, minmax(0, 1fr))` }" data-acts
+        >
+          <button
+            v-for="(act, at) in rowActs.acts" :key="`${act.id}${at}`" type="button" class="acell" :class="{ over: rowActs.over === act.id, takes: act.away }"
+            :style="{ '--i': at }" :disabled="act.off" :role="rowActs.pinned ? 'menuitem' : undefined" :aria-label="act.about" :data-menu-item="act.id" @click="runAct(act, $event)"
+          >
+            <span class="tok"><Icon :name="act.icon" :size="20" /></span>
+            <span class="t-capn lbl">{{ act.label }}</span>
+          </button>
+        </div>
       </div>
     </template>
     <template v-else>
-      <p v-if="caption && !drag.tool" class="t-capn cap" :class="{ teach: !!teach }" aria-live="polite" data-tools-hint>
+      <p v-if="acting" class="t-capn cap acap" :class="{ on: !!actOver }" aria-live="polite" data-acts-cap>
+        <Icon :name="actOver ? actOver.icon : 'grip'" :size="12" />
+        <span v-if="actOver"><b>{{ actOver.label }}</b> · {{ actOver.about }}</span>
+        <span v-else-if="rowActs.pinned">Tap an action · anywhere else to close</span>
+        <span v-else>Drop it on an action, or move it on the timeline</span>
+      </p>
+      <p v-else-if="caption && !drag.tool" class="t-capn cap" :class="{ teach: !!teach }" aria-live="polite" data-tools-hint>
         <Icon :name="teach ? TOOLS.find((each) => each.id === teach)!.icon : 'grip'" :size="12" />
         <span>{{ caption }}</span>
       </p>
-      <div ref="plainStrip" class="strip" :class="{ intro }" role="toolbar" aria-label="Tools: drag one onto the timeline">
+      <div ref="plainStrip" class="strip plain" :class="{ intro, hiding: acting }" role="toolbar" aria-label="Tools: drag one onto the timeline">
         <!-- While a tool is up the strip says what it does -->
         <p v-if="drag.tool" class="t-label about" data-tool-about>
           <Icon :name="drag.tool.icon" :size="16" />
@@ -586,6 +649,18 @@ const noteText = computed(() => {
             <span class="t-capn lbl">{{ tool.short }}</span>
           </button>
         </template>
+        <div
+        v-if="acting" class="acts over plainacts" :class="{ pinned: rowActs.pinned }" role="toolbar" :aria-label="`What to do with ${rowActs.title}`"
+        :style="{ gridTemplateColumns: `repeat(${rowActs.acts.length}, minmax(0, 1fr))` }" data-acts
+      >
+        <button
+          v-for="(act, at) in rowActs.acts" :key="`${act.id}${at}`" type="button" class="acell" :class="{ over: rowActs.over === act.id, takes: act.away }"
+          :style="{ '--i': at }" :disabled="act.off" :role="rowActs.pinned ? 'menuitem' : undefined" :aria-label="act.about" :data-menu-item="act.id" @click="runAct(act, $event)"
+        >
+          <span class="tok"><Icon :name="act.icon" :size="20" /></span>
+          <span class="t-capn lbl">{{ act.label }}</span>
+        </button>
+        </div>
       </div>
     </template>
   </div>
@@ -596,6 +671,15 @@ const noteText = computed(() => {
   </div>
 
   <Teleport to="body">
+    <!-- A few of the actions by the finger: slide sideways onto one (or, pinned, tap it) -->
+    <button
+      v-for="each in ring" :key="each.act.id" type="button" class="ringb" :class="{ over: rowActs.over === each.act.id, takes: each.act.away, pinned: rowActs.pinned }"
+      :style="{ left: `${each.x}px`, top: `${each.y}px`, '--i': each.at }" :disabled="each.act.off" :aria-label="each.act.about" :data-ring-item="each.act.id"
+      @click="runAct(each.act, $event)"
+    >
+      <Icon :name="each.act.icon" :size="20" />
+      <span class="ringl t-capn">{{ each.act.label }}</span>
+    </button>
     <!-- What the drop would do, at the top of the timeline -->
     <div
       v-if="drag.tool" class="tnote t-label" :class="{ blocked: (!plan && !drag.waiting) || drag.away }" role="status"
@@ -774,10 +858,67 @@ html.dt-xl .lbl { display: none; }
 .float.snapped { opacity: 0; transform: translate(-50%, -100%) scale(.6); }
 .tnum { font-variant-numeric: tabular-nums; }
 .grow { flex: 1 1 auto; min-width: 0; }
+
+/* ---- What can be done to a row held (README *Hold actions*): laid over the tools, which stay where they are ---- */
+.strip.plain { position: relative; }
+.strip.plain.hiding > :not(.acts) { visibility: hidden; }
+.acts.over {
+  position: absolute; inset: 0; z-index: 2; display: grid; align-items: center; padding: calc(var(--space-2xs) + 4px) 4px;
+  background: var(--color-float, var(--color-surface)); pointer-events: none;
+}
+.plainacts { border-radius: var(--radius-l); }
+.acts.pinned { pointer-events: auto; }
+.acell {
+  position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-width: 0; min-height: var(--control-hit);
+  padding: var(--space-2xs) 0; border: 0; background: none; color: var(--text-primary); font: inherit;
+  animation: act-in .2s cubic-bezier(.2, .8, .2, 1) backwards; animation-delay: calc(var(--i) * 22ms);
+}
+@keyframes act-in { from { opacity: 0; transform: scale(.7); } }
+.acell .tok { transition: transform .14s cubic-bezier(.2, .8, .2, 1), background-color .14s, color .14s; }
+.acell.takes::before { content: ""; position: absolute; left: 0; top: 14px; bottom: 14px; width: 1px; background: var(--color-border); }
+.acell.takes .tok { color: var(--color-action); }
+.acell:disabled { opacity: .35; }
+.acell.over .tok { transform: translateY(-6px) scale(1.18); background: var(--color-action); color: var(--color-on-action, var(--color-bg)); box-shadow: var(--d-float); }
+.acell.over .lbl { color: var(--text-primary); }
+.acap b { color: var(--text-primary); font-weight: 600; }
+.acap.on { color: var(--text-primary); }
+.acap span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Pinned for an exercise: its lines on a card over the tools */
+.ainfo {
+  position: absolute; left: 0; right: 0; bottom: calc(100% + var(--space-2xs)); display: flex; flex-direction: column; gap: var(--space-xs);
+  padding: var(--space-s); border-radius: var(--radius-l); background: var(--color-float, var(--color-surface)); box-shadow: var(--d-float);
+}
+.ahead { gap: var(--space-s); align-items: center; }
+.g2 { gap: 2px; min-width: 0; }
+.aph { flex: none; width: 36px; height: 36px; border-radius: 50%; overflow: hidden; background: var(--color-surface-2); }
+.aph img { width: 100%; height: 100%; object-fit: cover; }
+.asub { text-transform: capitalize; }
+.ainfos { gap: 2px; }
+.abest { display: inline-flex; align-items: center; gap: var(--space-2xs); color: var(--color-action); }
+@media (prefers-reduced-motion: reduce) { .acell { animation: none; } }
 </style>
 
 <style>
 /* While a tool is up: no toast over what the footer says, and nothing on the page gets selected. */
 html.tool-held .toast { opacity: 0; pointer-events: none; }
 html.tool-held, html.tool-held * { -webkit-user-select: none !important; user-select: none !important; }
+/* The actions by the finger (WorkoutTools, teleported): over the sheet, out of the finger's way */
+.ringb {
+  position: fixed; z-index: 85; width: 44px; height: 44px; padding: 0; border: 0; font: inherit; margin: -22px 0 0 -22px; border-radius: 50%;
+  display: grid; place-items: center; pointer-events: none; background: var(--color-float, var(--color-surface)); color: var(--text-primary); box-shadow: var(--d-float);
+  transition: transform .14s cubic-bezier(.2, .8, .2, 1), background-color .14s, color .14s;
+  animation: ring-pop .22s cubic-bezier(.2, .8, .2, 1) backwards; animation-delay: calc(var(--i) * 35ms + 40ms);
+}
+.ringb.pinned { pointer-events: auto; }
+.ringb .ringl {
+  position: absolute; top: calc(100% + 2px); left: 50%; translate: -50% 0; white-space: nowrap; color: var(--text-secondary); pointer-events: none;
+  padding: 0 4px; border-radius: 4px; background: var(--color-bg);
+}
+/* At the large text sizes the names would run into each other: the card's caption says what the finger is on. */
+html.dt-l .ringb .ringl { display: none; }
+@keyframes ring-pop { from { opacity: 0; transform: scale(.4); } }
+.ringb.takes { color: var(--color-action); }
+.ringb:disabled { opacity: .4; }
+.ringb.over { transform: scale(1.2); background: var(--color-action); color: var(--color-on-action, var(--color-bg)); }
+@media (prefers-reduced-motion: reduce) { .ringb { animation: none; } }
 </style>

@@ -3,6 +3,7 @@
 // the row it's over and dims the ones it doesn't fit; one waiting on a folded exercise opens it.
 
 import { reactive } from "vue";
+import type { RowAct, RowInfo } from "../lib/rowActs";
 
 export const toolView = reactive({
   /** A tool is held. */
@@ -21,4 +22,32 @@ export const toolView = reactive({
 
 export function clearToolView(): void {
   Object.assign(toolView, { held: false, adds: false, slide: null, on: "", off: [], spring: "" });
+}
+
+// ---- What can be done to a row held (or its ⋯ tapped): the timeline fills it, the tools strip shows it ----
+// Held, a set or an exercise lifts as before; the tools card turns into what can be done to it, and a few of the same
+// come up by the finger. Let go on one and it's done; let go where it was and they stay up to tap (pinned). An
+// exercise's ⋯ pins them straight away. README *Logging a workout* → *Hold actions*.
+
+export const rowActs = reactive({
+  /** The row they're about ("set:<key>:<index>", "ex:<key>"); empty with nothing held. */
+  row: "",
+  what: "set" as "set" | "exercise",
+  /** "Barbell Bench Press · Set 2". */
+  title: "",
+  acts: [] as RowAct[],
+  /** Where the finger went down (or the ⋯ is): the icons come up beside it. */
+  x: 0,
+  y: 0,
+  /** Let go where it was (or ⋯ tapped): they stay up to tap. */
+  pinned: false,
+  /** The act the finger is on, by id; "" for none. */
+  over: "",
+  /** The finger went on up or down the timeline: the icons by it have gone. */
+  ringGone: false,
+  info: null as RowInfo | null,
+});
+
+export function clearRowActs(): void {
+  Object.assign(rowActs, { row: "", title: "", acts: [], pinned: false, over: "", ringGone: false, info: null });
 }

@@ -46,9 +46,9 @@ test("two exercises done as a superset rest after each round and save as one blo
   const workout = page.getByRole("dialog", { name: "Workout" });
   const benchId = "barbell-bench-press-medium-grip";
   const rowId = "bent-over-barbell-row";
-  // The first exercise has nothing before it to join.
+  // The first exercise has nothing before it to join: its actions have Superset, dim.
   await expect(workout.locator(`[data-workout-exercise="${benchId}"][data-open]`)).toBeVisible();
-  await expect((await exerciseMenu(page, benchId)).locator('[data-menu-item="superset"]')).toHaveCount(0);
+  await expect((await exerciseMenu(page, benchId)).locator('[data-menu-item="superset"]')).toBeDisabled();
   await closeMenu(page);
   await addToWorkout(page, "add-exercise");
   await adding.getByLabel("Search exercises").fill("bent over barbell row");
@@ -56,10 +56,10 @@ test("two exercises done as a superset rest after each round and save as one blo
 
   // The second opens on the timeline, and joins the first.
   await expect(workout.locator(`[data-workout-exercise="${rowId}"][data-open]`)).toBeVisible();
-  await expect((await exerciseMenu(page, rowId)).locator('[data-menu-item="superset"]')).toHaveText("Superset with Barbell Bench Press - Medium Grip");
+  await expect((await exerciseMenu(page, rowId)).locator('[data-menu-item="superset"]')).toHaveAccessibleName("Superset with Barbell Bench Press - Medium Grip");
   await menu(page).locator('[data-menu-item="superset"]').click();
   await expect(page.getByText("Superset: Barbell Bench Press - Medium Grip + Bent Over Barbell Row")).toBeVisible();
-  await expect((await exerciseMenu(page, rowId)).locator('[data-menu-item="superset"]')).toHaveText("Split from Barbell Bench Press - Medium Grip");
+  await expect((await exerciseMenu(page, rowId)).locator('[data-menu-item="superset"]')).toHaveAccessibleName("Split from Barbell Bench Press - Medium Grip");
   await closeMenu(page);
   const group = workout.getByRole("group", { name: "Superset: Barbell Bench Press - Medium Grip, Bent Over Barbell Row" });
   await expect(group).toContainText("Superset · rest after each round");
