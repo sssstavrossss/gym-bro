@@ -58,11 +58,14 @@ test("Quick start: the workout starts now on its timeline, an empty one closes t
   await expect(chip).toHaveText(/\d{2}:\d{2} – now$/);
   await expect(workout.getByText(/^Started \d{2}:\d{2}$/)).toBeVisible();
   await expect(workout.locator("[data-workout-end-now]")).toBeVisible();
-  // + Exercise opens Add exercise; nothing grabs focus there, so no keyboard comes up. ← goes back to the workout.
+  // Under it the tray already suggests exercises (README *Tray*), so it isn't blank.
+  await expect(page.locator("[data-tray-pick]").first()).toBeVisible();
+  // + Exercise opens the picker; nothing grabs focus there, so no keyboard comes up. ⌄ puts it away.
   await addToWorkout(page, "add-exercise");
   const add = page.getByRole("dialog", { name: "Add exercise" });
   await expect(add.getByLabel("Search exercises")).not.toBeFocused();
-  await add.getByRole("button", { name: "Back to the workout" }).click();
+  await add.locator("[data-picker-close]").click();
+  await expect(add).toHaveCount(0);
   await expect(workout.locator("[data-timeline-add]")).toBeVisible();
   // Hidden with nothing added, it goes quietly: Train shows Quick start again, not a workout in progress.
   await workout.getByRole("button", { name: "Hide the workout" }).click();
@@ -129,19 +132,6 @@ test("The timeline: the set to do, numbers that carry on, a done set corrected, 
   await page.getByRole("button", { name: "Empty workout" }).click();
   await addToWorkout(page, "add-exercise");
   const add = page.getByRole("dialog", { name: "Add exercise" });
-  // Only the exercises scroll, like Add food: the sheet itself has nothing to scroll, and each muscle group's page
-  // scrolls on its own under the search and both rows of chips.
-  await expect(add.getByRole("button", { name: /^Add / }).nth(12)).toBeVisible();
-  // Measured from the sheet body in one go, since the sheet may still be sliding up.
-  const headOffset = () => add.evaluate((d) => Math.round(d.querySelector("[data-exercise-head]")!.getBoundingClientRect().top - d.querySelector(".sheet-body")!.getBoundingClientRect().top));
-  const top = await headOffset();
-  const sheetBody = await add.locator(".sheet-body").evaluate((el) => ({ scroll: el.scrollHeight, client: el.clientHeight }));
-  expect(sheetBody.scroll, "the sheet scrolls, dragging the search and chips with it").toBeLessThanOrEqual(sheetBody.client);
-  const allPage = add.locator('[data-exercise-page="all"]');
-  await allPage.evaluate((el) => { el.scrollTop = 800; });
-  await expect.poll(() => allPage.evaluate((el) => el.scrollTop)).toBeGreaterThan(400);
-  expect(await headOffset()).toBe(top);
-  await expect(add.getByLabel("Search exercises")).toBeInViewport();
   await add.getByLabel("Search exercises").fill("barbell squat");
   await add.getByRole("button", { name: "Add Barbell Squat", exact: true }).click();
 

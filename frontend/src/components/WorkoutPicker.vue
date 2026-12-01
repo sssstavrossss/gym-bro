@@ -5,10 +5,11 @@ import { useBack } from "../back";
 import {
   DAY_MUSCLES, inferDay, PICKER_DAYS, PICKER_FILTER, PICKER_KIT, PICKER_MUSCLES, pickerResults, pickerTitle, shortName, type PickerDay, type PickerFilter,
 } from "../lib/exercisePicker";
-import { photoUrl, recentExercises } from "../lib/exercises";
+import { photoUrl } from "../lib/exercises";
+import { holdLift } from "../lib/holdLift";
 import type { DraftExercise } from "../lib/workout";
 import { exercises as library } from "../state/exercises";
-import { exerciseItem, loadHistory, workout, workoutHistory } from "../state/workout";
+import { doneExercises, exerciseItem, loadHistory, workoutHistory } from "../state/workout";
 
 // The picker over the workout (README *Logging a workout* → *Picker*): the Exercise tool and the timeline's + Add
 // open it for that place, so the workout is never left. It sits where the tools are, over the bottom of the
@@ -38,11 +39,7 @@ function toggle<K extends "muscle" | "kit" | "from">(key: K, value: PickerFilter
   filter[key] = (filter[key] === value ? "" : value) as PickerFilter[K];
 }
 
-/** What you've done, newest first: the workouts waiting to go and the year's history. */
-const done = computed(() => recentExercises([
-  ...workout.pending.map((draft) => ({ exercises: draft.exercises.map((exercise) => exercise.exerciseId) })),
-  ...workoutHistory.rows.filter((row) => row.status !== "skipped"),
-], Infinity));
+const done = doneExercises;
 const have = computed(() => new Set(props.exercises.map((each) => each.exerciseId)));
 const results = computed(() => pickerResults(library.items, filter, done.value, have.value));
 const STEP = 24;
@@ -74,57 +71,24 @@ function gridScroll() {
 
 // ---- Holding an exercise: it lifts out, to be dropped where it goes on the timeline ----
 /** A touch longer than the tools' hold: the grid scrolls under the same finger. */
-const HOLD_MS = 300;
 const pressing = ref("");
-let held: { id: string; x: number; y: number; pointer: number; touch: boolean } | null = null;
-let holdTimer = 0;
-/** The click after a lift isn't a tap. */
 let lifted = false;
+const hold = holdLift<string>({
+  ms: 300,
+  pressing: (id) => { pressing.value = id ?? ""; },
+  lift: (id, x, y, touch) => {
+    lifted = true;
+    search.value?.blur();
+    emit("carry", id, x, y, touch);
+  },
+});
 function press(id: string, event: PointerEvent) {
-  if (event.button !== 0 || props.carrying) return;
-  stopHold();
+  if (props.carrying) return;
   lifted = false;
-  held = { id, x: event.clientX, y: event.clientY, pointer: event.pointerId, touch: event.pointerType !== "mouse" };
-  pressing.value = id;
-  holdTimer = window.setTimeout(() => lift(), HOLD_MS);
-  window.addEventListener("pointermove", watchHold);
-  window.addEventListener("pointerup", watchHold);
-  window.addEventListener("pointercancel", watchHold);
-}
-function watchHold(event: PointerEvent) {
-  if (!held || event.pointerId !== held.pointer) return;
-  if (event.type === "pointermove") {
-    if (Math.hypot(event.clientX - held.x, event.clientY - held.y) <= 8) return;
-    // A mouse pulls it out at once; a finger that moves is scrolling the grid.
-    if (!held.touch) {
-      lift(event.clientX, event.clientY);
-      return;
-    }
-  }
-  stopHold();
-}
-function stopHold() {
-  held = null;
-  pressing.value = "";
-  window.clearTimeout(holdTimer);
-  window.removeEventListener("pointermove", watchHold);
-  window.removeEventListener("pointerup", watchHold);
-  window.removeEventListener("pointercancel", watchHold);
-}
-function lift(x?: number, y?: number) {
-  const at = held;
-  if (!at) return;
-  stopHold();
-  lifted = true;
-  search.value?.blur();
-  emit("carry", at.id, x ?? at.x, y ?? at.y, at.touch);
+  hold.press(id, event);
 }
 function tapCell(id: string) {
-  if (lifted) {
-    lifted = false;
-    return;
-  }
-  emit("pick", id);
+  if (hold.tap()) emit("pick", id);
 }
 /** Once it's lifted the finger carries it: the grid under it mustn't scroll. Set up front, so the browser waits on it. */
 function noScroll(event: TouchEvent) {
@@ -156,7 +120,7 @@ onBeforeUnmount(() => {
   window.visualViewport?.removeEventListener("resize", measure);
   window.visualViewport?.removeEventListener("scroll", measure);
   root.value?.removeEventListener("touchmove", noScroll);
-  stopHold();
+  hold.stop();
 });
 function keydown(event: KeyboardEvent) {
   if (event.key !== "Escape") return;

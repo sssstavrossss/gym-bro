@@ -1,6 +1,7 @@
-import { markRaw, reactive } from "vue";
+import { computed, markRaw, reactive } from "vue";
 import { ApiError, deleteWorkout, getPreviousSets, getWorkout, listWorkouts, putWorkout, ServerUnreachable, type DescribedWorkoutExercise, type PreviousSets, type WorkoutSummary } from "../api";
 import { describedExercises } from "../lib/describeWorkout";
+import { recentExercises } from "../lib/exercises";
 import { addDays, todayInZone } from "../lib/dates";
 import {
   addIndex,
@@ -885,3 +886,9 @@ export async function restorePast(kept: DraftWorkout): Promise<boolean> {
     return false;
   }
 }
+
+/** What you've done, newest first: the workouts waiting to go and the year's history. The picker and the tray rank by it. */
+export const doneExercises = computed(() => recentExercises([
+  ...workout.pending.map((draft) => ({ exercises: draft.exercises.map((exercise) => exercise.exerciseId) })),
+  ...workoutHistory.rows.filter((row) => row.status !== "skipped"),
+], Infinity));

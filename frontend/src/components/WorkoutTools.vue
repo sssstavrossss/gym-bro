@@ -6,11 +6,16 @@
 // what it does. Where each tool fits and what a drop does is lib/workoutTools.ts.
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import Icon from "./Icon.vue";
+import PageChips from "./PageChips.vue";
+import SwipePanels from "./SwipePanels.vue";
+import { photoUrl, type ExerciseItem } from "../lib/exercises";
+import { holdLift } from "../lib/holdLift";
 import type { TimelineRow } from "../lib/timeline";
 import type { DraftExercise, WorkoutPart } from "../lib/workout";
-import { shortName } from "../lib/exercisePicker";
+import { inferDay, shortName, trayPages } from "../lib/exercisePicker";
 import { carriedSpot, foldedHead, nearestSpot, opensFor, runRows, seeHint, spotsInside, SPRING_MS, TOOLS, toolMark, toolSpots, type HintSeen, type Tool, type ToolAction, type ToolContext, type ToolMark, type ToolSpot } from "../lib/workoutTools";
-import { exerciseItem, exerciseRest, addWarmups, insertSet, setExercises, setValue } from "../state/workout";
+import { exercises as library } from "../state/exercises";
+import { doneExercises, exerciseItem, exerciseRest, addWarmups, insertSet, loadHistory, setExercises, setValue, workoutHistory } from "../state/workout";
 import { clearToolView, toolView } from "../state/workoutTools";
 import { toast } from "../ui";
 
@@ -25,11 +30,16 @@ interface TimelineHandle {
   springBack: (keep: string | null) => void;
   rowsOpen: (head: string) => TimelineRow[];
 }
-const props = defineProps<{ timeline: TimelineHandle | null; exercises: DraftExercise[]; workoutId: string }>();
+/** tray: a free workout (a Quick start): the tools are the first page of a tray of suggested exercises. */
+const props = defineProps<{ timeline: TimelineHandle | null; exercises: DraftExercise[]; workoutId: string; tray?: boolean }>();
 const emit = defineEmits<{
   exercise: [before: string | null, part: WorkoutPart | null];
   /** An exercise carried from the picker, let go: where it goes, or null when it went back. */
   carried: [drop: { exerciseId: string; before: string | null; part: WorkoutPart | null } | null];
+  /** A suggestion tapped in the tray: it goes at the end. */
+  add: [exerciseId: string];
+  /** The tray's ⌕: the picker, for anything else. */
+  find: [];
 }>();
 
 const context: ToolContext = {
@@ -80,6 +90,67 @@ function tap(tool: Tool) {
   window.clearTimeout(teachTimer);
   teachTimer = window.setTimeout(() => { teach.value = ""; hop.value = ""; }, 3600);
 }
+
+// ---- The tray (a free workout): the tools, then pages of suggested exercises, as one card that swipes ----
+const hasTools = computed(() => props.exercises.length > 0);
+const trayDay = computed(() => inferDay(props.exercises.map((each) => exerciseItem(each.exerciseId))));
+const have = computed(() => new Set(props.exercises.map((each) => each.exerciseId)));
+const panels = computed<{ id: string; label: string; picks: ExerciseItem[] }[]>(() => (props.tray
+  ? [...(hasTools.value ? [{ id: "tools", label: "Tools", picks: [] }] : []), ...trayPages(library.items, trayDay.value, doneExercises.value, have.value)]
+  : []));
+/** The same pages, in the same order: the pager is made again only when they change (the tools come, a day's muscles). */
+const panelKey = computed(() => panels.value.map((each) => each.id).join(" "));
+/** The page showing, by name, so it stays put as pages come and go. Opens on the tools once there's an exercise. */
+const pageId = ref(hasTools.value ? "tools" : "day");
+const pageAt = computed(() => Math.max(0, panels.value.findIndex((each) => each.id === pageId.value)));
+const position = ref<number | null>(null);
+const pager = ref<InstanceType<typeof SwipePanels> | null>(null);
+watch(panelKey, () => {
+  position.value = null;
+  if (!panels.value.some((each) => each.id === pageId.value)) pageId.value = panels.value[0]?.id ?? "day";
+});
+function turnTo(at: number) {
+  if (pager.value) pager.value.turn(at);
+  else pageId.value = panels.value[at]?.id ?? pageId.value;
+}
+const trayPhoto = (id: string) => (exerciseItem(id)?.images && library.photos ? photoUrl(library.photos, id, 0) : "");
+const trayBroken = reactive(new Set<string>());
+const trayPressing = ref("");
+/** Held, a suggestion lifts out and is carried as the Exercise tool is; tapped, it goes at the end. */
+const trayHold = holdLift<string>({
+  ms: 300,
+  pressing: (id) => { trayPressing.value = id ?? ""; },
+  lift: (id, x, y, touch) => carry(id, x, y, touch),
+});
+function tapPick(id: string) {
+  if (trayHold.tap()) emit("add", id);
+}
+/** Once something from the card is up the finger carries it: the pages mustn't turn under it. Set up front, so the browser waits on it. */
+function holdTouch(event: TouchEvent) {
+  if (drag.tool) event.preventDefault();
+}
+/**
+ * The room the timeline leaves under its last row, so nothing stays behind the tools: their card (and the tray's line
+ * of page names), measured, as it grows with the text. The hint over a plain strip isn't counted, so it coming and
+ * going moves nothing.
+ */
+const plainStrip = ref<HTMLElement | null>(null);
+let sizer: ResizeObserver | null = null;
+const sheetOf = () => strip.value?.closest<HTMLElement>(".wsheet") ?? null;
+function measureRoom() {
+  const body = props.tray ? strip.value : plainStrip.value;
+  if (body) sheetOf()?.style.setProperty("--tools-h", `${Math.round(body.offsetHeight)}px`);
+}
+onMounted(() => {
+  if (props.tray && workoutHistory.state === "idle") void loadHistory();
+  strip.value?.addEventListener("touchmove", holdTouch, { passive: false });
+  measureRoom();
+  if (typeof ResizeObserver !== "undefined" && strip.value) {
+    sizer = new ResizeObserver(measureRoom);
+    sizer.observe(strip.value);
+  }
+});
+watch(() => props.tray, () => void nextTick(measureRoom));
 
 // ---- Where the rows are, with nothing slid ----
 function rowEl(key: string): HTMLElement | null {
@@ -411,6 +482,10 @@ function listen(on: boolean) {
 
 onBeforeUnmount(() => {
   stopEarly();
+  trayHold.stop();
+  strip.value?.removeEventListener("touchmove", holdTouch);
+  sizer?.disconnect();
+  sheetOf()?.style.removeProperty("--tools-h");
   clear();
   window.clearTimeout(teachTimer);
   window.clearTimeout(introTimer);
@@ -430,30 +505,89 @@ const noteText = computed(() => {
 </script>
 
 <template>
-  <div ref="strip" class="tools" :class="{ held: !!drag.tool }" data-tools data-toast-floor>
-    <p v-if="caption && !drag.tool" class="t-capn cap" :class="{ teach: !!teach }" aria-live="polite" data-tools-hint>
-      <Icon :name="teach ? TOOLS.find((each) => each.id === teach)!.icon : 'grip'" :size="12" />
-      <span>{{ caption }}</span>
-    </p>
-    <div class="strip" :class="{ intro }" role="toolbar" aria-label="Tools: drag one onto the timeline">
-      <!-- While a tool is up the strip says what it does -->
-      <p v-if="drag.tool" class="t-label about" data-tool-about>
-        <Icon :name="drag.tool.icon" :size="16" />
-        <span v-if="drag.carry"><b class="c1">{{ drag.carry.name }}</b> · {{ drag.tool.aim }}</span>
-        <span v-else><b class="c1">{{ drag.tool.label }}</b> · {{ drag.tool.about }}</span>
-      </p>
-      <template v-else>
-        <button
-          v-for="(tool, at) in TOOLS" :key="tool.id" type="button" class="cell"
-          :class="{ pressed: pressed === tool.id, hop: hop === tool.id }" :style="{ '--i': at }"
-          :aria-label="`${tool.label}: drag onto the timeline`" :data-tool="tool.id"
-          @pointerdown="down(tool, $event)" @click="tap(tool)" @contextmenu.prevent
-        >
-          <span class="tok"><Icon :name="tool.icon" :size="16" /></span>
-          <span class="t-capn lbl">{{ tool.short }}</span>
+  <div ref="strip" class="tools" :class="{ held: !!drag.tool, tray }" data-tools data-toast-floor>
+    <template v-if="tray">
+      <!-- The line over the card: the pages' names, with ⌕ for anything else. A tool tapped says what it does here
+           for a moment, on the same line, so nothing moves. -->
+      <div class="thead">
+        <p v-if="teach && !drag.tool" class="t-capn cap teach tcap" aria-live="polite" data-tools-hint>
+          <Icon :name="TOOLS.find((each) => each.id === teach)!.icon" :size="12" />
+          <span>{{ caption }}</span>
+        </p>
+        <div v-else class="tchips" :class="{ away: !!drag.tool }">
+          <PageChips :pages="panels.map((each) => ({ label: each.label }))" :current="pageAt" :position="position" label="Tray" @pick="turnTo" />
+        </div>
+        <button type="button" class="tfind" :class="{ away: !!drag.tool }" aria-label="Find an exercise" data-tray-find @click="emit('find')">
+          <Icon name="search" :size="16" />
         </button>
-      </template>
-    </div>
+      </div>
+      <!-- One card: the tools are its first page and the suggestions the rest. It stays while something from it is
+           carried (the finger's events come from it), out of sight under what that does. -->
+      <div class="card">
+        <SwipePanels
+          ref="pager" :key="panelKey" class="tpager" :class="{ away: !!drag.tool }" :count="panels.length" :start="pageAt"
+          :names="panels.map((each) => each.label)" label="Tray" tight hide-offscreen quiet-dots :edges="false"
+          @change="(at) => { pageId = panels[at]?.id ?? pageId; position = null; }" @progress="(at) => (position = at)"
+        >
+          <div v-for="panel in panels" :key="panel.id" class="tpage" :class="{ picks: panel.id !== 'tools' }" :data-tray-page="panel.id">
+            <div v-if="panel.id === 'tools'" class="strip" :class="{ intro }" role="toolbar" aria-label="Tools: drag one onto the timeline">
+              <button
+                v-for="(tool, at) in TOOLS" :key="tool.id" type="button" class="cell"
+                :class="{ pressed: pressed === tool.id, hop: hop === tool.id }" :style="{ '--i': at }"
+                :aria-label="`${tool.label}: drag onto the timeline`" :data-tool="tool.id"
+                @pointerdown="down(tool, $event)" @click="tap(tool)" @contextmenu.prevent
+              >
+                <span class="tok"><Icon :name="tool.icon" :size="20" /></span>
+                <span class="t-capn lbl">{{ tool.short }}</span>
+              </button>
+            </div>
+            <template v-else>
+              <button
+                v-for="pick in panel.picks" :key="pick.id" type="button" class="pick" :class="{ pressing: trayPressing === pick.id }"
+                :aria-label="`Add ${pick.name}`" :data-tray-pick="pick.id"
+                @pointerdown="trayHold.press(pick.id, $event)" @click="tapPick(pick.id)" @contextmenu.prevent
+              >
+                <span class="ph">
+                  <img v-if="trayPhoto(pick.id) && !trayBroken.has(pick.id)" :src="trayPhoto(pick.id)" alt="" draggable="false" loading="lazy" @error="trayBroken.add(pick.id)" />
+                  <span class="plus"><Icon name="plus" :size="10" :sw="3" /></span>
+                </span>
+                <span class="t-capn plbl">{{ shortName(pick.name) || pick.name }}</span>
+              </button>
+            </template>
+          </div>
+        </SwipePanels>
+        <p v-if="drag.tool" class="t-label about over" data-tool-about>
+          <Icon :name="drag.tool.icon" :size="16" />
+          <span v-if="drag.carry"><b class="c1">{{ drag.carry.name }}</b> · {{ drag.tool.aim }}</span>
+          <span v-else><b class="c1">{{ drag.tool.label }}</b> · {{ drag.tool.about }}</span>
+        </p>
+      </div>
+    </template>
+    <template v-else>
+      <p v-if="caption && !drag.tool" class="t-capn cap" :class="{ teach: !!teach }" aria-live="polite" data-tools-hint>
+        <Icon :name="teach ? TOOLS.find((each) => each.id === teach)!.icon : 'grip'" :size="12" />
+        <span>{{ caption }}</span>
+      </p>
+      <div ref="plainStrip" class="strip" :class="{ intro }" role="toolbar" aria-label="Tools: drag one onto the timeline">
+        <!-- While a tool is up the strip says what it does -->
+        <p v-if="drag.tool" class="t-label about" data-tool-about>
+          <Icon :name="drag.tool.icon" :size="16" />
+          <span v-if="drag.carry"><b class="c1">{{ drag.carry.name }}</b> · {{ drag.tool.aim }}</span>
+          <span v-else><b class="c1">{{ drag.tool.label }}</b> · {{ drag.tool.about }}</span>
+        </p>
+        <template v-else>
+          <button
+            v-for="(tool, at) in TOOLS" :key="tool.id" type="button" class="cell"
+            :class="{ pressed: pressed === tool.id, hop: hop === tool.id }" :style="{ '--i': at }"
+            :aria-label="`${tool.label}: drag onto the timeline`" :data-tool="tool.id"
+            @pointerdown="down(tool, $event)" @click="tap(tool)" @contextmenu.prevent
+          >
+            <span class="tok"><Icon :name="tool.icon" :size="20" /></span>
+            <span class="t-capn lbl">{{ tool.short }}</span>
+          </button>
+        </template>
+      </div>
+    </template>
   </div>
 
   <!-- While a tool is up the footer is where it goes back -->
@@ -510,10 +644,14 @@ const noteText = computed(() => {
 }
 .cap.teach { color: var(--text-primary); }
 .cap :deep(svg) { flex: none; }
+/* Each tool takes what its name needs (at 2 px over the caption size "Exercise" and "Superset" don't fit a seventh),
+   spread evenly, with 4 px more room all round. While one is up its line takes the whole strip. */
 .strip {
-  display: grid; grid-template-columns: repeat(7, 1fr); min-height: 56px; padding: var(--space-2xs) 0; border-radius: var(--radius-l);
+  display: grid; grid-template-columns: repeat(7, minmax(0, auto)); justify-content: space-evenly; min-height: 56px;
+  padding: calc(var(--space-2xs) + 4px) 4px; border-radius: var(--radius-l);
   background: var(--color-float, var(--color-surface)); box-shadow: var(--d-float);
 }
+.strip:has(> .about) { grid-template-columns: minmax(0, 1fr); }
 .cell {
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-width: 0; min-height: var(--control-hit);
   padding: var(--space-2xs) 0; border: 0; background: none; color: var(--text-primary); font: inherit; cursor: grab; touch-action: none;
@@ -524,7 +662,10 @@ const noteText = computed(() => {
   background: var(--color-surface-2); box-shadow: var(--d-control);
   transition: transform .14s cubic-bezier(.2, .8, .2, 1), box-shadow .14s, background-color .14s;
 }
-.lbl { letter-spacing: -.01em; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-secondary); }
+.lbl {
+  letter-spacing: -.01em; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-secondary);
+  font-size: calc(0.6471rem + 2px); line-height: calc(0.8235rem + 2px);
+}
 /* Pressed, it comes up off the strip at once in the action colour, ready to be pulled */
 .cell.pressed .tok { transform: translateY(-4px) scale(1.1); box-shadow: var(--d-float); background: var(--color-action); color: var(--color-on-action, var(--color-bg)); }
 .strip.intro .tok { animation: tool-hop .46s cubic-bezier(.2, .8, .2, 1) both; animation-delay: calc(var(--i) * 70ms + 200ms); }
@@ -532,6 +673,55 @@ const noteText = computed(() => {
 @keyframes tool-hop { 0%, 100% { transform: none; } 40% { transform: translateY(-7px); box-shadow: var(--d-float); } }
 html.dt-xl .lbl { display: none; }
 @media (prefers-reduced-motion: reduce) { .strip.intro .tok, .cell.hop .tok { animation: none; } }
+
+/* ---- The tray (a free workout) ---- */
+.tools.tray { gap: var(--space-2xs); }
+/* The pages' names and ⌕ over the card, each on its own small float, so they read over whatever row is under them */
+.thead { display: flex; align-items: center; gap: var(--space-2xs); height: 30px; }
+.tchips { flex: 1 1 auto; min-width: 0; border-radius: 999px; background: var(--color-float, var(--color-surface)); box-shadow: var(--d-float); overflow: hidden; }
+.tchips :deep(.prow) { --face-inset: 0px; }
+.tchips :deep(.face) { display: none; }
+.tchips :deep(.chip) { min-height: 30px; }
+.tchips :deep(.chip)::before { box-shadow: none; }
+/* The chips' hit reaches the 44 px a tap needs, over and under the 30 px line */
+.tchips :deep(.chip)::after { inset: -7px 0; }
+.tcap { flex: 1 1 auto; min-width: 0; align-self: stretch; }
+.tcap span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tfind {
+  position: relative; flex: none; display: grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 999px;
+  background: var(--color-float, var(--color-surface)); box-shadow: var(--d-float); color: var(--text-secondary);
+}
+.tfind::after { content: ""; position: absolute; inset: -7px; }
+/* While something is carried the line steps aside (kept, so nothing moves): the card says what it does */
+.away { visibility: hidden; }
+.card { position: relative; border-radius: var(--radius-l); background: var(--color-float, var(--color-surface)); box-shadow: var(--d-float); overflow: hidden; }
+.card .strip { background: none; box-shadow: none; border-radius: 0; }
+/* The chips name the pages: no dots */
+.tpager > :deep(.strip) { display: none; }
+.tpage { box-sizing: border-box; }
+.tpage.picks {
+  display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); grid-auto-rows: max-content; align-content: center; padding: 4px;
+}
+.pick {
+  display: grid; justify-items: center; align-content: start; gap: 3px; min-width: 0; padding: var(--space-2xs) 2px; border: 0; background: none;
+  color: var(--text-primary); font: inherit; touch-action: pan-x; -webkit-user-select: none; user-select: none;
+}
+.ph {
+  position: relative; width: 36px; height: 36px; border-radius: 50%; background: var(--color-surface-2); box-shadow: 0 0 0 1.5px var(--color-border-strong);
+  transition: transform .3s cubic-bezier(.2, .8, .2, 1);
+}
+/* Held: the photo sinks a little over the hold, so it's clear it's about to lift */
+.pick.pressing .ph { transform: scale(.9); }
+.ph img { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; pointer-events: none; }
+.plus {
+  position: absolute; right: -3px; bottom: -3px; display: grid; place-items: center; width: 16px; height: 16px; border-radius: 50%;
+  background: var(--color-action); color: var(--color-on-action, var(--color-bg)); box-shadow: 0 0 0 2px var(--color-float, var(--color-surface));
+}
+.plbl {
+  max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-secondary); letter-spacing: -.01em;
+  font-size: calc(0.6471rem + 2px); line-height: calc(0.8235rem + 2px);
+}
+.about.over { position: absolute; inset: 0; z-index: 1; }
 
 .about { grid-column: 1 / -1; display: flex; align-items: center; gap: var(--space-xs); margin: 0; padding: 0 var(--space-m); color: var(--text-secondary); }
 .about :deep(svg) { flex: none; }

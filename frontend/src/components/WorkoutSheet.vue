@@ -172,7 +172,7 @@ onBeforeUnmount(() => window.clearInterval(timer));
 
 /** Where the Exercise tool was dropped (WorkoutTools): the exercise picked next goes there. */
 const insertAt = ref<{ before: string | null; part: WorkoutPart | null } | null>(null);
-const canPick = computed(() => !!active.value && !past.value && view.value === "log" && active.value.exercises.length > 0);
+const canPick = computed(() => !!active.value && !past.value && view.value === "log");
 function addAt(before: string | null, part: WorkoutPart | null) {
   if (canPick.value) {
     picking.value = { at: { before, part } };
@@ -197,9 +197,8 @@ function carry(exerciseId: string, x: number, y: number, touch: boolean) {
   carrying.value = true;
   tools.value.carry(exerciseId, x, y, touch);
 }
-/** Let go: on a place, it's added there; anywhere else it's back in the picker. */
+/** Let go (from the picker or the tray): on a place, it's added there; anywhere else it's back where it came from. */
 function carried(drop: { exerciseId: string; before: string | null; part: WorkoutPart | null } | null) {
-  if (!carrying.value) return;
   if (drop) void addHere(drop.exerciseId, { before: drop.before, part: drop.part });
   else carrying.value = false;
 }
@@ -212,6 +211,7 @@ function pickHere(exerciseId: string) {
 async function addHere(exerciseId: string, at: { before: string | null; part: WorkoutPart | null } | null) {
   picking.value = null;
   carrying.value = false;
+  timesOpen.value = false;
   const key = await addExercise(exerciseId);
   if (key && at) placeExercise(key, at.before, at.part);
   if (!key) return;
@@ -225,8 +225,11 @@ watch(view, (next) => {
   if (next === "log") insertAt.value = null;
   else picking.value = null;
 });
-/** The tools show on the live workout's timeline once it has an exercise. */
-const showTools = computed(() => !!active.value && !past.value && view.value === "log" && !showSummary.value && !confirming.value && active.value.exercises.length > 0);
+/** The tools show on the live workout's timeline once it has an exercise; a free workout's tray shows from the start. */
+const showTools = computed(() => !!active.value && !past.value && view.value === "log" && !showSummary.value && !confirming.value
+  && (active.value.exercises.length > 0 || trayOn.value));
+/** A free workout (a Quick start) has the tray: the tools, then suggested exercises; even empty, it isn't blank. A plan's has the tools alone. */
+const trayOn = computed(() => !!active.value && !active.value.plan);
 
 /** An exercise added opens on the timeline, in view. */
 async function pick(exerciseId: string) {
@@ -517,7 +520,10 @@ watch(() => showTools.value, (on) => { if (!on) carrying.value = false; });
         </template>
       </div>
       <div v-else class="toolfoot">
-        <WorkoutTools v-if="showTools" ref="tools" :timeline="(timeline as any)" :exercises="active.exercises" :workout-id="active.id" @exercise="addAt" @carried="carried" />
+        <WorkoutTools
+          v-if="showTools" ref="tools" :timeline="(timeline as any)" :exercises="active.exercises" :workout-id="active.id" :tray="trayOn"
+          @exercise="addAt" @carried="carried" @add="(id) => addHere(id, null)" @find="addEnd"
+        />
         <WorkoutPicker
           v-if="showPicker" :exercises="active.exercises" :before="picking?.at?.before ?? null" :describe="describe.available" :carrying="carrying"
           @pick="pickHere" @carry="carry" @close="picking = null" @describe="picking = null; startDescribe()"
@@ -569,7 +575,8 @@ html.dt-xl .endacts .btn { flex-basis: 100%; }
 /* The workout scrolls without a scrollbar beside the timeline. */
 .wsheet :deep(.sheet-body) { scrollbar-width: none; }
 /* The tools float over the bottom of the timeline: room under it so its + clears them. */
-.wsheet.tooled :deep(.sheet-body) { padding-bottom: 96px; }
+/* The tools (WorkoutTools measures them, --tools-h) and the gap down to the footer */
+.wsheet.tooled :deep(.sheet-body) { padding-bottom: calc(var(--tools-h, 64px) + 40px); }
 .toolfoot { position: relative; }
 .wsheet :deep(.sheet-body::-webkit-scrollbar) { display: none; }
 </style>

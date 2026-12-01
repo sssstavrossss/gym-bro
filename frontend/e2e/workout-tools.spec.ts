@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { addToWorkout } from "./timeline";
+import { addToWorkout, toTools } from "./timeline";
 
 // The workout's tools (README, *Tools*): a strip of pieces dragged onto the timeline. A drag adds or changes
 // something where it lands, a drag back to the footer puts the tool back, and a tap only says what it does.
@@ -35,6 +35,7 @@ async function setup(page: Page): Promise<void> {
 
 /** Picks a tool up from the strip and moves it to (x, y) with the mouse, leaving it held. */
 async function lift(page: Page, tool: string, x: number, y: number): Promise<void> {
+  await toTools(page);
   const box = (await page.locator(`[data-tool="${tool}"]`).boundingBox())!;
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await page.mouse.down();
@@ -67,11 +68,12 @@ test("tools drag onto the timeline: a set goes in where it's let go, a set goes 
   const bench = "barbell-bench-press-medium-grip";
   const sets = workout.locator(`[data-set][data-exercise="${bench}"]`);
   await expect(page.locator("[data-tools]")).toBeVisible();
-  // The first workouts say how the tools work.
-  await expect(page.locator("[data-tools-hint]")).toHaveText("Drag a tool onto the timeline");
+  // On a free workout the tools are the tray's first page, under its chips (the first-workouts line is a plan's).
+  await expect(page.locator("[data-tools-hint]")).toHaveCount(0);
+  await toTools(page);
   const count = await sets.count();
 
-  // A tap says what the tool does, and does nothing.
+  // A tap says what the tool does, in the chips' place, and does nothing.
   await page.locator('[data-tool="drop"]').click();
   await expect(page.locator("[data-tools-hint]")).toContainText("Drop set · A lighter set straight after one");
   await expect(sets).toHaveCount(count);
