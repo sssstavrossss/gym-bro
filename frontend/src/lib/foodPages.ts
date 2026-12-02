@@ -25,11 +25,14 @@ export function pageAt(position: number, count: number): number {
 /**
  * Where the highlight pill sits, in chip widths from the first chip, for a pager position.
  * The position runs from -1 to `count` while a wrap slides past an end: then a second pill
- * enters from the far side, so the pill leaves one end and comes back in at the other.
+ * enters from the far side, so the pill leaves one end and comes back in at the other. With `wrap` off, a page with
+ * no chip sits past both ends: the pill slides off toward it, alone.
  */
-export function pillSpots(position: number, count: number): number[] {
+export function pillSpots(position: number, count: number, wrap = true): number[] {
   if (count < 1 || !Number.isFinite(position)) return [0];
   const main = Math.max(-1, Math.min(count, position));
+  // A page with no chip past the ends (the workout tray's tools): the pill slides off toward it and nothing comes in.
+  if (!wrap) return [main];
   if (main > count - 1) return [main, main - count];
   if (main < 0) return [main, main + count];
   return [main];

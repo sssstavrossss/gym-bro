@@ -114,6 +114,20 @@ function turnTo(at: number) {
   if (pager.value) pager.value.turn(at);
   else pageId.value = panels.value[at]?.id ?? pageId.value;
 }
+/**
+ * The chips name the suggestion pages only. The tools are the first page, still in the swipe, reached in one tap by
+ * their own button beside ⌕; there the pill slides off the row toward them (past either end, as the pages wrap).
+ */
+const toolsAt = computed(() => (panels.value[0]?.id === "tools" ? 1 : 0));
+const chipPages = computed(() => panels.value.slice(toolsAt.value).map((each) => ({ label: each.label })));
+const chipAt = computed(() => pageAt.value - toolsAt.value);
+const chipPosition = computed(() => {
+  if (position.value == null) return null;
+  // Wrapping back from the first page (the tools) to the last, the pager runs from 0 down to -1.
+  const at = position.value < 0 ? position.value + panels.value.length : position.value;
+  return at - toolsAt.value;
+});
+const onTools = computed(() => pageId.value === "tools" && toolsAt.value === 1);
 const trayPhoto = (id: string) => (exerciseItem(id)?.images && library.photos ? photoUrl(library.photos, id, 0) : "");
 const trayBroken = reactive(new Set<string>());
 const trayPressing = ref("");
@@ -567,8 +581,15 @@ function runAct(act: RowAct, event: MouseEvent) {
           <span>{{ caption }}</span>
         </p>
         <div v-else class="tchips" :class="{ away: !!drag.tool }">
-          <PageChips :pages="panels.map((each) => ({ label: each.label }))" :current="pageAt" :position="position" label="Tray" @pick="turnTo" />
+          <PageChips :pages="chipPages" :current="chipAt" :position="chipPosition" :wrap="!toolsAt" label="Tray" @pick="(at) => turnTo(at + toolsAt)" />
         </div>
+        <!-- The tools, in one tap from any page. There from the start (off until there's an exercise), so nothing moves. -->
+        <button
+          type="button" class="tfind ttools" :class="{ away: !!drag.tool || acting, on: onTools }" :disabled="!toolsAt"
+          aria-label="Tools" :aria-pressed="onTools" data-tray-tools @click="turnTo(0)"
+        >
+          <Icon name="tools" :size="15" />
+        </button>
         <button type="button" class="tfind" :class="{ away: !!drag.tool || acting }" aria-label="Find an exercise" data-tray-find @click="emit('find', trayFilter(pageId, trayDay))">
           <Icon name="search" :size="16" />
         </button>
@@ -783,6 +804,9 @@ html.dt-xl .lbl { display: none; }
   background: var(--color-float, var(--color-surface)); box-shadow: var(--d-float); color: var(--text-secondary);
 }
 .tfind::after { content: ""; position: absolute; inset: -7px; }
+/* The tools' button: lit like the chips' pill while the tools show */
+.ttools.on { background: var(--color-action); box-shadow: var(--d-action); color: var(--color-on-action); }
+.ttools:disabled { color: var(--text-tertiary); }
 /* While something is carried the line steps aside (kept, so nothing moves): the card says what it does */
 .away { visibility: hidden; }
 /* As tall as the plain strip: its pages bring their own padding, so the card adds none above or below. */

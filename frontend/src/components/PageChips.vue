@@ -9,15 +9,17 @@ import { pillCover, pillSpots } from "../lib/foodPages";
  */
 const props = defineProps<{
   pages: { label: string; count?: number }[];
-  /** The page showing. */
+  /** The page showing (-1: a page with no chip, the workout tray's tools). */
   current: number;
   /** The pager's position while it moves (SwipePanels `progress`); the pill sits on `current` without one. */
   position: number | null;
   label: string;
+  /** Off when a page with no chip sits past both ends (the tray's tools): the pill slides off rather than wrapping. */
+  wrap?: boolean;
 }>();
 const emit = defineEmits<{ pick: [index: number] }>();
 
-const spots = computed(() => pillSpots(props.position ?? props.current, props.pages.length));
+const spots = computed(() => pillSpots(props.position ?? props.current, props.pages.length, props.wrap !== false));
 /** How much of each chip the pill covers, 0 to 1, so its label turns to the pill's ink as the pill slides under it. */
 const covers = computed(() => props.pages.map((_, at) => pillCover(spots.value, at)));
 
@@ -39,7 +41,9 @@ function follow() {
   const box = scroller.value;
   const count = props.pages.length;
   if (!box || count < 1 || box.scrollWidth <= box.clientWidth + 1) return;
-  const at = props.position ?? props.current;
+  const raw = props.position ?? props.current;
+  // Without a wrap the pill only leaves the row: it stays scrolled to the end it left by.
+  const at = props.wrap === false ? Math.max(0, Math.min(count - 1, raw)) : raw;
   // Across a wrap the position runs past an end (to -1 or `count`): the row sweeps back to the other end meanwhile.
   const from = Math.max(0, Math.min(count - 1, Math.floor(at)));
   const to = at >= count - 1 ? (at > count - 1 ? 0 : count - 1) : at < 0 ? count - 1 : Math.min(count - 1, from + 1);
