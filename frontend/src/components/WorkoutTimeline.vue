@@ -995,11 +995,10 @@ function draw() {
   stretches.value = out;
 }
 /**
- * The rest fills the rail as it runs, like a progress bar: its own ring over the first half, then the line down to the
- * next set over the second, reaching it at 0:00 (lib/rest `restFill`).
+ * The rest fills the rail as it runs, a second at a time: its own ring over the whole rest, and from half way the line
+ * down to the next set too, both reaching full at 0:00 (lib/rest `restFill`). A rest that isn't running is full.
  */
-const restShare = computed(() => (left.value == null || !restFor.value ? 1 : 1 - left.value / restFor.value));
-const restFilled = computed(() => restFill(restShare.value));
+const restFilled = computed(() => (left.value == null || !restFor.value ? restFill(1, 1) : restFill(restFor.value - left.value, restFor.value)));
 /** The rest ran out (or was ended): it stays where it is, done, with nothing more to tap or count. */
 const restOver = computed(() => left.value === 0);
 const paths = computed(() => stretches.value.flatMap((stretch, n) => {

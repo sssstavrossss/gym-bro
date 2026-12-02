@@ -3,7 +3,8 @@ import { pick, setRow } from "./dial";
 import { addToWorkout } from "./timeline";
 
 // #243: a rest ends by itself at 0:00, with a sound and a buzz, wherever the app is. It stays where it was on the
-// rail, still, its ✓ gone. Its node's ring fills over the first half, the line to the next set over the second.
+// rail, still, its ✓ gone. Its node's ring fills over the whole rest, a second at a time; from half way the line to
+// the next set fills too, and both are full at 0:00.
 
 function headers(oid: string) {
   return { "X-Test-Oid": oid, "X-Test-Name": "Test User", "Content-Type": "application/json" };
@@ -52,7 +53,7 @@ async function fill(page: Page): Promise<{ ring: number; line: number }> {
   });
 }
 
-test("A rest fills its ring, then its line, and ends by itself at 0:00 with a buzz, the workout open or not", async ({ page }) => {
+test("A rest fills its ring over the whole rest and its line over the second half, and ends by itself at 0:00 with a buzz, the workout open or not", async ({ page }) => {
   await page.clock.install();
   await page.goto("/");
   await setup(page);
@@ -70,16 +71,16 @@ test("A rest fills its ring, then its line, and ends by itself at 0:00 with a bu
   await pick(page, workout.getByLabel("Set 1, Reps"), 10);
   await workout.getByRole("button", { name: "Set 1 done" }).click();
 
-  // A compound press rests 2:00. A quarter in, the ring is half full and the line hasn't started.
+  // A compound press rests 2:00, 120 parts. A quarter in, the ring is a quarter full and the line hasn't started.
   const rest = workout.locator("[data-rest]");
   await expect(rest).toHaveAttribute("data-rest", "running");
   await page.clock.runFor("00:30");
   await expect(rest.getByRole("timer")).toHaveText("1:30");
-  await expect.poll(() => fill(page)).toEqual({ ring: 0.5, line: 0 });
-  // Three quarters in: the ring is full and the line is half way to the next set.
+  await expect.poll(() => fill(page)).toEqual({ ring: 0.25, line: 0 });
+  // Three quarters in: the ring is three quarters full and the line, filling since 1:00, is half way to the next set.
   await page.clock.runFor("01:00");
   await expect(rest.getByRole("timer")).toHaveText("0:30");
-  await expect.poll(() => fill(page)).toEqual({ ring: 1, line: 0.5 });
+  await expect.poll(() => fill(page)).toEqual({ ring: 0.75, line: 0.5 });
   // Where the rest and the next set sit, from the set before them (reopening may scroll the sheet).
   const gaps = async () => {
     const top = (await setRow(workout, id, 0).boundingBox())?.y ?? NaN;
@@ -105,7 +106,8 @@ test("A rest fills its ring, then its line, and ends by itself at 0:00 with a bu
   await expect.poll(() => fill(page)).toEqual({ ring: 1, line: 1 });
   await page.clock.runFor("00:20");
   await expect(rest.getByRole("timer")).toHaveText("0:00");
-  expect(await gaps()).toEqual(before);
+  // Polled: the sheet may still be settling from Resume (its open animation scales it a little).
+  await expect.poll(gaps).toEqual(before);
   expect(await buzzes(page)).toBe(1);
 
   // The next set ticked off starts the next rest; ✓ ends it early, quietly, and it stays put just the same.
