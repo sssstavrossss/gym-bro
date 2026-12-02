@@ -248,7 +248,7 @@ watch([query, type], () => {
 .lib { gap: var(--space-s); flex: 1 1 auto; min-height: 0; }
 /* At the bottom; pinned to the sheet body's bottom when that is what scrolls, on the sheet's colour, so rows slide under it. */
 .head {
-  position: sticky; bottom: 0; z-index: 1; gap: var(--space-s); margin-top: auto;
+  position: sticky; bottom: 0; z-index: 1; gap: var(--space-s); margin-top: auto; padding-bottom: var(--space-s);
   background: var(--color-surface);
 }
 .lhead { gap: var(--space-s); padding-top: var(--space-s); }

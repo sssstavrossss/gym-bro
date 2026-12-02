@@ -1633,7 +1633,8 @@ async function deleteEdited() {
 .gap8 { gap: var(--space-s); }
 .field { flex: none; }
 /* The page chips and the search, at the bottom by the thumb; on the sheet's own spacing. */
-.sbar { gap: var(--space-m); flex: none; }
+/* A little room under the search, so it sits clear of the screen's bottom edge. */
+.sbar { gap: var(--space-m); flex: none; padding-bottom: var(--space-s); }
 .field input::-webkit-search-cancel-button { display: none; }
 .list { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
 .body { flex: 1 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: var(--space-m); }
