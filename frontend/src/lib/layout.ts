@@ -7,16 +7,34 @@ export function keyboardInset(innerHeight: number, visualHeight: number, offsetT
   return Math.max(0, Math.round(innerHeight - visualHeight - offsetTop));
 }
 
+/** A keyboard shorter than this is no keyboard: toolbars and a status bar that comes and goes. */
+const KEYBOARD_MIN = 120;
+
 /**
- * How far iOS has scrolled the view up to show a field over the keyboard (a search at the bottom of a sheet). A sheet
- * moves its top down by this much, so its header stays in sight and its list gets shorter instead. Only while the
- * keyboard is up (`raised`, the layout viewport's height less the visible one): without it the view is where it was.
- * With the field at the very bottom iOS scrolls by the whole keyboard, so the keyboard covers none of the layout
- * viewport (`keyboardInset` is 0) and only `raised` tells that it is up.
+ * Whether the on-screen keyboard is up: the visible part of the screen is shorter than the app's frame (`.app`, 100dvh)
+ * by at least a keyboard. Not from `innerHeight`: a Home Screen app on iOS shrinks that with the keyboard too.
  */
-export function viewShift(offsetTop: number, raised: number): number {
-  if (!Number.isFinite(offsetTop) || !(Math.round(raised) > 0)) return 0;
-  return Math.max(0, Math.round(offsetTop));
+export function keyboardRaised(frameHeight: number, visualHeight: number): boolean {
+  if (![frameHeight, visualHeight].every((value) => Number.isFinite(value))) return false;
+  return frameHeight - visualHeight >= KEYBOARD_MIN;
+}
+
+/**
+ * Where a sheet sits while the keyboard is up, so it fills the part of the screen that shows: `shift` moves its top
+ * down and `bottom` lifts its bottom, both in the sheet frame's own pixels. iOS shows a field at the bottom by scrolling
+ * the whole view up, as a pan of the visual viewport in Safari (`viewTop`) or a scroll of the page in a Home Screen
+ * app (the frame's `frameTop` goes negative); either way the sheet follows, so its header stays in sight and its list
+ * gets shorter. Measured, not assumed: `frameTop` and `viewTop` are client coordinates of the frame and the visual
+ * viewport. With the keyboard down, nothing moves.
+ */
+export function sheetFit(frameTop: number, frameHeight: number, viewTop: number, viewHeight: number): { shift: number; bottom: number } {
+  if (![frameTop, frameHeight, viewTop, viewHeight].every((value) => Number.isFinite(value)) || !keyboardRaised(frameHeight, viewHeight)) {
+    return { shift: 0, bottom: 0 };
+  }
+  return {
+    shift: Math.max(0, Math.round(viewTop - frameTop)),
+    bottom: Math.max(0, Math.round(frameTop + frameHeight - viewTop - viewHeight)),
+  };
 }
 
 /** Phone < 600, tablet 600–1,023, desktop 1,024–1,279, wide dashboard from 1,280. */

@@ -20,7 +20,7 @@ import {
   type ExerciseType,
 } from "../lib/exercises";
 import { exercises, loadExercises } from "../state/exercises";
-import { keyboardInset } from "../lib/layout";
+import { keyboardRaised } from "../lib/layout";
 import { keyboardEntry } from "../lib/viewport";
 import { loadHistory, workout, workoutHistory } from "../state/workout";
 
@@ -58,7 +58,9 @@ function searchBlur() {
 /** A focus with no tap (the library opening ready to type) folds only once iOS really shows its keyboard. */
 function syncKeyboard() {
   const viewport = window.visualViewport;
-  keyboardUp.value = !!viewport && keyboardInset(window.innerHeight, viewport.height, viewport.offsetTop) > 120;
+  // Against the sheet's frame, not innerHeight: a Home Screen app on iOS shrinks that with the keyboard.
+  const frame = root.value?.closest(".sheet-root")?.getBoundingClientRect().height ?? window.innerHeight;
+  keyboardUp.value = !!viewport && keyboardRaised(frame, viewport.height);
 }
 /** A press outside the field and the list puts the keyboard away (Add food's rule), and the chips come back. */
 function outsideSearch(event: PointerEvent) {

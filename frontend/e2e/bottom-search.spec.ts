@@ -94,6 +94,25 @@ test("the search and the chips sit under the lists, by the thumb", async ({ page
   });
   // On ✓ (the keyboard down), it is back as it was.
   await expect(raised).not.toHaveClass(/\bkb\b/);
+  await expect.poll(() => raised.evaluate((el) => (el as HTMLElement).style.getPropertyValue("--view-shift"))).toBe("");
+
+  // A Home Screen app does it another way: the layout viewport shrinks with the keyboard too (so innerHeight says
+  // nothing) and the page scrolls up under the app's full-height frame. The sheet measures its frame and follows.
+  await page.evaluate(() => {
+    const view = window.visualViewport!;
+    Object.defineProperty(view, "height", { configurable: true, get: () => window.innerHeight - 380 });
+    (document.querySelector(".app") as HTMLElement).style.marginTop = "-380px";
+    view.dispatchEvent(new Event("resize"));
+  });
+  await expect(raised).toHaveClass(/\bkb\b/);
+  await expect.poll(() => raised.evaluate((el) => (el as HTMLElement).style.getPropertyValue("--view-shift"))).toBe("380px");
+  await page.evaluate(() => {
+    const view = window.visualViewport!;
+    delete (view as unknown as Record<string, unknown>).height;
+    (document.querySelector(".app") as HTMLElement).style.marginTop = "";
+    view.dispatchEvent(new Event("resize"));
+  });
+  await expect(raised).not.toHaveClass(/\bkb\b/);
   await search.blur();
 
   // A recipe's Add ingredient: the results above, the search pinned at the bottom.
