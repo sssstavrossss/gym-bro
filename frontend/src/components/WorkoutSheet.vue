@@ -7,6 +7,7 @@ import Icon from "./Icon.vue";
 import WorkoutTimeline from "./WorkoutTimeline.vue";
 import WorkoutTools from "./WorkoutTools.vue";
 import WorkoutPicker from "./WorkoutPicker.vue";
+import GrowBox from "./GrowBox.vue";
 import WorkoutDescribe from "./WorkoutDescribe.vue";
 import WorkoutTimes from "./WorkoutTimes.vue";
 import { clockTime, exerciseGroups, exerciseSummary, shortDay, timesLabel, undoneSets, workoutStatus, workoutTotals, type WorkoutPart } from "../lib/workout";
@@ -33,7 +34,8 @@ import {
 } from "../state/workout";
 import { distanceText } from "../lib/cardio";
 import { scoreLine } from "../lib/timed";
-import { canDescribe } from "../lib/describeWorkout";
+import { canDescribe, DESCRIBE_WORKOUT_MAX, describeWorkoutPlaceholder } from "../lib/describeWorkout";
+import { primeKeyboard } from "../lib/focusField";
 import { holdScroll, type Holding } from "../lib/scrollPlace";
 import type { PickerFilter, PickerStart } from "../lib/exercisePicker";
 import { ScreenTrail } from "../lib/screenTrail";
@@ -251,8 +253,17 @@ const canFind = computed(() => !workoutDescribe.finding && !connection.offline &
 const describeLeft = computed(() => (describe.left <= describeLeftShownAt ? leftLine({ limit: describe.limit, left: describe.left, nextAt: describe.nextAt }, deviceTimeZone()) : ""));
 
 function startDescribe() {
+  // The box takes focus as Describe opens; in the tap, so iOS raises the keyboard.
+  primeKeyboard();
   workoutDescribe.error = "";
   go("describe");
+}
+
+// Enter finds, as on Describe a meal. Shift+Enter is a new line.
+function onDescribeKey(event: KeyboardEvent) {
+  if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
+  event.preventDefault();
+  void findNow();
 }
 
 async function findNow() {
@@ -456,7 +467,7 @@ watch(() => showTools.value, (on) => { if (!on) carrying.value = false; });
       <!-- No keyboard on the way in: the list is there to tap, and search waits for a tap. -->
       <ExerciseBrowser title="Exercises" title-id="workout-add-title" action="add" recent :focus-search="false" @pick="pick" />
     </div>
-    <WorkoutDescribe v-else-if="view === 'describe'" @find="findNow" />
+    <WorkoutDescribe v-else-if="view === 'describe'" />
     <SwapList v-else-if="view === 'swap' && swapping" :key="swapping.key" :exercise-id="swapping.exerciseId" @pick="swapTo" />
 
     <div v-else-if="past" class="col body" data-past-workout>
@@ -491,7 +502,18 @@ watch(() => showTools.value, (on) => { if (!on) carrying.value = false; });
       <button type="button" class="btn primary block t-bodys" @click="closeDone">Done</button>
     </template>
     <template v-else-if="view === 'describe'" #footer>
-      <div class="col">
+      <div class="col dfoot">
+        <!-- By the thumb, over Find exercises, and growing upward as you write (like Describe a meal). -->
+        <GrowBox
+          v-model="workoutDescribe.text"
+          focus
+          :placeholder="describeWorkoutPlaceholder"
+          label="What you did"
+          :maxlength="DESCRIBE_WORKOUT_MAX"
+          :disabled="workoutDescribe.finding"
+          enterkeyhint="go"
+          @keydown="onDescribeKey"
+        />
         <button type="button" class="btn primary block t-bodys" :disabled="!canFind" @click="findNow">
           <Icon name="sparkle" :size="18" /><span>{{ workoutDescribe.finding ? "Finding…" : "Find exercises" }}</span>
         </button>
@@ -561,7 +583,8 @@ html.dt-xl .row.endacts { flex-wrap: wrap; }
 html.dt-xl .endacts .btn { flex-basis: 100%; }
 .tnum { font-variant-numeric: tabular-nums; }
 .row.unmatched { gap: var(--space-s); flex-wrap: nowrap; align-items: center; }
-.dleft { margin: var(--space-s) 0 0; text-align: center; }
+.dfoot { gap: var(--space-m); }
+.dleft { margin: calc(var(--space-s) - var(--space-m)) 0 0; text-align: center; }
 .pastacts { gap: var(--space-s); flex-wrap: nowrap; }
 .pastacts .btn.grow { flex: 1 1 0; }
 .body .day.row { flex-wrap: nowrap; gap: var(--space-s); }
