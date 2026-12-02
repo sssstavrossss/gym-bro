@@ -380,6 +380,8 @@ function endHold() {
     if (hold.track) hold.track.style.overflowX = "";
     held.value = false;
     readout.value = null;
+    // A move still waiting for its frame keeps its place but not its readout: lifted, the pill stays gone.
+    afterMove = null;
   }
   hold = null;
 }
