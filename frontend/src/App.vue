@@ -41,6 +41,7 @@ import { boot } from "./state/boot";
 import { followDeviceZone, loadProfile, profile, retryLoad } from "./state/profile";
 import { refreshInbox } from "./state/inbox";
 import { loadToday, sendQueue, viewed } from "./state/log";
+import { startRestTimer } from "./state/restTimer";
 import { startSync } from "./state/sync";
 import { closeCardPages, closeCopy, closeExercise, closeFanPages, closeFoodLayer, closeGroupSheet, closeImport, closeRecipeSheet, closeSheet, closeTraining, endSelect, openFood, openWeight, toast, ui } from "./ui";
 import SignInView from "./views/SignInView.vue";
@@ -57,6 +58,8 @@ useBack(() => ui.selecting, endSelect);
 
 onMounted(async () => {
   window.addEventListener("keydown", onKey);
+  // A rest's end sounds wherever the app is, not only on the workout sheet.
+  startRestTimer();
   const e2e = e2eSession();
   if (e2e) {
     boot.accountId = e2e.oid;

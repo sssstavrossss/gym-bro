@@ -132,14 +132,9 @@ const waiting = ref(false);
 
 const now = ref(Date.now());
 let timer: number | undefined;
-let buzzed: string | null = null;
+// The clock the timeline draws by. A rest's end sounds from state/restTimer.ts, open or closed.
 function tick() {
   now.value = Date.now();
-  const ends = active.value?.restEndsAt;
-  if (ends && ends !== buzzed && Date.parse(ends) <= now.value) {
-    buzzed = ends;
-    navigator.vibrate?.(200);
-  }
 }
 watch(open, (shown) => {
   window.clearInterval(timer);

@@ -147,10 +147,10 @@ test("The timeline: the set to do, numbers that carry on, a done set corrected, 
   await workout.getByRole("button", { name: "Set 1 done" }).click();
   await expect(squat(0)).toHaveAttribute("data-done", "");
   await expect(squat(0).getByLabel("Set 1, Reps")).toHaveText("5");
-  // Logging starts the rest, on the rail before the next set; its ✓ ends it.
+  // Logging starts the rest, on the rail before the next set; its ✓ ends it, in place.
   await expect(workout.locator("[data-rest]")).toBeVisible();
   await workout.locator("[data-rest-skip]").click();
-  await expect(workout.locator("[data-rest]")).toHaveCount(0);
+  await expect(workout.locator("[data-rest]")).toHaveAttribute("data-rest", "over");
 
   // Stepping up on set 2 takes set 3 with it, not set 1.
   await expect(squat(1)).toHaveAttribute("data-set-state", "now");
