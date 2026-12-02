@@ -61,12 +61,17 @@ async function labelPhoto(page: Page) {
 test("a label photo fills New food for checking, with saturated fat, sugars, fibre and salt", async ({ page }) => {
   await start(page, "label-fill");
   const top = sheet(page).getByRole("button", { name: "Fill from a label photo" });
-  // One in the top bar, one at the top of the form.
+  // One at the top of the form, and one with Scan over Save, by the thumb; the top bar keeps only Back and Close.
   await expect(top).toHaveCount(2);
-  const bar = (await top.first().boundingBox())!;
-  expect(bar.width).toBeGreaterThanOrEqual(44);
-  expect(bar.height).toBeGreaterThanOrEqual(44);
-  await expect(sheet(page).getByRole("button", { name: "Scan the barcode" })).toBeVisible();
+  const scan = sheet(page).getByRole("button", { name: "Scan the barcode" });
+  await expect(scan).toBeVisible();
+  const save = (await sheet(page).getByRole("button", { name: "Save food" }).boundingBox())!;
+  for (const tool of [top.last(), scan]) {
+    const box = (await tool.boundingBox())!;
+    expect(box.y + box.height).toBeLessThanOrEqual(save.y);
+    expect(save.y - (box.y + box.height)).toBeLessThan(24);
+  }
+  await expect(sheet(page).locator(".hdr button")).toHaveCount(2);
 
   // Typed by hand, the extra four stay folded away.
   await expect(sheet(page).locator("[data-extras]")).toHaveCount(0);
@@ -123,7 +128,7 @@ test("the top bar's barcode button puts a scanned number in the Barcode field wi
   });
   await sheet(page).getByRole("button", { name: "Scan the barcode" }).click();
   await expect(sheet(page).getByRole("heading", { name: "Scan the barcode" })).toBeVisible();
-  // While scanning, the top bar has only Back and Close.
+  // While scanning, the form and its Scan button give way to the scanner.
   await expect(sheet(page).getByRole("button", { name: "Scan the barcode" })).toHaveCount(0);
   await sheet(page).getByRole("button", { name: "Type the number" }).click();
   await sheet(page).getByRole("textbox", { name: "Barcode number" }).fill("2000000000015");
