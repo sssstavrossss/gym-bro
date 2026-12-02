@@ -172,7 +172,7 @@ function leaveScan(): boolean {
   return true;
 }
 
-defineExpose({ canLabel, labelState, scanning, pickLabel, scanBarcode, leaveScan });
+defineExpose({ leaveScan });
 
 if (!props.editId) applyForm(formFromSeed(props.seed), false);
 
@@ -319,14 +319,21 @@ const gramsMax = computed(() => (basis.value === "100g" ? 100 : 1000));
 
     <label class="fl col"><span class="t-capm c2">Barcode · optional</span>
       <input v-model="barcode" class="field t-body" inputmode="numeric" autocomplete="off" placeholder="Number under the barcode" />
-      <span class="t-capn c2">Scan it with the barcode button at the top, so the next scan finds this food.</span>
+      <span class="t-capn c2">Scan it with Scan, over Save, so the next scan finds this food.</span>
     </label>
     <p class="t-capn c2 m0 priv"><Icon name="lock" :size="12" /> Private — only you see your foods.</p>
 
-    <div class="row g8 actions">
-      <button v-if="editing" type="button" class="btn secondary t-bodys" :disabled="saving" @click="remove"><Icon name="trash" :size="16" />Delete</button>
-      <button type="button" class="btn secondary t-bodys" @click="emit('cancel')">Cancel</button>
-      <button type="submit" class="btn primary block t-bodys grow" :disabled="saving">{{ editing ? "Save changes" : "Save food" }}</button>
+    <!-- The tools that fill the form sit by the thumb, over Save: a label photo and the barcode scanner. -->
+    <div class="col g8 actions">
+      <div class="row g8 lrow tools">
+        <button v-if="canLabel" type="button" class="btn sm secondary t-label" aria-label="Fill from a label photo" :disabled="labelState === 'reading'" @click="pickLabel"><Icon name="camera" :size="14" /><span>Label photo</span></button>
+        <button type="button" class="btn sm secondary t-label" aria-label="Scan the barcode" @click="scanBarcode"><Icon name="scan" :size="14" /><span>Scan</span></button>
+      </div>
+      <div class="row g8 ends">
+        <button v-if="editing" type="button" class="btn secondary t-bodys" :disabled="saving" @click="remove"><Icon name="trash" :size="16" />Delete</button>
+        <button type="button" class="btn secondary t-bodys" @click="emit('cancel')">Cancel</button>
+        <button type="submit" class="btn primary block t-bodys grow" :disabled="saving">{{ editing ? "Save changes" : "Save food" }}</button>
+      </div>
     </div>
   </form>
   <p v-else class="t-label c2" role="status">Loading…</p>
@@ -352,6 +359,7 @@ input.field { width: 100%; }
 .lrow { margin: calc((var(--control-chip) - var(--control-hit)) / 2) 0; }
 .lnote { gap: var(--space-xs); align-items: center; }
 .priv { display: flex; gap: var(--space-s); align-items: center; }
-.actions { position: sticky; bottom: 0; padding-top: var(--space-s); background: var(--color-surface); flex-wrap: wrap; }
+.actions { position: sticky; bottom: 0; padding-top: var(--space-s); background: var(--color-surface); }
+.ends { flex-wrap: wrap; }
 .actions .btn.primary { width: auto; flex: 1 1 140px; }
 </style>
