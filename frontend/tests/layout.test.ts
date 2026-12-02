@@ -29,6 +29,9 @@ describe("keyboard inset", () => {
     expect(viewShift(84, 0)).toBe(0);
     expect(viewShift(-12, 360)).toBe(0);
     expect(viewShift(Number.NaN, 360)).toBe(0);
+    // A search at the very bottom: iOS scrolls by the whole keyboard, which then covers none of the layout viewport.
+    expect(keyboardInset(844, 464, 380)).toBe(0);
+    expect(viewShift(380, 844 - 464)).toBe(380);
   });
 });
 

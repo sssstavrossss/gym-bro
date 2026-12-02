@@ -1080,7 +1080,9 @@ async function addLog() {
 /* The search step fills the sheet, so the search sits at its bottom even with no results; with many it stays pinned
    there while they scroll. */
 .stack.search { flex: 1 0 auto; }
-.finder { position: sticky; bottom: 0; z-index: 1; margin-top: auto; }
+/* Pinned a little above the sheet's bottom edge, as Add food's search; the strip under it hides what scrolls past. */
+.finder { position: sticky; bottom: var(--space-s); z-index: 1; margin-top: auto; margin-bottom: var(--space-s); }
+.finder::after { content: ""; position: absolute; left: 0; right: 0; top: 100%; height: var(--space-s); background: var(--color-surface); pointer-events: none; }
 /* The same box as the amount screens' card. */
 .pcard { display: flex; flex-direction: column; height: var(--nutrient-card-height); padding: var(--space-box) var(--space-box) 0; border-radius: var(--radius-l); background: var(--color-surface-2); flex: none; box-sizing: border-box; box-shadow: var(--d-edge); }
 /* The total sits at the right of the heading, and goes under it when there's no room. */

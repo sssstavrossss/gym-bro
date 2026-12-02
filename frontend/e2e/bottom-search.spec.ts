@@ -73,6 +73,29 @@ test("the search and the chips sit under the lists, by the thumb", async ({ page
   // The search bar is the lowest bar a toast keeps above.
   await expect(food.locator("[data-toast-floor]").filter({ has: page.getByRole("searchbox", { name: "Search foods" }) })).toHaveCount(1);
 
+  // iOS, with the keyboard up for a search at the very bottom, scrolls the whole view up by the keyboard's height, so
+  // the keyboard covers none of the page. The sheet still counts it as up: its top comes down by as much, keeping the
+  // header in sight, and its bottom drops the room for the home indicator.
+  await search.focus();
+  await page.evaluate(() => {
+    const view = window.visualViewport!;
+    Object.defineProperty(view, "height", { configurable: true, get: () => window.innerHeight - 380 });
+    Object.defineProperty(view, "offsetTop", { configurable: true, get: () => 380 });
+    view.dispatchEvent(new Event("resize"));
+  });
+  const raised = food.locator(".sheet");
+  await expect(raised).toHaveClass(/\bkb\b/);
+  await expect.poll(() => raised.evaluate((el) => (el as HTMLElement).style.getPropertyValue("--view-shift"))).toBe("380px");
+  await page.evaluate(() => {
+    const view = window.visualViewport!;
+    delete (view as unknown as Record<string, unknown>).height;
+    delete (view as unknown as Record<string, unknown>).offsetTop;
+    view.dispatchEvent(new Event("resize"));
+  });
+  // On ✓ (the keyboard down), it is back as it was.
+  await expect(raised).not.toHaveClass(/\bkb\b/);
+  await search.blur();
+
   // A recipe's Add ingredient: the results above, the search pinned at the bottom.
   await chips.getByRole("button", { name: /^Recipes/ }).click();
   await food.getByRole("button", { name: /^New recipe/ }).first().click();

@@ -30,7 +30,8 @@ let v = 0;
 function syncKeyboard() {
   const viewport = window.visualViewport;
   keyboard.value = viewport ? keyboardInset(window.innerHeight, viewport.height, viewport.offsetTop) : 0;
-  shift.value = viewport ? viewShift(viewport.offsetTop, keyboard.value) : 0;
+  // Up by the keyboard's height whether it covers the sheet or iOS scrolled the whole view up for it.
+  shift.value = viewport ? viewShift(viewport.offsetTop, window.innerHeight - viewport.height) : 0;
 }
 
 onMounted(() => {
@@ -80,7 +81,7 @@ const sheetStyle = computed(() => {
   <Transition name="sheet" @after-leave="restoreFocus">
     <div v-if="open" ref="root" class="sheet-root" :class="{ panel: vp.desktop }" role="dialog" aria-modal="true" :aria-label="label" tabindex="-1">
       <div class="scrim" @click="emit('close')" />
-      <div class="sheet" :class="{ dragging, full: full && !vp.desktop, kb: keyboard > 0 }" :style="sheetStyle">
+      <div class="sheet" :class="{ dragging, full: full && !vp.desktop, kb: keyboard > 0 || shift > 0 }" :style="sheetStyle">
         <div class="drag-zone" @pointerdown="down" @pointermove="move" @pointerup="up" @pointercancel="up">
           <div class="grabber-row"><div class="grabber" /></div>
           <slot name="header" />
