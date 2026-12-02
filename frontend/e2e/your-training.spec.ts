@@ -117,6 +117,9 @@ test("Your training: set in Settings, kept on the account, and a new plan starts
   await settled(update);
   await expect(update.locator("[data-plan-update-answers]")).toContainText("Time45 min50 min");
   await expect(update.locator("[data-plan-update-workout]").first()).toBeVisible();
+  // Update plan in the top bar; Edit plan at the bottom.
+  await expect(update.locator(".hdr [data-plan-update-save]")).toBeVisible();
+  await expect(update.locator(".sheet-foot [data-plan-update-edit]")).toBeVisible();
   await update.locator("[data-plan-update-save]").click();
   await expect(update).toBeHidden();
   await expect(page.getByText("Plan updated")).toBeVisible();
