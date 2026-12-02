@@ -1,14 +1,21 @@
 // The rest timer's pure rules: how its node and line fill as it runs, and whether its end still deserves a cue.
 // README *Logging a workout* (the rest), issue #243.
 
+import { stagedFill, stepShare, type Stage } from "./progress";
+
 /**
- * How far the rest has run, split between the rail's two marks: the rest's own ring fills over the first half, then
- * the line from it down to the next set fills over the second, reaching that set at 0:00. `share` is 0 at the start
- * and 1 at the end.
+ * The rest's two marks on the rail and the part of the rest each fills over: its node's ring over the whole rest, and
+ * the line from it down to the next set over the second half. Both reach full at 0:00, together.
  */
-export function restFill(share: number): { ring: number; line: number } {
-  const at = Math.min(1, Math.max(0, Number.isFinite(share) ? share : 1));
-  return { ring: Math.min(1, at * 2), line: Math.max(0, at * 2 - 1) };
+export const REST_MARKS = { ring: [0, 1], line: [0.5, 1] } as const satisfies Record<string, Stage>;
+
+/**
+ * How full the rest's marks are, `elapsed` seconds into a rest of `total` seconds, a second at a time: a 2:00 rest
+ * fills its ring a 120th each second, and from 1:00 its line a 60th each second too (lib/progress). A rest with no
+ * length is full.
+ */
+export function restFill(elapsed: number, total: number): { ring: number; line: number } {
+  return stagedFill(stepShare(elapsed, total, 1), REST_MARKS);
 }
 
 /** How long after its end the rest may still sound: past this (the app was away, the phone asleep) it ends quietly. */
