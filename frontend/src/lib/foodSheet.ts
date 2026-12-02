@@ -116,7 +116,7 @@ export function recentSubtitle(food: CatalogFood, amount: number, unit: string, 
 }
 
 export const recentEmptyTitle = "Nothing here yet";
-export const recentEmptyDetail = "Search for a food above. Foods you log show up here with your last amount, so next time it's one tap.";
+export const recentEmptyDetail = "Search for a food below. Foods you log show up here with your last amount, so next time it's one tap.";
 export const recentHintTouch = "+ adds your last amount";
 export const recentHintKeys = "↑↓ choose · Enter amount · Shift+Enter last amount";
 

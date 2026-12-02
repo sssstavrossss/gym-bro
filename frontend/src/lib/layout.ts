@@ -7,6 +7,16 @@ export function keyboardInset(innerHeight: number, visualHeight: number, offsetT
   return Math.max(0, Math.round(innerHeight - visualHeight - offsetTop));
 }
 
+/**
+ * How far iOS has scrolled the view up to show a field over the keyboard (a search at the bottom of a sheet). A sheet
+ * moves its top down by this much, so its header stays in sight and its list gets shorter instead. Only while the
+ * keyboard is up: without it the view is where it was.
+ */
+export function viewShift(offsetTop: number, keyboard: number): number {
+  if (!Number.isFinite(offsetTop) || !(keyboard > 0)) return 0;
+  return Math.max(0, Math.round(offsetTop));
+}
+
 /** Phone < 600, tablet 600–1,023, desktop 1,024–1,279, wide dashboard from 1,280. */
 export type ScreenLayout = "phone" | "tablet" | "two" | "three";
 

@@ -714,7 +714,7 @@ const searchEmpty = computed(() => {
   if (searching.value || searchSections.value.some((section) => section.rows.length)) return "";
   const query = q.value.trim();
   if (query.length >= 2) return `No foods match “${query}”. Try fewer letters or another word.`;
-  return query ? "Type at least 2 letters." : "Search for a food above. Foods you log show up here.";
+  return query ? "Type at least 2 letters." : "Search for a food below. Foods you log show up here.";
 });
 /** Before a search: recent foods with their last amount, then this person's own foods. */
 const searchSections = computed<{ title: string; rows: FoodSearchRow[] }[]>(() => {
@@ -953,10 +953,6 @@ async function addLog() {
     <RecipeImport v-else-if="step === 'import'" @use="useImport" @open="openImportRow" @search="searchImportRow" />
 
     <div v-else-if="step === 'search'" class="stack search">
-      <label class="field row finder">
-        <Icon name="search" :size="18" class="c2" />
-        <input v-autofocus v-model="q" class="t-body grow" type="search" placeholder="Search foods" aria-label="Search foods" autocomplete="off" enterkeyhint="search" />
-      </label>
       <p v-if="searching" class="t-label c2" role="status">Searching…</p>
       <section v-for="section in searchSections" :key="section.title" class="col">
         <h3 v-if="section.title" class="t-cap c3 section-title">{{ section.title }}</h3>
@@ -969,6 +965,11 @@ async function addLog() {
         </button>
       </section>
       <p v-if="searchEmpty" class="t-label c2" role="status">{{ searchEmpty }}</p>
+      <!-- At the bottom by the thumb, like Add food's: the results above it, and the keyboard lifts it with the sheet. -->
+      <label class="field row finder" data-toast-floor>
+        <Icon name="search" :size="18" class="c2" />
+        <input v-autofocus v-model="q" class="t-body grow" type="search" placeholder="Search foods" aria-label="Search foods" autocomplete="off" enterkeyhint="search" />
+      </label>
     </div>
 
     <FoodAmountView v-else-if="step === 'amount' && ingredient.food.value" :amount="ingredient" macro-title="This ingredient" @submit="addPicked">
@@ -1076,7 +1077,10 @@ async function addLog() {
 .two input { min-width: 0; width: 100%; }
 .two .t-label { flex: none; }
 .num { text-align: right; font-variant-numeric: tabular-nums; }
-.finder { position: sticky; top: 0; z-index: 1; }
+/* The search step fills the sheet, so the search sits at its bottom even with no results; with many it stays pinned
+   there while they scroll. */
+.stack.search { flex: 1 0 auto; }
+.finder { position: sticky; bottom: 0; z-index: 1; margin-top: auto; }
 /* The same box as the amount screens' card. */
 .pcard { display: flex; flex-direction: column; height: var(--nutrient-card-height); padding: var(--space-box) var(--space-box) 0; border-radius: var(--radius-l); background: var(--color-surface-2); flex: none; box-sizing: border-box; box-shadow: var(--d-edge); }
 /* The total sits at the right of the heading, and goes under it when there's no room. */

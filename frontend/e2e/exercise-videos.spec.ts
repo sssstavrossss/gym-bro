@@ -60,9 +60,12 @@ test("An exercise's videos sit under its muscles: sorts, a swipe each, play on t
   const top = async (selector: string) => (await squat.locator(selector).first().boundingBox())!.y;
   await expect(squat.getByRole("heading", { name: "Key points" })).toBeVisible();
   expect(await squat.locator("[data-exercise-points] li").count()).toBeGreaterThanOrEqual(3);
-  expect(await top("[data-exercise-points]")).toBeLessThan(await top("[data-exercise-muscles]"));
-  expect(await top("[data-exercise-muscles]")).toBeLessThan(await top("[data-exercise-videos]"));
-  expect(await top("[data-exercise-videos]")).toBeLessThan(await top("[data-exercise-fold]"));
+  // The card slides up as it opens: measure once it has stopped.
+  await expect(page.locator(".sheet-root.sheet-enter-active")).toHaveCount(0);
+  await expect.poll(async () => {
+    const ys = [await top("[data-exercise-points]"), await top("[data-exercise-muscles]"), await top("[data-exercise-videos]"), await top("[data-exercise-fold]")];
+    return ys.every((y, at) => at === 0 || ys[at - 1] < y);
+  }).toBe(true);
   await expect(squat.locator("[data-exercise-steps]")).toHaveCount(0);
 
   // The sorts sit centred over the videos.

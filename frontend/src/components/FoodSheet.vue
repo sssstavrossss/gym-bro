@@ -163,7 +163,6 @@ const searchFocused = ref(false);
 const searchView = ref(false);
 const searchScroll = ref(0);
 let keepSearch = false;
-const resultsMax = ref("");
 const amountView = ref<InstanceType<typeof FoodAmountView> | null>(null);
 /** New food: its top-bar camera and barcode buttons drive the editor. */
 const editorRef = ref<InstanceType<typeof FoodEditor> | null>(null);
@@ -468,17 +467,6 @@ function queueSearchBlur() {
     searchFocused.value = false;
     if (!keepSearch) searchView.value = false;
   }, 0);
-}
-function fitResults() {
-  const list = currentList();
-  const viewport = window.visualViewport;
-  if (!list || !searchFocused.value || !viewport) {
-    resultsMax.value = "";
-    return;
-  }
-  const top = list.getBoundingClientRect().top;
-  const visibleBottom = viewport.offsetTop + viewport.height;
-  resultsMax.value = `${Math.max(120, Math.floor(visibleBottom - top))}px`;
 }
 function outsideSearch(event: PointerEvent) {
   if (!searchFocused.value) return;
@@ -799,21 +787,10 @@ function onAddTabPointer(event: PointerEvent) {
   // Describe's words are typed; Quick Add's numbers are typed only with a keyboard and mouse (on a phone, the wheel).
   if ((next === "describe" || (next === "quick" && keyboardEntry.value)) && next !== ui.foodTab) primeKeyboard();
 }
-watch(searchFocused, (focused) => {
-  if (!focused) {
-    resultsMax.value = "";
-    return;
-  }
-  void nextTick(fitResults);
-});
 onMounted(() => {
-  window.visualViewport?.addEventListener("resize", fitResults);
-  window.visualViewport?.addEventListener("scroll", fitResults);
   window.addEventListener("pointerdown", outsideSearch, true);
 });
 onBeforeUnmount(() => {
-  window.visualViewport?.removeEventListener("resize", fitResults);
-  window.visualViewport?.removeEventListener("scroll", fitResults);
   window.removeEventListener("pointerdown", outsideSearch, true);
 });
 watch(q, (value) => {
@@ -1375,17 +1352,6 @@ async function deleteEdited() {
     <DescribePane v-else-if="!editing && ui.foodTab === 'describe'" :today="foodToday" :need-time="needTime" @open="openDescribed" @search="searchDescribed" @quick="quickDescribed" @add="addDescribed" />
 
     <template v-else-if="!editing && ui.foodTab === 'search'">
-      <label class="field row">
-        <Icon name="search" :size="18" class="c2" />
-        <input ref="searchEl" v-model="q" data-no-autofocus class="t-body grow" type="search" :placeholder="searchPlaceholder" :aria-label="filter === 'recipes' ? 'Search recipes' : 'Search foods'" autocomplete="off" enterkeyhint="search" @focus="onSearchFocus" @blur="queueSearchBlur" @keydown="searchKey" />
-        <button v-if="q" type="button" class="clr c2" aria-label="Clear search" @click="q = ''"><Icon name="x" :size="16" /></button>
-        <button v-else-if="filter === 'recent' || filter === 'mine'" type="button" class="btn sm scanb" aria-label="Scan a barcode" @click="startScan"><Icon name="scan" :size="14" /><span class="t-label">Scan</span></button>
-      </label>
-      <PageChips v-show="!searchView" :pages="pageChips" :current="pageIndex" :position="pagePosition" label="Show" @pick="pickPage" />
-      <p v-if="connection.offline" v-show="!searchView" class="well t-label c2 offwell" role="status" data-offline-search>
-        <Icon name="cloud-off" :size="16" class="oic" />
-        <span><strong class="offk">Offline.</strong> Your recent foods, My foods and Quick add work. Searching the full food list needs a connection.</span>
-      </p>
       <!-- Recent, Recipes, My foods and Groups, swiped like Home's cards and wrapping at the ends. A search holds the page. -->
       <SwipePanels
         ref="pager"
@@ -1408,7 +1374,6 @@ async function deleteEdited() {
           :ref="(el) => setPageEl(at, el)"
           class="list"
           :class="{ compact: searchFocused }"
-          :style="at === pageIndex && resultsMax ? { maxHeight: resultsMax } : undefined"
           :data-food-page="page.id"
         >
           <template v-if="page.id === 'recipes'">
@@ -1587,6 +1552,21 @@ async function deleteEdited() {
           <button type="button" class="btn sm primary t-label" @click="closeSheet"><Icon name="check" :size="14" :sw="2.4" /> Done</button>
         </span>
       </div>
+      <!-- What you do while adding sits by the thumb: the page chips, then the search with Scan, at the very bottom.
+           The Added tray comes and goes above them, so they never move; the keyboard lifts them with the sheet. -->
+      <p v-if="connection.offline" v-show="!searchView" class="well t-label c2 offwell" role="status" data-offline-search>
+        <Icon name="cloud-off" :size="16" class="oic" />
+        <span><strong class="offk">Offline.</strong> Your recent foods, My foods and Quick add work. Searching the full food list needs a connection.</span>
+      </p>
+      <div class="col sbar" data-toast-floor>
+        <PageChips v-show="!searchView" :pages="pageChips" :current="pageIndex" :position="pagePosition" label="Show" @pick="pickPage" />
+        <label class="field row">
+          <Icon name="search" :size="18" class="c2" />
+          <input ref="searchEl" v-model="q" data-no-autofocus class="t-body grow" type="search" :placeholder="searchPlaceholder" :aria-label="filter === 'recipes' ? 'Search recipes' : 'Search foods'" autocomplete="off" enterkeyhint="search" @focus="onSearchFocus" @blur="queueSearchBlur" @keydown="searchKey" />
+          <button v-if="q" type="button" class="clr c2" aria-label="Clear search" @click="q = ''"><Icon name="x" :size="16" /></button>
+          <button v-else-if="filter === 'recent' || filter === 'mine'" type="button" class="btn sm scanb" aria-label="Scan a barcode" @click="startScan"><Icon name="scan" :size="14" /><span class="t-label">Scan</span></button>
+        </label>
+      </div>
     </template>
 
     <div v-else class="body">
@@ -1660,10 +1640,12 @@ async function deleteEdited() {
 .gap2 { gap: var(--space-2xs); }
 .gap8 { gap: var(--space-s); }
 .field { flex: none; }
+/* The page chips and the search, at the bottom by the thumb; on the sheet's own spacing. */
+.sbar { gap: var(--space-m); flex: none; }
 .field input::-webkit-search-cancel-button { display: none; }
 .list { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
 .body { flex: 1 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: var(--space-m); }
-.rrow { min-height: 56px; width: 100%; gap: var(--space-m); padding: var(--space-s) 0; border-bottom: 1px solid var(--color-border); text-align: left; background: transparent; }
+.rrow { flex: none; min-height: 56px; width: 100%; gap: var(--space-m); padding: var(--space-s) 0; border-bottom: 1px solid var(--color-border); text-align: left; background: transparent; }
 .list.compact .rrow { min-height: 40px; padding: var(--space-2xs) 0; gap: var(--space-s); }
 .list.compact .rtext { min-height: 0; }
 .rrow.hl { background: var(--color-surface-2); border-radius: var(--radius-m); }
