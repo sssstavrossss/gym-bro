@@ -52,9 +52,9 @@ export async function closeMenu(page: Page): Promise<void> {
   await expect(menu(page)).toHaveCount(0);
 }
 
-/** On a free workout the tools are the first page of a tray (README *Tray*): turn to them if another page shows. */
+/** On a free workout the tools are the first page of a tray (README *Tray*): turn to them with their button by ⌕. */
 export async function toTools(page: Page): Promise<void> {
-  const chip = page.getByRole("group", { name: "Tray" }).getByRole("button", { name: "Tools", exact: true });
+  const chip = page.locator("[data-tray-tools]:enabled");
   const set = page.locator('[data-tools] [data-tool="set"]');
   // The tray's pages are set again as an exercise comes in, so a tap just then can be lost: tap until the tools show.
   await expect(async () => {

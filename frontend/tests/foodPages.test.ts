@@ -26,6 +26,10 @@ describe("food pages", () => {
     expect(pillSpots(-0.25, 4)).toEqual([-0.25, 3.75]);
     expect(pillSpots(9, 4)).toEqual([4, 0]);
     expect(pillSpots(Number.NaN, 4)).toEqual([0]);
+    // A page with no chip past the ends (the workout tray's tools): the pill only slides off, nothing comes back in.
+    expect(pillSpots(3.5, 4, false)).toEqual([3.5]);
+    expect(pillSpots(-0.25, 4, false)).toEqual([-0.25]);
+    expect(pillSpots(-1, 4, false)).toEqual([-1]);
   });
 
   it("turns a label to the pill's ink by how much of the pill is under it", () => {
