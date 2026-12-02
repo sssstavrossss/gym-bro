@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useBack } from "../back";
 import { useDialogFocus } from "../lib/focusTrap";
-import { keyboardInset, viewShift } from "../lib/layout";
+import { sheetFit } from "../lib/layout";
 import { vp } from "../lib/viewport";
 
 /** back: what system Back does while the sheet shows a screen with a ← (that ←). Without it, Back closes the sheet. */
@@ -22,26 +22,47 @@ const dragging = ref(false);
 const keyboard = ref(0);
 /** How far iOS scrolled the view up to show a field low in the sheet; the sheet's top follows it (`--view-shift`). */
 const shift = ref(0);
+/** The keyboard is up, whether it covers the sheet or iOS scrolled the view up for it: no room for the home indicator. */
+const raised = ref(false);
 let startY = 0;
 let lastY = 0;
 let lastT = 0;
 let v = 0;
 
+/**
+ * Fits the sheet to the part of the screen that shows (`sheetFit`), measured from its own frame: iOS scrolls the view
+ * up for a field at the bottom as a visual-viewport pan in Safari, or a page scroll in a Home Screen app.
+ */
 function syncKeyboard() {
   const viewport = window.visualViewport;
-  keyboard.value = viewport ? keyboardInset(window.innerHeight, viewport.height, viewport.offsetTop) : 0;
-  // Up by the keyboard's height whether it covers the sheet or iOS scrolled the whole view up for it.
-  shift.value = viewport ? viewShift(viewport.offsetTop, window.innerHeight - viewport.height) : 0;
+  const frame = root.value?.getBoundingClientRect();
+  const fit = viewport && frame ? sheetFit(frame.top, frame.height, viewport.offsetTop, viewport.height) : { shift: 0, bottom: 0 };
+  keyboard.value = fit.bottom;
+  shift.value = fit.shift;
+  raised.value = !!viewport && !!frame && frame.height - viewport.height >= 120;
 }
+/** A scroll of the page or of what holds the sheet moves it; a list scrolling inside it doesn't. */
+function onScroll(event: Event) {
+  const target = event.target;
+  if (target === document || (target instanceof Node && root.value && target.contains(root.value))) syncKeyboard();
+}
+watch(
+  () => props.open,
+  (open) => {
+    if (open) void nextTick(syncKeyboard);
+  },
+);
 
 onMounted(() => {
   syncKeyboard();
   window.visualViewport?.addEventListener("resize", syncKeyboard);
   window.visualViewport?.addEventListener("scroll", syncKeyboard);
+  window.addEventListener("scroll", onScroll, true);
 });
 onBeforeUnmount(() => {
   window.visualViewport?.removeEventListener("resize", syncKeyboard);
   window.visualViewport?.removeEventListener("scroll", syncKeyboard);
+  window.removeEventListener("scroll", onScroll, true);
 });
 
 function down(e: PointerEvent) {
@@ -81,7 +102,7 @@ const sheetStyle = computed(() => {
   <Transition name="sheet" @after-leave="restoreFocus">
     <div v-if="open" ref="root" class="sheet-root" :class="{ panel: vp.desktop }" role="dialog" aria-modal="true" :aria-label="label" tabindex="-1">
       <div class="scrim" @click="emit('close')" />
-      <div class="sheet" :class="{ dragging, full: full && !vp.desktop, kb: keyboard > 0 || shift > 0 }" :style="sheetStyle">
+      <div class="sheet" :class="{ dragging, full: full && !vp.desktop, kb: raised }" :style="sheetStyle">
         <div class="drag-zone" @pointerdown="down" @pointermove="move" @pointerup="up" @pointercancel="up">
           <div class="grabber-row"><div class="grabber" /></div>
           <slot name="header" />

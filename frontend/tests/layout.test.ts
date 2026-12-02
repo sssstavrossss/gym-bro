@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { tabDestination } from "../src/lib/focusTrap";
-import { keyboardInset, screenLayout, viewShift, screenLayoutFromFlags, shortcutEffect, shortcutHint } from "../src/lib/layout";
+import { keyboardInset, keyboardRaised, screenLayout, sheetFit, screenLayoutFromFlags, shortcutEffect, shortcutHint } from "../src/lib/layout";
 import { judgeWeekDay, type DayTarget, type MacroTotals } from "../src/lib/weekCard";
 
 const base = {
@@ -23,15 +23,26 @@ describe("keyboard inset", () => {
     expect(keyboardInset(Number.NaN, 400, 0)).toBe(0);
   });
 
-  it("moves a sheet's top down by how far iOS scrolled the view, only while the keyboard is up", () => {
-    expect(viewShift(0, 360)).toBe(0);
-    expect(viewShift(84.4, 360)).toBe(84);
-    expect(viewShift(84, 0)).toBe(0);
-    expect(viewShift(-12, 360)).toBe(0);
-    expect(viewShift(Number.NaN, 360)).toBe(0);
-    // A search at the very bottom: iOS scrolls by the whole keyboard, which then covers none of the layout viewport.
-    expect(keyboardInset(844, 464, 380)).toBe(0);
-    expect(viewShift(380, 844 - 464)).toBe(380);
+  it("tells the keyboard is up from the app's frame, not innerHeight", () => {
+    expect(keyboardRaised(844, 844)).toBe(false);
+    expect(keyboardRaised(844, 790)).toBe(false);
+    expect(keyboardRaised(844, 464)).toBe(true);
+    expect(keyboardRaised(Number.NaN, 464)).toBe(false);
+  });
+
+  it("fits a sheet to the part of the screen that shows while the keyboard is up", () => {
+    // No keyboard: nothing moves, even scrolled.
+    expect(sheetFit(0, 844, 0, 844)).toEqual({ shift: 0, bottom: 0 });
+    expect(sheetFit(-20, 844, 0, 844)).toEqual({ shift: 0, bottom: 0 });
+    // Keyboard over the sheet, nothing scrolled: the bottom lifts by the keyboard.
+    expect(sheetFit(0, 844, 0, 464)).toEqual({ shift: 0, bottom: 380 });
+    // Safari pans the visual viewport by the whole keyboard for a field at the very bottom.
+    expect(sheetFit(0, 844, 380, 464)).toEqual({ shift: 380, bottom: 0 });
+    // Part way: the top comes down by the pan, the bottom lifts by the rest.
+    expect(sheetFit(0, 844, 84.4, 464)).toEqual({ shift: 84, bottom: 296 });
+    // A Home Screen app: innerHeight shrinks with the keyboard and the page scrolls up under a full-height frame.
+    expect(sheetFit(-380, 844, 0, 464)).toEqual({ shift: 380, bottom: 0 });
+    expect(sheetFit(Number.NaN, 844, 0, 464)).toEqual({ shift: 0, bottom: 0 });
   });
 });
 
