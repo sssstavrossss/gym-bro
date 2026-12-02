@@ -55,6 +55,16 @@ test("A workout: start it, add an exercise, tick off sets, rest, finish, and see
   await closeMenu(page);
   await expect(workout.locator(`[data-set][data-exercise="${id}"]`)).toHaveCount(3);
   await expect(bench(0)).toHaveAttribute("data-set-state", "now");
+  // The exercise is under way, so the main line is solid from Start down to its badge, where its branch leaves.
+  await expect.poll(() => workout.evaluate((el) => {
+    const rail = el.querySelector<SVGSVGElement>(".rail");
+    const fork = el.querySelector<HTMLElement>('[data-node^="fork:"]');
+    const main = [...el.querySelectorAll<SVGPathElement>(".rail path.done.lane0")].map((path) => path.getBBox());
+    if (!rail || !fork || !main.length) return null;
+    const box = fork.getBoundingClientRect();
+    const at = box.top + box.height / 2 - rail.getBoundingClientRect().top;
+    return main.some((line) => Math.abs(line.y + line.height - at) < 1.5);
+  })).toBe(true);
 
   await pick(page, workout.getByLabel("Set 1, kg"), 60);
   await pick(page, workout.getByLabel("Set 1, Reps"), 10);
