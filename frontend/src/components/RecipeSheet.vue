@@ -10,9 +10,9 @@ import NutrientCard from "./NutrientCard.vue";
 import RecipeImport from "./RecipeImport.vue";
 import TimeChip from "./TimeChip.vue";
 import { dayMonth, todayInZone } from "../lib/dates";
-import { convertAmount, distinctUnits, parseAmount, servingName, unitsForFood, type CatalogFood, type OwnServing, type UnitChoice } from "../lib/foodAmount";
+import { convertAmount, distinctUnits, helpingGrams, parseAmount, servingName, unitsForFood, type CatalogFood, type OwnServing, type UnitChoice } from "../lib/foodAmount";
 import { foodTitle, isForeign, sourceName } from "../lib/foodOrigin";
-import { amountErrorIn, fromShown, isConverted, quickAmountsFor, readField, shownChoices, shownField, shownWeightWord, type ShownAmount } from "../lib/foodUnits";
+import { amountErrorIn, fromShown, isConverted, quickAmountsFor, readField, shownChoices, shownField, shownWeightWord, toShown, type ShownAmount } from "../lib/foodUnits";
 import { int } from "../lib/format";
 import type { MacroAmounts } from "../lib/macros";
 import { scaleSource, valuesOf, type NutrientSource } from "../lib/nutrients";
@@ -23,7 +23,7 @@ import { armReplace, primeAmount, primeKeyboard, selectField } from "../lib/focu
 import { afterInsertion, markWholeSelection, nextQuickInput, tookWholeSelection } from "../lib/quickEntry";
 import { useFoodAmount } from "../lib/useFoodAmount";
 import { keyboardEntry } from "../lib/viewport";
-import { amountDial, dialSpec } from "../lib/dial";
+import { amountDial, DIAL_PRESETS, dialSpec, foodStepKey, helpingStep } from "../lib/dial";
 import { openDial } from "../ui";
 import {
   cleanRecipeName,
@@ -549,10 +549,15 @@ function pickFinished(event: MouseEvent) {
 function pickLine(line: DraftLine, event: MouseEvent) {
   const word = unitWord(line.unit, unitChoices(line));
   const count = !["g", "ml", "oz", "fl oz"].includes(word);
-  const spec = dialSpec(amountDial(word, count), {
+  const id = amountDial(word, count);
+  const grams = line.food && !count ? helpingGrams(line.food) : null;
+  const spec = dialSpec(id, {
     label: line.name,
     value: parseAmount(line.amountText) || null,
     unit: word,
+    // As on the amount screen: about half the food's helping a turn, a step picked kept for this food.
+    step: count ? null : helpingStep(DIAL_PRESETS[id].steps, grams != null ? toShown(grams, line.unit, foodUnit()) : parseAmount(line.amountText) || null),
+    stepKey: foodStepKey(id, line.foodId),
     // The card is out of sight under the wheel, so a portion's figures come with it.
     live: (shown) => {
       const rows = lines.value.map((item) => macrosOf(item.key === line.key ? { ...item, amountText: String(shown), origin: null } : item));

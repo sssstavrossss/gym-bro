@@ -5,7 +5,7 @@ import Icon from "./Icon.vue";
 import NumberField from "./NumberField.vue";
 import NutrientCard from "./NutrientCard.vue";
 import { primeKeyboard } from "../lib/focusField";
-import { amountDial, dialSpec } from "../lib/dial";
+import { amountDial, DIAL_PRESETS, dialSpec, foodStepKey, helpingStep } from "../lib/dial";
 import { parseAmount } from "../lib/foodAmount";
 import { openDial } from "../ui";
 import type { OwnServing } from "../lib/foodAmount";
@@ -62,10 +62,14 @@ function setChip(id: string) {
 }
 /** The amount on the number wheel, in the unit shown, with what it adds as it turns. */
 function pickAmount(from: Element) {
-  const spec = dialSpec(amountDial(a.fieldUnit, a.isCount), {
+  const id = amountDial(a.fieldUnit, a.isCount);
+  const spec = dialSpec(id, {
     label: a.title,
     value: parseAmount(a.amountText) || null,
     unit: a.isCount ? a.unitWord : a.fieldUnit,
+    // About half the food's helping a turn, and a step picked kept for this food only.
+    step: helpingStep(DIAL_PRESETS[id].steps, a.helping),
+    stepKey: foodStepKey(id, a.stepFood),
     live: (shown) => a.liveLine(shown),
   });
   openDial(spec, from, (value) => a.setAmount(value));

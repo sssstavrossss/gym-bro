@@ -3,12 +3,14 @@ import { ApiError, createServing, deleteServing, ServerUnreachable, updateServin
 import {
   convertAmount,
   defaultAmount,
+  helpingGrams,
   distinctUnits,
   gramText,
   hasGramBasis,
   macroFigure,
   macrosForFood,
   normalizeUnit,
+  parseAmount,
   per100Line,
   scaleStored,
   servingName,
@@ -30,6 +32,7 @@ import {
   shownField,
   shownWeightWord,
   sizeLabel,
+  toShown,
   typingLimits,
   type QuickChip,
   type ShownAmount,
@@ -126,6 +129,17 @@ export function useFoodAmount(options: FoodAmountOptions) {
     const count = Math.round((grams / piece.gramsEach) * 10) / 10;
     return `≈ ${count} ${unitName(piece, count, setting.value)}`;
   });
+  /**
+   * How far one turn of the amount's wheel goes (lib/dial `helpingStep`): about half the food's helping, in the unit
+   * shown, so butter goes by 5 g and chicken by 50 g. Without a helping (or editing an entry), half the amount shown.
+   */
+  const helping = computed<number | null>(() => {
+    if (isCount.value) return null;
+    const grams = food.value && !entry.value ? helpingGrams(food.value) : null;
+    return grams != null ? toShown(grams, unit.value, setting.value) : parseAmount(amountText.value) || null;
+  });
+  /** The food whose wheel step this is: the entry's food when editing one. */
+  const stepFood = computed(() => entry.value?.foodId ?? food.value?.id ?? null);
   /** The unit the amount field is typed in, for its label: "g", "oz", "fl oz", "serving". */
   const fieldUnit = computed(() => (isConverted(unit.value, setting.value) ? shownWeightWord(unit.value, setting.value) : unit.value));
   /** The word for the serving form's weight: g or oz. */
@@ -178,9 +192,13 @@ export function useFoodAmount(options: FoodAmountOptions) {
   const values = computed<NutrientMap>(() => scaleMap(per100Values.value, factor.value));
   const sources = computed(() => (source.value ? [source.value] : []));
 
-  /** Show a food, at the amount last logged when there is one, else its default. */
+  /**
+   * Show a food at `preset`, else at the amount last logged of it (opened from search too, not only from Recent), else
+   * at its own default (`defaultAmount`: a serving, a portion or a piece before 100 g).
+   */
   function show(next: FoodSearchRow, preset?: { amount: number; unit: string }) {
-    const start = preset ? amountForRecent(next, preset.amount, preset.unit) : defaultAmount(next);
+    const last = preset ?? (entry.value ? null : options.lastLogged?.(next.id) ?? null);
+    const start = last ? amountForRecent(next, last.amount, last.unit) : defaultAmount(next);
     food.value = next;
     place(start.amount, start.unit);
     fresh.value = true;
@@ -391,6 +409,8 @@ export function useFoodAmount(options: FoodAmountOptions) {
     isCount,
     unitWord,
     gramsEach,
+    helping,
+    stepFood,
     metricLine,
     fieldUnit,
     quickAmounts,

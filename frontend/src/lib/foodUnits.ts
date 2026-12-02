@@ -105,6 +105,12 @@ export function unitName(choice: UnitChoice, amount: number, setting: FoodUnit):
   return amountLabel(amount, choice.unit).replace(/^[\d.]+ /, "");
 }
 
+/** An amount of a food in its own words, for a + that logs it: "1 beger", "2 stk", "150 g", "5.3 oz". */
+export function foodAmountIn(choices: readonly UnitChoice[], amount: number, unit: string, setting: FoodUnit): string {
+  const choice = choices.find((item) => item.unit === unit);
+  return choice && !isWeight(choice.unit) ? `${amount} ${unitName(choice, amount, setting)}` : foodAmountLabel(amount, unit, setting);
+}
+
 /** A chip's text: "150 g", "4 oz", "2 stk", "1 slice". */
 function chipLabel(shown: number, choice: UnitChoice, setting: FoodUnit): string {
   return isWeight(choice.unit) ? shownAmountLabel(shown, choice.unit, setting) : `${shown} ${unitName(choice, shown, setting)}`;

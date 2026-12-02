@@ -29,9 +29,10 @@ import {
   normalizeUnit,
   per100Line,
   servingName,
+  unitsForFood,
   type OwnServing,
 } from "../lib/foodAmount";
-import { amountErrorIn } from "../lib/foodUnits";
+import { amountErrorIn, foodAmountIn } from "../lib/foodUnits";
 import { countryTag, foodTitle, originLine } from "../lib/foodOrigin";
 import { acceptSearchResult, preparedSearch, searchDebounceMs, searchKept, spellingNote } from "../lib/foodSearch";
 import {
@@ -589,6 +590,11 @@ async function loadMine() {
 function listedPreset(food: FoodSearchRow) {
   const recent = recents.value.find((row) => row.id === food.id);
   return recent ? amountForRecent(food, recent.amount, recent.unit) : defaultAmount(food);
+}
+/** What the row's + logs, in the food's own words: "1 beger", "150 g". */
+function listedText(food: FoodSearchRow): string {
+  const picked = listedPreset(food);
+  return foodAmountIn(unitsForFood(food), Number(picked.amount), picked.unit, foodUnit());
 }
 function addListed(food: FoodSearchRow) {
   closeSearchKeyboard();
@@ -1415,7 +1421,7 @@ async function deleteEdited() {
               </button>
               <MicroRing :nutrients="food.nutrients" />
               <button type="button" class="cbtn"  :aria-label="`Edit ${food.name}`" @click="editMine(food, 'list')"><Icon name="edit" :size="17" /></button>
-              <button type="button" class="cbtn filled"  :aria-label="needTime ? `Pick a time to add ${food.name}` : `Add ${foodAmount(Number(listedPreset(food).amount), listedPreset(food).unit)} ${food.name}`" :disabled="saving || needTime" @click="addListed(food)">
+              <button type="button" class="cbtn filled"  :aria-label="needTime ? `Pick a time to add ${food.name}` : `Add ${listedText(food)} ${food.name}`" :disabled="saving || needTime" @click="addListed(food)">
                 <Icon :name="justAdded === food.id ? 'check' : 'plus'" :size="18" :sw="2.4" />
               </button>
             </div>

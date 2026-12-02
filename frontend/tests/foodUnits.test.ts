@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   amountErrorIn,
+  foodAmountIn,
   foodAmountLabel,
   foodUnitOf,
   fromShown,
@@ -150,5 +151,18 @@ describe("unit names", () => {
     expect(unitName({ unit: "slice", label: "1 slice = 35 g", gramsEach: 35, named: true }, 2, "g")).toBe("slices");
     expect(unitName({ unit: "g", label: "oz", gramsEach: 1 }, 4, "oz")).toBe("oz");
     expect(unitName({ unit: "ml", label: "fl oz", gramsEach: null }, 8, "oz")).toBe("fl oz");
+  });
+});
+
+describe("foodAmountIn", () => {
+  it("names a piece or serving by the food's own word, and weights as usual", () => {
+    const choices: UnitChoice[] = [
+      { unit: "g", label: "g", gramsEach: 1 },
+      { unit: "piece", label: "beger", gramsEach: 10 },
+    ];
+    expect(foodAmountIn(choices, 1, "piece", "g")).toBe("1 beger");
+    expect(foodAmountIn(choices, 150, "g", "g")).toBe("150 g");
+    expect(foodAmountIn(choices, 150, "g", "oz")).toBe("5.3 oz");
+    expect(foodAmountIn([], 2, "serving", "g")).toBe("2 servings");
   });
 });
