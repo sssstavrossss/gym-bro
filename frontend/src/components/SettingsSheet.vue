@@ -27,6 +27,8 @@ import { foodUnit } from "../state/units";
 import { usingLine } from "../lib/training";
 import { training } from "../state/training";
 import { closeSheet, openFanPages, openImport, openTraining, ui } from "../ui";
+import { canVibrate } from "../device/restCue";
+import { restPrefs, setRestPref } from "../state/restTimer";
 import { fanSummary as summarizeFan } from "../lib/fanPages";
 import { fanLayout } from "../state/fanPages";
 import { setOps } from "../state/outbox";
@@ -40,6 +42,7 @@ const accent = ref<AccentId>(readAccent());
 const themeLabel = computed(() => themes.find((item) => item.id === theme.value)?.label ?? "");
 const accentLabel = computed(() => accents.find((item) => item.id === accent.value)?.label ?? "");
 const query = ref("");
+const vibrates = canVibrate();
 const busy = ref(false);
 const error = ref("");
 const now = ref(new Date());
@@ -271,6 +274,15 @@ async function onSignOut() {
           </span>
           <Icon name="right" :size="16" class="fchev" />
         </button>
+        <!-- What a rest's end does, on this phone (state/restTimer.ts). The buzz only where the phone can (not iPhone's browser). -->
+        <SwitchRow
+          title="Sound when a rest ends" caption="Over your music, quiet on silent" :on="restPrefs.sound"
+          data-rest-pref="sound" @toggle="setRestPref('sound', !restPrefs.sound)"
+        />
+        <SwitchRow
+          v-if="vibrates" title="Vibrate when a rest ends" caption="A short double buzz" :on="restPrefs.vibrate"
+          data-rest-pref="vibrate" @toggle="setRestPref('vibrate', !restPrefs.vibrate)"
+        />
       </section>
 
       <section class="col group" aria-labelledby="set-units" data-units>

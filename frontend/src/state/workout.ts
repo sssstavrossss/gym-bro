@@ -638,7 +638,8 @@ export function toggleDone(key: string, index: number, now = new Date()): void {
   if (rest) {
     active.restFor = rest;
     active.restEndsAt = new Date(now.getTime() + rest * 1000).toISOString();
-  } else if (!next.doneAt || group.length > 1 || timed) {
+  } else if (!next.doneAt || group.length > 1 || timed || restOver(active, now)) {
+    // Unticked, mid-round or on the clock: no rest. One that already ran out is done with once the next set is.
     active.restEndsAt = null;
   }
   save();
@@ -665,16 +666,25 @@ export function setRunningRest(seconds: number, now = new Date()): void {
   const length = Math.max(0, Math.round(seconds));
   const ends = Date.parse(active.restEndsAt) + (length - active.restFor) * 1000;
   active.restFor = length;
-  active.restEndsAt = ends > now.getTime() ? new Date(ends).toISOString() : null;
+  // Shorter than it's run already: it's over now, in place (README *Logging a workout*). Longer: it runs again.
+  active.restEndsAt = new Date(Math.max(ends, Math.min(now.getTime(), Date.parse(active.restEndsAt)))).toISOString();
   save();
 }
 
-/** −15, +15 or Skip on the rest timer. */
+/** The rest ran out (or was ended): it stays on the rail, done, until the next set is ticked off. */
+function restOver(active: DraftWorkout, now: Date): boolean {
+  return !!active.restEndsAt && Date.parse(active.restEndsAt) <= now.getTime();
+}
+
+/**
+ * −15, +15 or Skip on the rest timer. Skip ends it now, in place: the row stays where it was, done, as if it had run
+ * out (and quietly: no sound for a rest ended by hand).
+ */
 export function shiftRest(seconds: number | null, now = new Date()): void {
   const active = workout.active;
   if (!active?.restEndsAt) return;
   if (seconds == null) {
-    active.restEndsAt = null;
+    if (!restOver(active, now)) active.restEndsAt = now.toISOString();
   } else {
     const ends = Math.max(now.getTime(), Date.parse(active.restEndsAt) + seconds * 1000);
     active.restEndsAt = new Date(ends).toISOString();

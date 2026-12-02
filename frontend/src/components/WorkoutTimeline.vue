@@ -24,6 +24,7 @@ import { nextSet, pastRests, timelineEdges, timelineRows, type Lane, type Timeli
 import { targetLine } from "../lib/plan";
 import { FIRST_TIME_LINE, moreLine, suggestionLine } from "../lib/progression";
 import { maxText } from "../lib/records";
+import { restFill } from "../lib/rest";
 import { formatLabel } from "../lib/timed";
 import { dialSpec, REST_HINTS, restDial } from "../lib/dial";
 import { moveExercise, moveSet, setUnit, type MoveAsk, type MoveContext, type MoveVerdict } from "../lib/timelineMove";
@@ -993,11 +994,17 @@ function draw() {
   }
   stretches.value = out;
 }
-/** The rest fills its stretch of the rail as it runs, like a progress bar. */
-const restShare = computed(() => (left.value == null || !restFor.value ? 1 : Math.min(1, Math.max(0, 1 - left.value / restFor.value))));
+/**
+ * The rest fills the rail as it runs, like a progress bar: its own ring over the first half, then the line down to the
+ * next set over the second, reaching it at 0:00 (lib/rest `restFill`).
+ */
+const restShare = computed(() => (left.value == null || !restFor.value ? 1 : 1 - left.value / restFor.value));
+const restFilled = computed(() => restFill(restShare.value));
+/** The rest ran out (or was ended): it stays where it is, done, with nothing more to tap or count. */
+const restOver = computed(() => left.value === 0);
 const paths = computed(() => stretches.value.flatMap((stretch, n) => {
   if (stretch.kind !== "rest") return [{ key: `${n}`, d: stretch.d, cls: [stretch.kind, `lane${stretch.lane}`] }];
-  const y = stretch.y0 + (stretch.y1 - stretch.y0) * restShare.value;
+  const y = stretch.y0 + (stretch.y1 - stretch.y0) * restFilled.value.line;
   return [
     { key: `${n}`, d: stretch.d, cls: ["next"] },
     { key: `${n}f`, d: `M${stretch.x0} ${stretch.y0} V${y}`, cls: ["fill"] },
@@ -1106,7 +1113,7 @@ const infoLines = (exercise: DraftExercise) => Object.entries(info(exercise)).so
       <button
         v-else-if="row.type === 'rest'" type="button" class="nodehit" :style="laneAt(row.lane)" aria-hidden="true" tabindex="-1" @click="editRunning"
       >
-        <span class="node" :data-node="row.key" :style="{ '--p': restShare }"><Icon name="timer" :size="12" /></span>
+        <span class="node" :data-node="row.key" :style="{ '--p': restFilled.ring }"><Icon name="timer" :size="12" /></span>
       </button>
       <button
         v-else-if="row.type === 'add'" type="button" class="nodehit" :style="laneAt(row.lane)" :aria-haspopup="exercises.length ? 'menu' : undefined"
@@ -1166,15 +1173,17 @@ const infoLines = (exercise: DraftExercise) => Object.entries(info(exercise)).so
       >{{ clock(exerciseRest(ex(row.exercise))) }}</button>
       <span v-else-if="row.type === 'pause'" class="t-capn c3 tnum" :data-pause="row.state">{{ row.seconds != null ? clock(row.seconds) : "" }}</span>
 
-      <!-- The rest running: its countdown, its length to change, and a ✓ to end it -->
-      <div v-else-if="row.type === 'rest'" class="row restnow" data-rest>
+      <!-- The rest running: its countdown, its length to change, and a ✓ to end it early. At 0:00 it's over by itself
+           (with a sound and a buzz, state/restTimer.ts): the row stays put, still, its ✓ gone, until the next set. -->
+      <div v-else-if="row.type === 'rest'" class="row restnow" :data-rest="restOver ? 'over' : 'running'">
         <span class="row grow cd">
-          <span class="t-head tnum" role="timer" aria-live="off">{{ clock(left ?? 0) }}</span>
+          <span class="t-head tnum" :class="{ c3: restOver }" role="timer" aria-live="off" :aria-label="restOver ? 'Rest over' : undefined">{{ clock(left ?? 0) }}</span>
           <button type="button" class="len t-capn c3 tnum" :aria-label="`Rest of ${clock(restFor)}, change`" data-rest-length @click="editRunning">of {{ clock(restFor) }}</button>
         </span>
         <button
-          type="button" class="cbtn tick" :aria-label="left ? 'Skip the rest' : 'Rest over'" data-rest-skip @click="shiftRest(null)"
+          v-if="!restOver" type="button" class="cbtn tick" aria-label="Skip the rest" data-rest-skip @click="shiftRest(null)"
         ><Icon name="check" :size="14" :sw="3" /></button>
+        <span v-else class="cbtn tick gone" aria-hidden="true" />
       </div>
 
       <span v-else-if="row.type === 'end'" class="t-capn c2 tnum" data-timeline-end>{{ endLine }}</span>
@@ -1364,6 +1373,8 @@ button.nodehit:disabled { opacity: 1; }
     radial-gradient(closest-side, var(--color-bg) 76%, transparent 79%),
     conic-gradient(var(--color-action) calc(var(--p, 0) * 360deg), var(--color-border-strong) 0);
 }
+/* An ended rest keeps its ✓'s room, so nothing on the row moves when it goes */
+.tick.gone { visibility: hidden; }
 .row.restnow { flex: 1 1 auto; min-width: 0; gap: var(--space-xs); flex-wrap: nowrap; align-items: center; }
 .row.cd { align-items: baseline; gap: var(--space-xs); flex-wrap: wrap; min-width: 0; }
 .len { border: 0; background: none; padding: 0 var(--space-2xs); margin-left: calc(-1 * var(--space-2xs)); min-height: 28px; }
