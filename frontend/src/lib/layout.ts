@@ -23,7 +23,7 @@ export function keyboardRaised(frameHeight: number, visualHeight: number): boole
  * Where a sheet sits while the keyboard is up, so it fills the part of the screen that shows: `shift` moves its top
  * down and `bottom` lifts its bottom, both in the sheet frame's own pixels. iOS shows a field at the bottom by scrolling
  * the whole view up, as a pan of the visual viewport in Safari (`viewTop`) or a scroll of the page in a Home Screen
- * app (the frame's `frameTop` goes negative); either way the sheet follows, so its header stays in sight and its list
+ * app (the frame's `frameTop` goes negative, and iOS reports the same distance as `viewTop` too); either way the sheet follows, so its header stays in sight and its list
  * gets shorter. Measured, not assumed: `frameTop` and `viewTop` are client coordinates of the frame and the visual
  * viewport. With the keyboard down, nothing moves.
  */
@@ -31,9 +31,12 @@ export function sheetFit(frameTop: number, frameHeight: number, viewTop: number,
   if (![frameTop, frameHeight, viewTop, viewHeight].every((value) => Number.isFinite(value)) || !keyboardRaised(frameHeight, viewHeight)) {
     return { shift: 0, bottom: 0 };
   }
+  // One scroll, reported twice: in a Home Screen app iOS moves the frame up (`frameTop` < 0) and reports the same
+  // distance as the visual viewport's `viewTop`. Take the larger, never the sum, or the sheet moves down twice as far.
+  const pan = Math.max(0, viewTop, -frameTop);
   return {
-    shift: Math.max(0, Math.round(viewTop - frameTop)),
-    bottom: Math.max(0, Math.round(frameTop + frameHeight - viewTop - viewHeight)),
+    shift: Math.round(pan),
+    bottom: Math.max(0, Math.round(frameHeight - viewHeight - pan)),
   };
 }
 

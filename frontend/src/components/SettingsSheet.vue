@@ -26,7 +26,7 @@ import { applySettings, clearAllDrafts, deviceTimeZone, foodCountry, profile, se
 import { foodUnit } from "../state/units";
 import { usingLine } from "../lib/training";
 import { training } from "../state/training";
-import { closeSheet, openFanPages, openImport, openTraining, ui } from "../ui";
+import { closeSheet, openFanPages, openImport, openTraining, toast, ui } from "../ui";
 import { fanSummary as summarizeFan } from "../lib/fanPages";
 import { fanLayout } from "../state/fanPages";
 import { setOps } from "../state/outbox";
@@ -46,6 +46,24 @@ const now = ref(new Date());
 const search = ref<HTMLInputElement | null>(null);
 const followRow = ref<HTMLButtonElement | null>(null);
 const build = buildLabel(__BUILD_SHA__, __BUILD_TIME__);
+/** Five taps on Build turn the keyboard readout in full sheets on or off (BottomSheet's `kbDebug`). */
+let buildTaps = 0;
+let buildTapAt = 0;
+function tapBuild() {
+  const at = Date.now();
+  buildTaps = at - buildTapAt < 600 ? buildTaps + 1 : 1;
+  buildTapAt = at;
+  if (buildTaps < 5) return;
+  buildTaps = 0;
+  try {
+    const on = localStorage.getItem("gymbro-kbdebug") === "1";
+    if (on) localStorage.removeItem("gymbro-kbdebug");
+    else localStorage.setItem("gymbro-kbdebug", "1");
+    toast(on ? "Keyboard readout off" : "Keyboard readout on");
+  } catch {
+    /* No storage: nothing to turn on. */
+  }
+}
 
 const zone = computed(() => profile.saved?.timeZone || profile.form.timeZone || deviceTimeZone());
 const follows = computed(() => profile.saved?.timeZoneFollowsDevice !== false);
@@ -344,7 +362,7 @@ async function onSignOut() {
         </div>
       </section>
 
-      <p v-if="build" class="t-capn c3 m0 build" data-build>{{ build }}</p>
+      <p v-if="build" class="t-capn c3 m0 build" data-build @click="tapBuild">{{ build }}</p>
     </div>
 
     <div v-else-if="view === 'reset'" class="col body" data-reset>

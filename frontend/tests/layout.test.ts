@@ -42,6 +42,8 @@ describe("keyboard inset", () => {
     expect(sheetFit(0, 844, 84.4, 464)).toEqual({ shift: 84, bottom: 296 });
     // A Home Screen app: innerHeight shrinks with the keyboard and the page scrolls up under a full-height frame.
     expect(sheetFit(-380, 844, 0, 464)).toEqual({ shift: 380, bottom: 0 });
+    // The same scroll seen twice (iOS on a Home Screen app, build 0e5f953): moved once, not twice.
+    expect(sheetFit(-380, 844, 380, 464)).toEqual({ shift: 380, bottom: 0 });
     expect(sheetFit(Number.NaN, 844, 0, 464)).toEqual({ shift: 0, bottom: 0 });
   });
 });

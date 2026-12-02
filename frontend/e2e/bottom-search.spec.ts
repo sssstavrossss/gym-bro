@@ -113,6 +113,27 @@ test("the search and the chips sit under the lists, by the thumb", async ({ page
     view.dispatchEvent(new Event("resize"));
   });
   await expect(raised).not.toHaveClass(/\bkb\b/);
+
+  // And iOS may report that one scroll twice, as the page moving up and as the visual viewport moving down (build
+  // 0e5f953 added the two and pushed the sheet down to a strip over the keyboard). Counted once, its top is in sight.
+  await page.evaluate(() => {
+    const view = window.visualViewport!;
+    Object.defineProperty(view, "height", { configurable: true, get: () => window.innerHeight - 380 });
+    Object.defineProperty(view, "offsetTop", { configurable: true, get: () => 380 });
+    (document.querySelector(".app") as HTMLElement).style.marginTop = "-380px";
+    view.dispatchEvent(new Event("resize"));
+  });
+  await expect.poll(() => raised.evaluate((el) => (el as HTMLElement).style.getPropertyValue("--view-shift"))).toBe("380px");
+  await expect.poll(async () => (await raised.boundingBox())!.y).toBeLessThan(60);
+  await expect.poll(async () => (await raised.boundingBox())!.y).toBeGreaterThanOrEqual(0);
+  await page.evaluate(() => {
+    const view = window.visualViewport!;
+    delete (view as unknown as Record<string, unknown>).height;
+    delete (view as unknown as Record<string, unknown>).offsetTop;
+    (document.querySelector(".app") as HTMLElement).style.marginTop = "";
+    view.dispatchEvent(new Event("resize"));
+  });
+  await expect(raised).not.toHaveClass(/\bkb\b/);
   await search.blur();
 
   // A recipe's Add ingredient: the results above, the search pinned at the bottom.

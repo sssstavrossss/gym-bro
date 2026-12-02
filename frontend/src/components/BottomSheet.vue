@@ -24,6 +24,8 @@ const keyboard = ref(0);
 const shift = ref(0);
 /** The keyboard is up, whether it covers the sheet or iOS scrolled the view up for it: no room for the home indicator. */
 const raised = ref(false);
+/** Tap Build in Settings five times: the raw numbers iOS gives, on screen, to fix the keyboard on a real phone. */
+const kbDebug = ref("");
 let startY = 0;
 let lastY = 0;
 let lastT = 0;
@@ -40,6 +42,21 @@ function syncKeyboard() {
   keyboard.value = fit.bottom;
   shift.value = fit.shift;
   raised.value = !!viewport && !!frame && frame.height - viewport.height >= 120;
+  kbDebug.value = debugOn() && viewport && frame
+    ? [
+        `inner ${window.innerHeight} scrollY ${Math.round(window.scrollY)}`,
+        `vv ${Math.round(viewport.height)} top ${Math.round(viewport.offsetTop)}`,
+        `frame ${Math.round(frame.top)} h ${Math.round(frame.height)} app ${Math.round(document.querySelector(".app")?.scrollTop ?? 0)}`,
+        `shift ${fit.shift} bottom ${fit.bottom}`,
+      ].join("\n")
+    : "";
+}
+function debugOn(): boolean {
+  try {
+    return localStorage.getItem("gymbro-kbdebug") === "1";
+  } catch {
+    return false;
+  }
 }
 /** A scroll of the page or of what holds the sheet moves it; a list scrolling inside it doesn't. */
 function onScroll(event: Event) {
@@ -114,6 +131,7 @@ const sheetStyle = computed(() => {
           <slot name="footer" />
         </div>
       </div>
+      <pre v-if="kbDebug && full" class="kbdebug" aria-hidden="true">{{ kbDebug }}</pre>
       <!-- Behind the keyboard: iOS's keyboard and its ^ ˅ ✓ bar float with gaps and glass that showed the page under the sheet. -->
       <div v-if="keyboard > 0 && !vp.tablet && !vp.desktop" class="kbfill" :style="{ height: `${keyboard}px` }" aria-hidden="true" />
     </div>
@@ -139,6 +157,7 @@ const sheetStyle = computed(() => {
 .sheet.dragging { transition: none; }
 /* With the keyboard up the home indicator is under it, so the sheet needs no room for it. */
 .sheet.kb { padding-bottom: var(--space-s); }
+.kbdebug { position: fixed; left: 4px; top: calc(var(--sat) + 4px); z-index: 99; margin: 0; padding: 4px 6px; font: 11px/1.3 ui-monospace, monospace; background: rgba(0, 0, 0, 0.75); color: #fff; border-radius: 6px; pointer-events: none; }
 .kbfill { position: absolute; left: 0; right: 0; bottom: 0; background: var(--color-surface); pointer-events: none; }
 .drag-zone { display: flex; flex-direction: column; gap: var(--space-m); touch-action: none; flex: none; }
 .grabber-row { display: flex; justify-content: center; }
