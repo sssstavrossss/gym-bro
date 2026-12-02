@@ -635,6 +635,8 @@ function backStep() {
 }
 
 function openImport() {
+  // The box takes focus as the import opens (components/GrowBox.vue); in the tap, so iOS raises the keyboard.
+  if (recipeImport.phase !== "review") primeKeyboard();
   closePad();
   error.value = "";
   step.value = "import";

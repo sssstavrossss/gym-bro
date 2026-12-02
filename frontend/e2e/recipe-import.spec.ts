@@ -67,7 +67,16 @@ test("a link fills New recipe with its name, portions and the matched ingredient
   await expect(sheet(page).getByRole("heading", { name: "Import a recipe" })).toBeVisible();
   const find = sheet(page).getByRole("button", { name: "Find ingredients" });
   await expect(find).toBeDisabled();
-  await sheet(page).getByRole("textbox", { name: "Recipe link or ingredients" }).fill("https://www.example.com/oppskrift/stew");
+  // It opens in its box, which sits by the thumb, over Find ingredients and under the hint, as on Describe a meal.
+  const box = sheet(page).getByRole("textbox", { name: "Recipe link or ingredients" });
+  await expect(box).toBeFocused();
+  const [boxAt, findAt, hintAt] = await Promise.all([box.boundingBox(), find.boundingBox(), sheet(page).getByText(/^From a link, the name and portions come too/).boundingBox()]);
+  expect(boxAt!.y + boxAt!.height).toBeLessThanOrEqual(findAt!.y);
+  expect(hintAt!.y + hintAt!.height).toBeLessThanOrEqual(boxAt!.y);
+  // Enter is a new line here: pasted ingredients come one per line.
+  await box.press("Enter");
+  await expect(box).toHaveValue("\n");
+  await box.fill("https://www.example.com/oppskrift/stew");
   const sent = page.waitForRequest((request) => request.url().endsWith("/api/recipes/import"));
   await find.click();
   expect((await sent).postDataJSON()).toEqual({ url: "https://www.example.com/oppskrift/stew" });

@@ -48,6 +48,16 @@ test("Describe a workout: the words become exercises with their sets ticked off,
   await addToWorkout(page, "add-exercise");
   await add.locator("[data-describe-workout]").click();
 
+  // Like Describe a meal, it opens in its box, which sits by the thumb: under the hint, over Find exercises.
+  const box = sheet.getByLabel("What you did");
+  await expect(box).toBeFocused();
+  const find = sheet.getByRole("button", { name: "Find exercises" });
+  const hint = sheet.locator("[data-workout-describe] p").filter({ hasText: /./ }).last();
+  const [boxAt, findAt, hintAt] = await Promise.all([box.boundingBox(), find.boundingBox(), hint.boundingBox()]);
+  expect(boxAt!.y + boxAt!.height).toBeLessThanOrEqual(findAt!.y);
+  expect(hintAt!.y + hintAt!.height).toBeLessThanOrEqual(boxAt!.y);
+  expect(findAt!.y + findAt!.height).toBeGreaterThan(844 - 120);
+
   // Words the test model finds nothing in say so, and stay to be changed.
   await sheet.getByLabel("What you did").fill("juggling and knitting");
   await sheet.getByRole("button", { name: "Find exercises" }).click();
@@ -69,8 +79,12 @@ test("Describe a workout: the words become exercises with their sets ticked off,
   // Describe, from Add exercise, adds more to it.
   await addToWorkout(page, "add-exercise");
   await add.locator("[data-describe-workout]").click();
-  await sheet.getByLabel("What you did").fill("squat 2x5 100 kg");
-  await sheet.getByRole("button", { name: "Find exercises" }).click();
+  // Shift+Enter is a new line; Enter finds.
+  await box.fill("squat 2x5 100 kg");
+  await box.press("Shift+Enter");
+  await expect(box).toHaveValue("squat 2x5 100 kg\n");
+  await box.press("Backspace");
+  await box.press("Enter");
   await expect(workout.locator("[data-workout-status]")).toContainText("9 of 9 sets");
 
   await workout.getByRole("button", { name: /^End now/ }).click();

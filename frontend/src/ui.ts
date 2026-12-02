@@ -253,6 +253,8 @@ export function closeExercise(): void {
 /** The workout being logged, full height. Starting one is up to the caller (state/workout.ts). `describe` opens it on
  * Describe a workout instead of the list. */
 export function openWorkout(view: "describe" | null = null): void {
+  // Describe opens in its box (components/GrowBox.vue): prime the keyboard in this tap, for iOS.
+  if (view === "describe") primeKeyboard();
   ui.workoutView = view;
   ui.exerciseOver = false;
   ui.sheet = "workout";
