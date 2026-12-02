@@ -239,3 +239,43 @@ test.describe("on a phone", () => {
     await expect(page.getByRole("button", { name: /^Goal weight in kilograms, / })).toHaveAccessibleName("Goal weight in kilograms, not set, change");
   });
 });
+
+test.describe("Quick add on a phone", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  test("its four numbers are one row on the wheel: ‹ › move from Calories to Carbs and round, ✓ keeps each", async ({ page }) => {
+    await page.goto("/");
+    await setup(page);
+    await page.goto("/today");
+    await page.getByRole("button", { name: "Add", exact: true }).click();
+    await page.getByRole("dialog", { name: "Add" }).getByRole("button", { name: "Quick add", exact: true }).click();
+    const food = page.getByRole("dialog", { name: "Add food" });
+    await expect(page.locator(".sheet-root.sheet-enter-active")).toHaveCount(0);
+    const kcal = food.getByRole("button", { name: "Calories" });
+    const protein = food.getByRole("button", { name: "Protein" });
+
+    await protein.click();
+    const dial = page.locator("[data-dial]");
+    const value = dial.locator("[data-dial-value]");
+    await expect(dial.locator("[data-dial-title]")).toHaveText("Quick add");
+    await expect(dial).toHaveAccessibleName("Protein");
+    await expect(dial.locator("[data-dial-prev]")).toContainText("Calories");
+    await expect(dial.locator("[data-dial-next]")).toContainText("Fat");
+    await page.keyboard.type("30");
+    await expect(value).toHaveText("30g");
+    // The field the wheel is on is the one outlined on the form.
+    await expect(protein).toHaveClass(/\bon\b/);
+    await dial.locator("[data-dial-prev]").click();
+    await expect(dial).toHaveAccessibleName("Calories");
+    await expect(kcal).toHaveClass(/\bon\b/);
+    await page.keyboard.type("400");
+    // ‹ from Calories rounds to Carbs.
+    await dial.locator("[data-dial-prev]").click();
+    await expect(dial).toHaveAccessibleName("Carbs");
+    await dial.locator("[data-dial-keep]").click();
+    await expect(dial).toHaveCount(0);
+    await expect(kcal).toContainText("400");
+    await expect(protein).toContainText("30");
+    await expect(food.getByRole("button", { name: /^Add · 400 kcal/ })).toBeEnabled();
+  });
+});

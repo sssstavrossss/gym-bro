@@ -92,20 +92,10 @@ function onDraftKey(event: KeyboardEvent) {
 
 <template>
   <div class="dpane" data-describe>
+    <!-- Like a chat: what was said before above, what you write by the thumb, over Find foods (or Add). -->
     <div class="dscroll">
       <template v-if="describe.phase === 'write'">
-        <DescribeBox
-          v-model="describe.text"
-          :photo-url="describe.photo?.url ?? null"
-          :placeholder="describe.photo ? describePhotoPlaceholder : describePlaceholder"
-          :reading="describe.readingPhoto"
-          @keydown="onKey"
-          @pick="attachPhoto($event)"
-          @remove="removePhoto()"
-        />
-        <p class="t-label c2 hint">{{ describe.photo ? describePhotoHint : describeHint }}</p>
-        <p v-if="describe.error" class="err t-label" role="alert">{{ describe.error }}</p>
-        <p v-if="connection.offline" class="well t-label c2" role="status">{{ describeOfflineNote }}</p>
+        <p class="t-capn c3 note">{{ describeNote }}</p>
         <template v-if="describe.recent.length">
           <div class="lhead">
             <h3 class="t-cap c2 section-title">Recent</h3>
@@ -125,36 +115,15 @@ function onDraftKey(event: KeyboardEvent) {
             </li>
           </ul>
         </template>
+        <p v-if="connection.offline" class="well t-label c2" role="status">{{ describeOfflineNote }}</p>
+        <p v-if="describe.error" class="err t-label" role="alert">{{ describe.error }}</p>
+        <p class="t-label c2 hint">{{ describe.photo ? describePhotoHint : describeHint }}</p>
       </template>
 
       <template v-else>
-        <DescribeBox
-          v-if="describe.revising"
-          v-model="describe.draft"
-          focus
-          data-describe-draft
-          :photo-url="describe.draftPhoto?.url ?? null"
-          :placeholder="describe.draftPhoto ? describePhotoPlaceholder : describePlaceholder"
-          :disabled="finding"
-          :reading="describe.readingPhoto"
-          @keydown="onDraftKey"
-          @pick="attachPhoto($event, 'draftPhoto')"
-          @remove="removePhoto('draftPhoto')"
-        />
-        <div v-else class="well dcard">
-          <button type="button" class="dtext" aria-label="Edit what you ate" :disabled="describe.adding || finding" @click="startRevise">
-            <img v-if="describe.photo" :src="describe.photo.url" alt="Your photo" class="wthumb" />
-            <span v-else-if="describe.fromPhoto" class="cam" aria-label="From a photo"><Icon name="camera" :size="18" /></span>
-            <span class="t-body grow" :class="{ c2: !describe.text }">{{ sentText }}</span>
-            <Icon name="edit" :size="20" class="c2" />
-          </button>
-          <button type="button" class="clr c2" aria-label="Clear and start over" data-describe-clear :disabled="describe.adding || finding" @click="clear"><Icon name="x" :size="20" /></button>
-        </div>
-        <p v-if="describe.revising && describe.error" class="err t-label" role="alert">{{ describe.error }}</p>
-
         <FoundRows v-if="finding" :rows="[]" title="" finding="Finding foods…" label="Foods found" />
 
-        <div v-else class="review" :class="{ dim: describe.revising }" :inert="describe.revising || undefined">
+        <div v-if="!finding" class="review" :class="{ dim: describe.revising }" :inert="describe.revising || undefined">
           <FoundRows
             :rows="describe.rows"
             :title="reviewTitle(describe.rows)"
@@ -171,11 +140,46 @@ function onDraftKey(event: KeyboardEvent) {
             <button type="button" class="btn sm secondary t-label" :disabled="describe.adding" @click="startRevise">Edit and try again</button>
           </div>
         </div>
+        <p class="t-capn c3 note">{{ describeNote }}</p>
       </template>
-      <p class="t-capn c3 note">{{ describeNote }}</p>
     </div>
 
     <div class="dtray">
+      <!-- The words go in as Describe opens: typing them is what it is for, and on a phone the rest fits over the keyboard. -->
+      <DescribeBox
+        v-if="describe.phase === 'write'"
+        v-model="describe.text"
+        focus
+        :photo-url="describe.photo?.url ?? null"
+        :placeholder="describe.photo ? describePhotoPlaceholder : describePlaceholder"
+        :reading="describe.readingPhoto"
+        @keydown="onKey"
+        @pick="attachPhoto($event)"
+        @remove="removePhoto()"
+      />
+      <DescribeBox
+        v-if="describe.phase !== 'write' && describe.revising"
+        v-model="describe.draft"
+        focus
+        data-describe-draft
+        :photo-url="describe.draftPhoto?.url ?? null"
+        :placeholder="describe.draftPhoto ? describePhotoPlaceholder : describePlaceholder"
+        :disabled="finding"
+        :reading="describe.readingPhoto"
+        @keydown="onDraftKey"
+        @pick="attachPhoto($event, 'draftPhoto')"
+        @remove="removePhoto('draftPhoto')"
+      />
+      <div v-else-if="describe.phase !== 'write'" class="well dcard">
+        <button type="button" class="dtext" aria-label="Edit what you ate" :disabled="describe.adding || finding" @click="startRevise">
+          <img v-if="describe.photo" :src="describe.photo.url" alt="Your photo" class="wthumb" />
+          <span v-else-if="describe.fromPhoto" class="cam" aria-label="From a photo"><Icon name="camera" :size="18" /></span>
+          <span class="t-body grow" :class="{ c2: !describe.text }">{{ sentText }}</span>
+          <Icon name="edit" :size="20" class="c2" />
+        </button>
+        <button type="button" class="clr c2" aria-label="Clear and start over" data-describe-clear :disabled="describe.adding || finding" @click="clear"><Icon name="x" :size="20" /></button>
+      </div>
+      <p v-if="describe.revising && describe.error" class="err t-label" role="alert">{{ describe.error }}</p>
       <button v-if="describe.phase === 'write'" type="button" class="btn primary block t-bodys" data-toast-floor :disabled="!canFind" @click="findFoods">
         <Icon name="sparkle" :size="18" /><span>{{ describe.retryable ? "Try again" : "Find foods" }}</span>
       </button>
@@ -215,12 +219,14 @@ function onDraftKey(event: KeyboardEvent) {
 /* A photo isn't kept, so a camera tile stands in for it on a recent one. */
 .cam { width: var(--control-hit); height: var(--control-hit); border-radius: var(--radius-s); background: var(--color-surface-2); color: var(--text-secondary); display: inline-flex; align-items: center; justify-content: center; flex: none; }
 .well .cam { background: var(--color-hover); }
-.dtray { flex: none; padding-top: var(--space-m); margin-top: var(--space-m); border-top: 1px solid var(--color-border); }
+.dtray { flex: none; display: flex; flex-direction: column; gap: var(--space-m); padding-top: var(--space-m); margin-top: var(--space-m); border-top: 1px solid var(--color-border); }
+/* Short content sits at the bottom, next to the box, as a chat's last lines do; a long list scrolls from its top. */
+.dscroll > :first-child { margin-top: auto; }
 .dtray .btn :deep(svg) { flex: none; }
 .pair { gap: var(--space-s); }
 .pair > .btn.secondary { flex: none; padding-inline: var(--space-l); }
 .pair > .btn.primary { flex: 1 1 auto; }
-.left { margin: var(--space-s) 0 0; text-align: center; }
+.left { margin: calc(var(--space-s) - var(--space-m)) 0 0; text-align: center; }
 .review { display: flex; flex-direction: column; gap: var(--space-m); }
 .review.dim { opacity: .4; }
 .retry { display: flex; align-items: center; justify-content: space-between; gap: var(--space-m); flex-wrap: wrap; }

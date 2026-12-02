@@ -394,8 +394,10 @@ test.describe("amounts on a phone", () => {
     expect(await keyboardUp(page)).toBe(false);
     await page.keyboard.press("Escape");
 
-    // Quick Add opens on Calories, on the wheel: no keyboard.
+    // Quick Add opens on Calories, on the wheel: no keyboard. (Its tab sits at the bottom: tap it once the recipe's
+    // sheet has finished sliding away over it.)
     await expect(add).toBeVisible();
+    await expect(page.locator(".sheet-root.sheet-leave-active")).toHaveCount(0);
     await add.getByRole("radio", { name: "Quick add" }).click();
     await expect(add.getByRole("button", { name: "Calories" })).toHaveClass(/\bon\b/);
     expect(await keyboardUp(page)).toBe(false);

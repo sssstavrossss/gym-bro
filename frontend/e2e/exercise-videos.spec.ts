@@ -11,6 +11,13 @@ function headers(oid: string) {
 // No service worker, so page.route sees the app's own API calls in WebKit too.
 test.use({ viewport: { width: 390, height: 844 }, serviceWorkers: "block" });
 
+// The exercise photos come from free-exercise-db's host, which CI can't count on: a photo that fails to load is hidden
+// (ExerciseSheet's @error), and the test failed with it. Serve a 1×1 photo instead.
+const tinyWebp = Buffer.from("UklGRhoAAABXRUJQVlA4TA0AAAAvAAAAEAcQERGIiP4HAA==", "base64");
+test.beforeEach(async ({ page }) => {
+  await page.route("**/*.webp", (route) => route.fulfill({ contentType: "image/webp", body: tinyWebp }));
+});
+
 async function setup(page: Page) {
   const oid = `e2e-exercise-videos-${Date.now()}-${test.info().project.name}`;
   const when = await page.evaluate(() => {

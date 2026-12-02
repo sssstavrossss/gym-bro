@@ -12,8 +12,8 @@ defineProps<{
   photoUrl: string | null;
   placeholder: string;
   /**
-   * Take focus on mount. Only "Edit and try again", where tapping it means typing. Opening Describe keeps
-   * the keyboard down, like Search, so Recent and "Add a photo" stay in view.
+   * Take focus on mount: Describe opening (typing the words is what it is for, and the box sits over Find foods, so
+   * the rest fits over the keyboard) and "Edit and try again".
    */
   focus?: boolean;
   disabled?: boolean;

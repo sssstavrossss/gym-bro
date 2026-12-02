@@ -66,9 +66,13 @@ test("the search and the chips sit under the lists, by the thumb", async ({ page
   await above(food.locator(".sheet-body > .pager"), chips);
   await above(chips, search);
   await expect(food.getByRole("button", { name: "Scan a barcode" })).toBeVisible();
+  // Under the search, the modes (Search, Describe, Quick add), the sheet's lowest row.
+  const modes = food.getByRole("radiogroup", { name: "Add food" });
+  await above(search, modes);
+  await expect(food.locator(".drag-zone").getByRole("radiogroup")).toHaveCount(0);
   const sheet = await box(food.locator(".sheet"));
-  const field = await box(search.locator("xpath=ancestor::label[1]"));
-  expect(sheet.y + sheet.height - (field.y + field.height)).toBeLessThan(48);
+  const bar = await box(modes);
+  expect(sheet.y + sheet.height - (bar.y + bar.height)).toBeLessThan(48);
   await expect(food.getByText("Search for a food below.", { exact: false })).toBeVisible();
   // The search bar is the lowest bar a toast keeps above.
   await expect(food.locator("[data-toast-floor]").filter({ has: page.getByRole("searchbox", { name: "Search foods" }) })).toHaveCount(1);
@@ -77,6 +81,8 @@ test("the search and the chips sit under the lists, by the thumb", async ({ page
   // the keyboard covers none of the page. The sheet still counts it as up: its top comes down by as much, keeping the
   // header in sight, and its bottom drops the room for the home indicator.
   await search.focus();
+  // Searching folds the modes away with the chips, so the search rides on the keyboard alone.
+  await expect(modes).toHaveCount(0);
   await page.evaluate(() => {
     const view = window.visualViewport!;
     Object.defineProperty(view, "height", { configurable: true, get: () => window.innerHeight - 380 });

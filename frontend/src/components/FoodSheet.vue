@@ -78,7 +78,7 @@ import { deleteSavedGroup, loadGroups, readdSavedGroup, restoreSavedGroup, saved
 import { loadRecipes, savedRecipes } from "../state/recipes";
 import { foodAmount, foodUnit } from "../state/units";
 import { addChosen, describe, loadDescribe, resetDescribe, setRowAmount } from "../state/describe";
-import { closeFoodLayer, closeSheet, editAdded, openDial, endAddedPick, leaveAddedEdit, openCopy, openFoodScan, openMove, openGroupSheet, openRecipeCreate, openRecipeEdit, openRecipeFromEntries, openRecipeLog, toast, toastError, ui, type FoodTab } from "../ui";
+import { closeFoodLayer, closeSheet, editAdded, openDialRow, endAddedPick, leaveAddedEdit, openCopy, openFoodScan, openMove, openGroupSheet, openRecipeCreate, openRecipeEdit, openRecipeFromEntries, openRecipeLog, toast, toastError, ui, type DialField, type FoodTab } from "../ui";
 
 const open = computed(() => ui.sheet === "food");
 const editing = computed(() => findEntry(ui.editEntryId));
@@ -238,27 +238,44 @@ function onQuickBlur(field: Field) {
   armQuick(field);
 }
 /**
- * On a touch screen a field is a button that opens the number wheel (README, *Picking a number*).
+ * On a touch screen a field is a button that opens the number wheel (README, *Picking a number*), with the other three
+ * a ‹ › or a swipe away (Calories → Protein → Fat → Carbs), as a set's kg, reps and RIR are. ✓ keeps each that changed.
  * Calories turned to 0 are worked out from the macros; a macro's wheel says what that comes to.
  */
 function pickQuick(field: Field, event: MouseEvent) {
+  const row: DialField[] = fields.map(({ key, label }) => {
+    const kcal = key === "kcal";
+    const fromMacros = (shown: number) => {
+      const grams = { p: num("p"), f: num("f"), c: num("c"), [key]: shown };
+      return Math.round(kcalFromMacros(grams.p, grams.f, grams.c));
+    };
+    const spec = dialSpec(quickDial(key), {
+      label,
+      hint: kcal ? "0 works it out from P · F · C" : undefined,
+      value: qa.value[key] !== "" ? num(key) : kcal && qKcalAuto.value ? qKcalAuto.value : null,
+      live: kcal || qa.value.kcal !== "" ? undefined : (shown) => `${int(fromMacros(shown))} kcal from P · F · C`,
+    });
+    const before = spec.value;
+    return {
+      name: label,
+      spec,
+      save: (value: number) => {
+        if (value === before) return;
+        qa.value[key] = kcal && value === 0 ? "" : String(value);
+      },
+    };
+  });
+  const at = Math.max(0, fields.findIndex((item) => item.key === field));
   active.value = field;
-  const label = fields.find((item) => item.key === field)?.label ?? "";
-  const kcal = field === "kcal";
-  const fromMacros = (shown: number) => {
-    const grams = { p: num("p"), f: num("f"), c: num("c"), [field]: shown };
-    return Math.round(kcalFromMacros(grams.p, grams.f, grams.c));
-  };
-  const spec = dialSpec(quickDial(field), {
-    label,
-    hint: kcal ? "0 works it out from P · F · C" : undefined,
-    value: qa.value[field] !== "" ? num(field) : kcal && qKcalAuto.value ? qKcalAuto.value : null,
-    live: kcal || qa.value.kcal !== "" ? undefined : (shown) => `${int(fromMacros(shown))} kcal from P · F · C`,
-  });
-  openDial(spec, event.currentTarget as Element, (value) => {
-    qa.value[field] = kcal && value === 0 ? "" : String(value);
-  });
+  openDialRow("Quick add", row, at, event.currentTarget as Element);
 }
+/** The field the wheel is on is the one outlined, as ‹ › move it. */
+watch(
+  () => (ui.dial?.title === "Quick add" ? ui.dial.at : -1),
+  (at) => {
+    if (at >= 0 && fields[at]) active.value = fields[at].key;
+  },
+);
 function qInput(key: Field, event: Event) {
   const input = event.target as HTMLInputElement;
   const armed = replace.value[key];
@@ -1283,8 +1300,12 @@ async function deleteEdited() {
       <p v-if="needTime && !showEditor && !showScan" class="needt t-label" role="status">
         <Icon name="clock" :size="14" :sw="2.2" /> Logging to {{ dayMonth(ui.foodDate) }} — pick the time you ate it.
       </p>
-      <Segmented v-if="!showDetail && !editing && !showEditor && !showScan && !searchView" v-model="ui.foodTab" label="Add food" :options="tabs" @pointerdown="onAddTabPointer" />
       </div>
+    </template>
+    <!-- Search, Describe and Quick add sit under everything, by the thumb, in the same place in all three. A search
+         folds them away with the chips, so the field rides on the keyboard alone. -->
+    <template v-if="!showDetail && !editing && !showEditor && !showScan && !searchView" #footer>
+      <Segmented class="modes" v-model="ui.foodTab" label="Add food" :options="tabs" @pointerdown="onAddTabPointer" />
     </template>
 
     <div v-if="showEditor && ui.foodEditor" class="list">
@@ -1673,6 +1694,8 @@ async function deleteEdited() {
 .base { min-width: 0; max-width: 100%; display: flex; align-items: baseline; gap: var(--space-s); flex-wrap: wrap; }
 /* The Home nutrient card, the same size, on the sheet's grey. */
 .headcol { display: flex; flex-direction: column; gap: var(--space-m); }
+/* The modes are the sheet's floor: no rule over them; the search, Find foods or Add above keeps its own room. */
+:deep(.sheet-foot:has(> .modes)) { border-top: 0; padding-top: 0; }
 .session { display: flex; flex-direction: column; align-items: stretch; gap: var(--space-s); flex: none; min-width: 0; max-width: 100%; box-sizing: border-box; }
 .stext { min-width: 0; }
 /* Home's dividers: a line above, between and below the rows. The list sits in the card's padding sideways. */

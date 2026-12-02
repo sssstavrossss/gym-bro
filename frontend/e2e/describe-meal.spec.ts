@@ -54,9 +54,15 @@ async function describeFromHome(page: Page) {
   await prompt.getByRole("button", { name: "Describe a meal", exact: true }).click();
   await expect(sheet(page).getByRole("radio", { name: "Describe" })).toBeChecked();
   const box = sheet(page).getByRole("textbox", { name: "What you ate" });
-  // Opening Describe keeps the keyboard down, like Search: the box waits for a tap.
+  // Opening Describe puts you in the box: typing the words is what it is for. It sits by the thumb, over Find foods
+  // and the modes at the bottom, with the recent descriptions above it.
   await expect(box).toBeVisible();
-  await expect(box).not.toBeFocused();
+  await expect(box).toBeFocused();
+  const find = sheet(page).getByRole("button", { name: "Find foods" });
+  const modes = sheet(page).getByRole("radiogroup", { name: "Add food" });
+  const [boxAt, findAt, modesAt] = await Promise.all([box.boundingBox(), find.boundingBox(), modes.boundingBox()]);
+  expect(boxAt!.y + boxAt!.height).toBeLessThanOrEqual(findAt!.y);
+  expect(findAt!.y + findAt!.height).toBeLessThanOrEqual(modesAt!.y);
   await box.fill(meal);
   await sheet(page).getByRole("button", { name: "Find foods" }).click();
   await expect(sheet(page).getByRole("heading", { name: "2 of 3 found" })).toBeVisible();

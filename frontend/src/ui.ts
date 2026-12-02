@@ -394,10 +394,9 @@ export function openAdd(): void {
 }
 
 export function openFood(tab: FoodTab = "search", date?: string, page: FoodPage = "recent"): void {
-  // Search and Describe open on a list (recent foods, recent descriptions) and
-  // Describe on its photo button: raising the iOS keyboard would cover them, so
-  // only Quick Add primes, and only where its numbers are typed (on a phone they are picked on the wheel).
-  if (tab === "quick" && keyboardEntry.value) primeKeyboard();
+  // Search opens on its lists with the keyboard down. Describe opens on its words, so it primes the iOS keyboard; so
+  // does Quick Add, but only where its numbers are typed (on a phone they are picked on the wheel).
+  if (tab === "describe" || (tab === "quick" && keyboardEntry.value)) primeKeyboard();
   const today = todayInZone(deviceTimeZone());
   ui.editEntryId = null;
   ui.detailFoodId = null;
