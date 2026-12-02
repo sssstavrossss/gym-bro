@@ -74,6 +74,16 @@ test("A plan: answer the questions, see the preview, create it, edit it and end 
   await expect(sheet.locator("[data-plan-block-note]")).toContainText("The first 2 weeks ease in.");
   await expect(sheet.getByText("check with them before you start")).toBeVisible();
 
+  // Finishing at the top: Start this plan sits in the top bar before ×; Build your own stays at the bottom, by the thumb.
+  const start = sheet.getByRole("button", { name: "Start this plan" });
+  await expect(sheet.locator(".hdr").getByRole("button", { name: "Start this plan" })).toBeVisible();
+  const startBox = (await start.boundingBox())!;
+  const closeBox = (await sheet.getByRole("button", { name: "Close", exact: true }).boundingBox())!;
+  expect(startBox.x + startBox.width).toBeLessThanOrEqual(closeBox.x);
+  expect(Math.abs(startBox.y + startBox.height / 2 - (closeBox.y + closeBox.height / 2))).toBeLessThan(2);
+  await expect(sheet.locator(".sheet-foot").getByRole("button", { name: "Build your own" })).toBeVisible();
+  await expect(sheet.locator(".sheet-foot [data-plan-save]")).toHaveCount(0);
+
   await sheet.locator("[data-plan-save]").click();
   await expect(sheet).toBeHidden();
   await expect(page.getByText("Plan made")).toBeVisible();
@@ -95,6 +105,9 @@ test("A plan: answer the questions, see the preview, create it, edit it and end 
   await expect(edit.getByRole("button", { name: "Thursday" })).toHaveAttribute("aria-pressed", "true");
   await expect(edit.locator("[data-plan-using]")).toContainText("Dumbbells · 55 min · Some experience");
   await expect(edit.locator("[data-plan-training-changed]")).toHaveCount(0);
+  // Edit plan has nothing to do at the bottom, so it has no bottom bar: Save plan is in the top bar.
+  await expect(edit.locator(".hdr").getByRole("button", { name: "Save plan" })).toBeVisible();
+  await expect(edit.locator(".sheet-foot")).toHaveCount(0);
   await edit.getByRole("button", { name: "Change split" }).click();
   await edit.getByRole("radio", { name: "Full body" }).click();
   await expect(edit.locator("[data-plan-preview]")).toContainText("Full body, 2 workouts in turn");

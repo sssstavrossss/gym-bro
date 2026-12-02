@@ -160,6 +160,11 @@ async function end() {
     <template #header>
       <div class="row hdr">
         <h2 class="t-head m0 grow">{{ title }}</h2>
+        <!-- Finishing goes at the top: the plan starts, saves or updates from here, before ×. -->
+        <button v-if="reviewing" type="button" class="btn sm primary t-label commit" :disabled="!!missing || plan.saving || !trainingChanged || previewState !== 'ready'" data-plan-update-save @click="save">Update plan</button>
+        <button v-else type="button" class="btn sm primary t-label commit" :disabled="!!missing || plan.saving || (!editing && previewState !== 'ready')" data-plan-save @click="save">
+          {{ editing ? "Save plan" : "Start this plan" }}
+        </button>
         <button type="button" class="cbtn" aria-label="Close" @click="closeSheet"><Icon name="x" :size="18" /></button>
       </div>
     </template>
@@ -321,18 +326,11 @@ async function end() {
       </div>
     </div>
 
-    <template #footer>
-      <div v-if="reviewing" class="col g8">
-        <button type="button" class="btn primary block t-bodys" :disabled="!!missing || plan.saving || !trainingChanged || previewState !== 'ready'" data-plan-update-save @click="save">Update plan</button>
-        <button type="button" class="btn secondary block t-bodys" data-plan-update-edit @click="reviewing = false">Edit plan</button>
-      </div>
-      <div v-else class="col g8">
-        <button type="button" class="btn primary block t-bodys" :disabled="!!missing || plan.saving || (!editing && previewState !== 'ready')" data-plan-save @click="save">
-          {{ editing ? "Save plan" : "Start this plan" }}
-        </button>
-        <!-- A new plan of your own: empty workouts, one for each day, to fill. -->
-        <button v-if="!editing && split !== 'custom'" type="button" class="btn secondary block t-bodys" data-build-own @click="pickSplit('custom')">Build your own</button>
-      </div>
+    <!-- What you do stays by the thumb: Edit plan from Update plan, and Build your own on a new plan. Nothing else, no bar. -->
+    <template v-if="reviewing || (!editing && split !== 'custom')" #footer>
+      <button v-if="reviewing" type="button" class="btn secondary block t-bodys" data-plan-update-edit @click="reviewing = false">Edit plan</button>
+      <!-- A new plan of your own: empty workouts, one for each day, to fill. -->
+      <button v-else type="button" class="btn secondary block t-bodys" data-build-own @click="pickSplit('custom')">Build your own</button>
     </template>
   </BottomSheet>
 </template>
@@ -348,6 +346,7 @@ async function end() {
 /* At XL the icons stay beside the words; only the words wrap. */
 .dt-xl .using { flex-wrap: nowrap; }
 .hdr { gap: var(--space-s); flex-wrap: nowrap; }
+.commit { flex: none; white-space: nowrap; }
 .setup { gap: var(--space-l); }
 .wrap { flex-wrap: wrap; column-gap: var(--space-s); row-gap: 0; }
 .splitbtn, .endbtn { align-self: flex-start; }
