@@ -164,9 +164,11 @@ test("search, detail, multi-add, and stored-snapshot edit", async ({ page }) => 
   await sheet(page).getByRole("searchbox", { name: "Search foods" }).fill("chicken");
   await sheet(page).getByRole("button", { name: /Fictional chicken breast/ }).click();
   await expect(sheet(page).getByRole("heading", { name: "Fictional chicken breast" })).toBeVisible();
-  await expect(unitWord(sheet(page))).toHaveText("g");
+  // It starts on its own portion, not 100 g (`defaultAmount`).
+  await expect(unitWord(sheet(page))).toHaveText("porsjon");
+  await expect(sheet(page).getByLabel("Amount in serving")).toHaveValue("1");
   const units = await unitMenu(page, sheet(page));
-  await expect(units.getByRole("menuitemradio", { name: /^g/ })).toHaveAttribute("aria-checked", "true");
+  await expect(units.getByRole("menuitemradio", { name: /porsjon/ })).toHaveAttribute("aria-checked", "true");
   await expect(units.getByRole("menuitemradio", { name: /porsjon/ })).toBeVisible();
   await expect(units.getByRole("menuitemradio", { name: /filet/ })).toBeVisible();
   await page.keyboard.press("Escape");

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   alongRow,
-  amountDial, arcGap, arcPlace, quickDial, arcSteps, DIAL_PRESETS, dialSpec, dialText, fieldDial, indexOf, loadDial, restDial, stepText, tidy, typedValue, valueAt, weightDial, wheel,
+  amountDial, arcGap, arcPlace, quickDial, arcSteps, DIAL_PRESETS, dialSpec, dialText, fieldDial, foodStepKey, helpingStep, indexOf, loadDial, restDial, stepText, tidy, typedValue, valueAt, weightDial, wheel,
 } from "../src/lib/dial";
 
 describe("a wheel's spec", () => {
@@ -259,5 +259,35 @@ describe("a row of numbers", () => {
     expect(alongRow(1, -4, 3)).toBe(0);
     expect(alongRow(0, 1, 1)).toBe(0);
     expect(alongRow(0, 1, 0)).toBe(0);
+  });
+});
+
+describe("a food's step", () => {
+  const grams = DIAL_PRESETS["food.grams"].steps;
+  it("is the step closest to half its helping", () => {
+    expect(helpingStep(grams, 10)).toBe(5); // butter's tub
+    expect(helpingStep(grams, 150)).toBe(50); // a chicken portion
+    expect(helpingStep(grams, 160)).toBe(50); // rice
+    expect(helpingStep(grams, 56)).toBe(10); // an egg in grams
+    expect(helpingStep(grams, 3)).toBe(1); // a teaspoon
+    expect(helpingStep(grams, 100)).toBe(50);
+    expect(helpingStep(DIAL_PRESETS["food.ml"].steps, 200)).toBe(100); // a glass
+    expect(helpingStep(DIAL_PRESETS["food.oz"].steps, 0.4)).toBe(0.1);
+    expect(helpingStep(DIAL_PRESETS["food.oz"].steps, 5.3)).toBe(1);
+    // As close to two: the smaller.
+    expect(helpingStep([5, 15], 20)).toBe(5);
+    expect(helpingStep(grams, null)).toBeNull();
+    expect(helpingStep(grams, 0)).toBeNull();
+  });
+
+  it("is kept per food, and the wheel takes it unless a picked step is remembered", () => {
+    expect(foodStepKey("food.grams", "butter")).toBe("food.grams:butter");
+    expect(foodStepKey("food.grams", null)).toBe("food.grams");
+    const what = { label: "Smør", value: 10, step: 5, stepKey: "food.grams:butter" };
+    expect(dialSpec("food.grams", what)).toMatchObject({ step: 5, stepKey: "food.grams:butter" });
+    expect(dialSpec("food.grams", what, 1).step).toBe(1);
+    // A step the preset doesn't offer is ignored.
+    expect(dialSpec("food.grams", { ...what, step: 7 }).step).toBe(DIAL_PRESETS["food.grams"].step);
+    expect(dialSpec("set.reps", { label: "Reps", value: 8 }).stepKey).toBe("set.reps");
   });
 });

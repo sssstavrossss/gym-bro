@@ -3,7 +3,9 @@ import {
   amountError,
   amountLabel,
   convertAmount,
+  defaultAmount,
   distinctUnits,
+  helpingGrams,
   foodFactor,
   hasGramBasis,
   macroFigure,
@@ -201,4 +203,33 @@ it("gives one factor for macros and the rest of the panel", () => {
   expect(foodFactor(chicken, 0, "g")).toBeNull();
   expect(foodFactor(chicken, 1, "cup")).toBeNull();
   expect(macrosForFood(chicken, 2, "serving")).toEqual({ kcal: 160, protein: 24, fat: 3.2, carbs: 0, grams: 80 });
+});
+
+it("starts a food on a helping: a serving you added, its portion, a piece, then 100 g", () => {
+  const plain = { ...chicken, servingQuantity: null, servingLabel: null, pieceQuantity: null, pieceLabel: null };
+  // Butter's 10 g tub, an egg: one piece.
+  const butter = { ...plain, name: "Smør", pieceQuantity: 10, pieceLabel: "beger" };
+  expect(defaultAmount(butter)).toEqual({ amount: "1", unit: "piece" });
+  // A portion comes before a piece.
+  expect(defaultAmount(chicken)).toEqual({ amount: "1", unit: "serving" });
+  // A serving this person added comes first.
+  expect(defaultAmount({ ...chicken, servings: [{ id: "s", name: "slice", grams: 35 }] })).toEqual({ amount: "1", unit: "slice" });
+  // A whole turkey is a piece, not a helping.
+  expect(defaultAmount({ ...plain, pieceQuantity: 6000, pieceLabel: "piece" })).toEqual({ amount: "100", unit: "g" });
+  expect(defaultAmount({ ...plain, pieceQuantity: 500, pieceLabel: "piece" })).toEqual({ amount: "1", unit: "piece" });
+  // Nothing to go by: 100 g, or 100 ml for a drink; a glass when it has one.
+  expect(defaultAmount(plain)).toEqual({ amount: "100", unit: "g" });
+  expect(defaultAmount({ ...plain, basis: "ml" })).toEqual({ amount: "100", unit: "ml" });
+  expect(defaultAmount({ ...plain, basis: "ml", pieceQuantity: 200, pieceLabel: "glass" })).toEqual({ amount: "1", unit: "piece" });
+  // Per serving only, and unconfirmed labels, as before.
+  expect(defaultAmount({ ...chicken, nutrientBasis: "per_serving" })).toEqual({ amount: "1", unit: "serving" });
+  expect(defaultAmount({ ...chicken, nutrientBasis: "unconfirmed" })).toEqual({ amount: "100", unit: "g" });
+});
+
+it("knows the grams of the helping a food starts on", () => {
+  const plain = { ...chicken, servingQuantity: null, servingLabel: null, pieceQuantity: null, pieceLabel: null };
+  expect(helpingGrams({ ...plain, pieceQuantity: 10, pieceLabel: "beger" })).toBe(10);
+  expect(helpingGrams(chicken)).toBe(40);
+  expect(helpingGrams(plain)).toBeNull();
+  expect(helpingGrams({ ...chicken, nutrientBasis: "per_serving" })).toBeNull();
 });

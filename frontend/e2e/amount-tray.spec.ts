@@ -12,7 +12,7 @@ function foodSheet(page: Page) {
 
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
-async function setUp(page: Page, name: string, extra: Record<string, unknown> = {}) {
+async function setUp(page: Page, name: string, extra: Record<string, unknown> = {}, others: string[] = []) {
   const oid = `e2e-amount-tray-${Date.now()}-${test.info().project.name}`;
   const when = await page.evaluate(() => {
     const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
@@ -33,6 +33,13 @@ async function setUp(page: Page, name: string, extra: Record<string, unknown> = 
     data: { name, nutrientBasis: "per_100", basis: "g", kcalPer100: 100, proteinPer100: 10, fatPer100: 3, carbsPer100: 4, ...extra },
   });
   expect(food.ok(), await food.text()).toBeTruthy();
+  for (const other of others) {
+    const more = await page.request.post("/api/foods", {
+      headers: headers(oid),
+      data: { name: other, nutrientBasis: "per_100", basis: "g", kcalPer100: 100, proteinPer100: 10, fatPer100: 3, carbsPer100: 4 },
+    });
+    expect(more.ok(), await more.text()).toBeTruthy();
+  }
   await page.addInitScript((id) => {
     sessionStorage.setItem("gymbro-e2e", "1");
     sessionStorage.setItem("gymbro-e2e-oid", id);
@@ -112,7 +119,10 @@ test("a tap anywhere on the amount box opens the wheel, the unit word its menu, 
   const box = sheet.locator("[data-amount-box]");
   const amount = box.locator("[data-amount-pick]");
   const chips = sheet.locator("[data-amount-tray]").getByRole("group", { name: "Quick amounts" });
-  await expect(box.locator("[data-amount-size]")).toHaveText("≈ 1.8 stk");
+  // An egg starts at one, not 100 g: a food starts on its own portion (`defaultAmount`).
+  await expect(unitWord(sheet)).toHaveText("stk");
+  await expect(amount).toHaveText("1");
+  await expect(box.locator("[data-amount-size]")).toHaveText("= 56 g");
   await expect(chips.getByRole("button")).toHaveText(["1 stk", "2 stk", "100 g", "150 g", "200 g"]);
 
   // The box's empty middle, away from the number and the unit.
@@ -123,6 +133,12 @@ test("a tap anywhere on the amount box opens the wheel, the unit word its menu, 
   await page.keyboard.press("Escape");
   await expect(dial).toHaveCount(0);
 
+  // A chip in grams switches to grams.
+  await chips.getByRole("button", { name: "150 g", exact: true }).click();
+  await expect(unitWord(sheet)).toHaveText("g");
+  await expect(amount).toHaveText("150");
+  await expect(box.locator("[data-amount-size]")).toHaveText("≈ 2.7 stk");
+
   // The unit word opens its menu, not the wheel.
   const units = await unitMenu(page, sheet);
   await expect(dial).toHaveCount(0);
@@ -132,10 +148,7 @@ test("a tap anywhere on the amount box opens the wheel, the unit word its menu, 
   await expect(amount).toHaveText("1");
   await expect(box.locator("[data-amount-size]")).toHaveText("= 56 g");
 
-  // A chip in grams switches to grams, and one in pieces back.
-  await chips.getByRole("button", { name: "150 g", exact: true }).click();
-  await expect(unitWord(sheet)).toHaveText("g");
-  await expect(amount).toHaveText("150");
+  // A chip in pieces sets the count.
   await chips.getByRole("button", { name: "2 stk", exact: true }).click();
   await expect(unitWord(sheet)).toHaveText("stk");
   await expect(amount).toHaveText("2");
@@ -157,7 +170,9 @@ test("the first quick amount is the one logged last time", async ({ page }) => {
   await sheet.getByRole("button", { name: /^Add · 170 kcal/ }).click();
   await expect(page.locator("[data-session] button.frow").filter({ hasText: "Fictional tray cottage cheese" })).toContainText("170 g");
 
+  // Opened again from Your foods, not Recent, it starts at the last amount too.
   await openFood(page, name);
+  await expect(field).toHaveText("170");
   const last = chips.getByRole("button").first();
   await expect(last).toHaveText("170 g · last time");
   await chips.getByRole("button", { name: "100 g", exact: true }).click();
@@ -188,7 +203,49 @@ test("the first quick amount is the one logged last time", async ({ page }) => {
   await expect(recipe.getByRole("heading", { name })).toBeVisible();
   const picked = recipe.locator("[data-amount-tray]").getByRole("group", { name: "Quick amounts" });
   await expect(picked.getByRole("button").first()).toHaveText("170 g · last time");
+  await expect(recipe.locator("[data-amount-pick]")).toHaveText("170");
+  await picked.getByRole("button", { name: "100 g", exact: true }).click();
   await picked.getByRole("button").first().click();
   await expect(recipe.locator("[data-amount-pick]")).toHaveText("170");
   await expect(recipe.getByRole("button", { name: /^Add to recipe · 170 kcal/ })).toBeVisible();
+});
+
+test("the wheel's step is about half the food's helping, and a step picked is kept for that food only", async ({ page }) => {
+  const butter = "Fictional tray butter";
+  const rice = "Fictional tray rice";
+  await setUp(page, butter, { pieceQuantity: 10, pieceLabel: "beger" }, [rice]);
+  const sheet = foodSheet(page);
+  const amount = sheet.locator("[data-amount-pick]");
+  const chips = sheet.locator("[data-amount-tray]").getByRole("group", { name: "Quick amounts" });
+  const dial = page.locator("[data-dial]");
+  const step = (value: number) => dial.locator(`[data-dial-step="${value}"]`);
+
+  // Butter starts on its 10 g tub, not 100 g; in grams its wheel goes by 5 (half the tub).
+  await openFood(page, butter);
+  await expect(unitWord(sheet)).toHaveText("beger");
+  await expect(amount).toHaveText("1");
+  await expect(sheet.locator("[data-amount-size]")).toHaveText("= 10 g");
+  await chips.getByRole("button", { name: "100 g", exact: true }).click();
+  await amount.click();
+  await expect(step(5)).toHaveAttribute("aria-pressed", "true");
+  // Picked by hand, 1 g is kept, for butter.
+  await step(1).click();
+  await dial.locator("[data-dial-keep]").click();
+  await expect(dial).toHaveCount(0);
+
+  // Rice has no size: 100 g, by 50, untouched by butter's 1 g.
+  await sheet.getByRole("button", { name: "Back", exact: true }).click();
+  await openFood(page, rice);
+  await expect(amount).toHaveText("100");
+  await amount.click();
+  await expect(step(50)).toHaveAttribute("aria-pressed", "true");
+  await page.keyboard.press("Escape");
+  await expect(dial).toHaveCount(0);
+
+  // Back on butter in grams, the 1 g picked is still its step.
+  await sheet.getByRole("button", { name: "Back", exact: true }).click();
+  await openFood(page, butter);
+  await chips.getByRole("button", { name: "100 g", exact: true }).click();
+  await amount.click();
+  await expect(step(1)).toHaveAttribute("aria-pressed", "true");
 });

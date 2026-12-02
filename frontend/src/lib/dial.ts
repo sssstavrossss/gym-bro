@@ -83,6 +83,8 @@ export interface DialSpec {
   max: number;
   steps: readonly number[];
   step: number;
+  /** Where a step the person picks is kept: the preset, or one food on it (`foodStepKey`). */
+  stepKey: string;
   format: DialFormat;
   /** A line that follows the number as the wheel turns ("0.3 kg under trend", "150 g · 248 kcal"). */
   live?: (value: number) => string;
@@ -90,11 +92,15 @@ export interface DialSpec {
 
 /**
  * A wheel for one number: the preset plus what the screen knows. `value` null starts at the preset's start.
- * `remembered` is the step this person last kept for the preset; it wins while it is still one on offer.
+ * `remembered` is the step this person last kept (under `stepKey`); it wins while it is still one on offer. Else
+ * `step`, the screen's natural step for this number (a food's, `helpingStep`), when the preset offers it; else ours.
  */
 export function dialSpec(
   id: DialId,
-  what: { label: string; hint?: string; value: number | null; min?: number; max?: number; live?: (value: number) => string; unit?: string },
+  what: {
+    label: string; hint?: string; value: number | null; min?: number; max?: number; live?: (value: number) => string; unit?: string;
+    step?: number | null; stepKey?: string;
+  },
   remembered: number | null = null,
 ): DialSpec {
   const preset: DialPreset = DIAL_PRESETS[id];
@@ -111,7 +117,8 @@ export function dialSpec(
     min,
     max,
     steps: preset.steps,
-    step: remembered != null && preset.steps.includes(remembered) ? remembered : preset.step,
+    step: remembered != null && preset.steps.includes(remembered) ? remembered : what.step != null && preset.steps.includes(what.step) ? what.step : preset.step,
+    stepKey: what.stepKey ?? id,
     format: preset.format ?? "num",
     live: what.live,
   };
@@ -249,16 +256,31 @@ export function weightDial(kind: "weight" | "goal", unit: "kg" | "lb"): DialId {
   return unit === "lb" ? "body.goal.lb" : "body.goal";
 }
 
-/** An amount's wheel by the unit it is shown in: "g", "ml", "oz", "fl oz", or a count (a piece, a serving, a portion). */
 /** Quick Add's wheel for a field: calories, or a macro's grams. */
 export function quickDial(field: "kcal" | "p" | "f" | "c"): DialId {
   return field === "kcal" ? "quick.kcal" : "quick.grams";
 }
 
+/** An amount's wheel by the unit it is shown in: "g", "ml", "oz", "fl oz", or a count (a piece, a serving, a portion). */
 export function amountDial(shown: string, count: boolean): DialId {
   if (count) return "food.pieces";
   if (shown === "oz" || shown === "fl oz") return "food.oz";
   return shown === "ml" ? "food.ml" : "food.grams";
+}
+
+/**
+ * A food's natural step: the one on offer closest to half its helping (the smaller of two as close), so a helping is
+ * two turns. Butter's 10 g goes by 5, a 150 g chicken portion by 50, a 3 g teaspoon by 1. Null with no helping.
+ */
+export function helpingStep(steps: readonly number[], helping: number | null | undefined): number | null {
+  if (!(helping != null && helping > 0) || !steps.length) return null;
+  const half = helping / 2;
+  return steps.reduce((best, step) => (Math.abs(step - half) < Math.abs(best - half) - 1e-9 ? step : best), steps[0]);
+}
+
+/** Where the step picked for one food is kept: each food has its own, so butter on 1 g leaves rice alone. */
+export function foodStepKey(id: DialId, foodId: string | null | undefined): string {
+  return foodId ? `${id}:${foodId}` : id;
 }
 
 /** The number `by` along a row of `count` on the wheel (`openDialRow`), round from the last to the first and back. */

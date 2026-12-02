@@ -337,9 +337,30 @@ export function per100Line(food: CatalogFood): string {
   return `${basis} · ${Math.round(food.kcalPer100)} kcal · P${macroFigure(food.proteinPer100)} F${macroFigure(food.fatPer100)} C${macroFigure(food.carbsPer100)}`;
 }
 
+/**
+ * The grams (or ml) of the helping a food starts on (`defaultAmount`): a serving added, its portion or a piece. Null
+ * when it starts on 100 g, or is given per serving with no weight.
+ */
+export function helpingGrams(food: CatalogFood): number | null {
+  const start = defaultAmount(food);
+  if (start.unit === "g" || start.unit === "ml") return null;
+  return unitsForFood(food).find((choice) => choice.unit === start.unit)?.gramsEach ?? null;
+}
+
+/** A piece bigger than this is a whole thing (a turkey, a melon, a loaf), not a helping, so a food never starts on it. */
+export const START_PIECE_MAX = 500;
+
+/**
+ * Where a food starts when this person hasn't logged it (their last amount comes first, `amountForRecent`): one of a
+ * serving they added to it, else one of the food's own portion, else one piece when a piece is a helping (an egg, a
+ * slice, butter's 10 g tub), else 100 g (100 ml for a drink). Butter at 100 g is no one's usual amount.
+ */
 export function defaultAmount(food: CatalogFood): { amount: string; unit: UnitChoice["unit"] } {
   if (food.nutrientBasis === "per_serving") return { amount: "1", unit: "serving" };
-  if (food.basis === "ml") return { amount: "100", unit: "ml" };
   if (food.nutrientBasis === "unconfirmed") return { amount: "100", unit: "g" };
-  return { amount: "100", unit: "g" };
+  const own = ownServingUnits(food)[0];
+  if (own) return { amount: "1", unit: own.unit };
+  if (food.servingQuantity != null && food.servingQuantity > 0) return { amount: "1", unit: "serving" };
+  if (food.pieceQuantity != null && food.pieceQuantity > 0 && food.pieceQuantity <= START_PIECE_MAX) return { amount: "1", unit: "piece" };
+  return food.basis === "ml" ? { amount: "100", unit: "ml" } : { amount: "100", unit: "g" };
 }

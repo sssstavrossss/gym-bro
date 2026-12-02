@@ -84,10 +84,13 @@ async function centreOn(value: number) {
   at.value = i;
 }
 
+/** A step chip was tapped on this number: only then is the step kept for next time (not the one it opened on). */
+let chosen = false;
 watch(spec, async (now, before) => {
   if (!now || now === before) return;
-  const kept = rememberedStep(now.id);
+  const kept = rememberedStep(now.stepKey);
   step.value = kept != null && now.steps.includes(kept) ? kept : now.step;
+  chosen = false;
   start.value = now.value;
   typed.value = "";
   // Moving along the row: the next number slides in, and the wheel stays where it is.
@@ -115,6 +118,7 @@ const from = computed(() => {
 
 function pickStep(next: number) {
   const value = current.value;
+  chosen = true;
   step.value = next;
   void centreOn(value);
 }
@@ -129,7 +133,7 @@ function keepHere() {
   const row = ui.dial;
   const f = field.value;
   if (!row || !f) return;
-  rememberStep(f.spec.id, step.value);
+  if (chosen) rememberStep(f.spec.stepKey, step.value);
   row.fields[row.at] = { ...f, spec: { ...f.spec, value: current.value, step: step.value } };
 }
 /** On to the next number in the row, or back: round from the last to the first, like every swipe in the app. */
