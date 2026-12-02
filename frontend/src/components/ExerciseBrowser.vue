@@ -176,32 +176,9 @@ watch([query, type], () => {
 
 <template>
   <section ref="root" class="col lib" :aria-labelledby="titleId">
-    <!-- The search and both rows of chips stay put at the top of the sheet; only the exercises scroll under them. -->
-    <div class="col head" data-exercise-head>
     <div v-if="!bare" v-show="!searching" class="row lhead">
       <h2 :id="titleId" class="t-cap c3 section-title grow">{{ title }}</h2>
       <span v-if="exercises.state === 'ready'" class="t-capn c3" data-exercise-count>{{ shownCount }}</span>
-    </div>
-    <label class="field row">
-      <Icon name="search" :size="18" class="c2" />
-      <input
-        ref="searchEl" v-model="query" :data-no-autofocus="focusSearch ? undefined : ''" class="t-body grow" type="search" placeholder="Squat, hyrox, chest, kettlebell…" aria-label="Search exercises"
-        autocomplete="off" enterkeyhint="search" @pointerdown="tapped = true" @focus="searchFocus" @blur="searchBlur"
-      />
-      <button v-if="query" type="button" class="clr c2" aria-label="Clear search" @click="query = ''"><Icon name="x" :size="16" /></button>
-    </label>
-    <div v-show="!searching" class="row types" role="group" aria-label="Type" data-exercise-types>
-      <button
-        v-for="entry in EXERCISE_TYPES" :key="entry.id" type="button" class="chip ring t-label" :class="{ on: type === entry.id }"
-        :aria-pressed="type === entry.id" :data-exercise-type="entry.id" @click="type = entry.id"
-      ><Icon v-if="entry.icon" :name="entry.icon" :size="14" /><span>{{ entry.label }}</span></button>
-    </div>
-    <PageChips v-show="!searching" :pages="chips" :current="page" :position="position" label="Muscle group" @pick="pickPage" />
-    <div v-if="searching && filterLine" class="row folded" data-exercise-filters>
-      <span class="t-capn c2 grow">{{ foldedFilters || "All exercises" }}</span>
-      <!-- Acts on the press, kept from moving focus, so the keyboard stays up (WebKit then sends no click); a key still clicks. -->
-      <button v-if="foldedFilters" type="button" class="btn sm secondary t-label showall" data-exercise-show-all @pointerdown.prevent="showAll" @click="showAll">Show all</button>
-    </div>
     </div>
 
     <p v-if="exercises.state === 'loading' || exercises.state === 'idle'" class="t-label c2 m0 note">Loading exercises…</p>
@@ -234,6 +211,30 @@ watch([query, type], () => {
         </template>
       </div>
     </SwipePanels>
+    <!-- What you do here sits by the thumb: the type chips, the muscle groups, then the search at the very bottom.
+         They stay put; only the exercises scroll above them, and the keyboard lifts them with the sheet. -->
+    <div class="col head" data-exercise-head data-toast-floor>
+      <div v-show="!searching" class="row types" role="group" aria-label="Type" data-exercise-types>
+        <button
+          v-for="entry in EXERCISE_TYPES" :key="entry.id" type="button" class="chip ring t-label" :class="{ on: type === entry.id }"
+          :aria-pressed="type === entry.id" :data-exercise-type="entry.id" @click="type = entry.id"
+        ><Icon v-if="entry.icon" :name="entry.icon" :size="14" /><span>{{ entry.label }}</span></button>
+      </div>
+      <PageChips v-show="!searching" :pages="chips" :current="page" :position="position" label="Muscle group" @pick="pickPage" />
+      <div v-if="searching && filterLine" class="row folded" data-exercise-filters>
+        <span class="t-capn c2 grow">{{ foldedFilters || "All exercises" }}</span>
+        <!-- Acts on the press, kept from moving focus, so the keyboard stays up (WebKit then sends no click); a key still clicks. -->
+        <button v-if="foldedFilters" type="button" class="btn sm secondary t-label showall" data-exercise-show-all @pointerdown.prevent="showAll" @click="showAll">Show all</button>
+      </div>
+      <label class="field row">
+        <Icon name="search" :size="18" class="c2" />
+        <input
+          ref="searchEl" v-model="query" :data-no-autofocus="focusSearch ? undefined : ''" class="t-body grow" type="search" placeholder="Squat, hyrox, chest, kettlebell…" aria-label="Search exercises"
+          autocomplete="off" enterkeyhint="search" @pointerdown="tapped = true" @focus="searchFocus" @blur="searchBlur"
+        />
+        <button v-if="query" type="button" class="clr c2" aria-label="Clear search" @click="query = ''"><Icon name="x" :size="16" /></button>
+      </label>
+    </div>
   </section>
 </template>
 
@@ -242,13 +243,13 @@ watch([query, type], () => {
 /*
  * Like Add food: the browser fills the room the sheet gives it and each muscle-group page scrolls on its own, so a
  * swipe sideways never has the sheet scrolling under it too, and a page turns to its own top. Where something sits
- * above it (a swap's Similar), the sheet body scrolls instead and the head pins to its top.
+ * above it (a swap's Similar), the sheet body scrolls instead and the head pins to its bottom.
  */
 .lib { gap: var(--space-s); flex: 1 1 auto; min-height: 0; }
-/* Pinned to the top of the sheet body when that is what scrolls, on the sheet's own colour, so rows slide under it. */
+/* At the bottom; pinned to the sheet body's bottom when that is what scrolls, on the sheet's colour, so rows slide under it. */
 .head {
-  position: sticky; top: 0; z-index: 1; gap: var(--space-s);
-  background: var(--color-surface); padding-bottom: var(--space-xs);
+  position: sticky; bottom: 0; z-index: 1; gap: var(--space-s); margin-top: auto;
+  background: var(--color-surface);
 }
 .lhead { gap: var(--space-s); padding-top: var(--space-s); }
 .field input::-webkit-search-cancel-button { display: none; }
@@ -264,8 +265,9 @@ watch([query, type], () => {
 .lib .field, .lib .types { flex-wrap: nowrap; }
 /* The chips' 44px hits overlap the gap; the type row and the page chips sit as close as Add food's. */
 .types + :deep(.pchips) { margin-top: calc((var(--control-chip) - var(--control-hit)) / 2); }
-/* The dots' 44px hits reach 7px below their 30px strip; the padding keeps them inside the room, as Add food's. */
-.pager { flex: 1 1 auto; min-height: 200px; padding-bottom: calc((var(--control-hit) - var(--control-chip)) / 2); }
+/* The dots sit a little nearer the exercises than the chips under them: a step more room above, none added below. */
+.pager { flex: 1 1 auto; min-height: 200px; }
+.pager > :deep(.strip) { margin-top: var(--space-xs); }
 .pager .page { min-width: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior-y: contain; }
 .sub { padding-top: var(--space-s); }
 .note { padding-block: var(--space-m); gap: var(--space-s); }

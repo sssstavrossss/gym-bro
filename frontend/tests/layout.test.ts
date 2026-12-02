@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { tabDestination } from "../src/lib/focusTrap";
-import { keyboardInset, screenLayout, screenLayoutFromFlags, shortcutEffect, shortcutHint } from "../src/lib/layout";
+import { keyboardInset, screenLayout, viewShift, screenLayoutFromFlags, shortcutEffect, shortcutHint } from "../src/lib/layout";
 import { judgeWeekDay, type DayTarget, type MacroTotals } from "../src/lib/weekCard";
 
 const base = {
@@ -21,6 +21,14 @@ describe("keyboard inset", () => {
     expect(keyboardInset(800, 420, 20)).toBe(360);
     expect(keyboardInset(800, 900, 0)).toBe(0);
     expect(keyboardInset(Number.NaN, 400, 0)).toBe(0);
+  });
+
+  it("moves a sheet's top down by how far iOS scrolled the view, only while the keyboard is up", () => {
+    expect(viewShift(0, 360)).toBe(0);
+    expect(viewShift(84.4, 360)).toBe(84);
+    expect(viewShift(84, 0)).toBe(0);
+    expect(viewShift(-12, 360)).toBe(0);
+    expect(viewShift(Number.NaN, 360)).toBe(0);
   });
 });
 

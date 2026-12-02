@@ -81,8 +81,13 @@ test("home, progress, pads, search, and recalculate preview on an iPhone", async
   await list.evaluate((el) => { el.scrollTop = 40; });
   await list.dispatchEvent("wheel", { deltaY: 80 });
   await expect(search).toBeFocused();
-  const maxHeight = await list.evaluate((el) => getComputedStyle(el).maxHeight);
-  expect(maxHeight).not.toBe("none");
+  // The search is at the bottom by the thumb: the results end above it, and the header stays in sight.
+  await expect.poll(async () => {
+    const listBox = (await list.boundingBox())!;
+    const searchBox = (await search.boundingBox())!;
+    return listBox.y + listBox.height <= searchBox.y;
+  }).toBe(true);
+  await expect(food.getByRole("button", { name: "Close", exact: true })).toBeInViewport();
   if (test.info().project.name === "chromium") {
     await food.screenshot({ path: "/opt/cursor/artifacts/iphone38-search-focused.png" });
   }

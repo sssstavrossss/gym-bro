@@ -2,7 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { useBack } from "../back";
 import { useDialogFocus } from "../lib/focusTrap";
-import { keyboardInset } from "../lib/layout";
+import { keyboardInset, viewShift } from "../lib/layout";
 import { vp } from "../lib/viewport";
 
 /** back: what system Back does while the sheet shows a screen with a ← (that ←). Without it, Back closes the sheet. */
@@ -20,6 +20,8 @@ const restoreFocus = useDialogFocus(() => props.open, root);
 const dy = ref(0);
 const dragging = ref(false);
 const keyboard = ref(0);
+/** How far iOS scrolled the view up to show a field low in the sheet; the sheet's top follows it (`--view-shift`). */
+const shift = ref(0);
 let startY = 0;
 let lastY = 0;
 let lastT = 0;
@@ -28,6 +30,7 @@ let v = 0;
 function syncKeyboard() {
   const viewport = window.visualViewport;
   keyboard.value = viewport ? keyboardInset(window.innerHeight, viewport.height, viewport.offsetTop) : 0;
+  shift.value = viewport ? viewShift(viewport.offsetTop, keyboard.value) : 0;
 }
 
 onMounted(() => {
@@ -67,6 +70,7 @@ function up() {
 const sheetStyle = computed(() => {
   const style: Record<string, string> = {};
   if (keyboard.value > 0) style["--keyboard"] = `${keyboard.value}px`;
+  if (shift.value > 0) style["--view-shift"] = `${shift.value}px`;
   if (dy.value) style.transform = `translateY(${dy.value}px)`;
   return style;
 });
@@ -101,7 +105,8 @@ const sheetStyle = computed(() => {
   position: absolute; left: 0; right: 0;
   bottom: var(--keyboard, 0px);
   top: auto;
-  max-height: calc(100dvh - var(--sat) - var(--keyboard, 0px) - 10px);
+  /* The top stays in sight when iOS scrolls the view up for a field at the bottom (--view-shift). */
+  max-height: calc(100dvh - var(--sat) - var(--keyboard, 0px) - var(--view-shift, 0px) - 10px);
   background: var(--color-surface); border-radius: var(--radius-xl) var(--radius-xl) 0 0;
   padding: var(--space-m) var(--space-screen) max(var(--sab), var(--space-screen));
   display: flex; flex-direction: column; gap: var(--space-m);
@@ -137,9 +142,9 @@ const sheetStyle = computed(() => {
 }
 /* Food sheet matches the prototype: full height, not a short panel over Today. */
 .sheet.full {
-  top: calc(var(--sat) + 10px);
+  top: calc(var(--sat) + 10px + var(--view-shift, 0px));
   bottom: var(--keyboard, 0px);
-  max-height: calc(100dvh - var(--sat) - 10px - var(--keyboard, 0px));
+  max-height: calc(100dvh - var(--sat) - 10px - var(--keyboard, 0px) - var(--view-shift, 0px));
 }
 .is-tablet .sheet.full {
   top: max(24px, calc(100dvh - 900px));

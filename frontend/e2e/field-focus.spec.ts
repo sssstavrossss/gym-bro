@@ -119,6 +119,8 @@ async function openAddFood(page: Page) {
   await page.getByRole("button", { name: "Add", exact: true }).click();
   await page.getByRole("dialog", { name: "Add" }).getByRole("button", { name: "Search", exact: true }).click();
   await expect(page.getByRole("dialog", { name: "Add food" })).toBeVisible();
+  // The page chips sit at the bottom: tap them once the sheet has finished sliding up.
+  await expect(page.locator(".sheet-root.sheet-enter-active")).toHaveCount(0);
 }
 
 for (const width of [375, 390]) {
