@@ -155,6 +155,23 @@ describe("the rail", () => {
     expect(edges.some((edge) => edge.from === "addset:bench")).toBe(false);
   });
 
+  it("keeps the main line solid down to the exercise under way, dotted on to its merge", () => {
+    const bench = ex("bench", [done(80, 6), todo(), todo()]);
+    const squat = ex("squat", [todo()]);
+    const edges = timelineEdges(timelineRows(input([bench, squat], { isOpen: () => true })));
+    expect(edges.find((edge) => edge.to === "merge:bench")).toMatchObject({ from: "start", kind: "next", solidTo: "ex:bench" });
+    // The exercise after it hasn't started: its stretch of the main line stays dotted all the way.
+    expect(edges.find((edge) => edge.to === "merge:squat")).toMatchObject({ from: "merge:bench", kind: "next" });
+    expect(edges.find((edge) => edge.to === "merge:squat")?.solidTo).toBeUndefined();
+    // The next exercise up counts as under way before its first set is ticked, as its branch does.
+    const fresh = timelineEdges(timelineRows(input([ex("row", [todo()])])));
+    expect(fresh.find((edge) => edge.to === "merge:row")).toMatchObject({ kind: "next", solidTo: "ex:row" });
+    // Done, the merge itself is reached and the whole stretch is solid.
+    const finished = timelineEdges(timelineRows(input([ex("row", [done(50, 10)]), ex("curl", [todo()])])));
+    expect(finished.find((edge) => edge.to === "merge:row")).toMatchObject({ kind: "done" });
+    expect(finished.find((edge) => edge.to === "merge:row")?.solidTo).toBeUndefined();
+  });
+
   it("brings a branch back to the main line once it's done, on a ✓", () => {
     const squat = ex("squat", [done(100, 5), done(100, 5)]);
     const bench = ex("bench", [todo()]);

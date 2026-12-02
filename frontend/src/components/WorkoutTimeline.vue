@@ -985,6 +985,13 @@ function draw() {
       out.push({ d: `M${x0} ${fork} C${x0} ${fork + bend / 2} ${x1} ${fork + bend / 2} ${x1} ${fork + bend} V${y1}`, kind: edge.kind, lane: 1, x0, y0: fork, y1 });
       continue;
     }
+    // The main line, solid as far as the exercise under way (its fork), dotted on to the merge still ahead.
+    const reached = edge.solidTo ? ys.get(`fork:${edge.solidTo}`) : undefined;
+    if (reached != null && x0 === x1 && reached > y0 && reached < y1) {
+      out.push({ d: `M${x0} ${y0} V${reached}`, kind: "done", lane: 0, x0, y0, y1: reached });
+      out.push({ d: `M${x0} ${reached} V${y1}`, kind: "next", lane: 0, x0, y0: reached, y1 });
+      continue;
+    }
     // A branch leaves at once and runs down its own lane; a merge runs down and joins at the last moment.
     const bend = Math.min(26, (y1 - y0) / 2);
     const d = x0 === x1 ? `M${x0} ${y0} V${y1}`

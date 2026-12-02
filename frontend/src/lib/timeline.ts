@@ -191,21 +191,31 @@ export interface TimelineEdge {
   toLane: Lane;
   /** Solid up to where the workout is, dotted ahead; the rest running fills its stretch as it goes. */
   kind: "done" | "next" | "rest";
+  /**
+   * A main-line stretch still dotted (its merge isn't reached) that passes an exercise already under way: solid down
+   * to that exercise's fork (`fork:<row key>`), the event that has started, and dotted on from there.
+   */
+  solidTo?: string;
 }
 
 /**
  * The rail between the nodes: each node joins the one before on its lane. The main line runs from merge to merge; each
  * exercise branches off it (a superset's from its heading), a superset's second branch joins the first at its knot,
  * and the merge takes the branch back (not yet, while it is open). A stretch is solid when it leads to a node that is done or on the way to the
- * next set.
+ * next set; the main line is solid as far as the last event that has started, so down to a lone exercise's fork once it's
+ * under way, though its merge is still ahead.
  */
 export function timelineEdges(rows: readonly TimelineRow[]): TimelineEdge[] {
   const edges: TimelineEdge[] = [];
   const last: (TimelineRow | null)[] = [null, null, null];
   let split: TimelineRow | null = null;
+  // A lone exercise branching straight off the main line, at its fork: the main line passes it on the way to the merge.
+  let forked: TimelineRow | null = null;
   const join = (from: TimelineRow | null, to: TimelineRow) => {
     if (!from) return;
-    edges.push({ from: from.key, to: to.key, fromLane: from.lane, toLane: to.lane, kind: from.type === "rest" ? "rest" : to.state === "next" ? "next" : "done" });
+    const kind = from.type === "rest" ? "rest" : to.state === "next" ? "next" : "done";
+    const solidTo = kind === "next" && to.type === "merge" && forked && forked.state !== "next" ? forked.key : undefined;
+    edges.push({ from: from.key, to: to.key, fromLane: from.lane, toLane: to.lane, kind, ...(solidTo ? { solidTo } : {}) });
   };
   for (const row of rows) {
     if (row.type === "run") {
@@ -230,10 +240,13 @@ export function timelineEdges(rows: readonly TimelineRow[]): TimelineEdge[] {
       }
       last[0] = row;
       last[1] = last[2] = null;
-      split = null;
+      split = forked = null;
       continue;
     }
-    if (row.lane > 0 && !last[row.lane]) join(split ?? last[0], row);
+    if (row.lane > 0 && !last[row.lane]) {
+      if (!split) forked = row;
+      join(split ?? last[0], row);
+    }
     else join(row.lane > 0 ? last[row.lane] : last[0], row);
     last[row.lane] = row;
   }
