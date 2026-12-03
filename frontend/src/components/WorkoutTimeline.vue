@@ -312,7 +312,8 @@ function addMenu(anchor: Element) {
 }
 function exerciseMenu(exercise: DraftExercise, anchor: Element) {
   const items: MenuItem[] = [
-    { id: "how-to", icon: "info", label: "How to do it", run: () => openExercise(exercise.exerciseId) },
+    { id: "how-to", icon: "info", label: "How to do it", run: () => openExercise(exercise.exerciseId, "howto") },
+    { id: "exercise-numbers", icon: "pulse", label: "Numbers", run: () => openExercise(exercise.exerciseId, "numbers") },
     { id: "swap", icon: "swap", label: "Swap", run: () => emit("swap", exercise) },
   ];
   if (props.live && !exercise.timed) {
@@ -373,7 +374,7 @@ function setActs(exercise: DraftExercise, index: number): RowAct[] {
 function exerciseActs(exercise: DraftExercise): RowAct[] {
   const before = prevName(exercise);
   const acts: RowAct[] = [
-    { id: "how-to", icon: "info", label: "How to", about: "How to do it, with photos", run: () => openExercise(exercise.exerciseId) },
+    { id: "how-to", icon: "info", label: "How to", about: "How to do it, with photos", run: () => openExercise(exercise.exerciseId, "howto") },
     { id: "swap", icon: "swap", label: "Swap", about: "Another exercise in its place", run: () => emit("swap", exercise) },
     {
       id: "superset", icon: "link", label: exercise.superset ? "Split" : "Superset", off: !before,

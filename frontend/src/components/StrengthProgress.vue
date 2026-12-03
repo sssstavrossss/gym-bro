@@ -7,6 +7,7 @@ import { dayMonth, spanLabel } from "../lib/dates";
 import { maxText } from "../lib/records";
 import { changeLine, liftsUp, sparkline } from "../lib/strength";
 import { exercises, loadExercises } from "../state/exercises";
+import { openExercise } from "../ui";
 
 // Progress → Strength (docs/training.md, phase 4): workouts and sets in the range, then each lift's estimated max.
 const props = defineProps<{ range: string }>();
@@ -89,7 +90,9 @@ const up = computed(() => liftsUp(data.value?.lifts ?? []));
         <h2 id="strength-max-title" class="t-head m0">Estimated max</h2>
         <p v-if="!lifts.length" class="t-body c2 m0">No lifts with a weight in this range. Workouts you log on Train show here.</p>
         <ul v-else class="col rows">
-          <li v-for="lift in shown" :key="lift.exerciseId" class="row lrow" :data-lift="lift.exerciseId">
+          <li v-for="lift in shown" :key="lift.exerciseId" :data-lift="lift.exerciseId">
+            <!-- A lift opens its page on Numbers: its chart, records and workouts. -->
+            <button type="button" class="row lrow" data-lift-open :aria-label="`${lift.name}, ${maxText(lift.current)}. Numbers`" @click="openExercise(lift.exerciseId, 'numbers')">
             <span class="col grow ltext">
               <span class="t-body">{{ lift.name }}</span>
               <span class="t-capn c2">{{ lift.line }}</span>
@@ -99,6 +102,8 @@ const up = computed(() => liftsUp(data.value?.lifts ?? []));
               <path v-if="lift.points.length > 1" :d="lift.spark.d" fill="none" stroke="var(--chart-line)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
               <circle :cx="lift.spark.x" :cy="lift.spark.y" r="3" fill="var(--chart-line)" />
             </svg>
+            <Icon name="right" :size="16" class="c3 chev" />
+            </button>
           </li>
         </ul>
         <button v-if="lifts.length > FIRST" type="button" class="btn sm secondary t-label more" @click="showAll = !showAll">
@@ -136,8 +141,9 @@ const up = computed(() => liftsUp(data.value?.lifts ?? []));
 .stat { display: flex; flex-direction: column; gap: var(--space-2xs); min-width: 0; padding: var(--space-m); border-radius: var(--radius-l); background: var(--color-surface); box-shadow: var(--d-card); }
 .lifts { min-width: 0; }
 .rows { list-style: none; margin: 0; padding: 0; min-width: 0; }
-.lrow { gap: var(--space-m); padding-block: var(--space-s); border-bottom: 1px solid var(--color-border); flex-wrap: nowrap; align-items: center; min-width: 0; }
-.lrow:last-child { border-bottom: 0; }
+.lrow { width: 100%; gap: var(--space-m); padding: var(--space-s) 0; border: 0; border-bottom: 1px solid var(--color-border); background: none; color: inherit; text-align: left; flex-wrap: nowrap; align-items: center; min-width: 0; min-height: var(--control-hit); }
+.rows li:last-child .lrow { border-bottom: 0; }
+.chev { flex: none; margin-left: calc(-1 * var(--space-s)); }
 .ltext { gap: var(--space-2xs); min-width: 0; overflow-wrap: anywhere; }
 .lmax { flex: none; font-variant-numeric: tabular-nums; }
 .spark { flex: none; width: 96px; height: 32px; display: block; }

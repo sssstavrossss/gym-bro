@@ -473,7 +473,7 @@ public static class WorkoutEndpoints
         var numbers = TrainingNumbers.Current;
         var sets = (await RecordSetsAsync(db, userId, exerciseId, null, cancellationToken)).Where(set => set.Date <= today).ToList();
         var from = ProgressMath.WindowStart(today, normalized, sets.Count > 0 ? sets[0].Date : null);
-        var (days, totals) = ExerciseHistory.Of(sets.Where(set => set.Date >= from), numbers);
+        var (days, totals) = ExerciseHistory.Of(sets, exercise.Measure, numbers, from);
         var records = Training.Records.Of(sets, exercise.Measure, numbers);
 
         return Results.Ok(new

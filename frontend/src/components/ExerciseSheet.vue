@@ -1,23 +1,35 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from "vue";
 import BottomSheet from "./BottomSheet.vue";
+import ExerciseNumbers from "./ExerciseNumbers.vue";
 import Icon from "./Icon.vue";
 import MuscleMap from "./MuscleMap.vue";
+import Segmented from "./Segmented.vue";
 import SwipePanels from "./SwipePanels.vue";
 import { getExercise, getExerciseVideos, type ExerciseDetail, type HowToVideo } from "../api";
-import { demoUrl, exerciseFacts, muscleLabel, photoUrl } from "../lib/exercises";
+import { demoUrl, exerciseFacts, muscleLabel, photoUrl, recentExercises } from "../lib/exercises";
 import { VIDEO_SORTS, sortVideos, videoEmbed, videoLength, videoMeta, videoPage, videoThumb, type VideoSort } from "../lib/videos";
 import { exercises } from "../state/exercises";
-import { closeExercise, ui } from "../ui";
+import { workout, workoutHistory } from "../state/workout";
+import { closeExercise, ui, type ExerciseView } from "../ui";
 
-// How to do one exercise: its key points, its muscles, then videos low for the thumb (README → Exercise library → How-to videos),
-// then the steps in a fold. What the list already knows shows at once; the steps and videos load from the API.
-// Without videos the photos take their place. From a workout or the library it opens over that sheet, which stays
-// open under it.
+// One exercise's page: Numbers | How to, switched at the bottom (README → Exercise library → Numbers). Numbers is the
+// chart card and records (ExerciseNumbers.vue). How to is its key points, its muscles, then videos low for the thumb
+// (README → Exercise library → How-to videos), then the steps in a fold. What the list already knows shows at once;
+// the steps and videos load from the API. Without videos the photos take their place. From a workout or the library
+// it opens over that sheet, which stays open under it. Full height, so switching views doesn't move the sheet.
 const under = (sheet: string | null) => sheet === "workout" || sheet === "exercises";
 const open = computed(() => (ui.sheet === "exercise" || (ui.exerciseOver && under(ui.sheet))) && ui.exercise != null);
 watch(() => ui.sheet, (sheet) => { if (!under(sheet)) ui.exerciseOver = false; });
 const item = computed(() => exercises.items.find((entry) => entry.id === ui.exercise) ?? null);
+
+/** Done before: in a workout waiting to send or in History (Train's last year). */
+function done(id: string) {
+  const waiting = workout.pending.map((draft) => ({ exercises: draft.exercises.map((exercise) => exercise.exerciseId) }));
+  return recentExercises([...waiting, ...workoutHistory.rows.filter((row) => row.status !== "skipped")], Infinity).includes(id);
+}
+const view = ref<ExerciseView>("howto");
+const VIEWS = [{ value: "numbers", label: "Numbers", icon: "pulse" }, { value: "howto", label: "How to", icon: "info" }];
 const detail = ref<ExerciseDetail | null>(null);
 const state = ref<"loading" | "ready" | "failed">("loading");
 const broken = reactive(new Set<number>());
@@ -73,6 +85,7 @@ async function load(id: string) {
 }
 
 watch(() => (open.value ? ui.exercise : null), (id) => {
+  if (id) view.value = ui.exerciseView ?? (done(id) ? "numbers" : "howto");
   if (id) void load(id);
   // Closed: the player stops.
   else playing.value = null;
@@ -100,7 +113,7 @@ const stepsLine = computed(() => {
 </script>
 
 <template>
-  <BottomSheet :open="open" :label="shown?.name ?? 'Exercise'" @close="closeExercise">
+  <BottomSheet :open="open" :label="shown?.name ?? 'Exercise'" full @close="closeExercise">
     <template #header>
       <div class="row hdr">
         <div class="col grow">
@@ -110,7 +123,10 @@ const stepsLine = computed(() => {
         <button type="button" class="cbtn" aria-label="Close" @click="closeExercise"><Icon name="x" :size="18" /></button>
       </div>
     </template>
-    <div v-if="shown" class="col body" data-exercise-sheet>
+    <div v-if="shown && view === 'numbers'" class="col body">
+      <ExerciseNumbers :exercise-id="shown.id" :measure="shown.measure" />
+    </div>
+    <div v-else-if="shown" class="col body" data-exercise-sheet>
       <section v-if="detail?.keyPoints?.length" class="col gap-s" aria-labelledby="exercise-points" data-exercise-points>
         <h3 id="exercise-points" class="t-label c2 m0">Key points</h3>
         <ul class="t-body points">
@@ -205,6 +221,9 @@ const stepsLine = computed(() => {
         </a>
       </div>
     </div>
+    <template v-if="shown" #footer>
+      <Segmented v-model="view" label="Show" :options="VIEWS" data-exercise-view />
+    </template>
   </BottomSheet>
 </template>
 

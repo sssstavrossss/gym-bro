@@ -79,6 +79,8 @@ export const ui = reactive({
   exercise: null as string | null,
   /** The how-to is open over the workout sheet, which stays open under it. */
   exerciseOver: false,
+  /** The exercise page's view, as asked for when it opened (null: Numbers when the exercise has been done). */
+  exerciseView: null as ExerciseView | null,
   /** The body area the library sheet opens on (Train's Explore chips). */
   exercisesArea: "all" as ExerciseArea,
   /** The library opens with the search field focused only from Train's search button, so browsing an area doesn't raise the keyboard. */
@@ -234,9 +236,15 @@ export function openExercises(area: ExerciseArea = "all", search = false): void 
   ui.sheet = "exercises";
 }
 
-/** How to do one exercise: photos, muscles and steps. From the workout or the library it opens over it. */
-export function openExercise(id: string): void {
+export type ExerciseView = "numbers" | "howto";
+
+/**
+ * One exercise's page: its numbers, or how to do it (photos, muscles and steps). `view` picks one; without it, Numbers
+ * when the exercise is in your history. From the workout or the library it opens over it.
+ */
+export function openExercise(id: string, view: ExerciseView | null = null): void {
   ui.exercise = id;
+  ui.exerciseView = view;
   if (ui.sheet === "workout" || ui.sheet === "exercises") {
     ui.exerciseOver = true;
     return;

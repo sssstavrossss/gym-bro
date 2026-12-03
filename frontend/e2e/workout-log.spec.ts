@@ -128,6 +128,17 @@ test("A workout: start it, add an exercise, tick off sets, rest, finish, and see
   await expect(page.getByRole("dialog", { name: "Barbell Bench Press - Medium Grip", exact: true })).toHaveCount(0);
   await expect(heading).toBeVisible();
 
+  // The how-to's other half is its numbers, with last time's workout; over the workout being logged, it doesn't open.
+  await fromExerciseMenu(page, id, "how-to");
+  const numbers = page.getByRole("dialog", { name: "Barbell Bench Press - Medium Grip", exact: true });
+  await expect(numbers.getByRole("radio", { name: "How to" })).toHaveAttribute("aria-checked", "true");
+  await numbers.getByRole("radio", { name: "Numbers" }).click();
+  await expect(numbers.locator("[data-exercise-workouts] [data-workout]")).toHaveCount(1);
+  await expect(numbers.locator("[data-exercise-workouts]")).toContainText("60 × 10 · 10");
+  await expect(numbers.locator("[data-exercise-workouts] button[data-workout]")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(heading).toBeVisible();
+
   // Discard throws it away, with Undo.
   await workout.getByRole("button", { name: "Discard" }).click();
   await expect(page.getByRole("button", { name: "Empty workout" })).toBeVisible();
