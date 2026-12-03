@@ -1,0 +1,157 @@
+<script setup lang="ts" generic="P extends string">
+import { ref } from "vue";
+import ProgressStrip from "./ProgressStrip.vue";
+import Segmented from "./Segmented.vue";
+import SwipePanels from "./SwipePanels.vue";
+import type { StripShape } from "../lib/progressWindow";
+import type { Readout } from "../lib/useChartHold";
+
+/**
+ * A chart card (README → Progress on Home): the title with the dates in view, a range row, and swipeable pages, each a
+ * chart you can hold to read, the strip to move through time, and three numbers. The Home Progress card and the
+ * exercise page are both this card; what they chart and count is theirs.
+ *
+ * The head is one line that never changes height from page to page: the title and the dates shorten with "…", and
+ * whatever sits beside them (a page's ⓘ, tools, the action) overhangs the line instead of growing it. Slotted tools
+ * and actions overhang it themselves (a .btn.sm does; see .offc in HomeProgress.vue).
+ */
+export interface ChartStat { label: string; value: string; sub: string }
+
+const props = defineProps<{
+  /** The card's name for screen readers. */
+  label: string;
+  title: string;
+  /** The dates in view; tapping them comes back to now when `moved`. */
+  period: string;
+  moved: boolean;
+  ranges: readonly { value: string; label: string }[];
+  range: string;
+  pages: readonly P[];
+  /** Each page's title, in `pages` order. */
+  names: readonly string[];
+  page: P;
+  start: number;
+  /** Said in place of the pages while there is nothing to show (loading, failed). */
+  message?: string | null;
+  /** A page that can't be hidden or moved (SwipePanels). */
+  lockIndex?: number;
+  /** The pages' name for screen readers, and the label of the cog that chooses them (none without it). */
+  panelsLabel: string;
+  settings?: string;
+  /** The window: one strip per page, its span, the window's length and how far back it is. */
+  strips: Record<P, StripShape>;
+  stripSpan: number;
+  length: number;
+  offset: number;
+  stats: (page: P) => ChartStat[];
+  /** Extra attributes on a page's numbers (test hooks). */
+  statsAttrs?: (page: P) => Record<string, string> | undefined;
+  /** The hold: the readout on the current page, and the ref that wires a page's chart to it. */
+  held: boolean;
+  readout: Readout | null;
+  chartRef: (page: P) => (el: unknown) => void;
+}>();
+const emit = defineEmits<{
+  "update:range": [value: string];
+  now: [];
+  page: [index: number];
+  move: [value: number];
+  settings: [];
+}>();
+defineSlots<{
+  /** Beside the dates (an offline mark). */
+  tools?: () => unknown;
+  /** At the head's end (Weigh in). */
+  action?: () => unknown;
+  /** The current page's ⓘ. */
+  info?: (props: { page: P }) => unknown;
+  /** A page's chart, in the frame the hold reads. */
+  chart: (props: { page: P }) => unknown;
+}>();
+
+const panels = ref<InstanceType<typeof SwipePanels> | null>(null);
+defineExpose({ go: (index: number, behavior?: ScrollBehavior) => panels.value?.go(index, behavior) });
+</script>
+
+<template>
+  <section class="card chart-card" :aria-label="label">
+    <div class="chead head" data-chart-head>
+      <h2 class="section-title panel-title ttl" data-progress-title>{{ title }}</h2>
+      <span v-if="$slots.info" class="over"><slot name="info" :page="page" /></span>
+      <!-- Moved back in time, the dates stand out, and tapping them comes back to now. -->
+      <button
+        v-if="period" type="button" class="t-capn period pbtn" :class="{ moved }" :disabled="!moved"
+        :aria-label="moved ? `${period}. Back to now` : period" data-range-period @click="emit('now')"
+      >{{ period }}</button>
+      <!-- In the head, not the swipe track, so they stay put while the pages move. -->
+      <slot name="tools" />
+      <span class="grow" />
+      <!-- A .btn.sm overhangs the line by itself (.chead in main.css). -->
+      <slot name="action" />
+    </div>
+
+    <Segmented size="compact" label="Chart range" class="full ranges" :model-value="range" :options="[...ranges]" @update:model-value="emit('update:range', $event)" />
+
+    <p v-if="message" class="t-body c2 msg">{{ message }}</p>
+    <SwipePanels
+      v-else
+      ref="panels"
+      :count="pages.length"
+      :lock-index="lockIndex"
+      :start="start"
+      :names="[...names]"
+      :label="panelsLabel"
+      :settings="settings"
+      tight
+      @change="emit('page', $event)"
+      @settings="emit('settings')"
+    >
+      <div v-for="(item, index) in pages" :key="item" class="ppage" :data-page="item" role="group" :aria-label="names[index]" :aria-hidden="item === page ? undefined : 'true'">
+        <div :ref="chartRef(item)" class="chartwrap" :class="{ held: held && item === page }" data-progress-chart>
+          <slot name="chart" :page="item" />
+          <template v-if="readout && item === page">
+            <span class="xline" :style="{ left: `${readout.x}px` }" aria-hidden="true" />
+            <span class="t-capn readout" :style="{ left: `${readout.label}px` }" data-progress-readout>{{ readout.text }}</span>
+          </template>
+        </div>
+        <ProgressStrip :shape="strips[item]" :span="stripSpan" :length="length" :offset="offset" :label="period" @move="emit('move', $event)" />
+        <div class="pstats" v-bind="statsAttrs?.(item) ?? {}">
+          <div v-for="stat in stats(item)" :key="stat.label" class="cell">
+            <span class="t-cap c2">{{ stat.label }}</span>
+            <span class="num" data-num>{{ stat.value }}</span>
+            <span class="t-capn c2">{{ stat.sub }}</span>
+          </div>
+        </div>
+      </div>
+    </SwipePanels>
+  </section>
+</template>
+
+<style scoped>
+/* No bottom padding: the dot strip ends at the card's edge, with its own 6px below the dots. */
+.chart-card { gap: var(--space-m); padding-bottom: 0; min-width: 0; }
+/* One line on every page: nothing wraps, and nothing beside the title makes the line taller. */
+.head { flex-wrap: nowrap; min-width: 0; }
+.ttl { margin: 0; flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.period { flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.pbtn { padding: 0 var(--space-s); background: none; border: 0; color: var(--text-tertiary); cursor: pointer; }
+.pbtn:disabled { cursor: default; opacity: 1; }
+/* Moved back: the dates stand out, and tapping them comes back to now. */
+.pbtn.moved { color: var(--text-primary); }
+/* The ⓘ's 44px target is centred on the title and overhangs the line, as a .btn.sm does, so it takes no height. */
+.over { display: inline-flex; align-items: center; flex: none; margin-block: calc((var(--control-hit) - 1rem) / -2); margin-inline: -10px -12px; }
+/* Five equal ranges, even when a label is wider. */
+.ranges :deep(.seg-btn) { flex: 1 1 0; min-width: 0; }
+.msg { margin: 0; min-height: 200px; display: flex; align-items: center; justify-content: center; }
+.ppage { display: flex; flex-direction: column; gap: var(--space-m); min-width: 0; }
+.pstats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.cell { display: flex; flex-direction: column; align-items: center; gap: var(--space-2xs); min-width: 0; text-align: center; padding: 0 var(--space-xs); }
+.cell + .cell { border-left: 1px solid var(--color-border); }
+.num { font-size: min(1rem, 18px); line-height: 1.15; font-weight: 700; letter-spacing: -0.02em; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.cell .t-capn { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+/* A long press on the chart must not select text or open the callout. Held, it tints so the hold reads. */
+.chartwrap { position: relative; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; border-radius: var(--radius-s); transition: background-color .15s; }
+.chartwrap.held { background: color-mix(in srgb, var(--color-surface-2) 70%, transparent); }
+.xline { position: absolute; top: 0; bottom: 20px; width: 1px; background: var(--text-tertiary); pointer-events: none; }
+.readout { position: absolute; top: 2px; padding: 2px var(--space-s); border-radius: var(--radius-pill); background: var(--color-surface-2); color: var(--text-primary); white-space: nowrap; pointer-events: none; font-variant-numeric: tabular-nums; translate: -50% 0; box-shadow: 0 0 0 1px var(--color-border); }
+</style>
