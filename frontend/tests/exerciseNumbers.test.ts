@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ExerciseDay, ExerciseDaySet } from "../src/api";
 import {
-  axisText, chartDays, pageInfo, pagesFor, readoutOf, recordRows, repLabel, repRows, seriesOf, statsOf, stripOf, valueText, workoutRows,
+  axisText, chartDays, pageInfo, pagesFor, readoutOf, recordRows, repEstimates, repLabel, repRows, seriesOf, statsOf, stripOf, valueText, workoutRows,
 } from "../src/lib/exerciseNumbers";
 import { estimate, type ExerciseRecord } from "../src/lib/records";
 import { NUMBERS } from "../src/lib/trainingNumbers";
@@ -125,6 +125,26 @@ describe("exercise numbers", () => {
     ]);
     // 1 and 5 share a weight but aren't a run.
     expect(reps.map(repLabel)).toEqual(["1 rep", "5 reps", "6–7 reps"]);
+  });
+
+  it("estimates the rep counts not reached yet from the est. max, greyed, never above the record for fewer reps", () => {
+    const max = (value: number) => ({ kind: "estimatedMax" as const, value, workoutId: "c", date: "2026-12-01", kg: 65, reps: 5, rir: 1, seconds: null, metres: null });
+    const upTo = (reps: number, kg: number) => Array.from({ length: reps }, (_, index) => ({ reps: index + 1, kg, setReps: reps, workoutId: "b", date: "2026-11-26" }));
+    // 65 × 5 at RIR 1: 78 kg. 8 reps: 78 × 30 / 38 = 61.58, down to 61.5; past 10 to failure they're rough.
+    expect(repEstimates(upTo(5, 65), [max(78)])).toEqual([
+      { reps: 8, kg: 61.5, rough: false },
+      { reps: 10, kg: 58.5, rough: false },
+      { reps: 12, kg: 55.5, rough: true },
+      { reps: 15, kg: 52, rough: true },
+    ]);
+    // From sets of 10, only 12 and 15 are left; from 15, nothing.
+    expect(repEstimates(upTo(10, 62.5), [max(83.33)]).map((row) => [row.reps, row.kg])).toEqual([[12, 59.5], [15, 55.5]]);
+    expect(repEstimates(upTo(15, 50), [max(75)])).toEqual([]);
+    // An est. max from another set can't put more on 2 reps than 1 rep holds.
+    expect(repEstimates(upTo(1, 60), [max(100)])[0]).toEqual({ reps: 2, kg: 60, rough: false });
+    // No est. max, no estimates; the settings choose the rep counts.
+    expect(repEstimates(upTo(5, 65), [])).toEqual([]);
+    expect(repEstimates(upTo(5, 65), [max(78)], { ...NUMBERS, repEstimatesAt: [6] })).toEqual([{ reps: 6, kg: 65, rough: false }]);
   });
 
   it("lists the window's workouts newest first, with the record each set and the newest against the one before", () => {

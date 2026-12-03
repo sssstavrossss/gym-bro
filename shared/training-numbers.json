@@ -31,6 +31,7 @@
     "mostTimeSession"
   ],
   "repRecordsUpTo": 15,
+  "repEstimatesAt": [2, 3, 5, 8, 10, 12, 15],
   "paceMinMetres": 1000,
   "weekStartsOn": 0,
   "weeksOn": { "planShare": 1, "pauseWeeks": 0, "freeWorkouts": 2 },

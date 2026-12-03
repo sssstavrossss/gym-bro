@@ -246,7 +246,29 @@ export function repRows(rows: readonly RepRecord[]): RepRow[] {
   return out;
 }
 
-export const repLabel = (row: RepRow) => (row.from === row.to ? `${row.from} ${row.from === 1 ? "rep" : "reps"}` : `${row.from}–${row.to} reps`);
+export const repsText = (reps: number) => `${reps} ${reps === 1 ? "rep" : "reps"}`;
+export const repLabel = (row: RepRow) => (row.from === row.to ? repsText(row.from) : `${row.from}–${row.to} reps`);
+
+/** A greyed row under Best weight for reps: what the est. max puts on a rep count no set has reached yet. */
+export interface RepEstimate { reps: number; kg: number; rough: boolean }
+
+/**
+ * The weight for each rep count in `repEstimatesAt` past the most reps done (up to `repRecordsUpTo`), from the est.
+ * max record by Epley the other way round (max × 30 / (30 + reps)), to failure. Rounded down to 0.5 kg, and never
+ * more than the record for the most reps done: more reps can't be put at more weight than fewer reps were.
+ */
+export function repEstimates(repRecords: readonly RepRecord[], records: readonly ExerciseRecord[], numbers: TrainingNumbers = NUMBERS): RepEstimate[] {
+  const max = records.find((record) => record.kind === "estimatedMax")?.value;
+  const top = repRecords.reduce<RepRecord | null>((held, row) => (!held || row.reps > held.reps ? row : held), null);
+  if (max == null || max <= 0 || !top) return [];
+  return numbers.repEstimatesAt
+    .filter((reps) => reps > top.reps && reps <= numbers.repRecordsUpTo)
+    .map((reps) => ({
+      reps,
+      kg: Math.min(top.kg, Math.floor(((max * 30) / (30 + reps)) * 2) / 2),
+      rough: reps > numbers.estimatedMax.roughAbove,
+    }));
+}
 
 /** One workout in the list: its sets in short ("65 × 12 · 11 · 10"), its headline value, and its trophy. */
 export interface WorkoutRow {

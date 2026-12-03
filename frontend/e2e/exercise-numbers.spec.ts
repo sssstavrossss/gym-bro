@@ -95,6 +95,15 @@ test("A lift on Progress opens its page on Numbers: a page per record, records, 
 
   // Best weight for reps: 105 for up to 6.
   await expect(sheet.locator("[data-exercise-reps]")).toContainText("105 kg");
+  // Then the rep counts not reached yet, greyed, from the est. max of 133 (105 × 6 at RIR 2): 8, 10, 12 and 15 reps.
+  const guesses = sheet.locator("[data-exercise-reps] [data-rep-estimate]");
+  await expect(guesses).toHaveCount(4);
+  await expect(guesses.nth(0)).toContainText("8 reps");
+  await expect(guesses.nth(0)).toContainText("estimate");
+  await expect(guesses.nth(0)).toContainText("105 kg");
+  await expect(guesses.nth(1)).toContainText("99.5 kg");
+  await expect(guesses.nth(3)).toContainText("rough estimate");
+  await expect(guesses.nth(3)).toContainText("88.5 kg");
 
   // The workouts, newest first, each with what it set; the newest against the one before.
   const rows = sheet.locator("[data-exercise-workouts] [data-workout]");
