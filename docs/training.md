@@ -154,6 +154,28 @@ Designed so other kinds of training need no migration later.
 - **Set:** session, exercise, block, order, type (warm-up, working, drop). The measured fields are nullable: reps, kg, RIR, seconds, metres, calories. Plus done-at.
 - Everything is scoped by the caller's `oid`. Sessions are logged offline-first and synced like the rest of the app.
 
+## Workout numbers (agreed 2026-12-03)
+
+The numbers behind #257 (strength, 1RM, totals), #260 (a richer Workout done) and a new Home card. They are built in steps, each on the last: (1) the numbers, (2) an exercise page, (3) Workout done, (4) the Home card. Step 1 has no screens of its own.
+
+- **One place for every threshold.** `shared/training-numbers.json` holds them; the API embeds it (`Training/TrainingNumbers.cs`) and the app imports it (`lib/trainingNumbers.ts`), so the two can't disagree. The rules are plain functions that take it, so a value can change, or later become a person's setting, without a change to them. `shared/training-numbers.cases.json` holds worked examples that both test suites check (`WorkoutNumbersTests`, `tests/workoutNumbers.test.ts`).
+- **Estimated max** stays Epley with RIR, kg × (1 + (reps + RIR) / 30), for working sets of 1–20 reps (`maxReps`). It now comes with a **range**: ±3% up to 5 reps to failure (reps + RIR), ±5% to 10, ±8% to 15, ±12% beyond (`spreads`), and it's **rough** past 10 (`roughAbove`). The equations hold up to about 5–10 reps to failure and drift past that (LeSuer et al. 1997; Reynolds et al. 2008), and sets of 11–15 are common. Days and bests are still compared on the middle value: in the same rep range the error is about the same each time, so the trend is fair. The widths are a reading of that research, not measured; they're settings.
+- **Records** by what an exercise measures (`records`):
+  - weight × reps: est. max, heaviest, rep records, best set (kg × reps), best workout (kg × reps);
+  - reps (body weight): most reps in a set and in a workout. Body-weight moves count reps only for now; `bodyWeightShares` (a share of trend weight per exercise, about 64% for a push-up and 100% for a pull-up or dip) is there for later, empty;
+  - time: longest set, most time in a workout;
+  - distance and time: longest distance, longest time, best pace (seconds per km, sets of 1 km or more, `paceMinMetres`);
+  - weight × distance: heaviest, longest distance.
+
+  A set's record needs a ticked working set: no warm-ups and no drop sets. A workout's record adds up every set that counts, drop sets included. The first time is the baseline, a kind never held before isn't a record, and a tie keeps the first.
+- **Rep records** are exact, with no formula: for each N up to 15 (`repRecordsUpTo`), the most weight on a set of N reps or more, so a set of 65 × 12 also stands for 65 × 10 and the table never goes down. A workout's rep record is the set's own rep count, when it lifts more than the best for it.
+- **One record announced.** A workout can set several at once on one exercise; only the first in `announce` is announced (est. max, heaviest, rep record, best set, best workout, then the others), and the rest are listed where the exercise's numbers are shown. Hevy keeps its rep-count "set records" apart from the records it announces in the same way. May be revised.
+- **Compared with last time** (`lib/compareLast.ts`, on the phone so it works offline from `previous`): the changes in the heaviest weight, reps, sets, time, distance, pace and the best set's estimated max, and a verdict. Lifts go by estimated max, so more weight for fewer reps can be "about the same"; then the weight, then reps. Body-weight moves go by reps, holds by time, runs by distance and, at about the same distance, by pace; carries by weight, then distance. A change within 1% (`sameWithin`, as a dropping lift) is the same.
+- **Volume** leads with working sets, per muscle as This week counts them: sets close to failure track growth better than kg moved (Baz-Valle et al. 2022; Schoenfeld et al. 2017). kg × reps is shown per exercise or as a week's total, never compared across exercises.
+- **Weeks** start on Monday (`weekStartsOn`). Each has its workouts done (a skip isn't one), the plan's days in it, the workouts it needs, and its sets, reps, kg × reps, distance and time trained (start to end).
+- **Weeks on plan** is how many weeks in a row reached the plan's days: all of them (`planShare` 1), with any workout done counting toward them, a lighter week counting as any other, and extras not carrying over. It counts back to the plan's first week, whose days before the start don't count. A missed week ends it (`pauseWeeks` 0 carries none). This week only ever adds once it has its days, and never ends the run. With no plan it's **active weeks**: weeks with at least 2 workouts (`freeWorkouts`), so rest days never break it. Weekly targets that treat a rest day as part of the plan, rather than daily streaks, are the gentler design (most of that evidence is from design writing, not studies).
+- **Where it's worked out.** The API: records so far on `GET /api/workouts/previous` (`records`), an exercise's numbers on `GET /api/workouts/exercises/{id}`, weeks and the run on `GET /api/workouts/weeks`. The phone: new records and the comparison with last time for a workout just done.
+
 ## Phases
 
 1. Tabs, data model, exercise library (browse, search, how-to).

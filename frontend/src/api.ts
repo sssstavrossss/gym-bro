@@ -6,7 +6,8 @@ import type { ImportSource, RecipeImportResult } from "./lib/recipeImport";
 import { kg as formatKg } from "./lib/format";
 import { dispositionName } from "./lib/download";
 import type { LookupStatus } from "./lib/barcode";
-import type { ExerciseItem } from "./lib/exercises";
+import type { ExerciseItem, ExerciseMeasure } from "./lib/exercises";
+import type { Estimate, ExerciseRecords } from "./lib/records";
 import type { Plan, PlanAnswers, PlanExercise, PlanPreview } from "./lib/plan";
 import type { TrainingSettings } from "./lib/training";
 import type { LiftProgress } from "./lib/strength";
@@ -731,6 +732,66 @@ export async function getSwaps(exerciseId: string): Promise<SwapsResponse> {
 /** Sets per muscle this week, for Progress → Strength. Kept for offline use, like Progress. */
 export async function getMuscles(): Promise<MusclesResponse> {
   return cachedJson("/api/workouts/muscles");
+}
+
+/** A workout of one exercise: its totals, best set by estimated max (with its range), heaviest weight and best pace. */
+export interface ExerciseDay {
+  workoutId: string;
+  date: string;
+  sets: number;
+  reps: number;
+  volumeKg: number;
+  seconds: number;
+  metres: number;
+  best: { kg: number; reps: number; rir: number | null; estimate: Estimate } | null;
+  heaviest: number | null;
+  bestPace: number | null;
+}
+
+/** One exercise's numbers (`GET /api/workouts/exercises/{id}`): records so far, and a row per workout in the range. */
+export interface ExerciseNumbersResponse extends ExerciseRecords {
+  exerciseId: string;
+  measure: ExerciseMeasure;
+  range: string;
+  from: string;
+  to: string;
+  days: ExerciseDay[];
+  totals: { workouts: number; sets: number; reps: number; volumeKg: number; seconds: number; metres: number };
+}
+
+/** Kept for offline use, like Progress. */
+export async function getExerciseNumbers(exerciseId: string, range: string): Promise<ExerciseNumbersResponse> {
+  return cachedJson(`/api/workouts/exercises/${encodeURIComponent(exerciseId)}?range=${encodeURIComponent(range)}`);
+}
+
+/** One week of training: workouts against what it needs to count, and its totals (seconds is time trained). */
+export interface TrainingWeek {
+  start: string;
+  workouts: number;
+  /** The plan's days in the week; null before a plan or with none. */
+  planned: number | null;
+  needed: number;
+  met: boolean;
+  sets: number;
+  reps: number;
+  volumeKg: number;
+  metres: number;
+  seconds: number;
+}
+
+/** Training by the week (`GET /api/workouts/weeks`) and the run of weeks on plan, or active weeks with no plan. */
+export interface TrainingWeeksResponse {
+  range: string;
+  from: string;
+  to: string;
+  plan: { days: number; startDate: string } | null;
+  weeks: TrainingWeek[];
+  run: { kind: "plan" | "free"; weeks: number; pauses: number; thisWeekDone: number; thisWeekNeeded: number };
+}
+
+/** Kept for offline use, like Progress. */
+export async function getTrainingWeeks(range: string): Promise<TrainingWeeksResponse> {
+  return cachedJson(`/api/workouts/weeks?range=${encodeURIComponent(range)}`);
 }
 
 export interface NutrientWeekResponse {
@@ -1651,6 +1712,8 @@ export interface PreviousSets {
   earlier?: { workoutId: string; date: string; sets: SavedSet[] } | null;
   /** The best working set so far by estimated max (personal records). Missing from copies kept before it was added. */
   best?: { workoutId: string; date: string; kg: number; reps: number; rir: number | null; estimatedMax: number } | null;
+  /** Every record so far and the rep records (lib/records.ts). Missing from copies kept before it was added. */
+  records?: ExerciseRecords;
 }
 
 /** Saves a whole workout under the app's own id. Sent again, it replaces the first copy. */

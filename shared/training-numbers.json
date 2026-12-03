@@ -1,0 +1,38 @@
+{
+  "estimatedMax": {
+    "maxReps": 20,
+    "roughAbove": 10,
+    "spreads": [
+      { "toFailure": 5, "spread": 0.03 },
+      { "toFailure": 10, "spread": 0.05 },
+      { "toFailure": 15, "spread": 0.08 },
+      { "toFailure": 30, "spread": 0.12 }
+    ]
+  },
+  "sameWithin": 0.01,
+  "records": {
+    "weight_reps": ["estimatedMax", "heaviest", "repRecord", "bestSet", "bestSession"],
+    "reps": ["mostReps", "mostRepsSession"],
+    "time": ["longestTime", "mostTimeSession"],
+    "distance_time": ["longestDistance", "longestTime", "bestPace"],
+    "weight_distance": ["heaviest", "longestDistance"]
+  },
+  "announce": [
+    "estimatedMax",
+    "heaviest",
+    "repRecord",
+    "bestSet",
+    "bestSession",
+    "mostReps",
+    "mostRepsSession",
+    "bestPace",
+    "longestDistance",
+    "longestTime",
+    "mostTimeSession"
+  ],
+  "repRecordsUpTo": 15,
+  "paceMinMetres": 1000,
+  "weekStartsOn": 0,
+  "weeksOn": { "planShare": 1, "pauseWeeks": 0, "freeWorkouts": 2 },
+  "bodyWeightShares": {}
+}

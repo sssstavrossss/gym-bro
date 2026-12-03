@@ -1,6 +1,6 @@
 import { fileURLToPath, URL } from "node:url";
 import vue from "@vitejs/plugin-vue";
-import { loadEnv } from "vite";
+import { loadEnv, searchForWorkspaceRoot } from "vite";
 import { defineConfig } from "vitest/config";
 import { serviceWorker } from "./sw/plugin";
 
@@ -23,6 +23,8 @@ export default defineConfig(({ mode }) => {
       environment: "node",
     },
     server: {
+      // shared/ holds what the app and the API both read (training-numbers.json), outside frontend/.
+      fs: { allow: [searchForWorkspaceRoot(process.cwd()), "../shared"] },
       host: "127.0.0.1",
       port: 5173,
       strictPort: true,

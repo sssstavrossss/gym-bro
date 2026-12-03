@@ -1,0 +1,114 @@
+namespace GymBro.Api.Training;
+
+/// <summary>A done workout as the week totals read it. <see cref="Seconds"/> is start to end, null without both.</summary>
+public sealed record WeekWorkout(DateOnly Date, int? Seconds, int Sets, int Reps, decimal VolumeKg, decimal Metres);
+
+/// <summary>The plan's training days (0 = Monday) and the day it began.</summary>
+public sealed record PlanDays(IReadOnlyList<int> Weekdays, DateOnly StartDate);
+
+/// <summary>
+/// One week, from <see cref="Start"/>: workouts done, the plan's days in it (null before a plan or with none), the
+/// workouts it needs to count, whether it has them (this week: so far), and its totals.
+/// </summary>
+public sealed record TrainingWeek(DateOnly Start, int Workouts, int? Planned, int Needed, bool Met, int Sets, int Reps, decimal VolumeKg, decimal Metres, int Seconds);
+
+/// <summary>
+/// Weeks on plan (<see cref="Kind"/> "plan"), or active weeks with no plan ("free"): how many weeks in a row counted,
+/// and the missed weeks the run carried. This week only ever adds to it.
+/// </summary>
+public sealed record WeeksRun(string Kind, int Weeks, int Pauses, int ThisWeekDone, int ThisWeekNeeded);
+
+/// <summary>
+/// Training by the week (docs/training.md → Workout numbers). Weeks start on <see cref="TrainingNumbers.WeekStartsOn"/>.
+/// A plan week counts when <see cref="WeeksOnSettings.PlanShare"/> of its days are done; any workout done counts
+/// toward them, a skip doesn't. With no plan a week counts at <see cref="WeeksOnSettings.FreeWorkouts"/>.
+/// </summary>
+public static class TrainingWeeks
+{
+    public const string PlanRun = "plan";
+    public const string FreeRun = "free";
+
+    /// <summary>Every week from <paramref name="from"/>'s to today's, oldest first, empty weeks included.</summary>
+    public static IReadOnlyList<TrainingWeek> Of(IEnumerable<WeekWorkout> workouts, DateOnly from, DateOnly today, PlanDays? plan, TrainingNumbers numbers)
+    {
+        var byWeek = workouts.GroupBy(workout => numbers.WeekStart(workout.Date)).ToDictionary(week => week.Key, week => week.ToList());
+        var weeks = new List<TrainingWeek>();
+        for (var start = numbers.WeekStart(from); start <= today; start = start.AddDays(7))
+        {
+            var done = byWeek.GetValueOrDefault(start) ?? [];
+            var planned = Planned(start, plan, numbers);
+            var needed = Needed(planned, numbers);
+            weeks.Add(new TrainingWeek(
+                start,
+                done.Count,
+                planned,
+                needed,
+                done.Count >= needed,
+                done.Sum(workout => workout.Sets),
+                done.Sum(workout => workout.Reps),
+                done.Sum(workout => workout.VolumeKg),
+                done.Sum(workout => workout.Metres),
+                done.Sum(workout => workout.Seconds ?? 0)));
+        }
+
+        return weeks;
+    }
+
+    /// <summary>
+    /// The run up to today. With a plan it counts back to the plan's first week; a week of the plan's start with
+    /// none of its days left neither counts nor ends it. A missed week ends the run unless it can carry another
+    /// pause. This week adds once it counts, and never ends the run.
+    /// </summary>
+    public static WeeksRun Run(IEnumerable<DateOnly> done, DateOnly today, PlanDays? plan, TrainingNumbers numbers)
+    {
+        var perWeek = done.Where(day => day <= today).GroupBy(numbers.WeekStart).ToDictionary(week => week.Key, week => week.Count());
+        var thisWeek = numbers.WeekStart(today);
+        var first = plan is not null ? numbers.WeekStart(plan.StartDate) : perWeek.Count > 0 ? perWeek.Keys.Min() : thisWeek;
+        int Done(DateOnly start) => perWeek.GetValueOrDefault(start);
+
+        var thisPlanned = Planned(thisWeek, plan, numbers);
+        var thisNeeded = Needed(thisPlanned, numbers);
+        var weeks = Done(thisWeek) >= thisNeeded && thisPlanned != 0 ? 1 : 0;
+        var pauses = 0;
+        var carried = 0;
+        for (var start = thisWeek.AddDays(-7); start >= first; start = start.AddDays(-7))
+        {
+            var planned = Planned(start, plan, numbers);
+            if (plan is not null && planned == 0)
+            {
+                continue;
+            }
+
+            if (Done(start) >= Needed(planned, numbers))
+            {
+                weeks++;
+                carried = pauses;
+            }
+            else if (pauses < numbers.WeeksOn.PauseWeeks)
+            {
+                pauses++;
+            }
+            else
+            {
+                break;
+            }
+        }
+
+        return new WeeksRun(plan is null ? FreeRun : PlanRun, weeks, weeks > 0 ? carried : 0, Done(thisWeek), thisNeeded);
+    }
+
+    /// <summary>The plan's days in the week from <paramref name="start"/> on or after the plan began; null with no plan or before it.</summary>
+    public static int? Planned(DateOnly start, PlanDays? plan, TrainingNumbers numbers)
+    {
+        if (plan is null || start.AddDays(6) < plan.StartDate)
+        {
+            return null;
+        }
+
+        return plan.Weekdays.Distinct().Count(weekday => start.AddDays((weekday - numbers.WeekStartsOn + 7) % 7) >= plan.StartDate);
+    }
+
+    /// <summary>Workouts a week needs to count: a share of the plan's days (at least one), or the free number.</summary>
+    public static int Needed(int? planned, TrainingNumbers numbers) =>
+        planned is int days ? Math.Max(1, (int)Math.Ceiling(days * numbers.WeeksOn.PlanShare)) : numbers.WeeksOn.FreeWorkouts;
+}
