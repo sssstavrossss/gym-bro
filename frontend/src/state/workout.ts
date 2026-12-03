@@ -1,5 +1,5 @@
 import { computed, markRaw, reactive } from "vue";
-import { ApiError, deleteWorkout, getPreviousSets, getWorkout, listWorkouts, putWorkout, ServerUnreachable, type DescribedWorkoutExercise, type PreviousSets, type WorkoutSummary } from "../api";
+import { ApiError, deleteWorkout, getExerciseNumbers, getPreviousSets, getWorkout, listWorkouts, putWorkout, ServerUnreachable, type DescribedWorkoutExercise, type PreviousSets, type WorkoutSummary } from "../api";
 import { describedExercises } from "../lib/describeWorkout";
 import { recentExercises } from "../lib/exercises";
 import { addDays, todayInZone } from "../lib/dates";
@@ -31,6 +31,7 @@ import { targetOf, weekSets, type PlanExercise, type UpNext } from "../lib/plan"
 import type { RepeatSource } from "../lib/train";
 import { loadStep, loadTargetOf, suggestLoad, suggestMore, type LoadSuggestion, type LoadTarget, type MoreSuggestion } from "../lib/progression";
 import { newBests, type NewBest } from "../lib/records";
+import { beforeFromDays, nextLine, type Before } from "../lib/workoutDone";
 import { warmupRamp, workingKg } from "../lib/warmup";
 import { carryOn } from "../lib/timeline";
 import { fitSets, MAX_EVERY, MAX_EXTRA_REPS, MAX_MINUTES, MIN_MINUTES, newTimed, nextRoundSet, plannedRounds, stopped, type BlockFormat, type TimedState } from "../lib/timed";
@@ -51,11 +52,18 @@ export const workout = reactive({
   previous: {} as Record<string, PreviousSets | null>,
   /** The workout just finished, for the summary. */
   summary: null as DraftWorkout | null,
-  /** The finished workout's new personal records, for the summary. */
-  bests: [] as NewBest[],
+  /** Last time per exercise of the workout just finished, kept at the finish for Workout done (lib/workoutDone.ts). Not in it: not known. */
+  before: {} as Record<string, PreviousSets | null>,
   saving: false,
   /** A past workout open to edit, or a new one being logged afterwards. The sheet edits it instead of the live one. */
-  past: null as null | { draft: DraftWorkout; isNew: boolean },
+  past: null as null | {
+    draft: DraftWorkout;
+    isNew: boolean;
+    /** Opened on its summary (Workout done), from the history; Edit goes on to edit it. */
+    review?: boolean;
+    /** For the summary: last time per exercise, from its numbers. Not in it: not known. */
+    before?: Record<string, Before | undefined>;
+  },
 });
 
 /** Train's history: the last year of workouts, newest first. */
@@ -123,7 +131,7 @@ export function forgetQuickTimes(): void {
 export function readyQuickAdd(): void {
   if (workout.active) return;
   workout.summary = null;
-  workout.bests = [];
+  workout.before = {};
   forgetQuickTimes();
 }
 
@@ -141,7 +149,7 @@ export function quickStart(now = new Date()): DraftWorkout {
 export function startWorkout(now = new Date()): DraftWorkout {
   if (workout.active) return workout.active;
   workout.summary = null;
-  workout.bests = [];
+  workout.before = {};
   const startedAt = quickTimes.timesSet && quickTimes.startedAt ? quickTimes.startedAt : now.toISOString();
   workout.active = {
     id: newId(),
@@ -765,7 +773,7 @@ export async function finishWorkout(now = new Date()): Promise<"saved" | "waitin
   // A refused workout stays open, so nothing typed is lost.
   if (outcome !== "failed") {
     workout.summary = done;
-    workout.bests = newBests(done.exercises, (id) => workout.previous[id]?.best);
+    workout.before = Object.fromEntries(done.exercises.flatMap((exercise) => (exercise.exerciseId in workout.previous ? [[exercise.exerciseId, workout.previous[exercise.exerciseId]]] : [])));
     workout.active = null;
     save();
     for (const exercise of done.exercises) delete workout.previous[exercise.exerciseId];
@@ -794,7 +802,32 @@ export async function sendPendingWorkouts(): Promise<number> {
 
 export function closeSummary(): void {
   workout.summary = null;
-  workout.bests = [];
+  workout.before = {};
+}
+
+/**
+ * Next time's line for an exercise on Workout done: the load or reps suggested from this workout's sets, with last
+ * time's as the one before (as the set table does from the last two). "" when nothing applies.
+ */
+export function doneNext(exercise: Pick<DraftExercise, "exerciseId" | "target" | "part">, sets: readonly DraftSet[]): string {
+  const item = exerciseItem(exercise.exerciseId);
+  if (!item || exercise.part) return "";
+  const planned = exercise.target ? null : plannedRange(exercise.exerciseId);
+  const target = loadTargetOf(exercise.target, item.measure, item.mechanic, sets, planned);
+  const load = target ? suggestLoad(sets, workout.before[exercise.exerciseId]?.sets ?? null, target, item.equipment) : null;
+  const more = !load && item.category === "strength" && !(item.measure === "weight_reps" && loadStep(item.equipment) != null)
+    ? suggestMore(sets, exercise.target, item.measure, item.mechanic, planned)
+    : null;
+  return nextLine(load, more);
+}
+
+/** Workout done's Edit: the workout just finished opens to edit, as from the history. False when it can't (not sent yet, or offline). */
+export async function editDone(): Promise<boolean> {
+  const done = workout.summary;
+  if (!done || workout.pending.some((item) => item.id === done.id)) return false;
+  if (!(await openPast(done.id))) return false;
+  closeSummary();
+  return true;
 }
 
 /** After a workout is saved, changed or deleted: the history, and the plan's place in its sequence. */
@@ -819,16 +852,37 @@ export async function loadHistory(): Promise<void> {
   }
 }
 
-/** Opens a saved workout to edit. False when it can't be loaded (offline and never opened). */
-export async function openPast(id: string): Promise<boolean> {
+/**
+ * Opens a saved workout: on its summary (`review`, from the history and the exercise page; Edit goes on to edit it),
+ * or to edit. False when it can't be loaded (offline and never opened).
+ */
+export async function openPast(id: string, review = false): Promise<boolean> {
   try {
     const saved = await getWorkout(id);
-    workout.past = { draft: fromSaved(saved), isNew: false };
+    const draft = fromSaved(saved);
+    // A skipped one has nothing to sum up: it opens to edit, where ticking sets saves it as done.
+    const summed = review && draft.exercises.length > 0;
+    // The summary opens whole: each exercise's numbers first, all at once (kept for offline, like the exercise page).
+    const before = summed ? await pastBefore(draft) : undefined;
+    workout.past = { draft, isNew: false, review: summed, before };
     for (const exercise of workout.past.draft.exercises) void loadPrevious(exercise.exerciseId);
     return true;
   } catch {
     return false;
   }
+}
+
+async function pastBefore(draft: DraftWorkout): Promise<Record<string, Before | undefined>> {
+  const ids = [...new Set(draft.exercises.map((exercise) => exercise.exerciseId))];
+  const found = await Promise.all(ids.map(async (id) => {
+    try {
+      const answer = await getExerciseNumbers(id, "all");
+      return [id, beforeFromDays(answer.days, draft.id, answer.measure)] as const;
+    } catch {
+      return [id, undefined] as const;
+    }
+  }));
+  return Object.fromEntries(found);
 }
 
 /** Starts logging a workout afterwards: on the day given (the day Today shows), else today. Never a future day. */

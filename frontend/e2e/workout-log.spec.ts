@@ -168,8 +168,11 @@ test("History: open a past workout to edit it, delete it with Undo, and log one 
   const row = history.locator(`[data-workout-row="${id}"]`);
   await expect(row).toContainText("Barbell Squat · 2 sets · 1,000 kg");
 
-  // Edit: untick a set and save.
+  // Opened from the history, it shows on its summary; Edit goes on to edit it: untick a set and save.
   await row.click();
+  const review = page.getByRole("dialog", { name: "Workout" });
+  await expect(review.locator("[data-workout-summary]")).toContainText("100 kg × 5, 5");
+  await review.locator("[data-done-edit]").click();
   const sheet = page.getByRole("dialog", { name: "Edit workout" });
   await expect(sheet.locator("[data-past-workout]")).toBeVisible();
   await sheet.getByRole("button", { name: "Set 2 done" }).click();
@@ -179,6 +182,7 @@ test("History: open a past workout to edit it, delete it with Undo, and log one 
 
   // Delete, then Undo brings it back under the same id.
   await row.click();
+  await page.locator("[data-done-edit]").click();
   await page.getByRole("dialog", { name: "Edit workout" }).getByRole("button", { name: "Delete" }).click();
   await expect(row).toHaveCount(0);
   await page.locator(".toast").getByRole("button", { name: "Undo" }).click();

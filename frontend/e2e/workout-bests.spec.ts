@@ -78,8 +78,12 @@ test("beating an exercise's best estimated max says so on the card and in the su
   await workout.getByRole("button", { name: /^End now/ }).click();
   await workout.getByRole("alertdialog").getByRole("button", { name: "End workout" }).click();
   const summary = page.getByRole("dialog", { name: "Workout done" });
-  await expect(summary.locator("[data-bests-count]")).toHaveText("1 new best");
-  await expect(summary.locator("[data-new-best]")).toHaveText("New best: est. max 93.5 kg, up 9.5 kg");
+  // Workout done announces the record, and the exercise's row carries its trophy.
+  const card = summary.locator("[data-record-card]");
+  await expect(card).toContainText("New est. max · Barbell Bench Press");
+  await expect(card).toContainText("93.5 kg");
+  await expect(card).toContainText("up 9.5 kg");
+  await expect(summary.locator(`[data-done-exercise="${bench}"] [data-done-record]`)).toContainText("Est. max");
 
   const previous = await (await page.request.get(`/api/workouts/previous?exercise=${bench}`, { headers: headers(oid) })).json();
   expect(previous.exercises[bench].best).toMatchObject({ kg: 70, reps: 8, rir: 2, estimatedMax: 93.33 });

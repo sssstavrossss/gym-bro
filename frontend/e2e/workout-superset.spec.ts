@@ -101,6 +101,8 @@ test("two exercises done as a superset rest after each round and save as one blo
 
   // Opened again from the history, it is still a superset, and can be split.
   await page.locator(`[data-workout-row="${list[0].id}"]`).click();
+  // History opens the workout on its summary; Edit goes on to its editor.
+  await page.locator("[data-done-edit]").click();
   const sheet = page.getByRole("dialog", { name: "Edit workout" });
   const pastGroup = sheet.locator("[data-superset]");
   await expect(pastGroup).toHaveCount(1);
