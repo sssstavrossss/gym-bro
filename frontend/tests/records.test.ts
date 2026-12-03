@@ -40,7 +40,7 @@ describe("new bests", () => {
     );
     // 60 × 10 at 2 in reserve is 84; 65 × 8 at 2 in reserve is 86.67; the unticked 80 × 10 doesn't count.
     expect(found).toEqual([{ exerciseId: "bench", kg: 65, reps: 8, rir: 2, estimatedMax: 86.67, was: 80 }]);
-    expect(newBestLine(found[0])).toBe("est. max 86.5 kg, up 6.5");
+    expect(newBestLine(found[0])).toBe("est. max 86.5 kg, up 6.5 kg");
   });
 
   it("doesn't call a first time or a tie a record", () => {

@@ -1,0 +1,595 @@
+{
+  "$about": "Worked examples the API (WorkoutNumbersTests) and the app (tests/workoutNumbers.test.ts) both check, so the two can't drift apart. Values follow shared/training-numbers.json.",
+  "estimates": [
+    {
+      "set": {
+        "type": "working",
+        "kg": 100,
+        "reps": 5,
+        "rir": 2
+      },
+      "expect": {
+        "value": 123.33,
+        "low": 117.16,
+        "high": 129.5,
+        "toFailure": 7,
+        "rough": false
+      }
+    },
+    {
+      "set": {
+        "type": "working",
+        "kg": 100,
+        "reps": 10,
+        "rir": null
+      },
+      "expect": {
+        "value": 133.33,
+        "low": 126.66,
+        "high": 140,
+        "toFailure": 10,
+        "rough": false
+      }
+    },
+    {
+      "set": {
+        "type": "working",
+        "kg": 65,
+        "reps": 12,
+        "rir": 1
+      },
+      "expect": {
+        "value": 93.17,
+        "low": 85.72,
+        "high": 100.62,
+        "toFailure": 13,
+        "rough": true
+      }
+    },
+    {
+      "set": {
+        "type": "working",
+        "kg": 140,
+        "reps": 3,
+        "rir": 0
+      },
+      "expect": {
+        "value": 154,
+        "low": 149.38,
+        "high": 158.62,
+        "toFailure": 3,
+        "rough": false
+      }
+    },
+    {
+      "set": {
+        "type": "working",
+        "kg": 40,
+        "reps": 20,
+        "rir": 4
+      },
+      "expect": {
+        "value": 72,
+        "low": 63.36,
+        "high": 80.64,
+        "toFailure": 24,
+        "rough": true
+      }
+    },
+    {
+      "set": {
+        "type": "working",
+        "kg": 60,
+        "reps": 21,
+        "rir": 0
+      },
+      "expect": null
+    },
+    {
+      "set": {
+        "type": "drop",
+        "kg": 60,
+        "reps": 8,
+        "rir": 0
+      },
+      "expect": null
+    },
+    {
+      "set": {
+        "type": "working",
+        "kg": null,
+        "reps": 8,
+        "rir": null
+      },
+      "expect": null
+    }
+  ],
+  "weekStarts": [
+    {
+      "day": "2026-12-03",
+      "expect": "2026-11-30"
+    },
+    {
+      "day": "2026-11-30",
+      "expect": "2026-11-30"
+    },
+    {
+      "day": "2026-12-06",
+      "expect": "2026-11-30"
+    },
+    {
+      "day": "2026-12-07",
+      "expect": "2026-12-07"
+    }
+  ],
+  "records": [
+    {
+      "name": "bench press over four workouts: warm-ups, drop sets and unticked sets hold no set record; the drop set adds to the workout's total; a tie keeps the first",
+      "measure": "weight_reps",
+      "sets": [
+        {
+          "workoutId": "00000000-0000-0000-0000-00000000000a",
+          "date": "2026-11-12",
+          "type": "warmup",
+          "done": true,
+          "kg": 40,
+          "reps": 10,
+          "rir": null,
+          "seconds": null,
+          "metres": null
+        },
+        {
+          "workoutId": "00000000-0000-0000-0000-00000000000a",
+          "date": "2026-11-12",
+          "type": "working",
+          "done": true,
+          "kg": 60,
+          "reps": 12,
+          "rir": 2,
+          "seconds": null,
+          "metres": null
+        },
+        {
+          "workoutId": "00000000-0000-0000-0000-00000000000a",
+          "date": "2026-11-12",
+          "type": "working",
+          "done": true,
+          "kg": 60,
+          "reps": 11,
+          "rir": 1,
+          "seconds": null,
+          "metres": null
+        },
+        {
+          "workoutId": "00000000-0000-0000-0000-00000000000a",
+          "date": "2026-11-12",
+          "type": "working",
+          "done": true,
+          "kg": 60,
+          "reps": 10,
+          "rir": 1,
+          "seconds": null,
+          "metres": null
+        },
+        {
+          "workoutId": "00000000-0000-0000-0000-00000000000b",
+          "date": "2026-11-19",
+          "type": "working",
+          "done": true,
+          "kg": 62.5,
+          "reps": 12,
+          "rir": 2,
+          "seconds": null,
+          "metres": null
+        },
+        {
+          "workoutId": "00000000-0000-0000-0000-00000000000b",
+          "date": "2026-11-19",
+          "type": "working",
+          "done": true,
+          "kg": 62.5,
+          "reps": 11,
+          "rir": 1,
+          "seconds": null,
+          "metres": null
+        },
+        {
+          "workoutId": "00000000-0000-0000-0000-00000000000b",
+          "date": "2026-11-19",
+          "type": "working",
+          "done": true,
+          "kg": 62.5,
+          "reps": 10,
+          "rir": 1,
+          "seconds": null,
+          "metres": null
+        },
+        {
+          "workoutId": "00000000-0000-0000-0000-00000000000c",
+          "date": "2026-11-26",
+          "type": "working",
+          "done": true,
+          "kg": 65,
+          "reps": 10,
+          "rir": 2,
+          "seconds": null,
+          "metres": null
+        },
+        {
+          "workoutId": "00000000-0000-0000-0000-00000000000c",
+          "date": "2026-11-26",
+          "type": "working",
+          "done": true,
+          "kg": 65,
+          "reps": 9,
+          "rir": 1,
+          "seconds": null,
+          "metres": null
+        },
+        {
+          "workoutId": "00000000-0000-0000-0000-00000000000c",
+          "date": "2026-11-26",
+          "type": "working",
+          "done": true,
+          "kg": 65,
+          "reps": 8,
+          "rir": 1,
+          "seconds": null,
+          "metres": null
+        },
+        {
+          "workoutId": "00000000-0000-0000-0000-00000000000d",
+          "date": "2026-12-03",
+          "type": "working",
+          "done": true,
+          "kg": 65,
+          "reps": 12,
+          "rir": 1,
+          "seconds": null,
+          "metres": null
+        },
+        {
+          "workoutId": "00000000-0000-0000-0000-00000000000d",
+          "date": "2026-12-03",
+          "type": "working",
+          "done": true,
+          "kg": 65,
+          "reps": 11,
+          "rir": 1,
+          "seconds": null,
+          "metres": null
+        },
+        {
+          "workoutId": "00000000-0000-0000-0000-00000000000d",
+          "date": "2026-12-03",
+          "type": "working",
+          "done": true,
+          "kg": 65,
+          "reps": 10,
+          "rir": 0,
+          "seconds": null,
+          "metres": null
+        },
+        {
+          "workoutId": "00000000-0000-0000-0000-00000000000d",
+          "date": "2026-12-03",
+          "type": "drop",
+          "done": true,
+          "kg": 50,
+          "reps": 10,
+          "rir": 0,
+          "seconds": null,
+          "metres": null
+        },
+        {
+          "workoutId": "00000000-0000-0000-0000-00000000000d",
+          "date": "2026-12-03",
+          "type": "working",
+          "done": false,
+          "kg": 100,
+          "reps": 3,
+          "rir": 0,
+          "seconds": null,
+          "metres": null
+        }
+      ],
+      "expect": {
+        "records": [
+          {
+            "kind": "estimatedMax",
+            "value": 93.17,
+            "workoutId": "00000000-0000-0000-0000-00000000000d"
+          },
+          {
+            "kind": "heaviest",
+            "value": 65,
+            "workoutId": "00000000-0000-0000-0000-00000000000c"
+          },
+          {
+            "kind": "bestSet",
+            "value": 780,
+            "workoutId": "00000000-0000-0000-0000-00000000000d"
+          },
+          {
+            "kind": "bestSession",
+            "value": 2645,
+            "workoutId": "00000000-0000-0000-0000-00000000000d"
+          }
+        ],
+        "repRecords": [
+          {
+            "reps": 1,
+            "kg": 65,
+            "workoutId": "00000000-0000-0000-0000-00000000000c"
+          },
+          {
+            "reps": 2,
+            "kg": 65,
+            "workoutId": "00000000-0000-0000-0000-00000000000c"
+          },
+          {
+            "reps": 3,
+            "kg": 65,
+            "workoutId": "00000000-0000-0000-0000-00000000000c"
+          },
+          {
+            "reps": 4,
+            "kg": 65,
+            "workoutId": "00000000-0000-0000-0000-00000000000c"
+          },
+          {
+            "reps": 5,
+            "kg": 65,
+            "workoutId": "00000000-0000-0000-0000-00000000000c"
+          },
+          {
+            "reps": 6,
+            "kg": 65,
+            "workoutId": "00000000-0000-0000-0000-00000000000c"
+          },
+          {
+            "reps": 7,
+            "kg": 65,
+            "workoutId": "00000000-0000-0000-0000-00000000000c"
+          },
+          {
+            "reps": 8,
+            "kg": 65,
+            "workoutId": "00000000-0000-0000-0000-00000000000c"
+          },
+          {
+            "reps": 9,
+            "kg": 65,
+            "workoutId": "00000000-0000-0000-0000-00000000000c"
+          },
+          {
+            "reps": 10,
+            "kg": 65,
+            "workoutId": "00000000-0000-0000-0000-00000000000c"
+          },
+          {
+            "reps": 11,
+            "kg": 65,
+            "workoutId": "00000000-0000-0000-0000-00000000000d"
+          },
+          {
+            "reps": 12,
+            "kg": 65,
+            "workoutId": "00000000-0000-0000-0000-00000000000d"
+          }
+        ]
+      }
+    },
+    {
+      "name": "pull-ups: a tie on the set keeps the first, a bigger workout wins",
+      "measure": "reps",
+      "sets": [
+        {
+          "workoutId": "00000000-0000-0000-0000-00000000001a",
+          "date": "2026-11-20",
+          "type": "working",
+          "done": true,
+          "kg": null,
+          "reps": 8,
+          "rir": null,
+          "seconds": null,
+          "metres": null
+        },
+        {
+          "workoutId": "00000000-0000-0000-0000-00000000001a",
+          "date": "2026-11-20",
+          "type": "working",
+          "done": true,
+          "kg": null,
+          "reps": 7,
+          "rir": null,
+          "seconds": null,
+          "metres": null
+        },
+        {
+          "workoutId": "00000000-0000-0000-0000-00000000001a",
+          "date": "2026-11-20",
+          "type": "working",
+          "done": true,
+          "kg": null,
+          "reps": 6,
+          "rir": null,
+          "seconds": null,
+          "metres": null
+        },
+        {
+          "workoutId": "00000000-0000-0000-0000-00000000001b",
+          "date": "2026-11-27",
+          "type": "working",
+          "done": true,
+          "kg": null,
+          "reps": 8,
+          "rir": null,
+          "seconds": null,
+          "metres": null
+        },
+        {
+          "workoutId": "00000000-0000-0000-0000-00000000001b",
+          "date": "2026-11-27",
+          "type": "working",
+          "done": true,
+          "kg": null,
+          "reps": 8,
+          "rir": null,
+          "seconds": null,
+          "metres": null
+        },
+        {
+          "workoutId": "00000000-0000-0000-0000-00000000001b",
+          "date": "2026-11-27",
+          "type": "working",
+          "done": true,
+          "kg": null,
+          "reps": 6,
+          "rir": null,
+          "seconds": null,
+          "metres": null
+        }
+      ],
+      "expect": {
+        "records": [
+          {
+            "kind": "mostReps",
+            "value": 8,
+            "workoutId": "00000000-0000-0000-0000-00000000001a"
+          },
+          {
+            "kind": "mostRepsSession",
+            "value": 22,
+            "workoutId": "00000000-0000-0000-0000-00000000001b"
+          }
+        ],
+        "repRecords": []
+      }
+    },
+    {
+      "name": "runs: pace only from 1 km, lower is better",
+      "measure": "distance_time",
+      "sets": [
+        {
+          "workoutId": "00000000-0000-0000-0000-00000000002a",
+          "date": "2026-11-21",
+          "type": "working",
+          "done": true,
+          "kg": null,
+          "reps": null,
+          "rir": null,
+          "seconds": 1650,
+          "metres": 5000
+        },
+        {
+          "workoutId": "00000000-0000-0000-0000-00000000002b",
+          "date": "2026-11-24",
+          "type": "working",
+          "done": true,
+          "kg": null,
+          "reps": null,
+          "rir": null,
+          "seconds": 900,
+          "metres": 3000
+        },
+        {
+          "workoutId": "00000000-0000-0000-0000-00000000002c",
+          "date": "2026-11-28",
+          "type": "working",
+          "done": true,
+          "kg": null,
+          "reps": null,
+          "rir": null,
+          "seconds": 200,
+          "metres": 800
+        }
+      ],
+      "expect": {
+        "records": [
+          {
+            "kind": "longestDistance",
+            "value": 5000,
+            "workoutId": "00000000-0000-0000-0000-00000000002a"
+          },
+          {
+            "kind": "longestTime",
+            "value": 1650,
+            "workoutId": "00000000-0000-0000-0000-00000000002a"
+          },
+          {
+            "kind": "bestPace",
+            "value": 300,
+            "workoutId": "00000000-0000-0000-0000-00000000002b"
+          }
+        ],
+        "repRecords": []
+      }
+    },
+    {
+      "name": "plank: an unticked hold doesn't count",
+      "measure": "time",
+      "sets": [
+        {
+          "workoutId": "00000000-0000-0000-0000-00000000003a",
+          "date": "2026-11-22",
+          "type": "working",
+          "done": true,
+          "kg": null,
+          "reps": null,
+          "rir": null,
+          "seconds": 60,
+          "metres": null
+        },
+        {
+          "workoutId": "00000000-0000-0000-0000-00000000003a",
+          "date": "2026-11-22",
+          "type": "working",
+          "done": true,
+          "kg": null,
+          "reps": null,
+          "rir": null,
+          "seconds": 45,
+          "metres": null
+        },
+        {
+          "workoutId": "00000000-0000-0000-0000-00000000003b",
+          "date": "2026-11-29",
+          "type": "working",
+          "done": true,
+          "kg": null,
+          "reps": null,
+          "rir": null,
+          "seconds": 75,
+          "metres": null
+        },
+        {
+          "workoutId": "00000000-0000-0000-0000-00000000003b",
+          "date": "2026-11-29",
+          "type": "working",
+          "done": false,
+          "kg": null,
+          "reps": null,
+          "rir": null,
+          "seconds": 90,
+          "metres": null
+        }
+      ],
+      "expect": {
+        "records": [
+          {
+            "kind": "longestTime",
+            "value": 75,
+            "workoutId": "00000000-0000-0000-0000-00000000003b"
+          },
+          {
+            "kind": "mostTimeSession",
+            "value": 105,
+            "workoutId": "00000000-0000-0000-0000-00000000003a"
+          }
+        ],
+        "repRecords": []
+      }
+    }
+  ]
+}

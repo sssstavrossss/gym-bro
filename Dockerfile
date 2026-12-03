@@ -8,6 +8,8 @@ COPY frontend/package.json frontend/package-lock.json ./
 ENV PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1
 RUN npm ci
 COPY frontend/ ./
+# Thresholds the app and the API share (shared/training-numbers.json).
+COPY shared/ /src/shared/
 # Shown in Settings so a phone can tell which deploy it runs. Empty is fine.
 ARG GIT_SHA=""
 ENV GIT_SHA=$GIT_SHA
@@ -24,6 +26,7 @@ FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 WORKDIR /src
 COPY global.json Directory.Build.props ./
 COPY backend/GymBro.Api/ backend/GymBro.Api/
+COPY shared/ shared/
 RUN dotnet publish backend/GymBro.Api/GymBro.Api.csproj -c Release -o /app/publish /p:UseAppHost=false
 COPY --from=web /src/frontend/dist /app/publish/wwwroot
 

@@ -60,10 +60,10 @@ public sealed record WorkoutSetsOn(Guid WorkoutId, DateOnly Date, IReadOnlyList<
 public sealed record BestSet(Guid WorkoutId, DateOnly Date, decimal Kg, int Reps, int? Rir, decimal EstimatedMax);
 
 /// <summary>
-/// The latest done workout with an exercise, the one before it (load suggestions need two), and the best set
-/// in any done workout (personal records).
+/// The latest done workout with an exercise, the one before it (load suggestions need two), the best set
+/// in any done workout by estimated max, and every record so far (<see cref="Training.Records"/>).
 /// </summary>
-public sealed record PreviousSets(Guid WorkoutId, DateOnly Date, IReadOnlyList<WorkoutSetView> Sets, WorkoutSetsOn? Earlier, BestSet? Best);
+public sealed record PreviousSets(Guid WorkoutId, DateOnly Date, IReadOnlyList<WorkoutSetView> Sets, WorkoutSetsOn? Earlier, BestSet? Best, ExerciseRecords Records);
 
 /// <summary>
 /// Workouts (docs/training.md, phase 2). The app makes each workout's id and sends the whole workout with
@@ -83,6 +83,8 @@ public static class WorkoutEndpoints
         api.MapGet("/workouts/previous", Previous);
         api.MapGet("/workouts/strength", Strength);
         api.MapGet("/workouts/muscles", Muscles);
+        api.MapGet("/workouts/weeks", Weeks);
+        api.MapGet("/workouts/exercises/{exerciseId}", ExerciseNumbers);
         api.MapGet("/workouts/{id:guid}", Get);
         api.MapPut("/workouts/{id:guid}", Put);
         api.MapPost("/workouts/import", Import);
@@ -346,7 +348,7 @@ public static class WorkoutEndpoints
 
         var userId = Caller.Id(principal);
         var today = await ProgressEndpoints.TodayAsync(userId, db, clock, cancellationToken);
-        var monday = today.AddDays(-(((int)today.DayOfWeek + 6) % 7));
+        var monday = TrainingNumbers.Current.WeekStart(today);
         var inWeek = db.WorkoutSessions.AsNoTracking()
             .Where(row => row.UserId == userId && row.Status == WorkoutStatuses.Done && row.LocalDate >= monday && row.LocalDate <= today);
         var workouts = await inWeek.CountAsync(cancellationToken);
@@ -431,10 +433,154 @@ public static class WorkoutEndpoints
             var bestSet = best is null
                 ? null
                 : new BestSet(best.Id, best.LocalDate, best.Kg, best.Reps, best.Rir, EstimatedMax.Of(SetTypes.Working, best.Kg, best.Reps, best.Rir)!.Value);
-            found[id] = new PreviousSets(latest[0].Id, latest[0].LocalDate, On(latest[0].Id), earlier, bestSet);
+            var records = Training.Records.Of(
+                await RecordSetsAsync(db, userId, id, except, cancellationToken), MeasureOf(id), TrainingNumbers.Current);
+            found[id] = new PreviousSets(latest[0].Id, latest[0].LocalDate, On(latest[0].Id), earlier, bestSet, records);
         }
 
         return Results.Ok(new { exercises = found });
+    }
+
+    /// <summary>
+    /// One exercise's numbers (docs/training.md → Workout numbers): its records so far and rep records, and over the
+    /// range (as Progress) a row per workout with its best set's estimated max and range, and the totals.
+    /// </summary>
+    private static async Task<IResult> ExerciseNumbers(
+        ClaimsPrincipal principal,
+        string exerciseId,
+        string? range,
+        AppDbContext db,
+        TimeProvider clock,
+        CancellationToken cancellationToken)
+    {
+        if (Caller.MissingOid(principal) is { } denied)
+        {
+            return denied;
+        }
+
+        if (ExerciseCatalog.Current.Find(exerciseId) is not { } exercise)
+        {
+            return ApiResults.Error(ExerciseEndpoints.UnknownExercise, StatusCodes.Status404NotFound);
+        }
+
+        if (!ProgressMath.TryRange(range, out var normalized))
+        {
+            return ApiResults.Error(ProgressMath.BadRange);
+        }
+
+        var userId = Caller.Id(principal);
+        var today = await ProgressEndpoints.TodayAsync(userId, db, clock, cancellationToken);
+        var numbers = TrainingNumbers.Current;
+        var sets = (await RecordSetsAsync(db, userId, exerciseId, null, cancellationToken)).Where(set => set.Date <= today).ToList();
+        var from = ProgressMath.WindowStart(today, normalized, sets.Count > 0 ? sets[0].Date : null);
+        var (days, totals) = ExerciseHistory.Of(sets.Where(set => set.Date >= from), numbers);
+        var records = Training.Records.Of(sets, exercise.Measure, numbers);
+
+        return Results.Ok(new
+        {
+            exerciseId,
+            measure = exercise.Measure,
+            range = normalized,
+            from,
+            to = today,
+            records = records.Records,
+            repRecords = records.RepRecords,
+            days,
+            totals,
+        });
+    }
+
+    /// <summary>
+    /// Training by the week over a range (as Progress), each week from its first day (docs/training.md → Workout
+    /// numbers): workouts against the plan's days, totals, and the run of weeks on plan (or active weeks with none).
+    /// </summary>
+    private static async Task<IResult> Weeks(
+        ClaimsPrincipal principal,
+        string? range,
+        AppDbContext db,
+        TimeProvider clock,
+        CancellationToken cancellationToken)
+    {
+        if (Caller.MissingOid(principal) is { } denied)
+        {
+            return denied;
+        }
+
+        if (!ProgressMath.TryRange(range, out var normalized))
+        {
+            return ApiResults.Error(ProgressMath.BadRange);
+        }
+
+        var userId = Caller.Id(principal);
+        var today = await ProgressEndpoints.TodayAsync(userId, db, clock, cancellationToken);
+        var numbers = TrainingNumbers.Current;
+        var done = db.WorkoutSessions.AsNoTracking().Where(row => row.UserId == userId && row.Status == WorkoutStatuses.Done && row.LocalDate <= today);
+        var sessions = await done.Select(row => new { row.Id, row.LocalDate, row.StartedAt, row.EndedAt }).ToListAsync(cancellationToken);
+        var first = sessions.Count > 0 ? sessions.Min(row => row.LocalDate) : (DateOnly?)null;
+        var from = numbers.WeekStart(ProgressMath.WindowStart(today, normalized, first));
+        var counted = await db.WorkoutSets.AsNoTracking()
+            .Where(set => set.UserId == userId && set.DoneAt != null && set.Type != SetTypes.Warmup)
+            .Join(done.Where(row => row.LocalDate >= from), set => set.SessionId, row => row.Id,
+                (set, row) => new { set.SessionId, set.Kg, set.Reps, set.Metres })
+            .ToListAsync(cancellationToken);
+        var bySession = counted.ToLookup(set => set.SessionId);
+        var workouts = sessions
+            .Where(row => row.LocalDate >= from)
+            .Select(row =>
+            {
+                var sets = bySession[row.Id].ToList();
+                int? seconds = row.StartedAt is { } start && row.EndedAt is { } end ? (int)(end - start).TotalSeconds : null;
+                return new WeekWorkout(
+                    row.LocalDate,
+                    seconds,
+                    sets.Count,
+                    sets.Sum(set => set.Reps ?? 0),
+                    sets.Sum(set => (set.Kg ?? 0) * (set.Reps ?? 0)),
+                    sets.Where(set => set.Kg is null).Sum(set => set.Metres ?? 0));
+            });
+        var plan = await db.TrainingPlans.AsNoTracking()
+            .Where(row => row.UserId == userId)
+            .Select(row => new PlanDays(row.Weekdays, row.StartDate))
+            .FirstOrDefaultAsync(cancellationToken);
+
+        return Results.Ok(new
+        {
+            range = normalized,
+            from,
+            to = today,
+            plan = plan is null ? null : new { days = plan.Weekdays.Distinct().Count(), startDate = plan.StartDate },
+            weeks = TrainingWeeks.Of(workouts, from, today, plan, numbers),
+            run = TrainingWeeks.Run(sessions.Select(row => row.LocalDate), today, plan, numbers),
+        });
+    }
+
+    /// <summary>What an exercise records, for its records; load and reps for one the library doesn't know.</summary>
+    private static string MeasureOf(string exerciseId) => ExerciseCatalog.Current.Find(exerciseId)?.Measure ?? ExerciseMeasure.WeightReps;
+
+    /// <summary>An exercise's sets in done workouts, oldest first (by day, start, then place), leaving out <paramref name="except"/>.</summary>
+    private static async Task<List<RecordSet>> RecordSetsAsync(AppDbContext db, string userId, string exerciseId, Guid? except, CancellationToken cancellationToken)
+    {
+        var rows = await db.WorkoutSets.AsNoTracking()
+            .Where(set => set.UserId == userId && set.ExerciseId == exerciseId && set.SessionId != except)
+            .Join(db.WorkoutSessions.Where(row => row.UserId == userId && row.Status == WorkoutStatuses.Done),
+                set => set.SessionId, row => row.Id,
+                (set, row) => new
+                {
+                    row.Id,
+                    row.LocalDate,
+                    Started = row.StartedAt ?? row.CreatedAt,
+                    set.Position,
+                    set.Type,
+                    Done = set.DoneAt != null,
+                    set.Kg,
+                    set.Reps,
+                    set.Rir,
+                    set.Seconds,
+                    set.Metres,
+                })
+            .OrderBy(row => row.LocalDate).ThenBy(row => row.Started).ThenBy(row => row.Position)
+            .ToListAsync(cancellationToken);
+        return rows.Select(row => new RecordSet(row.Id, row.LocalDate, row.Type, row.Done, row.Kg, row.Reps, row.Rir, row.Seconds, row.Metres)).ToList();
     }
 
     private static async Task<IResult> Delete(ClaimsPrincipal principal, Guid id, AppDbContext db, CancellationToken cancellationToken)
