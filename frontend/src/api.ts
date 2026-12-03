@@ -8,6 +8,7 @@ import { dispositionName } from "./lib/download";
 import type { LookupStatus } from "./lib/barcode";
 import type { ExerciseItem, ExerciseMeasure } from "./lib/exercises";
 import type { Estimate, ExerciseRecords } from "./lib/records";
+import type { RecordKind } from "./lib/trainingNumbers";
 import type { Plan, PlanAnswers, PlanExercise, PlanPreview } from "./lib/plan";
 import type { TrainingSettings } from "./lib/training";
 import type { LiftProgress } from "./lib/strength";
@@ -734,7 +735,14 @@ export async function getMuscles(): Promise<MusclesResponse> {
   return cachedJson("/api/workouts/muscles");
 }
 
-/** A workout of one exercise: its totals, best set by estimated max (with its range), heaviest weight and best pace. */
+/** A ticked-off set of a workout, as the exercise page lists it. */
+export interface ExerciseDaySet { type: "warmup" | "working" | "drop"; kg: number | null; reps: number | null; rir: number | null; seconds: number | null; metres: number | null }
+
+/**
+ * A workout of one exercise: its totals, best set by estimated max (with its range), heaviest weight and best pace;
+ * its value for each record the exercise keeps (the chart's points), the records it beat (in the announce order,
+ * against every workout before it), and its ticked-off sets.
+ */
 export interface ExerciseDay {
   workoutId: string;
   date: string;
@@ -746,6 +754,9 @@ export interface ExerciseDay {
   best: { kg: number; reps: number; rir: number | null; estimate: Estimate } | null;
   heaviest: number | null;
   bestPace: number | null;
+  values: Partial<Record<RecordKind, number>>;
+  new: RecordKind[];
+  done: ExerciseDaySet[];
 }
 
 /** One exercise's numbers (`GET /api/workouts/exercises/{id}`): records so far, and a row per workout in the range. */

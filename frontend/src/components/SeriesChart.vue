@@ -77,8 +77,11 @@ const yLabels = computed(() => {
     </template>
     <template v-if="last">
       <circle :cx="last.x" :cy="last.y" r="4" :fill="last.record ? 'var(--chart-line)' : 'var(--color-surface)'" stroke="var(--chart-line)" stroke-width="2.2" :data-series-record="last.record ? '' : undefined" />
-      <rect :x="last.left" :y="last.top" :width="last.width" height="18" rx="9" fill="var(--color-surface-2)" />
-      <text :x="last.left + last.width / 2" :y="last.top + 12.5" text-anchor="middle" class="pill" data-series-last>{{ last.text }}</text>
+      <!-- Held, the readout says the day's value, so the pill steps aside rather than sit under it. -->
+      <template v-if="!selected">
+        <rect :x="last.left" :y="last.top" :width="last.width" height="18" rx="9" fill="var(--color-surface-2)" />
+        <text :x="last.left + last.width / 2" :y="last.top + 12.5" text-anchor="middle" class="pill" data-series-last>{{ last.text }}</text>
+      </template>
     </template>
   </ChartFrame>
 </template>

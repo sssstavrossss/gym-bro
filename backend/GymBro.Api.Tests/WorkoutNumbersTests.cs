@@ -122,7 +122,7 @@ public sealed class WorkoutNumbersTests
     public void History_gives_a_row_per_workout_with_its_best_set_and_the_totals()
     {
         var bench = Cases.GetProperty("records")[0].GetProperty("sets").EnumerateArray().Select(SetFrom).ToList();
-        var (days, totals) = ExerciseHistory.Of(bench, Numbers);
+        var (days, totals) = ExerciseHistory.Of(bench, ExerciseMeasure.WeightReps, Numbers);
         Assert.Equal(4, days.Count);
         var last = days[^1];
         Assert.Equal(new DateOnly(2026, 12, 3), last.Date);
@@ -135,6 +135,48 @@ public sealed class WorkoutNumbersTests
         Assert.Equal(65m, last.Heaviest);
         Assert.Null(last.BestPace);
         Assert.Equal(new HistoryTotals(4, 13, 136, 1980m + 2062.5m + 1755m + 2645m, 0, 0), totals);
+    }
+
+    [Fact]
+    public void History_gives_each_workout_its_values_the_records_it_beat_and_its_sets()
+    {
+        var day = new DateOnly(2026, 11, 2);
+        RecordSet Set(int week, string type, decimal kg, int reps, int? rir = 1) =>
+            new(Guid.Parse($"00000000-0000-0000-0000-{week:D12}"), day.AddDays(week * 7), type, true, kg, reps, rir, null, null);
+        var sets = new[]
+        {
+            Set(0, SetTypes.Warmup, 40, 10, null), Set(0, SetTypes.Working, 60, 8), Set(0, SetTypes.Working, 60, 8),
+            // Heavier for fewer reps: a heaviest and a rep record (5 reps), not a best set or volume.
+            Set(1, SetTypes.Working, 65, 5), Set(1, SetTypes.Working, 65, 5),
+            // The same as week 0: a tie is no record.
+            Set(2, SetTypes.Working, 60, 8), Set(2, SetTypes.Working, 60, 8),
+            // More of everything.
+            Set(3, SetTypes.Working, 62.5m, 10), Set(3, SetTypes.Working, 62.5m, 9), Set(3, SetTypes.Drop, 50, 10, null),
+        };
+        var (days, totals) = ExerciseHistory.Of(sets, ExerciseMeasure.WeightReps, Numbers, day.AddDays(7));
+
+        // Only the range's workouts, but measured against the one before it.
+        Assert.Equal([day.AddDays(7), day.AddDays(14), day.AddDays(21)], days.Select(row => row.Date));
+        Assert.Equal(3, totals.Workouts);
+        Assert.Equal([RecordKinds.Heaviest, RecordKinds.RepRecord], days[0].New);
+        Assert.Empty(days[1].New);
+        Assert.Equal([RecordKinds.EstimatedMax, RecordKinds.BestSet, RecordKinds.BestSession], days[2].New);
+
+        var last = days[2];
+        Assert.Equal(625m, last.Values[RecordKinds.BestSet]);
+        Assert.Equal(62.5m, last.Values[RecordKinds.Heaviest]);
+        // Working sets and the drop set: 625 + 562.5 + 500.
+        Assert.Equal(1687.5m, last.Values[RecordKinds.BestSession]);
+        Assert.Equal(last.Best!.Estimate.Value, last.Values[RecordKinds.EstimatedMax]);
+        Assert.False(last.Values.ContainsKey(RecordKinds.RepRecord));
+        Assert.Equal([SetTypes.Working, SetTypes.Working, SetTypes.Drop], last.Done.Select(set => set.Type));
+
+        // Reps-only moves keep reps.
+        var pullups = new[] { new RecordSet(Guid.NewGuid(), day, SetTypes.Working, true, null, 8, 1, null, null) };
+        var (rows, _) = ExerciseHistory.Of(pullups, ExerciseMeasure.Reps, Numbers);
+        Assert.Equal(8m, rows[0].Values[RecordKinds.MostReps]);
+        Assert.Equal(8m, rows[0].Values[RecordKinds.MostRepsSession]);
+        Assert.Empty(rows[0].New);
     }
 
     // Thursday 3 December 2026; its week began on Monday 30 November.
@@ -259,6 +301,11 @@ public sealed class WorkoutNumbersEndpointTests(ApiFactory factory)
         // Last week only, in a 7-day range; the records stay all-time.
         using var week = JsonDocument.Parse(await client.GetStringAsync("/api/workouts/exercises/barbell-squat?range=7d"));
         Assert.Equal(1, week.RootElement.GetProperty("days").GetArrayLength());
+        // Each row's points and the records it beat, against the workout before the range too, and its ticked sets.
+        var row = week.RootElement.GetProperty("days")[0];
+        Assert.Equal(["estimatedMax", "heaviest", "repRecord", "bestSet"], row.GetProperty("new").EnumerateArray().Select(kind => kind.GetString()));
+        Assert.Equal(525m, row.GetProperty("values").GetProperty("bestSet").GetDecimal());
+        Assert.Equal(["warmup", "working"], row.GetProperty("done").EnumerateArray().Select(set => set.GetProperty("type").GetString()));
         Assert.Equal(1000m, week.RootElement.GetProperty("records")[3].GetProperty("value").GetDecimal());
 
         // previous carries the same records, for new records on the phone.
