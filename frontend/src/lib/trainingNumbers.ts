@@ -35,6 +35,8 @@ export interface TrainingNumbers {
   announce: RecordKind[];
   /** Rep records go up to this many reps. */
   repRecordsUpTo: number;
+  /** Rep counts that get a greyed estimate under Best weight for reps, when no set has reached them yet. */
+  repEstimatesAt: number[];
   /** The shortest set that can hold a best pace. */
   paceMinMetres: number;
   /** The week's first day, 0 = Monday (as plan weekdays). */

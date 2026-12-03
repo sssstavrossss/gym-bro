@@ -7,7 +7,7 @@ import SeriesChart from "./SeriesChart.vue";
 import { getExerciseNumbers, type ExerciseNumbersResponse } from "../api";
 import { dayMonth } from "../lib/dates";
 import {
-  axisText, chartDays, pageInfo, pagesFor, pageTitle, readoutOf, recordRows, repLabel, repRows, seriesOf, statsOf, stripOf, valueText, workoutRows,
+  axisText, chartDays, pageInfo, pagesFor, pageTitle, readoutOf, recordRows, repEstimates, repLabel, repRows, repsText, seriesOf, statsOf, stripOf, valueText, workoutRows,
   type ChartDay,
 } from "../lib/exerciseNumbers";
 import type { ExerciseMeasure } from "../lib/exercises";
@@ -108,6 +108,7 @@ const message = computed(() => {
 
 const recordList = computed(() => recordRows(records.value, pages.value));
 const repList = computed(() => repRows(answer.value?.repRecords ?? []));
+const repGuesses = computed(() => repEstimates(answer.value?.repRecords ?? [], records.value));
 const workouts = computed(() => (answer.value && first.value ? workoutRows(answer.value.days, first.value, last.value, props.measure) : []));
 
 /** A record's row shows its page on the card. */
@@ -204,6 +205,12 @@ async function openRow(id: string) {
               <span class="t-body grow">{{ repLabel(row) }}</span>
               <span class="t-capn c2">× {{ row.setReps }} · {{ dayMonth(row.date) }}</span>
               <span class="t-bodys num kgcol">{{ valueText("heaviest", row.kg) }}</span>
+            </div>
+            <!-- Rep counts not reached yet, greyed: what the est. max puts on them. -->
+            <div v-for="row in repGuesses" :key="`e${row.reps}`" class="row prow" :data-rep-estimate="row.reps">
+              <span class="t-body c2 grow">{{ repsText(row.reps) }}</span>
+              <span class="t-capn c2">{{ row.rough ? "rough estimate" : "estimate" }}</span>
+              <span class="t-bodys c2 num kgcol"><span aria-hidden="true">≈ </span><span class="sr-only">about </span>{{ valueText("heaviest", row.kg) }}</span>
             </div>
           </div>
         </section>
