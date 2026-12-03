@@ -105,6 +105,8 @@ test("an AMRAP counts its rounds, takes the extra reps, and keeps its score", as
 
   // Opened again from the history, the block shows its score.
   await page.locator(`[data-workout-row="${id}"]`).click();
+  // History opens the workout on its summary; Edit goes on to its editor.
+  await page.locator("[data-done-edit]").click();
   const sheet = page.getByRole("dialog", { name: "Edit workout" });
   await expect(sheet.locator("[data-block-score-line]")).toHaveText("AMRAP 12 min · 2 rounds + 2 reps");
   await expect(sheet.locator("[data-block-clock]")).toHaveCount(0);

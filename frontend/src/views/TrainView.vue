@@ -150,7 +150,7 @@ function totalsOf(draft: (typeof workout.pending)[number]) {
 const rows = computed(() => workoutHistory.rows.slice(0, shown.value));
 
 async function openRow(id: string) {
-  if (await openPast(id)) openWorkout();
+  if (await openPast(id, true)) openWorkout();
   else toastError("That workout needs a connection to open.");
 }
 

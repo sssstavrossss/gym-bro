@@ -118,7 +118,7 @@ function showPage(index: number) {
 /** A workout opens as History opens it; not over a workout being logged, which the workout sheet holds. */
 const canOpen = computed(() => ui.sheet !== "workout");
 async function openRow(id: string) {
-  if (await openPast(id)) openWorkout();
+  if (await openPast(id, true)) openWorkout();
   else toastError("That workout needs a connection to open.");
 }
 </script>

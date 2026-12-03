@@ -10,9 +10,9 @@ import WorkoutPicker from "./WorkoutPicker.vue";
 import GrowBox from "./GrowBox.vue";
 import WorkoutDescribe from "./WorkoutDescribe.vue";
 import WorkoutTimes from "./WorkoutTimes.vue";
-import { clockTime, exerciseGroups, exerciseSummary, shortDay, timesLabel, undoneSets, workoutStatus, workoutTotals, type WorkoutPart } from "../lib/workout";
+import WorkoutDone from "./WorkoutDone.vue";
+import { clockTime, shortDay, timesLabel, undoneSets, workoutStatus, type WorkoutPart } from "../lib/workout";
 import { todayInZone } from "../lib/dates";
-import { newBestLine } from "../lib/records";
 import { loadExercises } from "../state/exercises";
 import { deviceTimeZone } from "../state/profile";
 import {
@@ -22,6 +22,7 @@ import {
   closeSummary,
   deletePast,
   discardWorkout,
+  editDone,
   exerciseItem,
   finishWorkout,
   forgetQuickTimes,
@@ -32,8 +33,6 @@ import {
   savePast,
   workout,
 } from "../state/workout";
-import { distanceText } from "../lib/cardio";
-import { scoreLine } from "../lib/timed";
 import { canDescribe, DESCRIBE_WORKOUT_MAX, describeWorkoutPlaceholder } from "../lib/describeWorkout";
 import { primeKeyboard } from "../lib/focusField";
 import { holdScroll, type Holding } from "../lib/scrollPlace";
@@ -43,7 +42,7 @@ import { leftLine, describeLeftShownAt } from "../lib/describe";
 import { connection } from "../state/connection";
 import { describe, loadDescribe } from "../state/describe";
 import { findExercises, resetWorkoutDescribe, workoutDescribe } from "../state/workoutDescribe";
-import { closeSheet, toast, toastError, ui } from "../ui";
+import { closeSheet, openFood, toast, toastError, ui } from "../ui";
 
 // The workout being logged (docs/training.md, phase 2), and its summary once finished. Closing the sheet
 // keeps the workout going; Train shows it to resume. The workout itself is one timeline (WorkoutTimeline):
@@ -330,39 +329,28 @@ function closeDone() {
   closeSheet();
 }
 
-const summary = computed(() => {
-  const done = workout.summary;
-  if (!done) return null;
-  const minutes = done.endedAt && done.startedAt ? Math.max(1, Math.round((Date.parse(done.endedAt) - Date.parse(done.startedAt)) / 60000)) : null;
-  const totals = workoutTotals(done);
-  return {
-    time: minutes == null ? "—" : minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${minutes % 60} min`,
-    sets: totals.sets,
-    volume: totals.volumeKg ? `${Math.round(totals.volumeKg).toLocaleString("en-GB")} kg` : "—",
-    // A run shows its distance where a lift shows volume; a workout with both shows both.
-    distance: totals.metres ? distanceText(totals.metres) : "",
-    showVolume: totals.volumeKg > 0 || !totals.metres,
-    exercises: done.exercises.map((exercise) => {
-      const item = exerciseItem(exercise.exerciseId);
-      // A new best shows on the first card of its exercise.
-      const best = done.exercises.find((other) => other.exerciseId === exercise.exerciseId) === exercise
-        ? workout.bests.find((item) => item.exerciseId === exercise.exerciseId)
-        : undefined;
-      return {
-        key: exercise.key,
-        name: item?.name ?? exercise.exerciseId,
-        line: exerciseSummary(exercise.sets, item?.measure ?? "weight_reps", exercise.exerciseId),
-        best: best ? newBestLine(best) : "",
-      };
-    }),
-    bests: workout.bests.length,
-    scores: exerciseGroups(done.exercises).flatMap((run) => (run[0].timed ? [{ key: run[0].key, line: scoreLine(run[0].timed, run) }] : [])),
-  };
-});
-const showSummary = computed(() => summary.value != null && !active.value && !past.value);
+/** Workout done: the workout just finished, or a saved one opened from the history on its summary (components/WorkoutDone.vue). */
+const showSummary = computed(() => workout.summary != null && !active.value && !past.value);
+const reviewing = computed(() => !!past.value?.review);
+const doneDraft = computed(() => (showSummary.value ? workout.summary : reviewing.value ? past.value!.draft : null));
+const doneName = computed(() => doneDraft.value?.name ?? "Workout");
+/** Edit: the saved workout's editor. Just finished, it opens as from the history, once it's been sent. */
+async function editNow() {
+  if (reviewing.value && past.value) {
+    past.value.review = false;
+    return;
+  }
+  if (!(await editDone())) toastError(waiting.value ? "The workout isn't sent yet. Edit it once you're back online." : "Couldn't open the workout. Try again.");
+}
+/** Log food, from Workout done: the food sheet for the day, and the summary is done with. */
+function logFood() {
+  const day = workout.summary?.date ?? today.value;
+  closeSummary();
+  openFood("search", day);
+}
 const pastTitle = computed(() => (past.value?.isNew ? "Log a workout" : "Edit workout"));
 const swapTitle = computed(() => `Swap ${swapping.value ? exerciseItem(swapping.value.exerciseId)?.name ?? "exercise" : "exercise"}`);
-const label = computed(() => (showSummary.value ? "Workout done" : view.value === "add" ? "Add exercise" : view.value === "describe" ? "Describe a workout" : view.value === "swap" ? swapTitle.value : past.value ? pastTitle.value : active.value?.name ?? "Workout"));
+const label = computed(() => (showSummary.value ? "Workout done" : reviewing.value ? doneName.value : view.value === "add" ? "Add exercise" : view.value === "describe" ? "Describe a workout" : view.value === "swap" ? swapTitle.value : past.value ? pastTitle.value : active.value?.name ?? "Workout"));
 
 function setPastDate(event: Event) {
   const value = (event.target as HTMLInputElement).value;
@@ -398,9 +386,12 @@ watch(() => showTools.value, (on) => { if (!on) carrying.value = false; });
 <template>
   <BottomSheet ref="sheet" :open="open" :label="label" full class="wsheet" :class="{ tooled: showTools }" :back="back" @close="closeSheet" @pointerdown.capture="letGo" @wheel.capture.passive="letGo">
     <template #header>
-      <div v-if="showSummary" class="row hdr">
-        <h2 class="t-head m0 grow">Workout done</h2>
-        <button type="button" class="cbtn" aria-label="Close" @click="closeDone"><Icon name="x" :size="18" /></button>
+      <div v-if="doneDraft" class="row hdr">
+        <span class="col grow g2">
+          <h2 class="t-head m0">{{ showSummary ? "Workout done" : doneName }}</h2>
+          <span class="t-capn c2" data-done-sub>{{ showSummary ? `${doneName} · ${shortDay(doneDraft.date)}` : shortDay(doneDraft.date) }}</span>
+        </span>
+        <button type="button" class="cbtn" aria-label="Close" @click="showSummary ? closeDone() : closeSheet()"><Icon name="x" :size="18" /></button>
       </div>
       <div v-else-if="view === 'add'" class="row hdr">
         <button v-if="trail.steps.length" type="button" class="cbtn" :aria-label="backLabel" @click="back"><Icon name="left" :size="18" /></button>
@@ -441,26 +432,7 @@ watch(() => showTools.value, (on) => { if (!on) carrying.value = false; });
       </div>
     </template>
 
-    <div v-if="showSummary && summary" class="col body" data-workout-summary>
-      <div class="row stats">
-        <div class="col stat"><span class="t-capn c2">Time</span><span class="t-head">{{ summary.time }}</span></div>
-        <div class="col stat"><span class="t-capn c2">Sets</span><span class="t-head">{{ summary.sets }}</span></div>
-        <div v-if="summary.showVolume" class="col stat"><span class="t-capn c2">Volume</span><span class="t-head">{{ summary.volume }}</span></div>
-        <div v-if="summary.distance" class="col stat" data-summary-distance><span class="t-capn c2">Distance</span><span class="t-head">{{ summary.distance }}</span></div>
-      </div>
-      <p v-for="item in summary.scores" :key="item.key" class="t-label m0" data-summary-score>{{ item.line }}</p>
-      <p v-if="summary.bests" class="t-label m0" data-bests-count>{{ summary.bests === 1 ? "1 new best" : `${summary.bests} new bests` }}</p>
-      <p v-if="waiting" class="t-label c2 m0" role="status">Saved on this phone. It goes to your account when you're back online.</p>
-      <ul class="col done">
-        <li v-for="exercise in summary.exercises" :key="exercise.key" class="row drow">
-          <span class="col grow dname">
-            <span class="t-body">{{ exercise.name }}</span>
-            <span v-if="exercise.best" class="t-capn best" data-new-best><Icon name="check" :size="12" :sw="3" /><span>New best: {{ exercise.best }}</span></span>
-          </span>
-          <span class="t-label c2 dline">{{ exercise.line }}</span>
-        </li>
-      </ul>
-    </div>
+    <WorkoutDone v-if="doneDraft" :key="doneDraft.id" :draft="doneDraft" :live="showSummary" :waiting="showSummary && waiting" @log-food="logFood" />
 
     <div v-else-if="view === 'add'" class="col addv">
       <WorkoutTimes v-if="fresh && timesOpen" :now="now" />
@@ -498,8 +470,11 @@ watch(() => showTools.value, (on) => { if (!on) carrying.value = false; });
       />
     </div>
 
-    <template v-if="showSummary" #footer>
-      <button type="button" class="btn primary block t-bodys" @click="closeDone">Done</button>
+    <template v-if="doneDraft" #footer>
+      <div class="row donefoot">
+        <button type="button" class="btn secondary t-bodys" data-done-edit @click="editNow"><Icon name="edit" :size="16" /> Edit</button>
+        <button type="button" class="btn primary t-bodys grow" data-done-close @click="showSummary ? closeDone() : closeSheet()">Done</button>
+      </div>
     </template>
     <template v-else-if="view === 'describe'" #footer>
       <div class="col dfoot">
@@ -589,17 +564,11 @@ html.dt-xl .endacts .btn { flex-basis: 100%; }
 .pastacts .btn.grow { flex: 1 1 0; }
 .body .day.row { flex-wrap: nowrap; gap: var(--space-s); }
 .day input { flex: none; background: none; border: 0; color: var(--text-primary); color-scheme: dark; min-height: var(--control-hit); text-align: right; }
-.stats { gap: var(--space-s); flex-wrap: nowrap; }
-.stat { flex: 1 1 0; min-width: 0; gap: var(--space-2xs); padding: var(--space-m); border-radius: var(--radius-l); background: var(--color-surface-2); }
-.dt-xl .stats { flex-wrap: wrap; }
-.dt-xl .stat { flex-basis: 100%; }
-.done { list-style: none; margin: 0; padding: 0; }
-.drow { gap: var(--space-m); padding-block: var(--space-s); border-bottom: 1px solid var(--color-border); align-items: baseline; }
-.dname, .dline { min-width: 0; overflow-wrap: anywhere; }
-.dline { text-align: right; }
-.dname { gap: var(--space-2xs); }
-.best { color: var(--color-action); display: inline-flex; align-items: baseline; gap: var(--space-2xs); }
-.best :deep(svg) { flex: none; align-self: center; }
+/* Edit and Done side by side; Done takes the room that's left. */
+.row.donefoot { width: 100%; gap: var(--space-s); flex-wrap: nowrap; }
+.donefoot .grow { flex: 1 1 auto; }
+html.dt-xl .row.donefoot { flex-wrap: wrap; }
+html.dt-xl .donefoot .btn { flex-basis: 100%; }
 /* The workout scrolls without a scrollbar beside the timeline. */
 .wsheet :deep(.sheet-body) { scrollbar-width: none; }
 /* The tools float over the bottom of the timeline: room under it so its + clears them. */

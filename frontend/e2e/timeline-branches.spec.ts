@@ -96,6 +96,8 @@ test("each exercise branches off the main line with its own + Set, and a superse
   const list = (await (await page.request.get(`/api/workouts?from=${today}&to=${today}`, { headers: headers(oid) })).json()).workouts;
   expect(list).toHaveLength(1);
   await page.locator(`[data-workout-row="${list[0].id}"]`).click();
+  // History opens the workout on its summary; Edit goes on to its editor.
+  await page.locator("[data-done-edit]").click();
   const sheet = page.getByRole("dialog", { name: "Edit workout" });
   await expect(sheet.locator('[data-row^="merge:"]').first()).toBeAttached();
   await expect(sheet.locator("[data-branch-add]")).toHaveCount(0);
