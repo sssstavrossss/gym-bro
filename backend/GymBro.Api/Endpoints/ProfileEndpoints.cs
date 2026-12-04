@@ -365,6 +365,7 @@ public static class ProfileEndpoints
             (request.HomeHidden, clean => profile.HomeHidden = clean),
             (request.MacrosHidden, clean => profile.MacrosHidden = clean),
             (request.ProgressHidden, clean => profile.ProgressHidden = clean),
+            (request.TrainingNumbersHidden, clean => profile.TrainingNumbersHidden = clean),
         })
         {
             if (ids is null)
@@ -384,6 +385,7 @@ public static class ProfileEndpoints
         {
             (request.MacrosOrder, clean => profile.MacrosOrder = clean),
             (request.ProgressOrder, clean => profile.ProgressOrder = clean),
+            (request.TrainingNumbersOrder, clean => profile.TrainingNumbersOrder = clean),
         })
         {
             if (ids is null)
@@ -416,6 +418,29 @@ public static class ProfileEndpoints
             }
         }
 
+        if (request.BigThree is not null)
+        {
+            var (ok, clean) = CardPicks.BigThree(request.BigThree, ExerciseCatalog.Current, TrainingNumbers.Current);
+            if (!ok)
+            {
+                return ApiResults.Error(CardPicks.BigThreeInvalid);
+            }
+
+            profile.BigThree = clean;
+        }
+
+        if (request.CardLifts is not null)
+        {
+            var bigThree = profile.BigThree ?? [.. TrainingNumbers.Current.Card.BigThree];
+            var (ok, clean) = CardPicks.Lifts(request.CardLifts, bigThree, ExerciseCatalog.Current, TrainingNumbers.Current);
+            if (!ok)
+            {
+                return ApiResults.Error(CardPicks.LiftsInvalid);
+            }
+
+            profile.CardLifts = clean;
+        }
+
         if (request.FanPages is not null)
         {
             if (FanPages.Clean(request.FanPages) is not { } pages)
@@ -431,7 +456,7 @@ public static class ProfileEndpoints
         return Results.Ok(new SettingsResponse(
             profile.TimeZone, profile.TimeZoneFollowsDevice, FoodCountries.Home(profile), profile.FoodCountryFollowsZone, profile.WeightUnit, profile.HeightUnit, profile.FoodUnit, profile.FatLimits, profile.SodiumLimit,
             profile.HomeHidden, profile.MacrosHidden, profile.ProgressHidden, profile.MacrosOrder, profile.ProgressOrder, profile.FanPages,
-            TrainingSettings.Of(profile)));
+            TrainingSettings.Of(profile), profile.TrainingNumbersHidden, profile.TrainingNumbersOrder, profile.BigThree, profile.CardLifts));
     }
 
     /// <summary>
@@ -547,7 +572,11 @@ public static class ProfileEndpoints
             profile.MacrosOrder,
             profile.ProgressOrder,
             profile.FanPages,
-            TrainingSettings.Of(profile));
+            TrainingSettings.Of(profile),
+            profile.TrainingNumbersHidden,
+            profile.TrainingNumbersOrder,
+            profile.BigThree,
+            profile.CardLifts);
 
     public static WeightResponse ToWeight(WeightSnapshot weight) => new(
         weight.AsOf,
@@ -618,7 +647,11 @@ public sealed record ProfileResponse(
     string[]? MacrosOrder = null,
     string[]? ProgressOrder = null,
     string[]? FanPages = null,
-    TrainingSettings? Training = null);
+    TrainingSettings? Training = null,
+    string[]? TrainingNumbersHidden = null,
+    string[]? TrainingNumbersOrder = null,
+    string[]? BigThree = null,
+    string[]? CardLifts = null);
 
 /// <summary>
 /// Display preferences. None of them changes the targets, so saving one writes no target history.
@@ -626,13 +659,14 @@ public sealed record ProfileResponse(
 /// </summary>
 public sealed record SettingsRequest(string? TimeZone, bool? TimeZoneFollowsDevice, string? WeightUnit = null, string? HeightUnit = null, string? FatLimits = null, string? FoodUnit = null, string? SodiumLimit = null,
     string?[]? HomeHidden = null, string?[]? MacrosHidden = null, string?[]? ProgressHidden = null, string? FoodCountry = null, bool? FoodCountryFollowsZone = null,
-    string?[]? MacrosOrder = null, string?[]? ProgressOrder = null, string?[]? FanPages = null, TrainingSettingsRequest? Training = null);
+    string?[]? MacrosOrder = null, string?[]? ProgressOrder = null, string?[]? FanPages = null, TrainingSettingsRequest? Training = null,
+    string?[]? TrainingNumbersHidden = null, string?[]? TrainingNumbersOrder = null, string?[]? BigThree = null, string?[]? CardLifts = null);
 
 /// <summary>The hidden lists and page orders are null until the app first saves them. <see cref="FoodCountry"/> is the one in use.</summary>
 public sealed record SettingsResponse(
     string TimeZone, bool TimeZoneFollowsDevice, string FoodCountry, bool FoodCountryFollowsZone, string WeightUnit, string HeightUnit, string FoodUnit, string FatLimits, string SodiumLimit,
     string[]? HomeHidden, string[]? MacrosHidden, string[]? ProgressHidden, string[]? MacrosOrder = null, string[]? ProgressOrder = null, string[]? FanPages = null,
-    TrainingSettings? Training = null);
+    TrainingSettings? Training = null, string[]? TrainingNumbersHidden = null, string[]? TrainingNumbersOrder = null, string[]? BigThree = null, string[]? CardLifts = null);
 
 public sealed record WeightResponse(
     DateOnly AsOf,

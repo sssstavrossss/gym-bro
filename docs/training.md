@@ -162,7 +162,7 @@ The numbers behind #257 (strength, 1RM, totals), #260 (a richer Workout done) an
 - **Estimated max** stays Epley with RIR, kg × (1 + (reps + RIR) / 30), for working sets of 1–20 reps (`maxReps`). It now comes with a **range**: ±3% up to 5 reps to failure (reps + RIR), ±5% to 10, ±8% to 15, ±12% beyond (`spreads`), and it's **rough** past 10 (`roughAbove`). The equations hold up to about 5–10 reps to failure and drift past that (LeSuer et al. 1997; Reynolds et al. 2008), and sets of 11–15 are common. Days and bests are still compared on the middle value: in the same rep range the error is about the same each time, so the trend is fair. The widths are a reading of that research, not measured; they're settings.
 - **Records** by what an exercise measures (`records`):
   - weight × reps: est. max, heaviest, rep records, best set (kg × reps), best workout (kg × reps);
-  - reps (body weight): most reps in a set and in a workout. Body-weight moves count reps only for now; `bodyWeightShares` (a share of trend weight per exercise, about 64% for a push-up and 100% for a pull-up or dip) is there for later, empty;
+  - reps (body weight): most reps in a set and in a workout. Body-weight moves count reps only; `bodyWeightShares` (a share of trend weight per exercise, about 64% for a push-up and 100% for a pull-up or dip) is used by the Training numbers card, not by records;
   - time: longest set, most time in a workout;
   - distance and time: longest distance, longest time, best pace (seconds per km, sets of 1 km or more, `paceMinMetres`);
   - weight × distance: heaviest, longest distance.
@@ -178,7 +178,28 @@ The numbers behind #257 (strength, 1RM, totals), #260 (a richer Workout done) an
 - **Step 2, the exercise page** (agreed 2026-12-03, mocked first). It lives in the how-to sheet as **Numbers | How to**, switched at the bottom, opening on Numbers once the exercise has been done. Its chart is the Home Progress card made shared (`ChartCard.vue`, #268), with a page per record the exercise keeps, so the two cards look and move alike and a Home card can reuse it. Every page has an ⓘ, so the title line never changes height. The API walks the exercise's whole history once and gives each workout its value per record kind, the records it set against all the workouts before it (`new`), and its sets (`done`), so the phone repeats no record rules and a 90-day view still knows a record from a year ago. Greyed estimates for rep counts not yet done are left out for now.
 - **Step 3, Workout done** (agreed 2026-12-03, variant A of a local mock; #260). The tiles against the last time of the same plan day, with no change lines at all when there's nothing to compare; the one record announced across the workout, with the others under it; each exercise against its own last time (free workouts too) with a tag, its trophy and next time's aim; This week (the workouts, the run, the plan's next day and the main muscles against the weekly target); today's protein with Log food; Edit and Done. History opens a saved workout on the same view, its exercises against the workout before it from the exercise's days (`beforeFromDays` in `lib/workoutDone.ts`), and Edit goes on to the editor. The screen's own settings (muscles and records listed) are `DONE` in `lib/workoutDone.ts`.
 - **Greyed rep estimates** (2026-12-03). Best weight for reps ends with greyed rows for the rep counts no set has reached yet, at the counts in `repEstimatesAt` up to `repRecordsUpTo`: the est. max record turned back into a weight for that many reps to failure, rounded down and never above the record for fewer reps, "rough" past 10. The rep records already cover every count up to the most reps done (a set of 6 holds 1–6), so the gaps are only above it.
-- **Later:** step 4, the Home card.
+- **Step 4, the Training numbers card** (agreed 2026-12-04, variant A of a local mock). Below.
+
+## Training numbers card (agreed 2026-12-04)
+
+A Home card of its own, built on `ChartCard` like Progress, with pages you pick and order from its cog (as Progress). Its settings are `card` in `shared/training-numbers.json`.
+
+- **Pages** (on by default unless marked):
+  - **Workouts**: a week's workouts against the plan's days (or 2 with no plan).
+  - **Strength Index**: each lift's est. max as % of its own first in the window, averaged by how often it was done (only lifts done at least `indexMinWorkouts` times). One line, no range: it's a relative trend.
+  - **Big three**: squat, bench and deadlift est. max in kg, three lines; swap any of them. Tapping a name in the key shows that line's range and dims the others.
+  - **Strength for your weight** (off): the big three's total over trend weight. The line is the % change in DOTS, which allows for heavier people lifting more per kg than lighter ones (a cut that keeps the total reads +2.6% in DOTS where ×body weight says +4.9%); "4.07× body weight" is its stat. Each lift's latest est. max counts for `staleAfterDays`.
+  - **Your lifts**: up to three lifts outside the big three, in % from each line's start; most done by default, swap in the cog. A body-weight move's load is its share of trend weight (`bodyWeightShares`) plus any weight added.
+  - **Estimated VO2 max**: Daniels' VDOT from the best run of the last 28 days of 1.5 km or more, with its 5 km time. Easy runs read low, which is why the best counts; the range grows each week the run is old.
+  - **Cardio a week** (off): minutes against 150 (`cardioMinutesAWeek`), the WHO's weekly moderate activity.
+  - **Records** (off): new records a week.
+  - **Sets**, **Volume**, **Time** a week (off).
+
+  A page with nothing to draw is hidden.
+- **Lines.** At most three on a chart (`lines`): only three hues (blue, orange, aqua) stay apart from each other for every kind of colour vision on the dark card.
+- **Ranges** only where the number is an absolute estimate: est. max, the big three when one is tapped, Strength for your weight and VO2 max. Two shades, as on the weight chart: likely (darker, `likelyShare` of the estimate's spread) and possible (the whole spread). Strength for your weight's range adds the lifts' and the trend weight's, as shares. Index and % lines have none.
+- **Worked out on each request**, nothing stored: `GET /api/workouts/numbers?range=` reads the caller's done workouts and weigh-ins once and returns the weeks (with cardio time and records), each lift's best est. max a day, the picks, the big three's total for your weight, and VO2 max. The phone slices its windows from a 1-year or all-time load and works out the % lines. Measuring it at scale is #273.
+- **Picks** are account settings: `bigThree` (three different lifts) and `cardLifts` (up to three, outside the big three); an empty list goes back to the defaults. The card's page list is `trainingNumbersHidden` and `trainingNumbersOrder`, as Progress's.
 
 ## Phases
 

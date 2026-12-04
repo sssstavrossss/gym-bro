@@ -14,6 +14,32 @@ public sealed record EstimateSettings(int MaxReps, int RoughAbove, IReadOnlyList
 /// </summary>
 public sealed record WeeksOnSettings(decimal PlanShare, int PauseWeeks, int FreeWorkouts);
 
+/// <summary>DOTS for one sex: the polynomial's coefficients, highest power first, and the body weights it holds for.</summary>
+public sealed record DotsSettings(IReadOnlyList<decimal> Coefficients, decimal MinKg, decimal MaxKg);
+
+/// <summary>
+/// Estimated VO2 max from runs (Daniels' formula): which exercises are runs, the runs that count (a distance and a time
+/// in range), how far back the best run counts, and the likely range, as a share, wider for each week the best run is old.
+/// </summary>
+public sealed record Vo2Settings(
+    IReadOnlyList<string> Exercises, decimal MinMetres, int MinSeconds, int MaxSeconds, int LookBackDays, decimal Likely, decimal LikelyPerWeekOld, decimal FiveKMetres);
+
+/// <summary>
+/// Home's Training numbers card (docs/training.md → Training numbers card): the default big three, the most lines a
+/// chart draws, the likely range as a share of an estimate's (the possible range is twice the likely, as weight's
+/// bands), how long a lift's last est. max still counts toward a total, the workouts an exercise needs in the dates to
+/// count in the Strength Index, the cardio minutes a week aimed at, and DOTS by sex.
+/// </summary>
+public sealed record CardSettings(
+    IReadOnlyList<string> BigThree,
+    int Lines,
+    decimal LikelyShare,
+    int StaleAfterDays,
+    int IndexMinWorkouts,
+    int CardioMinutesAWeek,
+    IReadOnlyDictionary<string, DotsSettings> Dots,
+    Vo2Settings Vo2);
+
 /// <summary>
 /// Every threshold the workout numbers use, from <c>shared/training-numbers.json</c>, which the app reads too, so the
 /// phone and the API can't disagree and a value changes without a change to the rules. Pass another instance in tests.
@@ -27,7 +53,8 @@ public sealed record TrainingNumbers(
     decimal PaceMinMetres,
     int WeekStartsOn,
     WeeksOnSettings WeeksOn,
-    IReadOnlyDictionary<string, decimal> BodyWeightShares)
+    IReadOnlyDictionary<string, decimal> BodyWeightShares,
+    CardSettings Card)
 {
     public const string File = "training-numbers.json";
 

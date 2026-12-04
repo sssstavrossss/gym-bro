@@ -105,6 +105,10 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
         profile.Property(p => p.TrainingGoEasy).HasColumnName("training_go_easy").HasColumnType("text[]");
         profile.Property(p => p.TrainingWarmUp).HasColumnName("training_warm_up");
         profile.Property(p => p.TrainingCoolDown).HasColumnName("training_cool_down");
+        profile.Property(p => p.TrainingNumbersHidden).HasColumnName("training_numbers_hidden").HasColumnType("text[]");
+        profile.Property(p => p.TrainingNumbersOrder).HasColumnName("training_numbers_order").HasColumnType("text[]");
+        profile.Property(p => p.BigThree).HasColumnName("big_three").HasColumnType("text[]");
+        profile.Property(p => p.CardLifts).HasColumnName("card_lifts").HasColumnType("text[]");
         profile.Property(p => p.CreatedAt).HasColumnName("created_at");
         profile.Property(p => p.UpdatedAt).HasColumnName("updated_at");
         profile.HasOne<AppUser>().WithMany().HasForeignKey(p => p.UserId).OnDelete(DeleteBehavior.Cascade);

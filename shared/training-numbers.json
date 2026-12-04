@@ -35,5 +35,36 @@
   "paceMinMetres": 1000,
   "weekStartsOn": 0,
   "weeksOn": { "planShare": 1, "pauseWeeks": 0, "freeWorkouts": 2 },
-  "bodyWeightShares": {}
+  "bodyWeightShares": {
+    "pullups": 1,
+    "chin-up": 1,
+    "v-bar-pullup": 1,
+    "wide-grip-rear-pull-up": 1,
+    "dips-triceps-version": 1,
+    "pushups": 0.64,
+    "push-up-wide": 0.64,
+    "push-ups-close-triceps-position": 0.64
+  },
+  "card": {
+    "bigThree": ["barbell-squat", "barbell-bench-press-medium-grip", "barbell-deadlift"],
+    "lines": 3,
+    "likelyShare": 0.5,
+    "staleAfterDays": 56,
+    "indexMinWorkouts": 2,
+    "cardioMinutesAWeek": 150,
+    "dots": {
+      "male": { "coefficients": [-0.000001093, 0.0007391293, -0.1918759221, 24.0900756, -307.75076], "minKg": 40, "maxKg": 210 },
+      "female": { "coefficients": [-0.0000010706, 0.0005158568, -0.1126655495, 13.6175032, -57.96288], "minKg": 40, "maxKg": 150 }
+    },
+    "vo2": {
+      "exercises": ["run", "running-treadmill", "jogging-treadmill"],
+      "minMetres": 1500,
+      "minSeconds": 210,
+      "maxSeconds": 14400,
+      "lookBackDays": 28,
+      "likely": 0.03,
+      "likelyPerWeekOld": 0.01,
+      "fiveKMetres": 5000
+    }
+  }
 }

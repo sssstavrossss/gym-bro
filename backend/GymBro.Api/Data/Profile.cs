@@ -117,6 +117,18 @@ public sealed class Profile
 
     public bool? TrainingCoolDown { get; set; }
 
+    /// <summary>Training numbers card pages switched off, like <see cref="ProgressHidden"/>.</summary>
+    public string[]? TrainingNumbersHidden { get; set; }
+
+    /// <summary>The Training numbers card's pages in the order they swipe, like <see cref="ProgressOrder"/>.</summary>
+    public string[]? TrainingNumbersOrder { get; set; }
+
+    /// <summary>The card's Big three, three lifts' exercise ids. Null is the settings' squat, bench and deadlift.</summary>
+    public string[]? BigThree { get; set; }
+
+    /// <summary>The card's Your lifts, up to three exercise ids outside the big three. Null is the most-done lifts.</summary>
+    public string[]? CardLifts { get; set; }
+
     public DateTimeOffset CreatedAt { get; set; }
 
     public DateTimeOffset UpdatedAt { get; set; }

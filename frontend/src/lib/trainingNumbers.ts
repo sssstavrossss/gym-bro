@@ -49,8 +49,42 @@ export interface TrainingNumbers {
     /** With no plan, a week counts at this many workouts. */
     freeWorkouts: number;
   };
-  /** Shares of body weight per exercise, for later (empty: body-weight moves count reps only). */
+  /**
+   * The share of trend weight a body-weight move lifts, by exercise: the Training numbers card counts it as load
+   * (records still count reps).
+   */
   bodyWeightShares: Record<string, number>;
+  /** Home's Training numbers card (docs/training.md → Training numbers card). */
+  card: {
+    /** The big three by default: squat, bench, deadlift. */
+    bigThree: string[];
+    /** The most lines a chart draws (the colours that tell apart). */
+    lines: number;
+    /** The likely range is this share of an estimate's spread; the possible range is all of it. */
+    likelyShare: number;
+    /** A lift's est. max counts toward a total for this many days. */
+    staleAfterDays: number;
+    /** Strength Index leaves out an exercise done fewer times than this in the window. */
+    indexMinWorkouts: number;
+    /** The weekly cardio line. */
+    cardioMinutesAWeek: number;
+    /** DOTS polynomial by sex, highest power first, with the body weights it holds for. */
+    dots: Record<string, { coefficients: number[]; minKg: number; maxKg: number }>;
+    vo2: {
+      /** Runs that count. */
+      exercises: string[];
+      minMetres: number;
+      minSeconds: number;
+      maxSeconds: number;
+      /** The best run of this many days counts. */
+      lookBackDays: number;
+      /** The likely range as a share of the value, and how much it grows a week the run is old. */
+      likely: number;
+      likelyPerWeekOld: number;
+      /** The race the time is given for. */
+      fiveKMetres: number;
+    };
+  };
 }
 
 export const NUMBERS: TrainingNumbers = json as TrainingNumbers;

@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using GymBro.Api.Data;
 using GymBro.Api.Logging;
+using GymBro.Api.Nutrition;
 using GymBro.Api.Progress;
 using GymBro.Api.Training;
 using GymBro.Api.Users;
@@ -84,6 +85,7 @@ public static class WorkoutEndpoints
         api.MapGet("/workouts/strength", Strength);
         api.MapGet("/workouts/muscles", Muscles);
         api.MapGet("/workouts/weeks", Weeks);
+        api.MapGet("/workouts/numbers", Numbers);
         api.MapGet("/workouts/exercises/{exerciseId}", ExerciseNumbers);
         api.MapGet("/workouts/{id:guid}", Get);
         api.MapPut("/workouts/{id:guid}", Put);
@@ -551,6 +553,134 @@ public static class WorkoutEndpoints
             plan = plan is null ? null : new { days = plan.Weekdays.Distinct().Count(), startDate = plan.StartDate },
             weeks = TrainingWeeks.Of(workouts, from, today, plan, numbers),
             run = TrainingWeeks.Run(sessions.Select(row => row.LocalDate), today, plan, numbers),
+        });
+    }
+
+    /// <summary>
+    /// Home's Training numbers card over a range (as Progress; the app asks for 1y or all and slices its windows out),
+    /// in one read of the caller's done workouts and weigh-ins (docs/training.md → Training numbers card): the weeks
+    /// with cardio time and records, each lift's est. max per day, the big three's total for your weight, estimated
+    /// VO2 max from runs, and the picks. Worked out on each request; nothing estimated is stored.
+    /// </summary>
+    private static async Task<IResult> Numbers(
+        ClaimsPrincipal principal,
+        string? range,
+        AppDbContext db,
+        TimeProvider clock,
+        CancellationToken cancellationToken)
+    {
+        if (Caller.MissingOid(principal) is { } denied)
+        {
+            return denied;
+        }
+
+        if (!ProgressMath.TryRange(range, out var normalized))
+        {
+            return ApiResults.Error(ProgressMath.BadRange);
+        }
+
+        var userId = Caller.Id(principal);
+        var today = await ProgressEndpoints.TodayAsync(userId, db, clock, cancellationToken);
+        var numbers = TrainingNumbers.Current;
+        var library = ExerciseCatalog.Current;
+        var done = db.WorkoutSessions.AsNoTracking().Where(row => row.UserId == userId && row.Status == WorkoutStatuses.Done && row.LocalDate <= today);
+        var sessions = await done.Select(row => new { row.Id, row.LocalDate, row.StartedAt, row.EndedAt }).ToListAsync(cancellationToken);
+        var earliest = sessions.Count > 0 ? sessions.Min(row => row.LocalDate) : (DateOnly?)null;
+        var from = ProgressMath.WindowStart(today, normalized, earliest);
+        var weekFrom = numbers.WeekStart(from);
+
+        // Every set of every done workout: records are measured against all the workouts before, and a total carries
+        // each lift's last est. max forward.
+        var rows = await db.WorkoutSets.AsNoTracking()
+            .Where(set => set.UserId == userId)
+            .Join(done, set => set.SessionId, row => row.Id, (set, row) => new
+            {
+                row.Id,
+                row.LocalDate,
+                Started = row.StartedAt ?? row.CreatedAt,
+                set.ExerciseId,
+                set.Position,
+                set.Type,
+                Done = set.DoneAt != null,
+                set.Kg,
+                set.Reps,
+                set.Rir,
+                set.Seconds,
+                set.Metres,
+            })
+            .OrderBy(row => row.LocalDate).ThenBy(row => row.Started).ThenBy(row => row.Position)
+            .ToListAsync(cancellationToken);
+        var sets = rows
+            .Select(row => new CardSet(row.ExerciseId, new RecordSet(row.Id, row.LocalDate, row.Type, row.Done, row.Kg, row.Reps, row.Rir, row.Seconds, row.Metres)))
+            .ToList();
+
+        var weighIns = await db.WeighIns.AsNoTracking()
+            .Where(row => row.UserId == userId && row.LocalDate <= today)
+            .OrderBy(row => row.LocalDate)
+            .Select(row => new { row.LocalDate, row.Kg })
+            .ToListAsync(cancellationToken);
+        var trend = TrendWeight.Compute(weighIns.Select(row => (row.LocalDate, row.Kg)).ToList(), today)
+            .Days.Where(day => !day.Gap).ToDictionary(day => day.Date, day => new BodyWeight(day.TrendKg, day.BandKg));
+        BodyWeight? WeightOn(DateOnly day) => trend.GetValueOrDefault(day);
+
+        var profile = await db.Profiles.AsNoTracking()
+            .Where(row => row.UserId == userId)
+            .Select(row => new { row.Sex, row.BigThree, row.CardLifts })
+            .FirstOrDefaultAsync(cancellationToken);
+        var plan = await db.TrainingPlans.AsNoTracking()
+            .Where(row => row.UserId == userId)
+            .Select(row => new PlanDays(row.Weekdays, row.StartDate))
+            .FirstOrDefaultAsync(cancellationToken);
+
+        var lifts = TrainingCard.Lifts(sets, MeasureOf, WeightOn, numbers);
+        var (bigThree, picked) = TrainingCard.Picks(profile?.BigThree, profile?.CardLifts, lifts, numbers);
+        var bigLifts = bigThree.Select(id => lifts.FirstOrDefault(lift => lift.ExerciseId == id)).ToList();
+        var relative = bigLifts.All(lift => lift is not null)
+            ? TrainingCard.Relative(bigLifts!, WeightOn, profile?.Sex, numbers)
+            : [];
+
+        var bySession = sets.Where(row => row.Set.Counts).ToLookup(row => row.Set.WorkoutId);
+        var workouts = sessions
+            .Where(row => row.LocalDate >= weekFrom)
+            .Select(row =>
+            {
+                var counted = bySession[row.Id].Select(item => item.Set).ToList();
+                int? seconds = row.StartedAt is { } start && row.EndedAt is { } end ? (int)(end - start).TotalSeconds : null;
+                return new WeekWorkout(
+                    row.LocalDate,
+                    seconds,
+                    counted.Count,
+                    counted.Sum(set => set.Reps ?? 0),
+                    counted.Sum(set => (set.Kg ?? 0) * (set.Reps ?? 0)),
+                    counted.Where(set => set.Kg is null).Sum(set => set.Metres ?? 0));
+            });
+        var weeks = TrainingCard.Weeks(
+            TrainingWeeks.Of(workouts, weekFrom, today, plan, numbers),
+            TrainingCard.CardioByDay(sets, id => library.Find(id)?.Category == "cardio"),
+            TrainingCard.RecordsByDay(sets, MeasureOf, numbers),
+            numbers);
+
+        var shown = bigThree.Concat(picked).ToHashSet();
+        return Results.Ok(new
+        {
+            range = normalized,
+            from,
+            to = today,
+            earliest,
+            plan = plan is null ? null : new { days = plan.Weekdays.Distinct().Count(), startDate = plan.StartDate },
+            weeks,
+            run = TrainingWeeks.Run(sessions.Select(row => row.LocalDate), today, plan, numbers),
+            lifts = lifts
+                .Select(lift => lift with { Points = lift.Points.Where(point => point.Date >= from).ToList() })
+                .Where(lift => lift.Points.Count > 0 || shown.Contains(lift.ExerciseId))
+                .ToList(),
+            names = lifts.Select(lift => lift.ExerciseId).Concat(shown).Distinct()
+                .ToDictionary(id => id, id => library.Find(id)?.Name ?? id),
+            bigThree,
+            picks = picked,
+            sex = profile?.Sex is Sexes.Male or Sexes.Female ? profile.Sex : null,
+            relative = relative.Where(point => point.Date >= from).ToList(),
+            vo2 = TrainingCard.Vo2(sets, numbers).Where(point => point.Date >= from).ToList(),
         });
     }
 
