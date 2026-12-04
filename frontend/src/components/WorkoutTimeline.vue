@@ -24,7 +24,7 @@ import {
 import { setLabels, setName } from "../lib/setEntry";
 import { nextSet, pastRests, timelineEdges, timelineRows, type Lane, type TimelineRow } from "../lib/timeline";
 import { targetLine } from "../lib/plan";
-import { FIRST_TIME_LINE, moreLine, suggestionLine } from "../lib/progression";
+import { adviceIcon, FIRST_TIME_LINE, moreLine, suggestionLine } from "../lib/progression";
 import { maxText } from "../lib/records";
 import { restFill } from "../lib/rest";
 import { formatLabel } from "../lib/timed";
@@ -174,7 +174,7 @@ function folded(exercise: DraftExercise) {
 function info(exercise: DraftExercise) {
   const item = exerciseItem(exercise.exerciseId);
   const target = exercise.target ? targetLine(exercise.target, exercise.part === "warmup") : "";
-  if (!props.live) return { target, advice: "", kind: "", eased: false, last: "", best: "" };
+  if (!props.live) return { target, advice: "", kind: "", icon: null, last: "", best: "" };
   const last = workout.previous[exercise.exerciseId] ?? null;
   const suggestion = exerciseSuggestion(exercise);
   const load = exerciseLoadTarget(exercise);
@@ -187,7 +187,7 @@ function info(exercise: DraftExercise) {
     lastLine = `Last time, ${shortDay(last.date)}${line ? `: ${line}` : ""}`;
   } else if (known && advice !== FIRST_TIME_LINE) lastLine = "First time";
   const best = exerciseNewBest(exercise);
-  return { target, advice, kind: suggestion?.kind ?? more?.kind ?? "first", eased: !!suggestion?.back, last: lastLine, best: best ? `New best: est. max ${maxText(best.estimatedMax)}` : "" };
+  return { target, advice, kind: suggestion?.kind ?? more?.kind ?? "first", icon: advice ? adviceIcon(suggestion?.kind ?? "", !!suggestion?.back) : null, last: lastLine, best: best ? `New best: est. max ${maxText(best.estimatedMax)}` : "" };
 }
 /**
  * After a break (docs/training.md → Long breaks): the way out of easing in, on an eased lift ("Use my usual weights",
@@ -1269,7 +1269,7 @@ const infoLines = (exercise: DraftExercise) => Object.entries(info(exercise)).so
       </div>
       <div v-if="menu.key !== 'add' && infoLines(menu.head[0])" class="col infos" :data-info="menu.head[0].exerciseId">
         <span v-if="info(menu.head[0]).target" class="t-capn c2">{{ info(menu.head[0]).target }}</span>
-        <span v-if="info(menu.head[0]).advice" class="t-capn" :class="{ eased: info(menu.head[0]).eased }" :data-load-suggestion="info(menu.head[0]).kind"><Icon v-if="info(menu.head[0]).eased" name="sprout" :size="12" /><span>{{ info(menu.head[0]).advice }}</span></span>
+        <span v-if="info(menu.head[0]).advice" class="t-capn" :class="{ iconed: info(menu.head[0]).icon }" :data-load-suggestion="info(menu.head[0]).kind" :data-advice-icon="info(menu.head[0]).icon"><Icon v-if="info(menu.head[0]).icon" :name="info(menu.head[0]).icon!" :size="12" /><span>{{ info(menu.head[0]).advice }}</span></span>
         <span v-if="info(menu.head[0]).last" class="t-capn c2" data-last-time>{{ info(menu.head[0]).last }}</span>
         <span v-if="info(menu.head[0]).best" class="t-capn best" data-new-best><Icon name="trophy" :size="12" /><span>{{ info(menu.head[0]).best }}</span></span>
       </div>
@@ -1445,8 +1445,8 @@ button.nodehit:disabled { opacity: 1; }
 .row.g2 { flex-wrap: nowrap; align-items: center; }
 .trophy { display: inline-flex; flex: none; color: var(--color-action); }
 .easecue { display: inline-flex; flex: none; color: var(--text-secondary); }
-.eased { display: inline-flex; align-items: flex-start; gap: var(--space-2xs); }
-.eased :deep(svg) { flex: none; margin-top: 1px; color: var(--text-secondary); }
+.iconed { display: inline-flex; align-items: flex-start; gap: var(--space-2xs); }
+.iconed :deep(svg) { flex: none; margin-top: 1px; color: var(--text-secondary); }
 
 /* A set lifted: it floats over the rest and follows the finger; the others slide to make room. The rail waits. */
 .ev { transition: transform .18s cubic-bezier(.2, .8, .2, 1), opacity .15s, background-color .15s; }

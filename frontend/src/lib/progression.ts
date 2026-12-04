@@ -307,6 +307,17 @@ export function awayText(days: number): string {
   return years === 1 ? "a year" : `${years} years`;
 }
 
+/**
+ * The small icon before a load suggestion's line: a sprout easing back in after a break, a climb for a step up, and
+ * a feather for lighter (easing off, or a lighter week). None when it holds.
+ */
+export function adviceIcon(kind: string, eased: boolean): string | null {
+  if (eased) return "sprout";
+  if (kind === "up") return "climb";
+  if (kind === "ease" || kind === "lighter") return "feather";
+  return null;
+}
+
 /** The line under an exercise's target: "Try 62.5 kg, up 2.5: every set reached 10 last time". */
 export function suggestionLine(suggestion: LoadSuggestion, target: Pick<LoadTarget, "repMax">): string {
   switch (suggestion.kind) {

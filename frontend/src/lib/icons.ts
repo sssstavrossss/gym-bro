@@ -41,6 +41,9 @@ export const ICONS: Record<string, string> = {
   /** Six dots: a handle to drag a row to a new place. */
   grip: '<circle cx="9" cy="6" r="1" fill="currentColor"/><circle cx="15" cy="6" r="1" fill="currentColor"/><circle cx="9" cy="12" r="1" fill="currentColor"/><circle cx="15" cy="12" r="1" fill="currentColor"/><circle cx="9" cy="18" r="1" fill="currentColor"/><circle cx="15" cy="18" r="1" fill="currentColor"/>',
   /** Easing back in after a break: a weight that grows back. */
+  feather: '<path d="M19.5 4.5C12.5 4.5 8 9 8 16h0c7 0 11.5-4.5 11.5-11.5Z"/><path d="M4.5 19.5 14 10"/>',
+  gauge: '<path d="M3.5 17a8.5 8.5 0 1 1 17 0"/><path d="m12 17-4-4.5"/>',
+  climb: '<path d="M3 18h5l8-9"/><path d="M12.5 8H16v3.5"/>',
   sprout: '<path d="M12 20v-7"/><path d="M12 13C12 9.5 9.5 7 5.5 7c0 3.5 2.5 6 6.5 6Z"/><path d="M12 11c0-3.5 2.5-6 6.5-6 0 3.5-2.5 6-6.5 6Z"/>',
   undo: '<path d="M4 4v6h6"/><path d="M4.6 15a8 8 0 1 0 1.9-8.3L4 10"/>',
   /** Describe a meal: Claude picks the foods. */

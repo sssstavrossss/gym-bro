@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { awayText, defaultRange, loadStep, loadTargetOf, moreLine, perSet, rangeFor, suggestLoad, suggestMore, suggestionLine, type CountedSet, type EaseFrom, type LoadTarget, type LoggedSet } from "../src/lib/progression";
+import { adviceIcon, awayText, defaultRange, loadStep, loadTargetOf, moreLine, perSet, rangeFor, suggestLoad, suggestMore, suggestionLine, type CountedSet, type EaseFrom, type LoadTarget, type LoggedSet } from "../src/lib/progression";
 
 const set = (kg: number | null, reps: number | null, rir: number | null = null, type: LoggedSet["type"] = "working"): LoggedSet => ({ type, kg, reps, rir });
 const range: LoadTarget = { repMin: 6, repMax: 10, rir: 2, easing: false };
@@ -261,5 +261,16 @@ describe("body-weight moves and holds", () => {
     expect(suggestMore([reps(10)], { repMin: 8, repMax: 12, seconds: null, circuit: true }, "reps", "compound")).toBeNull();
     expect(suggestMore([hold(45)], { repMin: null, repMax: null, seconds: 45, lighter: true }, "time", null)).toBeNull();
     expect(suggestMore([hold(300)], null, "distance_time", null)).toBeNull();
+  });
+});
+
+describe("adviceIcon", () => {
+  it("sprouts after a break, climbs a step up, and is a feather for lighter", () => {
+    expect(adviceIcon("back", true)).toBe("sprout");
+    expect(adviceIcon("up", true)).toBe("sprout");
+    expect(adviceIcon("up", false)).toBe("climb");
+    expect(adviceIcon("ease", false)).toBe("feather");
+    expect(adviceIcon("lighter", false)).toBe("feather");
+    expect(adviceIcon("hold", false)).toBeNull();
   });
 });

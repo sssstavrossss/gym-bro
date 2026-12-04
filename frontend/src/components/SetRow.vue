@@ -59,7 +59,7 @@ function edit(field: SetField, event: MouseEvent) {
   const row = fields.value.map((each) => {
     const before = shown(each);
     const spec = dialSpec(fieldDial(each, item.value?.equipment), {
-      label: `${exName.value} · ${name.value} · ${FIELD_CAPTIONS[each]}`, hint: hintFor(each, before), value: before,
+      label: `${exName.value} · ${name.value} · ${FIELD_CAPTIONS[each]}`, hint: hintFor(each, before), hintIcon: each === "rir" ? "gauge" : undefined, value: before,
     });
     return { name: FIELD_CAPTIONS[each], spec, save: (value: number) => pickValue(props.exercise.key, props.index, each, value, before) };
   });
