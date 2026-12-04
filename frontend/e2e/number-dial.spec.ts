@@ -34,7 +34,7 @@ async function setup(page: Page): Promise<string> {
 
 test("The number wheel: an exercise's rest is picked on the arc, by finger, step and keyboard, and the timer uses it", async ({ page }) => {
   await page.goto("/");
-  await setup(page);
+  const oid = await setup(page);
   await page.goto("/train");
   await page.getByRole("button", { name: "Empty workout" }).click();
   // Quick start opens the workout on its timeline; + Exercise opens Add exercise.
@@ -47,12 +47,13 @@ test("The number wheel: an exercise's rest is picked on the arc, by finger, step
   const restButton = workout.locator("[data-rest-setting]").first();
   await expect(restButton).toHaveText("3:00");
 
-  // The wheel opens on the rest, with a heavy lift's steps (30 s ours) and a hint.
+  // The wheel opens on the rest, with a heavy lift's steps (30 s ours) and a chip back to the usual rest.
   await restButton.click();
   const dial = page.getByRole("dialog", { name: "Rest · Barbell Squat" });
   const value = dial.locator("[data-dial-value]");
   await expect(value).toHaveText("3:00min");
-  await expect(dial).toContainText("Heavy leg lift: starts at 3:00");
+  await expect(dial.locator("[data-dial-back]")).toHaveText("Usual 3:00");
+  await expect(dial.locator("[data-dial-back]")).toHaveAttribute("aria-pressed", "true");
   await expect(dial.locator("[data-dial-step]")).toHaveText(["15 s", "30 s", "1 min"]);
   await expect(dial.locator('[data-dial-step="30"]')).toHaveAttribute("aria-pressed", "true");
   await expect(dial.locator("[data-dial-reset]")).toBeDisabled();
@@ -113,6 +114,26 @@ test("The number wheel: an exercise's rest is picked on the arc, by finger, step
   await expect(timer).toHaveText(/^(4:00|3:5\d)$/);
   await expect(restButton).toHaveText("4:00");
   await expect(workout.locator("[data-rest-length]")).toHaveText("of 4:00");
+
+  // It's the squat's rest from now on, on the account: a new workout starts with it.
+  await expect.poll(async () => (await (await page.request.get("/api/profile", { headers: headers(oid) })).json()).profile.exerciseRests)
+    .toEqual({ "barbell-squat": 240 });
+  await workout.locator("[data-workout-discard]").click();
+  await expect(workout).toHaveCount(0);
+  await page.getByRole("button", { name: "Empty workout" }).click();
+  await addToWorkout(page, "add-exercise");
+  await add.getByLabel("Search exercises").fill("barbell squat");
+  await add.getByRole("button", { name: "Add Barbell Squat", exact: true }).click();
+  await expect(restButton).toHaveText("4:00");
+
+  // The chip goes back to the usual rest; kept, the squat's own is forgotten.
+  await restButton.click();
+  await expect(dial.locator("[data-dial-back]")).toHaveAttribute("aria-pressed", "false");
+  await dial.locator("[data-dial-back]").click();
+  await expect(value).toHaveText("3:00min");
+  await dial.locator("[data-dial-keep]").click();
+  await expect(restButton).toHaveText("3:00");
+  await expect.poll(async () => (await (await page.request.get("/api/profile", { headers: headers(oid) })).json()).profile.exerciseRests).toEqual({});
 });
 
 test("A set's numbers are one row on the wheel: ‹ › a swipe or Tab move along it, ✓ keeps them all, × none", async ({ page }) => {

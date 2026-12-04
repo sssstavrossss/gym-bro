@@ -1,0 +1,76 @@
+import { putSettings, ServerUnreachable } from "../api";
+import { profile } from "./profile";
+
+// The rest set by hand for each exercise (README → Rest timer), kept on the account so it follows the person to any
+// phone. A change shows at once; one the server hasn't taken yet (offline) waits on this device and goes with the
+// next change, or when the app next starts. A private window or blocked storage just means it waits in memory.
+
+const PENDING = "gymbro-rest-pending";
+let pending: Record<string, number | null> = readPending();
+let sending: Promise<void> | null = null;
+
+function readPending(): Record<string, number | null> {
+  try {
+    const raw = localStorage.getItem(PENDING);
+    const parsed: unknown = raw ? JSON.parse(raw) : null;
+    return parsed && typeof parsed === "object" ? (parsed as Record<string, number | null>) : {};
+  } catch {
+    return {};
+  }
+}
+
+function writePending(): void {
+  try {
+    if (Object.keys(pending).length) localStorage.setItem(PENDING, JSON.stringify(pending));
+    else localStorage.removeItem(PENDING);
+  } catch {
+    /* it waits in memory */
+  }
+}
+
+/** The rest this person set for the exercise, in seconds, or null when they haven't (or went back to the usual). */
+export function rememberedRest(exerciseId: string): number | null {
+  if (exerciseId in pending) return pending[exerciseId];
+  return profile.saved?.exerciseRests?.[exerciseId] ?? null;
+}
+
+/** Keeps `seconds` as the exercise's rest from now on; null forgets it. Saved in the background. */
+export function rememberRest(exerciseId: string, seconds: number | null): void {
+  pending = { ...pending, [exerciseId]: seconds };
+  writePending();
+  void sendRests();
+}
+
+/** Sends the rests waiting to the server. One at a time; a change made meanwhile goes right after. */
+export function sendRests(): Promise<void> {
+  if (sending || !Object.keys(pending).length) return sending ?? Promise.resolve();
+  const batch = pending;
+  sending = (async () => {
+    try {
+      const answer = await putSettings({ exerciseRests: batch });
+      // Only what was sent is done with: a change made while it went is still waiting.
+      const left = { ...pending };
+      for (const id of Object.keys(batch)) if (left[id] === batch[id]) delete left[id];
+      pending = left;
+      writePending();
+      if (profile.saved) profile.saved = { ...profile.saved, exerciseRests: answer.exerciseRests ?? null };
+    } catch (failure) {
+      // Offline: it waits. Turned away (an exercise the server doesn't know): it's dropped, so it can't block the rest.
+      if (!(failure instanceof ServerUnreachable)) {
+        pending = Object.fromEntries(Object.entries(pending).filter(([id, value]) => batch[id] !== value));
+        writePending();
+      }
+    } finally {
+      sending = null;
+    }
+    if (Object.keys(pending).some((id) => pending[id] !== batch[id])) await sendRests();
+  })();
+  return sending;
+}
+
+/** For tests: forgets what was waiting. */
+export function resetRests(): void {
+  pending = {};
+  sending = null;
+  writePending();
+}

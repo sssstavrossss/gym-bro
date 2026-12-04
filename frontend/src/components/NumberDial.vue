@@ -125,6 +125,11 @@ function pickStep(next: number) {
 function reset() {
   void centreOn(start.value);
 }
+/** The chip in the hint's place (`DialSpec.back`): the wheel goes to its number, kept with ✓ as any other. */
+function backTo(value: number) {
+  void centreOn(value);
+  scroller.value?.focus({ preventScroll: true });
+}
 function close() {
   closeDial();
 }
@@ -257,7 +262,11 @@ function key(event: KeyboardEvent) {
       <div class="col top" @click.self="scrim">
         <span class="t-label dlabel" data-dial-title>{{ ui.dial?.title ?? spec.label }}</span>
         <!-- The hint's line is always there, so moving between numbers never moves anything -->
-        <span class="t-capn dhint hintline" data-dial-hint>{{ spec.hint ?? "" }}</span>
+        <button
+          v-if="spec.back" type="button" class="chip ring t-label tnum back" :class="{ on: current === spec.back.value }" :aria-pressed="current === spec.back.value"
+          data-dial-back @click="backTo(spec.back.value)"
+        >{{ spec.back.label }}</button>
+        <span v-else class="t-capn dhint hintline" data-dial-hint>{{ spec.hint ?? "" }}</span>
         <span v-if="spec.live" class="t-capn dlive tnum" aria-live="polite" data-dial-live>{{ spec.live(current) }}</span>
       </div>
       <!-- The ring, its middle at the bottom of its space, over the steps -->
@@ -336,10 +345,10 @@ function key(event: KeyboardEvent) {
 /* Top to bottom: the title and hint, the ring, the steps, then ↺ ✓ × with the row's ‹ › at its edges */
 .row.steps { gap: var(--space-xs); flex-wrap: nowrap; justify-content: center; min-height: var(--control-hit); }
 .hintline { min-height: 0.8235rem; }
-.steps .chip { color: var(--text-on-scrim); }
-.steps .chip.ring::before { box-shadow: inset 0 0 0 1px var(--scrim-line); }
-.steps .chip.ring.on::before { box-shadow: inset 0 0 0 var(--line-rail) var(--text-on-scrim); }
-.steps .chip.ring.on { color: var(--text-on-scrim); }
+.steps .chip, .back { color: var(--text-on-scrim); }
+.steps .chip.ring::before, .back.chip.ring::before { box-shadow: inset 0 0 0 1px var(--scrim-line); }
+.steps .chip.ring.on::before, .back.chip.ring.on::before { box-shadow: inset 0 0 0 var(--line-rail) var(--text-on-scrim); }
+.steps .chip.ring.on, .back.chip.ring.on { color: var(--text-on-scrim); }
 
 .arcspace { position: relative; width: 100%; height: calc(var(--arc-r) + var(--space-xs)); }
 .point { position: absolute; left: 50%; bottom: 0; width: 0; height: 0; }

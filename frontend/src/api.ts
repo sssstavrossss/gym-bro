@@ -102,6 +102,8 @@ export interface ProfileResponse {
   /** The card's picks: the big three and Your lifts; null for the defaults. */
   bigThree?: string[] | null;
   cardLifts?: string[] | null;
+  /** The rest set by hand for each exercise, in seconds (README → Rest timer). Absent from an older server. */
+  exerciseRests?: Record<string, number> | null;
 }
 
 export type TrendState = "normal" | "low_accuracy" | "fresh_start";
@@ -540,6 +542,8 @@ export interface SettingsBody {
   bigThree?: string[];
   /** Up to three lifts outside the big three; empty for the defaults. */
   cardLifts?: string[];
+  /** Rests by exercise, merged into the saved ones: a number sets one, null forgets it. */
+  exerciseRests?: Record<string, number | null>;
 }
 
 export interface SettingsResponse {
@@ -564,6 +568,7 @@ export interface SettingsResponse {
   trainingNumbersOrder?: string[] | null;
   bigThree?: string[] | null;
   cardLifts?: string[] | null;
+  exerciseRests?: Record<string, number> | null;
 }
 
 /** Display preferences. Saving one never changes the targets or adds history. */

@@ -16,7 +16,9 @@ import {
   canJoin,
   samePart,
   shortDay,
+  REST,
   type DraftExercise,
+  type DraftSet,
   type WorkoutPart,
 } from "../lib/workout";
 import { setLabels, setName } from "../lib/setEntry";
@@ -26,7 +28,7 @@ import { FIRST_TIME_LINE, moreLine, suggestionLine } from "../lib/progression";
 import { maxText } from "../lib/records";
 import { restFill } from "../lib/rest";
 import { formatLabel } from "../lib/timed";
-import { dialSpec, REST_HINTS, restDial } from "../lib/dial";
+import { dialSpec, restDial } from "../lib/dial";
 import { moveExercise, moveSet, setUnit, type MoveAsk, type MoveContext, type MoveVerdict } from "../lib/timelineMove";
 import { exercisePlace, joinAt, landing, raiseFor, runBlocks, setPlace, shiftOf, type Box, type Neighbour, type Slot } from "../lib/timelineDrag";
 import { scrollParent } from "../lib/cleanTap";
@@ -35,6 +37,7 @@ import { exercises as library } from "../state/exercises";
 import {
   addSet,
   addWarmups,
+  afterWarmup,
   exerciseItem,
   exerciseLoadTarget,
   exerciseMore,
@@ -54,6 +57,7 @@ import {
   setRunningRest,
   shiftRest,
   toggleSuperset,
+  usualRest,
   workout,
 } from "../state/workout";
 import { openDial, openExercise, toast } from "../ui";
@@ -253,31 +257,38 @@ function deleteSet(exercise: DraftExercise, index: number) {
 /** A set ticked or unticked from its node; the set to do has its own ✓ beside its numbers too. */
 const setDone = (exercise: DraftExercise, index: number) => !!exercise.sets[index]?.doneAt;
 
+/** An exercise's rest on the wheel, with a chip back to the usual one: the plan's, else the group's. */
 function restWheel(exercise: DraftExercise, value: number) {
   const id = restDial(exerciseItem(exercise.exerciseId));
-  return dialSpec(id, { label: `Rest · ${nameOf(exercise)}`, hint: REST_HINTS[id], value });
+  const usual = usualRest(exercise);
+  const back = { label: `${exercise.target?.restSeconds != null ? "Plan" : "Usual"} ${clock(usual)}`, value: usual };
+  return dialSpec(id, { label: `Rest · ${nameOf(exercise)}`, value, back });
 }
 /** An exercise's rest, from its menu or a rest still to come: the rest after each of its sets. */
 function editRest(exercise: DraftExercise, from: Element) {
   openDial(restWheel(exercise, exerciseRest(exercise)), from, (seconds) => setExerciseRest(exercise.key, seconds));
 }
-/** The exercise whose set started the rest running: the last ticked off. */
+/** The set that started the rest running, the last ticked off, and its exercise. */
 const restedAfter = computed(() => {
-  let best: { exercise: DraftExercise; at: number } | null = null;
+  let best: { exercise: DraftExercise; set: DraftSet; at: number } | null = null;
   for (const exercise of props.exercises) for (const set of exercise.sets) {
     const at = set.doneAt ? Date.parse(set.doneAt) : NaN;
-    if (!Number.isNaN(at) && (!best || at >= best.at)) best = { exercise, at };
+    if (!Number.isNaN(at) && (!best || at >= best.at)) best = { exercise, set, at };
   }
-  return best?.exercise ?? null;
+  return best;
 });
-/** The rest running, from its "of 2:00" or its node: this rest changes, and the exercise's rest with it. */
+/**
+ * The rest running, from its "of 2:00" or its node: this rest changes, and the exercise's rest with it. After a
+ * warm-up only this rest changes: the short rest after warm-ups is the same for every exercise.
+ */
 function editRunning(event: MouseEvent) {
-  const exercise = restedAfter.value;
+  const after = restedAfter.value;
+  const exercise = after && after.set.type !== "warmup" ? after.exercise : null;
   const save = (seconds: number) => {
     setRunningRest(seconds);
     if (exercise) setExerciseRest(exercise.key, seconds);
   };
-  const spec = exercise ? restWheel(exercise, restFor.value) : dialSpec("rest.compound", { label: "Rest", value: restFor.value });
+  const spec = exercise ? restWheel(exercise, restFor.value) : dialSpec("rest.isolation", { label: "Rest", value: restFor.value });
   openDial(spec, event.currentTarget as Element, save);
 }
 
@@ -1174,6 +1185,7 @@ const infoLines = (exercise: DraftExercise) => Object.entries(info(exercise)).so
       />
 
       <!-- A rest between sets: how long it was, or will be -->
+      <span v-else-if="row.type === 'pause' && row.state === 'next' && live && afterWarmup(ex(row.exercise), row.index)" class="t-capn c3 tnum" data-pause="next" data-pause-warmup>{{ clock(REST.warmup) }}</span>
       <button
         v-else-if="row.type === 'pause' && row.state === 'next' && live" type="button" class="len t-capn c3 tnum" data-pause="next"
         :aria-label="`Rest ${clock(exerciseRest(ex(row.exercise)))}, change`" data-rest-setting @click="editRest(ex(row.exercise), $event.currentTarget as Element)"

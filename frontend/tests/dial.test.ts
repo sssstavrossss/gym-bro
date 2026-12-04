@@ -149,12 +149,18 @@ describe("training's wheels", () => {
   });
 
   it("pick the rest's start and steps by the lift", () => {
-    const lift = (mechanic: string, muscles: string[]) => ({ category: "strength", mechanic, measure: "weight_reps", primaryMuscles: muscles }) as never;
+    const lift = (mechanic: string, muscles: string[], equipment = "barbell") => ({ category: "strength", mechanic, measure: "weight_reps", primaryMuscles: muscles, equipment }) as never;
     expect(restDial(lift("compound", ["quadriceps", "lower-back"]))).toBe("rest.heavy");
-    expect(restDial(lift("compound", ["chest"]))).toBe("rest.compound");
+    expect(restDial(lift("compound", ["chest"], "dumbbell"))).toBe("rest.compound");
     expect(restDial(lift("isolation", ["biceps"]))).toBe("rest.isolation");
     expect(restDial(null)).toBe("rest.isolation");
     expect(DIAL_PRESETS["rest.heavy"].start).toBe(180);
+  });
+
+  it("carries a number to go back to, for the chip in the hint's place", () => {
+    const back = { label: "Usual 1:45", value: 105 };
+    expect(dialSpec("rest.isolation", { label: "Rest", value: 120, back }).back).toEqual(back);
+    expect(dialSpec("rest.isolation", { label: "Rest", value: 120 }).back).toBeUndefined();
   });
 
   it("pick a set field's wheel", () => {

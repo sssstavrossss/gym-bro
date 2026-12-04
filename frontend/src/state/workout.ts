@@ -13,6 +13,7 @@ import {
   groupOf,
   measureFields,
   repeatExercises,
+  REST,
   restSeconds,
   roundDone,
   toggleSuperset as joinNext,
@@ -37,6 +38,7 @@ import { warmupRamp, workingKg } from "../lib/warmup";
 import { carryOn } from "../lib/timeline";
 import { fitSets, MAX_EVERY, MAX_EXTRA_REPS, MAX_MINUTES, MIN_MINUTES, newTimed, nextRoundSet, plannedRounds, stopped, type BlockFormat, type TimedState } from "../lib/timed";
 import { exercises } from "./exercises";
+import { rememberedRest, rememberRest } from "./exerciseRests";
 import { loadPlan, plan } from "./plan";
 import { deviceTimeZone } from "./profile";
 
@@ -671,7 +673,7 @@ export function toggleDone(key: string, index: number, now = new Date()): void {
     active.exercises[active.exercises.indexOf(group[0])] = { ...group[0], timed: stopped(timed, now) };
   }
   const endsRound = roundDone(active.exercises, key, index);
-  const rest = next.doneAt && endsRound && !timed ? Math.max(0, ...group.map(exerciseRest)) : 0;
+  const rest = next.doneAt && endsRound && !timed ? roundRest(group, index) : 0;
   if (rest) {
     active.restFor = rest;
     active.restEndsAt = new Date(now.getTime() + rest * 1000).toISOString();
@@ -682,17 +684,45 @@ export function toggleDone(key: string, index: number, now = new Date()): void {
   save();
 }
 
-/** The rest after an exercise's sets: the one set for it in this workout, else the plan's, else ours (lib/workout `restSeconds`). */
-export function exerciseRest(exercise: DraftExercise): number {
-  const item = exerciseItem(exercise.exerciseId);
-  return exercise.rest ?? exercise.target?.restSeconds ?? (item ? restSeconds(item) : 0);
+/**
+ * The rest after a round (one set, or a set of each exercise in a superset): the longest any of them asks for, or
+ * `REST.warmup` when every set in it is a warm-up. Never after cardio, stretches or holds, warm-up or not.
+ */
+export function roundRest(group: readonly DraftExercise[], index: number): number {
+  const longest = Math.max(0, ...group.map(exerciseRest));
+  const warm = group.every((exercise) => !exercise.sets[index] || exercise.sets[index].type === "warmup");
+  return longest > 0 && warm ? REST.warmup : longest;
 }
 
-/** Sets the rest after an exercise's sets for the rest of this workout. A rest already running keeps its length. */
+/** The rest after a warm-up set on its own: the short one (see `roundRest`). */
+export function afterWarmup(exercise: DraftExercise, index: number): boolean {
+  return exercise.sets[index]?.type === "warmup" && exerciseRest(exercise) > 0;
+}
+
+/** The rest an exercise goes back to without one of the person's own: the plan's, else the group's (lib/workout `restSeconds`). */
+export function usualRest(exercise: DraftExercise): number {
+  const item = exerciseItem(exercise.exerciseId);
+  return exercise.target?.restSeconds ?? (item ? restSeconds(item) : 0);
+}
+
+/**
+ * The rest after an exercise's working sets: the one set for it in this workout, else the one the person set for
+ * the exercise (state/exerciseRests), else the plan's, else ours.
+ */
+export function exerciseRest(exercise: DraftExercise): number {
+  return exercise.rest ?? rememberedRest(exercise.exerciseId) ?? usualRest(exercise);
+}
+
+/**
+ * Sets the rest after an exercise's sets for the rest of this workout, and for the exercise from now on: set back to
+ * the usual one (`usualRest`), it forgets the person's own. A rest already running keeps its length.
+ */
 export function setExerciseRest(key: string, seconds: number): void {
   const exercise = find(key);
   if (!exercise) return;
-  exercise.rest = Math.max(0, Math.round(seconds));
+  const rest = Math.max(0, Math.round(seconds));
+  exercise.rest = rest;
+  rememberRest(exercise.exerciseId, rest === usualRest(exercise) ? null : rest);
   save();
 }
 

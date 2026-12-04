@@ -45,18 +45,18 @@ test("Edit a plan workout: steppers, move, swap, add and remove, then save; it s
   await page.getByRole("button", { name: "Edit Upper A" }).click();
   const sheet = page.getByRole("dialog", { name: "Edit Upper A" });
   const save = sheet.locator("[data-plan-workout-save]");
-  await expect(sheet.locator("[data-plan-workout-summary]")).toHaveText("6 exercises · 18 sets · ~55 min");
+  await expect(sheet.locator("[data-plan-workout-summary]")).toHaveText("5 exercises · 15 sets · ~60 min");
   await expect(save).toBeDisabled();
 
   // Open the bench press: one more set, a lower rep range, then move it down.
   const bench = sheet.locator('[data-plan-exercise="barbell-bench-press-medium-grip"]');
-  await expect(bench.locator("[data-plan-exercise-line]")).toHaveText("3 × 6–10 · Rest 2:00");
+  await expect(bench.locator("[data-plan-exercise-line]")).toHaveText("3 × 6–10 · Rest 3:00");
   await bench.getByRole("button", { name: /Barbell Bench Press/ }).first().click();
   await bench.getByRole("button", { name: "One set more" }).click();
   await expect(bench.locator("[data-plan-sets]")).toHaveText("4");
   await bench.getByRole("button", { name: "Fewer reps at most" }).click();
   await bench.getByRole("button", { name: "Fewer reps at least" }).click();
-  await expect(bench.locator("[data-plan-exercise-line]")).toHaveText("4 × 5–9 · Rest 2:00");
+  await expect(bench.locator("[data-plan-exercise-line]")).toHaveText("4 × 5–9 · Rest 3:00");
   await expect(save).toBeEnabled();
   await bench.getByRole("button", { name: "Move Barbell Bench Press - Medium Grip down" }).click();
   await expect(sheet.locator("[data-plan-exercise]").nth(1)).toHaveAttribute("data-plan-exercise", "barbell-bench-press-medium-grip");
@@ -67,9 +67,9 @@ test("Edit a plan workout: steppers, move, swap, add and remove, then save; it s
   await swap.locator('[data-swap-group="movement"]').getByRole("button", { name: "Swap to Dumbbell Bench Press" }).click();
   await expect(page.getByText("Swapped Barbell Bench Press - Medium Grip for Dumbbell Bench Press")).toBeVisible();
   const press = sheet.locator('[data-plan-exercise="dumbbell-bench-press"]');
-  await expect(press.locator("[data-plan-exercise-line]")).toHaveText("4 × 5–9 · Rest 2:00");
+  await expect(press.locator("[data-plan-exercise-line]")).toHaveText("4 × 5–9 · Rest 3:00");
 
-  // Add a plank (a hold), and remove the curl.
+  // Add a plank (a hold), and remove the lateral raise.
   await sheet.getByRole("button", { name: "Exercise", exact: true }).click();
   const adding = page.getByRole("dialog", { name: "Add exercise" });
   await adding.getByLabel("Search exercises").fill("plank");
@@ -78,10 +78,10 @@ test("Edit a plan workout: steppers, move, swap, add and remove, then save; it s
   await expect(plank.locator("[data-plan-exercise-line]")).toHaveText("3 × 45 s · Rest 1:00");
   await plank.getByRole("button", { name: "15 seconds more hold" }).click();
   await expect(plank.locator("[data-plan-hold]")).toHaveText("1:00");
-  const curl = sheet.locator('[data-plan-exercise="dumbbell-bicep-curl"]');
-  await curl.getByRole("button", { name: /Dumbbell Bicep Curl/ }).first().click();
-  await curl.getByRole("button", { name: "Remove Dumbbell Bicep Curl" }).click();
-  await expect(curl).toHaveCount(0);
+  const raise = sheet.locator('[data-plan-exercise="side-lateral-raise"]');
+  await raise.getByRole("button", { name: /Side Lateral Raise/ }).first().click();
+  await raise.getByRole("button", { name: "Remove Side Lateral Raise" }).click();
+  await expect(raise).toHaveCount(0);
 
   await save.click();
   await expect(page.getByText("Saved Upper A")).toBeVisible();
@@ -93,16 +93,16 @@ test("Edit a plan workout: steppers, move, swap, add and remove, then save; it s
   const saved = (await (await page.request.get("/api/plan", { headers: headers(oid) })).json()).plan.workouts[0];
   expect(saved.edited).toBe(true);
   expect(saved.exercises.map((item: { exerciseId: string }) => item.exerciseId)).toEqual([
-    "bent-over-barbell-row", "dumbbell-bench-press", "standing-military-press", "wide-grip-lat-pulldown", "side-lateral-raise", "plank",
+    "bent-over-barbell-row", "dumbbell-bench-press", "standing-military-press", "wide-grip-lat-pulldown", "plank",
   ]);
-  expect(saved.exercises[1]).toMatchObject({ sets: 4, repMin: 5, repMax: 9, restSeconds: 120 });
-  expect(saved.exercises[5]).toMatchObject({ sets: 3, seconds: 60, repMin: null });
+  expect(saved.exercises[1]).toMatchObject({ sets: 4, repMin: 5, repMax: 9, restSeconds: 180 });
+  expect(saved.exercises[4]).toMatchObject({ sets: 3, seconds: 60, repMin: null });
 
   // Starting it uses the edit.
   await page.locator("[data-up-next]").getByRole("button", { name: "Start Upper A" }).click();
   const workout = page.getByRole("dialog", { name: "Upper A" });
   await expect(workout.locator('[data-workout-exercise="plank"]')).toHaveCount(1);
-  await expect(workout.locator('[data-workout-exercise="dumbbell-bicep-curl"]')).toHaveCount(0);
+  await expect(workout.locator('[data-workout-exercise="side-lateral-raise"]')).toHaveCount(0);
   await workout.getByRole("button", { name: "Hide the workout" }).click();
 
   // Remaking the plan from its answers says the edit goes.

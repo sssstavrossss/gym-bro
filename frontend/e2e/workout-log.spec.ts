@@ -75,9 +75,9 @@ test("A workout: start it, add an exercise, tick off sets, rest, finish, and see
   await workout.getByRole("button", { name: "Set 2 done" }).click();
   await expect(bench(2)).toHaveAttribute("data-set-state", "now");
 
-  // A compound press rests 2:00, on the rail before the next set; its ✓ ends it, in place, with nothing left to tap.
+  // A barbell press rests 3:00, on the rail before the next set; its ✓ ends it, in place, with nothing left to tap.
   const rest = workout.locator("[data-rest]");
-  await expect(rest.getByRole("timer")).toHaveText(/^(2:00|1:5\d)$/);
+  await expect(rest.getByRole("timer")).toHaveText(/^(3:00|2:5\d)$/);
   await rest.locator("[data-rest-skip]").click();
   await expect(rest).toHaveAttribute("data-rest", "over");
   await expect(rest.getByRole("timer")).toHaveText("0:00");
