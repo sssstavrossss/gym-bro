@@ -2,6 +2,7 @@
 // Pure, so the rules are tested.
 import { addDays, parse } from "./dates";
 import { weekdayOf } from "./plan";
+import type { TimedState } from "./timed";
 
 export type LoadState = "idle" | "loading" | "ready" | "failed";
 
@@ -49,27 +50,36 @@ export function startText(hasPlan: boolean, canDescribe: boolean, repeat?: Repea
   return { title, caption: canDescribe ? "Add exercises as you go, or describe it" : "Add exercises as you go and tick off each set" };
 }
 
-/** A workout Repeat can start again: its name and its exercises in order. */
+/** An exercise as Repeat copies it: its sets' kinds, and whether it's joined to the one before or on the clock. */
+export interface RepeatExercise {
+  exerciseId: string;
+  /** Missing when only the ids are known (a history row): the copy then gets as many sets as last time. */
+  sets?: readonly { type: string }[];
+  superset?: boolean;
+  timed?: Pick<TimedState, "format" | "minutes" | "every"> | null;
+}
+
+/** A workout Repeat can start again: its name and its exercises in order, and the saved one's id to read the rest from. */
 export interface RepeatSource {
   name: string | null;
-  exercises: string[];
+  exercises: readonly RepeatExercise[];
+  workoutId?: string;
 }
 
 /**
- * The last workout done: the newest finished one still waiting to send, else the newest saved one that was done
- * (not skipped). One without exercises can't be repeated.
+ * The last workout done: the newest finished one still waiting to send (whole), else the newest saved one that was
+ * done (not skipped), by its ids. One without exercises can't be repeated.
  */
 export function lastWorkout(
-  pending: readonly { name: string | null; exercises: readonly { exerciseId: string }[]; skipped?: boolean }[],
-  rows: readonly { name: string | null; status: string; exercises: readonly string[] }[],
+  pending: readonly { name: string | null; exercises: readonly RepeatExercise[]; skipped?: boolean }[],
+  rows: readonly { id: string; name: string | null; status: string; exercises: readonly string[] }[],
 ): RepeatSource | null {
   for (let i = pending.length - 1; i >= 0; i--) {
     const draft = pending[i];
-    const ids = unique(draft.exercises.map((exercise) => exercise.exerciseId));
-    if (!draft.skipped && ids.length) return { name: draft.name, exercises: ids };
+    if (!draft.skipped && draft.exercises.length) return { name: draft.name, exercises: draft.exercises };
   }
   const row = rows.find((item) => item.status === "done" && item.exercises.length);
-  return row ? { name: row.name, exercises: unique(row.exercises) } : null;
+  return row ? { name: row.name, workoutId: row.id, exercises: unique(row.exercises).map((exerciseId) => ({ exerciseId })) } : null;
 }
 
 /** "Lower B", or "your last workout" for one without a name. */

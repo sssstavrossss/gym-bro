@@ -40,29 +40,29 @@ describe("startText", () => {
   });
 
   it("offers the last workout again when there is one", () => {
-    expect(startText(true, true, { name: "Lower B", exercises: ["barbell-squat"] }).caption).toBe("Empty, describe it, or repeat Lower B");
-    expect(startText(false, false, { name: null, exercises: ["plank"] })).toEqual({ title: "Quick start", caption: "Empty, or repeat your last workout" });
+    expect(startText(true, true, { name: "Lower B", exercises: [{ exerciseId: "barbell-squat" }] }).caption).toBe("Empty, describe it, or repeat Lower B");
+    expect(startText(false, false, { name: null, exercises: [{ exerciseId: "plank" }] })).toEqual({ title: "Quick start", caption: "Empty, or repeat your last workout" });
   });
 });
 
 describe("lastWorkout", () => {
-  const row = (name: string | null, status: string, exercises: string[]) => ({ name, status, exercises });
-  const draft = (name: string | null, ids: string[], skipped?: boolean) => ({ name, exercises: ids.map((exerciseId) => ({ exerciseId })), skipped });
+  const row = (name: string | null, status: string, exercises: string[], id = `w-${name}`) => ({ id, name, status, exercises });
+  const draft = (name: string | null, ids: string[], skipped?: boolean) => ({ name, exercises: ids.map((exerciseId) => ({ exerciseId, sets: [{ type: "working" }] })), skipped });
 
-  it("takes the newest done workout, skipping skips and empty ones", () => {
-    expect(lastWorkout([], [row("Upper A", "skipped", []), row(null, "done", []), row("Lower B", "done", ["barbell-squat", "plank"]), row("Upper B", "done", ["pullups"])]))
-      .toEqual({ name: "Lower B", exercises: ["barbell-squat", "plank"] });
+  it("takes the newest done workout by its id and exercises, skipping skips and empty ones", () => {
+    expect(lastWorkout([], [row("Upper A", "skipped", []), row(null, "done", []), row("Lower B", "done", ["barbell-squat", "plank", "plank"]), row("Upper B", "done", ["pullups"])]))
+      .toEqual({ name: "Lower B", workoutId: "w-Lower B", exercises: [{ exerciseId: "barbell-squat" }, { exerciseId: "plank" }] });
     expect(lastWorkout([], [])).toBeNull();
   });
 
-  it("prefers a finished workout still waiting to send, the newest one, each exercise once", () => {
+  it("prefers a finished workout still waiting to send, the newest one, whole", () => {
     const pending = [draft("Old", ["plank"]), draft(null, ["run", "run", "plank"]), draft("Skip", [], true)];
-    expect(lastWorkout(pending, [row("Lower B", "done", ["barbell-squat"])])).toEqual({ name: null, exercises: ["run", "plank"] });
+    expect(lastWorkout(pending, [row("Lower B", "done", ["barbell-squat"])])).toEqual({ name: null, exercises: pending[1].exercises });
   });
 
   it("names an unnamed workout for the button", () => {
-    expect(repeatName({ name: null, exercises: ["plank"] })).toBe("your last workout");
-    expect(repeatName({ name: "Leg day", exercises: ["plank"] })).toBe("Leg day");
+    expect(repeatName({ name: null, exercises: [{ exerciseId: "plank" }] })).toBe("your last workout");
+    expect(repeatName({ name: "Leg day", exercises: [{ exerciseId: "plank" }] })).toBe("Leg day");
   });
 });
 

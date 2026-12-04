@@ -28,6 +28,7 @@ import {
   forgetQuickTimes,
   placeExercise,
   quickTimes,
+  repeatWorkout,
   restorePast,
   restoreWorkout,
   savePast,
@@ -342,6 +343,25 @@ async function editNow() {
   }
   if (!(await editDone())) toastError(waiting.value ? "The workout isn't sent yet. Edit it once you're back online." : "Couldn't open the workout. Try again.");
 }
+/**
+ * Repeat, on a workout opened from the history: starts it again now, its exercises and sets' kinds copied empty
+ * (state/workout.ts `repeatWorkout`), and opens it on the timeline. With a workout already going, that one opens.
+ */
+const repeating = ref(false);
+async function repeatPast() {
+  const draft = past.value?.draft;
+  if (!draft || repeating.value) return;
+  if (!active.value) {
+    repeating.value = true;
+    try {
+      await repeatWorkout({ name: draft.name, exercises: draft.exercises });
+    } finally {
+      repeating.value = false;
+    }
+  } else toast("A workout is going. Finish or discard it first.");
+  closePast();
+  home();
+}
 /** Log food, from Workout done: the food sheet for the day, and the summary is done with. */
 function logFood() {
   const day = workout.summary?.date ?? today.value;
@@ -473,7 +493,8 @@ watch(() => showTools.value, (on) => { if (!on) carrying.value = false; });
     <template v-if="doneDraft" #footer>
       <div class="row donefoot">
         <button type="button" class="btn secondary t-bodys" data-done-edit @click="editNow"><Icon name="edit" :size="16" /> Edit</button>
-        <button type="button" class="btn primary t-bodys grow" data-done-close @click="showSummary ? closeDone() : closeSheet()">Done</button>
+        <button v-if="showSummary" type="button" class="btn primary t-bodys grow" data-done-close @click="closeDone">Done</button>
+        <button v-else type="button" class="btn primary t-bodys grow" :disabled="repeating" data-done-repeat @click="repeatPast"><Icon name="refresh" :size="16" /> Repeat</button>
       </div>
     </template>
     <template v-else-if="view === 'describe'" #footer>
@@ -564,7 +585,7 @@ html.dt-xl .endacts .btn { flex-basis: 100%; }
 .pastacts .btn.grow { flex: 1 1 0; }
 .body .day.row { flex-wrap: nowrap; gap: var(--space-s); }
 .day input { flex: none; background: none; border: 0; color: var(--text-primary); color-scheme: dark; min-height: var(--control-hit); text-align: right; }
-/* Edit and Done side by side; Done takes the room that's left. */
+/* Edit and Done (Repeat, from the history) side by side; the second takes the room that's left. */
 .row.donefoot { width: 100%; gap: var(--space-s); flex-wrap: nowrap; }
 .donefoot .grow { flex: 1 1 auto; }
 html.dt-xl .row.donefoot { flex-wrap: wrap; }

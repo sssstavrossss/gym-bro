@@ -152,3 +152,59 @@ test("a saved workout opens from the history on its summary, against its exercis
   const sheet = page.getByRole("dialog", { name: "Edit workout" });
   await expect(sheet.locator("[data-past-workout]")).toBeVisible();
 });
+
+test("Repeat on a workout from the history starts it again: its sets' kinds and superset, empty, guided by each lift's latest time", async ({ page }) => {
+  await page.goto("/");
+  const { oid, zone, days } = await setup(page);
+  const row = "bent-over-barbell-row";
+  const doneAt = new Date().toISOString();
+  const older = await page.request.put(`/api/workouts/${crypto.randomUUID()}`, {
+    headers: headers(oid),
+    data: {
+      date: days[0], timeZone: zone, kind: "strength", status: "done", name: "Push day",
+      sets: [
+        { exerciseId: bench, block: 0, type: "warmup", kg: 40, reps: 8, rir: null, doneAt },
+        set(60, 10, 2), set(60, 10, 2),
+        { exerciseId: row, block: 1, type: "working", kg: 50, reps: 10, rir: 2, doneAt },
+        { exerciseId: "pullups", block: 1, type: "working", kg: null, reps: 8, rir: 2, doneAt },
+      ],
+    },
+  });
+  expect(older.ok(), await older.text()).toBeTruthy();
+  // Bench again since, heavier: the copy's hints start from this one, not the copied workout's 60 kg.
+  const newer = await page.request.put(`/api/workouts/${crypto.randomUUID()}`, {
+    headers: headers(oid),
+    data: { date: days[1], timeZone: zone, kind: "strength", status: "done", sets: [set(70, 10, 2), set(70, 10, 2)] },
+  });
+  expect(newer.ok(), await newer.text()).toBeTruthy();
+  const list = (await (await page.request.get(`/api/workouts?from=${days[0]}&to=${days[0]}`, { headers: headers(oid) })).json()).workouts;
+
+  await page.goto("/train");
+  await page.locator(`[data-workout-row="${list[0].id}"]`).click();
+  const review = page.getByRole("dialog", { name: "Push day" });
+  await expect(review.locator("[data-done-close]")).toHaveCount(0);
+  await review.locator("[data-done-repeat]").click();
+
+  const live = page.getByRole("dialog", { name: "Push day" });
+  await expect(live.locator("[data-workout-status]")).toContainText("0 of");
+  const lifts = live.locator("[data-workout-exercise]");
+  await expect(lifts).toHaveCount(3);
+  await expect(lifts.nth(1)).toHaveAttribute("data-workout-exercise", row);
+  await expect(lifts.nth(2)).toHaveAttribute("data-workout-exercise", "pullups");
+  await expect(live.locator("[data-superset]")).toHaveCount(1);
+  // Bench: warm-ups and two working sets, the working ones empty with the hints from the 70 kg workout.
+  // Its warm-ups are the ramp up to today's weight, starting with the empty bar, not the copied 40 kg.
+  await expect(setRow(live, bench, 0).getByLabel(/kg$/)).toContainText("20");
+  const working = live.locator(`[data-set][data-exercise="${bench}"]`).last();
+  await expect(working).not.toHaveAttribute("data-done", "");
+  await expect(working.getByLabel(/kg$/)).not.toContainText("60");
+  await expect(working.getByLabel(/kg$/)).toContainText("7");
+
+  // With that one going, Repeat on a past workout opens it instead of starting another.
+  await live.getByRole("button", { name: "Hide the workout" }).click();
+  await page.locator(`[data-workout-row="${list[0].id}"]`).click();
+  await page.getByRole("dialog", { name: "Push day" }).locator("[data-done-repeat]").click();
+  await expect(page.getByText("A workout is going. Finish or discard it first.")).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "Push day" }).locator("[data-workout-exercise]")).toHaveCount(3);
+  await page.getByRole("dialog", { name: "Push day" }).getByRole("button", { name: "Discard" }).click();
+});
