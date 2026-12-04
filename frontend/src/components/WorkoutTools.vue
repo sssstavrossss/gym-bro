@@ -561,7 +561,7 @@ function runAct(act: RowAct, event: MouseEvent) {
       </div>
       <div v-if="rowActs.info.target || rowActs.info.advice || rowActs.info.last || rowActs.info.best" class="col ainfos" :data-info="rowActs.info.exerciseId">
         <span v-if="rowActs.info.target" class="t-capn c2">{{ rowActs.info.target }}</span>
-        <span v-if="rowActs.info.advice" class="t-capn" :class="{ eased: rowActs.info.eased }" :data-load-suggestion="rowActs.info.kind"><Icon v-if="rowActs.info.eased" name="sprout" :size="12" /><span>{{ rowActs.info.advice }}</span></span>
+        <span v-if="rowActs.info.advice" class="t-capn" :class="{ iconed: rowActs.info.icon }" :data-load-suggestion="rowActs.info.kind" :data-advice-icon="rowActs.info.icon"><Icon v-if="rowActs.info.icon" :name="rowActs.info.icon" :size="12" /><span>{{ rowActs.info.advice }}</span></span>
         <span v-if="rowActs.info.last" class="t-capn c2" data-last-time>{{ rowActs.info.last }}</span>
         <span v-if="rowActs.info.best" class="t-capn abest" data-new-best><Icon name="trophy" :size="12" /><span>{{ rowActs.info.best }}</span></span>
       </div>
@@ -928,8 +928,8 @@ html.dt-xl .lbl { display: none; }
 .aph img { width: 100%; height: 100%; object-fit: cover; }
 .asub { text-transform: capitalize; }
 .ainfos { gap: 2px; }
-.eased { display: inline-flex; align-items: flex-start; gap: var(--space-2xs); }
-.eased :deep(svg) { flex: none; margin-top: 1px; color: var(--text-secondary); }
+.iconed { display: inline-flex; align-items: flex-start; gap: var(--space-2xs); }
+.iconed :deep(svg) { flex: none; margin-top: 1px; color: var(--text-secondary); }
 .abest { display: inline-flex; align-items: center; gap: var(--space-2xs); color: var(--color-action); }
 @media (prefers-reduced-motion: reduce) { .acell { animation: none; } }
 </style>

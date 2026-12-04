@@ -266,7 +266,7 @@ function key(event: KeyboardEvent) {
           v-if="spec.back" type="button" class="chip ring t-label tnum back" :class="{ on: current === spec.back.value }" :aria-pressed="current === spec.back.value"
           data-dial-back @click="backTo(spec.back.value)"
         >{{ spec.back.label }}</button>
-        <span v-else class="t-capn dhint hintline" data-dial-hint>{{ spec.hint ?? "" }}</span>
+        <span v-else class="t-capn dhint hintline" data-dial-hint><Icon v-if="spec.hintIcon && spec.hint" :name="spec.hintIcon" :size="12" />{{ spec.hint ?? "" }}</span>
         <span v-if="spec.live" class="t-capn dlive tnum" aria-live="polite" data-dial-live>{{ spec.live(current) }}</span>
       </div>
       <!-- The ring, its middle at the bottom of its space, over the steps -->
@@ -344,7 +344,7 @@ function key(event: KeyboardEvent) {
 
 /* Top to bottom: the title and hint, the ring, the steps, then ↺ ✓ × with the row's ‹ › at its edges */
 .row.steps { gap: var(--space-xs); flex-wrap: nowrap; justify-content: center; min-height: var(--control-hit); }
-.hintline { min-height: 0.8235rem; }
+.hintline { min-height: 0.8235rem; display: inline-flex; align-items: center; gap: var(--space-2xs); }
 .steps .chip, .back { color: var(--text-on-scrim); }
 .steps .chip.ring::before, .back.chip.ring::before { box-shadow: inset 0 0 0 1px var(--scrim-line); }
 .steps .chip.ring.on::before, .back.chip.ring.on::before { box-shadow: inset 0 0 0 var(--line-rail) var(--text-on-scrim); }

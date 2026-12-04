@@ -26,8 +26,8 @@ export interface RowInfo {
   target: string;
   advice: string;
   kind: string;
-  /** The advice eases back in after a break: it gets the sprout. */
-  eased: boolean;
+  /** The advice's icon (`adviceIcon`): a sprout easing in after a break, a climb up, a feather lighter. */
+  icon: string | null;
   last: string;
   best: string;
 }

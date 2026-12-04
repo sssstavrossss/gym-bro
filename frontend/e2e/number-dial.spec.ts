@@ -182,6 +182,7 @@ test("A set's numbers are one row on the wheel: ‹ › a swipe or Tab move alon
   await page.keyboard.press("Tab");
   await expect(dial).toHaveAccessibleName("Barbell Bench Press - Medium Grip · Set 1 · RIR");
   await expect(dial.locator("[data-dial-hint]")).toHaveText("Reps in reserve: 0 is all-out");
+  await expect(dial.locator("[data-dial-hint] svg")).toHaveCount(1);
   expect(await boxes()).toEqual(before);
   await page.keyboard.press("Shift+Tab");
   await expect(value).toHaveText("10reps");
