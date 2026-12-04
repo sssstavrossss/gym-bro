@@ -270,7 +270,7 @@ function logPast() {
         <span v-if="nextRunning" class="t-label c2" data-up-next-running>In progress</span>
         <button v-else-if="!next.workout.exercises.length" type="button" class="btn sm primary t-label" :aria-label="`Add exercises to ${next.workout.name}`" data-up-next-fill @click="openPlanWorkout(next.workout.id)"><Icon name="plus" :size="14" /> Add exercises</button>
         <button v-else-if="!workout.active" type="button" class="btn sm primary t-label" :aria-label="`Start ${next.workout.name}`" @click="startNext"><Icon name="play" :size="14" /> Start</button>
-        <button v-if="offer && !nextRunning" type="button" class="btn sm secondary t-label" :disabled="plan.saving" data-go-lighter @click="goLighter(next.position)">Go lighter</button>
+        <button v-if="offer && !nextRunning" type="button" class="btn sm secondary t-label" :disabled="plan.saving" data-go-lighter @click="goLighter(next.position)"><Icon name="feather" :size="14" /> Go lighter</button>
         <button v-else-if="undoable && !nextRunning" type="button" class="btn sm secondary t-label" aria-label="Undo the lighter week" :disabled="plan.saving" data-undo-lighter @click="goLighter(null)">Undo</button>
         <button v-if="plan.current.back?.choice && !nextRunning" type="button" class="btn sm secondary t-label" aria-label="Change how the plan goes on" :disabled="plan.saving" data-plan-return-change @click="changeReturn">Change</button>
         <button v-if="!nextRunning" type="button" class="btn sm secondary t-label" :aria-label="`Skip ${next.workout.name}`" :disabled="skipping" @click="skipNext">Skip</button>

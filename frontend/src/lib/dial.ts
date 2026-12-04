@@ -77,6 +77,8 @@ export interface DialSpec {
   id: DialId;
   label: string;
   hint?: string;
+  /** A small icon before the hint (the gauge before reps in reserve's). */
+  hintIcon?: string;
   unit: string;
   value: number;
   min: number;
@@ -100,7 +102,7 @@ export interface DialSpec {
 export function dialSpec(
   id: DialId,
   what: {
-    label: string; hint?: string; value: number | null; min?: number; max?: number; live?: (value: number) => string; unit?: string;
+    label: string; hint?: string; hintIcon?: string; value: number | null; min?: number; max?: number; live?: (value: number) => string; unit?: string;
     step?: number | null; stepKey?: string; back?: { label: string; value: number };
   },
   remembered: number | null = null,
@@ -113,6 +115,7 @@ export function dialSpec(
     id,
     label: what.label,
     hint: what.hint,
+    hintIcon: what.hintIcon,
     // A word only, never the steps: a serving's name ("slice"), or fl oz on the ounce wheel.
     unit: what.unit ?? preset.unit,
     value,

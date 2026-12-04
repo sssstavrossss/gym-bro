@@ -63,7 +63,10 @@ test("a plan workout suggests each lift's weight from the last two times, and ti
 
   const benchSet = setRow(workout, bench, 0);
   // The exercise's menu, from its photo on the rail, says what to lift and why.
-  await expect((await exerciseMenu(page, bench)).locator('[data-load-suggestion="up"]')).toHaveText("Try 62.5 kg for 8, 8, 9 reps, up 2.5: every set reached 10 last time");
+  const up = (await exerciseMenu(page, bench)).locator('[data-load-suggestion="up"]');
+  await expect(up).toHaveText("Try 62.5 kg for 8, 8, 9 reps, up 2.5: every set reached 10 last time");
+  // A step up climbs, a step down is a feather.
+  await expect(up).toHaveAttribute("data-advice-icon", "climb");
   await closeMenu(page);
   // The suggestion is the set's grey hint, and ticking it off takes it.
   await expect(benchSet.getByLabel("Set 1, kg")).toContainText("62.5");
@@ -77,7 +80,9 @@ test("a plan workout suggests each lift's weight from the last two times, and ti
 
   await workout.locator(`[data-workout-exercise="${row}"]`).getByRole("button").first().click();
   await expect(workout.locator(`[data-workout-exercise="${row}"][data-open]`)).toBeVisible();
-  await expect((await exerciseMenu(page, row)).locator('[data-load-suggestion="ease"]')).toHaveText("Try 62.5 kg, down 7.5: short of the range twice");
+  const down = (await exerciseMenu(page, row)).locator('[data-load-suggestion="ease"]');
+  await expect(down).toHaveText("Try 62.5 kg, down 7.5: short of the range twice");
+  await expect(down).toHaveAttribute("data-advice-icon", "feather");
   await closeMenu(page);
   await expect(setRow(workout, row, 0).getByLabel("Set 1, kg")).toContainText("62.5");
 
@@ -151,6 +156,7 @@ test("after a break a lift eases back in, with a sprout, and Use my usual weight
   await expect(workout.locator(`[data-workout-exercise="${squat}"] [data-ease-mark]`)).toBeVisible();
   const eased = await exerciseMenu(page, squat);
   await expect(eased.locator('[data-load-suggestion="back"]')).toHaveText("Easing in after 2 months: 80 kg for 8, 8, 7 reps, back to 100 kg over a few workouts");
+  await expect(eased.locator('[data-load-suggestion="back"]')).toHaveAttribute("data-advice-icon", "sprout");
   await closeMenu(page);
   await expect(setRow(workout, squat, 0).getByLabel("Set 1, kg")).toContainText("80");
 
