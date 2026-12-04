@@ -8,7 +8,7 @@ function headers(oid: string) {
   return { "X-Test-Oid": oid, "X-Test-Name": "Test User", "Content-Type": "application/json" };
 }
 
-test.use({ viewport: { width: 390, height: 844 } });
+test.use({ viewport: { width: 390, height: 844 }, serviceWorkers: "block" });
 
 type Back = { days: number; lastWorkout: string; choice: string | null } | null;
 
