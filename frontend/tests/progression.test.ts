@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { defaultRange, loadStep, loadTargetOf, moreLine, perSet, rangeFor, suggestLoad, suggestMore, suggestionLine, type CountedSet, type LoadTarget, type LoggedSet } from "../src/lib/progression";
+import { awayText, defaultRange, loadStep, loadTargetOf, moreLine, perSet, rangeFor, suggestLoad, suggestMore, suggestionLine, type CountedSet, type EaseFrom, type LoadTarget, type LoggedSet } from "../src/lib/progression";
 
 const set = (kg: number | null, reps: number | null, rir: number | null = null, type: LoggedSet["type"] = "working"): LoggedSet => ({ type, kg, reps, rir });
 const range: LoadTarget = { repMin: 6, repMax: 10, rir: 2, easing: false };
@@ -161,6 +161,47 @@ describe("load suggestions", () => {
     expect(perSet([10, 9], 3)).toBe(9);
     expect(perSet([], 0)).toBeNull();
     expect(perSet(undefined, 0)).toBeNull();
+  });
+});
+
+describe("easing back in after a break", () => {
+  const usual = [set(100, 8, 2), set(100, 8, 2), set(100, 7, 2)];
+  const away = (first: boolean, share = 0.8, days = 70): EaseFrom => ({ usual, share, days, first });
+
+  it("starts the first session back at the break's share of the usual weight, for the usual reps", () => {
+    const eased = suggestLoad(usual, null, range, "barbell", away(true))!;
+    expect(eased).toMatchObject({ kind: "back", kg: 80, change: -20, reps: [8, 8, 7], back: { usualKg: 100, days: 70, first: true } });
+    expect(suggestionLine(eased, range)).toBe("Easing in after 2 months: 80 kg for 8, 8, 7 reps, back to 100 kg over a few workouts");
+    // To the kit's step, and at least a step under the usual weight.
+    expect(suggestLoad([set(30, 10, 2)], null, range, "dumbbell", { usual: [set(30, 10, 2)], share: 0.9, days: 30, first: true })!.kg).toBe(28);
+    expect(suggestLoad([set(10, 10, 2)], null, range, "dumbbell", { usual: [set(10, 10, 2)], share: 0.9, days: 30, first: true })!.kg).toBe(8);
+  });
+
+  it("closes half the gap after a good session, or steps up as usual when that's further", () => {
+    const good = [set(80, 10, 2), set(80, 10, 2), set(80, 10, 2)];
+    const eased = suggestLoad(good, null, range, "barbell", away(false))!;
+    expect(eased).toMatchObject({ kind: "back", kg: 90, change: 10, back: { usualKg: 100, first: false } });
+    expect(eased.reps.every((reps) => reps >= range.repMin && reps <= range.repMax)).toBe(true);
+    expect(suggestionLine(eased, range)).toMatch(/^Easing in: 90 kg for .*, on the way back to 100 kg$/);
+    // Close to the usual weight, the usual step is further: it's an ordinary step up, still marked as easing in.
+    expect(suggestLoad([set(95, 10, 2)], null, range, "barbell", away(false))).toMatchObject({ kind: "up", kg: 97.5, back: { usualKg: 100 } });
+  });
+
+  it("holds as usual after a session short of the top, and stops once back at the usual weight", () => {
+    expect(suggestLoad([set(80, 8, 2)], null, range, "barbell", away(false))).toMatchObject({ kind: "hold", kg: 80 });
+    expect(suggestLoad([set(80, 8, 2)], null, range, "barbell", away(false))!.back).toBeUndefined();
+    expect(suggestLoad([set(100, 10, 2)], null, range, "barbell", away(false))).toMatchObject({ kind: "up", kg: 102.5 });
+    expect(suggestLoad([set(100, 10, 2)], null, range, "barbell", away(false))!.back).toBeUndefined();
+    // A lighter week stays a lighter week.
+    expect(suggestLoad(usual, null, { ...range, lighter: true, rir: 4 }, "barbell", away(true))!.kind).toBe("lighter");
+  });
+
+  it("says how long the break was", () => {
+    expect(awayText(21)).toBe("3 weeks");
+    expect(awayText(59)).toBe("8 weeks");
+    expect(awayText(70)).toBe("2 months");
+    expect(awayText(400)).toBe("a year");
+    expect(awayText(800)).toBe("2 years");
   });
 });
 

@@ -544,6 +544,8 @@ export interface SettingsBody {
   cardLifts?: string[];
   /** Rests by exercise, merged into the saved ones: a number sets one, null forgets it. */
   exerciseRests?: Record<string, number | null>;
+  /** "Use my usual weights" (true) or "Ease in again" (false) after a break. */
+  easeOff?: boolean;
 }
 
 export interface SettingsResponse {
@@ -1805,6 +1807,24 @@ export interface PreviousSets {
   best?: { workoutId: string; date: string; kg: number; reps: number; rir: number | null; estimatedMax: number } | null;
   /** Every record so far and the rep records (lib/records.ts). Missing from copies kept before it was added. */
   records?: ExerciseRecords;
+  /** Set while the lift eases back in after a break (docs/training.md → Long breaks). */
+  back?: EaseBackInfo | null;
+}
+
+/**
+ * A break the lift's muscles had, that it eases back in from: the last day trained before it, the first day back
+ * (today while still away), its length, the share of the usual weight it starts at, the lift's sets the last time
+ * before it, and whether "Use my usual weights" was said since it began.
+ */
+export interface EaseBackInfo {
+  lastBefore: string;
+  back: string;
+  days: number;
+  share: number;
+  workoutId: string;
+  date: string;
+  sets: SavedSet[];
+  off: boolean;
 }
 
 /** Saves a whole workout under the app's own id. Sent again, it replaces the first copy. */

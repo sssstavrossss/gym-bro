@@ -452,6 +452,12 @@ public static class ProfileEndpoints
             profile.ExerciseRests = stored;
         }
 
+        if (request.EaseOff is { } easeOff)
+        {
+            // "Use my usual weights" while easing back in after a break: breaks that began before today ease nothing.
+            profile.EaseOffOn = easeOff ? await ProgressEndpoints.TodayAsync(profile.UserId, db, clock, cancellationToken) : null;
+        }
+
         if (request.FanPages is not null)
         {
             if (FanPages.Clean(request.FanPages) is not { } pages)
@@ -675,7 +681,7 @@ public sealed record SettingsRequest(string? TimeZone, bool? TimeZoneFollowsDevi
     string?[]? HomeHidden = null, string?[]? MacrosHidden = null, string?[]? ProgressHidden = null, string? FoodCountry = null, bool? FoodCountryFollowsZone = null,
     string?[]? MacrosOrder = null, string?[]? ProgressOrder = null, string?[]? FanPages = null, TrainingSettingsRequest? Training = null,
     string?[]? TrainingNumbersHidden = null, string?[]? TrainingNumbersOrder = null, string?[]? BigThree = null, string?[]? CardLifts = null,
-    Dictionary<string, int?>? ExerciseRests = null);
+    Dictionary<string, int?>? ExerciseRests = null, bool? EaseOff = null);
 
 /// <summary>The hidden lists and page orders are null until the app first saves them. <see cref="FoodCountry"/> is the one in use.</summary>
 public sealed record SettingsResponse(

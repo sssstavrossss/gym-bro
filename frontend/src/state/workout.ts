@@ -1,5 +1,5 @@
 import { computed, markRaw, reactive } from "vue";
-import { ApiError, deleteWorkout, getExerciseNumbers, getPreviousSets, getWorkout, listWorkouts, putWorkout, ServerUnreachable, type DescribedWorkoutExercise, type PreviousSets, type WorkoutSummary } from "../api";
+import { ApiError, deleteWorkout, getExerciseNumbers, getPreviousSets, getWorkout, listWorkouts, putSettings, putWorkout, ServerUnreachable, type DescribedWorkoutExercise, type PreviousSets, type WorkoutSummary } from "../api";
 import { describedExercises } from "../lib/describeWorkout";
 import { recentExercises } from "../lib/exercises";
 import { addDays, todayInZone } from "../lib/dates";
@@ -31,7 +31,7 @@ import {
 } from "../lib/workout";
 import { targetOf, weekSets, type PlanExercise, type UpNext } from "../lib/plan";
 import type { RepeatSource } from "../lib/train";
-import { loadStep, loadTargetOf, suggestLoad, suggestMore, type LoadSuggestion, type LoadTarget, type MoreSuggestion } from "../lib/progression";
+import { loadStep, loadTargetOf, suggestLoad, suggestMore, type EaseFrom, type LoadSuggestion, type LoadTarget, type MoreSuggestion } from "../lib/progression";
 import { newBests, type NewBest } from "../lib/records";
 import { beforeFromDays, nextLine, type Before } from "../lib/workoutDone";
 import { warmupRamp, workingKg } from "../lib/warmup";
@@ -621,12 +621,37 @@ export function exerciseLoadTarget(exercise: DraftExercise): LoadTarget | null {
   return loadTargetOf(exercise.target, item.measure, item.mechanic, workout.previous[exercise.exerciseId]?.sets, exercise.target ? null : plannedRange(exercise.exerciseId));
 }
 
-/** The suggested weight for an exercise in the live workout, from its last two times (lib/progression.ts). */
-export function exerciseSuggestion(exercise: DraftExercise): LoadSuggestion | null {
+/**
+ * What a lift eases back in from after a break (docs/training.md → Long breaks), or null. Off after "Use my usual
+ * weights", unless `evenOff`. The first session back is one with no session of the lift since the break.
+ */
+function easeFrom(last: PreviousSets | null | undefined, evenOff = false): EaseFrom | null {
+  const back = last?.back;
+  if (!last || !back || (back.off && !evenOff)) return null;
+  return { usual: back.sets, share: back.share, days: back.days, first: last.date < back.back };
+}
+
+/**
+ * The suggested weight for an exercise in the live workout, from its last two times (lib/progression.ts), eased after
+ * a break. `evenOff` asks what it would be eased to after "Use my usual weights".
+ */
+export function exerciseSuggestion(exercise: DraftExercise, evenOff = false): LoadSuggestion | null {
   const last = workout.previous[exercise.exerciseId];
   const target = exerciseLoadTarget(exercise);
   if (!last || !target) return null;
-  return suggestLoad(last.sets, last.earlier?.sets ?? null, target, exerciseItem(exercise.exerciseId)?.equipment);
+  return suggestLoad(last.sets, last.earlier?.sets ?? null, target, exerciseItem(exercise.exerciseId)?.equipment, easeFrom(last, evenOff));
+}
+
+/**
+ * "Use my usual weights" (true) after a break, or "Ease in again" (false): every lift eased by the break at once, as
+ * the reason is usually training that wasn't logged. Saved on the account in the background; offline, it holds here
+ * until the lifts' "last time" is read again.
+ */
+export function setEaseOff(off: boolean): void {
+  for (const [id, last] of Object.entries(workout.previous)) {
+    if (last?.back && last.back.off !== off) workout.previous[id] = markRaw({ ...last, back: { ...last.back, off } });
+  }
+  void putSettings({ easeOff: off }).catch(() => undefined);
 }
 
 /**
@@ -873,7 +898,9 @@ export function doneNext(exercise: Pick<DraftExercise, "exerciseId" | "target" |
   if (!item || exercise.part) return "";
   const planned = exercise.target ? null : plannedRange(exercise.exerciseId);
   const target = loadTargetOf(exercise.target, item.measure, item.mechanic, sets, planned);
-  const load = target ? suggestLoad(sets, workout.before[exercise.exerciseId]?.sets ?? null, target, item.equipment) : null;
+  // After a break, a good first session back closes part of the gap (the first session is behind it now).
+  const back = easeFrom(workout.before[exercise.exerciseId]);
+  const load = target ? suggestLoad(sets, workout.before[exercise.exerciseId]?.sets ?? null, target, item.equipment, back && { ...back, first: false }) : null;
   const more = !load && item.category === "strength" && !(item.measure === "weight_reps" && loadStep(item.equipment) != null)
     ? suggestMore(sets, exercise.target, item.measure, item.mechanic, planned)
     : null;

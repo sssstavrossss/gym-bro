@@ -63,8 +63,9 @@ public sealed record BestSet(Guid WorkoutId, DateOnly Date, decimal Kg, int Reps
 /// <summary>
 /// The latest done workout with an exercise, the one before it (load suggestions need two), the best set
 /// in any done workout by estimated max, and every record so far (<see cref="Training.Records"/>).
+/// <see cref="Back"/> is set while a lift eases back in after a break (docs/training.md → Long breaks).
 /// </summary>
-public sealed record PreviousSets(Guid WorkoutId, DateOnly Date, IReadOnlyList<WorkoutSetView> Sets, WorkoutSetsOn? Earlier, BestSet? Best, ExerciseRecords Records);
+public sealed record PreviousSets(Guid WorkoutId, DateOnly Date, IReadOnlyList<WorkoutSetView> Sets, WorkoutSetsOn? Earlier, BestSet? Best, ExerciseRecords Records, EaseBackInfo? Back = null);
 
 /// <summary>
 /// Workouts (docs/training.md, phase 2). The app makes each workout's id and sends the whole workout with
@@ -383,6 +384,7 @@ public static class WorkoutEndpoints
         string[]? exercise,
         Guid? except,
         AppDbContext db,
+        TimeProvider clock,
         CancellationToken cancellationToken)
     {
         if (Caller.MissingOid(principal) is { } denied)
@@ -398,6 +400,7 @@ public static class WorkoutEndpoints
 
         var userId = Caller.Id(principal);
         var found = new Dictionary<string, PreviousSets>();
+        var breaks = new EaseBackContext(db, userId, except, clock);
         foreach (var id in ids)
         {
             var latest = await db.WorkoutSets.AsNoTracking()
@@ -437,10 +440,65 @@ public static class WorkoutEndpoints
                 : new BestSet(best.Id, best.LocalDate, best.Kg, best.Reps, best.Rir, EstimatedMax.Of(SetTypes.Working, best.Kg, best.Reps, best.Rir)!.Value);
             var records = Training.Records.Of(
                 await RecordSetsAsync(db, userId, id, except, cancellationToken), MeasureOf(id), TrainingNumbers.Current);
-            found[id] = new PreviousSets(latest[0].Id, latest[0].LocalDate, On(latest[0].Id), earlier, bestSet, records);
+            var back = MeasureOf(id) == ExerciseMeasure.WeightReps ? await breaks.ForAsync(id, cancellationToken) : null;
+            found[id] = new PreviousSets(latest[0].Id, latest[0].LocalDate, On(latest[0].Id), earlier, bestSet, records, back);
         }
 
         return Results.Ok(new { exercises = found });
+    }
+
+    /// <summary>
+    /// The breaks lifts ease back from, for one request to <see cref="Previous"/>: the trained days and today are read
+    /// once, on first use, then each lift finds its own (<see cref="EaseBack"/>).
+    /// </summary>
+    private sealed class EaseBackContext(AppDbContext db, string userId, Guid? except, TimeProvider clock)
+    {
+        private List<(DateOnly Date, string ExerciseId)>? sets;
+        private DateOnly today;
+        private DateOnly? offOn;
+
+        public async Task<EaseBackInfo?> ForAsync(string exerciseId, CancellationToken cancellationToken)
+        {
+            if (sets is null)
+            {
+                today = await ProgressEndpoints.TodayAsync(userId, db, clock, cancellationToken);
+                offOn = await db.Profiles.AsNoTracking().Where(row => row.UserId == userId).Select(row => row.EaseOffOn).FirstOrDefaultAsync(cancellationToken);
+                var rows = await db.WorkoutSets.AsNoTracking()
+                    .Where(set => set.UserId == userId && set.Type != SetTypes.Warmup && set.SessionId != except)
+                    .Join(db.WorkoutSessions.Where(row => row.UserId == userId && row.Status == WorkoutStatuses.Done),
+                        set => set.SessionId, row => row.Id, (set, row) => new { row.LocalDate, set.ExerciseId })
+                    .Distinct()
+                    .ToListAsync(cancellationToken);
+                sets = rows.Select(row => (row.LocalDate, row.ExerciseId)).ToList();
+            }
+
+            var settings = TrainingNumbers.Current.EaseBack;
+            var muscles = EaseBack.MusclesOf(exerciseId, ExerciseCatalog.Current);
+            if (EaseBack.Gap(EaseBack.TrainedDays(sets, exerciseId, muscles, ExerciseCatalog.Current), today, settings) is not { } gap)
+            {
+                return null;
+            }
+
+            // The lift's usual weight: its sets the last time before the break.
+            var usual = await db.WorkoutSets.AsNoTracking()
+                .Where(set => set.UserId == userId && set.ExerciseId == exerciseId && set.SessionId != except)
+                .Join(db.WorkoutSessions.Where(row => row.UserId == userId && row.Status == WorkoutStatuses.Done && row.LocalDate <= gap.LastBefore),
+                    set => set.SessionId, row => row.Id, (set, row) => new { row.Id, row.LocalDate, Started = row.StartedAt ?? row.CreatedAt })
+                .Distinct()
+                .OrderByDescending(row => row.LocalDate).ThenByDescending(row => row.Started)
+                .FirstOrDefaultAsync(cancellationToken);
+            if (usual is null)
+            {
+                return null;
+            }
+
+            var usualSets = await db.WorkoutSets.AsNoTracking()
+                .Where(set => set.UserId == userId && set.SessionId == usual.Id && set.ExerciseId == exerciseId)
+                .OrderBy(set => set.Position)
+                .ToListAsync(cancellationToken);
+            return new EaseBackInfo(gap.LastBefore, gap.Back, gap.Days, gap.Share, usual.Id, usual.LocalDate,
+                usualSets.Select(ToView).ToList(), offOn > gap.LastBefore);
+        }
     }
 
     /// <summary>

@@ -1,4 +1,5 @@
 // Load suggestions: double progression with reps in reserve (docs/training.md → Rules). Fixed rules, no AI.
+import { NUMBERS, type TrainingNumbers } from "./trainingNumbers";
 
 /** A logged set, as far as the rules need it. */
 export interface LoggedSet {
@@ -20,7 +21,20 @@ export interface LoadTarget {
   lighter?: boolean;
 }
 
-export type SuggestionKind = "up" | "hold" | "ease" | "lighter";
+/** "ease" is easing off after falling short; "back" is easing back in after a break. */
+export type SuggestionKind = "up" | "hold" | "ease" | "lighter" | "back";
+
+/** What a lift eases back in from after a break (api `PreviousSets.back`), as far as the rules need it. */
+export interface EaseFrom {
+  /** The lift's sets the last time before the break: its usual weight. */
+  usual: readonly LoggedSet[];
+  /** The share of the usual weight the first session back starts at. */
+  share: number;
+  /** How long the break was, in days. */
+  days: number;
+  /** No session of this lift since the break: this is the first one back. */
+  first: boolean;
+}
 
 export interface LoadSuggestion {
   kind: SuggestionKind;
@@ -37,6 +51,8 @@ export interface LoadSuggestion {
   more: boolean;
   /** The weight last time, for the line. */
   lastKg: number;
+  /** Set while easing back in after a break: the usual weight it's heading back to, and the break's length. */
+  back?: { usualKg: number; days: number; first: boolean };
 }
 
 /** Equipment with a load that steps, and its smallest step in kg (a pair of 1.25 plates, the next dumbbell, the next bell). */
@@ -167,8 +183,62 @@ const SPARE = 2;
  * suggests about 10, not the bottom of the range. The step is the kit's smallest; on a bar or a stack it's halved
  * when easing in, or when it would be more than 10%. Null when there's nothing to go on: no weighted working sets
  * last time, or kit that doesn't step.
+ *
+ * After a break (`back`, docs/training.md → Long breaks) the lift eases back in: see `easeBack`.
  */
 export function suggestLoad(
+  last: readonly LoggedSet[],
+  earlier: readonly LoggedSet[] | null,
+  target: LoadTarget,
+  equipment: string | null | undefined,
+  back?: EaseFrom | null,
+  numbers: TrainingNumbers = NUMBERS,
+): LoadSuggestion | null {
+  const normal = progress(last, earlier, target, equipment);
+  if (!normal || !back || target.lighter) return normal;
+  return easeBack(normal, last, back, target, equipment, numbers) ?? normal;
+}
+
+/**
+ * Easing back in after a break, from the usual weight (the lift's best sets the last time before it):
+ * - The first session back: the break's share of the usual weight, to the nearest step (at least a step under it),
+ *   for the reps done at the usual weight.
+ * - After that, a good session (one that would step up) closes part of the gap left (`closeShare`), or steps up as
+ *   usual when that's further. Short of the top, it holds as usual.
+ * Null when there's nothing to ease: back at the usual weight, or nothing weighed to go on.
+ */
+function easeBack(
+  normal: LoadSuggestion,
+  last: readonly LoggedSet[],
+  back: EaseFrom,
+  target: LoadTarget,
+  equipment: string | null | undefined,
+  numbers: TrainingNumbers,
+): LoadSuggestion | null {
+  const step = loadStep(equipment);
+  const usual = judgedSets(back.usual);
+  if (step == null || !usual) return null;
+  const info = { usualKg: usual.kg, days: back.days, first: back.first };
+  const toStep = (kg: number) => quarter(Math.round(kg / step) * step);
+  if (back.first) {
+    let to = toStep(usual.kg * back.share);
+    if (to >= usual.kg) to = quarter(usual.kg - step);
+    if (to <= 0) return null;
+    const reps = usual.sets.map((row) => clamp(row.reps, target.repMin, target.repMax));
+    return { kind: "back", kg: to, change: quarter(to - normal.lastKg), reps, more: false, lastKg: normal.lastKg, back: info };
+  }
+  if (normal.kind !== "up" || normal.kg >= usual.kg) return null;
+  const to = Math.min(usual.kg, toStep(normal.lastKg + (usual.kg - normal.lastKg) * numbers.easeBack.closeShare));
+  if (to <= normal.kg) return { ...normal, back: info };
+  const top = judgedSets(last);
+  if (!top) return null;
+  const assumed = target.rir ?? 2;
+  const reps = top.sets.map((row) => clamp(repsAt(row, assumed, to, target.rir ?? row.rir ?? assumed), target.repMin, target.repMax));
+  return { kind: "back", kg: to, change: quarter(to - normal.lastKg), reps, more: false, lastKg: normal.lastKg, back: info };
+}
+
+/** The usual rules, before any easing back in (`suggestLoad`). */
+function progress(
   last: readonly LoggedSet[],
   earlier: readonly LoggedSet[] | null,
   target: LoadTarget,
@@ -229,6 +299,14 @@ function repsText(reps: readonly number[]): string {
   return reps.every((value) => value === reps[0]) ? `${reps[0]} ${reps[0] === 1 ? "rep" : "reps"} a set` : `${reps.join(", ")} reps`;
 }
 
+/** A break's length: "3 weeks", "2 months", "a year". */
+export function awayText(days: number): string {
+  if (days < 60) return `${Math.floor(days / 7)} weeks`;
+  if (days < 365) return `${Math.floor(days / 30)} months`;
+  const years = Math.floor(days / 365);
+  return years === 1 ? "a year" : `${years} years`;
+}
+
 /** The line under an exercise's target: "Try 62.5 kg, up 2.5: every set reached 10 last time". */
 export function suggestionLine(suggestion: LoadSuggestion, target: Pick<LoadTarget, "repMax">): string {
   switch (suggestion.kind) {
@@ -238,6 +316,10 @@ export function suggestionLine(suggestion: LoadSuggestion, target: Pick<LoadTarg
       return `Try ${kgText(suggestion.kg)}, down ${Number((-suggestion.change).toFixed(2))}: short of the range twice`;
     case "lighter":
       return `Lighter week: stay at ${kgText(suggestion.kg)} for ${repsText(suggestion.reps)}`;
+    case "back":
+      return suggestion.back?.first
+        ? `Easing in after ${awayText(suggestion.back.days)}: ${kgText(suggestion.kg)} for ${repsText(suggestion.reps)}, back to ${kgText(suggestion.back.usualKg)} over a few workouts`
+        : `Easing in: ${kgText(suggestion.kg)} for ${repsText(suggestion.reps)}, on the way back to ${kgText(suggestion.back?.usualKg ?? suggestion.kg)}`;
     case "hold":
       return suggestion.more
         ? `Stay at ${kgText(suggestion.kg)} and aim for ${repsText(suggestion.reps)}`
