@@ -2,14 +2,25 @@
 import { computed, ref } from "vue";
 import ChartFrame from "./ChartFrame.vue";
 import { axisBounds } from "../lib/chartScale";
+import { bandPath } from "../lib/linesChart";
 import { evenAxisLabels, valueY } from "../lib/progressChart";
 
 /**
  * A chart card page that has a value on some days only (an exercise's workouts): the line joins them, an optional
- * low–high band runs under it, a record day's dot is filled, and the last value sits in a pill. Drawn in ChartFrame,
- * like the Home pages.
+ * range runs under it in two shades as on the weight chart (the possible low–high faint, the likely part darker), a
+ * record day's dot is filled, and the last value sits in a pill. Drawn in ChartFrame, like the Home pages.
  */
-export interface SeriesDay { date: string; value: number | null; low?: number | null; high?: number | null; record?: boolean }
+export interface SeriesDay {
+  date: string;
+  value: number | null;
+  /** The possible range. */
+  low?: number | null;
+  high?: number | null;
+  /** The likely range, inside it. */
+  likelyLow?: number | null;
+  likelyHigh?: number | null;
+  record?: boolean;
+}
 
 const props = defineProps<{
   /** Every day in the window, oldest first; most have no value. */
@@ -39,15 +50,9 @@ const scale = computed(() => {
   return values.length ? axisBounds(values) : null;
 });
 const y = (value: number) => (scale.value ? valueY(value, scale.value.lo, scale.value.hi, H) : H);
-function path<T extends { index: number }>(list: readonly T[], at: (p: T) => number, joinOnly = false) {
-  return list.map((p, i) => `${i || joinOnly ? "L" : "M"}${xAt(p.index).toFixed(1)} ${y(at(p)).toFixed(1)}`).join(" ");
-}
-const line = computed(() => path(points.value, (p) => p.value));
-const band = computed(() => {
-  const live = points.value.filter((p) => p.low != null && p.high != null);
-  if (live.length < 2) return "";
-  return `${path(live, (p) => p.high!)} ${path([...live].reverse(), (p) => p.low!, true)} Z`;
-});
+const line = computed(() => points.value.map((p, i) => `${i ? "L" : "M"}${xAt(p.index).toFixed(1)} ${y(p.value).toFixed(1)}`).join(" "));
+const outer = computed(() => bandPath(points.value.flatMap((p) => (p.low != null && p.high != null ? [{ x: xAt(p.index), high: y(p.high), low: y(p.low) }] : []))));
+const inner = computed(() => bandPath(points.value.flatMap((p) => (p.likelyLow != null && p.likelyHigh != null ? [{ x: xAt(p.index), high: y(p.likelyHigh), low: y(p.likelyLow) }] : []))));
 const dots = computed(() => points.value.slice(0, -1).map((p) => ({ key: p.date, x: xAt(p.index), y: y(p.value), record: !!p.record })));
 /** The last value's pill sits left of its dot and above it, inside the plot. */
 const last = computed(() => {
@@ -69,7 +74,8 @@ const yLabels = computed(() => {
     :dates="dates" :range="range" :title="title" :y-labels="yLabels" :empty="points.length ? '' : empty" :selected="selected" :pan="pan"
     @update:pan="emit('update:pan', $event)" @span="emit('span', $event)" @width="W = $event"
   >
-    <path v-if="band" :d="band" fill="var(--chart-line)" fill-opacity="0.18" data-series-band />
+    <path v-if="outer" :d="outer" fill="var(--text-primary)" fill-opacity="0.06" data-series-band-outer />
+    <path v-if="inner" :d="inner" fill="var(--chart-line)" fill-opacity="0.18" data-series-band />
     <path :d="line" fill="none" stroke="var(--chart-line)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" data-series-line />
     <template v-for="dot in dots" :key="dot.key">
       <circle v-if="dot.record" :cx="dot.x" :cy="dot.y" r="3.6" fill="var(--chart-line)" data-series-record />

@@ -194,6 +194,12 @@ html[data-accent]:not([data-accent="mono"]) {
 }
 
 :root {
+  /* Lines that share a chart (Big three, Your lifts), in this order and never more: only these three stay apart
+     from each other for every kind of colour vision on the dark surfaces (checked against #20232a). */
+  --chart-1: #338ced;
+  --chart-2: #e76624;
+  --chart-3: #00a888;
+
   /* ---- The one scale. Components use these, never raw px for spacing or corners. ----
      Spacing: gaps between items and padding inside boxes. 1px hairlines stay as they are. */
   --space-2xs: 2px;
