@@ -18,6 +18,8 @@ import {
   lighterOffer,
   droppingLine,
   weekdayOf,
+  returnChoices,
+  returnLine,
   weekLine,
   weekRir,
   weekSets,
@@ -353,5 +355,21 @@ describe("plan kinds", () => {
     expect(kindGoal(kind("full_body"), "hyrox")).toBe("muscle");
     expect(kindGoal(kind("full_body"), "fitness")).toBe("fitness");
     expect(kindGoal(kind("custom"), "hyrox")).toBe("hyrox");
+  });
+});
+
+describe("back to your plan after a break", () => {
+  const next = { week: 4, workout: { name: "Lower A" } } as Parameters<typeof returnChoices>[0];
+
+  it("says how long and where the plan was", () => {
+    expect(returnLine({ days: 35 }, next, 6)).toBe("5 weeks since your last workout · you were at week 4 of 6");
+    expect(returnLine({ days: 400 }, next, 6)).toBe("A year since your last workout · you were at week 4 of 6");
+  });
+
+  it("suggests starting the block again, then picking up, a new plan and ending it", () => {
+    const choices = returnChoices(next, 6);
+    expect(choices.map((choice) => choice.id)).toEqual(["again", "pickup", "new", "end"]);
+    expect(choices[0].sub).toMatch(/^Suggested · week 1/);
+    expect(choices[1].sub).toBe("Week 4 of 6 · Lower A");
   });
 });

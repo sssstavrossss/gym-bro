@@ -52,6 +52,20 @@ public sealed class TrainingPlan
     /// </summary>
     public int? LighterFrom { get; set; }
 
+    /// <summary>
+    /// Back after a break (docs/training.md → Long breaks): the day the plan's question was answered, and the answer,
+    /// <see cref="Training.PlanReturns"/>. A break that began before it isn't asked about again.
+    /// </summary>
+    public DateOnly? ReturnOn { get; set; }
+
+    public string? ReturnChoice { get; set; }
+
+    /// <summary>
+    /// What "Start the block again" replaced, so changing the answer before the first workout back can put it back:
+    /// JSON of the workouts' ids in order and Ease in (<see cref="Training.PlanReturns.Undo"/>). Null otherwise.
+    /// </summary>
+    public string? ReturnUndo { get; set; }
+
     /// <summary>The person's day the plan began, kept when the plan is changed.</summary>
     public DateOnly StartDate { get; set; }
 

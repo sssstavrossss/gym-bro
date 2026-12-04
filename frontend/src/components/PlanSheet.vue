@@ -34,7 +34,9 @@ import { closeSheet, openTraining, toast, toastError, ui } from "../ui";
 // New plan / Edit plan (docs/training.md, decision 3 and 8). The server makes the workouts; the preview shows
 // what the answers make before anything is saved.
 const open = computed(() => ui.sheet === "plan");
-const editing = computed(() => plan.current != null);
+// Make a new plan after a break (`openPlanAfresh`) is New plan, filled in from the current one.
+const afresh = computed(() => plan.current != null && ui.planAfresh);
+const editing = computed(() => plan.current != null && !ui.planAfresh);
 const answers = ref<PlanAnswers>(defaultAnswers());
 const choosingSplit = ref(false);
 const confirmingEnd = ref(false);
@@ -49,7 +51,10 @@ function newAnswers(split: Split | null): PlanAnswers {
 watch(open, (shown) => {
   if (!shown) return;
   // Goal, days, Ease in and the split are the plan's own; the rest is Your training, and saving brings the plan up to it.
-  answers.value = plan.current ? withTraining(answersOf(plan.current), training.value) : newAnswers(ui.planSplit);
+  // Back after a break, a new plan eases in to start with.
+  answers.value = plan.current
+    ? { ...withTraining(answersOf(plan.current), training.value), ...(ui.planAfresh ? { easeIn: true } : {}) }
+    : newAnswers(ui.planSplit);
   choosingSplit.value = false;
   confirmingEnd.value = false;
   reviewing.value = editing.value && ui.planUpdate;
@@ -64,7 +69,7 @@ watch(() => [answers.value.goal, answers.value.weekdays] as const, ([goal, weekd
 // Your training opens over the sheet from its line; the plan follows what changes there.
 watch(training, () => {
   if (!open.value) return;
-  answers.value = editing.value ? withTraining(answers.value, training.value) : newAnswers(answers.value.split);
+  answers.value = plan.current ? withTraining(answers.value, training.value) : newAnswers(answers.value.split);
 });
 /** Your training changed after the plan was made: saving brings the plan up to it. */
 const changes = computed(() => (plan.current ? trainingChanges(trainingFrom(answersOf(plan.current)), training.value) : []));
@@ -134,7 +139,7 @@ function pickSplit(id: Split) {
 async function save() {
   if (missing.value || plan.saving) return;
   const wasEditing = editing.value;
-  const error = await savePlan(answers.value);
+  const error = await savePlan(answers.value, afresh.value);
   if (error) {
     toastError(error);
     return;

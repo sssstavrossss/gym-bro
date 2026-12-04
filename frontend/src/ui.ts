@@ -91,6 +91,8 @@ export const ui = reactive({
   planSplit: null as Split | null,
   /** The plan sheet opens on Update plan: what Your training's changes would do to it, to confirm. */
   planUpdate: false,
+  /** The plan sheet makes a new plan from the current one (`openPlanAfresh`). */
+  planAfresh: false,
   /** The plan workout open in the editor (components/PlanWorkoutSheet.vue). */
   planWorkoutId: null as string | null,
   /** The swipe card whose pages the card pages sheet picks. */
@@ -272,6 +274,18 @@ export function openWorkout(view: "describe" | null = null): void {
 export function openPlan(split: Split | null = null): void {
   ui.planSplit = split;
   ui.planUpdate = false;
+  ui.planAfresh = false;
+  ui.sheet = "plan";
+}
+
+/**
+ * Make a new plan, back after a break: the New plan pages, filled in from the current plan, and saving starts the
+ * sequence over from today (docs/training.md → Long breaks).
+ */
+export function openPlanAfresh(): void {
+  ui.planSplit = null;
+  ui.planUpdate = false;
+  ui.planAfresh = true;
   ui.sheet = "plan";
 }
 
@@ -279,6 +293,7 @@ export function openPlan(split: Split | null = null): void {
 export function openPlanUpdate(): void {
   ui.planSplit = null;
   ui.planUpdate = true;
+  ui.planAfresh = false;
   ui.trainingOver = false;
   ui.sheet = "plan";
 }
