@@ -39,7 +39,7 @@ public sealed class WorkoutNumbersTests
         Assert.Equal(0.01m, Numbers.SameWithin);
         Assert.Equal(1m, Numbers.WeeksOn.PlanShare);
         Assert.Equal(2, Numbers.WeeksOn.FreeWorkouts);
-        Assert.Empty(Numbers.BodyWeightShares);
+        Assert.Equal(1m, Numbers.BodyWeightShares["pullups"]);
         foreach (var measure in ExerciseMeasure.All)
         {
             Assert.NotEmpty(Numbers.RecordsFor(measure));

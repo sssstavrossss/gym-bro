@@ -1395,6 +1395,22 @@ namespace GymBro.Api.Data.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("training_cool_down");
 
+                    b.PrimitiveCollection<string[]>("TrainingNumbersHidden")
+                        .HasColumnType("text[]")
+                        .HasColumnName("training_numbers_hidden");
+
+                    b.PrimitiveCollection<string[]>("TrainingNumbersOrder")
+                        .HasColumnType("text[]")
+                        .HasColumnName("training_numbers_order");
+
+                    b.PrimitiveCollection<string[]>("BigThree")
+                        .HasColumnType("text[]")
+                        .HasColumnName("big_three");
+
+                    b.PrimitiveCollection<string[]>("CardLifts")
+                        .HasColumnType("text[]")
+                        .HasColumnName("card_lifts");
+
                     b.PrimitiveCollection<string[]>("TrainingEquipment")
                         .HasColumnType("text[]")
                         .HasColumnName("training_equipment");
