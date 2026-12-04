@@ -71,6 +71,12 @@ public sealed class Profile
     /// <summary>The fresh-start day the person said "Not now" to. The prompt stays hidden for that fresh start.</summary>
     public DateOnly? FreshStartDeclinedOn { get; set; }
 
+    /// <summary>
+    /// The day the user said "Use my usual weights" while easing back in after a break (docs/training.md → Long
+    /// breaks): a break that began before it eases nothing. Null to ease in.
+    /// </summary>
+    public DateOnly? EaseOffOn { get; set; }
+
     /// <summary>"Keep my goal" on goal reached: the weigh-in day it was said on. The card stays hidden for that day and goal.</summary>
     public DateOnly? GoalKeptOn { get; set; }
 

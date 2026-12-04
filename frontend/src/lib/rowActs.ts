@@ -26,6 +26,8 @@ export interface RowInfo {
   target: string;
   advice: string;
   kind: string;
+  /** The advice eases back in after a break: it gets the sprout. */
+  eased: boolean;
   last: string;
   best: string;
 }

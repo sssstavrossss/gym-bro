@@ -49,6 +49,17 @@ export interface TrainingNumbers {
     /** With no plan, a week counts at this many workouts. */
     freeWorkouts: number;
   };
+  /** Easing back in after a break (docs/training.md → Long breaks). */
+  easeBack: {
+    /** A muscle group untrained for this many days or more is on a break. */
+    awayDays: number;
+    /** From each tier's days away, the first weight back is its share of the usual one. */
+    tiers: { fromDays: number; share: number }[];
+    /** Each good session back closes this share of the gap left to the usual weight. */
+    closeShare: number;
+    /** After this many sessions back, the break is over whatever the weight. */
+    rampSessions: number;
+  };
   /**
    * The share of trend weight a body-weight move lifts, by exercise: the Training numbers card counts it as load
    * (records still count reps).

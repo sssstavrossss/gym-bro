@@ -35,6 +35,16 @@
   "paceMinMetres": 1000,
   "weekStartsOn": 0,
   "weeksOn": { "planShare": 1, "pauseWeeks": 0, "freeWorkouts": 2 },
+  "easeBack": {
+    "awayDays": 21,
+    "tiers": [
+      { "fromDays": 21, "share": 0.9 },
+      { "fromDays": 56, "share": 0.8 },
+      { "fromDays": 183, "share": 0.7 }
+    ],
+    "closeShare": 0.5,
+    "rampSessions": 6
+  },
   "bodyWeightShares": {
     "pullups": 1,
     "chin-up": 1,

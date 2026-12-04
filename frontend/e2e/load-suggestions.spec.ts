@@ -134,3 +134,34 @@ test("a body-weight move asks for a rep more, and a hold for 5 s more", async ({
   await closeMenu(page);
   await expect(setRow(workout, "plank", 0).getByLabel("Set 1, Time")).toContainText("0:50");
 });
+
+test("after a break a lift eases back in, with a sprout, and Use my usual weights takes it back", async ({ page }) => {
+  await page.goto("/");
+  const { oid, zone } = await setup(page);
+  // Squats ten weeks ago, nothing since: the legs are on a break, so the first session back starts at 80%.
+  const away = await page.evaluate(() => new Intl.DateTimeFormat("en-CA", { timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(Date.now() - 70 * 86_400_000)));
+  const squat = "barbell-squat";
+  const sets = [set(squat, 100, 8, 2), set(squat, 100, 8, 2), set(squat, 100, 7, 2)];
+  const saved = await page.request.put(`/api/workouts/${crypto.randomUUID()}`, { headers: headers(oid), data: { date: away, timeZone: zone, name: "Legs", kind: "strength", status: "done", sets } });
+  expect(saved.ok(), await saved.text()).toBeTruthy();
+
+  await page.goto("/train");
+  await page.locator("[data-start-workout]").getByRole("button", { name: "Repeat Legs", exact: true }).click();
+  const workout = page.getByRole("dialog", { name: "Legs" });
+  await expect(workout.locator(`[data-workout-exercise="${squat}"] [data-ease-mark]`)).toBeVisible();
+  const eased = await exerciseMenu(page, squat);
+  await expect(eased.locator('[data-load-suggestion="back"]')).toHaveText("Easing in after 2 months: 80 kg for 8, 8, 7 reps, back to 100 kg over a few workouts");
+  await closeMenu(page);
+  await expect(setRow(workout, squat, 0).getByLabel("Set 1, kg")).toContainText("80");
+
+  // Trained without logging it: the usual weights, for every lift eased, and kept on the account.
+  const off = page.waitForResponse((response) => response.url().includes("/api/profile/settings") && response.request().method() === "PUT");
+  await (await exerciseMenu(page, squat)).locator('[data-menu-item="ease-off"]').click();
+  expect((await off).ok()).toBeTruthy();
+  await expect(workout.locator(`[data-workout-exercise="${squat}"] [data-ease-mark]`)).toHaveCount(0);
+  await expect(setRow(workout, squat, 0).getByLabel("Set 1, kg")).toContainText("100");
+  // And back again.
+  await (await exerciseMenu(page, squat)).locator('[data-menu-item="ease-on"]').click();
+  await expect(workout.locator(`[data-workout-exercise="${squat}"] [data-ease-mark]`)).toBeVisible();
+  await expect(setRow(workout, squat, 0).getByLabel("Set 1, kg")).toContainText("80");
+});

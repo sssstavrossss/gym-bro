@@ -44,6 +44,7 @@ import {
   exerciseNewBest,
   exerciseRest,
   exerciseSuggestion,
+  setEaseOff,
   removeExercise,
   duplicateSet,
   removeSet,
@@ -173,7 +174,7 @@ function folded(exercise: DraftExercise) {
 function info(exercise: DraftExercise) {
   const item = exerciseItem(exercise.exerciseId);
   const target = exercise.target ? targetLine(exercise.target, exercise.part === "warmup") : "";
-  if (!props.live) return { target, advice: "", kind: "", last: "", best: "" };
+  if (!props.live) return { target, advice: "", kind: "", eased: false, last: "", best: "" };
   const last = workout.previous[exercise.exerciseId] ?? null;
   const suggestion = exerciseSuggestion(exercise);
   const load = exerciseLoadTarget(exercise);
@@ -186,7 +187,19 @@ function info(exercise: DraftExercise) {
     lastLine = `Last time, ${shortDay(last.date)}${line ? `: ${line}` : ""}`;
   } else if (known && advice !== FIRST_TIME_LINE) lastLine = "First time";
   const best = exerciseNewBest(exercise);
-  return { target, advice, kind: suggestion?.kind ?? more?.kind ?? "first", last: lastLine, best: best ? `New best: est. max ${maxText(best.estimatedMax)}` : "" };
+  return { target, advice, kind: suggestion?.kind ?? more?.kind ?? "first", eased: !!suggestion?.back, last: lastLine, best: best ? `New best: est. max ${maxText(best.estimatedMax)}` : "" };
+}
+/**
+ * After a break (docs/training.md → Long breaks): the way out of easing in, on an eased lift ("Use my usual weights",
+ * for every lift eased, as the reason is usually training that wasn't logged), or back into it once turned off.
+ */
+function easeChoice(exercise: DraftExercise): { off: boolean; kg: number } | null {
+  if (!props.live) return null;
+  const eased = exerciseSuggestion(exercise)?.back;
+  if (eased) return { off: true, kg: eased.usualKg };
+  if (!workout.previous[exercise.exerciseId]?.back?.off) return null;
+  const again = exerciseSuggestion(exercise, true);
+  return again?.back ? { off: false, kg: again.kg } : null;
 }
 function letterOf(exercise: DraftExercise) {
   const run = groupOf(props.exercises, exercise.key);
@@ -331,6 +344,10 @@ function exerciseMenu(exercise: DraftExercise, anchor: Element) {
     const rounds = groupOf(props.exercises, exercise.key).length > 1;
     items.push({ id: "rest", icon: "timer", label: rounds ? "Rest between rounds" : "Rest between sets", value: clock(exerciseRest(exercise)), run: (from) => editRest(exercise, from) });
   }
+  const ease = easeChoice(exercise);
+  if (ease) items.push(ease.off
+    ? { id: "ease-off", icon: "undo", label: "Use my usual weights", value: `${Number(ease.kg.toFixed(2))} kg`, run: () => setEaseOff(true) }
+    : { id: "ease-on", icon: "sprout", label: "Ease in again", value: `${Number(ease.kg.toFixed(2))} kg`, run: () => setEaseOff(false) });
   const before = prevName(exercise);
   if (before) items.push({ id: "superset", icon: "link", label: exercise.superset ? `Split from ${before}` : `Superset with ${before}`, run: () => void join(exercise) });
   items.push({ id: "remove", icon: "trash", label: "Remove", apart: true, run: () => remove(exercise) });
@@ -397,6 +414,10 @@ function exerciseActs(exercise: DraftExercise): RowAct[] {
     const rounds = groupOf(props.exercises, exercise.key).length > 1;
     acts.push({ id: "rest", icon: "timer", label: "Rest", about: `${rounds ? "Rest between rounds" : "Rest between sets"} · ${clock(exerciseRest(exercise))}`, run: (from) => editRest(exercise, from) });
   }
+  const ease = easeChoice(exercise);
+  if (ease) acts.push(ease.off
+    ? { id: "ease-off", icon: "undo", label: "Usual", about: `Use my usual weights · ${Number(ease.kg.toFixed(2))} kg`, run: () => setEaseOff(true) }
+    : { id: "ease-on", icon: "sprout", label: "Ease in", about: `Ease in again · ${Number(ease.kg.toFixed(2))} kg`, run: () => setEaseOff(false) });
   acts.push({ id: "add-set", icon: "plus", label: "Set", about: "One more set at its end", run: () => addSet(exercise.key) });
   acts.push({ id: "remove", icon: "trash", label: "Remove", about: "With Undo", away: true, run: () => remove(exercise) });
   return acts;
@@ -1173,6 +1194,7 @@ const infoLines = (exercise: DraftExercise) => Object.entries(info(exercise)).so
           <span class="exname" :class="row.state === 'now' ? 't-bodys' : 't-body'"><span v-if="row.letter" class="t-capn c3 letter">{{ row.letter }}</span>{{ nameOf(ex(row.exercise)) }}</span>
           <span class="row g2 t-capn c2 tnum" data-exercise-line>
             <span v-if="live && exerciseNewBest(ex(row.exercise))" class="trophy" role="img" aria-label="New best" data-best-mark><Icon name="trophy" :size="12" /></span>
+            <span v-else-if="live && exerciseSuggestion(ex(row.exercise))?.back" class="easecue" role="img" aria-label="Easing in after a break" data-ease-mark><Icon name="sprout" :size="12" /></span>
             <span class="ell">{{ folded(ex(row.exercise)) }}</span>
           </span>
         </button>
@@ -1247,7 +1269,7 @@ const infoLines = (exercise: DraftExercise) => Object.entries(info(exercise)).so
       </div>
       <div v-if="menu.key !== 'add' && infoLines(menu.head[0])" class="col infos" :data-info="menu.head[0].exerciseId">
         <span v-if="info(menu.head[0]).target" class="t-capn c2">{{ info(menu.head[0]).target }}</span>
-        <span v-if="info(menu.head[0]).advice" class="t-capn" :data-load-suggestion="info(menu.head[0]).kind">{{ info(menu.head[0]).advice }}</span>
+        <span v-if="info(menu.head[0]).advice" class="t-capn" :class="{ eased: info(menu.head[0]).eased }" :data-load-suggestion="info(menu.head[0]).kind"><Icon v-if="info(menu.head[0]).eased" name="sprout" :size="12" /><span>{{ info(menu.head[0]).advice }}</span></span>
         <span v-if="info(menu.head[0]).last" class="t-capn c2" data-last-time>{{ info(menu.head[0]).last }}</span>
         <span v-if="info(menu.head[0]).best" class="t-capn best" data-new-best><Icon name="trophy" :size="12" /><span>{{ info(menu.head[0]).best }}</span></span>
       </div>
@@ -1422,6 +1444,9 @@ button.nodehit:disabled { opacity: 1; }
 .letter { margin-right: var(--space-xs); }
 .row.g2 { flex-wrap: nowrap; align-items: center; }
 .trophy { display: inline-flex; flex: none; color: var(--color-action); }
+.easecue { display: inline-flex; flex: none; color: var(--text-secondary); }
+.eased { display: inline-flex; align-items: flex-start; gap: var(--space-2xs); }
+.eased :deep(svg) { flex: none; margin-top: 1px; color: var(--text-secondary); }
 
 /* A set lifted: it floats over the rest and follows the finger; the others slide to make room. The rail waits. */
 .ev { transition: transform .18s cubic-bezier(.2, .8, .2, 1), opacity .15s, background-color .15s; }

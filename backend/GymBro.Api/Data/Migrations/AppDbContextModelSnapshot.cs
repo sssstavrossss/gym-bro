@@ -1235,6 +1235,10 @@ namespace GymBro.Api.Data.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
 
+                    b.Property<DateOnly?>("EaseOffOn")
+                        .HasColumnType("date")
+                        .HasColumnName("ease_off_on");
+
                     b.PrimitiveCollection<string[]>("FanPages")
                         .HasColumnType("text[]")
                         .HasColumnName("fan_pages");

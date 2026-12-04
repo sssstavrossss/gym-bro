@@ -1,0 +1,131 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using GymBro.Api.Training;
+
+namespace GymBro.Api.Tests;
+
+public sealed class EaseBackTests
+{
+    private static readonly DateOnly Today = new(2026, 12, 4);
+    private static readonly EaseBackSettings Settings = TrainingNumbers.Current.EaseBack;
+
+    private static DateOnly[] Days(params int[] ago) => [.. ago.Select(days => Today.AddDays(-days))];
+
+    [Theory]
+    [InlineData(20, null)]
+    [InlineData(21, 0.9)]
+    [InlineData(55, 0.9)]
+    [InlineData(56, 0.8)]
+    [InlineData(182, 0.8)]
+    [InlineData(183, 0.7)]
+    [InlineData(400, 0.7)]
+    public void Tiers_go_by_days_away(int days, double? share) =>
+        Assert.Equal((decimal?)share, Settings.ShareFor(days));
+
+    [Fact]
+    public void A_break_still_going_ends_today()
+    {
+        var gap = EaseBack.Gap(Days(70, 66, 63), Today, Settings)!;
+        Assert.Equal(Today.AddDays(-63), gap.LastBefore);
+        Assert.Equal(Today, gap.Back);
+        Assert.Equal(63, gap.Days);
+        Assert.Equal(0.8m, gap.Share);
+        Assert.Equal(0, gap.SessionsSince);
+    }
+
+    [Fact]
+    public void Days_back_count_until_the_ramp_is_over()
+    {
+        // Back 10 days ago after 30 away, then twice more: three days trained since.
+        var gap = EaseBack.Gap(Days(40, 10, 7, 3), Today, Settings)!;
+        Assert.Equal(Today.AddDays(-10), gap.Back);
+        Assert.Equal(30, gap.Days);
+        Assert.Equal(3, gap.SessionsSince);
+        // Six days back and it's over.
+        Assert.Null(EaseBack.Gap(Days(40, 12, 10, 8, 6, 4, 2), Today, Settings));
+        // Under three weeks away is no break; nor is training on.
+        Assert.Null(EaseBack.Gap(Days(20), Today, Settings));
+        Assert.Null(EaseBack.Gap(Days(9, 6, 2), Today, Settings));
+        Assert.Null(EaseBack.Gap([], Today, Settings));
+    }
+
+    [Fact]
+    public void Todays_workout_is_the_one_being_planned()
+    {
+        // A workout earlier today doesn't end the break for the next one.
+        var gap = EaseBack.Gap([.. Days(30), Today], Today, Settings)!;
+        Assert.Equal(Today, gap.Back);
+        Assert.Equal(0, gap.SessionsSince);
+    }
+
+    [Fact]
+    public void The_gap_is_per_muscle_group()
+    {
+        var library = ExerciseCatalog.Current;
+        var muscles = EaseBack.MusclesOf("leg-extensions", library);
+        Assert.Equal(["quadriceps"], muscles);
+        // Leg extensions stopped 60 days ago, but leg press went on: the quads weren't on a break.
+        (DateOnly, string)[] sets = [(Today.AddDays(-60), "leg-extensions"), (Today.AddDays(-30), "pullups"),
+            .. new[] { 60, 45, 30, 15, 5 }.Select(ago => (Today.AddDays(-ago), "leg-press"))];
+        var trained = EaseBack.TrainedDays(sets, "leg-extensions", muscles, library).ToList();
+        Assert.Equal(6, trained.Count);
+        Assert.Null(EaseBack.Gap(trained, Today, Settings));
+        // Pullups (lats) alone don't keep the quads going.
+        Assert.NotNull(EaseBack.Gap(EaseBack.TrainedDays(sets[..2], "leg-extensions", muscles, library), Today, Settings));
+    }
+}
+
+[Collection(ApiCollection.Name)]
+public sealed class EaseBackEndpointTests(ApiFactory factory)
+{
+    private static object Workout(DateOnly date, params object[] sets) => new { date, timeZone = "UTC", sets };
+
+    private static object Set(string exercise, decimal kg, int reps) =>
+        new { exerciseId = exercise, block = 0, type = "working", kg, reps, rir = 2, doneAt = DateTimeOffset.UtcNow };
+
+    [Fact]
+    public async Task Previous_says_what_a_lift_eases_back_from_and_Use_my_usual_weights_turns_it_off()
+    {
+        factory.Clock.UtcNow = new DateTimeOffset(2026, 12, 4, 12, 0, 0, TimeSpan.Zero);
+        var today = new DateOnly(2026, 12, 4);
+        using var client = factory.AsUser(TestData.NewUser("ease-back"));
+        await TestData.PutWeighIn(client, "2026-12-04", """{"kg":80,"timeZone":"UTC"}""");
+        await TestData.PutProfile(client, TestData.Profile());
+        var usual = Guid.NewGuid();
+        await client.PutAsJsonAsync($"/api/workouts/{Guid.NewGuid()}", Workout(today.AddDays(-75), Set("barbell-squat", 95, 8)));
+        await client.PutAsJsonAsync($"/api/workouts/{usual}", Workout(today.AddDays(-70), Set("barbell-squat", 100, 8), Set("barbell-squat", 100, 7)));
+        // Bench went on, so the chest isn't on a break.
+        foreach (var ago in new[] { 70, 50, 30, 12, 4 })
+        {
+            await client.PutAsJsonAsync($"/api/workouts/{Guid.NewGuid()}", Workout(today.AddDays(-ago), Set("barbell-bench-press-medium-grip", 80, 8)));
+        }
+
+        async Task<JsonElement> Previous()
+        {
+            var json = await client.GetFromJsonAsync<JsonElement>("/api/workouts/previous?exercise=barbell-squat&exercise=barbell-bench-press-medium-grip");
+            return json.GetProperty("exercises");
+        }
+
+        var found = await Previous();
+        var back = found.GetProperty("barbell-squat").GetProperty("back");
+        Assert.Equal(today.AddDays(-70), DateOnly.Parse(back.GetProperty("lastBefore").GetString()!));
+        Assert.Equal(today, DateOnly.Parse(back.GetProperty("back").GetString()!));
+        Assert.Equal(70, back.GetProperty("days").GetInt32());
+        Assert.Equal(0.8m, back.GetProperty("share").GetDecimal());
+        Assert.Equal(usual, back.GetProperty("workoutId").GetGuid());
+        Assert.Equal(2, back.GetProperty("sets").GetArrayLength());
+        Assert.False(back.GetProperty("off").GetBoolean());
+        Assert.Equal(JsonValueKind.Null, found.GetProperty("barbell-bench-press-medium-grip").GetProperty("back").ValueKind);
+
+        // "Use my usual weights": off for this break.
+        Assert.Equal(HttpStatusCode.OK, (await client.PutAsJsonAsync("/api/profile/settings", new { easeOff = true })).StatusCode);
+        Assert.True((await Previous()).GetProperty("barbell-squat").GetProperty("back").GetProperty("off").GetBoolean());
+        // Still off the next day, before any squat.
+        factory.Clock.UtcNow = factory.Clock.UtcNow.AddDays(1);
+        Assert.True((await Previous()).GetProperty("barbell-squat").GetProperty("back").GetProperty("off").GetBoolean());
+        // "Ease in again".
+        await client.PutAsJsonAsync("/api/profile/settings", new { easeOff = false });
+        Assert.False((await Previous()).GetProperty("barbell-squat").GetProperty("back").GetProperty("off").GetBoolean());
+    }
+}

@@ -14,6 +14,22 @@ public sealed record EstimateSettings(int MaxReps, int RoughAbove, IReadOnlyList
 /// </summary>
 public sealed record WeeksOnSettings(decimal PlanShare, int PauseWeeks, int FreeWorkouts);
 
+/// <summary>From this many days away, the first weight back is this share of the usual one.</summary>
+public sealed record EaseBackTier(int FromDays, decimal Share);
+
+/// <summary>
+/// Easing back in after a break (docs/training.md → Long breaks): a muscle group untrained for
+/// <see cref="AwayDays"/> or more counts as a break, the first weight back is the tier's share of the usual one, each
+/// good session closes <see cref="CloseShare"/> of the gap left, and after <see cref="RampSessions"/> sessions back
+/// the break is over whatever the weight.
+/// </summary>
+public sealed record EaseBackSettings(int AwayDays, IReadOnlyList<EaseBackTier> Tiers, decimal CloseShare, int RampSessions)
+{
+    /// <summary>The share for a break this many days long: the last tier it reaches, or null under the first.</summary>
+    public decimal? ShareFor(int days) =>
+        Tiers.Where(tier => days >= tier.FromDays).OrderByDescending(tier => tier.FromDays).Select(tier => (decimal?)tier.Share).FirstOrDefault();
+}
+
 /// <summary>DOTS for one sex: the polynomial's coefficients, highest power first, and the body weights it holds for.</summary>
 public sealed record DotsSettings(IReadOnlyList<decimal> Coefficients, decimal MinKg, decimal MaxKg);
 
@@ -53,6 +69,7 @@ public sealed record TrainingNumbers(
     decimal PaceMinMetres,
     int WeekStartsOn,
     WeeksOnSettings WeeksOn,
+    EaseBackSettings EaseBack,
     IReadOnlyDictionary<string, decimal> BodyWeightShares,
     CardSettings Card)
 {
