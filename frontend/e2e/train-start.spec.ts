@@ -1,6 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
-import { pick } from "./dial";
+import { pick, setRow } from "./dial";
 
 function headers(oid: string) {
   return { "X-Test-Oid": oid, "X-Test-Name": "Test User", "Content-Type": "application/json" };
@@ -97,7 +97,7 @@ test("A first visit: start a workout, make a plan, explore by body area, and log
   expect(serious, JSON.stringify(serious.map((item) => item.id))).toEqual([]);
 });
 
-test("Repeat starts the last workout again: its name, its exercises in order, and as many sets as last time", async ({ page }) => {
+test("Repeat starts the last workout again: its name, its exercises in order, and its sets' kinds, empty", async ({ page }) => {
   await page.goto("/");
   const oid = await setup(page);
   const { zone, yesterday } = await page.evaluate(() => {
@@ -130,7 +130,9 @@ test("Repeat starts the last workout again: its name, its exercises in order, an
   const lifts = workout.locator("[data-workout-exercise]");
   await expect(lifts).toHaveCount(2);
   await expect(lifts.first()).toHaveAttribute("data-workout-exercise", "barbell-squat");
-  // Two working sets last time (the warm-up doesn't count), none ticked off yet.
+  // Two working sets as last time (the status counts working sets), none ticked off yet. Last time had a warm-up,
+  // so this one has the ramp up to today's weight, from the empty bar.
+  await expect(setRow(workout, "barbell-squat", 0).getByLabel(/kg$/)).toContainText("20");
   await expect(workout.locator("[data-workout-status]")).toContainText("0 of 3 sets");
   await workout.getByRole("button", { name: "Discard" }).click();
 });

@@ -12,6 +12,7 @@ import {
   fromSaved,
   groupOf,
   measureFields,
+  repeatExercises,
   restSeconds,
   roundDone,
   toggleSuperset as joinNext,
@@ -252,12 +253,24 @@ export async function addExercise(exerciseId: string, now = new Date()): Promise
 }
 
 /**
- * Starts a workout again (Train's Repeat): its name and exercises in order, each with as many empty sets as last
- * time, so the set table's "last time" and the load suggestions guide it. Not tied to a plan.
+ * Starts a workout again (Train's Repeat, and Repeat on a past workout): its name and exercises in order, their sets
+ * of the same kinds, empty, supersets and blocks kept (lib/workout.ts `repeatExercises`), so the set table's "last
+ * time" and the load suggestions guide it; warm-ups are the ramp up to today's weight. A history row gives only ids, so the saved workout is read for the rest
+ * (kept for offline); unread, each exercise gets as many sets as last time. Not tied to a plan. With a workout
+ * already going, that one is returned and nothing starts.
  */
 export async function repeatWorkout(source: RepeatSource, now = new Date()): Promise<DraftWorkout> {
   if (workout.active) return workout.active;
-  const ids = source.exercises.filter((id) => !(id in workout.previous));
+  let from = source;
+  if (from.workoutId && from.exercises.every((exercise) => !exercise.sets)) {
+    try {
+      const saved = fromSaved(await getWorkout(from.workoutId));
+      if (saved.exercises.length) from = { name: saved.name, exercises: saved.exercises, workoutId: saved.id };
+    } catch {
+      // Offline with nothing kept: the ids will do.
+    }
+  }
+  const ids = [...new Set(from.exercises.map((exercise) => exercise.exerciseId))].filter((id) => !(id in workout.previous));
   if (ids.length) {
     try {
       const found = await getPreviousSets(ids);
@@ -268,14 +281,30 @@ export async function repeatWorkout(source: RepeatSource, now = new Date()): Pro
   }
   if (workout.active) return workout.active;
   const active = startWorkout(now);
-  active.name = source.name;
-  active.exercises = source.exercises.map((exerciseId) => ({
-    key: `e${++keySeq}`,
-    exerciseId,
-    sets: Array.from({ length: startingSets(workout.previous[exerciseId], exerciseItem(exerciseId)?.category === "cardio") }, () => emptySet()),
-  }));
+  active.name = from.name;
+  active.exercises = repeatExercises(
+    from.exercises,
+    () => `e${++keySeq}`,
+    (id) => startingSets(workout.previous[id], exerciseItem(id)?.category === "cardio"),
+    (id) => exercises.state !== "ready" || !!exerciseItem(id),
+  );
+  for (const exercise of active.exercises) rampWarmups(exercise);
   save();
   return active;
+}
+
+/**
+ * A repeated lift's warm-ups: the ramp up to today's working weight (typed, suggested or last time's), as "+ Warm-up"
+ * fills in, so they follow the new weight rather than the copied workout's. Kept empty when there's no ramp.
+ */
+function rampWarmups(exercise: DraftExercise): void {
+  if (!exercise.sets.some((set) => set.type === "warmup")) return;
+  const item = exerciseItem(exercise.exerciseId);
+  if ((item?.measure ?? "weight_reps") !== "weight_reps") return;
+  const workKg = workingKg(exercise.sets, exerciseSuggestion(exercise)?.kg, workout.previous[exercise.exerciseId]?.sets ?? []);
+  const ramp = workKg == null ? [] : warmupRamp(workKg, item?.equipment, item?.mechanic);
+  if (!ramp.length) return;
+  exercise.sets = [...ramp.map((step) => ({ ...emptySet("warmup"), kg: step.kg, reps: step.reps })), ...exercise.sets.filter((set) => set.type !== "warmup")];
 }
 
 /**

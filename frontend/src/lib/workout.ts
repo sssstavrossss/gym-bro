@@ -13,6 +13,7 @@ export interface SetSuggestion {
   seconds?: number[];
 }
 import { fromBlockBody, stopped, toBlockBody, type TimedBlockBody, type TimedState } from "./timed";
+import type { RepeatExercise } from "./train";
 
 export type SetType = "warmup" | "working" | "drop";
 export type SetField = "kg" | "reps" | "rir" | "seconds" | "metres";
@@ -523,6 +524,40 @@ export function partHeading(runs: readonly (readonly Pick<DraftExercise, "part">
 export function addIndex(exercises: readonly Pick<DraftExercise, "part">[]): number {
   const at = exercises.findIndex((exercise) => exercise.part === "cooldown");
   return at < 0 ? exercises.length : at;
+}
+
+/**
+ * A workout's exercises copied to start again (Repeat): the same order, sets of the same kinds (warm-up, working,
+ * drop), supersets still joined and blocks still on the clock, not started and with no score. Nothing typed or
+ * ticked is copied, so each set's hints and the load suggestion come from the exercise's latest time, not the copied
+ * workout's. An exercise `known` turns down is left out, and the next one joined to it starts the run in its place.
+ * One with no sets given (only its id is known) gets `setsFor` sets. Plan targets, parts and rests aren't copied.
+ */
+export function repeatExercises(
+  source: readonly RepeatExercise[],
+  key: () => string,
+  setsFor: (exerciseId: string) => number,
+  known: (exerciseId: string) => boolean = () => true,
+): DraftExercise[] {
+  const out: DraftExercise[] = [];
+  let runTimed: RepeatExercise["timed"] = null;
+  let runOpen = false;
+  for (const item of source) {
+    if (!item.superset) {
+      runTimed = item.timed ?? null;
+      runOpen = false;
+    }
+    if (!known(item.exerciseId)) continue;
+    const sets = item.sets?.length
+      ? item.sets.map((set) => emptySet(set.type === "warmup" || set.type === "drop" ? set.type : "working"))
+      : Array.from({ length: setsFor(item.exerciseId) }, () => emptySet());
+    const exercise: DraftExercise = { key: key(), exerciseId: item.exerciseId, sets };
+    if (runOpen) exercise.superset = true;
+    else if (runTimed) exercise.timed = { format: runTimed.format, minutes: runTimed.minutes, every: runTimed.every, startedAt: null, endedAt: null, reps: null, seconds: null };
+    out.push(exercise);
+    runOpen = true;
+  }
+  return out;
 }
 
 /** A new exercise's sets: as many as last time's working sets (1–10), else 3, or 1 for cardio (one run). */
