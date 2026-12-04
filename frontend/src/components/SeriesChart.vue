@@ -2,11 +2,12 @@
 import { computed, ref } from "vue";
 import ChartFrame from "./ChartFrame.vue";
 import { axisBounds } from "../lib/chartScale";
-import { bandPath } from "../lib/linesChart";
+import { bandPaths, joinedRuns, runsPath } from "../lib/linesChart";
 import { evenAxisLabels, valueY } from "../lib/progressChart";
 
 /**
- * A chart card page that has a value on some days only (an exercise's workouts): the line joins them, an optional
+ * A chart card page that has a value on some days only (an exercise's workouts): the line joins them, breaking where
+ * two are more than four weeks apart (`LINE_GAP_DAYS`, the weight trend's fresh start), an optional
  * range runs under it in two shades as on the weight chart (the possible low–high faint, the likely part darker), a
  * record day's dot is filled, and the last value sits in a pill. Drawn in ChartFrame, like the Home pages.
  */
@@ -50,9 +51,10 @@ const scale = computed(() => {
   return values.length ? axisBounds(values) : null;
 });
 const y = (value: number) => (scale.value ? valueY(value, scale.value.lo, scale.value.hi, H) : H);
-const line = computed(() => points.value.map((p, i) => `${i ? "L" : "M"}${xAt(p.index).toFixed(1)} ${y(p.value).toFixed(1)}`).join(" "));
-const outer = computed(() => bandPath(points.value.flatMap((p) => (p.low != null && p.high != null ? [{ x: xAt(p.index), high: y(p.high), low: y(p.low) }] : []))));
-const inner = computed(() => bandPath(points.value.flatMap((p) => (p.likelyLow != null && p.likelyHigh != null ? [{ x: xAt(p.index), high: y(p.likelyHigh), low: y(p.likelyLow) }] : []))));
+const runs = computed(() => joinedRuns(points.value));
+const line = computed(() => runsPath(runs.value.map((run) => run.map((p) => ({ x: xAt(p.index), y: y(p.value) })))));
+const outer = computed(() => bandPaths(runs.value.map((run) => run.flatMap((p) => (p.low != null && p.high != null ? [{ x: xAt(p.index), high: y(p.high), low: y(p.low) }] : [])))));
+const inner = computed(() => bandPaths(runs.value.map((run) => run.flatMap((p) => (p.likelyLow != null && p.likelyHigh != null ? [{ x: xAt(p.index), high: y(p.likelyHigh), low: y(p.likelyLow) }] : [])))));
 const dots = computed(() => points.value.slice(0, -1).map((p) => ({ key: p.date, x: xAt(p.index), y: y(p.value), record: !!p.record })));
 /** The last value's pill sits left of its dot and above it, inside the plot. */
 const last = computed(() => {

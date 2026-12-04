@@ -17,14 +17,14 @@ test.beforeEach(async ({ page }) => {
   await page.route(/^https:\/\/(i\.ytimg\.com|www\.youtube-nocookie\.com)\//, (route) => route.abort());
 });
 
-async function setup(page: Page) {
+async function setup(page: Page, back = [20, 10, 3]) {
   const oid = `e2e-exercise-numbers-${Date.now()}-${test.info().project.name}`;
-  const when = await page.evaluate(() => {
+  const when = await page.evaluate((back) => {
     const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
     const format = (date: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit" }).format(date);
     const day = 86_400_000;
-    return { zone, today: format(new Date()), days: [20, 10, 3].map((back) => format(new Date(Date.now() - back * day))) };
-  });
+    return { zone, today: format(new Date()), days: back.map((ago) => format(new Date(Date.now() - ago * day))) };
+  }, back);
   expect((await page.request.put(`/api/weigh-ins/${when.today}`, { headers: headers(oid), data: { kg: 83.6, timeZone: when.zone } })).ok()).toBeTruthy();
   const profile = await page.request.put("/api/profile", {
     headers: headers(oid),
@@ -45,8 +45,8 @@ async function setup(page: Page) {
 const squat = "barbell-squat";
 const set = (kg: number, reps: number, rir: number | null, type = "working") => ({ exerciseId: squat, block: 0, type, kg, reps, rir, doneAt: new Date().toISOString() });
 
-async function seed(page: Page) {
-  const { oid, zone, days } = await setup(page);
+async function seed(page: Page, back?: number[]) {
+  const { oid, zone, days } = await setup(page, back);
   const workouts = [
     { date: days[0], sets: [set(60, 5, null, "warmup"), set(100, 5, 2), set(100, 5, 2)] },
     // Heavier: records for the estimate, the heaviest weight and the best set.
@@ -133,6 +133,22 @@ test("A lift on Progress opens its page on Numbers: a page per record, records, 
   await sheet.getByRole("radio", { name: "Numbers" }).click();
   await rows.nth(0).click();
   await expect(page.getByRole("dialog", { name: /workout/i }).first()).toBeVisible();
+});
+
+test("A break of more than four weeks breaks the lift's line, and its range, instead of joining across it", async ({ page }) => {
+  await page.goto("/");
+  // 50 days back, then 10 and 3: a 40-day gap between the first two.
+  await seed(page, [50, 10, 3]);
+  await page.goto("/progress");
+  await page.getByRole("radiogroup", { name: "Show" }).getByRole("radio", { name: "Strength" }).click();
+  await page.locator(`[data-lift="${squat}"] [data-lift-open]`).click();
+  const card = page.getByRole("dialog", { name: "Barbell Squat" }).locator("[data-exercise-card]");
+  const est = card.locator('[data-page="estimatedMax"]');
+  await expect(est.locator("[data-series-line]")).toBeVisible();
+  // Two runs: the lone workout before the gap (a dot), then the two after it, joined.
+  expect(((await est.locator("[data-series-line]").getAttribute("d")) ?? "").match(/M/g)).toHaveLength(2);
+  expect(((await est.locator("[data-series-band]").getAttribute("d")) ?? "").match(/M/g)).toHaveLength(1);
+  await expect(est.locator("[data-series-dot], [data-series-record]")).toHaveCount(3);
 });
 
 test("An exercise not done yet opens on How to, and its Numbers say so", async ({ page }) => {

@@ -184,6 +184,8 @@ The numbers behind #257 (strength, 1RM, totals), #260 (a richer Workout done) an
 
 A Home card of its own, built on `ChartCard` like Progress, with pages you pick and order from its cog (as Progress). Its settings are `card` in `shared/training-numbers.json`.
 
+- **Long breaks** (2026-12-04). A line page's line, range and strip break where two values are more than 28 days apart, the weight trend's fresh-start gap (`LINE_GAP_DAYS`), rather than joining across months away; the exercise page's chart does the same. What else a long break does is still open: easing loads and the plan back in, and folding an empty stretch on long ranges, are to be mocked first.
+
 - **Pages** (on by default unless marked):
   - **Workouts**: a week's workouts against the plan's days (or 2 with no plan).
   - **Strength Index**: each lift's est. max as % of its own first in the window, averaged by how often it was done (only lifts done at least `indexMinWorkouts` times). One line, no range: it's a relative trend.
