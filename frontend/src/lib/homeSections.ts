@@ -5,7 +5,7 @@ import type { ScreenLayout } from "./layout";
 // in Settings → Home sections. A new card joins HOME_SECTIONS and shows until it is switched off,
 // because only the hidden ids are stored. The choice is kept on this device, like the theme.
 
-export type HomeSection = "suggestions" | "training" | "macros" | "foods" | "progress";
+export type HomeSection = "suggestions" | "training" | "macros" | "foods" | "progress" | "trainingNumbers";
 
 export interface SectionRow { id: HomeSection; title: string; caption: string }
 
@@ -15,6 +15,7 @@ export const HOME_SECTIONS: readonly SectionRow[] = [
   { id: "macros", title: "Macros", caption: "The swipe card with the day's targets" },
   { id: "foods", title: "Foods today", caption: "The day's foods and Add food" },
   { id: "progress", title: "Progress", caption: "Weight and intake charts" },
+  { id: "trainingNumbers", title: "Training numbers", caption: "Workouts a week, strength and cardio charts" },
 ];
 
 /** The locked first row of the picker. It isn't stored and can't be hidden. */
@@ -26,7 +27,9 @@ export const HOME_HIDDEN_KEY = "gymbro-home-hidden";
 export function sectionRows(layout: ScreenLayout): SectionRow[] {
   if (layout === "phone") return [...HOME_SECTIONS];
   const progress = layout === "tablet" ? "The weight card" : "The weight card and This week";
-  return HOME_SECTIONS.map((row) => (row.id === "progress" ? { ...row, caption: progress } : row));
+  return HOME_SECTIONS.map((row) => (row.id === "progress"
+    ? { ...row, caption: progress }
+    : row.id === "trainingNumbers" ? { ...row, caption: "On a phone-sized screen for now" } : row));
 }
 
 export function readHiddenSections(): HomeSection[] {
