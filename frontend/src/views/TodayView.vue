@@ -5,6 +5,7 @@ import TrainingToday from "../components/TrainingToday.vue";
 import AddFoodPill from "../components/AddFoodPill.vue";
 import Bar from "../components/Bar.vue";
 import HomeProgress from "../components/HomeProgress.vue";
+import HomeTraining from "../components/HomeTraining.vue";
 import Icon from "../components/Icon.vue";
 import InfoTip from "../components/InfoTip.vue";
 import MacroBars from "../components/MacroBars.vue";
@@ -233,6 +234,7 @@ const weekRows = computed(() => {
         </div>
 
         <HomeProgress v-if="layout === 'phone' && sectionShown('progress')" :selected="selected" />
+        <HomeTraining v-if="layout === 'phone' && sectionShown('trainingNumbers')" :selected="selected" />
       </div>
 
       <div v-if="layout !== 'phone' && columns.b" class="stack c-b">

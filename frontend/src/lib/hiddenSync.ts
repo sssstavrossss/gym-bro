@@ -4,17 +4,19 @@ import { parseHidden } from "./cardPages";
 // before the profile loads and while offline. A change made here is "pending" until the server has
 // it, so a load that comes back first (or an offline change) doesn't lose it.
 
-/** The id lists saved on the account: three hidden lists, the two cards' page orders, and the + fan's pages. */
-export type HiddenList = "home" | "macros" | "progress" | "macrosOrder" | "progressOrder" | "fan";
+/** The id lists saved on the account: four hidden lists, the three cards' page orders, and the + fan's pages. */
+export type HiddenList = "home" | "macros" | "progress" | "training" | "macrosOrder" | "progressOrder" | "trainingOrder" | "fan";
 
-export const HIDDEN_LISTS: readonly HiddenList[] = ["home", "macros", "progress", "macrosOrder", "progressOrder", "fan"];
+export const HIDDEN_LISTS: readonly HiddenList[] = ["home", "macros", "progress", "training", "macrosOrder", "progressOrder", "trainingOrder", "fan"];
 
 export const SETTINGS_FIELDS = {
   home: "homeHidden",
   macros: "macrosHidden",
   progress: "progressHidden",
+  training: "trainingNumbersHidden",
   macrosOrder: "macrosOrder",
   progressOrder: "progressOrder",
+  trainingOrder: "trainingNumbersOrder",
   fan: "fanPages",
 } as const;
 

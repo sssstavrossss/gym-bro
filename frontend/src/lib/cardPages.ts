@@ -1,21 +1,32 @@
 import { NUTRIENT_PANELS } from "./nutrients";
 import { goalKind, PAGE_TITLES, PROGRESS_PAGES, type GoalKind } from "./progressCard";
+import { DEFAULT_HIDDEN, TRAINING_CAPTIONS, TRAINING_GROUPS, TRAINING_PAGES, TRAINING_TITLES } from "./trainingCard";
 
-// Home's swipe cards (Macros and Progress) can hide and reorder pages. Each card's first page in
-// the default order (Macros, Weight) can move but is always shown. Both choices follow the account,
+// Home's swipe cards (Macros, Progress and Training numbers) can hide and reorder pages. Each card's first page in
+// the default order (Macros, Weight, Workouts) can move but is always shown. The choices follow the account,
 // with a copy on each device (see hiddenSync).
 
-export type PageCard = "macros" | "progress";
+export type PageCard = "macros" | "progress" | "training";
+
+export const PAGE_CARDS: readonly PageCard[] = ["macros", "progress", "training"];
 
 export const HIDDEN_KEYS: Record<PageCard, string> = {
   macros: "gymbro-home-macros-hidden",
   progress: "gymbro-home-progress-hidden",
+  training: "gymbro-home-training-hidden",
 };
 
 export const ORDER_KEYS: Record<PageCard, string> = {
   macros: "gymbro-home-macros-order",
   progress: "gymbro-home-progress-order",
+  training: "gymbro-home-training-order",
 };
+
+/**
+ * Pages a card starts with off (Training numbers has some). Its hidden list is then stored even when empty, so
+ * switching them all on isn't read back as "never chosen".
+ */
+export const DEFAULT_HIDDEN_PAGES: Record<PageCard, readonly string[]> = { macros: [], progress: [], training: DEFAULT_HIDDEN };
 
 /** Reads a stored list of hidden page ids. Anything that isn't a list of strings is "none hidden". */
 export function parseHidden(raw: string | null): string[] {
@@ -46,8 +57,27 @@ export function writeIds(key: string, ids: readonly string[]): void {
   }
 }
 
-export const readHidden = (card: PageCard) => readIds(HIDDEN_KEYS[card]);
-export const writeHidden = (card: PageCard, hidden: readonly string[]) => writeIds(HIDDEN_KEYS[card], hidden);
+/** A card's hidden pages on this device; never chosen, its defaults. */
+export function readHidden(card: PageCard): string[] {
+  try {
+    const raw = localStorage.getItem(HIDDEN_KEYS[card]);
+    return raw == null ? [...DEFAULT_HIDDEN_PAGES[card]] : parseHidden(raw);
+  } catch {
+    return [...DEFAULT_HIDDEN_PAGES[card]];
+  }
+}
+
+export function writeHidden(card: PageCard, hidden: readonly string[]): void {
+  if (hidden.length || !DEFAULT_HIDDEN_PAGES[card].length) {
+    writeIds(HIDDEN_KEYS[card], hidden);
+    return;
+  }
+  try {
+    localStorage.setItem(HIDDEN_KEYS[card], "[]");
+  } catch {
+    // The choice still applies for this visit.
+  }
+}
 
 /**
  * The card's pages in the saved order. Unknown ids drop out. A page the order doesn't name (one
@@ -108,6 +138,9 @@ const ALWAYS = "Always shown";
 
 /** The sheet's rows for a card: each page's name and a line about it. */
 export function pageRows(card: PageCard): PageRow[] {
+  if (card === "training") {
+    return TRAINING_PAGES.map((page) => ({ id: page, title: TRAINING_TITLES[page], caption: TRAINING_CAPTIONS[page] }));
+  }
   if (card === "progress") {
     return PROGRESS_PAGES.map((page, index) => ({
       id: page,
@@ -128,5 +161,10 @@ function panelCaption(id: string, count: number): string {
 }
 
 export function pageIds(card: PageCard): readonly string[] {
-  return card === "progress" ? PROGRESS_PAGES : MACRO_PAGES;
+  return card === "training" ? TRAINING_PAGES : card === "progress" ? PROGRESS_PAGES : MACRO_PAGES;
+}
+
+/** The sheet's groups: Training numbers has three; the others are one untitled list. */
+export function pageGroups(card: PageCard): readonly { title: string; pages: readonly string[] }[] {
+  return card === "training" ? TRAINING_GROUPS : [{ title: "", pages: pageIds(card) }];
 }

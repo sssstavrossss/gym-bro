@@ -96,6 +96,12 @@ export interface ProfileResponse {
   fanPages?: string[] | null;
   /** Your training, which every new plan starts from. Null until first saved; absent from an older server. */
   training?: TrainingSettings | null;
+  /** The Training numbers card's pages switched off, and their order; null until first saved. */
+  trainingNumbersHidden?: string[] | null;
+  trainingNumbersOrder?: string[] | null;
+  /** The card's picks: the big three and Your lifts; null for the defaults. */
+  bigThree?: string[] | null;
+  cardLifts?: string[] | null;
 }
 
 export type TrendState = "normal" | "low_accuracy" | "fresh_start";
@@ -528,6 +534,12 @@ export interface SettingsBody {
   fanPages?: string[];
   /** Every field, each time. */
   training?: TrainingSettings;
+  trainingNumbersHidden?: string[];
+  trainingNumbersOrder?: string[];
+  /** Three different lifts; empty for the defaults. */
+  bigThree?: string[];
+  /** Up to three lifts outside the big three; empty for the defaults. */
+  cardLifts?: string[];
 }
 
 export interface SettingsResponse {
@@ -548,6 +560,10 @@ export interface SettingsResponse {
   /** The + fan's pages, each its action ids joined by commas; empty is the default. Null until first saved. */
   fanPages?: string[] | null;
   training?: TrainingSettings | null;
+  trainingNumbersHidden?: string[] | null;
+  trainingNumbersOrder?: string[] | null;
+  bigThree?: string[] | null;
+  cardLifts?: string[] | null;
 }
 
 /** Display preferences. Saving one never changes the targets or adds history. */
@@ -803,6 +819,65 @@ export interface TrainingWeeksResponse {
 /** Kept for offline use, like Progress. */
 export async function getTrainingWeeks(range: string): Promise<TrainingWeeksResponse> {
   return cachedJson(`/api/workouts/weeks?range=${encodeURIComponent(range)}`);
+}
+
+/** A lift's best set on a day: its est. max, how far off it likely is either way (kg; possibly twice that), and the set. */
+export interface LiftPoint {
+  date: string;
+  value: number;
+  likely: number;
+  /** The load: for a body-weight move, its share of the day's trend weight plus any added. */
+  kg: number;
+  reps: number;
+  rir: number | null;
+  /** The day's trend weight, for a body-weight move. */
+  bodyKg: number | null;
+}
+
+export interface CardLift { exerciseId: string; bodyWeight: boolean; points: LiftPoint[] }
+
+/** The big three's latest est. maxes over trend weight on a day; `likely` is a share either way. */
+export interface RelativePoint { date: string; totalKg: number; weightKg: number; ratio: number; dots: number | null; likely: number }
+
+/** Estimated VO2 max on a run day, from the best run of the look-back. */
+export interface Vo2Point { date: string; value: number; likely: number; runDate: string; metres: number; seconds: number; fiveKSeconds: number }
+
+export interface CardWeek {
+  start: string;
+  workouts: number;
+  planned: number | null;
+  needed: number;
+  met: boolean;
+  sets: number;
+  volumeKg: number;
+  seconds: number;
+  cardioSeconds: number;
+  /** New records set that week. */
+  records: number;
+}
+
+/** Home's Training numbers card (`GET /api/workouts/numbers`), worked out on each request. */
+export interface TrainingNumbersResponse {
+  range: string;
+  from: string;
+  to: string;
+  earliest: string | null;
+  plan: { days: number; startDate: string } | null;
+  weeks: CardWeek[];
+  run: TrainingWeeksResponse["run"];
+  /** Most done first. */
+  lifts: CardLift[];
+  names: Record<string, string>;
+  bigThree: string[];
+  picks: string[];
+  sex: "male" | "female" | null;
+  relative: RelativePoint[];
+  vo2: Vo2Point[];
+}
+
+/** Kept for offline use, like Progress. */
+export async function getTrainingNumbers(range: string): Promise<TrainingNumbersResponse> {
+  return cachedJson(`/api/workouts/numbers?range=${encodeURIComponent(range)}`);
 }
 
 export interface NutrientWeekResponse {

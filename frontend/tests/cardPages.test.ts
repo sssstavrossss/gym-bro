@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { followPage, HIDDEN_KEYS, isDefaultOrder, MACRO_PAGES, movePage, orderPages, pageRows, parseHidden, readHidden, toggleHidden, visiblePages, writeHidden } from "../src/lib/cardPages";
+import { followPage, HIDDEN_KEYS, isDefaultOrder, MACRO_PAGES, movePage, orderPages, pageGroups, pageIds, pageRows, parseHidden, readHidden, toggleHidden, visiblePages, writeHidden } from "../src/lib/cardPages";
+import { DEFAULT_HIDDEN } from "../src/lib/trainingCard";
 import { PROGRESS_PAGES } from "../src/lib/progressCard";
 
 function stubStorage(values: Record<string, string> = {}, broken = false) {
@@ -72,6 +73,17 @@ describe("card pages", () => {
     expect(store.has(HIDDEN_KEYS.macros)).toBe(false);
     expect(parseHidden("{bad")).toEqual([]);
     expect(parseHidden('{"fat":true}')).toEqual([]);
+  });
+
+  it("starts Training numbers with its default pages off, and keeps an empty choice", () => {
+    const store = stubStorage({});
+    expect(readHidden("training")).toEqual([...DEFAULT_HIDDEN]);
+    writeHidden("training", []);
+    expect(store.get(HIDDEN_KEYS.training)).toBe("[]");
+    expect(readHidden("training")).toEqual([]);
+    expect(pageGroups("training").flatMap((group) => group.pages)).toEqual([...pageIds("training")]);
+    expect(pageGroups("progress")).toEqual([{ title: "", pages: pageIds("progress") }]);
+    expect(pageRows("training")[0]).toEqual({ id: "workouts", title: "Workouts", caption: "Always shown" });
   });
 
   it("shows every page when storage is blocked", () => {
