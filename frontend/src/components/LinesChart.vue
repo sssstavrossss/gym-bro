@@ -12,7 +12,8 @@ import { evenAxisLabels, valueY } from "../lib/progressChart";
  * in the key (or the only line), in two shades as on the weight chart, and the others dim; tapping the name again
  * puts them all back. The scale counts every line's range, so picking one never moves the others.
  */
-export interface ChartLine { id: string; name: string; days: readonly SeriesDay[] }
+/** `color` keeps a line's colour when a line before it has nothing in the window; by default it follows the order. */
+export interface ChartLine { id: string; name: string; days: readonly SeriesDay[]; color?: string }
 
 const props = defineProps<{
   /** At most three; their order sets their colours. Every line has the same days, oldest first. */
@@ -63,7 +64,7 @@ const drawn = computed(() => {
     return {
       id: line.id,
       name: line.name,
-      color: LINE_COLORS[index],
+      color: line.color ?? LINE_COLORS[index],
       dim: props.focus != null && props.focus !== line.id,
       outer: open ? ranged("low", "high") : "",
       inner: open ? ranged("likelyLow", "likelyHigh") : "",

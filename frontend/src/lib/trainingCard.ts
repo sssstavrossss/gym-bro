@@ -6,6 +6,7 @@ import type { SeriesDay } from "../components/SeriesChart.vue";
 import { dayMonth, range } from "./dates";
 import { formatDecimal, int, signed } from "./format";
 import { lineStrip, type StripShape } from "./progressWindow";
+import type { ExerciseItem } from "./exercises";
 import { NUMBERS, weekStart, type TrainingNumbers } from "./trainingNumbers";
 import { clock } from "./workout";
 
@@ -368,3 +369,37 @@ export function stripOf(page: TrainingPage, strip: readonly CardDay[], weeks: re
 }
 
 export type { CardLift };
+
+// ---- Picks (the cog's Big three and Your lifts) ----
+
+export type PickSlot = "bigThree" | "lifts";
+
+/**
+ * Why an exercise can't go in a slot's place, or "" when it can. The big three are lifts with weight and reps; Your
+ * lifts may also be a body-weight move the card knows the share of, and are outside the big three. The server checks
+ * the same (`Training/CardPicks.cs`).
+ */
+export function pickProblem(
+  slot: PickSlot,
+  index: number,
+  item: Pick<ExerciseItem, "id" | "measure"> | undefined,
+  bigThree: readonly string[],
+  lifts: readonly string[],
+  numbers: TrainingNumbers = NUMBERS,
+): string {
+  if (!item) return "That exercise isn't in the library.";
+  if (slot === "bigThree") {
+    if (item.measure !== "weight_reps") return "The big three are lifts with weight and reps.";
+    if (bigThree.some((id, at) => id === item.id && at !== index)) return "That lift is already in the big three.";
+    return "";
+  }
+  if (item.measure !== "weight_reps" && !(item.measure === "reps" && numbers.bodyWeightShares[item.id] != null)) return "That one has no weight to chart.";
+  if (bigThree.includes(item.id)) return "That lift is in the big three.";
+  if (lifts.some((id, at) => id === item.id && at !== index)) return "That lift is already picked.";
+  return "";
+}
+
+/** The list with `id` in place `index`, or added at the end when `index` is past it. */
+export function placePick(list: readonly string[], index: number, id: string): string[] {
+  return index >= list.length ? [...list, id] : list.map((item, at) => (at === index ? id : item));
+}
