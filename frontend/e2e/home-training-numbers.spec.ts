@@ -74,6 +74,11 @@ test("Training numbers shows the weeks, the strength pages and VO2 max, and its 
   const title = card.locator("[data-progress-title]");
   await expect(title).toHaveText("Workouts");
   await expect(card.locator('[data-page="workouts"] [data-week-bar]').first()).toBeVisible();
+  // Bars stand on the zero line, not below it.
+  const zero = await card.locator('[data-page="workouts"] .ylab', { hasText: /^0$/ }).evaluate((el) => parseFloat((el as HTMLElement).style.top));
+  for (const bottom of await card.locator('[data-page="workouts"] [data-week-bar]').evaluateAll((bars) => bars.map((bar) => Number(bar.getAttribute("y")) + Number(bar.getAttribute("height"))))) {
+    expect(Math.abs(bottom - zero)).toBeLessThan(0.5);
+  }
   // Five pages on by default, each with something to draw.
   await expect(card.locator(".ppage")).toHaveCount(5);
 
@@ -81,6 +86,8 @@ test("Training numbers shows the weeks, the strength pages and VO2 max, and its 
   await expect(title).toHaveText("Big three");
   const big = card.locator('[data-page="bigThree"]');
   await expect(big.locator("[data-line]")).toHaveCount(3);
+  // The stats are the key: a lift each, in its line's colour.
+  await expect(big.locator("[data-training-stats] .dot")).toHaveCount(3);
   // No range until a line is picked in the key; then only its range, and the others dim.
   await expect(big.locator("[data-lines-band]")).toHaveCount(0);
   await big.locator('[data-line-key="barbell-squat"]').click();

@@ -9,7 +9,7 @@ import WeekBarsChart from "./WeekBarsChart.vue";
 import { ApiError, getTrainingNumbers, type CardWeek, type TrainingNumbersResponse } from "../api";
 import { followPage, visiblePages } from "../lib/cardPages";
 import { formatDecimal } from "../lib/format";
-import { LINE_COLORS } from "../lib/linesChart";
+import { LINE_COLORS, nextFocus } from "../lib/linesChart";
 import type { StripShape } from "../lib/progressWindow";
 import {
   axisText, cardDays, hasData, isWeekPage, kgText, liftSeries, lineStats, linesStats, pageLines, pct, percentSeries, readoutText,
@@ -160,7 +160,10 @@ const strips = computed(() => Object.fromEntries(pages.value.map((item): [Traini
 
 function statsOf(item: TrainingPage): ChartStat[] {
   if (isWeekPage(item)) return weekStats(item, bars.value[item], data.value?.run ?? null, shownOffset.value === 0);
-  if (item === "bigThree" || item === "lifts") return linesStats(item, lines.value[item], days.value, names.value);
+  if (item === "bigThree" || item === "lifts") {
+    const picks = (item === "bigThree" ? data.value?.bigThree : data.value?.picks) ?? [];
+    return linesStats(item, picks, days.value, names.value, focus.value[item], LINE_COLORS);
+  }
   return lineStats(item, days.value, series.value[item]);
 }
 
@@ -228,6 +231,7 @@ const vo2Text = (value: number) => formatDecimal(value, 1);
     @page="onPage"
     @move="win.moveTo"
     @settings="openCardPages('training')"
+    @line="(item, id) => { if (item === 'bigThree' || item === 'lifts') focus[item] = nextFocus(focus[item], id); }"
   >
     <template #tools>
       <button v-if="connection.offline" type="button" class="offc c2" aria-label="Offline: these numbers are from the last time you were online" @click="openOffline">
@@ -253,7 +257,7 @@ const vo2Text = (value: number) => formatDecimal(value, 1);
       <LinesChart
         v-else-if="item === 'bigThree' || item === 'lifts'"
         v-model:pan="pan"
-        v-model:focus="focus[item]"
+        :focus="focus[item]"
         :lines="chartLines(item)"
         :range="range"
         :title="TRAINING_TITLES[item]"

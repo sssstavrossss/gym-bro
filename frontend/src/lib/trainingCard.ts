@@ -3,9 +3,9 @@
 // Index and Your lifts' % lines depend on the window, so they're worked out here; everything else comes from the API.
 import type { CardLift, CardWeek, LiftPoint, RelativePoint, TrainingNumbersResponse, Vo2Point } from "../api";
 import type { SeriesDay } from "../components/SeriesChart.vue";
-import { dayMonth, range } from "./dates";
+import { dayMonth, diffDays, range } from "./dates";
 import { formatDecimal, int, signed } from "./format";
-import { lineStrip, type StripShape } from "./progressWindow";
+import { lineStrip, monthStarts, STRIP_HEIGHT, type StripShape } from "./progressWindow";
 import type { ExerciseItem } from "./exercises";
 import { NUMBERS, weekStart, type TrainingNumbers } from "./trainingNumbers";
 import { clock } from "./workout";
@@ -316,15 +316,35 @@ export function lineStats(page: "index" | "relative" | "vo2", window: readonly C
   ];
 }
 
-/** A lines page's three numbers: each line's last value, named. */
-export function linesStats(page: "bigThree" | "lifts", ids: readonly string[], window: readonly CardDay[], names: Record<string, string>): Stat[] {
-  const stats = ids.map((id): Stat => {
+/** A stat that can also be a lines page's key: its line's colour, and the line it picks. */
+export interface LineStat extends Stat { color?: string; line?: string; pressed?: boolean }
+
+/**
+ * A lines page's numbers, which are also its key: one a pick (the Big three always shows all three), each with its
+ * line's last value in the window and its line's colour (the pick's place). With more than one line in the window,
+ * each line's stat picks it (`focus`); a pick with nothing here says so and picks nothing.
+ */
+export function linesStats(
+  page: "bigThree" | "lifts",
+  picks: readonly string[],
+  window: readonly CardDay[],
+  names: Record<string, string>,
+  focus: string | null,
+  colors: readonly string[],
+  numbers: TrainingNumbers = NUMBERS,
+): LineStat[] {
+  const rows = picks.slice(0, numbers.card.lines).map((id, index) => {
     const series = page === "bigThree" ? liftSeries(window, id) : percentSeries(window, id);
-    const now = lastOf(series);
-    const name = names[id] ?? id;
-    return { label: shortName(name), value: now ? (page === "bigThree" ? kgText(now.value!) : pct(now.value!)) : "–", sub: page === "bigThree" ? "est. max" : "since the first here" };
+    return { id, color: colors[index], now: lastOf(series) };
   });
-  return stats;
+  const lines = rows.filter((row) => row.now).length;
+  return rows.map(({ id, color, now }): LineStat => ({
+    label: shortName(names[id] ?? id),
+    value: now ? (page === "bigThree" ? kgText(now.value!) : pct(now.value!)) : "–",
+    sub: !now ? "none here" : page === "bigThree" ? "est. max" : "since the first here",
+    color,
+    ...(now && lines > 1 ? { line: id, pressed: focus === id } : {}),
+  }));
 }
 
 /** A library name short enough for a key or a stat: "Barbell Squat" → "Squat", "Barbell Bench Press - Medium Grip" → "Bench Press". */
@@ -346,17 +366,15 @@ export function readoutText(page: TrainingPage, day: CardDay, week: CardWeek | n
 
 // ---- Strips ----
 
-/** A page's strip: each day carries the last value forward, so the miniature is one line; weeks as bars. */
+/**
+ * A page's strip. A week page draws a bar a week, fainter when short of its line, with the line dashed; the others a
+ * line that carries each day's last value forward, so the miniature is one line.
+ */
 export function stripOf(page: TrainingPage, strip: readonly CardDay[], weeks: readonly CardWeek[], lines: readonly string[], numbers: TrainingNumbers = NUMBERS): StripShape {
   const dates = strip.map((day) => day.date);
+  if (isWeekPage(page)) return weekStrip(page, dates, weeks, numbers);
   let series: readonly SeriesDay[];
-  if (isWeekPage(page)) {
-    const byStart = new Map(weeks.map((week) => [week.start, week]));
-    series = strip.map((day) => {
-      const week = byStart.get(weekStart(day.date, numbers));
-      return { date: day.date, value: week ? weekValue(page, week) : 0 };
-    });
-  } else if (page === "index") series = strengthIndex(strip, numbers);
+  if (page === "index") series = strengthIndex(strip, numbers);
   else if (page === "relative") series = relativeSeries(strip);
   else if (page === "vo2") series = vo2Series(strip);
   else series = lines[0] ? (page === "bigThree" ? liftSeries(strip, lines[0]) : percentSeries(strip, lines[0])) : [];
@@ -366,6 +384,31 @@ export function stripOf(page: TrainingPage, strip: readonly CardDay[], weeks: re
     if (value != null) carry = value;
     return { value: carry, spread: null };
   }));
+}
+
+/** A bar a calendar week across the strip's days (x in days), scaled to the tallest week or line. */
+export function weekStrip(page: WeekPage, dates: readonly string[], weeks: readonly CardWeek[], numbers: TrainingNumbers = NUMBERS, height = STRIP_HEIGHT): StripShape {
+  const months = monthStarts(dates);
+  const first = dates[0];
+  if (!first) return { line: "", band: "", bars: [], target: "", months };
+  const shown = weeks.flatMap((week) => {
+    const from = Math.max(0, diffDays(week.start, first));
+    const to = Math.min(dates.length, diffDays(week.start, first) + 7);
+    return to > from ? [{ week, from, to, value: weekValue(page, week), target: weekTarget(page, week, numbers) }] : [];
+  });
+  const top = Math.max(1, ...shown.map((row) => row.value * 1.05), ...shown.map((row) => (row.target ?? 0) * 1.2));
+  const h = (value: number) => Number(((value / top) * (height - 3)).toFixed(2));
+  const bars = shown.flatMap((row) => (row.value > 0 ? [{
+    x: row.from + (row.to - row.from > 2 ? 1 : 0),
+    w: Math.max(0.6, row.to - row.from - (row.to - row.from > 2 ? 2 : 0)),
+    h: h(row.value),
+    off: page === "workouts" ? !row.week.met : row.target != null && row.value < row.target,
+  }] : []));
+  const target = shown
+    .filter((row) => row.target != null && row.target > 0)
+    .map((row) => `M${row.from},${Number((height - h(row.target!)).toFixed(2))}H${row.to}`)
+    .join("");
+  return { line: "", band: "", bars, target, months };
 }
 
 export type { CardLift };

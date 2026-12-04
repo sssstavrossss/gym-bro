@@ -3,14 +3,14 @@ import { computed, ref } from "vue";
 import ChartFrame from "./ChartFrame.vue";
 import type { SeriesDay } from "./SeriesChart.vue";
 import { axisBounds } from "../lib/chartScale";
-import { LINE_COLORS, bandPath, nextFocus, spreadLabels } from "../lib/linesChart";
+import { LINE_COLORS, bandPath, spreadLabels } from "../lib/linesChart";
 import { evenAxisLabels, valueY } from "../lib/progressChart";
 
 /**
  * Up to three lines on one chart card page (the Training numbers card's Big three and Your lifts), each in its own
- * colour with its last value at its end, and a key under the plot. A line's range is drawn only for the line picked
- * in the key (or the only line), in two shades as on the weight chart, and the others dim; tapping the name again
- * puts them all back. The scale counts every line's range, so picking one never moves the others.
+ * colour with its last value at its end. The key is the card's stats, each with its line's colour; tapping one picks
+ * its line (`focus`). A line's range is drawn only for the picked line (or the only line), in two shades as on the
+ * weight chart, and the others dim. The scale counts every line's range, so picking one never moves the others.
  */
 /** `color` keeps a line's colour when a line before it has nothing in the window; by default it follows the order. */
 export interface ChartLine { id: string; name: string; days: readonly SeriesDay[]; color?: string }
@@ -33,7 +33,6 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{
   "update:pan": [value: number];
-  "update:focus": [value: string | null];
   span: [value: { from: string; to: string } | null];
 }>();
 
@@ -52,6 +51,12 @@ const scale = computed(() => {
 });
 const y = (value: number) => (scale.value ? valueY(value, scale.value.lo, scale.value.hi, H) : H);
 
+/** The picked line while it has something in the window; with only one line in the window, that one. */
+const picked = computed(() => {
+  const here = shown.value.filter((_, index) => points.value[index].length > 0).map((line) => line.id);
+  return here.length === 1 ? here[0] : here.includes(props.focus ?? "") ? props.focus : null;
+});
+
 const drawn = computed(() => {
   const ends = points.value.map((list) => list[list.length - 1]);
   const labelY = spreadLabels(ends.map((end) => (end ? y(end.value) : H)), 14, H);
@@ -60,12 +65,12 @@ const drawn = computed(() => {
     const end = ends[index];
     const ranged = (lo: "low" | "likelyLow", hi: "high" | "likelyHigh") =>
       bandPath(list.flatMap((p) => (p[lo] != null && p[hi] != null ? [{ x: xAt(p.index), high: y(p[hi]!), low: y(p[lo]!) }] : [])));
-    const open = shown.value.length === 1 || props.focus === line.id;
+    const open = picked.value === line.id;
     return {
       id: line.id,
       name: line.name,
       color: line.color ?? LINE_COLORS[index],
-      dim: props.focus != null && props.focus !== line.id,
+      dim: picked.value != null && picked.value !== line.id,
       outer: open ? ranged("low", "high") : "",
       inner: open ? ranged("likelyLow", "likelyHigh") : "",
       path: list.map((p, i) => `${i ? "L" : "M"}${xAt(p.index).toFixed(1)} ${y(p.value).toFixed(1)}`).join(" "),
@@ -99,30 +104,11 @@ const any = computed(() => points.value.some((list) => list.length > 0));
         </template>
       </g>
     </ChartFrame>
-    <div v-if="drawn.length > 1" class="row key" role="group" :aria-label="`${title} lines`">
-      <button
-        v-for="line in drawn" :key="line.id" type="button" class="row lg"
-        :aria-pressed="focus === line.id" :data-line-key="line.id"
-        @click="emit('update:focus', nextFocus(focus, line.id))"
-      >
-        <span class="sw" :style="{ background: line.color }" aria-hidden="true" />
-        <span class="t-capn lgname" :class="focus === line.id ? '' : 'c2'">{{ line.name }}</span>
-      </button>
-    </div>
   </div>
 </template>
 
 <style scoped>
 .lines { gap: 0; }
-.key { gap: var(--space-xs); flex-wrap: nowrap; min-width: 0; }
-/* The key's names are the switches: a 44px hit, a light face when picked. */
-.lg {
-  gap: 5px; align-items: center; min-width: 0; min-height: var(--control-hit); padding: 0 var(--space-xs);
-  background: none; border: 0; border-radius: var(--radius-s, 8px); color: inherit; font: inherit;
-}
-.lg[aria-pressed="true"] { background: var(--color-hover); }
-.sw { width: 10px; height: 10px; border-radius: 50%; flex: none; }
-.lgname { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .enddot { stroke: var(--color-surface); stroke-width: 2; }
 .endlabel { font-size: 11px; fill: var(--text-secondary); paint-order: stroke; stroke: var(--color-surface); stroke-width: 3px; stroke-linejoin: round; }
 </style>

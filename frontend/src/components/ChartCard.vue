@@ -15,7 +15,11 @@ import type { Readout } from "../lib/useChartHold";
  * whatever sits beside them (a page's ⓘ, tools, the action) overhangs the line instead of growing it. Slotted tools
  * and actions overhang it themselves (a .btn.sm does; see .offc in HomeProgress.vue).
  */
-export interface ChartStat { label: string; value: string; sub: string }
+/**
+ * A number under the chart. On a page of several lines each stat is a line's: `color` is its swatch, so the stats are
+ * the key, and with `line` the stat is a switch that picks that line (`pressed` while picked).
+ */
+export interface ChartStat { label: string; value: string; sub: string; color?: string; line?: string; pressed?: boolean }
 
 const props = defineProps<{
   /** The card's name for screen readers. */
@@ -57,6 +61,8 @@ const emit = defineEmits<{
   page: [index: number];
   move: [value: number];
   settings: [];
+  /** A line's stat was tapped. */
+  line: [page: P, id: string];
 }>();
 defineSlots<{
   /** Beside the dates (an offline mark). */
@@ -116,11 +122,16 @@ defineExpose({ go: (index: number, behavior?: ScrollBehavior) => panels.value?.g
         </div>
         <ProgressStrip :shape="strips[item]" :span="stripSpan" :length="length" :offset="offset" :label="period" @move="emit('move', $event)" />
         <div class="pstats" v-bind="statsAttrs?.(item) ?? {}">
-          <div v-for="stat in stats(item)" :key="stat.label" class="cell">
-            <span class="t-cap c2">{{ stat.label }}</span>
+          <component
+            :is="stat.line ? 'button' : 'div'" v-for="stat in stats(item)" :key="stat.label" class="cell"
+            :class="{ sw: stat.line, on: stat.pressed }"
+            v-bind="stat.line ? { type: 'button', 'aria-pressed': !!stat.pressed, 'data-line-key': stat.line } : {}"
+            @click="stat.line && emit('line', item, stat.line)"
+          >
+            <span class="t-cap c2 lab"><span v-if="stat.color" class="dot" :style="{ background: stat.color }" aria-hidden="true" /><span class="labt">{{ stat.label }}</span></span>
             <span class="num" data-num>{{ stat.value }}</span>
             <span class="t-capn c2">{{ stat.sub }}</span>
-          </div>
+          </component>
         </div>
       </div>
     </SwipePanels>
@@ -147,6 +158,14 @@ defineExpose({ go: (index: number, behavior?: ScrollBehavior) => panels.value?.g
 .pstats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .cell { display: flex; flex-direction: column; align-items: center; gap: var(--space-2xs); min-width: 0; text-align: center; padding: 0 var(--space-xs); }
 .cell + .cell { border-left: 1px solid var(--color-border); }
+/* A line's stat is its key and its switch: the whole cell is the target, lit while its line is picked. */
+.cell.sw { background: none; border-top: 0; border-right: 0; border-bottom: 0; color: inherit; font: inherit; cursor: pointer; border-radius: 0; padding-block: var(--space-2xs); }
+.cell.sw:first-child { border-left: 0; }
+.cell.sw.on { background: var(--color-hover); }
+.lab { display: inline-flex; align-items: center; justify-content: center; gap: 5px; max-width: 100%; }
+.dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+/* A long lift name ends in … on one line, so every page's stats stay the same height. */
+.lab:has(.dot) .labt { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .num { font-size: min(1rem, 18px); line-height: 1.15; font-weight: 700; letter-spacing: -0.02em; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .cell .t-capn { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 /* A long press on the chart must not select text or open the callout. Held, it tints so the hold reads. */
