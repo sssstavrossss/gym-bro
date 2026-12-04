@@ -109,7 +109,8 @@ onBeforeUnmount(() => {
   resize?.disconnect();
   cancelAnimationFrame(frame);
 });
-watch(() => [W.value, props.range, props.dates.length], () => { void nextTick(place); });
+// Each source on its own, so a redraw that hands over equal dates doesn't place the view again mid-swipe.
+watch([W, () => props.range, () => props.dates.length], () => { void nextTick(place); });
 watch(W, (value) => emit("width", value), { immediate: true });
 watch(() => props.pan, () => {
   const el = view.value;
