@@ -134,5 +134,9 @@ test("Repeat starts the last workout again: its name, its exercises in order, an
   // so this one has the ramp up to today's weight, from the empty bar.
   await expect(setRow(workout, "barbell-squat", 0).getByLabel(/kg$/)).toContainText("20");
   await expect(workout.locator("[data-workout-status]")).toContainText("0 of 3 sets");
+  // After a warm-up the rest is 15 s, whatever the lift: on the timeline ahead, and once it's ticked off.
+  await expect(workout.locator("[data-pause-warmup]").first()).toHaveText("0:15");
+  await workout.getByRole("button", { name: "Set 1 done" }).first().click();
+  await expect(workout.locator("[data-rest]").getByRole("timer")).toHaveText(/^0:1[0-5]$/);
   await workout.getByRole("button", { name: "Discard" }).click();
 });

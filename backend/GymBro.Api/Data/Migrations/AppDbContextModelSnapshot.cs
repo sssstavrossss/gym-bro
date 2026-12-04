@@ -1411,6 +1411,10 @@ namespace GymBro.Api.Data.Migrations
                         .HasColumnType("text[]")
                         .HasColumnName("card_lifts");
 
+                    b.PrimitiveCollection<string[]>("ExerciseRests")
+                        .HasColumnType("text[]")
+                        .HasColumnName("exercise_rests");
+
                     b.PrimitiveCollection<string[]>("TrainingEquipment")
                         .HasColumnType("text[]")
                         .HasColumnName("training_equipment");

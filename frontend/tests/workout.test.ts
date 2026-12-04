@@ -124,11 +124,15 @@ describe("totals and finishing", () => {
 });
 
 describe("rest", () => {
-  const base = { category: "strength", measure: "weight_reps" as const, primaryMuscles: ["quadriceps"] };
-  it("rests longest after heavy leg compounds, none after cardio", () => {
+  const base = { category: "strength", measure: "weight_reps" as const, primaryMuscles: ["quadriceps"], equipment: "barbell" };
+  it("rests by group: barbell compounds 3:00, other compounds 2:30, isolation 1:45, core 1:30, none after cardio", () => {
     expect(restSeconds({ ...base, mechanic: "compound" })).toBe(180);
-    expect(restSeconds({ ...base, mechanic: "compound", primaryMuscles: ["chest"] })).toBe(120);
-    expect(restSeconds({ ...base, mechanic: "isolation", primaryMuscles: ["biceps"] })).toBe(90);
+    expect(restSeconds({ ...base, mechanic: "compound", primaryMuscles: ["chest"] })).toBe(180);
+    expect(restSeconds({ ...base, mechanic: "compound", equipment: "dumbbell" })).toBe(150);
+    expect(restSeconds({ ...base, mechanic: "compound", equipment: "body only", primaryMuscles: ["lats"] })).toBe(150);
+    expect(restSeconds({ ...base, mechanic: "isolation", primaryMuscles: ["quadriceps"], equipment: "machine" })).toBe(105);
+    expect(restSeconds({ ...base, mechanic: "isolation", primaryMuscles: ["biceps"] })).toBe(105);
+    expect(restSeconds({ ...base, mechanic: "compound", primaryMuscles: ["abdominals"], equipment: "other" })).toBe(90);
     expect(restSeconds({ ...base, category: "cardio", mechanic: null, measure: "distance_time" })).toBe(0);
     expect(restSeconds({ ...base, mechanic: null, measure: "time" })).toBe(0);
   });

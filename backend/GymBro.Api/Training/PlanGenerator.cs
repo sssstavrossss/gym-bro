@@ -210,26 +210,39 @@ public static class PlanGenerator
     }
 
     /// <summary>
-    /// Rest between sets: heavy leg and hip compounds 3:00, other compounds 2:00, isolation 1:30 (as the workout
-    /// screen's timer), a minute between holds. A strength plan's first, heaviest lift gets a minute more; fitness
-    /// takes a third off.
+    /// Rest between sets, by group (docs/training.md, Rules: rest defaults; the same table as the workout screen's
+    /// timer, frontend lib/workout `REST`): heavy barbell compounds 3:00, other compounds 2:30, isolation 1:45, core
+    /// 1:30, a minute between holds. A strength plan's first, heaviest lift gets a minute more; fitness takes a third off.
     /// </summary>
     public static int Rest(Exercise exercise, bool compound, string goal, bool first = false)
     {
         if (exercise.Measure == ExerciseMeasure.Time)
         {
-            return 60;
+            return RestHold;
         }
 
-        var lower = exercise.PrimaryMuscles.Any(muscle => muscle is "quadriceps" or "hamstrings" or "glutes" or "lower-back");
-        var rest = compound ? (lower ? 180 : 120) : 90;
+        var rest = RestOf(exercise, compound);
         return goal switch
         {
-            PlanGoals.Strength when compound && first => rest + 60,
+            PlanGoals.Strength when compound && first => rest + RestStrengthFirst,
             PlanGoals.Fitness => (int)(Math.Round(rest * 2 / 3.0 / 15) * 15),
             _ => rest,
         };
     }
+
+    public const int RestHeavy = 180;
+    public const int RestCompound = 150;
+    public const int RestIsolation = 105;
+    public const int RestCore = 90;
+    public const int RestHold = 60;
+    public const int RestStrengthFirst = 60;
+
+    /// <summary>The group's rest: core first (whatever the source calls it), then a barbell compound, any compound, isolation.</summary>
+    public static int RestOf(Exercise exercise, bool compound) =>
+        exercise.PrimaryMuscles.Contains("abdominals") ? RestCore
+        : compound && exercise.Equipment == "barbell" ? RestHeavy
+        : compound ? RestCompound
+        : RestIsolation;
 
     /// <summary>An exercise's time in the workout: each set's work and rest, and the changeover to it.</summary>
     public static int Duration(PlanExercise exercise) => exercise.Sets * (Work(exercise) + exercise.RestSeconds) + Changeover;

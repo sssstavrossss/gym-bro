@@ -441,6 +441,17 @@ public static class ProfileEndpoints
             profile.CardLifts = clean;
         }
 
+        if (request.ExerciseRests is not null)
+        {
+            var (ok, stored) = ExerciseRests.Merge(profile.ExerciseRests, request.ExerciseRests, ExerciseCatalog.Current);
+            if (!ok)
+            {
+                return ApiResults.Error(ExerciseRests.Invalid);
+            }
+
+            profile.ExerciseRests = stored;
+        }
+
         if (request.FanPages is not null)
         {
             if (FanPages.Clean(request.FanPages) is not { } pages)
@@ -456,7 +467,8 @@ public static class ProfileEndpoints
         return Results.Ok(new SettingsResponse(
             profile.TimeZone, profile.TimeZoneFollowsDevice, FoodCountries.Home(profile), profile.FoodCountryFollowsZone, profile.WeightUnit, profile.HeightUnit, profile.FoodUnit, profile.FatLimits, profile.SodiumLimit,
             profile.HomeHidden, profile.MacrosHidden, profile.ProgressHidden, profile.MacrosOrder, profile.ProgressOrder, profile.FanPages,
-            TrainingSettings.Of(profile), profile.TrainingNumbersHidden, profile.TrainingNumbersOrder, profile.BigThree, profile.CardLifts));
+            TrainingSettings.Of(profile), profile.TrainingNumbersHidden, profile.TrainingNumbersOrder, profile.BigThree, profile.CardLifts,
+            ExerciseRests.Read(profile.ExerciseRests)));
     }
 
     /// <summary>
@@ -576,7 +588,8 @@ public static class ProfileEndpoints
             profile.TrainingNumbersHidden,
             profile.TrainingNumbersOrder,
             profile.BigThree,
-            profile.CardLifts);
+            profile.CardLifts,
+            ExerciseRests.Read(profile.ExerciseRests));
 
     public static WeightResponse ToWeight(WeightSnapshot weight) => new(
         weight.AsOf,
@@ -651,7 +664,8 @@ public sealed record ProfileResponse(
     string[]? TrainingNumbersHidden = null,
     string[]? TrainingNumbersOrder = null,
     string[]? BigThree = null,
-    string[]? CardLifts = null);
+    string[]? CardLifts = null,
+    IReadOnlyDictionary<string, int>? ExerciseRests = null);
 
 /// <summary>
 /// Display preferences. None of them changes the targets, so saving one writes no target history.
@@ -660,13 +674,15 @@ public sealed record ProfileResponse(
 public sealed record SettingsRequest(string? TimeZone, bool? TimeZoneFollowsDevice, string? WeightUnit = null, string? HeightUnit = null, string? FatLimits = null, string? FoodUnit = null, string? SodiumLimit = null,
     string?[]? HomeHidden = null, string?[]? MacrosHidden = null, string?[]? ProgressHidden = null, string? FoodCountry = null, bool? FoodCountryFollowsZone = null,
     string?[]? MacrosOrder = null, string?[]? ProgressOrder = null, string?[]? FanPages = null, TrainingSettingsRequest? Training = null,
-    string?[]? TrainingNumbersHidden = null, string?[]? TrainingNumbersOrder = null, string?[]? BigThree = null, string?[]? CardLifts = null);
+    string?[]? TrainingNumbersHidden = null, string?[]? TrainingNumbersOrder = null, string?[]? BigThree = null, string?[]? CardLifts = null,
+    Dictionary<string, int?>? ExerciseRests = null);
 
 /// <summary>The hidden lists and page orders are null until the app first saves them. <see cref="FoodCountry"/> is the one in use.</summary>
 public sealed record SettingsResponse(
     string TimeZone, bool TimeZoneFollowsDevice, string FoodCountry, bool FoodCountryFollowsZone, string WeightUnit, string HeightUnit, string FoodUnit, string FatLimits, string SodiumLimit,
     string[]? HomeHidden, string[]? MacrosHidden, string[]? ProgressHidden, string[]? MacrosOrder = null, string[]? ProgressOrder = null, string[]? FanPages = null,
-    TrainingSettings? Training = null, string[]? TrainingNumbersHidden = null, string[]? TrainingNumbersOrder = null, string[]? BigThree = null, string[]? CardLifts = null);
+    TrainingSettings? Training = null, string[]? TrainingNumbersHidden = null, string[]? TrainingNumbersOrder = null, string[]? BigThree = null, string[]? CardLifts = null,
+    IReadOnlyDictionary<string, int>? ExerciseRests = null);
 
 public sealed record WeightResponse(
     DateOnly AsOf,

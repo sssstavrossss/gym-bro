@@ -30,8 +30,8 @@ describe("defaultPrescription", () => {
     expect(defaultPrescription(item({}), plan)).toEqual(lift);
     expect(defaultPrescription(item({}), { ...plan, experience: "experienced", goal: "strength" })).toMatchObject({ sets: 4, repMin: 6, repMax: 8 });
     const curl = item({ id: "curl", mechanic: "isolation", primaryMuscles: ["biceps"] });
-    expect(defaultPrescription(curl, { ...plan, experience: "new" })).toMatchObject({ sets: 2, repMin: 10, repMax: 15, restSeconds: 90 });
-    expect(defaultPrescription(curl, { ...plan, goal: "fitness" })).toMatchObject({ repMin: 12, repMax: 15, restSeconds: 60 });
+    expect(defaultPrescription(curl, { ...plan, experience: "new" })).toMatchObject({ sets: 2, repMin: 10, repMax: 15, restSeconds: 105 });
+    expect(defaultPrescription(curl, { ...plan, goal: "fitness" })).toMatchObject({ repMin: 12, repMax: 15, restSeconds: 75 });
   });
 
   it("gives a hold seconds, body weight a higher range, and cardio one set", () => {

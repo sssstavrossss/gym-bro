@@ -71,15 +71,15 @@ test("A rest fills its ring over the whole rest and its line over the second hal
   await pick(page, workout.getByLabel("Set 1, Reps"), 10);
   await workout.getByRole("button", { name: "Set 1 done" }).click();
 
-  // A compound press rests 2:00, 120 parts. A quarter in, the ring is a quarter full and the line hasn't started.
+  // A barbell press rests 3:00, 180 parts. A quarter in, the ring is a quarter full and the line hasn't started.
   const rest = workout.locator("[data-rest]");
   await expect(rest).toHaveAttribute("data-rest", "running");
-  await page.clock.runFor("00:30");
-  await expect(rest.getByRole("timer")).toHaveText("1:30");
+  await page.clock.runFor("00:45");
+  await expect(rest.getByRole("timer")).toHaveText("2:15");
   await expect.poll(() => fill(page)).toEqual({ ring: 0.25, line: 0 });
-  // Three quarters in: the ring is three quarters full and the line, filling since 1:00, is half way to the next set.
-  await page.clock.runFor("01:00");
-  await expect(rest.getByRole("timer")).toHaveText("0:30");
+  // Three quarters in: the ring is three quarters full and the line, filling since 1:30, is half way to the next set.
+  await page.clock.runFor("01:30");
+  await expect(rest.getByRole("timer")).toHaveText("0:45");
   await expect.poll(() => fill(page)).toEqual({ ring: 0.75, line: 0.5 });
   // Where the rest and the next set sit, from the set before them (reopening may scroll the sheet).
   const gaps = async () => {
@@ -94,7 +94,7 @@ test("A rest fills its ring over the whole rest and its line over the second hal
   await tabs.getByText("Today", { exact: true }).click();
   await expect(page).toHaveURL(/\/today$/);
   expect(await buzzes(page)).toBe(0);
-  await page.clock.runFor("00:31");
+  await page.clock.runFor("00:46");
   await expect.poll(() => buzzes(page)).toBe(1);
 
   // Back on the workout it's over in place: 0:00, no ✓, nothing counting on, the line full down to the next set.
@@ -115,7 +115,7 @@ test("A rest fills its ring over the whole rest and its line over the second hal
   await expect(rest).toHaveAttribute("data-rest", "running");
   await rest.locator("[data-rest-skip]").click();
   await expect(rest).toHaveAttribute("data-rest", "over");
-  await page.clock.runFor("02:10");
+  await page.clock.runFor("03:10");
   expect(await buzzes(page)).toBe(1);
 });
 
@@ -147,7 +147,7 @@ test("Settings → Training turns the buzz off, on this phone", async ({ page })
   await pick(page, workout.getByLabel("Set 1, kg"), 60);
   await pick(page, workout.getByLabel("Set 1, Reps"), 10);
   await workout.getByRole("button", { name: "Set 1 done" }).click();
-  await page.clock.runFor("02:01");
+  await page.clock.runFor("03:01");
   await expect(workout.locator("[data-rest]")).toHaveAttribute("data-rest", "over");
   expect(await buzzes(page)).toBe(0);
 });

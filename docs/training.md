@@ -215,7 +215,7 @@ A Home card of its own, built on `ChartCard` like Progress, with pages you pick 
 - **MacroFactor Workouts.**
   - Rule-based progression from rep range, RIR target and results, with no generative AI.
   - Days are an ordered sequence; rest days are days with no exercises.
-  - Rest defaults: 3:00 for lower-body compounds, 1:30 for upper-body isolation.
+  - Rest defaults (revised 2026-12-04): heavy barbell compounds 3:00, other compounds 2:30, isolation 1:45, core 1:30, 0:15 after a warm-up. A rest set by hand is kept per exercise on the account and wins over the plan's and these.
   - Logging is a set table with previous, kg, reps and ✓; RIR runs 0–6+, optional but encouraged.
   - Swaps, warm-ups and notes sit behind one action bar.
   - About 600 demo videos.

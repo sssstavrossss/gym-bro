@@ -71,7 +71,7 @@ test("Build your own: empty workouts in turn, fill and rename one, and fewer day
   const adding = page.getByRole("dialog", { name: "Add exercise" });
   await adding.getByLabel("Search exercises").fill("barbell bench press");
   await adding.getByRole("button", { name: "Add Barbell Bench Press - Medium Grip", exact: true }).click();
-  await expect(sheet.locator('[data-plan-exercise="barbell-bench-press-medium-grip"] [data-plan-exercise-line]')).toHaveText("3 × 6–10 · Rest 2:00");
+  await expect(sheet.locator('[data-plan-exercise="barbell-bench-press-medium-grip"] [data-plan-exercise-line]')).toHaveText("3 × 6–10 · Rest 3:00");
   await sheet.locator("[data-plan-workout-save]").click();
   await expect(page.getByText("Saved Push day")).toBeVisible();
 

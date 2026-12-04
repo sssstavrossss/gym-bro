@@ -5,7 +5,7 @@
 // picks is remembered per preset (state/dialSteps.ts).
 
 import type { ExerciseItem } from "./exercises";
-import { restSeconds, type SetField } from "./workout";
+import { REST, restSeconds, type SetField } from "./workout";
 
 export type DialFormat = "num" | "clock" | "half";
 
@@ -88,6 +88,8 @@ export interface DialSpec {
   format: DialFormat;
   /** A line that follows the number as the wheel turns ("0.3 kg under trend", "150 g · 248 kcal"). */
   live?: (value: number) => string;
+  /** A number to go back to besides where it opened, named ("Usual 1:45"): a chip in the hint's place. */
+  back?: { label: string; value: number };
 }
 
 /**
@@ -99,7 +101,7 @@ export function dialSpec(
   id: DialId,
   what: {
     label: string; hint?: string; value: number | null; min?: number; max?: number; live?: (value: number) => string; unit?: string;
-    step?: number | null; stepKey?: string;
+    step?: number | null; stepKey?: string; back?: { label: string; value: number };
   },
   remembered: number | null = null,
 ): DialSpec {
@@ -121,6 +123,7 @@ export function dialSpec(
     stepKey: what.stepKey ?? id,
     format: preset.format ?? "num",
     live: what.live,
+    back: what.back,
   };
 }
 
@@ -223,21 +226,14 @@ export function loadDial(equipment: string | null | undefined): DialId {
   }
 }
 
-type RestItem = Pick<ExerciseItem, "category" | "mechanic" | "measure" | "primaryMuscles">;
+type RestItem = Pick<ExerciseItem, "category" | "mechanic" | "measure" | "primaryMuscles" | "equipment">;
 
-/** The rest preset: the same rule as the rest itself (lib/workout `restSeconds`): 3:00 heavy legs, 2:00 other compounds, else 1:30. */
+/** The rest preset, by the rest's group (lib/workout `restSeconds`): 3:00 heavy lifts, 2:30 other compounds, else shorter. */
 export type RestDialId = "rest.heavy" | "rest.compound" | "rest.isolation";
 export function restDial(item: RestItem | null | undefined): RestDialId {
-  const seconds = item ? restSeconds(item) : 90;
-  return seconds >= 180 ? "rest.heavy" : seconds >= 120 ? "rest.compound" : "rest.isolation";
+  const seconds = item ? restSeconds(item) : REST.isolation;
+  return seconds >= REST.heavy ? "rest.heavy" : seconds >= REST.compound ? "rest.compound" : "rest.isolation";
 }
-
-/** What the rest wheel says under its title. */
-export const REST_HINTS: Record<RestDialId, string> = {
-  "rest.heavy": "Heavy leg lift: starts at 3:00",
-  "rest.compound": "Big lift: starts at 2:00",
-  "rest.isolation": "Starts at 1:30",
-};
 
 /** The preset for one field of a set. */
 export function fieldDial(field: SetField, equipment: string | null | undefined): DialId {

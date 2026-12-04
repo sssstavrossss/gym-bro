@@ -179,16 +179,18 @@ export function undoneSets(workout: DraftWorkout): number {
 }
 
 /**
- * Rest after a set, in seconds. Heavy leg and hip compounds 3:00, other compounds 2:00, isolation 1:30,
- * none after cardio, stretches and timed holds (docs/training.md research notes).
+ * Rest after a set, in seconds, by group (docs/training.md research notes; the plan's rests use the same table,
+ * backend `PlanGenerator.Rest`): heavy barbell compounds, other compounds, isolation, core, and after a warm-up.
+ * One table, so the lengths can change without the rule.
  */
-export function restSeconds(item: Pick<ExerciseItem, "category" | "mechanic" | "measure" | "primaryMuscles">): number {
+export const REST = { heavy: 180, compound: 150, isolation: 105, core: 90, warmup: 15 } as const;
+
+/** The group's rest: none after cardio, stretches and timed holds; core first, then barbell compounds, compounds, isolation. */
+export function restSeconds(item: Pick<ExerciseItem, "category" | "mechanic" | "measure" | "primaryMuscles" | "equipment">): number {
   if (item.category === "cardio" || item.category === "stretching" || item.measure === "time" || item.measure === "distance_time") return 0;
-  if (item.mechanic === "compound") {
-    const lower = item.primaryMuscles.some((muscle) => ["quadriceps", "hamstrings", "glutes", "lower-back"].includes(muscle));
-    return lower ? 180 : 120;
-  }
-  return 90;
+  if (item.primaryMuscles.includes("abdominals")) return REST.core;
+  if (item.mechanic === "compound") return item.equipment === "barbell" ? REST.heavy : REST.compound;
+  return REST.isolation;
 }
 
 /** Seconds left on the rest timer, never below 0, or null when none is running. */

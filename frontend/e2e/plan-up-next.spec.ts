@@ -97,8 +97,8 @@ test("Up next: skip with Undo, start the plan workout prefilled, finish it, and 
   await pick(page, card.getByLabel("Set 1, kg"), 60);
   await pick(page, card.getByLabel("Set 1, Reps"), 8);
   await card.getByRole("button", { name: "Set 1 done" }).click();
-  // The plan's rest for a big upper-body lift: 2:00.
-  await expect(workout.locator("[data-rest]").getByRole("timer")).toHaveText(/^(2:00|1:5\d)$/);
+  // The plan's rest for a heavy barbell lift: 3:00.
+  await expect(workout.locator("[data-rest]").getByRole("timer")).toHaveText(/^(3:00|2:5\d)$/);
 
   // While it runs, Up next says so and offers no Start or Skip.
   await workout.getByRole("button", { name: "Hide the workout" }).click();

@@ -129,6 +129,9 @@ public sealed class Profile
     /// <summary>The card's Your lifts, up to three exercise ids outside the big three. Null is the most-done lifts.</summary>
     public string[]? CardLifts { get; set; }
 
+    /// <summary>The rest set by hand for each exercise, "exercise-id=seconds" (see <see cref="Training.ExerciseRests"/>). Null when none.</summary>
+    public string[]? ExerciseRests { get; set; }
+
     public DateTimeOffset CreatedAt { get; set; }
 
     public DateTimeOffset UpdatedAt { get; set; }

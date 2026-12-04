@@ -217,9 +217,9 @@ public sealed class PlanRulesTests
     {
         var upper = Generate(Request())[0].Exercises;
         var bench = upper.First(item => item.ExerciseId == "barbell-bench-press-medium-grip");
-        Assert.Equal((3, 6, 10, 120), (bench.Sets, bench.RepMin!.Value, bench.RepMax!.Value, bench.RestSeconds));
+        Assert.Equal((3, 6, 10, 180), (bench.Sets, bench.RepMin!.Value, bench.RepMax!.Value, bench.RestSeconds));
         var raise = upper.First(item => item.ExerciseId == "side-lateral-raise");
-        Assert.Equal((3, 10, 15, 90), (raise.Sets, raise.RepMin!.Value, raise.RepMax!.Value, raise.RestSeconds));
+        Assert.Equal((3, 10, 15, 105), (raise.Sets, raise.RepMin!.Value, raise.RepMax!.Value, raise.RestSeconds));
     }
 
     [Fact]
@@ -227,7 +227,7 @@ public sealed class PlanRulesTests
     {
         var pull = Generate(Request(days: [0, 1, 2, 3, 4, 5], minutes: 90))[1].Exercises;
         var facePull = pull.First(item => item.ExerciseId == "face-pull");
-        Assert.Equal((10, 15, 90), (facePull.RepMin!.Value, facePull.RepMax!.Value, facePull.RestSeconds));
+        Assert.Equal((10, 15, 105), (facePull.RepMin!.Value, facePull.RepMax!.Value, facePull.RestSeconds));
     }
 
     [Fact]
