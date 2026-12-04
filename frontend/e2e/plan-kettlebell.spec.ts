@@ -49,7 +49,7 @@ test("a kettlebell plan ends each workout with a finisher on the clock", async (
 
   await page.goto("/train");
   const card = page.locator("[data-plan-card]");
-  await expect(card.locator('[data-plan-workout="Full body A"]')).toContainText("sets + EMOM 10 min · ~45 min");
+  await expect(card.locator('[data-plan-workout="Full body A"]')).toContainText("sets + EMOM 10 min · ~40 min");
   await expect(card.locator('[data-plan-workout="Full body B"]')).toContainText("sets + AMRAP 8 min");
 
   // Started, the finisher is a swing and push-up EMOM: a set each minute, no reps in reserve.
