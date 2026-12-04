@@ -74,10 +74,15 @@ describe("exercise numbers", () => {
     const max = seriesOf("estimatedMax", days).filter((row) => row.value != null);
     expect(max).toHaveLength(3);
     expect(max[2].low).toBeLessThan(max[2].value!);
+    // The likely part is half the way to each end of the possible range.
+    const mid = max[2];
+    expect(mid.likelyHigh! - mid.value!).toBeCloseTo((mid.high! - mid.value!) * NUMBERS.card.likelyShare, 6);
+    expect(mid.value! - mid.likelyLow!).toBeCloseTo((mid.value! - mid.low!) * NUMBERS.card.likelyShare, 6);
     expect(max[2].record).toBe(true);
     expect(max[0].record).toBe(false);
     const heaviest = seriesOf("heaviest", days).filter((row) => row.value != null);
     expect(heaviest.map((row) => row.low)).toEqual([null, null, null]);
+    expect(heaviest.map((row) => row.likelyLow)).toEqual([null, null, null]);
     // The strip draws one unbroken line, the last value carried to today.
     const strip = stripOf("heaviest", days);
     expect(strip.line.match(/M/g)).toHaveLength(1);

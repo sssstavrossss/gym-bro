@@ -7,6 +7,7 @@ import { compareWithLast, type Verdict } from "./compareLast";
 import { dayMonth, range } from "./dates";
 import type { ExerciseMeasure } from "./exercises";
 import type { StripShape } from "./progressWindow";
+import { likelyRange } from "./linesChart";
 import { lineStrip } from "./progressWindow";
 import { beats, maxText, type ExerciseRecord, type RepRecord } from "./records";
 import { NUMBERS, type RecordKind, type TrainingNumbers } from "./trainingNumbers";
@@ -142,12 +143,19 @@ export function chartDays(days: readonly ExerciseDay[], today: string): ChartDay
   return range(days[0].date, today).map((date) => ({ date, day: byDate.get(date) ?? null }));
 }
 
-/** A page's points in the window, as SeriesChart takes them; Est. max carries the estimate's range as its band. */
-export function seriesOf(kind: RecordKind, window: readonly ChartDay[]) {
+/**
+ * A page's points in the window, as SeriesChart takes them. Est. max carries the estimate's range: all of it is
+ * possible, and the likely part is `likelyShare` of it (the Training numbers card's setting, so the two agree).
+ */
+export function seriesOf(kind: RecordKind, window: readonly ChartDay[], numbers: TrainingNumbers = NUMBERS) {
   return window.map(({ date, day }) => {
     const value = day?.values[kind] ?? null;
     const band = kind === "estimatedMax" && value != null ? day?.best?.estimate ?? null : null;
-    return { date, value, low: band?.low ?? null, high: band?.high ?? null, record: !!day?.beat.includes(kind) };
+    const likely = band && value != null ? likelyRange(value, band.low, band.high, numbers.card.likelyShare) : null;
+    return {
+      date, value, low: band?.low ?? null, high: band?.high ?? null,
+      likelyLow: likely?.low ?? null, likelyHigh: likely?.high ?? null, record: !!day?.beat.includes(kind),
+    };
   });
 }
 
