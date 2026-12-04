@@ -3,12 +3,13 @@ import { computed, ref } from "vue";
 import ChartFrame from "./ChartFrame.vue";
 import type { SeriesDay } from "./SeriesChart.vue";
 import { axisBounds } from "../lib/chartScale";
-import { LINE_COLORS, bandPath, spreadLabels } from "../lib/linesChart";
+import { LINE_COLORS, bandPaths, joinedRuns, runsPath, spreadLabels } from "../lib/linesChart";
 import { evenAxisLabels, valueY } from "../lib/progressChart";
 
 /**
  * Up to three lines on one chart card page (the Training numbers card's Big three and Your lifts), each in its own
- * colour with its last value at its end. The key is the card's stats, each with its line's colour; tapping one picks
+ * colour with its last value at its end. A line breaks where two values are more than four weeks apart
+ * (`LINE_GAP_DAYS`), and a value with none near it is a dot. The key is the card's stats, each with its line's colour; tapping one picks
  * its line (`focus`). A line's range is drawn only for the picked line (or the only line), in two shades as on the
  * weight chart, and the others dim. The scale counts every line's range, so picking one never moves the others.
  */
@@ -63,8 +64,9 @@ const drawn = computed(() => {
   return shown.value.map((line, index) => {
     const list = points.value[index];
     const end = ends[index];
+    const runs = joinedRuns(list);
     const ranged = (lo: "low" | "likelyLow", hi: "high" | "likelyHigh") =>
-      bandPath(list.flatMap((p) => (p[lo] != null && p[hi] != null ? [{ x: xAt(p.index), high: y(p[hi]!), low: y(p[lo]!) }] : [])));
+      bandPaths(runs.map((run) => run.flatMap((p) => (p[lo] != null && p[hi] != null ? [{ x: xAt(p.index), high: y(p[hi]!), low: y(p[lo]!) }] : []))));
     const open = picked.value === line.id;
     return {
       id: line.id,
@@ -73,7 +75,9 @@ const drawn = computed(() => {
       dim: picked.value != null && picked.value !== line.id,
       outer: open ? ranged("low", "high") : "",
       inner: open ? ranged("likelyLow", "likelyHigh") : "",
-      path: list.map((p, i) => `${i ? "L" : "M"}${xAt(p.index).toFixed(1)} ${y(p.value).toFixed(1)}`).join(" "),
+      path: runsPath(runs.map((run) => run.map((p) => ({ x: xAt(p.index), y: y(p.value) })))),
+      // A run of one has no line to draw; the end has its own dot.
+      lone: runs.flatMap((run) => (run.length === 1 && run[0] !== end ? [{ key: run[0].date, x: xAt(run[0].index), y: y(run[0].value) }] : [])),
       end: end ? { x: xAt(end.index), y: y(end.value), labelY: labelY[index], text: props.format(end.value) } : null,
     };
   });
@@ -97,6 +101,7 @@ const any = computed(() => points.value.some((list) => list.length > 0));
       </template>
       <g v-for="line in drawn" :key="line.id" :opacity="line.dim ? 0.3 : 1" :data-line="line.id">
         <path :d="line.path" fill="none" :stroke="line.color" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+        <circle v-for="dot in line.lone" :key="dot.key" :cx="dot.x" :cy="dot.y" r="2.5" :fill="line.color" data-line-lone />
         <template v-if="line.end">
           <circle :cx="line.end.x" :cy="line.end.y" r="4.5" :fill="line.color" class="enddot" />
           <!-- Held, the readout says the day's values, so the labels step aside. -->

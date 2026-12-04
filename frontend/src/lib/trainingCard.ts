@@ -7,6 +7,7 @@ import { dayMonth, diffDays, range } from "./dates";
 import { formatDecimal, int, signed } from "./format";
 import { lineStrip, monthStarts, STRIP_HEIGHT, type StripShape } from "./progressWindow";
 import type { ExerciseItem } from "./exercises";
+import { carriedForward } from "./linesChart";
 import { NUMBERS, weekStart, type TrainingNumbers } from "./trainingNumbers";
 import { clock } from "./workout";
 
@@ -368,7 +369,7 @@ export function readoutText(page: TrainingPage, day: CardDay, week: CardWeek | n
 
 /**
  * A page's strip. A week page draws a bar a week, fainter when short of its line, with the line dashed; the others a
- * line that carries each day's last value forward, so the miniature is one line.
+ * line that carries each day's last value forward, so the miniature is one line, broken where the chart's is.
  */
 export function stripOf(page: TrainingPage, strip: readonly CardDay[], weeks: readonly CardWeek[], lines: readonly string[], numbers: TrainingNumbers = NUMBERS): StripShape {
   const dates = strip.map((day) => day.date);
@@ -378,12 +379,7 @@ export function stripOf(page: TrainingPage, strip: readonly CardDay[], weeks: re
   else if (page === "relative") series = relativeSeries(strip);
   else if (page === "vo2") series = vo2Series(strip);
   else series = lines[0] ? (page === "bigThree" ? liftSeries(strip, lines[0]) : percentSeries(strip, lines[0])) : [];
-  let carry: number | null = null;
-  return lineStrip(dates, dates.map((_, index) => {
-    const value = series[index]?.value;
-    if (value != null) carry = value;
-    return { value: carry, spread: null };
-  }));
+  return lineStrip(dates, carriedForward(dates, dates.map((_, index) => series[index]?.value ?? null)).map((value) => ({ value, spread: null })));
 }
 
 /** A bar a calendar week across the strip's days (x in days), scaled to the tallest week or line. */

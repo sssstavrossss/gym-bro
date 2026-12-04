@@ -1,3 +1,6 @@
+import { diffDays } from "./dates";
+import { FRESH_START_GAP_DAYS } from "./progressWindow";
+
 /**
  * Pure parts of the charts that draw an estimate's range in two shades (SeriesChart's est. max, LinesChart's lines),
  * and of LinesChart's end labels. Shared by the Training numbers card and the exercise page.
@@ -14,12 +17,58 @@ export function likelyRange(value: number, low: number, high: number, share: num
   return { low: value - (value - low) * share, high: value + (high - value) * share };
 }
 
+/**
+ * Values farther apart than this, in days, aren't joined: the line breaks across the gap, as the weight trend does
+ * at a fresh start, so months away never draw as a slow climb or slide that didn't happen.
+ */
+export const LINE_GAP_DAYS = FRESH_START_GAP_DAYS;
+
+/** The points in the runs a line joins, oldest first: a run ends where the next point is more than `gapDays` later. */
+export function joinedRuns<T extends { date: string }>(points: readonly T[], gapDays = LINE_GAP_DAYS): T[][] {
+  const runs: T[][] = [];
+  points.forEach((point, index) => {
+    if (index === 0 || diffDays(point.date, points[index - 1].date) > gapDays) runs.push([]);
+    runs[runs.length - 1].push(point);
+  });
+  return runs;
+}
+
+/** A line through each run, lifting the pen between them. */
+export function runsPath(runs: readonly (readonly { x: number; y: number }[])[]): string {
+  return runs.flatMap((run) => run.map((p, i) => `${i ? "L" : "M"}${p.x.toFixed(1)} ${p.y.toFixed(1)}`)).join(" ");
+}
+
+/**
+ * Each day's value for a strip's one line: a day without one takes the last value, unless the stretch it's in (to
+ * the next value, or to the last day) is longer than `gapDays`; then it has none, and the strip breaks as the chart does.
+ */
+export function carriedForward<T>(dates: readonly string[], values: readonly (T | null)[], gapDays = LINE_GAP_DAYS): (T | null)[] {
+  const out = new Array<T | null>(dates.length).fill(null);
+  let last = -1;
+  const carry = (to: number, until: string) => {
+    if (last >= 0 && diffDays(until, dates[last]) <= gapDays) for (let i = last + 1; i < to; i++) out[i] = values[last];
+  };
+  values.forEach((value, index) => {
+    if (value == null) return;
+    carry(index, dates[index]);
+    out[index] = value;
+    last = index;
+  });
+  if (dates.length) carry(dates.length, dates[dates.length - 1]);
+  return out;
+}
+
 /** A closed band through the points' highs, then back through their lows; empty with fewer than two. */
 export function bandPath(points: readonly { x: number; high: number; low: number }[]): string {
   if (points.length < 2) return "";
   const top = points.map((p, i) => `${i ? "L" : "M"}${p.x.toFixed(1)} ${p.high.toFixed(1)}`).join(" ");
   const bottom = [...points].reverse().map((p) => `L${p.x.toFixed(1)} ${p.low.toFixed(1)}`).join(" ");
   return `${top} ${bottom} Z`;
+}
+
+/** A band per run, skipping runs too short for one. */
+export function bandPaths(runs: readonly (readonly { x: number; high: number; low: number }[])[]): string {
+  return runs.map(bandPath).filter(Boolean).join(" ");
 }
 
 /**

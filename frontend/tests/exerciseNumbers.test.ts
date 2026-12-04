@@ -89,6 +89,11 @@ describe("exercise numbers", () => {
     expect(stripOf("heaviest", []).line).toBe("");
   });
 
+  it("breaks the strip where workouts are more than four weeks apart, as the chart's line does", () => {
+    const days = chartDays([day("old", "2026-09-01", [set(60, 8)]), ...BENCH], TODAY);
+    expect(stripOf("heaviest", days).line.match(/M/g)).toHaveLength(2);
+  });
+
   it("counts a page's three numbers over the window", () => {
     const days = chartDays(BENCH, TODAY);
     const records: ExerciseRecord[] = [{ kind: "heaviest", value: 65, workoutId: "b", date: "2026-11-26", kg: 65, reps: 5, rir: 1, seconds: null, metres: null }];

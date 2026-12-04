@@ -7,7 +7,7 @@ import { compareWithLast, type Verdict } from "./compareLast";
 import { dayMonth, range } from "./dates";
 import type { ExerciseMeasure } from "./exercises";
 import type { StripShape } from "./progressWindow";
-import { likelyRange } from "./linesChart";
+import { carriedForward, likelyRange } from "./linesChart";
 import { lineStrip } from "./progressWindow";
 import { beats, maxText, type ExerciseRecord, type RepRecord } from "./records";
 import { NUMBERS, type RecordKind, type TrainingNumbers } from "./trainingNumbers";
@@ -159,18 +159,16 @@ export function seriesOf(kind: RecordKind, window: readonly ChartDay[], numbers:
   });
 }
 
-/** The strip: each day carries the last workout's value forward, so the miniature is one line. */
+/** The strip: each day carries the last workout's value forward, so the miniature is one line, broken where the chart's is. */
 export function stripOf(kind: RecordKind, strip: readonly ChartDay[]): StripShape {
-  let carry: { value: number | null; spread: number | null } = { value: null, spread: null };
-  const points = strip.map(({ day }) => {
+  const dates = strip.map((day) => day.date);
+  const values = strip.map(({ day }) => {
     const value = day?.values[kind];
-    if (value != null) {
-      const estimate = kind === "estimatedMax" ? day?.best?.estimate : null;
-      carry = { value, spread: estimate ? (estimate.high - estimate.low) / 2 : null };
-    }
-    return carry;
+    if (value == null) return null;
+    const estimate = kind === "estimatedMax" ? day?.best?.estimate : null;
+    return { value, spread: estimate ? (estimate.high - estimate.low) / 2 : null };
   });
-  return lineStrip(strip.map((day) => day.date), points);
+  return lineStrip(dates, carriedForward(dates, values).map((point) => point ?? { value: null, spread: null }));
 }
 
 export interface Stat { label: string; value: string; sub: string }
