@@ -44,13 +44,15 @@ const drawn = computed(() => {
     // The middle of the week's days in the window, so a week cut by the window's start or end still shows.
     const middle = (from + to) / 2;
     const width = Math.max(2, Math.min(14, (to - from) * 0.55));
-    const top = y(bar.value);
+    // Bars stand on the zero line, which sits a little above the plot's foot; a week with nothing has no bar.
+    const base = y(0);
+    const top = Math.min(base, y(bar.value));
     return {
       key: bar.start,
       x: middle - width / 2,
       width,
       top,
-      height: Math.max(0, H - top),
+      height: Math.max(0, base - top),
       met: bar.met,
       line: bar.target == null ? null : y(bar.target),
       from,

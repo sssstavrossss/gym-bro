@@ -187,7 +187,7 @@ A Home card of its own, built on `ChartCard` like Progress, with pages you pick 
 - **Pages** (on by default unless marked):
   - **Workouts**: a week's workouts against the plan's days (or 2 with no plan).
   - **Strength Index**: each lift's est. max as % of its own first in the window, averaged by how often it was done (only lifts done at least `indexMinWorkouts` times). One line, no range: it's a relative trend.
-  - **Big three**: squat, bench and deadlift est. max in kg, three lines; swap any of them. Tapping a name in the key shows that line's range and dims the others.
+  - **Big three**: squat, bench and deadlift est. max in kg, three lines; swap any of them. Its numbers are the key, a dot in each line's colour; tapping one shows that line's range and dims the others.
   - **Strength for your weight** (off): the big three's total over trend weight. The line is the % change in DOTS, which allows for heavier people lifting more per kg than lighter ones (a cut that keeps the total reads +2.6% in DOTS where ×body weight says +4.9%); "4.07× body weight" is its stat. Each lift's latest est. max counts for `staleAfterDays`.
   - **Your lifts**: up to three lifts outside the big three, in % from each line's start; most done by default, swap in the cog. A body-weight move's load is its share of trend weight (`bodyWeightShares`) plus any weight added.
   - **Estimated VO2 max**: Daniels' VDOT from the best run of the last 28 days of 1.5 km or more, with its 5 km time. Easy runs read low, which is why the best counts; the range grows each week the run is old.

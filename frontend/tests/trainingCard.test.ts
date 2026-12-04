@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { CardWeek, LiftPoint, TrainingNumbersResponse } from "../src/api";
 import {
-  axisText, cardDays, hasData, pickProblem, placePick, liftSeries, pageLines, percentSeries, relativeSeries, shortName, strengthIndex, stripOf, TRAINING_GROUPS,
-  TRAINING_PAGES, vo2Series, weekBars, weekStats,
+  axisText, cardDays, hasData, pickProblem, placePick, liftSeries, linesStats, pageLines, percentSeries, relativeSeries, shortName, strengthIndex, stripOf,
+  TRAINING_GROUPS, TRAINING_PAGES, vo2Series, weekBars, weekStats, weekStrip,
 } from "../src/lib/trainingCard";
 import { NUMBERS } from "../src/lib/trainingNumbers";
 
@@ -116,11 +116,38 @@ describe("training numbers card", () => {
     expect(shortName("Pullups")).toBe("Pullups");
   });
 
-  it("draws each page's strip as one carried line", () => {
+  it("draws a line page's strip as one carried line, and a week page's as a bar a week", () => {
     const days = cardDays(answer());
     expect(stripOf("index", days, [], []).line.match(/M/g)).toHaveLength(1);
-    expect(stripOf("workouts", days, answer().weeks, []).line).not.toBe("");
+    const weeks = stripOf("workouts", days, answer().weeks, []);
+    expect(weeks.line).toBe("");
+    expect(weeks.bars).toHaveLength(2);
     expect(stripOf("lifts", days, [], []).line).toBe("");
+  });
+
+  it("puts a week's strip bar on its calendar week, fainter short of its line, none for a week with nothing", () => {
+    // The strip starts on a Thursday: the first week is cut to its last four days.
+    const dates = ["2026-11-05", "2026-11-06", "2026-11-07", "2026-11-08", "2026-11-09", "2026-11-10", "2026-11-11", "2026-11-12", "2026-11-13", "2026-11-14", "2026-11-15"];
+    const weeks = [week("2026-11-02", { workouts: 3, met: true }), week("2026-11-09", { workouts: 1 }), week("2026-11-16", { workouts: 0 })];
+    const strip = weekStrip("workouts", dates, weeks);
+    expect(strip.bars.map((bar) => [bar.x, bar.w, bar.off])).toEqual([[1, 2, false], [5, 5, true]]);
+    expect(strip.bars[0].h).toBeGreaterThan(strip.bars[1].h);
+    expect(strip.target).toContain("M0,");
+    expect(weekStrip("records", dates, [week("2026-11-02")]).bars).toEqual([]);
+  });
+
+  it("gives a lines page a stat a pick, in its line's colour, that picks its line when there are two", () => {
+    const days = cardDays(answer());
+    const colors = ["a", "b", "c"];
+    const stats = linesStats("bigThree", ["squat", "bench", "deadlift"], days, answer().names, "bench", colors);
+    expect(stats.map((stat) => [stat.label, stat.value, stat.sub, stat.color, stat.line, stat.pressed])).toEqual([
+      ["Squat", "110 kg", "est. max", "a", "squat", false],
+      ["Bench Press", "84 kg", "est. max", "b", "bench", true],
+      ["deadlift", "–", "none here", "c", undefined, undefined],
+    ]);
+    // Only one line here: its stat names it, but there's nothing to pick between.
+    const one = linesStats("bigThree", ["squat", "bench", "deadlift"], days.filter((day) => day.date >= "2026-11-12"), answer().names, null, colors);
+    expect(one.map((stat) => [stat.value, stat.line])).toEqual([["110 kg", undefined], ["–", undefined], ["–", undefined]]);
   });
 });
 
