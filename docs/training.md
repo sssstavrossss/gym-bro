@@ -199,7 +199,7 @@ A Home card of its own, built on `ChartCard` like Progress, with pages you pick 
 - **Lines.** At most three on a chart (`lines`): only three hues (blue, orange, aqua) stay apart from each other for every kind of colour vision on the dark card.
 - **Ranges** only where the number is an absolute estimate: est. max, the big three when one is tapped, Strength for your weight and VO2 max. Two shades, as on the weight chart: likely (darker, `likelyShare` of the estimate's spread) and possible (the whole spread). Strength for your weight's range adds the lifts' and the trend weight's, as shares. Index and % lines have none.
 - **Worked out on each request**, nothing stored: `GET /api/workouts/numbers?range=` reads the caller's done workouts and weigh-ins once and returns the weeks (with cardio time and records), each lift's best est. max a day, the picks, the big three's total for your weight, and VO2 max. The phone slices its windows from a 1-year or all-time load and works out the % lines. Measuring it at scale is #273.
-- **Picks** are account settings: `bigThree` (three different lifts) and `cardLifts` (up to three, outside the big three); an empty list goes back to the defaults. The card's page list is `trainingNumbersHidden` and `trainingNumbersOrder`, as Progress's.
+- **Picks** are account settings: `bigThree` (three different lifts) and `cardLifts` (up to three, outside the big three); an empty list goes back to the defaults. They are picked under the groups in the card's pages sheet (Swap, Add a lift, ×, Reset), and a line keeps its pick's colour. The card's page list is `trainingNumbersHidden` and `trainingNumbersOrder`, as Progress's.
 
 ## Phases
 

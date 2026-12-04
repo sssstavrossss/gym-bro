@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { CardWeek, LiftPoint, TrainingNumbersResponse } from "../src/api";
 import {
-  axisText, cardDays, hasData, liftSeries, pageLines, percentSeries, relativeSeries, shortName, strengthIndex, stripOf, TRAINING_GROUPS,
+  axisText, cardDays, hasData, pickProblem, placePick, liftSeries, pageLines, percentSeries, relativeSeries, shortName, strengthIndex, stripOf, TRAINING_GROUPS,
   TRAINING_PAGES, vo2Series, weekBars, weekStats,
 } from "../src/lib/trainingCard";
 import { NUMBERS } from "../src/lib/trainingNumbers";
@@ -131,5 +131,30 @@ describe("axisText", () => {
     expect(axisText("index", 5)).toBe("+5%");
     expect(axisText("workouts", -0)).toBe("0");
     expect(axisText("volume", 2500)).toBe("2.5k");
+  });
+});
+
+describe("picks", () => {
+  const big = ["barbell-squat", "barbell-bench-press-medium-grip", "barbell-deadlift"];
+  const lift = (id: string) => ({ id, measure: "weight_reps" as const });
+  it("takes only weight × reps lifts for the big three, each once", () => {
+    expect(pickProblem("bigThree", 0, lift("front-squat"), big, [])).toBe("");
+    expect(pickProblem("bigThree", 0, { id: "pullups", measure: "reps" }, big, [])).toBe("The big three are lifts with weight and reps.");
+    expect(pickProblem("bigThree", 0, lift("barbell-deadlift"), big, [])).toBe("That lift is already in the big three.");
+    expect(pickProblem("bigThree", 2, lift("barbell-deadlift"), big, [])).toBe("");
+    expect(pickProblem("bigThree", 0, undefined, big, [])).toBe("That exercise isn't in the library.");
+  });
+  it("takes a body-weight move with a share for Your lifts, outside the big three and not twice", () => {
+    expect(pickProblem("lifts", 0, { id: "pullups", measure: "reps" }, big, [])).toBe("");
+    expect(pickProblem("lifts", 0, { id: "plank", measure: "time" }, big, [])).toBe("That one has no weight to chart.");
+    expect(pickProblem("lifts", 0, { id: "crunches", measure: "reps" }, big, [])).toBe("That one has no weight to chart.");
+    expect(pickProblem("lifts", 0, lift("barbell-squat"), big, [])).toBe("That lift is in the big three.");
+    expect(pickProblem("lifts", 1, lift("dumbbell-bench-press"), big, ["dumbbell-bench-press", "pullups"])).toBe("That lift is already picked.");
+    expect(pickProblem("lifts", 2, lift("dumbbell-bench-press"), big, ["dumbbell-bench-press", "pullups"])).toBe("That lift is already picked.");
+    expect(pickProblem("lifts", 0, lift("dumbbell-bench-press"), big, ["dumbbell-bench-press", "pullups"])).toBe("");
+  });
+  it("puts a pick in its place, or adds it", () => {
+    expect(placePick(["a", "b"], 1, "c")).toEqual(["a", "c"]);
+    expect(placePick(["a", "b"], 2, "c")).toEqual(["a", "b", "c"]);
   });
 });

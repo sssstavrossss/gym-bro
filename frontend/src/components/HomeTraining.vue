@@ -9,6 +9,7 @@ import WeekBarsChart from "./WeekBarsChart.vue";
 import { ApiError, getTrainingNumbers, type CardWeek, type TrainingNumbersResponse } from "../api";
 import { followPage, visiblePages } from "../lib/cardPages";
 import { formatDecimal } from "../lib/format";
+import { LINE_COLORS } from "../lib/linesChart";
 import type { StripShape } from "../lib/progressWindow";
 import {
   axisText, cardDays, hasData, isWeekPage, kgText, liftSeries, lineStats, linesStats, pageLines, pct, percentSeries, readoutText,
@@ -22,6 +23,7 @@ import { WINDOW_DAYS } from "../lib/progressCard";
 import { cardPages, pageOrder } from "../state/cardPages";
 import { connection } from "../state/connection";
 import { profile } from "../state/profile";
+import { trainingCard } from "../state/trainingCard";
 import { workoutHistory } from "../state/workout";
 import { openCardPages, openOffline, toastError } from "../ui";
 
@@ -91,6 +93,7 @@ async function load() {
     const next = await getTrainingNumbers(range.value === "all" ? "all" : "1y");
     if (id !== requestId) return;
     data.value = next;
+    trainingCard.data = next;
     had.value = next.earliest != null;
     write(hasKey, had.value ? "1" : null);
   } catch (error) {
@@ -103,6 +106,8 @@ onMounted(() => { void load(); });
 // A workout saved, edited or deleted reloads the history; a weigh-in moves the trend weight body-weight moves and
 // Strength for your weight use.
 watch(() => workoutHistory.rows, () => { void load(); });
+// A line picked in the pages sheet.
+watch(() => trainingCard.saved, () => { void load(); });
 watch(() => `${profile.weight?.latestDate ?? ""}:${profile.weight?.trendKg ?? ""}`, () => { void load(); });
 
 const partial = computed(() => {
@@ -138,8 +143,11 @@ const series = computed(() => ({
   vo2: vo2Series(days.value),
 }));
 function chartLines(item: "bigThree" | "lifts"): ChartLine[] {
+  // A line keeps its pick's colour, the one beside it in the pages sheet, even when a pick before it has no line here.
+  const picks = (item === "bigThree" ? data.value?.bigThree : data.value?.picks) ?? [];
   return lines.value[item].map((id) => ({
     id,
+    color: LINE_COLORS[picks.indexOf(id)],
     name: shortName(names.value[id] ?? id),
     days: item === "bigThree" ? liftSeries(days.value, id) : percentSeries(days.value, id),
   }));
