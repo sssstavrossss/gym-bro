@@ -1,6 +1,6 @@
 import { markRaw, reactive } from "vue";
-import { ApiError, deletePlan, deletePlanLighter, getPlan, putPlan, putPlanLighter, putPlanWorkout } from "../api";
-import { defaultAnswers, type Plan, type PlanAnswers, type PlanExercise, type PlanGoal } from "../lib/plan";
+import { ApiError, deletePlan, deletePlanLighter, deletePlanReturn, getPlan, putPlan, putPlanLighter, putPlanReturn, putPlanWorkout } from "../api";
+import { defaultAnswers, type Plan, type PlanAnswers, type PlanExercise, type PlanGoal, type PlanReturn } from "../lib/plan";
 import { trainingFrom } from "../lib/training";
 import { deviceTimeZone, profile } from "./profile";
 
@@ -28,11 +28,11 @@ export async function loadPlan(): Promise<void> {
 }
 
 /** Makes or remakes the plan. Returns null when saved, else what went wrong. */
-export async function savePlan(answers: PlanAnswers): Promise<string | null> {
+export async function savePlan(answers: PlanAnswers, startOver = false): Promise<string | null> {
   if (plan.saving) return null;
   plan.saving = true;
   try {
-    plan.current = markRaw(await putPlan(answers, deviceTimeZone()));
+    plan.current = markRaw(await putPlan(answers, deviceTimeZone(), startOver));
     plan.state = "ready";
     // The server keeps the answers as Your training, for the next plan.
     if (profile.saved) profile.saved = { ...profile.saved, training: trainingFrom(answers) };
@@ -67,6 +67,23 @@ export async function setLighter(position: number | null): Promise<string | null
   plan.saving = true;
   try {
     plan.current = markRaw(await (position === null ? deletePlanLighter() : putPlanLighter(position)));
+    return null;
+  } catch (error) {
+    return error instanceof ApiError ? error.message : PLAN_OFFLINE;
+  } finally {
+    plan.saving = false;
+  }
+}
+
+/**
+ * Back after a break (docs/training.md → Long breaks): start the block again or pick up where you left, or with null
+ * (Change) ask again. Returns null when saved, else what went wrong.
+ */
+export async function answerReturn(choice: PlanReturn | null): Promise<string | null> {
+  if (plan.saving) return null;
+  plan.saving = true;
+  try {
+    plan.current = markRaw(await (choice === null ? deletePlanReturn() : putPlanReturn(choice)));
     return null;
   } catch (error) {
     return error instanceof ApiError ? error.message : PLAN_OFFLINE;

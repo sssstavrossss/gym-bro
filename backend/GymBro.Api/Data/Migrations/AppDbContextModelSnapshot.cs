@@ -2224,6 +2224,19 @@ namespace GymBro.Api.Data.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("minutes");
 
+                    b.Property<string>("ReturnChoice")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("return_choice");
+
+                    b.Property<DateOnly?>("ReturnOn")
+                        .HasColumnType("date")
+                        .HasColumnName("return_on");
+
+                    b.Property<string>("ReturnUndo")
+                        .HasColumnType("text")
+                        .HasColumnName("return_undo");
+
                     b.Property<string>("Split")
                         .IsRequired()
                         .HasMaxLength(24)

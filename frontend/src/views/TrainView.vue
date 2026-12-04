@@ -4,17 +4,17 @@ import Icon from "../components/Icon.vue";
 import OfflineLine from "../components/OfflineLine.vue";
 import { todayInZone } from "../lib/dates";
 import { EXERCISE_AREAS } from "../lib/exercises";
-import { answersOf, dayLabel, droppingLine, lighterOffer, mobilityLine, nextLine, PLAN_KINDS, planLine, projectDays, upNext, weekLine, workoutLine } from "../lib/plan";
+import { answersOf, dayLabel, droppingLine, lighterOffer, mobilityLine, nextLine, PLAN_KINDS, planLine, projectDays, returnChoices, returnLine, type ReturnChoice, upNext, weekLine, workoutLine } from "../lib/plan";
 import { planBehindLine, trainingChanges, trainingFrom, usingLine } from "../lib/training";
 import { lastWorkout, repeatName, startText, trainCards, weekDiscs } from "../lib/train";
 import { historyLine, shortDay, workoutStatus, workoutTotals } from "../lib/workout";
 import { describe, loadDescribe } from "../state/describe";
 import { exercises, loadExercises } from "../state/exercises";
-import { loadPlan, plan, setLighter } from "../state/plan";
+import { answerReturn, endPlan, loadPlan, plan, setLighter } from "../state/plan";
 import { training } from "../state/training";
 import { deviceTimeZone } from "../state/profile";
 import { loadHistory, newPast, openPast, quickStart, readyQuickAdd, repeatWorkout, skipPlanWorkout, startPlanWorkout, unskipPlanWorkout, workout, workoutHistory } from "../state/workout";
-import { openExercises, openImport, openPlan, openPlans, openPlanUpdate, openPlanWorkout, openTraining, openWorkout, toast, toastError } from "../ui";
+import { openExercises, openImport, openPlan, openPlanAfresh, openPlans, openPlanUpdate, openPlanWorkout, openTraining, openWorkout, toast, toastError } from "../ui";
 
 // Training (docs/training.md): start or resume a workout, the plan and the history. The exercise library is its own
 // sheet behind the search button; the list still loads here, for the names on the plan and in history.
@@ -112,6 +112,29 @@ const AFTER_LIGHTER = "After it, a new block starts at week 1";
 // Go lighter and Undo swap the offer and the line after it in one slot, as tall as the taller, so the buttons stay put.
 const hiddenLine = computed(() => (offer.value ? AFTER_LIGHTER : undoable.value ? offerFor(false) : null));
 
+// Back after a break (docs/training.md → Long breaks): Up next asks once how the plan goes on, instead of the workout.
+// Change brings the question back until the first workout back is done.
+const asking = computed(() => !!plan.current?.back && plan.current.back.choice == null && !nextRunning.value);
+const choices = computed(() => (next.value && plan.current ? returnChoices(next.value, plan.current.blockWeeks) : []));
+const confirmingEnd = ref(false);
+async function choose(id: ReturnChoice) {
+  if (id === "end") { confirmingEnd.value = true; return; }
+  confirmingEnd.value = false;
+  if (id === "new") { openPlanAfresh(); return; }
+  const error = await answerReturn(id);
+  if (error) toastError(error);
+}
+async function changeReturn() {
+  const error = await answerReturn(null);
+  if (error) toastError(error);
+}
+async function endFromReturn() {
+  const error = await endPlan();
+  confirmingEnd.value = false;
+  if (error) toastError(error);
+  else toast("Plan ended");
+}
+
 async function goLighter(position: number | null) {
   const error = await setLighter(position);
   if (error) toastError(error);
@@ -198,6 +221,32 @@ function logPast() {
         <h2 id="next-title" class="section-title c2 grow m0">Up next</h2>
         <span v-if="nextDay" class="t-capn c3" data-next-day>{{ nextDay }}</span>
       </div>
+      <template v-if="asking && plan.current.back">
+        <span class="col g2">
+          <span class="t-bodys" data-plan-return-title>Back to your plan?</span>
+          <span class="t-capn c2">{{ returnLine(plan.current.back, next, plan.current.blockWeeks) }}</span>
+        </span>
+        <div class="col rlist" role="group" aria-label="How to go on" data-plan-return>
+          <button v-for="row in choices" :key="row.id" type="button" class="row crow" :disabled="plan.saving" :data-return-choice="row.id" @click="choose(row.id)">
+            <span class="disc" aria-hidden="true"><Icon :name="row.icon" :size="16" /></span>
+            <span class="col g2 grow">
+              <span class="t-body">{{ row.title }}</span>
+              <span class="t-capn c2">{{ row.sub }}</span>
+            </span>
+            <Icon name="right" :size="16" class="c3" />
+          </button>
+        </div>
+        <div v-if="confirmingEnd" class="well col g8" role="alertdialog" aria-labelledby="end-title" data-plan-return-end>
+          <span id="end-title" class="t-bodys">End your plan?</span>
+          <span class="t-capn c2">Workouts you've done stay in History.</span>
+          <div class="row g8 nbtns">
+            <button type="button" class="btn sm primary t-label" @click="confirmingEnd = false">Keep</button>
+            <button type="button" class="btn sm secondary t-label" :disabled="plan.saving" data-plan-return-end-confirm @click="endFromReturn">End plan</button>
+          </div>
+        </div>
+        <span class="t-capn c3">Lifts ease in either way: lighter weights that climb back over a few workouts.</span>
+      </template>
+      <template v-else>
       <ol class="wkstrip" aria-label="This week" data-week>
         <li v-for="day in week" :key="day.date" class="wkday" :data-state="day.state" :data-date="day.date">
           <span class="t-cap c3" aria-hidden="true">{{ day.letter }}</span>
@@ -223,8 +272,10 @@ function logPast() {
         <button v-else-if="!workout.active" type="button" class="btn sm primary t-label" :aria-label="`Start ${next.workout.name}`" @click="startNext"><Icon name="play" :size="14" /> Start</button>
         <button v-if="offer && !nextRunning" type="button" class="btn sm secondary t-label" :disabled="plan.saving" data-go-lighter @click="goLighter(next.position)"><Icon name="feather" :size="14" /> Go lighter</button>
         <button v-else-if="undoable && !nextRunning" type="button" class="btn sm secondary t-label" aria-label="Undo the lighter week" :disabled="plan.saving" data-undo-lighter @click="goLighter(null)">Undo</button>
+        <button v-if="plan.current.back?.choice && !nextRunning" type="button" class="btn sm secondary t-label" aria-label="Change how the plan goes on" :disabled="plan.saving" data-plan-return-change @click="changeReturn">Change</button>
         <button v-if="!nextRunning" type="button" class="btn sm secondary t-label" :aria-label="`Skip ${next.workout.name}`" :disabled="skipping" @click="skipNext">Skip</button>
       </div>
+      </template>
     </section>
 
     <section v-if="plan.current" class="card" aria-labelledby="plan-title" data-plan-card>
@@ -380,4 +431,11 @@ function logPast() {
 .line { overflow-wrap: anywhere; }
 .note { padding-block: var(--space-m); gap: var(--space-s); }
 .more { align-self: flex-start; }
+/* Back after a break: the plan's choices as rows, a disc, the words, a chevron. */
+.rlist { gap: 0; }
+.crow {
+  width: 100%; min-height: var(--control-hit); gap: var(--space-m); padding: var(--space-s) 0; flex-wrap: nowrap; align-items: center;
+  background: none; border: 0; border-bottom: 1px solid var(--color-border); color: inherit; text-align: left;
+}
+.crow:last-child { border-bottom: 0; }
 </style>

@@ -2,6 +2,7 @@
 // this file holds the setup's choices, their labels and the lines the app shows.
 import { distanceText } from "./cardio";
 import { addDays, parse } from "./dates";
+import { awayText } from "./progression";
 
 export type PlanGoal = "muscle" | "strength" | "fitness" | "hyrox";
 export type Experience = "new" | "some" | "experienced";
@@ -89,6 +90,37 @@ export interface Plan {
   /** Where a lighter week taken early began (Go lighter), or null. */
   lighterFrom?: number | null;
   lifts?: LiftTrend;
+  /** Back after a break (docs/training.md → Long breaks): set while there's one, with the answer once given. */
+  back?: PlanBack | null;
+}
+
+/** How to go on after a break, as the server keeps it. */
+export type PlanReturn = "again" | "pickup";
+
+/** A break in training the plan asks about: its days, the last workout's day, and the answer, null while asking. */
+export interface PlanBack {
+  days: number;
+  lastWorkout: string;
+  choice: PlanReturn | null;
+}
+
+/** The question's choices: two the server keeps, and Make a new plan and End the plan, which are the plan's own. */
+export type ReturnChoice = PlanReturn | "new" | "end";
+
+/** Up next's question after a break: "5 weeks since your last workout · you were at week 4 of 6". */
+export function returnLine(back: Pick<PlanBack, "days">, next: Pick<UpNext, "week">, blockWeeks: number): string {
+  const away = awayText(back.days);
+  return `${away[0].toUpperCase()}${away.slice(1)} since your last workout · you were at week ${next.week} of ${blockWeeks}`;
+}
+
+/** The choices, the suggested one first, each with its line. */
+export function returnChoices(next: Pick<UpNext, "week" | "workout">, blockWeeks: number): { id: ReturnChoice; icon: string; title: string; sub: string }[] {
+  return [
+    { id: "again", icon: "refresh", title: "Start the block again", sub: "Suggested · week 1, further from failure for 2 weeks" },
+    { id: "pickup", icon: "play", title: "Pick up where you left", sub: `Week ${next.week} of ${blockWeeks} · ${next.workout.name}` },
+    { id: "new", icon: "plus", title: "Make a new plan", sub: "Starts from this plan's answers, ready to change" },
+    { id: "end", icon: "x", title: "End the plan", sub: "Free workouts from now · History keeps everything" },
+  ];
 }
 
 export interface PlanPreview {

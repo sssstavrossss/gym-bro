@@ -9,7 +9,7 @@ import type { LookupStatus } from "./lib/barcode";
 import type { ExerciseItem, ExerciseMeasure } from "./lib/exercises";
 import type { Estimate, ExerciseRecords } from "./lib/records";
 import type { RecordKind } from "./lib/trainingNumbers";
-import type { Plan, PlanAnswers, PlanExercise, PlanPreview } from "./lib/plan";
+import type { Plan, PlanAnswers, PlanExercise, PlanPreview, PlanReturn } from "./lib/plan";
 import type { TrainingSettings } from "./lib/training";
 import type { LiftProgress } from "./lib/strength";
 import type { TimedBlockBody } from "./lib/timed";
@@ -1915,12 +1915,26 @@ export async function previewPlan(answers: PlanAnswers): Promise<PlanPreview> {
 }
 
 /** Makes your plan from the answers, or remakes it. */
-export async function putPlan(answers: PlanAnswers, timeZone: string): Promise<Plan> {
+export async function putPlan(answers: PlanAnswers, timeZone: string, startOver = false): Promise<Plan> {
   return jsonOrThrow(await request("/api/plan", {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ ...answers, timeZone }),
+    body: JSON.stringify({ ...answers, timeZone, ...(startOver ? { startOver: true } : {}) }),
   }));
+}
+
+/** Back after a break: start the block again, or pick up where you left. The plan comes back. */
+export async function putPlanReturn(choice: PlanReturn): Promise<Plan> {
+  return jsonOrThrow(await request("/api/plan/return", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ choice }),
+  }));
+}
+
+/** Change, before the first workout back: the answer is undone and Up next asks again. The plan comes back. */
+export async function deletePlanReturn(): Promise<Plan> {
+  return jsonOrThrow(await request("/api/plan/return", { method: "DELETE" }));
 }
 
 /** Saves one plan workout as edited by hand; the whole plan comes back. */

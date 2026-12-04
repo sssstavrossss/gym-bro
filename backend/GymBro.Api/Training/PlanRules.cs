@@ -118,6 +118,12 @@ public sealed class PlanRequest
     /// <summary>Null takes the default: on for New and for anyone with an area to go easy on.</summary>
     public bool? EaseIn { get; set; }
 
+    /// <summary>
+    /// Make a new plan, back after a break: the sequence starts again at the first workout, week 1, from today, even
+    /// with the same split. Null or false changes the plan in place.
+    /// </summary>
+    public bool? StartOver { get; set; }
+
     /// <summary>Null takes the split that follows from the days.</summary>
     public string? Split { get; set; }
 

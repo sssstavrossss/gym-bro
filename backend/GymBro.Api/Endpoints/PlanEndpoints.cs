@@ -27,7 +27,17 @@ public sealed record PlanView(
     IReadOnlyDictionary<Guid, string> Kinds,
     bool LighterWeek,
     int? LighterFrom,
-    LiftTrend Lifts);
+    LiftTrend Lifts,
+    PlanBack? Back = null);
+
+/// <summary>
+/// Back after a break (<see cref="PlanReturns"/>): the days since the last workout, its day, and the answer given for
+/// this break, null while Up next asks.
+/// </summary>
+public sealed record PlanBack(int Days, DateOnly LastWorkout, string? Choice);
+
+/// <summary>How to go on after a break: <see cref="PlanReturns.Again"/> or <see cref="PlanReturns.PickUp"/>.</summary>
+public sealed record PlanReturnRequest(string? Choice);
 
 /// <summary>Go lighter: the lighter week starts at this place in the sequence, the next workout's.</summary>
 public sealed record LighterRequest(int Position);
@@ -50,6 +60,8 @@ public static class PlanEndpoints
         api.MapPut("/plan/workouts/{id:guid}", PutWorkout);
         api.MapPut("/plan/lighter", PutLighter);
         api.MapDelete("/plan/lighter", DeleteLighter);
+        api.MapPut("/plan/return", PutReturn);
+        api.MapDelete("/plan/return", DeleteReturn);
         api.MapDelete("/plan", Delete);
         return api;
     }
@@ -120,8 +132,10 @@ public static class PlanEndpoints
 
         // The same split keeps its workout ids, so the sequence and the block carry on after a change.
         // Your own plan keeps the workouts you made; a generated one is made again from the answers.
+        // Make a new plan after a break starts over: new ids, from today.
+        var startOver = !created && body.StartOver == true;
         var current = PlanWorkouts.Parse(plan.Workouts);
-        var keep = plan.Split == answers.Split ? current.Select(item => item.Id).ToList() : null;
+        var keep = plan.Split == answers.Split && !startOver ? current.Select(item => item.Id).ToList() : null;
         // Turning the lighter week on or off is a setting: the workouts stay as they are.
         var lighterOnly = !created && body.LighterWeek is { } lighter && lighter != plan.LighterWeek && PlanRules.Unchanged(PlanRules.AnswersOf(plan), answers);
         // Kept workouts get their warm-up and cool-down made again, as the answers now ask. Switching only those
@@ -147,6 +161,15 @@ public static class PlanEndpoints
         if (keep is null)
         {
             plan.LighterFrom = null;
+        }
+
+        if (startOver)
+        {
+            workouts = PlanReturns.Renewed(workouts);
+            plan.StartDate = clientToday;
+            plan.ReturnOn = null;
+            plan.ReturnChoice = null;
+            plan.ReturnUndo = null;
         }
 
         plan.Workouts = PlanWorkouts.Serialize(workouts);
@@ -268,6 +291,110 @@ public static class PlanEndpoints
         return Results.Ok(await ViewAsync(db, plan, clock, cancellationToken));
     }
 
+    /// <summary>
+    /// Back after a break, how to go on (<see cref="PlanReturns"/>). Start the block again gives the workouts new ids,
+    /// so the sequence starts at the first one in week 1, and turns Ease in on; Pick up where you left changes nothing.
+    /// Either way the question isn't asked again for this break. Answered again before the first workout back, the
+    /// first answer is undone. 409 with no break to come back from.
+    /// </summary>
+    private static async Task<IResult> PutReturn(ClaimsPrincipal principal, PlanReturnRequest body, AppDbContext db, TimeProvider clock, CancellationToken cancellationToken)
+    {
+        if (Caller.MissingOid(principal) is { } denied)
+        {
+            return denied;
+        }
+
+        if (body.Choice is not { } choice || !PlanReturns.All.Contains(choice))
+        {
+            return ApiResults.Error(PlanReturns.Invalid);
+        }
+
+        var userId = Caller.Id(principal);
+        var plan = await db.TrainingPlans.FirstOrDefaultAsync(row => row.UserId == userId, cancellationToken);
+        if (plan is null)
+        {
+            return Results.NotFound();
+        }
+
+        var (back, today) = await BackAsync(db, plan, clock, cancellationToken);
+        if (back is null)
+        {
+            return Results.Json(new { error = PlanReturns.NotAway }, statusCode: StatusCodes.Status409Conflict);
+        }
+
+        UndoReturn(plan, back);
+        if (choice == PlanReturns.Again)
+        {
+            var workouts = PlanWorkouts.Parse(plan.Workouts);
+            plan.ReturnUndo = new PlanReturns.Undo([.. workouts.Select(item => item.Id)], plan.EaseIn).Serialize();
+            plan.Workouts = PlanWorkouts.Serialize(PlanReturns.Renewed(workouts));
+            plan.EaseIn = true;
+            plan.LighterFrom = null;
+        }
+
+        plan.ReturnOn = today;
+        plan.ReturnChoice = choice;
+        plan.UpdatedAt = clock.GetUtcNow();
+        await db.SaveChangesAsync(cancellationToken);
+        return Results.Ok(await ViewAsync(db, plan, clock, cancellationToken));
+    }
+
+    /// <summary>Change, before the first workout back: the answer is undone and Up next asks again.</summary>
+    private static async Task<IResult> DeleteReturn(ClaimsPrincipal principal, AppDbContext db, TimeProvider clock, CancellationToken cancellationToken)
+    {
+        if (Caller.MissingOid(principal) is { } denied)
+        {
+            return denied;
+        }
+
+        var userId = Caller.Id(principal);
+        var plan = await db.TrainingPlans.FirstOrDefaultAsync(row => row.UserId == userId, cancellationToken);
+        if (plan is null)
+        {
+            return Results.NotFound();
+        }
+
+        var (back, _) = await BackAsync(db, plan, clock, cancellationToken);
+        if (back is null)
+        {
+            return Results.Json(new { error = PlanReturns.NotAway }, statusCode: StatusCodes.Status409Conflict);
+        }
+
+        UndoReturn(plan, back);
+        plan.ReturnOn = null;
+        plan.ReturnChoice = null;
+        plan.UpdatedAt = clock.GetUtcNow();
+        await db.SaveChangesAsync(cancellationToken);
+        return Results.Ok(await ViewAsync(db, plan, clock, cancellationToken));
+    }
+
+    /// <summary>Puts back what Start the block again replaced, when that was this break's answer.</summary>
+    private static void UndoReturn(TrainingPlan plan, PlanBack back)
+    {
+        if (back.Choice == PlanReturns.Again && PlanReturns.Undo.Parse(plan.ReturnUndo) is { } undo)
+        {
+            plan.Workouts = PlanWorkouts.Serialize(PlanReturns.Restored(PlanWorkouts.Parse(plan.Workouts), undo));
+            plan.EaseIn = undo.EaseIn;
+        }
+
+        plan.ReturnUndo = null;
+    }
+
+    /// <summary>The break the plan asks about, if any (<see cref="PlanReturns.AwayDays"/>), and the person's today.</summary>
+    private static async Task<(PlanBack? Back, DateOnly Today)> BackAsync(AppDbContext db, TrainingPlan plan, TimeProvider clock, CancellationToken cancellationToken)
+    {
+        var today = await ProgressEndpoints.TodayAsync(plan.UserId, db, clock, cancellationToken);
+        var last = await db.WorkoutSessions.AsNoTracking()
+            .Where(row => row.UserId == plan.UserId && row.Status == WorkoutStatuses.Done && row.LocalDate <= today)
+            .MaxAsync(row => (DateOnly?)row.LocalDate, cancellationToken);
+        if (PlanReturns.AwayDays(last, plan.StartDate, today, TrainingNumbers.Current.EaseBack) is not { } days)
+        {
+            return (null, today);
+        }
+
+        return (new PlanBack(days, last!.Value, PlanReturns.ChoiceFor(plan.ReturnOn, plan.ReturnChoice, last.Value)), today);
+    }
+
     public const string LighterDone = "That workout is already done or skipped.";
     public const string LighterBegun = "The lighter week has begun: a workout from it is done or skipped.";
 
@@ -292,7 +419,8 @@ public static class PlanEndpoints
     {
         var workouts = PlanWorkouts.Parse(plan.Workouts);
         var last = await LastPositionAsync(db, plan, cancellationToken);
-        return ToView(plan, workouts, last, await TrendAsync(db, plan, workouts, clock, cancellationToken));
+        var (back, _) = await BackAsync(db, plan, clock, cancellationToken);
+        return ToView(plan, workouts, last, await TrendAsync(db, plan, workouts, clock, cancellationToken)) with { Back = back };
     }
 
     private static async Task<int?> LastPositionAsync(AppDbContext db, TrainingPlan plan, CancellationToken cancellationToken)
