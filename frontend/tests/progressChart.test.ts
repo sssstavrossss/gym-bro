@@ -1,4 +1,5 @@
 import { expect, it } from "vitest";
+import { axisMarks } from "../src/lib/chartScale";
 import { evenAxisLabels, fewMarks, intakeBars, scaleTicks, slotX, targetLine, weightTrend } from "../src/lib/progressChart";
 
 const days = [
@@ -55,4 +56,26 @@ it("draws the trend as the line and weigh-ins as dots", () => {
   expect(drawn.line.startsWith("M")).toBe(true);
   expect(drawn.line.split("L")).toHaveLength(3);
   expect(drawn.dots[1].y).toBeGreaterThan(drawn.dots[0].y);
+});
+
+it("labels a wide scale as it always did, without listing every kilogram", () => {
+  // The labels from before, which listed a tick every 0.5 or 1 kg first.
+  const before = (low: number, high: number, flat = false): number[] => {
+    const all = [high, ...axisMarks(low, high, flat), low].filter((tick, index, list) => list.findIndex((item) => Math.abs(item - tick) < 1e-9) === index);
+    if (all.length <= 4) return all;
+    if (flat || Math.abs(high - low) < 1e-9) return [high, (low + high) / 2, low];
+    const rough = (high - low) / 3;
+    const magnitude = 10 ** Math.floor(Math.log10(rough));
+    const step = [1, 2, 2.5, 5, 10].map((multiple) => multiple * magnitude).find((candidate) => candidate >= rough - 1e-9) ?? rough;
+    const start = Math.ceil((low - 1e-9) / step) * step;
+    const marks: number[] = [];
+    for (let mark = start; mark <= high + 1e-9 && marks.length < 4; mark += step) marks.push(Math.round(mark * 10) / 10);
+    return marks.length > 1 ? marks.reverse() : [high, low];
+  };
+  const scales: [number, number, boolean][] = [[82, 84, true], [74.5, 77, false], [0, 1, false], [0, 1.5, false], [0, 2, false], [0, 2.5, false], [0, 4, false], [-3.5, 0.5, false], [0, 24.5, false], [-12, 18, false], [0, 4500, false], [60.5, 64, false]];
+  for (const [low, high, flat] of scales) expect(evenAxisLabels(low, high, flat).map((mark) => mark + 0)).toEqual(before(low, high, flat).map((mark) => mark + 0));
+  // A week's volume can reach tens of thousands of kg: listing a tick a kg and de-duplicating them took seconds.
+  const started = performance.now();
+  for (let i = 0; i < 20; i++) evenAxisLabels(0, 50_000 + i);
+  expect(performance.now() - started).toBeLessThan(50);
 });

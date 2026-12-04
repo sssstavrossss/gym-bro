@@ -1,4 +1,4 @@
-import { axisBounds, axisMarks } from "./chartScale";
+import { axisBounds, axisMarks, axisStepKg } from "./chartScale";
 
 export interface IntakeDay {
   date: string;
@@ -38,10 +38,14 @@ export function scaleTicks(low: number, high: number): number[] {
  * (77.0, 76.0, 75.5, 74.5 was an index sample of a 0.5 kg grid).
  */
 export function evenAxisLabels(low: number, high: number, flat = false): number[] {
-  const all = [high, ...axisMarks(low, high, flat), low].filter((tick, index, list) => (
-    list.findIndex((item) => Math.abs(item - tick) < 1e-9) === index
-  ));
-  if (all.length <= 4) return all;
+  // Every tick is kept only on a scale of 4 steps or fewer. Past that the list isn't used, and on a wide scale (a week's
+  // volume in kg) it would be thousands of ticks, de-duplicated pairwise, on every redraw.
+  if (flat || (high - low) / axisStepKg(low, high) <= 4 + 1e-9) {
+    const all = [high, ...axisMarks(low, high, flat), low].filter((tick, index, list) => (
+      list.findIndex((item) => Math.abs(item - tick) < 1e-9) === index
+    ));
+    if (all.length <= 4) return all;
+  }
   if (flat || Math.abs(high - low) < 1e-9) return [high, (low + high) / 2, low];
   const rough = (high - low) / 3;
   const magnitude = 10 ** Math.floor(Math.log10(rough));

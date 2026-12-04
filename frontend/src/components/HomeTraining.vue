@@ -142,7 +142,7 @@ const series = computed(() => ({
   relative: relativeSeries(days.value),
   vo2: vo2Series(days.value),
 }));
-function chartLines(item: "bigThree" | "lifts"): ChartLine[] {
+function linesOf(item: "bigThree" | "lifts"): ChartLine[] {
   // A line keeps its pick's colour, the one beside it in the pages sheet, even when a pick before it has no line here.
   const picks = (item === "bigThree" ? data.value?.bigThree : data.value?.picks) ?? [];
   return lines.value[item].map((id) => ({
@@ -152,6 +152,14 @@ function chartLines(item: "bigThree" | "lifts"): ChartLine[] {
     days: item === "bigThree" ? liftSeries(days.value, id) : percentSeries(days.value, id),
   }));
 }
+// Worked out once per window, not on every render: a page turning mid-swipe re-renders the card, and fresh lines or
+// functions here would make every chart work its drawing out again.
+const chartLines = computed(() => ({ bigThree: linesOf("bigThree"), lifts: linesOf("lifts") }));
+const axes = Object.fromEntries(TRAINING_PAGES.map((item) => [
+  item,
+  (value: number) => (item === "vo2" ? String(Math.round(value)) : axisText(item, value)),
+])) as Record<TrainingPage, (value: number) => string>;
+const bigThreeText = (value: number) => kgText(value).replace(" kg", "");
 
 const strips = computed(() => Object.fromEntries(pages.value.map((item): [TrainingPage, StripShape] => [
   item,
@@ -166,6 +174,9 @@ function statsOf(item: TrainingPage): ChartStat[] {
   }
   return lineStats(item, days.value, series.value[item]);
 }
+/** Every page's numbers, kept until the window, the data or a picked line changes. */
+const allStats = computed(() => Object.fromEntries(pages.value.map((item) => [item, statsOf(item)])) as Partial<Record<TrainingPage, ChartStat[]>>);
+const statsFor = (item: TrainingPage) => allStats.value[item] ?? statsOf(item);
 
 const weekOf = (date: string): CardWeek | null => data.value?.weeks.find((week) => week.start === weekStart(date)) ?? null;
 const { held, readout, chartRef, end: endHold } = useChartHold(
@@ -220,7 +231,7 @@ const vo2Text = (value: number) => formatDecimal(value, 1);
     :strip-span="stripSpanDays"
     :length="length"
     :offset="shownOffset"
-    :stats="statsOf"
+    :stats="statsFor"
     :stats-attrs="() => ({ 'data-training-stats': '' })"
     :held="held"
     :readout="readout"
@@ -250,7 +261,7 @@ const vo2Text = (value: number) => formatDecimal(value, 1);
         :range="range"
         :title="TRAINING_TITLES[item]"
         :selected="readout?.date ?? props.selected"
-        :axis="(value) => axisText(item, value)"
+        :axis="axes[item]"
         empty="No workouts in these dates."
         @span="span = $event"
       />
@@ -258,12 +269,12 @@ const vo2Text = (value: number) => formatDecimal(value, 1);
         v-else-if="item === 'bigThree' || item === 'lifts'"
         v-model:pan="pan"
         :focus="focus[item]"
-        :lines="chartLines(item)"
+        :lines="chartLines[item]"
         :range="range"
         :title="TRAINING_TITLES[item]"
         :selected="readout?.date ?? ''"
-        :format="item === 'bigThree' ? (value) => kgText(value).replace(' kg', '') : percent"
-        :axis="(value) => axisText(item, value)"
+        :format="item === 'bigThree' ? bigThreeText : percent"
+        :axis="axes[item]"
         empty="None of these lifts in these dates."
         @span="span = $event"
       />
@@ -275,7 +286,7 @@ const vo2Text = (value: number) => formatDecimal(value, 1);
         :title="TRAINING_TITLES[item]"
         :selected="readout?.date ?? ''"
         :format="item === 'vo2' ? vo2Text : percent"
-        :axis="(value) => (item === 'vo2' ? String(Math.round(value)) : axisText(item, value))"
+        :axis="axes[item]"
         :empty="item === 'vo2' ? 'No run of 1.5 km or more in these dates.' : 'Not enough workouts in these dates.'"
         @span="span = $event"
       />
