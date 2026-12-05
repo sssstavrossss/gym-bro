@@ -48,6 +48,11 @@ describe("the timeline's rows", () => {
     expect(rows.some((row) => row.state === "now")).toBe(false);
   });
 
+  it("show a workout only to look at with no + at its end", () => {
+    const rows = timelineRows(input([ex("a", [done(60, 5)])], { live: false, isOpen: () => true, still: true }));
+    expect(rows.map((row) => row.key)).toEqual(["start", "ex:a", "set:a:0", "merge:a"]);
+  });
+
   it("branch each exercise off the main line, with its own + until it's done, and merge it back", () => {
     const squat = ex("squat", [done(100, 5)]);
     const bench = ex("bench", [done(80, 6), todo()]);

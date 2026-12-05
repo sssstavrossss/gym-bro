@@ -20,7 +20,8 @@ import { openExercise } from "../ui";
 
 // Workout done (README → Logging a workout → Workout done): the tiles against the last time of the same plan day,
 // the record the workout set, each exercise against its own last time, and, just finished, the week and the day's
-// protein. The same view opens for a saved workout from the history (`live` false), without the week and food.
+// protein. The same view opens for a saved workout from the history (`live` false), without the week and food, and
+// with the workout's timeline under it (the default slot, filled by WorkoutSheet).
 const props = defineProps<{ draft: DraftWorkout; live: boolean; waiting?: boolean }>();
 const emit = defineEmits<{ logFood: [] }>();
 
@@ -182,6 +183,8 @@ const food = computed(() => {
       </span>
       <button type="button" class="btn sm secondary t-label" @click="emit('logFood')"><Icon name="plus" :size="14" /> Log food</button>
     </div>
+
+    <slot />
   </div>
 </template>
 

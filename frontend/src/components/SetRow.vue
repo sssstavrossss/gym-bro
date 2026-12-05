@@ -16,7 +16,8 @@ import { openDialRow } from "../ui";
 // suggestion) in grey, and a log takes it. A long press lifts the set (the timeline drags it, or opens its menu when
 // it's let go where it was); a right click asks for the menu at once.
 /** `title`: in a superset or circuit, which exercise the set to do is ("B · Triceps Pushdown"). */
-const props = defineProps<{ exercise: DraftExercise; index: number; state: RowState; past?: boolean; title?: string }>();
+/** `still`: only to look at (History's timeline under a summary): the numbers are text, and a hold does nothing. */
+const props = defineProps<{ exercise: DraftExercise; index: number; state: RowState; past?: boolean; title?: string; still?: boolean }>();
 /** RIR 0 says what it means: the set went to failure. */
 const failure = (field: SetField) => field === "rir" && set.value.rir === 0;
 /** A warm-up or drop set says so after its numbers, the way a set to failure does: an icon and a word. */
@@ -78,7 +79,7 @@ let start: { x: number; y: number; pointerId: number; touch: boolean } | null = 
 /** The press that lifted the set doesn't also open a number. */
 let held = false;
 function press(event: PointerEvent) {
-  if (event.button !== 0) return;
+  if (props.still || event.button !== 0) return;
   held = false;
   start = { x: event.clientX, y: event.clientY, pointerId: event.pointerId, touch: event.pointerType !== "mouse" };
   window.clearTimeout(timer);
@@ -103,6 +104,7 @@ function cancel() {
   window.setTimeout(() => { held = false; }, 0);
 }
 function context(event: MouseEvent) {
+  if (props.still) return;
   event.preventDefault();
   window.clearTimeout(timer);
   if (root.value) emit("menu", root.value);
@@ -121,9 +123,9 @@ onBeforeUnmount(() => window.clearTimeout(timer));
       <span class="row nums" :class="isNow ? 't-head' : 't-body'">
         <template v-for="(field, at) in showing" :key="field">
           <span v-if="between(field, at)" class="x t-capn" aria-hidden="true">{{ between(field, at) }}</span>
-          <button
-            type="button" class="nv" :class="{ hinted: !typed(field) && !set.doneAt }" :aria-label="valueLabel(field)"
-            :data-cell="`${exercise.key}-${index}-${field}`" @click="edit(field, $event)"
+          <component
+            :is="still ? 'span' : 'button'" :type="still ? undefined : 'button'" class="nv" :class="{ hinted: !typed(field) && !set.doneAt, still }" :aria-label="still ? undefined : valueLabel(field)"
+            :data-cell="`${exercise.key}-${index}-${field}`" @click="still || edit(field, $event)"
           >
             <span v-if="failure(field)" class="in fail" data-failure><Icon name="bolt" :size="12" /><span class="n t-label">Failure</span></span>
             <span v-else class="in">
@@ -131,7 +133,7 @@ onBeforeUnmount(() => window.clearTimeout(timer));
               <span class="n tnum">{{ parts(field).n }}</span>
               <span v-if="unitOf(field)" class="u t-capn">{{ unitOf(field) }}</span>
             </span>
-          </button>
+          </component>
         </template>
         <template v-if="typeTag">
           <span class="x t-capn" aria-hidden="true">·</span>
@@ -169,6 +171,8 @@ onBeforeUnmount(() => window.clearTimeout(timer));
 .setr.done { color: var(--text-primary); }
 .setr.next { color: var(--text-secondary); }
 .nv.hinted .n { color: var(--text-tertiary); }
+/* Only to look at: no dotted line, which says a number can be changed. */
+.nv.still .n { text-decoration: none; }
 /* Each number can be tapped to change it: a dotted line under it says so */
 .nv .n { text-decoration: underline dotted var(--color-border-strong); text-decoration-thickness: 2px; text-underline-offset: 5px; }
 /* Failure, a warm-up, a drop: an icon and a word, in the row's quieter ink */

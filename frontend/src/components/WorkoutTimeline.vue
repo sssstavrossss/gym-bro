@@ -71,7 +71,8 @@ import { ARC, arcRow, arcStart, type RowAct, type RowInfo } from "../lib/rowActs
 // `live` is the workout in progress; a past one (logged or edited afterwards) has every exercise open and no rest.
 /** `endedAt`: a past workout's end, for its last node. */
 /** `acts`: the tools card is up under the timeline, so what can be done to a row held shows there (README *Hold actions*). */
-const props = defineProps<{ exercises: DraftExercise[]; live: boolean; now: number; startedAt: string | null; endedAt?: string | null; day?: string; acts?: boolean }>();
+/** `still`: only to look at, under a saved workout's summary in History; nothing on it changes the workout. */
+const props = defineProps<{ exercises: DraftExercise[]; live: boolean; now: number; startedAt: string | null; endedAt?: string | null; day?: string; acts?: boolean; still?: boolean }>();
 /** Each part's node on the main line. */
 const PART_ICONS: Record<string, string> = { warmup: "flame", main: "dumbbell", cooldown: "stretch" };
 /** A past workout recorded as it went shows its rests too; one with an end time ends on its own node. */
@@ -110,7 +111,7 @@ watch(doneHeads, (done, before) => {
 const left = computed(() => (props.live && workout.active ? restLeft(workout.active, props.now) : null));
 const restFor = computed(() => workout.active?.restFor ?? 0);
 const rows = computed(() => timelineRows({
-  exercises: props.exercises, isOpen, live: props.live, started: !!props.startedAt || !props.live, resting: left.value != null, pastRests: restsShown.value, ended: ended.value,
+  exercises: props.exercises, isOpen, live: props.live, started: !!props.startedAt || !props.live, resting: left.value != null, pastRests: restsShown.value, ended: ended.value, still: props.still,
 }));
 const nowSet = computed(() => (props.live ? nextSet(props.exercises) : null));
 
@@ -709,7 +710,7 @@ function fingerDown(event: PointerEvent) {
 }
 function headPress(event: PointerEvent, row: TimelineRow) {
   headHeld = false;
-  if ((row.type !== "exercise" && row.type !== "run") || event.button !== 0 || drag.value || workout.saving) return;
+  if (props.still || (row.type !== "exercise" && row.type !== "run") || event.button !== 0 || drag.value || workout.saving) return;
   const anchor = event.currentTarget as Element;
   const from = { x: event.clientX, y: event.clientY, pointerId: event.pointerId, touch: event.pointerType !== "mouse" };
   headFrom = from;
@@ -1117,9 +1118,21 @@ const infoLines = (exercise: DraftExercise) => Object.entries(info(exercise)).so
         v-if="forked(row)" class="fork above" :class="{ on: row.state !== 'next' }" :data-node="`fork:${row.key}`"
         :data-exercise-badge="badge(row).n" :data-kind="badge(row).kind" aria-hidden="true"
       ><Icon :name="badge(row).kind" :size="13" :sw="2.4" /><span class="forkn tnum">{{ badge(row).n }}</span></span>
-      <!-- Its node on the rail: a button wherever it does something, in its own 44px -->
+      <!-- Its node on the rail: a button wherever it does something, in its own 44px. Only to look at, nothing does. -->
+      <span v-if="still && (row.type === 'exercise' || row.type === 'set')" class="nodehit" :style="laneAt(row.lane)" aria-hidden="true">
+        <span v-if="row.type === 'exercise'" class="node" :data-node="row.key">
+          <span class="ph"><img v-if="photo(ex(row.exercise))" :src="photo(ex(row.exercise))" alt="" @error="broken.add(ex(row.exercise).exerciseId)" /></span>
+        </span>
+        <span v-else class="node" :data-node="row.key">
+          <Icon v-if="ex(row.exercise).sets[row.index]?.type === 'warmup'" name="flame" :size="10" :sw="row.state === 'done' ? 2.6 : 2" />
+          <Icon v-else-if="ex(row.exercise).sets[row.index]?.type === 'drop'" name="stairs" :size="10" :sw="row.state === 'done' ? 2.6 : 2" />
+          <Icon v-else-if="ex(row.exercise).sets[row.index]?.rir === 0" name="bolt" :size="10" :sw="row.state === 'done' ? 2.6 : 2" />
+          <Icon v-else-if="row.state === 'done'" name="check" :size="9" :sw="3.6" />
+          <span v-else class="nn tnum">{{ nodeLabel(ex(row.exercise), row.index) }}</span>
+        </span>
+      </span>
       <button
-        v-if="row.type === 'exercise'" type="button" class="nodehit" :style="laneAt(row.lane)" aria-haspopup="menu"
+        v-else-if="row.type === 'exercise'" type="button" class="nodehit" :style="laneAt(row.lane)" aria-haspopup="menu"
         :aria-expanded="menuOpen(row.key) || (rowActs.pinned && rowActs.row === row.key)" :aria-label="`${nameOf(ex(row.exercise))}: more`" :data-exercise-menu="ex(row.exercise).exerciseId"
         @click="moreFor(ex(row.exercise), $event.currentTarget as Element)"
       >
@@ -1186,7 +1199,7 @@ const infoLines = (exercise: DraftExercise) => Object.entries(info(exercise)).so
 
       <h3 v-else-if="row.type === 'part'" class="t-cap c2 m0 part" :data-part="row.part">{{ row.label }}</h3>
 
-      <TimedBlock v-else-if="row.type === 'run'" :run="runOf(row.head)" :live="live" :now="now" />
+      <TimedBlock v-else-if="row.type === 'run'" :run="runOf(row.head)" :live="live" :now="now" :still="still" />
 
       <!-- An exercise: its name folds and unfolds it -->
       <div v-else-if="row.type === 'exercise'" class="row exh" :data-workout-exercise="ex(row.exercise).exerciseId" :data-open="row.open ? '' : undefined">
@@ -1201,7 +1214,7 @@ const infoLines = (exercise: DraftExercise) => Object.entries(info(exercise)).so
       </div>
 
       <SetRow
-        v-else-if="row.type === 'set'" :exercise="ex(row.exercise)" :index="row.index" :state="row.state" :past="!live"
+        v-else-if="row.type === 'set'" :exercise="ex(row.exercise)" :index="row.index" :state="row.state" :past="!live" :still="still"
         :title="boardTitle(ex(row.exercise))" :class="{ held: menuOpen(row.key) }"
         @menu="(anchor) => setMore(ex(row.exercise), row.index, anchor)" @hold="(anchor, from) => hold(row, anchor, from)"
       />
