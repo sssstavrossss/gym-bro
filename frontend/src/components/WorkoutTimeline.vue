@@ -95,11 +95,12 @@ const badge = (row: TimelineRow) => (row.type === "exercise" || row.type === "ru
 const forked = (row: TimelineRow) => row.type === "exercise" && runOf(row.head).length === 1 && !runOf(row.head)[0]?.timed;
 
 // ---- Which runs are open ----
-// The run with the set to do is open, the others folded; a tap opens or folds one by hand until it is done.
+// The run with the set to do is open, the others folded; a tap opens or folds one by hand until it is done. A past
+// workout's are all open in Edit, and all folded only to look at (`still`), so the whole workout shows at a glance.
 const overrides = reactive(new Map<string, boolean>());
 /** While an exercise is up, every one folds to its heading, so the whole workout is in reach. */
 const foldAll = ref(false);
-const isOpen = (head: string, current: boolean) => !foldAll.value && (overrides.get(head) ?? (props.live ? current : true));
+const isOpen = (head: string, current: boolean) => !foldAll.value && (overrides.get(head) ?? (props.live ? current : !props.still));
 function toggle(head: string, open: boolean) {
   overrides.set(head, !open);
 }

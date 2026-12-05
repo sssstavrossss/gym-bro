@@ -148,23 +148,17 @@ test("a saved workout opens from the history on its summary, against its exercis
   await expect(review.locator("[data-done-week]")).toHaveCount(0);
   await expect(review.locator("[data-done-food]")).toHaveCount(0);
 
-  // Under it, the workout's timeline, folded until its heading is tapped.
-  const toggle = review.locator("[data-done-timeline-toggle]");
+  // Under it, the workout's timeline, only to look at: no +, no set to tick, no number to change, nothing to hold.
   const timeline = review.locator("[data-done-timeline] [data-timeline]");
-  await expect(toggle).toHaveAttribute("aria-expanded", "false");
-  await expect(timeline).toHaveCount(0);
-  await review.locator("[data-done-timeline]").scrollIntoViewIfNeeded();
-  await page.screenshot({ path: test.info().outputPath("history-timeline-folded.png") });
-  await toggle.click();
-  await expect(toggle).toHaveAttribute("aria-expanded", "true");
-  // Only to look at: no +, no set to tick, no number to change, nothing to hold.
   await expect(timeline).toBeVisible();
   await expect(timeline.locator("[data-timeline-add]")).toHaveCount(0);
   await expect(timeline.locator("[data-exercise-menu]")).toHaveCount(0);
   await expect(timeline.locator("[data-block-format]")).toHaveCount(0);
-  // Its exercise unfolds to the sets, as text.
+  // Its exercise starts folded to its name, and unfolds to the sets, as text.
   const name = timeline.locator(`[data-workout-exercise="${bench}"] button`);
-  if ((await name.getAttribute("aria-expanded")) === "false") await name.click();
+  await expect(name).toHaveAttribute("aria-expanded", "false");
+  await expect(timeline.locator(`[data-set][data-exercise="${bench}"]`)).toHaveCount(0);
+  await name.click();
   await expect(timeline.locator(`[data-set][data-exercise="${bench}"]`)).toHaveCount(2);
   await expect(timeline.locator("[data-set-node], button.nv")).toHaveCount(0);
   await review.locator("[data-done-timeline]").scrollIntoViewIfNeeded();

@@ -336,17 +336,8 @@ const showSummary = computed(() => workout.summary != null && !active.value && !
 const reviewing = computed(() => !!past.value?.review);
 const doneDraft = computed(() => (showSummary.value ? workout.summary : reviewing.value ? past.value!.draft : null));
 const doneName = computed(() => doneDraft.value?.name ?? "Workout");
-// History's workout: its timeline under the summary starts folded, opens on its heading, and scrolls in its own box.
-const timelineOpen = ref(false);
-const timelineBox = ref<HTMLElement | null>(null);
+// History's workout: its timeline under the summary scrolls in its own box, at most about half the screen.
 const timelineCap = Math.round(Math.min(480, (typeof window === "undefined" ? 800 : window.innerHeight) * 0.55));
-watch(() => doneDraft.value?.id, () => { timelineOpen.value = false; });
-async function toggleTimeline() {
-  timelineOpen.value = !timelineOpen.value;
-  if (!timelineOpen.value) return;
-  await nextTick();
-  timelineBox.value?.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
-}
 /** Edit: the saved workout's editor. Just finished, it opens as from the history, once it's been sent. */
 async function editNow() {
   if (reviewing.value && past.value) {
@@ -466,13 +457,9 @@ watch(() => showTools.value, (on) => { if (!on) carrying.value = false; });
 
     <WorkoutDone v-if="doneDraft" :key="doneDraft.id" :draft="doneDraft" :live="showSummary" :waiting="showSummary && waiting" @log-food="logFood">
       <!-- From History, the workout as it went, only to look at; Edit changes it. -->
-      <section v-if="reviewing && past" ref="timelineBox" class="col" data-done-timeline>
-        <h3 class="t-label c2 m0">
-          <button type="button" class="tlhead" :aria-expanded="timelineOpen" aria-controls="done-timeline" data-done-timeline-toggle @click="toggleTimeline">
-            <span class="grow">Timeline</span><Icon name="down" :size="14" class="chev" :class="{ up: timelineOpen }" />
-          </button>
-        </h3>
-        <CappedList v-if="timelineOpen" id="done-timeline" :max-height="timelineCap" class="tlbox" data-done-timeline-box>
+      <section v-if="reviewing && past" class="col" aria-labelledby="done-timeline" data-done-timeline>
+        <h3 id="done-timeline" class="t-label c2 m0 sect">Timeline</h3>
+        <CappedList :max-height="timelineCap" class="tlbox" data-done-timeline-box>
           <WorkoutTimeline
             :exercises="past.draft.exercises" :live="false" still :now="now" :started-at="past.draft.startedAt" :ended-at="past.draft.endedAt" :day="past.draft.date"
           />
@@ -590,11 +577,8 @@ watch(() => showTools.value, (on) => { if (!on) carrying.value = false; });
 
 <style scoped>
 .m0 { margin: 0; }
-/* The timeline under a saved workout's summary: its heading as the summary's own (WorkoutDone .sect), the whole
-   row a 44px button with a chevron that turns when open. */
-.tlhead { display: flex; align-items: center; gap: var(--space-2xs); width: 100%; min-height: 44px; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
-.tlhead .chev { transition: transform .15s; }
-.tlhead .chev.up { transform: rotate(180deg); }
+/* The timeline under a saved workout's summary: its heading as the summary's own (WorkoutDone .sect). */
+.sect { padding-bottom: var(--space-xs); }
 /* At either end of the box a swipe stays in it, so the summary does not slide away under the finger. */
 :deep(.capped .tlbox.caplist) { overscroll-behavior-y: contain; }
 .g2 { gap: var(--space-2xs); min-width: 0; }
