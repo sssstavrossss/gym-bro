@@ -64,6 +64,8 @@ export interface TimelineInput {
   pastRests?: boolean;
   /** A past workout with an end time ends on its own node, before the +. */
   ended?: boolean;
+  /** Only to look at (a saved workout under its summary in History): no + to add to it. */
+  still?: boolean;
 }
 
 /**
@@ -180,7 +182,7 @@ export function timelineRows(input: TimelineInput): TimelineRow[] {
   // A rest whose next set is folded away (or after the last set) waits at the end.
   if (input.resting && !restShown) rows.push({ key: "rest", type: "rest", lane: 0, state: "now" });
   if (input.ended) rows.push({ key: "end", type: "end", lane: 0, state: "done" });
-  rows.push({ key: "add", type: "add", lane: 0, state: "next" });
+  if (!input.still) rows.push({ key: "add", type: "add", lane: 0, state: "next" });
   return rows;
 }
 

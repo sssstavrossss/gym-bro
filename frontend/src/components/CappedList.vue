@@ -1,15 +1,17 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { capHeight, scrollMark } from "../lib/scrollCap";
 
 /**
  * A list that shows `maxRows` rows and scrolls the rest inside itself, with a thin scroll bar
  * in the card's right padding and fades on the edges that hide rows. With fewer rows it is a
  * plain list. The rows are the slot's direct children. Attributes (class, data-*) go on the
- * scrolling element, so a parent styles it with `:deep(.its-class)`.
+ * scrolling element, so a parent styles it with `:deep(.its-class)`. `maxHeight` (px) caps by height instead of rows,
+ * for one tall child such as a workout's timeline.
  */
 defineOptions({ inheritAttrs: false });
-const props = withDefaults(defineProps<{ maxRows?: number; tag?: string; watchKey?: unknown }>(), { maxRows: 0, tag: "div" });
+const props = withDefaults(defineProps<{ maxRows?: number; maxHeight?: number; tag?: string; watchKey?: unknown }>(), { maxRows: 0, maxHeight: 0, tag: "div" });
+const limited = computed(() => props.maxRows > 0 || props.maxHeight > 0);
 
 const listEl = ref<HTMLElement | null>(null);
 const capped = ref<number | null>(null);
@@ -17,8 +19,13 @@ const mark = ref(scrollMark(0, 0, 0));
 
 function measure() {
   const el = listEl.value;
-  if (!el || !props.maxRows) {
+  if (!el || !limited.value) {
     capped.value = null;
+    return;
+  }
+  if (props.maxHeight > 0) {
+    capped.value = el.scrollHeight > props.maxHeight + 1 ? props.maxHeight : null;
+    void nextTick(onScroll);
     return;
   }
   const bottoms = [...el.children].map((child) => {
@@ -36,10 +43,12 @@ function onScroll() {
 let resize: ResizeObserver | null = null;
 let rows: MutationObserver | null = null;
 onMounted(() => {
-  if (!props.maxRows || !listEl.value) return;
+  if (!limited.value || !listEl.value) return;
   if (typeof ResizeObserver !== "undefined") {
     resize = new ResizeObserver(() => measure());
     resize.observe(listEl.value);
+    // Capped by height, the list keeps its size while its child grows or shrinks (an exercise unfolding).
+    if (props.maxHeight > 0) for (const child of listEl.value.children) resize.observe(child);
   }
   // Rows added or removed change the cap even when the list's own size does not.
   if (typeof MutationObserver !== "undefined") {
@@ -56,7 +65,7 @@ watch(() => props.watchKey, () => { void nextTick(measure); });
 </script>
 
 <template>
-  <div class="capwrap" :class="{ capped: capped != null, limit: maxRows > 0 }">
+  <div class="capwrap" :class="{ capped: capped != null, limit: limited }">
     <component
       :is="tag"
       ref="listEl"

@@ -19,7 +19,7 @@ import { setBlockFormat, startClock, stepBlockEvery, stepBlockMinutes, stepExtra
 // A superset or circuit's heading, and its clock when it's done on one (docs/training.md, phase 6): the format
 // (Rounds, EMOM, AMRAP, For time), then Start, Round done and Stop while it runs, and the score after.
 // `live` is the workout in progress; a past workout shows the format and score, without a clock.
-const props = defineProps<{ run: DraftExercise[]; live: boolean; now: number }>();
+const props = defineProps<{ run: DraftExercise[]; live: boolean; now: number; still?: boolean }>();
 
 const head = computed(() => props.run[0]);
 const timed = computed(() => head.value.timed ?? null);
@@ -29,7 +29,7 @@ const running = computed(() => view.value?.phase === "running");
 const heading = computed(() => runHeading(timed.value, props.run));
 const score = computed(() => (timed.value ? scoreLine(timed.value, props.run) : ""));
 /** The format can change until the clock starts. */
-const canChange = computed(() => !props.live || !timed.value?.startedAt);
+const canChange = computed(() => !props.still && (!props.live || !timed.value?.startedAt));
 const showScore = computed(() => !!timed.value && (!props.live || view.value?.phase === "over"));
 
 function pick(value: BlockFormat | "rounds") {
