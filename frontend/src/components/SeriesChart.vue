@@ -2,7 +2,7 @@
 import { computed, ref } from "vue";
 import ChartFrame from "./ChartFrame.vue";
 import { axisBounds } from "../lib/chartScale";
-import { bandPaths, joinedRuns, runsPath } from "../lib/linesChart";
+import { bandPaths, bridgesPath, edgeValues, foldRuns, joinedRuns, runsPath, withEdges, type Edges } from "../lib/linesChart";
 import { evenAxisLabels, valueY } from "../lib/progressChart";
 
 /**
@@ -10,6 +10,10 @@ import { evenAxisLabels, valueY } from "../lib/progressChart";
  * two are more than four weeks apart (`LINE_GAP_DAYS`, the weight trend's fresh start), an optional
  * range runs under it in two shades as on the weight chart (the possible low–high faint, the likely part darker), a
  * record day's dot is filled, and the last value sits in a pill. Drawn in ChartFrame, like the Home pages.
+ *
+ * On a card that folds gaps (`folds`), the line runs on to the plot's edges through its nearest values outside the
+ * window (`edges`), crosses a fold or a long break as a dashed bridge, and draws hollow dots only while a day is wide
+ * enough to tell them apart.
  */
 export interface SeriesDay {
   date: string;
@@ -36,6 +40,10 @@ const props = defineProps<{
   axis: (value: number) => string;
   /** Said when the window has no value. */
   empty: string;
+  /** Folded gaps by day from the window's first day, those outside it too (README → Gaps fold on Home's charts). */
+  folds?: readonly { from: number; to: number }[];
+  /** The nearest value outside the window each side. */
+  edges?: Edges;
 }>();
 const emit = defineEmits<{ "update:pan": [value: number]; span: [value: { from: string; to: string } | null] }>();
 
@@ -46,16 +54,25 @@ const slot = computed(() => (props.days.length ? W.value / props.days.length : 0
 const xAt = (index: number) => (index + 0.5) * slot.value;
 
 const points = computed(() => props.days.flatMap((day, index) => (day.value == null ? [] : [{ ...day, index, value: day.value }])));
+const through = computed(() => (props.folds ? withEdges(points.value, props.edges) : points.value));
 const scale = computed(() => {
-  const values = points.value.flatMap((p) => [p.value, p.low ?? p.value, p.high ?? p.value]);
+  const values = [...points.value.flatMap((p) => [p.value, p.low ?? p.value, p.high ?? p.value]), ...(props.folds ? edgeValues(through.value, props.days.length) : [])];
   return values.length ? axisBounds(values) : null;
 });
 const y = (value: number) => (scale.value ? valueY(value, scale.value.lo, scale.value.hi, H) : H);
-const runs = computed(() => joinedRuns(points.value));
-const line = computed(() => runsPath(runs.value.map((run) => run.map((p) => ({ x: xAt(p.index), y: y(p.value) })))));
+const runs = computed(() => (props.folds ? foldRuns(through.value, props.folds) : joinedRuns(points.value)));
+const xy = computed(() => runs.value.map((run) => run.map((p) => ({ x: xAt(p.index), y: y(p.value) }))));
+const line = computed(() => runsPath(xy.value));
+const bridge = computed(() => (props.folds ? bridgesPath(xy.value) : ""));
 const outer = computed(() => bandPaths(runs.value.map((run) => run.flatMap((p) => (p.low != null && p.high != null ? [{ x: xAt(p.index), high: y(p.high), low: y(p.low) }] : [])))));
 const inner = computed(() => bandPaths(runs.value.map((run) => run.flatMap((p) => (p.likelyLow != null && p.likelyHigh != null ? [{ x: xAt(p.index), high: y(p.likelyHigh), low: y(p.likelyLow) }] : [])))));
-const dots = computed(() => points.value.slice(0, -1).map((p) => ({ key: p.date, x: xAt(p.index), y: y(p.value), record: !!p.record })));
+/** A hollow dot on every value (with folds, only while a day is wide enough to tell them apart); records always. */
+const DOT_MIN_SLOT = 4;
+const dots = computed(() => points.value.slice(0, -1)
+  .filter((p) => p.record || !props.folds || slot.value >= DOT_MIN_SLOT)
+  .map((p) => ({ key: p.date, x: xAt(p.index), y: y(p.value), record: !!p.record })));
+/** With folds, a line passing through the window without a value in it still draws. */
+const passes = computed(() => !!props.folds && !!props.edges?.before && !!props.edges?.after);
 /** The last value's pill sits left of its dot and above it, inside the plot. */
 const last = computed(() => {
   const p = points.value[points.value.length - 1];
@@ -73,12 +90,13 @@ const yLabels = computed(() => {
 
 <template>
   <ChartFrame
-    :dates="dates" :range="range" :title="title" :y-labels="yLabels" :empty="points.length ? '' : empty" :selected="selected" :pan="pan"
+    :dates="dates" :range="range" :title="title" :y-labels="yLabels" :empty="points.length || passes ? '' : empty" :selected="selected" :pan="pan"
     @update:pan="emit('update:pan', $event)" @span="emit('span', $event)" @width="W = $event"
   >
     <path v-if="outer" :d="outer" fill="var(--text-primary)" fill-opacity="0.06" data-series-band-outer />
     <path v-if="inner" :d="inner" fill="var(--chart-line)" fill-opacity="0.18" data-series-band />
     <path :d="line" fill="none" stroke="var(--chart-line)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" data-series-line />
+    <path v-if="bridge" :d="bridge" fill="none" stroke="var(--chart-line)" stroke-opacity="0.75" stroke-width="2" stroke-linecap="round" stroke-dasharray="1 5" data-series-bridge />
     <template v-for="dot in dots" :key="dot.key">
       <circle v-if="dot.record" :cx="dot.x" :cy="dot.y" r="3.6" fill="var(--chart-line)" data-series-record />
       <circle v-else :cx="dot.x" :cy="dot.y" r="2.8" fill="var(--color-surface)" stroke="var(--chart-line)" stroke-width="1.6" data-series-dot />

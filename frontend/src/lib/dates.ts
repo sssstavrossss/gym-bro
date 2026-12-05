@@ -82,3 +82,10 @@ export function spanLabel(a: string, b: string): string {
   const sameMonth = a.slice(0, 7) === b.slice(0, 7);
   return sameMonth ? `${dayNum(a)} – ${dayMonth(b)}` : `${dayMonth(a)} – ${dayMonth(b)}`;
 }
+/**
+ * A chart card's dates in view: `spanLabel`, with the years when the span crosses one ("6 Dec 2025 – 5 Dec 2026"), as
+ * a count range can span more than a year and "6 Dec – 5 Dec" would read as one day.
+ */
+export function periodLabel(a: string, b: string): string {
+  return a.slice(0, 4) === b.slice(0, 4) ? spanLabel(a, b) : `${dayMonth(a)} ${a.slice(0, 4)} – ${dayMonth(b)} ${b.slice(0, 4)}`;
+}

@@ -3,7 +3,7 @@ import { computed, ref } from "vue";
 import ChartFrame from "./ChartFrame.vue";
 import type { SeriesDay } from "./SeriesChart.vue";
 import { axisBounds } from "../lib/chartScale";
-import { LINE_COLORS, bandPaths, joinedRuns, runsPath, spreadLabels } from "../lib/linesChart";
+import { LINE_COLORS, bandPaths, bridgesPath, edgeValues, foldRuns, joinedRuns, runsPath, spreadLabels, withEdges, type Edges } from "../lib/linesChart";
 import { evenAxisLabels, valueY } from "../lib/progressChart";
 
 /**
@@ -12,9 +12,12 @@ import { evenAxisLabels, valueY } from "../lib/progressChart";
  * (`LINE_GAP_DAYS`), and a value with none near it is a dot. The key is the card's stats, each with its line's colour; tapping one picks
  * its line (`focus`). A line's range is drawn only for the picked line (or the only line), in two shades as on the
  * weight chart, and the others dim. The scale counts every line's range, so picking one never moves the others.
+ *
+ * On a card that folds gaps (`folds`), a line runs on to the plot's edges through its nearest values outside the
+ * window (`edges`), and crosses a fold or a long break as a dashed bridge instead of breaking.
  */
 /** `color` keeps a line's colour when a line before it has nothing in the window; by default it follows the order. */
-export interface ChartLine { id: string; name: string; days: readonly SeriesDay[]; color?: string }
+export interface ChartLine { id: string; name: string; days: readonly SeriesDay[]; color?: string; edges?: Edges }
 
 const props = defineProps<{
   /** At most three; their order sets their colours. Every line has the same days, oldest first. */
@@ -31,6 +34,8 @@ const props = defineProps<{
   axis: (value: number) => string;
   /** Said when no line has a value in the window. */
   empty: string;
+  /** Folded gaps by day from the window's first day, those outside it too (README → Gaps fold on Home's charts). */
+  folds?: readonly { from: number; to: number }[];
 }>();
 const emit = defineEmits<{
   "update:pan": [value: number];
@@ -46,8 +51,13 @@ const xAt = (index: number) => (index + 0.5) * slot.value;
 
 const points = computed(() => shown.value.map((line) =>
   line.days.flatMap((day, index) => (day.value == null ? [] : [{ ...day, index, value: day.value }]))));
+/** With folds, each line with its values just outside the window, so it enters and leaves at the plot's edges. */
+const through = computed(() => shown.value.map((line, index) => (props.folds ? withEdges(points.value[index], line.edges) : points.value[index])));
 const scale = computed(() => {
-  const values = points.value.flat().flatMap((p) => [p.value, p.low ?? p.value, p.high ?? p.value]);
+  const values = [
+    ...points.value.flat().flatMap((p) => [p.value, p.low ?? p.value, p.high ?? p.value]),
+    ...(props.folds ? through.value.flatMap((list) => edgeValues(list, dates.value.length)) : []),
+  ];
   return values.length ? axisBounds(values) : null;
 });
 const y = (value: number) => (scale.value ? valueY(value, scale.value.lo, scale.value.hi, H) : H);
@@ -64,9 +74,10 @@ const drawn = computed(() => {
   return shown.value.map((line, index) => {
     const list = points.value[index];
     const end = ends[index];
-    const runs = joinedRuns(list);
+    const runs = props.folds ? foldRuns(through.value[index], props.folds) : joinedRuns(list);
     const ranged = (lo: "low" | "likelyLow", hi: "high" | "likelyHigh") =>
       bandPaths(runs.map((run) => run.flatMap((p) => (p[lo] != null && p[hi] != null ? [{ x: xAt(p.index), high: y(p[hi]!), low: y(p[lo]!) }] : []))));
+    const xy = runs.map((run) => run.map((p) => ({ x: xAt(p.index), y: y(p.value) })));
     const open = picked.value === line.id;
     return {
       id: line.id,
@@ -75,9 +86,10 @@ const drawn = computed(() => {
       dim: picked.value != null && picked.value !== line.id,
       outer: open ? ranged("low", "high") : "",
       inner: open ? ranged("likelyLow", "likelyHigh") : "",
-      path: runsPath(runs.map((run) => run.map((p) => ({ x: xAt(p.index), y: y(p.value) })))),
-      // A run of one has no line to draw; the end has its own dot.
-      lone: runs.flatMap((run) => (run.length === 1 && run[0] !== end ? [{ key: run[0].date, x: xAt(run[0].index), y: y(run[0].value) }] : [])),
+      path: runsPath(xy),
+      bridge: props.folds ? bridgesPath(xy) : "",
+      // A run of one has no line to draw; the end has its own dot. With folds, every run is bridged to the next.
+      lone: props.folds ? [] : runs.flatMap((run) => (run.length === 1 && run[0] !== end ? [{ key: run[0].date, x: xAt(run[0].index), y: y(run[0].value) }] : [])),
       end: end ? { x: xAt(end.index), y: y(end.value), labelY: labelY[index], text: props.format(end.value) } : null,
     };
   });
@@ -86,7 +98,8 @@ const yLabels = computed(() => {
   const s = scale.value;
   return s ? evenAxisLabels(s.lo, s.hi, s.flat).map((mark) => ({ key: String(mark), top: y(mark), text: props.axis(mark) })) : [];
 });
-const any = computed(() => points.value.some((list) => list.length > 0));
+/** Something to draw: a value in the window, or (with folds) a line passing through it. */
+const any = computed(() => points.value.some((list) => list.length > 0) || (!!props.folds && shown.value.some((line) => line.edges?.before && line.edges?.after)));
 </script>
 
 <template>
@@ -101,6 +114,7 @@ const any = computed(() => points.value.some((list) => list.length > 0));
       </template>
       <g v-for="line in drawn" :key="line.id" :opacity="line.dim ? 0.3 : 1" :data-line="line.id">
         <path :d="line.path" fill="none" :stroke="line.color" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+        <path v-if="line.bridge" :d="line.bridge" fill="none" :stroke="line.color" stroke-opacity="0.75" stroke-width="2" stroke-linecap="round" stroke-dasharray="1 5" data-line-bridge />
         <circle v-for="dot in line.lone" :key="dot.key" :cx="dot.x" :cy="dot.y" r="2.5" :fill="line.color" data-line-lone />
         <template v-if="line.end">
           <circle :cx="line.end.x" :cy="line.end.y" r="4.5" :fill="line.color" class="enddot" />

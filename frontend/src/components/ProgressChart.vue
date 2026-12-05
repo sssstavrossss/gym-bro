@@ -7,6 +7,7 @@ import { formatDecimal, int } from "../lib/format";
 import { kgTo } from "../lib/units";
 import { weightUnit } from "../state/units";
 import { evenAxisLabels, valueY, type IntakeDay } from "../lib/progressChart";
+import { bridgesPath, edgeValues } from "../lib/linesChart";
 import { trendExtent, trendShapes, type TrendSample } from "../lib/weightTrend";
 import { burnScale, burnShapes, lastBurn, measuredDays, type BurnSample } from "../lib/burnChart";
 import { barWidth, goalKind, intakeScale, LINE_WORDS, targetSteps, type ProgressPage } from "../lib/progressCard";
@@ -28,6 +29,12 @@ const props = defineProps<{
   pan: number;
   /** Weight page: a weight being typed (kg), drawn as a hollow dot on the selected day. */
   preview?: number | null;
+  /**
+   * On a card that folds gaps: the trend's nearest values outside the window (kg, at a day index from the window's
+   * first day). The trend then crosses a fresh start's gap as a dashed bridge, and runs on to the plot's edge when the
+   * window starts or ends in one, instead of stopping (README → Gaps fold on Home's charts).
+   */
+  trendEdges?: { before?: { at: number; kg: number }; after?: { at: number; kg: number } } | null;
 }>();
 const emit = defineEmits<{ "update:pan": [value: number]; span: [value: { from: string; to: string } | null] }>();
 
@@ -49,8 +56,22 @@ const trendSamples = computed<TrendSample[]>(() => props.days.map((day) => ({
   band: day.trendBandKg == null ? null : kgTo(day.trendBandKg, weightUnit()),
   measured: day.trendMeasured ?? false,
 })));
+/** The trend's values the bridges join: the window's, with the edges outside it when the window ends in a gap. */
+const trendThrough = computed(() => {
+  const edges = props.trendEdges;
+  if (!edges) return null;
+  const list = trendSamples.value.flatMap((sample, index) => (sample.trend == null ? [] : [{ index, value: sample.trend }]));
+  const at = (edge: { at: number; kg: number }) => ({ index: edge.at, value: kgTo(edge.kg, weightUnit()) });
+  if (edges.before && trendSamples.value[0]?.trend == null) list.unshift(at(edges.before));
+  if (edges.after && trendSamples.value[trendSamples.value.length - 1]?.trend == null) list.push(at(edges.after));
+  return list;
+});
 const weightScale = computed(() => {
-  const values = [...shownWeighIns.value.map((row) => row.value), ...trendExtent(trendSamples.value)];
+  const values = [
+    ...shownWeighIns.value.map((row) => row.value),
+    ...trendExtent(trendSamples.value),
+    ...(trendThrough.value ? edgeValues(trendThrough.value, n.value) : []),
+  ];
   return values.length ? axisBounds(values) : null;
 });
 function wy(value: number) {
@@ -58,6 +79,17 @@ function wy(value: number) {
   return scale ? valueY(value, scale.lo, scale.hi, H) : H;
 }
 const shapes = computed(() => trendShapes(trendSamples.value, xAt, wy));
+/** Each stretch with no trend between two values (a fresh start's gap), as one dashed step. */
+const trendBridge = computed(() => {
+  const list = trendThrough.value;
+  if (!list) return "";
+  const runs: { x: number; y: number }[][] = [];
+  list.forEach((point, i) => {
+    if (!i || point.index - list[i - 1].index > 1) runs.push([]);
+    runs[runs.length - 1].push({ x: xAt(point.index), y: wy(point.value) });
+  });
+  return bridgesPath(runs);
+});
 const weightDots = computed(() => {
   const index = new Map(props.days.map((day, i) => [day.date, i]));
   return shownWeighIns.value.flatMap((row) => {
@@ -228,6 +260,7 @@ const empty = computed(() => {
         <path v-if="shapes.outer" :d="shapes.outer" :clip-path="`url(#wplot-${uid})`" fill="var(--text-primary)" fill-opacity="0.06" data-band-outer />
         <path v-if="shapes.inner" :d="shapes.inner" :clip-path="`url(#wplot-${uid})`" fill="var(--chart-line)" fill-opacity="0.18" data-band />
         <circle v-for="dot in weightDots" :key="dot.key" :cx="dot.x" :cy="dot.y" :r="dotRadius" fill="var(--chart-line)" fill-opacity="0.4" />
+        <path v-if="trendBridge" :d="trendBridge" :clip-path="`url(#wplot-${uid})`" fill="none" stroke="var(--chart-line)" stroke-opacity="0.75" stroke-width="2" stroke-linecap="round" stroke-dasharray="1 5" data-trend-bridge />
         <path v-if="shapes.dashed" :d="shapes.dashed" fill="none" stroke="var(--chart-line)" stroke-opacity="0.75" stroke-width="2" stroke-linecap="round" stroke-dasharray="1 5" data-trend-dashed />
         <path v-if="shapes.solid" :d="shapes.solid" fill="none" stroke="var(--chart-line)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" data-trend-solid />
         <template v-if="lastTrend">

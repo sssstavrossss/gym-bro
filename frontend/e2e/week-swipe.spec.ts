@@ -114,8 +114,9 @@ test("phone home pages the week strip and matches the range pills", async ({ pag
   await expect(page.getByRole("group", { name: "This week" })).toBeVisible();
 
   await page.goto("/today");
-  const range = page.getByRole("radio", { name: "30d", exact: true });
-  const other = page.getByRole("radio", { name: "7d", exact: true });
+  const ranges = page.getByRole("region", { name: "Progress", exact: true });
+  const range = ranges.getByRole("radio", { name: "30", exact: true });
+  const other = ranges.getByRole("radio", { name: "7 days logged", exact: true });
   await expect(range).toBeChecked();
   const paint = async () => ({
     rangeBg: await range.evaluate((el) => getComputedStyle(el).backgroundColor),

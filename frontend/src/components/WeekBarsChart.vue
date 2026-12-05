@@ -2,7 +2,7 @@
 import { computed, ref } from "vue";
 import ChartFrame from "./ChartFrame.vue";
 import { axisBounds } from "../lib/chartScale";
-import { diffDays } from "../lib/dates";
+import { FOLD, placeWeeks, plotBand, type GapBand } from "../lib/folds";
 import { evenAxisLabels, valueY } from "../lib/progressChart";
 import type { WeekBar } from "../lib/trainingCard";
 
@@ -10,6 +10,9 @@ import type { WeekBar } from "../lib/trainingCard";
  * A chart card page with a bar a week (the Training numbers card's Workouts, Cardio, Records, Sets, Volume, Time),
  * drawn over the days like every other page so swiping keeps the same stretch of time. A week short of its line is
  * lighter, the line is dashed, and this week, not over yet, has an outline up to its line.
+ *
+ * Each bar sits at its week's middle, one width for all, so the bars keep their spacing as the window moves; only a
+ * week a folded gap cuts moves off the band and narrows (`placeWeeks`), and nothing draws on a band.
  */
 const props = defineProps<{
   /** Every day in the window, oldest first. */
@@ -21,6 +24,8 @@ const props = defineProps<{
   pan: number;
   axis: (value: number) => string;
   empty: string;
+  /** Folded gaps in `dates` (the card draws the bands): the bars keep clear of them. */
+  folds?: readonly GapBand[];
 }>();
 const emit = defineEmits<{ "update:pan": [value: number]; span: [value: { from: string; to: string } | null] }>();
 
@@ -36,27 +41,30 @@ const scale = computed(() => {
 const y = (value: number) => (scale.value ? valueY(value, scale.value.lo, scale.value.hi, H) : H);
 
 const drawn = computed(() => {
-  const first = props.dates[0];
-  if (!first) return [];
-  return props.bars.map((bar) => {
-    const from = Math.max(0, diffDays(bar.start, first) * slot.value);
-    const to = Math.min(W.value, (diffDays(bar.start, first) + 7) * slot.value);
-    // The middle of the week's days in the window, so a week cut by the window's start or end still shows.
-    const middle = (from + to) / 2;
-    const width = Math.max(2, Math.min(14, (to - from) * 0.55));
+  const px = slot.value;
+  if (!props.dates.length || !px) return [];
+  const cfg = FOLD.bars;
+  const width = Math.max(cfg.minPx, Math.min(cfg.maxPx, 7 * px * cfg.ofWeek)) / px;
+  const bands = (props.folds ?? []).map((fold) => plotBand(fold, px));
+  const byStart = new Map(props.bars.map((bar) => [bar.start, bar]));
+  return placeWeeks(props.bars.map((bar) => bar.start), props.dates, bands, width, cfg.clearPx / px, cfg.apartPx / px, cfg.minPx / px).map((week) => {
+    const bar = byStart.get(week.start)!;
     // Bars stand on the zero line, which sits a little above the plot's foot; a week with nothing has no bar.
     const base = y(0);
     const top = Math.min(base, y(bar.value));
+    // Cut by the plot's ends (placeWeeks lets an edge bar run past them rather than come near its neighbour).
+    const left = Math.max(0, week.x * px);
+    const right = Math.min(W.value, (week.x + week.w) * px);
     return {
       key: bar.start,
-      x: middle - width / 2,
-      width,
+      x: left,
+      width: Math.max(0, right - left),
       top,
       height: Math.max(0, base - top),
       met: bar.met,
       line: bar.target == null ? null : y(bar.target),
-      from,
-      to,
+      from: week.from * px,
+      to: week.to * px,
       ghost: bar.now && bar.target != null && bar.value < bar.target ? { top: y(bar.target), height: Math.max(0, top - y(bar.target)) } : null,
     };
   });
@@ -74,8 +82,8 @@ const yLabels = computed(() => {
   >
     <template v-for="bar in drawn" :key="bar.key">
       <line v-if="bar.line != null" :x1="bar.from" :x2="bar.to" :y1="bar.line" :y2="bar.line" class="tline" data-week-line />
-      <rect v-if="bar.height > 0" :x="bar.x" :width="bar.width" :y="bar.top" :height="bar.height" rx="3" :class="['bar', bar.met ? 'met' : 'short']" :data-week-bar="bar.key" />
-      <rect v-if="bar.ghost" :x="bar.x" :width="bar.width" :y="bar.ghost.top" :height="bar.ghost.height" rx="3" class="ghost" data-week-ghost />
+      <rect v-if="bar.height > 0 && bar.width > 0" :x="bar.x" :width="bar.width" :y="bar.top" :height="bar.height" rx="3" :class="['bar', bar.met ? 'met' : 'short']" :data-week-bar="bar.key" />
+      <rect v-if="bar.ghost && bar.width > 0" :x="bar.x" :width="bar.width" :y="bar.ghost.top" :height="bar.ghost.height" rx="3" class="ghost" data-week-ghost />
     </template>
   </ChartFrame>
 </template>

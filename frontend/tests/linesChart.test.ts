@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { LINE_COLORS, LINE_GAP_DAYS, bandPath, bandPaths, carriedForward, joinedRuns, likelyRange, nextFocus, runsPath, spreadLabels } from "../src/lib/linesChart";
+import {
+  LINE_COLORS, LINE_GAP_DAYS, bandPath, bandPaths, bridgesPath, carriedForward, edgeValues, foldRuns, joinedRuns, likelyRange, nextFocus, runsPath,
+  spreadLabels, withEdges,
+} from "../src/lib/linesChart";
 import { FRESH_START_GAP_DAYS } from "../src/lib/progressWindow";
 import { NUMBERS } from "../src/lib/trainingNumbers";
 
@@ -65,5 +68,21 @@ describe("linesChart", () => {
     expect(nextFocus(null, "a")).toBe("a");
     expect(nextFocus("a", "b")).toBe("b");
     expect(nextFocus("a", "a")).toBeNull();
+  });
+
+  it("with folds, breaks a line where a fold lies between two values, to be bridged", () => {
+    const points = [{ date: "2026-05-20", index: 0 }, { date: "2026-05-27", index: 3 }, { date: "2026-06-05", index: 8 }, { date: "2026-06-08", index: 9 }];
+    // A fold over days 4–7 lies between the second and third values, though they are only 9 days apart.
+    expect(foldRuns(points, [{ from: 4, to: 7 }]).map((run) => run.length)).toEqual([2, 2]);
+    expect(foldRuns(points, []).map((run) => run.length)).toEqual([4]);
+    expect(bridgesPath([[{ x: 0, y: 1 }, { x: 2, y: 3 }], [{ x: 10, y: 5 }]])).toBe("M2.0 3.0L10.0 5.0");
+  });
+
+  it("runs a line through its values outside the window, and scales to where it crosses the window's edges", () => {
+    const points = [{ date: "2026-05-10", index: 2, value: 10 }];
+    const through = withEdges(points, { before: { at: -2, date: "2026-05-06", value: 6 }, after: { at: 6, date: "2026-05-14", value: 14 } });
+    expect(through.map((point) => point.index)).toEqual([-2, 2, 6]);
+    // The window is 4 days: its edges are at −0.5 and 3.5.
+    expect(edgeValues(through, 4)).toEqual([7.5, 11.5]);
   });
 });
