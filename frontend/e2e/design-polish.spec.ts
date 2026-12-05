@@ -531,7 +531,11 @@ test("large text keeps the close button, units, and the info hit target", async 
       expect(box.height).toBeGreaterThanOrEqual(44);
       widths.push(box.width);
     }
-    expect(Math.max(...widths) - Math.min(...widths)).toBeLessThanOrEqual(1);
+    // "7 days logged" takes the room its words need and the counts after it share the rest equally (stacked at the
+    // largest sizes, all full width).
+    const counts = widths.slice(1);
+    expect(widths[0]).toBeGreaterThanOrEqual(Math.max(...counts) - 1);
+    expect(Math.max(...counts) - Math.min(...counts)).toBeLessThanOrEqual(1);
     expect(widths.every((width) => width >= 44)).toBe(true);
   }
 
