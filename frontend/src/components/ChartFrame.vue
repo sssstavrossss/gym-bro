@@ -1,8 +1,10 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { dayMonth } from "../lib/dates";
+import { axisLabels, FOLDS_KEY } from "../lib/folds";
+import { textWidth } from "../lib/textWidth";
 import { chartLayout, monthTicks, visibleSpan } from "../lib/progressCard";
-import { Y_COLUMN } from "../lib/useChartHold";
+import { PLOT_H, Y_COLUMN } from "../lib/useChartHold";
 
 /**
  * The frame every chart card chart draws in (ProgressChart, SeriesChart): one slot a day across the exact pixel
@@ -10,6 +12,9 @@ import { Y_COLUMN } from "../lib/useChartHold";
  * being read marked under the axis. "All" past six months is drawn at the 6-month scale and scrolls sideways inside
  * the frame; the y labels stay put and both edges fade while there is more to see. The drawing goes in the slot,
  * which gets the width, the plot's height and each day's x.
+ *
+ * In a card that folds gaps (it provides FOLDS_KEY), the dates row leaves the folds out, keeps every label whole
+ * inside the plot, and marks a new year with a dashed line up the plot and the year beside it (`axisLabels`).
  */
 const props = defineProps<{
   dates: readonly string[];
@@ -31,7 +36,7 @@ const emit = defineEmits<{
   width: [value: number];
 }>();
 
-const H = 140;
+const H = PLOT_H;
 const LABELS = 20;
 const view = ref<HTMLElement | null>(null);
 const viewWidth = ref(0);
@@ -45,8 +50,12 @@ function xAt(index: number) {
   return (index + 0.5) * slot.value;
 }
 
+/** The window's folds, when the card folds gaps. */
+const folds = inject(FOLDS_KEY, null);
+const foldAxis = computed(() => (folds ? axisLabels(props.dates, W.value, folds.value, props.range === "6m" || props.range === "all", (text) => textWidth(text)) : null));
 const xLabels = computed(() => {
   const list = props.dates;
+  if (foldAxis.value) return foldAxis.value.labels.map((label) => ({ key: label.key, x: label.x, text: label.text, anchor: "start" }));
   if (!list.length || W.value <= 0) return [];
   if (props.range === "6m" || props.range === "all") {
     return monthTicks(list, W.value).map((tick) => ({ key: tick.text + tick.index, x: xAt(tick.index), text: tick.text, anchor: "middle" }));
@@ -126,6 +135,7 @@ watch(() => props.pan, () => {
       <div ref="view" class="view" :class="{ scroll: layout.scrollable }" data-chart-view @scroll.passive="onScroll">
         <svg v-if="W > 0 && !empty" :width="W" :height="H + LABELS" :viewBox="`0 0 ${W} ${H + LABELS}`" class="fig" role="img" :aria-label="`${title} chart`">
           <line v-for="label in yLabels" :key="label.key" x1="0" :x2="W" :y1="label.top" :y2="label.top" stroke="var(--text-primary)" stroke-opacity="0.07" />
+          <line v-for="x in foldAxis?.lines ?? []" :key="`year${x}`" :x1="x" :x2="x" y1="0" :y2="H + LABELS" class="yline" data-year-line />
           <slot :w="W" :h="H" :xAt="xAt" :slotWidth="slot" />
           <circle v-if="marker != null" :cx="marker" :cy="H + 3" r="2.2" fill="var(--text-primary)" data-selected-day />
           <text v-for="label in xLabels" :key="label.key" :x="label.x" :y="H + LABELS - 3" :text-anchor="label.anchor" class="tag">{{ label.text }}</text>
@@ -149,6 +159,7 @@ watch(() => props.pan, () => {
 .view.scroll { overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
 .view.scroll::-webkit-scrollbar { display: none; }
 .fig { display: block; }
+.yline { stroke: color-mix(in srgb, var(--text-tertiary) 70%, transparent); stroke-width: 1; stroke-dasharray: 3 3; }
 .fig :deep(.tag), .tag { font-size: 10.5px; fill: var(--text-tertiary); font-family: inherit; }
 .fig :deep(.pill) { font-size: 10.5px; font-weight: 700; fill: var(--text-primary); font-family: inherit; font-variant-numeric: tabular-nums; }
 .ylabs { position: relative; }

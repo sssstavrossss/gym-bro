@@ -7,6 +7,8 @@ import type { ChartWindow } from "./useChartWindow";
 export const HOLD_MS = 260;
 /** The y labels' column on the chart's right (ChartFrame.vue). */
 export const Y_COLUMN = 34;
+/** The plot's height, under the dates row (ChartFrame.vue). */
+export const PLOT_H = 140;
 
 export interface Readout { x: number; label: number; text: string; date: string }
 

@@ -136,12 +136,13 @@ test("home title, progress pickers, and remembered metric", async ({ page }) => 
   await expect(main.getByText(/fasting/i)).toHaveCount(0);
   const progress = page.getByRole("region", { name: "Progress", exact: true });
   await expect(progress.locator("[data-progress-title]")).toHaveText("Weight");
-  await expect(page.getByRole("radio", { name: "30d", exact: true })).toBeChecked();
+  await expect(progress.getByRole("radio", { name: "30", exact: true })).toBeChecked();
   const chart = page.getByRole("img", { name: "Weight chart" });
   await expect(chart).toBeVisible();
   await expect(page.locator("[data-home-summary]")).toContainText("latest 83.6");
   await expect(page.getByText("Daily averages")).toHaveCount(0);
-  // One range switch inside the card: five equal segments, a 30px face with 44px tap areas.
+  // One range switch inside the card: five segments, a 30px face with 44px tap areas. The first names what the ranges
+  // count ("7 days logged") and takes the room its words need; the other four share the rest equally.
   const seg = await progress.getByRole("radiogroup", { name: "Chart range" }).evaluate((row) => {
     const box = row.getBoundingClientRect();
     const card = row.closest(".card")!.getBoundingClientRect();
@@ -154,7 +155,9 @@ test("home title, progress pickers, and remembered metric", async ({ page }) => 
   expect(seg.height).toBeGreaterThanOrEqual(44);
   expect(seg.inside).toBe(true);
   expect(seg.widths).toHaveLength(5);
-  expect(Math.max(...seg.widths) - Math.min(...seg.widths)).toBeLessThanOrEqual(1);
+  const rest = seg.widths.slice(1);
+  expect(Math.max(...rest) - Math.min(...rest)).toBeLessThanOrEqual(1);
+  expect(seg.widths[0]).toBeGreaterThan(rest[0]);
   // The numbers under each chart sit centred in their column.
   const aligned = await page.locator("[data-home-summary] .cell").evaluateAll((cells) => cells.map((cell) => getComputedStyle(cell).textAlign));
   expect(aligned.every((value) => value === "center")).toBe(true);
@@ -205,7 +208,7 @@ test("home title, progress pickers, and remembered metric", async ({ page }) => 
   await expect(page.getByText("Loading progress…")).toHaveCount(0);
   const period = page.locator(".home-progress .period");
   const thirty = await period.innerText();
-  const rangeButton = page.getByRole("radio", { name: "7d", exact: true });
+  const rangeButton = progress.getByRole("radio", { name: "7 days logged", exact: true });
   await rangeButton.scrollIntoViewIfNeeded();
   const before = await page.locator(".scroller").first().evaluate((node) => node.scrollTop);
   await rangeButton.click();
@@ -218,7 +221,7 @@ test("home title, progress pickers, and remembered metric", async ({ page }) => 
 
   await page.reload();
   await expect(progress.locator("[data-progress-title]")).toHaveText("Protein");
-  await expect(page.getByRole("radio", { name: "7d", exact: true })).toBeChecked();
+  await expect(progress.getByRole("radio", { name: "7 days logged", exact: true })).toBeChecked();
 });
 
 test("the Burn page draws the daily burn over the BMR, with today's numbers", async ({ page }) => {

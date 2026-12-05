@@ -30,14 +30,14 @@ async function touch(target: Locator, type: "touchstart" | "touchmove" | "touche
 
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
-/** A new account with weigh-ins 7 and 2 days ago, on 7d and the given page. */
+/** A new account with a weigh-in each of the last 8 days, on "7 days logged" and the given page. */
 async function setup(page: Page, startPage: number) {
   const oid = `e2e-progress-slide-${Date.now()}-${test.info().project.name}`;
   await page.goto("/");
   const when = await clock(page);
-  // Weigh-ins 7 and 2 days ago: 8 days of history, so 7d can move back one day and every longer range fits it whole.
-  // (Food can't be logged before setup and a new weigh-in goes back at most 7 days.)
-  for (const [ago, kg] of [[7, 84.0], [2, 83.6]]) {
+  // A weigh-in each of the last 8 days: 8 days with something in them, so "7 days logged" can move back one day and
+  // every longer range fits it whole. (Food can't be logged before setup and a new weigh-in goes back at most 7 days.)
+  for (const [ago, kg] of [[7, 84.0], [6, 83.9], [5, 83.9], [4, 83.8], [3, 83.8], [2, 83.6], [1, 83.6], [0, 83.5]]) {
     const saved = await page.request.put(`/api/weigh-ins/${shift(when.today, -ago)}`, { headers: headers(oid), data: { kg, timeZone: when.zone } });
     expect(saved.ok(), await saved.text()).toBeTruthy();
   }
@@ -50,8 +50,8 @@ async function setup(page: Page, startPage: number) {
     },
   });
   expect(profile.ok(), await profile.text()).toBeTruthy();
-  // 1y is the history up to a year: here, from the first weigh-in.
-  const year = await (await page.request.get("/api/progress?range=1y", { headers: headers(oid) })).json();
+  // All is the history: here, from the first weigh-in.
+  const year = await (await page.request.get("/api/progress?range=all", { headers: headers(oid) })).json();
   expect(year.from).toBe(shift(when.today, -7));
   expect(year.days).toHaveLength(8);
   await page.addInitScript(([id, at]) => {
@@ -88,15 +88,15 @@ test("the progress card moves through time on its strip and by holding the chart
   const back = await period.innerText();
 
   // A range longer than the history fits it: the box covers the whole strip and nothing moves. The card keeps its height.
-  await progress.getByRole("radio", { name: "30d", exact: true }).click();
+  await progress.getByRole("radio", { name: "30", exact: true }).click();
   await expect(strip).toHaveAttribute("aria-disabled", "true");
   await expect(period).toBeDisabled();
   expect(await height()).toBe(tall);
   await progress.getByRole("radio", { name: "All", exact: true }).click();
   await expect(strip).toHaveAttribute("aria-disabled", "true");
   expect(await height()).toBe(tall);
-  // Back on 7d, the stretch that was in view is in view again.
-  await progress.getByRole("radio", { name: "7d", exact: true }).click();
+  // Back on 7 days logged, the stretch that was in view is in view again.
+  await progress.getByRole("radio", { name: "7 days logged", exact: true }).click();
   await expect(period).toHaveText(back);
 
   // The dates bring it back to now.
@@ -118,7 +118,7 @@ test("the progress card moves through time on its strip and by holding the chart
   await page.keyboard.press("Home");
   await expect(period).toHaveText(back);
   await page.reload();
-  await expect(progress.getByRole("radio", { name: "7d", exact: true })).toBeChecked();
+  await expect(progress.getByRole("radio", { name: "7 days logged", exact: true })).toBeChecked();
   await expect(period).toHaveText(now);
 
   // Hold the chart, then drag right: the chart follows a day at a time and reads out the day under the finger.
@@ -151,7 +151,7 @@ test("a food log fetches only the week around it, compressed, and the card shows
   const logged = calories.locator(".cell").filter({ hasText: "Logged" });
   await expect(logged.locator("[data-num]")).toHaveText("0 days");
   await expect.poll(() => asked.length).toBe(1);
-  expect(asked[0].url).toContain("range=1y");
+  expect(asked[0].url).toContain("range=all");
   // Behind the dev proxy as in production, JSON comes back compressed.
   expect(["br", "gzip"]).toContain(asked[0].encoding);
 
@@ -165,6 +165,6 @@ test("a food log fetches only the week around it, compressed, and the card shows
 
   await expect(logged.locator("[data-num]")).toHaveText("1 day");
   await expect(calories.locator(".cell").filter({ hasText: "Average" }).locator("[data-num]")).toHaveText("900");
-  // Just today's week again, not the whole year.
+  // Just today's week again, not the whole history.
   expect(asked.slice(1).map((row) => new URL(row.url).search)).toEqual(["?range=7d"]);
 });

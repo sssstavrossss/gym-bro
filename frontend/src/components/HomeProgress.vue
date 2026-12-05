@@ -5,11 +5,12 @@ import Icon from "./Icon.vue";
 import ProgressChart from "./ProgressChart.vue";
 import { ApiError, getProgress, getProgressWeek, type ProgressDay, type ProgressResponse } from "../api";
 import { followPage, visiblePages } from "../lib/cardPages";
-import { dayMonth } from "../lib/dates";
+import { dayMonth, diffDays } from "../lib/dates";
+import { countLength, daysOutsideGaps, FOLD, foldForPlot, windowFolds } from "../lib/folds";
 import { formatDecimal, int } from "../lib/format";
 import { fatLimits, fatLimitsOf, sodiumLimitMg, sodiumLimitOf } from "../lib/nutrientCards";
 import type { IntakeDay } from "../lib/progressChart";
-import { fiberMinimum, goalKind, intakeStats, LINE_WORDS, PAGE_TITLES, PROGRESS_PAGES, WINDOW_DAYS, type IntakePage, type ProgressPage } from "../lib/progressCard";
+import { fiberMinimum, goalKind, intakeStats, LINE_WORDS, PAGE_TITLES, PROGRESS_PAGES, type IntakePage, type ProgressPage } from "../lib/progressCard";
 import { lineStrip, patchIntake, patchWindows, weekBarStrip, weightWindow, type StripShape } from "../lib/progressWindow";
 import { useChartHold } from "../lib/useChartHold";
 import { useChartWindow } from "../lib/useChartWindow";
@@ -28,7 +29,12 @@ const rangeKey = "gymbro-home-range";
 const pageKey = "gymbro-home-progress-page";
 const ranges = ["7d", "30d", "90d", "6m", "all"] as const;
 type Range = (typeof ranges)[number];
-const rangeLabels: Record<Range, string> = { "7d": "7d", "30d": "30d", "90d": "90d", "6m": "6m", all: "All" };
+/**
+ * Each range counts days with something in them (food logged or a weigh-in), not calendar days, since gaps fold
+ * (README → Gaps fold on Home's charts). The keys stay the old ones, so a saved range carries over.
+ */
+const rangeLabels: Record<Range, string> = { "7d": "7 days logged", "30d": "30", "90d": "90", "6m": "180", all: "All" };
+const COUNTS: Partial<Record<Range, number>> = { "7d": 7, "30d": 30, "90d": 90, "6m": 180 };
 
 function readRange(): Range {
   try {
@@ -76,23 +82,48 @@ const start = computed(() => followPage(page.value, pages.value));
 const card = ref<{ go: (index: number, behavior?: ScrollBehavior) => void } | null>(null);
 const data = ref<ProgressResponse | null>(null);
 const failed = ref(false);
+/** A day the ranges count: food logged or a weigh-in. 14 days or more without one fold. */
+const weighedDates = computed(() => new Set((data.value?.weight.weighIns ?? []).map((row) => row.date)));
+const counted = (day: ProgressDay) => day.logged || weighedDates.value.has(day.date);
+const folded = computed(() => {
+  const n = COUNTS[range.value];
+  return foldForPlot(data.value?.days ?? [], (day) => !counted(day), (list) => (n ? countLength(list, counted, n, 0) ?? list.length : list.length));
+});
 /** The window in view (the strip, or a held drag on the chart). Not saved: a reload or leaving Today starts at now. */
-const win = useChartWindow<ProgressDay>(() => data.value?.days ?? [], range);
+const win = useChartWindow<ProgressDay>(() => folded.value.days, range, (offset) => countLength(folded.value.days, counted, COUNTS[range.value], offset));
 const { pan, span, length, stripSpanDays, stripDays, shownOffset, days, first, last, periodText } = win;
+/** The window's calendar days, which a folded window has more of than it shows. */
+const calendarDays = computed(() => (first.value && last.value ? diffDays(last.value, first.value) + 1 : 0));
+/** All fits the plot, at the 6-month scale (months on the axis) when it's long, else the 30-day one. */
+/** The window's days outside its folded gaps, which the stats count. */
+const shownDays = computed(() => daysOutsideGaps(first.value, last.value, folded.value.folds));
+const axisRange = computed(() => (calendarDays.value > FOLD.allMonthsOver ? "6m" : "30d"));
+const folds = computed(() => windowFolds(folded.value.folds, folded.value.days.length, stripSpanDays.value, length.value, shownOffset.value, days.value.length));
+/** The trend's nearest values outside the window, so it runs on to the plot's edges across a gap. */
+const trendEdges = computed(() => {
+  const all = folded.value.days;
+  const from = all.length - shownOffset.value - days.value.length;
+  const to = from + days.value.length;
+  let before: { at: number; kg: number } | undefined;
+  for (let i = from - 1; i >= 0; i--) if (all[i].trendKg != null) { before = { at: i - from, kg: all[i].trendKg! }; break; }
+  let after: { at: number; kg: number } | undefined;
+  for (let i = to; i < all.length; i++) if (all[i].trendKg != null) { after = { at: i - from, kg: all[i].trendKg! }; break; }
+  return { before, after };
+});
 let requestId = 0;
 /** Days a log change touched that the card hasn't fetched again yet (kept when offline, tried on the next change). */
 const stale = new Set<string>();
 
 /**
- * One load serves every range: a year (1y) for the fixed ranges, everything for All. Each window is sliced out of it,
- * so moving through time needs no request.
+ * One load serves every range: everything, since a count range (and the gaps folded out of it) can reach back more
+ * than a year. Each window is sliced out of it, so moving through time needs no request.
  */
 async function load() {
   const id = ++requestId;
   const covered = [...stale];
   failed.value = false;
   try {
-    const next = await getProgress(range.value === "all" ? "all" : "1y");
+    const next = await getProgress("all");
     if (id !== requestId) return;
     data.value = next;
     for (const date of covered) stale.delete(date);
@@ -104,12 +135,6 @@ async function load() {
   }
 }
 
-/** A year doesn't hold all of a longer history. */
-const partial = computed(() => {
-  const loaded = data.value;
-  return !!loaded && loaded.range !== "all" && loaded.earliest != null && loaded.from > loaded.earliest;
-});
-
 function pickRange(value: string) {
   if (value === range.value || !(ranges as readonly string[]).includes(value)) return;
   win.setRange(value);
@@ -118,7 +143,6 @@ function pickRange(value: string) {
   } catch {
     // The pick still applies for this visit.
   }
-  if (value === "all" && partial.value) void load();
 }
 
 function onPage(index: number) {
@@ -215,7 +239,7 @@ function statsOf(item: ProgressPage): ChartStat[] {
     return [
       { label: "Trend", value: trend == null ? "–" : wtUnit(trend), sub: latest == null ? "no weigh-in" : `${band}latest ${wt(latest)}` },
       { label: "Rate", ...rateStat(now ? now.rateKgPerWeek : at.rateKgPerWeek, weightUnit()) },
-      { label: "Weigh-ins", value: String(at.count), sub: `in ${days.value.length} days` },
+      { label: "Weigh-ins", value: String(at.count), sub: `in ${shownDays.value} days` },
     ];
   }
   if (item === "burn") {
@@ -240,7 +264,7 @@ function statsOf(item: ProgressPage): ChartStat[] {
   return [
     { label: "Average", value: stats.average == null ? "–" : `${int(stats.average)}${unit}`, sub: averageSub },
     { label: HIT_LABEL[kind], value: `${stats.hit} ${stats.hit === 1 ? "day" : "days"}`, sub: kind === "target" ? "within ±10%" : `of ${stats.logged} logged` },
-    { label: "Logged", value: `${stats.logged} ${stats.logged === 1 ? "day" : "days"}`, sub: `of ${stats.total}` },
+    { label: "Logged", value: `${stats.logged} ${stats.logged === 1 ? "day" : "days"}`, sub: `of ${shownDays.value}` },
   ];
 }
 /** The burn in effect on the last day of `list` that has one. */
@@ -252,14 +276,14 @@ function burnOn(list: readonly ProgressDay[]) {
   return null;
 }
 
-/** Hold the chart, then drag: the day under the finger is read out. Not while All scrolls sideways itself. */
+/** Hold the chart, then drag: the day under the finger is read out. All fits the plot, so it holds too. */
 const { held, readout, chartRef, end: endHold } = useChartHold(
   win,
   (item, index) => {
     const day = days.value[index];
     return day ? { date: day.date, text: readoutText(item as ProgressPage, day) } : null;
   },
-  () => range.value !== "all" || days.value.length <= WINDOW_DAYS,
+  () => true,
 );
 function readoutText(item: ProgressPage, day: ProgressDay) {
   const date = dayMonth(day.date);
@@ -306,6 +330,9 @@ onBeforeUnmount(() => {
     :held="held"
     :readout="readout"
     :chart-ref="chartRef"
+    :chart-folds="folds.chart"
+    :strip-folds="folds.strip"
+    :fold-row="folded.folds.length > 0"
     @update:range="pickRange"
     @now="win.backToNow"
     @page="onPage"
@@ -328,12 +355,13 @@ onBeforeUnmount(() => {
         v-model:pan="pan"
         :page="item"
         :title="PAGE_TITLES[item]"
-        :range="range"
+        :range="axisRange"
         :days="days"
         :intake="item === 'weight' || item === 'burn' ? [] : intake[item]"
         :weigh-ins="shownWeighIns"
         :selected="readout?.date ?? props.selected"
         :unit="unitOf(item)"
+        :trend-edges="trendEdges"
         @span="span = $event"
       />
     </template>

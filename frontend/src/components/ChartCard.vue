@@ -1,10 +1,12 @@
 <script setup lang="ts" generic="P extends string">
-import { ref } from "vue";
+import { computed, onBeforeUnmount, provide, ref } from "vue";
 import ProgressStrip from "./ProgressStrip.vue";
 import Segmented from "./Segmented.vue";
 import SwipePanels from "./SwipePanels.vue";
+import { FOLD, foldCssVars, FOLDS_KEY, placeGapTags, plotBand, type Fold } from "../lib/folds";
 import type { StripShape } from "../lib/progressWindow";
-import type { Readout } from "../lib/useChartHold";
+import { fontsReady, textWidth } from "../lib/textWidth";
+import { PLOT_H, Y_COLUMN, type Readout } from "../lib/useChartHold";
 
 /**
  * A chart card (README → Progress on Home): the title with the dates in view, a range row, and swipeable pages, each a
@@ -14,6 +16,10 @@ import type { Readout } from "../lib/useChartHold";
  * The head is one line that never changes height from page to page: the title and the dates shorten with "…", and
  * whatever sits beside them (a page's ⓘ, tools, the action) overhangs the line instead of growing it. Slotted tools
  * and actions overhang it themselves (a .btn.sm does; see .offc in HomeProgress.vue).
+ *
+ * A card that folds gaps (README → Gaps fold on Home's charts) passes its folds: each draws as a band under the
+ * drawing with its length inside, its dates go in a row over the plot (`placeGapTags`), the strip draws them too, and
+ * the charts' frames get them (FOLDS_KEY) for the dates row.
  */
 /**
  * A number under the chart. On a page of several lines each stat is a line's: `color` is its swatch, so the stats are
@@ -54,6 +60,11 @@ const props = defineProps<{
   held: boolean;
   readout: Readout | null;
   chartRef: (page: P) => (el: unknown) => void;
+  /** Folded gaps in the window (by day in its `length` days) and in the strip; none on a card that doesn't fold. */
+  chartFolds?: readonly Fold[];
+  stripFolds?: readonly Fold[];
+  /** The card has gaps somewhere in its history: the row over the plot that holds their dates is there. */
+  foldRow?: boolean;
 }>();
 const emit = defineEmits<{
   "update:range": [value: string];
@@ -76,6 +87,34 @@ defineSlots<{
 }>();
 
 const panels = ref<InstanceType<typeof SwipePanels> | null>(null);
+
+// Folded gaps. The charts' frames read the window's folds for their dates row.
+if (props.chartFolds) provide(FOLDS_KEY, computed(() => props.chartFolds ?? []));
+/** The plot's width (the chart less its y labels), measured, for the bands and the dates over them. */
+const plotW = ref(0);
+let observer: ResizeObserver | null = null;
+function watchPlot(el: unknown) {
+  if (!(el instanceof HTMLElement) || observer || typeof ResizeObserver === "undefined") return;
+  observer = new ResizeObserver(() => { if (el.clientWidth) plotW.value = el.clientWidth; });
+  observer.observe(el);
+}
+onBeforeUnmount(() => observer?.disconnect());
+const row = computed(() => (props.foldRow ? FOLD.tags.rowPx : 0));
+const foldVars = { ...foldCssVars(), "--plot": `${PLOT_H}px`, "--ycol": `${Y_COLUMN}px` };
+/** Each band on the plot, in px: centred on its folded days, at its own width (one of three, by how long the gap was). */
+const bands = computed(() => {
+  const perDay = plotW.value / Math.max(1, props.length);
+  return (props.chartFolds ?? []).map((fold) => {
+    const span = plotBand(fold, perDay);
+    return { key: `${fold.start}`, short: fold.short, left: span.from * perDay, width: (span.to - span.from) * perDay };
+  });
+});
+/** The dates row over the plot. */
+const dateTags = computed(() => {
+  void fontsReady.value;
+  if (!props.length || !plotW.value) return [];
+  return placeGapTags((props.chartFolds ?? []).map((fold) => ({ ...fold, key: fold.start })), plotW.value / props.length, plotW.value, (text) => textWidth(text));
+});
 defineExpose({ go: (index: number, behavior?: ScrollBehavior) => panels.value?.go(index, behavior) });
 </script>
 
@@ -96,7 +135,7 @@ defineExpose({ go: (index: number, behavior?: ScrollBehavior) => panels.value?.g
       <slot name="action" />
     </div>
 
-    <Segmented size="compact" label="Chart range" class="full ranges" :model-value="range" :options="[...ranges]" @update:model-value="emit('update:range', $event)" />
+    <Segmented size="compact" label="Chart range" class="full ranges" :class="{ counts: chartFolds }" :model-value="range" :options="[...ranges]" @update:model-value="emit('update:range', $event)" />
 
     <p v-if="message" class="t-body c2 msg">{{ message }}</p>
     <SwipePanels
@@ -113,14 +152,30 @@ defineExpose({ go: (index: number, behavior?: ScrollBehavior) => panels.value?.g
       @settings="emit('settings')"
     >
       <div v-for="(item, index) in pages" :key="item" class="ppage" :data-page="item" role="group" :aria-label="names[index]" :aria-hidden="item === page ? undefined : 'true'">
-        <div :ref="chartRef(item)" class="chartwrap" :class="{ held: held && item === page }" data-progress-chart>
+        <div :ref="chartRef(item)" class="chartwrap" :class="{ held: held && item === page, folding: chartFolds }" :style="chartFolds ? { paddingTop: `${row}px`, ...foldVars } : undefined" data-progress-chart>
+          <template v-if="chartFolds">
+            <!-- Under the drawing, so a last value's pill or a line crossing a short gap reads over them. -->
+            <div v-if="plotW" class="folds" :style="{ top: `${row}px` }" aria-hidden="true">
+              <span v-for="band in bands" :key="band.key" class="fold" :style="{ left: `${band.left}px`, width: `${band.width}px` }" data-fold />
+            </div>
+            <div class="plotbox" :ref="watchPlot" aria-hidden="true" />
+          </template>
           <slot name="chart" :page="item" />
+          <template v-if="chartFolds && plotW">
+            <!-- Each gap's length in its band, read bottom to top as on the strip. -->
+            <div class="flens" :style="{ top: `${row}px` }" aria-hidden="true">
+              <span v-for="band in bands" :key="band.key" class="flen" :style="{ left: `${band.left + band.width / 2}px` }" data-gap-length>{{ band.short }}</span>
+            </div>
+            <div class="gapdates" aria-hidden="true">
+              <span v-for="tag in dateTags" :key="tag.key" class="gdate" :style="{ left: `${tag.left}px`, width: `${tag.width}px` }" data-gap-dates>{{ tag.text }}</span>
+            </div>
+          </template>
           <template v-if="readout && item === page">
             <span class="xline" :style="{ left: `${readout.x}px` }" aria-hidden="true" />
             <span class="t-capn readout" :style="{ left: `${readout.label}px` }" data-progress-readout>{{ readout.text }}</span>
           </template>
         </div>
-        <ProgressStrip :shape="strips[item]" :span="stripSpan" :length="length" :offset="offset" :label="period" @move="emit('move', $event)" />
+        <ProgressStrip :folds="stripFolds" :shape="strips[item]" :span="stripSpan" :length="length" :offset="offset" :label="period" @move="emit('move', $event)" />
         <div class="pstats" v-bind="statsAttrs?.(item) ?? {}">
           <component
             :is="stat.line ? 'button' : 'div'" v-for="stat in stats(item)" :key="stat.label" class="cell"
@@ -151,8 +206,10 @@ defineExpose({ go: (index: number, behavior?: ScrollBehavior) => panels.value?.g
 .pbtn.moved { color: var(--text-primary); }
 /* The ⓘ's 44px target is centred on the title and overhangs the line, as a .btn.sm does, so it takes no height. */
 .over { display: inline-flex; align-items: center; flex: none; margin-block: calc((var(--control-hit) - 1rem) / -2); margin-inline: -10px -12px; }
-/* Five equal ranges, even when a label is wider. */
+/* Equal ranges, even when a label is wider; a first range that names its unit ("7 workouts") takes the room its words need. */
 .ranges :deep(.seg-btn) { flex: 1 1 0; min-width: 0; }
+.ranges.counts :deep(.seg-btn) { min-width: var(--control-hit); }
+.ranges.counts :deep(.seg-btn:first-child) { flex: 0 0 auto; padding-inline: var(--space-m); }
 .msg { margin: 0; min-height: 200px; display: flex; align-items: center; justify-content: center; }
 .ppage { display: flex; flex-direction: column; gap: var(--space-m); min-width: 0; }
 .pstats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
@@ -171,6 +228,18 @@ defineExpose({ go: (index: number, behavior?: ScrollBehavior) => panels.value?.g
 /* A long press on the chart must not select text or open the callout. Held, it tints so the hold reads. */
 .chartwrap { position: relative; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; border-radius: var(--radius-s); transition: background-color .15s; }
 .chartwrap.held { background: color-mix(in srgb, var(--color-surface-2) 70%, transparent); }
+/* Folded gaps: the bands sit under the drawing (z-index −1 inside the chart), with dashed sides. */
+.chartwrap.folding { isolation: isolate; }
+.folds, .flens, .plotbox { position: absolute; left: 0; right: var(--ycol); pointer-events: none; }
+.folds, .flens { height: var(--plot); }
+.folds { z-index: -1; }
+.plotbox { top: 0; height: 0; }
+.fold { position: absolute; top: 0; bottom: 0; background: var(--color-surface); border-inline: 1px dashed color-mix(in srgb, var(--text-tertiary) 60%, transparent); }
+.chartwrap.held .fold { background: none; }
+.flen { position: absolute; bottom: var(--fold-len-bottom); translate: -50% 0; writing-mode: vertical-rl; rotate: 180deg; padding: 3px 1px; font-size: 10px; line-height: 1; white-space: nowrap; color: var(--text-tertiary); background: var(--color-surface); border-radius: var(--radius-xs); }
+/* The row over the plot: each gap's first and last empty day either side of its band. */
+.gapdates { position: absolute; top: 0; left: 0; right: 0; height: var(--fold-row); pointer-events: none; }
+.gdate { position: absolute; top: var(--fold-tag-inset); height: calc(var(--fold-row) - 2 * var(--fold-tag-inset)); display: grid; place-items: center; font-size: 10.5px; line-height: 1; white-space: nowrap; color: var(--text-secondary); background: var(--color-surface); border-radius: var(--radius-xs); box-shadow: 0 0 0 1px color-mix(in srgb, var(--text-tertiary) 35%, transparent); font-variant-numeric: tabular-nums; }
 .xline { position: absolute; top: 0; bottom: 20px; width: 1px; background: var(--text-tertiary); pointer-events: none; }
 .readout { position: absolute; top: 2px; padding: 2px var(--space-s); border-radius: var(--radius-pill); background: var(--color-surface-2); color: var(--text-primary); white-space: nowrap; pointer-events: none; font-variant-numeric: tabular-nums; translate: -50% 0; box-shadow: 0 0 0 1px var(--color-border); }
 </style>

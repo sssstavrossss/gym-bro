@@ -1,11 +1,15 @@
 // The stretch of days a chart card shows (README → Progress on Home): the range's days, ending today or moved back by
 // the strip or a held drag. Shared by the Home Progress card and the exercise page's card (ChartCard.vue).
 import { computed, ref, type Ref } from "vue";
-import { spanLabel } from "./dates";
+import { periodLabel } from "./dates";
 import { centreOf, clampOffset, offsetForCentre, stripSpan, windowLength, windowOf } from "./progressWindow";
 
-/** `all` is every loaded day, oldest first, ending today. */
-export function useChartWindow<T extends { date: string }>(all: () => readonly T[], range: Ref<string>) {
+/**
+ * `all` is every loaded day, oldest first, ending today. `lengthAt` (a card whose ranges count, README → Gaps fold on
+ * Home's charts) gives the days that hold the range's count for a window ending `offset` days back; it's read at now,
+ * and the window keeps that width wherever it moves, so the box never grows or shrinks as it passes a gap.
+ */
+export function useChartWindow<T extends { date: string }>(all: () => readonly T[], range: Ref<string>, lengthAt?: (offset: number) => number | null) {
   /** Days the window ends before today. Not saved: a reload starts at now. */
   const offset = ref(0);
   /**
@@ -18,10 +22,10 @@ export function useChartWindow<T extends { date: string }>(all: () => readonly T
   const span = ref<{ from: string; to: string } | null>(null);
 
   const history = computed(() => all().length);
-  /** Days in the window: the range, or the history when that is shorter. */
-  const length = computed(() => windowLength(range.value, history.value));
   /** The days the strip covers: the history, a year at most for the fixed ranges. */
   const stripSpanDays = computed(() => stripSpan(range.value, history.value));
+  /** Days in the window: the range (or its count's days), or the history when that is shorter. */
+  const length = computed(() => Math.min(stripSpanDays.value, lengthAt?.(0) ?? windowLength(range.value, history.value)));
   const stripDays = computed<T[]>(() => all().slice(-stripSpanDays.value));
   const shownOffset = computed(() => clampOffset(offset.value, stripSpanDays.value, length.value));
   const days = computed<T[]>(() => windowOf(stripDays.value, length.value, shownOffset.value));
@@ -29,8 +33,8 @@ export function useChartWindow<T extends { date: string }>(all: () => readonly T
   const last = computed(() => days.value[days.value.length - 1]?.date ?? "");
   const periodText = computed(() => {
     if (!days.value.length) return "";
-    if (range.value === "all" && span.value) return spanLabel(span.value.from, span.value.to);
-    return spanLabel(first.value, last.value);
+    if (range.value === "all" && span.value) return periodLabel(span.value.from, span.value.to);
+    return periodLabel(first.value, last.value);
   });
 
   /** At most one move a frame, however fast the finger goes. */

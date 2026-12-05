@@ -3,11 +3,13 @@
 // Index and Your lifts' % lines depend on the window, so they're worked out here; everything else comes from the API.
 import type { CardLift, CardWeek, LiftPoint, RelativePoint, TrainingNumbersResponse, Vo2Point } from "../api";
 import type { SeriesDay } from "../components/SeriesChart.vue";
-import { dayMonth, diffDays, range } from "./dates";
+import { addDays, dayMonth, diffDays, range } from "./dates";
 import { formatDecimal, int, signed } from "./format";
+import { FOLD, placeWeeks, stripBand, type Span } from "./folds";
 import { lineStrip, monthStarts, STRIP_HEIGHT, type StripShape } from "./progressWindow";
 import type { ExerciseItem } from "./exercises";
-import { carriedForward } from "./linesChart";
+import { carriedForward, type Edges } from "./linesChart";
+import { awayText } from "./progression";
 import { NUMBERS, weekStart, type TrainingNumbers } from "./trainingNumbers";
 import { clock } from "./workout";
 
@@ -256,6 +258,14 @@ function weekWords(page: WeekPage, value: number): string {
   return `${int(value)} min`;
 }
 
+/**
+ * The weeks a week page's numbers count: not those wholly inside a folded gap (README → Gaps fold on Home's charts).
+ * They aren't drawn, and an average over half a year's break would say nothing about the weeks you trained.
+ */
+export function weeksOutsideGaps<T extends { start: string }>(bars: readonly T[], gaps: readonly { start: string; end: string }[]): T[] {
+  return bars.filter((bar) => !gaps.some((gap) => bar.start >= gap.start && addDays(bar.start, 6) <= gap.end));
+}
+
 /** A page's y label text. */
 export function axisText(page: TrainingPage, raw: number): string {
   // A scale's zero can come out as -0 or a hair under it, which would read "-0".
@@ -369,11 +379,12 @@ export function readoutText(page: TrainingPage, day: CardDay, week: CardWeek | n
 
 /**
  * A page's strip. A week page draws a bar a week, fainter when short of its line, with the line dashed; the others a
- * line that carries each day's last value forward, so the miniature is one line, broken where the chart's is.
+ * line that carries each day's last value forward, so the miniature is one line, broken where the chart's is. `folds`
+ * are the strip's folded gaps, in its days: the week bars keep clear of them.
  */
-export function stripOf(page: TrainingPage, strip: readonly CardDay[], weeks: readonly CardWeek[], lines: readonly string[], numbers: TrainingNumbers = NUMBERS): StripShape {
+export function stripOf(page: TrainingPage, strip: readonly CardDay[], weeks: readonly CardWeek[], lines: readonly string[], numbers: TrainingNumbers = NUMBERS, folds: readonly Span[] = []): StripShape {
   const dates = strip.map((day) => day.date);
-  if (isWeekPage(page)) return weekStrip(page, dates, weeks, numbers);
+  if (isWeekPage(page)) return weekStrip(page, dates, weeks, numbers, STRIP_HEIGHT, folds);
   let series: readonly SeriesDay[];
   if (page === "index") series = strengthIndex(strip, numbers);
   else if (page === "relative") series = relativeSeries(strip);
@@ -382,29 +393,128 @@ export function stripOf(page: TrainingPage, strip: readonly CardDay[], weeks: re
   return lineStrip(dates, carriedForward(dates, dates.map((_, index) => series[index]?.value ?? null)).map((value) => ({ value, spread: null })));
 }
 
-/** A bar a calendar week across the strip's days (x in days), scaled to the tallest week or line. */
-export function weekStrip(page: WeekPage, dates: readonly string[], weeks: readonly CardWeek[], numbers: TrainingNumbers = NUMBERS, height = STRIP_HEIGHT): StripShape {
+/**
+ * A bar a calendar week across the strip's days (x in days), scaled to the tallest week or line. Placed as on the
+ * chart (`placeWeeks`): at its week's middle, one width for all, clear of every folded gap's band, so a band's length
+ * never sits on a bar; the line runs over the week's own days.
+ */
+export function weekStrip(page: WeekPage, dates: readonly string[], weeks: readonly CardWeek[], numbers: TrainingNumbers = NUMBERS, height = STRIP_HEIGHT, folds: readonly Span[] = []): StripShape {
   const months = monthStarts(dates);
-  const first = dates[0];
-  if (!first) return { line: "", band: "", bars: [], target: "", months };
-  const shown = weeks.flatMap((week) => {
-    const from = Math.max(0, diffDays(week.start, first));
-    const to = Math.min(dates.length, diffDays(week.start, first) + 7);
-    return to > from ? [{ week, from, to, value: weekValue(page, week), target: weekTarget(page, week, numbers) }] : [];
+  if (!dates.length) return { line: "", band: "", bars: [], target: "", months };
+  const cfg = FOLD.strip;
+  const perDay = FOLD.plotW / dates.length;
+  const bands = folds.map((band) => stripBand(band, perDay));
+  const byStart = new Map(weeks.map((week) => [week.start, week]));
+  const shown = placeWeeks(weeks.map((week) => week.start), dates, bands, 7 * cfg.barOfWeek, cfg.clearPx / perDay, cfg.apartPx / perDay, cfg.minPx / perDay).map((slot) => {
+    const week = byStart.get(slot.start)!;
+    return { slot, week, value: weekValue(page, week), target: weekTarget(page, week, numbers) };
   });
   const top = Math.max(1, ...shown.map((row) => row.value * 1.05), ...shown.map((row) => (row.target ?? 0) * 1.2));
   const h = (value: number) => Number(((value / top) * (height - 3)).toFixed(2));
   const bars = shown.flatMap((row) => (row.value > 0 ? [{
-    x: row.from + (row.to - row.from > 2 ? 1 : 0),
-    w: Math.max(0.6, row.to - row.from - (row.to - row.from > 2 ? 2 : 0)),
+    x: row.slot.x,
+    w: row.slot.w,
     h: h(row.value),
     off: page === "workouts" ? !row.week.met : row.target != null && row.value < row.target,
   }] : []));
   const target = shown
-    .filter((row) => row.target != null && row.target > 0)
-    .map((row) => `M${row.from},${Number((height - h(row.target!)).toFixed(2))}H${row.to}`)
+    .filter((row) => row.target != null && row.target > 0 && row.slot.to > row.slot.from)
+    .map((row) => `M${row.slot.from},${Number((height - h(row.target!)).toFixed(2))}H${row.slot.to}`)
     .join("");
   return { line: "", band: "", bars, target, months };
+}
+
+/**
+ * A line's nearest value outside the window on each side (README → Gaps fold on Home's charts), at its day index from
+ * the window's first day, so it runs on to the plot's edges. `from` is the window's first day in `history`; `make`
+ * works a line out of some days and `has` says which days have a value. A line that counts from the window's first
+ * value (Your lifts' %) counts its edges from it too.
+ */
+export function lineEdges(history: readonly CardDay[], from: number, length: number, make: (days: CardDay[]) => readonly SeriesDay[], has: (day: CardDay) => boolean): Edges {
+  const to = from + length;
+  let back = -1;
+  for (let i = from - 1; i >= 0; i--) if (has(history[i])) { back = i; break; }
+  let ahead = -1;
+  for (let i = to; i < history.length; i++) if (has(history[i])) { ahead = i; break; }
+  const base = history.slice(from, to).find(has) ?? (back >= 0 ? history[back] : undefined);
+  const at = (i: number) => {
+    const point = make(base && base !== history[i] ? [base, history[i]] : [history[i]]).at(-1);
+    return point?.value == null ? undefined : { ...point, at: i - from, date: history[i].date, value: point.value };
+  };
+  return { before: back >= 0 ? at(back) : undefined, after: ahead >= 0 ? at(ahead) : undefined };
+}
+
+// ---- Why a number is blank or wide (README → Training numbers on Home) ----
+
+/** When Strength for your weight or VO2 max says why it's blank or wide, after a break or before it's had enough. */
+export const REASONS = {
+  /** No value in this many days reads as blank (VO2 max's own look-back). */
+  blankAfterDays: NUMBERS.card.vo2.lookBackDays,
+  /** A likely range of this share or more either way reads as wide. */
+  wideLikely: 0.05,
+  /** A VO2 max from a run this many days old or more reads as wide. */
+  runOldDays: 14,
+};
+
+/** A short reason for a stat's subtitle and a long one, in lines, for the chart when it has nothing to draw. */
+export interface Reason { kind: "blank" | "wide"; short: string; long: string[] }
+
+const lower = (name: string) => name.charAt(0).toLowerCase() + name.slice(1);
+const listed = (names: readonly string[], word: string) => (names.length < 3 ? names.join(` ${word} `) : `${names.slice(0, -1).join(", ")} ${word} ${names[names.length - 1]}`);
+
+/**
+ * Why Strength for your weight and VO2 max are blank or wide now, and each big-three lift's last day ("last 30 May"):
+ * - Strength for your weight is blank when it has had no value lately and a big-three lift is past its 8 weeks
+ *   ("waiting on deadlift"); wide when its likely range is wide;
+ * - VO2 max is blank with no run of the distance in its look-back ("last run 30 May"); wide when it's from a run two
+ *   weeks old or more, as easier runs since don't count ("from 8 Nov's run").
+ */
+export function breakReasons(answer: TrainingNumbersResponse, numbers: TrainingNumbers = NUMBERS, cfg = REASONS): { relative: Reason | null; vo2: Reason | null; lifts: Record<string, string> } {
+  const to = answer.to;
+  const latest = (id: string) => answer.lifts.find((row) => row.exerciseId === id)?.points.at(-1)?.date ?? null;
+  const name = (id: string) => lower(shortName(answer.names[id] ?? id));
+  const weeks = (days: number) => Math.round(days / 7);
+
+  let relative: Reason | null = null;
+  const lastRelative = answer.relative.at(-1);
+  const stale = answer.bigThree.filter((id) => {
+    const day = latest(id);
+    return !day || diffDays(to, day) > numbers.card.staleAfterDays;
+  });
+  if ((!lastRelative || diffDays(to, lastRelative.date) > cfg.blankAfterDays) && stale.length) {
+    const since = stale.map(latest).filter((day): day is string => !!day).sort()[0];
+    relative = {
+      kind: "blank",
+      short: `waiting on ${listed(stale.map(name), "and")}`,
+      long: [`No ${listed(stale.map(name), "or")} since ${since ? dayMonth(since) : "you started"}`, `All three count within ${weeks(numbers.card.staleAfterDays)} weeks`],
+    };
+  } else if (lastRelative && diffDays(to, lastRelative.date) <= cfg.blankAfterDays && lastRelative.likely >= cfg.wideLikely) {
+    relative = { kind: "wide", short: "wide for now", long: ["Wide: few lifts or weigh-ins to go on yet", "It narrows as you log"] };
+  }
+
+  let vo2: Reason | null = null;
+  const lastVo2 = answer.vo2.at(-1);
+  const km = formatDecimal(numbers.card.vo2.minMetres / 1000, 1);
+  if (!lastVo2 || diffDays(to, lastVo2.date) >= cfg.blankAfterDays) {
+    const since = lastVo2 ? dayMonth(lastVo2.runDate) : null;
+    vo2 = {
+      kind: "blank",
+      short: since ? `last run ${since}` : "no run yet",
+      long: [since ? `No run of ${km} km or more since ${since}` : `No run of ${km} km or more yet`, `It uses your best run in ${weeks(numbers.card.vo2.lookBackDays)} weeks`],
+    };
+  } else {
+    const old = diffDays(to, lastVo2.runDate);
+    if (old >= cfg.runOldDays) {
+      vo2 = { kind: "wide", short: `from ${dayMonth(lastVo2.runDate)}'s run`, long: [`Wide: from your run on ${dayMonth(lastVo2.runDate)}, ${awayText(old)} old`, "Easier runs since don't count"] };
+    }
+  }
+
+  const lifts: Record<string, string> = {};
+  for (const id of answer.bigThree) {
+    const day = latest(id);
+    if (day) lifts[id] = `last ${dayMonth(day)}`;
+  }
+  return { relative, vo2, lifts };
 }
 
 export type { CardLift };
