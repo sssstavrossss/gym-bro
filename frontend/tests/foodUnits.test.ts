@@ -7,7 +7,6 @@ import {
   fromShown,
   isConverted,
   quickAmountsFor,
-  quickChips,
   unitName,
   readField,
   shownAmountLabel,
@@ -99,47 +98,6 @@ describe("fields filled from a stored amount", () => {
     expect(readField("5.3", "serving", "oz", field)).toBe(5.3);
     expect(readField("5.3", "g", "g", field)).toBe(5.3);
     expect(readField("2", "g", "g", null)).toBe(2);
-  });
-});
-
-describe("quick amount chips", () => {
-  const grams: UnitChoice[] = [{ unit: "g", label: "g", gramsEach: 1 }];
-  const egg: UnitChoice[] = [{ unit: "g", label: "g", gramsEach: 1 }, { unit: "piece", label: "stk", gramsEach: 56 }];
-
-  it("are the fixed amounts when nothing was logged before", () => {
-    expect(quickChips(grams, "g").map((chip) => chip.label)).toEqual(["100 g", "150 g", "200 g"]);
-    expect(quickChips(grams, "g", null).every((chip) => chip.stored == null)).toBe(true);
-  });
-
-  it("offer one and two of each piece, then three weights, each with its unit", () => {
-    const chips = quickChips(egg, "g");
-    expect(chips.map((chip) => chip.label)).toEqual(["1 stk", "2 stk", "100 g", "150 g", "200 g"]);
-    expect(chips[1]).toMatchObject({ unit: "piece", shown: 2 });
-    expect(chips[2]).toMatchObject({ unit: "g", shown: 100 });
-  });
-
-  it("give a food with only servings a half to three of them", () => {
-    expect(quickChips([{ unit: "serving", label: "serving", gramsEach: null }], "g").map((chip) => chip.label)).toEqual(["0.5 serving", "1 serving", "2 servings", "3 servings"]);
-  });
-
-  it("lead with the amount last logged, which replaces a fixed chip of the same amount", () => {
-    const chips = quickChips(grams, "g", { amount: "150", unit: "g" });
-    expect(chips.map((chip) => chip.label)).toEqual(["150 g · last time", "100 g", "200 g"]);
-    expect(chips[0]).toMatchObject({ unit: "g", shown: 150, stored: "150" });
-    expect(quickChips(egg, "g", { amount: "2", unit: "piece" }).map((chip) => chip.label)).toEqual(["2 stk · last time", "1 stk", "100 g", "150 g", "200 g"]);
-  });
-
-  it("keep the last amount in its own unit, so tapping it switches unit", () => {
-    const slice: UnitChoice = { unit: "slice", label: "1 slice = 35 g", gramsEach: 35, named: true };
-    const chips = quickChips([...grams, slice], "g", { amount: "2", unit: "slice" });
-    expect(chips.map((chip) => chip.label)).toEqual(["2 slices · last time", "1 slice", "100 g", "150 g", "200 g"]);
-    expect(chips[0]).toMatchObject({ unit: "slice", stored: "2" });
-  });
-
-  it("show the last amount in ounces and keep the grams it was stored in", () => {
-    const chips = quickChips(grams, "oz", { amount: "113.4", unit: "g" });
-    expect(chips.map((chip) => chip.label)).toEqual(["4 oz · last time", "2 oz", "8 oz"]);
-    expect(chips[0].stored).toBe("113.4");
   });
 });
 

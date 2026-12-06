@@ -1,6 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
-import { chooseUnit, unitMenu, unitWord } from "./amountUnit";
+import { amountShown, fastAmounts, slideTo } from "./amountTape";
+import { unitWord } from "./amountUnit";
 
 function headers(oid: string): Record<string, string> {
   return { "X-Test-Oid": oid, "X-Test-Name": "Test User", "Content-Type": "application/json" };
@@ -87,10 +88,10 @@ async function expectNoSideScroll(page: Page) {
   expect(overflow).toBe(true);
 }
 
-test.describe("touch wheel", () => {
+test.describe("touch tape", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
-  test("on a phone the wheel sets the amount", async ({ page }) => {
+  test("on a phone the tape sets the amount, and a tap on the box opens nothing", async ({ page }) => {
     const oid = `e2e-f2-wheel-${Date.now()}-${test.info().project.name}`;
     const when = await clock(page);
     await putWeighIn(page.request, oid, when.today, when.zone);
@@ -106,16 +107,14 @@ test.describe("touch wheel", () => {
     await sign(page, oid);
     await page.goto("/today");
     await openAdd(page, 390);
-    await sheet(page).getByRole("searchbox", { name: "Search foods" }).fill("apple");
-    await sheet(page).getByRole("button", { name: /Fictional wheel apple/ }).click();
-    const amount = sheet(page).locator("[data-amount-pick]");
+    await expect(page.locator(".sheet-root.sheet-enter-active")).toHaveCount(0);
+    await sheet(page).getByRole("button", { name: /My foods/ }).click();
+    await sheet(page).locator('[data-food-page="mine"]').getByRole("button", { name: /^Fictional wheel apple/ }).click();
+    const amount = amountShown(sheet(page));
     await expect(amount).toHaveText("100");
-    // The wheel says what the amount comes to as it turns.
     await amount.click();
-    await page.keyboard.type("250");
-    await expect(page.locator("[data-dial-live]")).toHaveText("125 kcal · 0 g protein");
-    await page.keyboard.press("Enter");
     await expect(page.locator("[data-dial]")).toHaveCount(0);
+    await slideTo(sheet(page), 250);
     await expect(amount).toHaveText("250");
     await expect(sheet(page).getByRole("button", { name: /Add · 125 kcal/ })).toBeVisible();
   });
@@ -164,15 +163,15 @@ test("search, detail, multi-add, and stored-snapshot edit", async ({ page }) => 
   await sheet(page).getByRole("searchbox", { name: "Search foods" }).fill("chicken");
   await sheet(page).getByRole("button", { name: /Fictional chicken breast/ }).click();
   await expect(sheet(page).getByRole("heading", { name: "Fictional chicken breast" })).toBeVisible();
-  // It starts on its own portion, not 100 g (`defaultAmount`).
-  await expect(unitWord(sheet(page))).toHaveText("porsjon");
-  await expect(sheet(page).getByLabel("Amount in serving")).toHaveValue("1");
-  const units = await unitMenu(page, sheet(page));
-  await expect(units.getByRole("menuitemradio", { name: /porsjon/ })).toHaveAttribute("aria-checked", "true");
-  await expect(units.getByRole("menuitemradio", { name: /porsjon/ })).toBeVisible();
-  await expect(units.getByRole("menuitemradio", { name: /filet/ })).toBeVisible();
-  await page.keyboard.press("Escape");
-  await sheet(page).getByRole("button", { name: "150 g" }).click();
+  // It starts on its own portion, in grams, not 100 g (`defaultAmount`); its sizes are fast buttons, with no unit menu.
+  await expect(unitWord(sheet(page))).toHaveCount(0);
+  await expect(sheet(page).getByLabel("Amount in g")).toHaveValue("40");
+  const fast = fastAmounts(sheet(page));
+  await expect(fast.getByRole("button", { name: /^1 porsjon 40 g$/ })).toHaveAttribute("aria-pressed", "true");
+  await expect(fast.getByRole("button", { name: /^1 filet 60 g$/ })).toBeVisible();
+  await fast.getByRole("button", { name: /^2 \S+ 120 g$/ }).click();
+  await expect(sheet(page).getByLabel("Amount in g")).toHaveValue("120");
+  await sheet(page).getByLabel("Amount in g").fill("150");
   await expect(sheet(page).getByRole("button", { name: /Add · 300 kcal/ })).toBeVisible();
   await expectClean(page);
   await page.screenshot({ path: "/opt/cursor/artifacts/f2-detail-phone.png" });
@@ -183,11 +182,6 @@ test("search, detail, multi-add, and stored-snapshot edit", async ({ page }) => 
   await sheet(page).getByLabel("Amount in g").fill("10001");
   await sheet(page).getByRole("button", { name: /Add ·/ }).click();
   await expect(sheet(page).getByRole("alert")).toContainText("10,000 g");
-  await chooseUnit(page, sheet(page), /porsjon/);
-  await sheet(page).getByLabel(/Amount in serving/).fill("51");
-  await sheet(page).getByRole("button", { name: /Add ·/ }).click();
-  await expect(sheet(page).getByRole("alert")).toContainText("50 servings");
-  await chooseUnit(page, sheet(page), /^g/);
   await sheet(page).getByLabel("Amount in g").fill("150");
   await sheet(page).getByRole("button", { name: /Add · 300 kcal/ }).click();
 

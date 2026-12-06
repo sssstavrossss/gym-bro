@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { pick } from "./dial";
+import { turnTo } from "./dial";
 
 function headers(oid: string) {
   return { "X-Test-Oid": oid, "X-Test-Name": "Test User", "Content-Type": "application/json" };
@@ -60,15 +60,15 @@ test("home, progress, pads, search, and recalculate preview on an iPhone", async
   const weight = page.getByRole("dialog", { name: "Log weight" });
   // Phones pick on the number wheel, so the system keyboard stays down.
   await expect(weight.getByRole("textbox")).toHaveCount(0);
-  const figure = weight.locator("[data-weight-pick]");
-  await expect(figure).toHaveText("83.6");
-  await expect(figure).toHaveClass(/hinted/);
+  const figure = weight.locator("[data-inline-dial-value]");
+  await expect(figure).toHaveText("83.6kg");
+  await expect(figure).toHaveClass(/ghost/);
   if (test.info().project.name === "chromium") {
     await weight.screenshot({ path: "/opt/cursor/artifacts/iphone38-weight-unfocused.png" });
   }
-  await pick(page, figure, "70");
-  await expect(figure).toHaveText("70.0");
-  await expect(weight.getByRole("button", { name: "Save 70.0 kg" })).toBeEnabled();
+  await turnTo(weight, 82.9);
+  await expect(figure).toHaveText("82.9kg");
+  await expect(weight.getByRole("button", { name: "Save 82.9 kg" })).toBeEnabled();
   await weight.getByRole("button", { name: "Close", exact: true }).click();
 
   await page.getByRole("button", { name: "Log your first food today" }).click();

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { pick } from "./dial";
+import { turnTo } from "./dial";
 
 function headers(oid: string): Record<string, string> {
   return { "X-Test-Oid": oid, "X-Test-Name": "Test User", "Content-Type": "application/json" };
@@ -53,19 +53,22 @@ async function openSheet(page: Page, oid: string) {
 test.describe("on a phone", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
-  test("the weight sheet picks on the number wheel, nudges a tenth, and previews on the chart", async ({ page }) => {
+  test("the weight sheet turns a wheel set in over Save, grey until turned, and previews on the chart", async ({ page }) => {
     const oid = `e2e-wwheel-${Date.now()}-${test.info().project.name}`;
     const when = await seed(page, oid);
     const sheet = await openSheet(page, oid);
-    // No field and no keypad on a phone: the number is a button that opens the wheel.
+    // No field and no keypad on a phone: the wheel is in the sheet, nothing opens over it.
     await expect(sheet.getByRole("group", { name: "Number keypad" })).toHaveCount(0);
     await expect(sheet.getByRole("textbox")).toHaveCount(0);
-    const figure = sheet.locator("[data-weight-pick]");
+    const dial = sheet.locator("[data-inline-dial]");
+    const shown = dial.locator("[data-inline-dial-value]");
     // Opening must not leave the hidden text proxy focused: on iOS that raises the letter keyboard over the sheet.
     expect(await page.evaluate(() => document.activeElement?.classList.contains("kb-proxy") ?? false)).toBe(false);
-    // Nothing picked yet: the last weigh-in, in grey.
-    await expect(figure).toHaveText("83.6");
-    await expect(figure).toHaveClass(/hinted/);
+    // Nothing picked yet: the last weigh-in, in grey, on tenths.
+    await expect(shown).toHaveText("83.6kg");
+    await expect(shown).toHaveClass(/ghost/);
+    await expect(dial.getByRole("slider", { name: "Weight" })).toBeVisible();
+    await expect(dial.getByRole("group", { name: "Step" }).getByRole("button", { name: "0.1" })).toHaveAttribute("aria-pressed", "true");
     await expect(sheet.getByRole("button", { name: "Save", exact: true })).toBeDisabled();
     await expect(sheet.locator("[data-preview]")).toHaveCount(0);
 
@@ -79,28 +82,16 @@ test.describe("on a phone", () => {
     await expect(sheet.getByRole("region", { name: "Last 30 days" })).toBeVisible();
     await expect(sheet.locator("[data-trend-line]")).toContainText(/^Trend \d+\.\d kg/);
 
-    // − with nothing picked steps from the last weigh-in.
-    await sheet.getByRole("button", { name: "0.1 kg less" }).click();
-    await expect(figure).toHaveText("83.5");
-
-    // The wheel opens on the number shown, in tenths, and says how far it sits from the trend as it turns.
-    await figure.click();
-    const dial = page.locator("[data-dial]");
-    await expect(dial).toHaveAttribute("aria-label", "Weight");
-    await expect(dial.locator("[data-dial-value]")).toHaveText("83.5kg");
-    await expect(dial.locator('[data-dial-step="0.1"]')).toHaveAttribute("aria-pressed", "true");
-    await expect(dial.locator("[data-dial-live]")).toHaveText(/\d+\.\d kg (under|over) trend|on the trend/);
-    await page.keyboard.press("Escape");
-    await expect(dial).toHaveCount(0);
-    await expect(figure).toHaveText("83.5");
-
-    await pick(page, figure, "82.4");
-    await expect(figure).toHaveText("82.4");
-    await expect(figure).not.toHaveClass(/hinted/);
+    // Turned, the number is the sheet's: black, said against the trend, drawn on the chart.
+    await turnTo(sheet, 82.4);
+    await expect(shown).toHaveText("82.4kg");
+    await expect(shown).not.toHaveClass(/ghost/);
     await expect(sheet.getByText(/Last weigh-in 83\.6 kg yesterday · \d+\.\d kg under trend/)).toBeVisible();
     await expect(sheet.locator("[data-preview]")).toHaveCount(1);
-    await sheet.getByRole("button", { name: "0.1 kg more" }).click();
-    await expect(figure).toHaveText("82.5");
+    // ↺ goes back to the number shown first.
+    await dial.getByRole("button", { name: "Back to the weight shown first" }).click();
+    await expect(shown).toHaveText("83.6kg");
+    await turnTo(sheet, 82.5);
 
     const save = sheet.getByRole("button", { name: "Save 82.5 kg" });
     await expect(save).toBeEnabled();
@@ -109,11 +100,15 @@ test.describe("on a phone", () => {
     const saved = await (await page.request.get(`/api/weigh-ins?from=${when.today}&to=${when.today}`, { headers: headers(oid) })).json();
     expect(saved.weighIns[0].kg).toBe(82.5);
 
-    // Reopened, the hint says what a new number would replace.
+    // Reopened, the hint says what a new number would replace; a tap on the grey number takes it as it is.
     const again = await openSheet(page, oid);
     await expect(again.getByText("Today's weigh-in is 82.5 kg · saving replaces it")).toBeVisible();
-    await again.getByRole("button", { name: "0.1 kg more" }).click();
+    await expect(page.locator(".sheet-root.sheet-enter-active")).toHaveCount(0);
+    const box = (await again.locator("[data-inline-dial-value]").boundingBox())!;
+    await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+    await expect(again.locator("[data-inline-dial-value]")).not.toHaveClass(/ghost/);
     await expect(again.getByText(/^Replaces today's 82\.5 kg/)).toBeVisible();
+    await expect(again.getByRole("button", { name: "Save 82.5 kg" })).toBeEnabled();
   });
 });
 
@@ -124,7 +119,7 @@ test("with a keyboard the weight sheet types in its field", async ({ page }) => 
   await seed(page, oid);
   const sheet = await openSheet(page, oid);
   const field = sheet.getByRole("textbox", { name: "Weight in kilograms" });
-  await expect(sheet.locator("[data-weight-pick]")).toHaveCount(0);
+  await expect(sheet.locator("[data-inline-dial]")).toHaveCount(0);
   await expect(field).toHaveAttribute("inputmode", "decimal");
   await field.fill("82.4");
   await expect(sheet.getByRole("button", { name: "Save 82.4 kg" })).toBeEnabled();

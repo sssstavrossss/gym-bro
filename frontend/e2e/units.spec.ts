@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { pick } from "./dial";
+import { pick, turnTo } from "./dial";
 
 test.use({ viewport: { width: 375, height: 760 }, hasTouch: true, isMobile: true, timezoneId: "UTC" });
 
@@ -77,12 +77,9 @@ test("units: pounds and feet in Settings, typed values kept exactly", async ({ p
   await page.getByRole("button", { name: /Weight.*184\.3 lb/ }).click();
   const sheet = page.getByRole("dialog", { name: "Log weight" });
   await expect(sheet.getByText("lb", { exact: true }).first()).toBeVisible();
-  const figure = sheet.locator("[data-weight-pick]");
-  await figure.click();
   // The wheel is in pounds, in tenths.
-  await expect(page.locator("[data-dial] [data-dial-value]")).toHaveText("184.3lb");
-  await page.keyboard.press("Escape");
-  await pick(page, figure, "180");
+  await expect(sheet.locator("[data-inline-dial-value]")).toHaveText("184.3lb");
+  await turnTo(sheet, 180);
   await sheet.getByRole("button", { name: /^Save 180(\.0)? lb$/ }).click();
   await expect(page.getByText(/Replaced the weigh-in with 180\.0 lb/)).toBeVisible();
   const rows = await (await page.request.get("/api/weigh-ins", { headers })).json();

@@ -4,6 +4,7 @@ import type { ConfirmWeighInBody } from "../api";
 import BottomSheet from "./BottomSheet.vue";
 import AccuracyDot from "./AccuracyDot.vue";
 import Icon from "./Icon.vue";
+import InlineDial from "./InlineDial.vue";
 import InfoTip from "./InfoTip.vue";
 import ProgressChart from "./ProgressChart.vue";
 import WeighReading from "./WeighReading.vue";
@@ -11,11 +12,11 @@ import type { ProgressDay } from "../api";
 import { dayMonth, diffDays, shortDate, todayIso } from "../lib/dates";
 import { kgTo, toKg, typoGuardDetail, weightRange } from "../lib/units";
 import { nudgeTenth, parseDecimal } from "../lib/numbers";
-import { dialSpec, weightDial } from "../lib/dial";
+import { DIAL_PRESETS, weightDial } from "../lib/dial";
 import { earliestNewWeighInDate, gapLabel, isFreshStart, isLowAccuracy, newWeighInDates, trendChange } from "../lib/weightDisplay";
 import { profile, removeWeighIn, saveWeighIn } from "../state/profile";
 import { weightUnit, wt, wtSigned, wtUnit } from "../state/units";
-import { closeSheet, openDial, toast, toastError, ui } from "../ui";
+import { closeSheet, toast, toastError, ui } from "../ui";
 import { keyboardEntry } from "../lib/viewport";
 import { armReplace } from "../lib/focusField";
 import { afterInsertion, markWholeSelection, nextQuickInput, tookWholeSelection } from "../lib/quickEntry";
@@ -24,8 +25,6 @@ const open = computed(() => ui.sheet === "weight");
 const value = ref("");
 const replaceFirst = ref(true);
 const input = ref<HTMLInputElement | null>(null);
-/** On a touch screen the number is a button that opens the number wheel. */
-const figure = ref<HTMLButtonElement | null>(null);
 const confirm = ref<ConfirmWeighInBody | null>(null);
 const confirmEl = ref<HTMLElement | null>(null);
 const localError = ref("");
@@ -250,29 +249,24 @@ function fromTrend(kgValue: number): string {
   return `${wt(Math.abs(kgValue - trend))} ${weightUnit()} ${gap < 0 ? "under" : "over"} trend`;
 }
 
-/** The number wheel on the weight shown (typed, else the last weigh-in). ✓ puts the weight in the field. */
-function pickWeight() {
-  const unit = weightUnit();
-  const range = weightRange(unit);
-  const spec = dialSpec(weightDial("weight", unit), {
-    label: "Weight",
-    hint: hint.value,
-    value: parseDecimal(value.value) ?? parseDecimal(placeholder.value),
-    min: Number(range.min),
-    max: Number(range.max),
-    live: (shown) => fromTrend(toKg(shown, unit)),
-  });
-  openDial(spec, figure.value, (picked) => {
-    value.value = picked.toFixed(1);
+/**
+ * On a touch screen the number wheel sits in the sheet, over Save (`InlineDial`): it shows the day's weigh-in or the
+ * last one in grey until it's turned or its number tapped, so Save never saves a number nobody picked.
+ */
+const dial = computed(() => DIAL_PRESETS[weightDial("weight", weightUnit())]);
+const shownWeight = computed(() => parseDecimal(placeholder.value));
+const dialValue = computed({
+  get: () => parseDecimal(value.value) ?? shownWeight.value ?? dial.value.start ?? dial.value.min,
+  set: (next: number) => {
+    value.value = next.toFixed(1);
     replaceFirst.value = true;
     localError.value = "";
-  });
-}
+  },
+});
 
-/** Back to the number: the field with a keyboard, the wheel on a touch screen. */
+/** Back to the number: the field with a keyboard; on a touch screen the wheel is already there. */
 function editWeight() {
   if (keyboardEntry.value) focusWeight(input.value);
-  else void nextTick(pickWeight);
 }
 
 /** − / + step a tenth from what is typed, or from the last weigh-in when nothing is. */
@@ -291,7 +285,9 @@ function fix() {
   void nextTick(editWeight);
 }
 
+/** Edit on an only weigh-in: with a keyboard the field; on a touch screen the wheel takes its number to change. */
 function editOnly() {
+  if (!keyboardEntry.value && !value.value && shownWeight.value != null) dialValue.value = shownWeight.value;
   void nextTick(editWeight);
 }
 
@@ -371,19 +367,15 @@ const diffText = computed(() => (
         <button type="button" class="cbtn hclose" aria-label="Close" @click="closeSheet"><Icon name="x" :size="18" /></button>
       </div>
     </template>
-    <form class="row wfield" @submit.prevent="save(false)">
+    <form v-if="keyboardEntry" class="row wfield" @submit.prevent="save(false)">
       <button type="button" class="cbtn" :aria-label="`0.1 ${weightUnit()} less`" @mousedown.prevent @click="nudge(-1)"><Icon name="minus" :size="18" /></button>
-      <component :is="keyboardEntry ? 'label' : 'span'" class="base wlabel">
-        <span v-if="keyboardEntry" class="autosize">
+      <label class="base wlabel">
+        <span class="autosize">
           <span class="mirror wfig" aria-hidden="true">{{ value || placeholder || "0" }}</span>
           <input ref="input" data-no-autofocus :value="value" :placeholder="placeholder" data-replace="1" class="wfig winput" size="1" inputmode="decimal" enterkeyhint="done" autocomplete="off" :aria-label="`Weight in ${weightUnit() === 'lb' ? 'pounds' : 'kilograms'}`" @beforeinput="markWholeSelection" @focus="onWeightFocus" @input="onWeightInput" />
         </span>
-        <button
-          v-else ref="figure" type="button" class="wfig wpick tnum" :class="{ hinted: !value }" data-weight-pick
-          :aria-label="`Weight in ${weightUnit() === 'lb' ? 'pounds' : 'kilograms'}, ${value || placeholder || 'none yet'}, change`" @click="pickWeight"
-        >{{ value || placeholder || "—" }}</button>
         <span class="t-head c2">{{ weightUnit() }}</span>
-      </component>
+      </label>
       <button type="button" class="cbtn" :aria-label="`0.1 ${weightUnit()} more`" @mousedown.prevent @click="nudge(1)"><Icon name="plus" :size="18" /></button>
     </form>
     <div v-if="confirm" ref="confirmEl" class="card outline tguard" role="alertdialog" aria-labelledby="tg-h" aria-describedby="tg-d" tabindex="-1">
@@ -396,14 +388,15 @@ const diffText = computed(() => (
     </div>
     <p v-if="invalid || localError" class="t-label m0" role="alert">{{ localError || rangeHint }}</p>
     <template v-else-if="onlyWeighIn">
-      <p class="t-capn c2 m0" aria-live="polite">{{ hint }}<template v-if="trendNote"> · {{ trendNote }}</template></p>
+      <p v-if="keyboardEntry" class="t-capn c2 m0" aria-live="polite">{{ hint }}<template v-if="trendNote"> · {{ trendNote }}</template></p>
       <div class="row only">
         <p class="t-capn c2 m0 grow">This is your only weigh-in, so it can't be deleted.</p>
         <button type="button" class="btn sm secondary t-label" aria-label="Edit your only weigh-in" @click="editOnly"><Icon name="edit" :size="14" /> Edit</button>
       </div>
     </template>
-    <div v-else class="row only">
-      <p class="t-capn c2 m0 grow" aria-live="polite">{{ hint }}<template v-if="trendNote"> · {{ trendNote }}</template></p>
+    <div v-else-if="keyboardEntry || canDelete" class="row only">
+      <p v-if="keyboardEntry" class="t-capn c2 m0 grow" aria-live="polite">{{ hint }}<template v-if="trendNote"> · {{ trendNote }}</template></p>
+      <span v-else class="grow" />
       <button v-if="canDelete" type="button" class="btn sm secondary t-label" @click="del"><Icon name="trash" :size="14" /> Delete</button>
     </div>
     <WeighReading :open="open" :date="ui.weightDate" :today="today" :kg="parsed ?? ownKg" />
@@ -428,8 +421,15 @@ const diffText = computed(() => (
       <span class="t-label c2">It had been {{ gapLabel(profile.weight.freshStart.daysSincePrevious) }} since the weigh-in before, so the trend restarted from this one. No line is drawn across the gap.</span>
     </div>
     <template #footer>
-      <div class="wfoot" @mousedown.prevent>
-        <button type="button" class="btn primary block t-bodys" :disabled="parsed === null" @click="save(false)">{{ saveLabel }}</button>
+      <div class="wfoot">
+        <template v-if="!keyboardEntry">
+          <p class="t-label c2 m0 wline" aria-live="polite" data-weight-line>{{ hint }}<template v-if="trendNote"> · {{ trendNote }}</template></p>
+          <InlineDial
+            :key="`${ui.weightDate}-${weightUnit()}`" v-model="dialValue" label="Weight" :min="dial.min" :max="dial.max" :steps="dial.steps" :step="dial.step"
+            :unit="weightUnit()" :ghost="!value" :back="shownWeight" back-label="Back to the weight shown first"
+          />
+        </template>
+        <button type="button" class="btn primary block t-bodys" :disabled="parsed === null" @mousedown.prevent @click="save(false)">{{ saveLabel }}</button>
       </div>
     </template>
   </BottomSheet>
@@ -475,10 +475,6 @@ const diffText = computed(() => (
   border: 0; outline: none; box-shadow: none; padding: 0 var(--space-xs); border-radius: var(--radius-m);
   caret-color: var(--text-primary); font-size: min(3rem, 64px);
 }
-/* The number on a touch screen: a button that opens the wheel, as big as the field it replaces. */
-.wpick { min-height: 44px; padding: 0 var(--space-xs); border: 0; border-radius: var(--radius-m); background: none; color: var(--text-primary); white-space: nowrap; }
-.wpick.hinted { color: var(--text-tertiary); }
-.wpick:active { background: var(--color-hover); }
 .tnum { font-variant-numeric: tabular-nums; }
 .winput::placeholder { color: var(--text-tertiary); opacity: 1; }
 .winput:focus, .winput:focus-visible {
@@ -490,6 +486,7 @@ const diffText = computed(() => (
 .trendline { gap: var(--space-xs); min-width: 0; text-align: right; }
 .wchart .chead :deep(.itip) { margin-block: calc((var(--control-hit) - 1rem) / -2); }
 .wfoot { display: flex; flex-direction: column; gap: var(--space-m); }
+.wline { text-align: center; min-height: 0.9412rem; }
 .dt-xl .wchart .chead { flex-wrap: wrap; }
 .wempty, .fresh, .tguard { gap: var(--space-s); }
 .card.fresh { border-style: dashed; border-color: var(--text-tertiary); }

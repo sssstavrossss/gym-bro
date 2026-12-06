@@ -39,3 +39,28 @@ export async function enterNumber(page: Page, label: string, value: number | str
   if ((await target.getAttribute("data-number-pick")) === null) await target.fill(String(value));
   else await pick(page, target, String(value).replace(",", "."));
 }
+
+/**
+ * Turns the wheel set into a sheet (`InlineDial`, the weigh-in on a touch screen) to `value` with ← and →: on its
+ * biggest step first, then finer, as the step chips go. The number is the sheet's as it turns.
+ */
+export async function turnTo(scope: Locator, value: number): Promise<void> {
+  const dial = scope.locator("[data-inline-dial]");
+  const track = dial.getByRole("slider");
+  const now = async () => Number(await track.getAttribute("aria-valuenow"));
+  const settled = () => track.evaluate((node) => Math.abs(node.scrollLeft / 40 - Math.round(node.scrollLeft / 40)) < 0.05);
+  const chips = dial.getByRole("group", { name: "Step" }).locator("button.chip");
+  const steps = (await chips.allInnerTexts()).map((text, index) => ({ step: Number.parseFloat(text), index })).sort((a, b) => b.step - a.step);
+  for (const { step, index } of steps) {
+    await chips.nth(index).click();
+    await track.focus();
+    for (let n = 0; n < 60; n++) {
+      const at = await now();
+      if (Math.abs(value - at) < step - 1e-9) break;
+      await track.press(value > at ? "ArrowRight" : "ArrowLeft");
+      await expect.poll(now).not.toBe(at);
+      await expect.poll(settled).toBe(true);
+    }
+  }
+  await expect(track).toHaveAttribute("aria-valuenow", String(value));
+}
