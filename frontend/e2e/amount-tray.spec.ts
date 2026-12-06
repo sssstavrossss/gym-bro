@@ -249,3 +249,23 @@ test("the tape's tick follows the food: a gram for oil, ten for chicken, half a 
   await expect(amount).toHaveText("1.5");
   await expect(sheet.getByRole("button", { name: /^Add · 120 kcal/ })).toBeVisible();
 });
+
+test.describe("with a keyboard", () => {
+  test.use({ hasTouch: false, isMobile: false });
+
+  test("typed amounts stand: the tape follows the field, even while it is still sliding", async ({ page }) => {
+    const name = "Fictional tray typed";
+    await setUp(page, name);
+    await openFood(page, name);
+    const sheet = foodSheet(page);
+    const field = sheet.getByLabel("Amount in g");
+    // Out of range and straight back, key by key: the tape's slide to 10001 never sends that number back.
+    await field.fill("10001");
+    await field.fill("");
+    await field.pressSequentially("150", { delay: 60 });
+    await page.waitForTimeout(400);
+    await expect(field).toHaveValue("150");
+    await expect(amountTape(sheet)).toHaveAttribute("aria-valuenow", "150");
+    await expect(sheet.getByRole("button", { name: /^Add · 150 kcal/ })).toBeVisible();
+  });
+});

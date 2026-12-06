@@ -40,20 +40,28 @@ const pos = ref(props.modelValue);
 let frame = 0;
 let dragging = false;
 let settling = false;
+/** The last value the tape itself emitted, so its own echo back through `modelValue` is not taken for an outside move. */
+let echo: number | null = null;
+function send(value: number) {
+  echo = value;
+  emit("update:modelValue", value);
+}
 
 function buzz() {
   navigator.vibrate?.(8);
 }
-/** Moved from outside (a fast button, typing): slide there. */
+/** Moved from outside (a fast button, typing): slide there, even mid-glide, and never send the old target back. */
 watch(() => props.modelValue, (value) => {
-  if (!dragging && !settling && Math.abs(value - pos.value) > 1e-9) glide(value);
+  if (dragging || (echo != null && Math.abs(value - echo) < 1e-9)) return;
+  echo = null;
+  if (Math.abs(value - pos.value) > 1e-9) glide(clamp(value), false);
 });
 
 function moveTo(value: number) {
   pos.value = clamp(value);
   const shown = snap(pos.value);
   if (Math.abs(shown - props.modelValue) > 1e-9) {
-    emit("update:modelValue", shown);
+    send(shown);
     if (props.marks.some((mark) => Math.abs(mark.value - shown) < 1e-9)) buzz();
   }
 }
@@ -95,7 +103,7 @@ function up(event: PointerEvent) {
   };
   frame = requestAnimationFrame(coast);
 }
-function glide(to: number) {
+function glide(to: number, tell = true) {
   cancelAnimationFrame(frame);
   settling = true;
   const from = pos.value;
@@ -109,7 +117,7 @@ function glide(to: number) {
     }
     settling = false;
     pos.value = to;
-    if (Math.abs(to - props.modelValue) > 1e-9) emit("update:modelValue", to);
+    if (tell && Math.abs(to - props.modelValue) > 1e-9) send(to);
   };
   frame = requestAnimationFrame(run);
 }
@@ -125,7 +133,7 @@ function key(event: KeyboardEvent) {
   cancelAnimationFrame(frame);
   settling = false;
   pos.value = next;
-  if (Math.abs(next - props.modelValue) > 1e-9) emit("update:modelValue", next);
+  if (Math.abs(next - props.modelValue) > 1e-9) send(next);
 }
 
 const ticks = computed(() => {
