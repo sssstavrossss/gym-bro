@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { pick } from "./dial";
+import { slideTo } from "./amountTape";
 
 // Import a recipe runs on stand-ins in E2e: every link reads as the same test page ("Fictional test
 // stew & rice", 4 portions, three ingredients), a link ending in /no-recipe as a page without one,
@@ -116,7 +116,7 @@ test("pasted ingredients can be changed, searched and left out before they go in
 
   // Change the chicken's amount: the amount screen's button says Use and comes back here.
   await sheet(page).getByRole("button", { name: /^Fictional stew chicken/ }).click();
-  await pick(page, sheet(page).locator("[data-amount-pick]"), 500);
+  await slideTo(sheet(page), 500);
   await sheet(page).getByRole("button", { name: "Use · 550 kcal" }).click();
   await expect(sheet(page).getByRole("heading", { name: "2 of 3 found" })).toBeVisible();
 
@@ -125,7 +125,7 @@ test("pasted ingredients can be changed, searched and left out before they go in
   await expect(sheet(page).getByRole("heading", { name: "Find ingredient" })).toBeVisible();
   await sheet(page).getByLabel("Search foods").fill("Fictional stew spice");
   await sheet(page).getByRole("button", { name: /Fictional stew spice/ }).click();
-  await pick(page, sheet(page).locator("[data-amount-pick]"), 10);
+  await slideTo(sheet(page), 10);
   await sheet(page).getByRole("button", { name: "Use · 30 kcal" }).click();
   await expect(sheet(page).getByRole("heading", { name: "3 ingredients" })).toBeVisible();
 

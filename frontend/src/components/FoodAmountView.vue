@@ -1,21 +1,25 @@
 <script setup lang="ts">
 import { computed, reactive, ref } from "vue";
-import AmountScreen, { type AmountChip, type AmountUnit, type AmountUnitAction } from "./AmountScreen.vue";
+import AmountScreen, { type AmountChip, type AmountUnit } from "./AmountScreen.vue";
+import AmountTape from "./AmountTape.vue";
 import Icon from "./Icon.vue";
 import NumberField from "./NumberField.vue";
 import NutrientCard from "./NutrientCard.vue";
 import { primeKeyboard } from "../lib/focusField";
-import { amountDial, DIAL_PRESETS, dialSpec, foodStepKey, helpingStep } from "../lib/dial";
-import { parseAmount } from "../lib/foodAmount";
-import { openDial } from "../ui";
+import { helpingGrams, parseAmount, unitsForFood } from "../lib/foodAmount";
+import { FOOD_TAPE, fastAmounts, sizesFirst, snapTo, tapeMarks, tapeScale, typicalGrams, type TapeSize } from "../lib/foodTape";
+import { isConverted, toShown, unitName } from "../lib/foodUnits";
+import { foodUnit } from "../state/units";
 import type { OwnServing } from "../lib/foodAmount";
 import type { MacroAmounts, MacroGoal } from "../lib/macros";
 import type { FoodAmount } from "../lib/useFoodAmount";
 
 /**
- * A food's amount screen: its name, the amount with its units, quick amounts and serving form,
- * and the nutrient card for that amount. The food sheet logs from it and the recipe sheet adds an
- * ingredient from it. State lives in `useFoodAmount`; the layout is `AmountScreen`.
+ * A food's amount screen: its name, the amount in grams (or ml) on a tape with fast buttons under it, the serving
+ * form, and the nutrient card for that amount. The food sheet logs from it and the recipe sheet adds an ingredient
+ * from it. A piece or serving is a mark on the tape and a fast button that sets its weight; the amount is saved in
+ * grams. A food with no weight at all counts servings on the same tape. State lives in `useFoodAmount`, the tape's
+ * rules in `lib/foodTape.ts`; the layout is `AmountScreen`.
  */
 const props = withDefaults(defineProps<{
   amount: FoodAmount;
@@ -40,39 +44,74 @@ const after = computed<MacroAmounts>(() => ({
   c: props.before.c + a.adding.c,
 }));
 
-// In the unit menu a serving this person added reads like a piece: "slice  35 g", not "1 slice = 35 g".
-const units = computed<AmountUnit[]>(() => a.units.map((choice) => ({
-  id: choice.unit,
-  label: choice.named ? choice.unit : choice.label,
-  detail: choice.gramsEach && choice.unit !== "g" && choice.unit !== "ml" ? a.size(choice.gramsEach) : undefined,
-  on: choice.unit === a.unit,
-})));
-const unitActions = computed<AmountUnitAction[]>(() => (a.canAddServing
-  ? [{ id: "serving", icon: a.servingOpen ? "x" : "plus", label: a.servingOpen ? "Close the serving form" : "Add a serving" }]
-  : []));
-const chips = computed<AmountChip[]>(() => a.quickAmounts.map((chip) => ({ id: chip.id, label: chip.label })));
+const setting = computed(() => foodUnit());
+/** In the shown unit: grams stay grams, ounces with Food set to oz. */
+const shownOf = (grams: number) => toShown(grams, a.unit, setting.value);
+const isWeight = (unit: string) => unit === "g" || unit === "ml";
 
+// Only a product whose label might be per 100 g or per 100 ml still has a unit to choose: g or ml.
+const units = computed<AmountUnit[]>(() => {
+  const weights = a.units.filter((choice) => isWeight(choice.unit));
+  return weights.length > 1 ? weights.map((choice) => ({ id: choice.unit, label: choice.label, on: choice.unit === a.unit })) : [];
+});
 function setUnit(id: string) {
   const choice = a.units.find((item) => item.unit === id);
   if (choice) a.setUnit(choice);
 }
+
+const value = computed(() => parseAmount(a.amountText) || 0);
+const name = computed(() => (a.food ? [a.food.name, a.food.nameEn] : [a.entry?.name]));
+/** An entry keeps its own units; one logged in grams borrows the food's sizes as they are now, for the fast buttons. */
+const sized = computed(() => {
+  if (!a.entry || !a.food || sizesFirst(a.units).length || a.unit !== "g") return a.units;
+  return [...a.units, ...sizesFirst(unitsForFood(a.food))];
+});
+/** The food's sizes with a weight, last time's unit first, in the shown unit. */
+const sizes = computed<TapeSize[]>(() => (a.isCount ? [] : sizesFirst(sized.value, a.lastAmount?.unit).map((choice) => ({
+  unit: choice.unit,
+  name: (count: number) => unitName(choice, count, setting.value),
+  each: shownOf(choice.gramsEach ?? 0),
+}))));
+const usualGrams = computed(() => typicalGrams(...name.value));
+/** A helping in the shown unit: the food's own size, else a usual one for its kind, else 100. */
+const helping = computed(() => {
+  const own = sizes.value[0]?.each ?? (a.food ? helpingGrams(a.food) : null);
+  return own ?? shownOf(usualGrams.value ?? FOOD_TAPE.fallback);
+});
+const scale = computed(() => tapeScale(helping.value, a.isCount ? "count" : isConverted(a.unit, setting.value) ? "oz" : "metric"));
+/** Last time, in the shown unit and its own words ("2 stk"). */
+const last = computed(() => {
+  const logged = a.lastAmount;
+  if (!logged) return null;
+  const amount = parseAmount(logged.amount);
+  if (isWeight(logged.unit) || logged.unit === a.unit) {
+    if (a.isCount !== !isWeight(logged.unit)) return null;
+    const shown = a.isCount ? amount : shownOf(amount);
+    return { value: shown, label: `${shown} ${a.unitWord}` };
+  }
+  const choice = a.units.find((item) => item.unit === logged.unit);
+  if (!choice?.gramsEach || a.isCount) return null;
+  return { value: Math.round(shownOf(amount * choice.gramsEach) * 10) / 10, label: `${amount} ${unitName(choice, amount, setting.value)}` };
+});
+const marks = computed(() => tapeMarks(scale.value, sizes.value[0] ?? null, sizes.value.length || a.isCount ? null : usualGrams.value != null ? shownOf(usualGrams.value) : null, last.value?.value ?? null));
+const fast = computed(() => fastAmounts({ sizes: sizes.value, last: last.value, helping: helping.value, tick: scale.value.tick, unitWord: a.unitWord, counting: a.isCount }));
+const chips = computed<AmountChip[]>(() => [
+  ...fast.value.map((item) => ({ id: item.id, label: item.label, detail: item.detail, on: Math.abs(item.value - value.value) < 1e-6 })),
+  ...(a.canAddServing ? [{ id: "serving", label: a.servingOpen ? "Close" : "Serving", icon: a.servingOpen ? "x" : "plus" }] : []),
+]);
+const tapeText = (shown: number) => `${shown} ${a.unitWord}`;
+const tapeFormat = (shown: number) => (a.isCount ? String(shown) : String(Math.round(shown * 10) / 10));
+
 function setChip(id: string) {
-  const chip = a.quickAmounts.find((item) => item.id === id);
-  if (chip) a.pickChip(chip);
+  if (id === "serving") {
+    toggleServing();
+    return;
+  }
+  const item = fast.value.find((row) => row.id === id);
+  if (item) a.setAmount(item.value);
 }
-/** The amount on the number wheel, in the unit shown, with what it adds as it turns. */
-function pickAmount(from: Element) {
-  const id = amountDial(a.fieldUnit, a.isCount);
-  const spec = dialSpec(id, {
-    label: a.title,
-    value: parseAmount(a.amountText) || null,
-    unit: a.isCount ? a.unitWord : a.fieldUnit,
-    // About half the food's helping a turn, and a step picked kept for this food only.
-    step: helpingStep(DIAL_PRESETS[id].steps, a.helping),
-    stepKey: foodStepKey(id, a.stepFood),
-    live: (shown) => a.liveLine(shown),
-  });
-  openDial(spec, from, (value) => a.setAmount(value));
+function setFromTape(shown: number) {
+  a.setAmount(snapTo(shown, scale.value.tick));
 }
 function toggleServing() {
   if (!a.servingOpen) primeKeyboard();
@@ -93,16 +132,20 @@ function editServing(row: OwnServing) {
     :unit-word="a.unitWord"
     :units="units"
     units-label="Unit"
-    :unit-actions="unitActions"
     :chips="chips"
+    :pickable="false"
     @focus="a.fresh = true"
     @input="a.input"
     @submit="emit('submit')"
     @unit="setUnit"
-    @unit-action="toggleServing"
     @chip="setChip"
-    @pick="pickAmount"
   >
+    <template #tape>
+      <AmountTape
+        :key="`${a.food?.id ?? a.entry?.id}-${a.unit}`" :model-value="value" :scale="scale" :marks="marks" :label="`Amount tape, ${a.fieldUnit}`"
+        :value-text="tapeText(value)" :format="tapeFormat" @update:model-value="setFromTape"
+      />
+    </template>
     <template #meta>
       <slot name="meta" />
       <span class="per100">{{ a.per100 }}</span>

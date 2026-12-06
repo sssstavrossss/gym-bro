@@ -23,7 +23,6 @@ import { amountForRecent, lastAmountFor } from "./foodSheet";
 import {
   foodAmountLabel,
   isConverted,
-  quickChips,
   unitName,
   fromShown,
   readField,
@@ -34,7 +33,6 @@ import {
   sizeLabel,
   toShown,
   typingLimits,
-  type QuickChip,
   type ShownAmount,
 } from "./foodUnits";
 import { int } from "./format";
@@ -46,6 +44,7 @@ import type { LogEntry } from "../state/log";
 import { foodCountry } from "../state/profile";
 import { foodUnit } from "../state/units";
 import { foodTitle } from "./foodOrigin";
+import { typicalGrams } from "./foodTape";
 
 export interface FoodAmountOptions {
   /** A logged entry being edited: its own units and stored values, not the food's. */
@@ -114,8 +113,6 @@ export function useFoodAmount(options: FoodAmountOptions) {
     const logged = shown && !entry.value ? options.lastLogged?.(shown.id) : null;
     return shown && logged ? lastAmountFor(shown, logged.amount, logged.unit) : null;
   });
-  /** Quick chips in every unit, led by the amount last logged. */
-  const quickAmounts = computed(() => quickChips(units.value, setting.value, lastAmount.value));
   /**
    * Beside the amount, what it comes to: a count's total weight ("= 112 g"), the grams saved for ounces
    * ("= 113 g"), or a weight in the food's first piece or serving ("≈ 1.8 stk").
@@ -129,17 +126,6 @@ export function useFoodAmount(options: FoodAmountOptions) {
     const count = Math.round((grams / piece.gramsEach) * 10) / 10;
     return `≈ ${count} ${unitName(piece, count, setting.value)}`;
   });
-  /**
-   * How far one turn of the amount's wheel goes (lib/dial `helpingStep`): about half the food's helping, in the unit
-   * shown, so butter goes by 5 g and chicken by 50 g. Without a helping (or editing an entry), half the amount shown.
-   */
-  const helping = computed<number | null>(() => {
-    if (isCount.value) return null;
-    const grams = food.value && !entry.value ? helpingGrams(food.value) : null;
-    return grams != null ? toShown(grams, unit.value, setting.value) : parseAmount(amountText.value) || null;
-  });
-  /** The food whose wheel step this is: the entry's food when editing one. */
-  const stepFood = computed(() => entry.value?.foodId ?? food.value?.id ?? null);
   /** The unit the amount field is typed in, for its label: "g", "oz", "fl oz", "serving". */
   const fieldUnit = computed(() => (isConverted(unit.value, setting.value) ? shownWeightWord(unit.value, setting.value) : unit.value));
   /** The word for the serving form's weight: g or oz. */
@@ -199,8 +185,10 @@ export function useFoodAmount(options: FoodAmountOptions) {
   function show(next: FoodSearchRow, preset?: { amount: number; unit: string }) {
     const last = preset ?? (entry.value ? null : options.lastLogged?.(next.id) ?? null);
     const start = last ? amountForRecent(next, last.amount, last.unit) : defaultAmount(next);
+    // A food with no size starts at a usual helping for its kind, not 100 g (#265, `FOOD_TAPE.typical`).
+    const usual = !last && !helpingGrams(next) && (start.unit === "g" || start.unit === "ml") && start.amount === "100" ? typicalGrams(next.name, next.nameEn) : null;
     food.value = next;
-    place(start.amount, start.unit);
+    placeWeighed(usual != null ? String(usual) : start.amount, start.unit);
     fresh.value = true;
     resetServingForm();
   }
@@ -213,9 +201,24 @@ export function useFoodAmount(options: FoodAmountOptions) {
     origin.value = field;
   }
 
-  /** Show a stored amount (an entry being edited). */
+  /**
+   * Fill the field in grams (or ml) whenever the food has a weight: the amount is picked on a tape in grams and saved
+   * in grams, and a count with a weight ("2 stk", a serving) is only a way to get there. A food with no weight
+   * (nutrients per serving, a recipe portion logged without one) keeps its count.
+   */
+  function placeWeighed(stored: string, next: string) {
+    const weight = units.value.find((item) => item.unit === "g" || item.unit === "ml");
+    const choice = units.value.find((item) => item.unit === next);
+    if (weight && choice && choice !== weight && choice.unit !== "g" && choice.unit !== "ml" && choice.gramsEach) {
+      place(String(Math.round(parseAmount(stored) * choice.gramsEach * 10) / 10), weight.unit);
+      return;
+    }
+    place(stored, next);
+  }
+
+  /** Show a stored amount (an entry being edited), in grams when it has a weight. */
   function showStored(amount: number, next: string) {
-    place(String(amount), next);
+    placeWeighed(String(amount), next);
     fresh.value = true;
   }
 
@@ -236,19 +239,6 @@ export function useFoodAmount(options: FoodAmountOptions) {
 
   function setAmount(value: number) {
     amountText.value = String(value);
-    fresh.value = false;
-    formError.value = "";
-  }
-
-  /** A quick chip: its amount, and for the last-logged one its unit as well. */
-  function pickChip(chip: QuickChip) {
-    if (chip.stored == null) {
-      const choice = units.value.find((item) => item.unit === chip.unit);
-      if (choice) setUnit(choice);
-      setAmount(chip.shown);
-      return;
-    }
-    place(chip.stored, chip.unit);
     fresh.value = false;
     formError.value = "";
   }
@@ -348,8 +338,8 @@ export function useFoodAmount(options: FoodAmountOptions) {
     try {
       const saved = targetId ? await updateServing(shown.id, targetId, { name, grams }) : await createServing(shown.id, { name, grams });
       remember(shown.id, saved, food.value?.id === shown.id ? food.value.servings ?? [] : shown.servings ?? []);
-      unit.value = saved.name;
-      amountText.value = "1";
+      // The new serving is a mark and a fast button on the tape; the amount becomes one of it, in grams.
+      placeWeighed("1", saved.name);
       fresh.value = true;
       resetServingForm();
     } catch (error) {
@@ -409,11 +399,9 @@ export function useFoodAmount(options: FoodAmountOptions) {
     isCount,
     unitWord,
     gramsEach,
-    helping,
-    stepFood,
     metricLine,
     fieldUnit,
-    quickAmounts,
+    lastAmount,
     sizeLine,
     servingWord,
     size,
@@ -427,7 +415,6 @@ export function useFoodAmount(options: FoodAmountOptions) {
     setUnit,
     setAmount,
     liveLine,
-    pickChip,
     input,
     canAddServing,
     ownServings,

@@ -8,9 +8,10 @@ import { keyboardEntry } from "../lib/viewport";
 /**
  * The amount screen's layout. The page holds what you read: the name, then the nutrient card, both
  * low on the screen, right above the tray. The tray stays at the bottom of the sheet with everything
- * you tap, by the thumb: a box with the amount in large type and its unit, the quick amounts and the
- * buttons. On a touch screen a tap anywhere on the box opens the number wheel (the screen asks for
- * it with `pick`); with a keyboard the amount is a field. The unit word opens a menu of the units.
+ * you tap, by the thumb: a box with the amount in large type and its unit, the tape when the screen
+ * has one (`tape` slot), the quick amounts and the buttons. On a touch screen a tap anywhere on the box
+ * opens the number wheel (the screen asks for it with `pick`) unless the screen has a tape instead
+ * (`pickable` false); with a keyboard the amount is a field. The unit word opens a menu of the units.
  * When the page is taller than the room above the tray (a small phone, large text), the page scrolls
  * and the tray stays. Logging a food, adding an ingredient and logging a recipe all use it. The
  * state stays with the screen that shows it.
@@ -25,6 +26,12 @@ export interface AmountUnit {
 export interface AmountChip {
   id: string;
   label: string;
+  /** Quieter, after the label: "56 g", "last time". */
+  detail?: string;
+  /** The amount shown is this chip's. */
+  on?: boolean;
+  /** Before the label, for a chip that does rather than sets ("+ Serving"). */
+  icon?: string;
 }
 /** A row under the units in the unit menu: "Add a serving". */
 export interface AmountUnitAction {
@@ -43,7 +50,9 @@ const props = withDefaults(defineProps<{
   unitsLabel: string;
   unitActions?: readonly AmountUnitAction[];
   chips: readonly AmountChip[];
-}>(), { unitActions: () => [] });
+  /** False when the tape picks the amount: on a touch screen the box is then only the number, not a button. */
+  pickable?: boolean;
+}>(), { unitActions: () => [], pickable: true });
 const emit = defineEmits<{
   input: [event: Event];
   focus: [event: FocusEvent];
@@ -62,7 +71,7 @@ defineExpose({ field });
 /** A tap anywhere on the box is a tap on the amount; the unit word has its own menu. */
 function tapBox() {
   if (field.value) field.value.focus();
-  else if (figure.value) emit("pick", figure.value);
+  else if (figure.value && props.pickable) emit("pick", figure.value);
 }
 
 // The unit word is a menu when there is something to choose: another unit, or Add a serving.
@@ -93,7 +102,7 @@ const menu = computed<MenuSection[]>(() => [{
     <div class="tray" data-amount-tray data-toast-floor>
       <slot name="alerts" />
       <!-- The number and its unit, and on the right what it comes to. The whole box opens the wheel. -->
-      <div class="amount-box" :class="{ tap: !keyboardEntry }" data-amount-box @click="tapBox">
+      <div class="amount-box" :class="{ tap: !keyboardEntry && pickable }" data-amount-box @click="tapBox">
         <div class="base">
           <!-- The mirror sizes the field to its digits, so the unit sits right after the number. -->
           <span v-if="keyboardEntry" class="autosize">
@@ -101,6 +110,7 @@ const menu = computed<MenuSection[]>(() => [{
             <input ref="field" v-autofocus :value="amountText" data-replace="1" class="fig ginput" size="1" inputmode="decimal" autocomplete="off" :aria-label="fieldLabel"
               @beforeinput="markWholeSelection" @focus="emit('focus', $event)" @input="emit('input', $event)" @keydown.enter.prevent="emit('submit')" />
           </span>
+          <span v-else-if="!pickable" class="fig gpick tnum" data-amount-pick>{{ amountText || "0" }}</span>
           <button
             v-else ref="figure" type="button" class="fig gpick tnum" :aria-label="`${fieldLabel}, ${amountText || '0'}, change`" data-amount-pick
             @click.stop="emit('pick', $event.currentTarget as Element)"
@@ -113,9 +123,13 @@ const menu = computed<MenuSection[]>(() => [{
         </div>
         <span class="t-capn c2 subline" aria-live="polite" data-amount-size><slot name="subline" /></span>
       </div>
+      <slot name="tape" />
       <!-- One line that scrolls sideways when long serving names or large text don't fit. -->
       <div v-if="chips.length" class="row chips" role="group" aria-label="Quick amounts">
-        <button v-for="chip in chips" :key="chip.id" type="button" class="chip t-label" @click="emit('chip', chip.id)">{{ chip.label }}</button>
+        <button
+          v-for="chip in chips" :key="chip.id" type="button" class="chip t-label" :class="{ on: chip.on, act: chip.icon }" :aria-pressed="chip.icon ? undefined : Boolean(chip.on)"
+          @click="emit('chip', chip.id)"
+        ><Icon v-if="chip.icon" :name="chip.icon" :size="14" /><span>{{ chip.label }}</span><span v-if="chip.detail" class="cdet">{{ chip.detail }}</span></button>
       </div>
       <!-- With a keyboard: what Enter and Esc do. -->
       <p v-if="keyboardEntry" class="t-capn c3 khint keyhint"><slot name="hint" /></p>
@@ -179,7 +193,13 @@ const menu = computed<MenuSection[]>(() => [{
   margin-inline: calc(-1 * var(--space-screen)); padding-inline: var(--space-screen);
 }
 .chips::-webkit-scrollbar { display: none; }
-.chips .chip { flex: 1 0 auto; justify-content: center; white-space: nowrap; }
+.chips .chip { flex: 1 0 auto; justify-content: center; white-space: nowrap; gap: var(--space-xs); }
+/* A size's weight or "last time", quieter after the label. */
+.chips .cdet { color: var(--text-secondary); font-weight: 400; }
+.chips .chip.on .cdet { color: inherit; opacity: .75; }
+.chips .chip.act { flex: none; }
+/* The number alone (the tape picks it): the same size and place as the button it replaces. */
+span.gpick { display: inline-flex; align-items: center; }
 .khint { margin: 0; text-align: center; }
 .actions { flex: none; flex-wrap: wrap; }
 /* Copy, Delete and Save share one row: each keeps 12px either side of its label, and Save takes

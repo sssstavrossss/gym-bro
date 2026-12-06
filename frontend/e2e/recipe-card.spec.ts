@@ -1,4 +1,5 @@
 import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
+import { slideTo } from "./amountTape";
 import { pick } from "./dial";
 
 // The macros card on the recipe screens, and the one cog that picks its pages everywhere.
@@ -152,7 +153,7 @@ test("the cog on Add food's amount screen keeps the food open", async ({ page })
   const food = page.getByRole("dialog", { name: "Add food" });
   await food.getByRole("searchbox", { name: "Search foods" }).fill("Fictional card chicken");
   await food.getByRole("button", { name: /Fictional card chicken/ }).first().click();
-  await pick(page, food.locator("[data-amount-pick]"), 250);
+  await slideTo(food, 250);
   const cog = food.locator(".preview").getByRole("button", { name: "Choose macros card pages" });
   await cog.focus();
   await page.keyboard.press("Enter");

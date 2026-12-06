@@ -1,5 +1,6 @@
 import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
-import { pick } from "./dial";
+import { slideTo } from "./amountTape";
+import { pick, turnTo } from "./dial";
 
 function headers(oid: string): Record<string, string> {
   return { "X-Test-Oid": oid, "X-Test-Name": "Test User", "Content-Type": "application/json" };
@@ -170,13 +171,13 @@ for (const width of [375, 390]) {
       await expect(search).not.toBeFocused();
       await search.fill(foodName);
       await food.getByRole("button", { name: new RegExp(foodName) }).click();
-      // The amount is a button that opens the number wheel, so no keyboard comes up.
-      await pick(page, food.locator("[data-amount-pick]"), 55);
+      // The amount is set on the tape, so no keyboard comes up.
+      await expect(food.getByRole("textbox", { name: /^Amount in/ })).toHaveCount(0);
+      await slideTo(food, 55);
       await expect(food.locator("[data-amount-pick]")).toHaveText("55");
       await fieldsAtLeast16(food);
 
-      await food.locator("[data-amount-unit]").click();
-      await page.getByRole("menuitem", { name: "Add a serving" }).click();
+      await food.getByRole("group", { name: "Quick amounts" }).getByRole("button", { name: "Serving" }).click();
       await expectReplace(page, food.getByRole("textbox", { name: "Serving name" }), "cup");
 
       const time = food.getByLabel(/Change time/);
@@ -210,9 +211,10 @@ for (const width of [375, 390]) {
 
       await page.getByRole("button", { name: /Open weight|Log weight|Weigh in/ }).first().click();
       const weight = page.getByRole("dialog", { name: "Log weight" });
-      // On a phone the weight is a button that opens the number wheel, so no keyboard comes up.
-      await pick(page, weight.locator("[data-weight-pick]"), 70);
-      await expect(weight.locator("[data-weight-pick]")).toHaveText("70.0");
+      // On a phone the weight is turned on the wheel set in the sheet, so no keyboard comes up.
+      await expect(weight.getByRole("textbox")).toHaveCount(0);
+      await turnTo(weight, 69.5);
+      await expect(weight.locator("[data-inline-dial-value]")).toHaveText("69.5kg");
       await fieldsAtLeast16(weight);
       await weight.getByRole("button", { name: "Close" }).click();
 
@@ -232,7 +234,7 @@ for (const width of [375, 390]) {
       await expectReplace(page, ingredientSearch, foodName);
       await recipe.getByRole("button", { name: new RegExp(foodName) }).click();
       // The same amount screen as logging a food.
-      await pick(page, recipe.locator("[data-amount-pick]"), 40);
+      await slideTo(recipe, 40);
       await recipe.getByRole("button", { name: "Add to recipe" }).click();
       // Back on the form, Name keeps its text and does not grab focus, so the next key can't replace it.
       await expect(recipe.getByRole("button", { name: `Amount of ${foodName}, 40, change` })).toBeVisible();

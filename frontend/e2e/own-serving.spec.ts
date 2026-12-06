@@ -1,6 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
-import { unitMenu, unitWord } from "./amountUnit";
+import { unitWord } from "./amountUnit";
 
 function headers(oid: string): Record<string, string> {
   return { "X-Test-Oid": oid, "X-Test-Name": "Test User", "Content-Type": "application/json" };
@@ -97,27 +97,27 @@ test("add a private serving, log with it, and keep the old gram snapshot", async
   await openAdd(page);
   await foodSheet(page).getByRole("button", { name: /My foods/ }).click();
   await foodSheet(page).getByRole("button", { name: /^Fictional serving bar/ }).click();
-  // Servings only, and no way to add one: the unit is a plain word, not a menu.
+  // No weight: it counts servings on the tape, and has no way to add one.
   await expect(foodSheet(page).locator("[data-amount-box]")).toContainText("serving");
   await expect(unitWord(foodSheet(page))).toHaveCount(0);
   await foodSheet(page).getByRole("button", { name: "Back", exact: true }).click();
 
   await foodSheet(page).getByRole("button", { name: /^Fictional rye bread/ }).click();
   await expect(foodSheet(page).getByRole("heading", { name: "Fictional rye bread" })).toBeVisible();
-  await expect(unitWord(foodSheet(page))).toHaveText("g");
-  const addServing = (await unitMenu(page, foodSheet(page))).getByRole("menuitem", { name: "Add a serving", exact: true });
-  await expect(addServing).toBeVisible();
-  await addServing.click();
+  // Always in grams: no unit menu, and + Serving is a chip under the tape.
+  await expect(unitWord(foodSheet(page))).toHaveCount(0);
+  const fast = foodSheet(page).getByRole("group", { name: "Quick amounts" });
+  await fast.getByRole("button", { name: "Serving", exact: true }).click();
   await expect(foodSheet(page).getByText("Private — only you see your servings.")).toBeVisible();
   await foodSheet(page).getByRole("textbox", { name: "Serving name" }).fill("slice");
   await foodSheet(page).getByRole("textbox", { name: "Grams in one serving" }).fill("35");
   await foodSheet(page).getByRole("button", { name: "Save", exact: true }).click();
 
-  await expect(unitWord(foodSheet(page))).toHaveText("slice");
-  const saved = await unitMenu(page, foodSheet(page));
-  await expect(saved.getByRole("menuitemradio", { name: "slice 35 g" })).toHaveAttribute("aria-checked", "true");
-  await page.keyboard.press("Escape");
-  await expect(foodSheet(page).getByText("= 35 g", { exact: true })).toBeVisible();
+  // Saved, it's one slice in grams, and a fast button for one and two.
+  await expect(foodSheet(page).getByLabel("Amount in g")).toHaveValue("35");
+  await expect(fast.getByRole("button", { name: "1 slice 35 g" })).toHaveAttribute("aria-pressed", "true");
+  await expect(fast.getByRole("button", { name: "2 slices 70 g" })).toBeVisible();
+  await expect(foodSheet(page).getByText("≈ 1 slice", { exact: true })).toBeVisible();
   await expect(foodSheet(page).getByRole("button", { name: /Add · 70 kcal/ })).toBeVisible();
   const results = await new AxeBuilder({ page }).analyze();
   const serious = results.violations.filter((item) => item.impact === "serious" || item.impact === "critical");
@@ -125,10 +125,10 @@ test("add a private serving, log with it, and keep the old gram snapshot", async
   await page.screenshot({ path: "/opt/cursor/artifacts/own-serving.png", fullPage: true });
 
   await foodSheet(page).getByRole("button", { name: /Add · 70 kcal/ }).click();
-  await expect(page.locator("[data-session] button.frow").filter({ hasText: "Fictional rye bread" })).toContainText("1 slice");
+  await expect(page.locator("[data-session] button.frow").filter({ hasText: "Fictional rye bread" })).toContainText("35 g");
   await foodSheet(page).getByRole("button", { name: "Done" }).click();
   const logged = page.locator("main button.frow").filter({ hasText: "Fictional rye bread" });
-  await expect(logged).toContainText("1 slice");
+  await expect(logged).toContainText("35 g");
   await expect(logged).toContainText("70");
 
   const detail = await page.request.get(`/api/foods/${breadId}`, { headers: headers(oid) });
@@ -139,22 +139,20 @@ test("add a private serving, log with it, and keep the old gram snapshot", async
   });
   expect(edited.ok(), await edited.text()).toBeTruthy();
 
+  // The entry keeps its 35 g; the fast buttons use the slice as it is now.
   await logged.click();
   await expect(page.getByRole("dialog", { name: "Edit food" })).toBeVisible();
-  await expect(unitWord(foodSheet(page))).toHaveText("slice");
-  const editing = await unitMenu(page, foodSheet(page));
-  await expect(editing.getByRole("menuitemradio", { name: "slice 35 g" })).toHaveAttribute("aria-checked", "true");
-  await expect(editing.getByRole("menuitem", { name: "Add a serving" })).toHaveCount(0);
-  await page.keyboard.press("Escape");
-  await foodSheet(page).getByRole("button", { name: "2 slices" }).click();
-  await expect(foodSheet(page).getByRole("button", { name: /Save · 140 kcal/ })).toBeVisible();
-  await foodSheet(page).getByRole("button", { name: /Save · 140 kcal/ }).click();
-  await expect(page.getByText(/Updated Fictional rye bread · 140 kcal/)).toBeVisible();
+  await expect(foodSheet(page).getByLabel("Amount in g")).toHaveValue("35");
+  await expect(fast.getByRole("button", { name: "Serving", exact: true })).toHaveCount(0);
+  await fast.getByRole("button", { name: "2 slices 100 g" }).click();
+  await expect(foodSheet(page).getByRole("button", { name: /Save · 200 kcal/ })).toBeVisible();
+  await foodSheet(page).getByRole("button", { name: /Save · 200 kcal/ }).click();
+  await expect(page.getByText(/Updated Fictional rye bread · 200 kcal/)).toBeVisible();
 
   const day = await page.request.get(`/api/log-entries?date=${when.today}`, { headers: headers(oid) });
   const entry = (await day.json()).entries.find((row: { name: string }) => row.name === "Fictional rye bread");
-  expect(entry.unit).toBe("slice");
-  expect(entry.amount).toBe(2);
-  expect(entry.grams).toBe(70);
-  expect(entry.kcal).toBe(140);
+  expect(entry.unit).toBe("g");
+  expect(entry.amount).toBe(100);
+  expect(entry.grams).toBe(100);
+  expect(entry.kcal).toBe(200);
 });
