@@ -178,9 +178,9 @@ test("home title, progress pickers, and remembered metric", async ({ page }) => 
   const top = await main.getByRole("heading", { level: 1 }).evaluate((el) => el.offsetTop);
   await page.getByRole("button", { name: "Weigh in" }).click();
   const sheet = page.getByRole("dialog", { name: "Log weight" });
-  // The phone sheet picks on the number wheel, so the system keyboard stays down.
+  // The phone sheet has the number wheel set in, so the system keyboard stays down.
   await expect(sheet.getByRole("textbox")).toHaveCount(0);
-  await expect(sheet.locator("[data-weight-pick]")).toBeVisible();
+  await expect(sheet.locator("[data-inline-dial]")).toBeVisible();
   await page.keyboard.press("Escape");
   const topAfter = await main.getByRole("heading", { level: 1 }).evaluate((el) => el.offsetTop);
   expect(Math.abs(topAfter - top)).toBeLessThanOrEqual(1);

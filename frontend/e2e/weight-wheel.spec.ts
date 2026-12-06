@@ -119,7 +119,7 @@ test("with a keyboard the weight sheet types in its field", async ({ page }) => 
   await seed(page, oid);
   const sheet = await openSheet(page, oid);
   const field = sheet.getByRole("textbox", { name: "Weight in kilograms" });
-  await expect(sheet.locator("[data-weight-pick]")).toHaveCount(0);
+  await expect(sheet.locator("[data-inline-dial]")).toHaveCount(0);
   await expect(field).toHaveAttribute("inputmode", "decimal");
   await field.fill("82.4");
   await expect(sheet.getByRole("button", { name: "Save 82.4 kg" })).toBeEnabled();
