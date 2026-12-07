@@ -160,6 +160,8 @@ test("A set's numbers are one row on the wheel: ‹ › a swipe or Tab move alon
   await expect(dial).toHaveAccessibleName("Barbell Bench Press - Medium Grip · Set 1 · kg");
   await expect(dial.locator("[data-dial-prev]")).toContainText("RIR");
   await expect(dial.locator("[data-dial-next]")).toContainText("Reps");
+  // The kg says what it counts: the whole bar, the bar included.
+  await expect(dial.locator("[data-dial-hint]")).toHaveText("Total, with the 20 kg bar");
   await page.keyboard.type("60");
   await expect(value).toHaveText("60kg");
   // Nothing moves as the wheel goes from one number to the next.
