@@ -34,7 +34,7 @@ async function setup(page: Page): Promise<string> {
 
 // Plates are hidden for now (SHOW_PLATES in lib/plates.ts; README *Plates*): the maths is unit tested in
 // tests/plates.test.ts, and neither the set nor the kg wheel shows it.
-test("a barbell lift shows no plates, on the set or on the wheel", async ({ page }) => {
+test("a barbell lift shows no plates, on the set or on the set dock", async ({ page }) => {
   await page.goto("/");
   await setup(page);
   await page.goto("/train");
@@ -49,8 +49,7 @@ test("a barbell lift shows no plates, on the set or on the wheel", async ({ page
   await expect(workout.locator("[data-plates]")).toHaveCount(0);
   await pick(page, workout.getByLabel("Set 1, kg", { exact: true }), 100);
   await expect(workout.locator("[data-plates]")).toHaveCount(0);
-  await workout.getByLabel("Set 1, kg", { exact: true }).click();
-  await expect(page.locator("[data-dial]")).toBeVisible();
-  await expect(page.locator("[data-dial]")).not.toContainText("Plates");
-  await page.keyboard.press("Escape");
+  await setRow(workout, "barbell-squat", 0).click();
+  await expect(workout.locator("[data-set-panel]")).toBeVisible();
+  await expect(workout.locator("[data-set-panel]")).not.toContainText("Plates");
 });

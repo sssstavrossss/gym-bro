@@ -77,6 +77,12 @@ public sealed class Profile
     /// </summary>
     public DateOnly? EaseOffOn { get; set; }
 
+    /// <summary>
+    /// How a live workout's set numbers are picked (README, Logging a workout): <c>pad</c> or <c>strips</c>. Null until
+    /// the person switches, which the app reads as the pad.
+    /// </summary>
+    public string? SetPicker { get; set; }
+
     /// <summary>"Keep my goal" on goal reached: the weigh-in day it was said on. The card stays hidden for that day and goal.</summary>
     public DateOnly? GoalKeptOn { get; set; }
 
@@ -178,6 +184,14 @@ public static class FatLimits
 /// (the American Heart Association's ideal, for raised blood pressure).
 /// The numbers live in the client; the server only stores the choice.
 /// </summary>
+public static class SetPickers
+{
+    public const string Pad = "pad";
+    public const string Strips = "strips";
+
+    public static bool IsValid(string value) => value is Pad or Strips;
+}
+
 public static class SodiumLimits
 {
     public const string Normal = "normal";

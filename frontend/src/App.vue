@@ -43,6 +43,7 @@ import { refreshInbox } from "./state/inbox";
 import { loadToday, sendQueue, viewed } from "./state/log";
 import { startRestTimer } from "./state/restTimer";
 import { sendRests } from "./state/exerciseRests";
+import { sendSetPicker } from "./state/setPicker";
 import { startSync } from "./state/sync";
 import { closeCardPages, closeCopy, closeExercise, closeFanPages, closeFoodLayer, closeGroupSheet, closeImport, closeRecipeSheet, closeSheet, closeTraining, endSelect, openFood, openWeight, toast, ui } from "./ui";
 import SignInView from "./views/SignInView.vue";
@@ -95,6 +96,7 @@ onMounted(async () => {
       // Anything logged offline last time goes now.
       void sendQueue();
       void sendRests();
+      void sendSetPicker();
       await refreshInbox();
     }
   }

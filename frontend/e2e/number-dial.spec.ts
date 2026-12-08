@@ -136,16 +136,16 @@ test("The number wheel: an exercise's rest is picked on the arc, by finger, step
   await expect.poll(async () => (await (await page.request.get("/api/profile", { headers: headers(oid) })).json()).profile.exerciseRests).toEqual({});
 });
 
-test("A set's numbers are one row on the wheel: ‹ › a swipe or Tab move along it, ✓ keeps them all, × none", async ({ page }) => {
+test("A past workout's set is one row on the wheel: ‹ › a swipe or Tab move along it, ✓ keeps them all, × none", async ({ page }) => {
   await page.goto("/");
   await setup(page);
   await page.goto("/train");
-  await page.getByRole("button", { name: "Empty workout" }).click();
-  await addToWorkout(page, "add-exercise");
+  // (The live workout picks its numbers on the set dock: see workout-set-dock.spec.ts.)
+  await page.locator("[data-workout-history]").getByRole("button", { name: "Log past" }).click();
   const add = page.getByRole("dialog", { name: "Add exercise" });
   await add.getByLabel("Search exercises").fill("barbell bench press");
-  await add.getByRole("button", { name: "Add Barbell Bench Press - Medium Grip", exact: true }).click();
-  const workout = page.getByRole("dialog", { name: "Workout" });
+  await add.locator('[data-exercise="barbell-bench-press-medium-grip"]:visible').click();
+  const workout = page.getByRole("dialog", { name: "Log a workout" });
   const kg = workout.getByLabel("Set 1, kg", { exact: true });
   const reps = workout.getByLabel("Set 1, Reps", { exact: true });
   const rir = workout.getByLabel("Set 1, RIR", { exact: true });

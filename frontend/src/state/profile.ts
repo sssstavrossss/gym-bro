@@ -471,6 +471,7 @@ export function applySettings(settings: SettingsResponse): void {
       foodUnit: foodUnitOf(settings.foodUnit),
       fatLimits: fatLimitsOf(settings.fatLimits),
       sodiumLimit: sodiumLimitOf(settings.sodiumLimit),
+      setPicker: settings.setPicker ?? profile.saved.setPicker ?? null,
     };
   }
   profile.form.timeZone = settings.timeZone;
