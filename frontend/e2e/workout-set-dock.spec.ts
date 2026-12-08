@@ -120,3 +120,46 @@ test("A tap on a set docks its numbers: pad first, strips saved, fast buttons, L
   await expect(workout.locator("[data-dock-stick]")).toHaveCount(0);
   await expect(end).toBeVisible();
 });
+
+test("A set further on logs from the dock too: it goes on through that exercise, and a set already logged says Done", async ({ page }) => {
+  await page.goto("/");
+  await setup(page);
+  await page.goto("/train");
+  await page.getByRole("button", { name: "Empty workout" }).click();
+  for (const [query, name] of [["barbell squat", "Barbell Squat"], ["pullups", "Pullups"]]) {
+    await addToWorkout(page, "add-exercise");
+    const adding = page.getByRole("dialog", { name: "Add exercise" });
+    await adding.getByLabel("Search exercises").fill(query);
+    await adding.getByRole("button", { name: `Add ${name}`, exact: true }).click();
+    await expect(adding).toHaveCount(0);
+  }
+  const workout = page.getByRole("dialog", { name: "Workout" });
+  const squat = workout.locator('[data-set][data-exercise="barbell-squat"]');
+  const pulls = workout.locator('[data-set][data-exercise="pullups"]');
+  const panel = workout.locator("[data-set-panel]");
+  await expect(squat.first()).toHaveAttribute("data-set-state", "now");
+
+  // Pull-ups first, though the squat is the set to do: Log is there all the same, and goes on to pull-ups' set 2.
+  await pulls.first().locator("[data-cell]").first().click();
+  await expect(pulls.first()).toHaveAttribute("data-docked", "");
+  await expect(panel.locator("[data-dock-log]")).toHaveText(/Log set 1/);
+  await panel.locator("[data-dock-log]").click();
+  await expect(pulls.first()).toHaveAttribute("data-done", "");
+  await expect(pulls.nth(1)).toHaveAttribute("data-docked", "");
+  await expect(squat.first()).toHaveAttribute("data-set-state", "now");
+
+  // A set already logged: its numbers can change, and Done goes back to the set to do.
+  await pulls.first().locator("[data-cell]").first().click();
+  await expect(pulls.first()).toHaveAttribute("data-docked", "");
+  await expect(panel.locator("[data-dock-log]")).toHaveCount(0);
+  await panel.locator("[data-dock-done]").click();
+  await expect(squat.first()).toHaveAttribute("data-docked", "");
+
+  // After pull-ups' last set, on to the set to do.
+  await pulls.nth(1).locator("[data-cell]").first().click();
+  await panel.locator("[data-dock-log]").click();
+  await expect(pulls.nth(2)).toHaveAttribute("data-docked", "");
+  await panel.locator("[data-dock-log]").click();
+  await expect(squat.first()).toHaveAttribute("data-docked", "");
+  await expect(panel.locator("[data-dock-log]")).toHaveText(/Log set 1/);
+});
