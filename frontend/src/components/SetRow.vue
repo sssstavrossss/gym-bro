@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, ref } from "vue";
 import Icon from "./Icon.vue";
 import { clockTime, FIELD_LABELS, measureFields, setHints, type DraftExercise, type SetField } from "../lib/workout";
 import { setName } from "../lib/setEntry";
-import { dialSpec, fieldDial } from "../lib/dial";
+import { dialSpec, fieldDial, loadMeaning } from "../lib/dial";
 import { FIELD_CAPTIONS, fieldParts, type RowState } from "../lib/timeline";
 import { plateLine, SHOW_PLATES } from "../lib/plates";
 import { paceLine } from "../lib/cardio";
@@ -48,6 +48,8 @@ const pace = computed(() => (isNow.value && measure.value === "distance_time" ? 
 
 function hintFor(field: SetField, value: number | null): string | undefined {
   if (SHOW_PLATES && field === "kg" && item.value?.equipment === "barbell") return plateLine(value);
+  // What the kg counts: the whole bar, or one dumbbell.
+  if (field === "kg") return loadMeaning(item.value?.equipment);
   const target = props.exercise.target;
   if (field === "reps" && target?.repMin != null && target.repMax != null) return target.repMin === target.repMax ? `Aim: ${target.repMin}` : `Aim: ${target.repMin}–${target.repMax}`;
   if (field === "rir") return "Reps in reserve: 0 is all-out";

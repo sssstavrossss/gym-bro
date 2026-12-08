@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   alongRow,
-  amountDial, arcGap, arcPlace, quickDial, arcSteps, DIAL_PRESETS, dialSpec, dialText, fieldDial, foodStepKey, helpingStep, indexOf, loadDial, restDial, stepText, tidy, typedValue, valueAt, weightDial, wheel,
+  amountDial, arcGap, arcPlace, quickDial, arcSteps, DIAL_PRESETS, dialSpec, dialText, fieldDial, foodStepKey, helpingStep, indexOf, loadDial, loadMeaning, restDial, stepText, tidy, typedValue, valueAt, weightDial, wheel,
 } from "../src/lib/dial";
 
 describe("a wheel's spec", () => {
@@ -146,6 +146,14 @@ describe("training's wheels", () => {
     expect(loadDial("none")).toBe("set.kg.body");
     expect(loadDial("cable")).toBe("set.kg.machine");
     expect(loadDial(null)).toBe("set.kg.machine");
+  });
+
+  it("say what the kg counts: the whole bar with the bar, or one dumbbell", () => {
+    expect(loadMeaning("barbell")).toBe("Total, with the 20 kg bar");
+    expect(loadMeaning("ez-bar")).toBe("Total, with the 10 kg bar");
+    expect(loadMeaning("dumbbell")).toBe("One dumbbell");
+    expect(loadMeaning("machine")).toBeUndefined();
+    expect(loadMeaning(null)).toBeUndefined();
   });
 
   it("pick the rest's start and steps by the lift", () => {

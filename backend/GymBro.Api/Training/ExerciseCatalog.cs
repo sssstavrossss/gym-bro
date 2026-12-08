@@ -86,6 +86,15 @@ public static partial class ExerciseCatalog
     };
 
     /// <summary>
+    /// Where the source's kit is not what gyms use: a preacher curl is done with an EZ bar far more often than a
+    /// straight one, and the kg wheel says what its bar weighs. By the app's id.
+    /// </summary>
+    public static readonly IReadOnlyDictionary<string, string> EquipmentFixes = new Dictionary<string, string>(StringComparer.Ordinal)
+    {
+        ["preacher-curl"] = "ez-bar",
+    };
+
+    /// <summary>
     /// What a free-exercise-db exercise records, which the source doesn't say: distance and time for cardio, time
     /// for stretches and holds, load and distance for carries and sleds, reps for body-weight moves, else load and reps.
     /// </summary>
@@ -120,7 +129,7 @@ public static partial class ExerciseCatalog
                 IdFrom(item.Id),
                 item.Name,
                 item.Category,
-                Equipment(item.Equipment),
+                EquipmentFixes.GetValueOrDefault(IdFrom(item.Id)) ?? Equipment(item.Equipment),
                 item.Level,
                 item.Mechanic,
                 item.Force,

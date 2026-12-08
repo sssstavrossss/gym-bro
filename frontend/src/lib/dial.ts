@@ -5,6 +5,7 @@
 // picks is remembered per preset (state/dialSteps.ts).
 
 import type { ExerciseItem } from "./exercises";
+import { BAR_KG, EZ_BAR_KG } from "./warmup";
 import { REST, restSeconds, type SetField } from "./workout";
 
 export type DialFormat = "num" | "clock" | "half";
@@ -227,6 +228,21 @@ export function loadDial(equipment: string | null | undefined): DialId {
     case "bodyweight": case "none": return "set.kg.body";
     default: return "set.kg.machine";
   }
+}
+
+/**
+ * What a set's kg means, by the kit, said on the kg wheel's hint line (README *Picking the numbers*): a bar's weight is
+ * the whole bar, the bar included, as the plate maths and the warm-ups count it; a dumbbell's is one of them.
+ */
+export const LOAD_MEANS: Readonly<Partial<Record<string, string>>> = {
+  barbell: `Total, with the ${BAR_KG} kg bar`,
+  "ez-bar": `Total, with the ${EZ_BAR_KG} kg bar`,
+  dumbbell: "One dumbbell",
+};
+
+/** "Total, with the 20 kg bar" on a barbell; nothing where the kit says it already (a machine's stack). */
+export function loadMeaning(equipment: string | null | undefined): string | undefined {
+  return equipment ? LOAD_MEANS[equipment] : undefined;
 }
 
 type RestItem = Pick<ExerciseItem, "category" | "mechanic" | "measure" | "primaryMuscles" | "equipment">;

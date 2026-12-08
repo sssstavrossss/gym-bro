@@ -76,6 +76,8 @@ public sealed class ExerciseCatalogTests
         var equipment = ExerciseCatalog.Current.All.Select(item => item.Equipment).ToHashSet();
         Assert.DoesNotContain("body only", equipment);
         Assert.DoesNotContain("kettlebells", equipment);
+        // The source says barbell; gyms use an EZ bar.
+        Assert.Equal("ez-bar", ExerciseCatalog.Current.Find("preacher-curl")!.Equipment);
     }
 }
 
