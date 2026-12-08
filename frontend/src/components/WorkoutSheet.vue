@@ -444,8 +444,17 @@ function toNow() {
   if (nowSet.value) dockTo(nowSet.value.key, nowSet.value.index);
   else hideDock();
 }
-function dockLogged() {
+/**
+ * A set logged from the dock. The set to do: the watcher above moves the dock on with the workout. Any other (an
+ * exercise done out of order): on to that exercise's next set not done yet, else to the set to do, else it hides.
+ */
+function dockLogged(wasNow: boolean) {
   setDock.mini = false;
+  const at = dockSet.value;
+  if (wasNow || !at) return;
+  const later = at.exercise.sets.findIndex((each, index) => index > at.index && !each.doneAt);
+  if (later >= 0) dockTo(at.exercise.key, later);
+  else toNow();
 }
 function dockGrow() {
   setDock.mini = false;

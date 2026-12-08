@@ -17,13 +17,16 @@ import { onDockFlush } from "../state/setDock";
 // The set dock (README, *Logging a workout*): the numbers of the live workout's set it's on, at the bottom of the sheet
 // under the thumb. Strips or the pad (one setting, saved on the account), fast buttons a step up and down, and Log. A
 // change goes to the set as soon as the number stops. `mini`: one line (the set and Log) while the timeline is looked at.
+// `now`: it's on the set to do (a log there lets the workout move it on; elsewhere the sheet moves it along that exercise).
 const props = defineProps<{ exercise: DraftExercise; index: number; now: boolean; mini: boolean }>();
-const emit = defineEmits<{ hide: []; grow: []; logged: []; done: [] }>();
+const emit = defineEmits<{ hide: []; grow: []; logged: [wasNow: boolean]; done: [] }>();
 
 const item = computed(() => exerciseItem(props.exercise.exerciseId));
 const fields = computed(() => measureFields(item.value?.measure ?? "weight_reps"));
 const set = computed(() => props.exercise.sets[props.index]);
 const setWord = computed(() => setName(props.exercise.sets, props.index));
+/** Logged already: the dock only changes its numbers, and **Done** goes back to the set to do. Any other set logs. */
+const ticked = computed(() => !!set.value?.doneAt);
 const hints = computed(() => setHints(props.exercise, props.index, workout.previous[props.exercise.exerciseId]?.sets ?? [], exerciseHint(props.exercise)));
 /** What the set shows for a field: what's picked, else its hint. */
 const shown = (field: SetField) => set.value?.[field] ?? hints.value[field];
@@ -81,8 +84,9 @@ function undo() {
 function log() {
   if (!at || workout.saving) return;
   flush();
+  const wasNow = props.now;
   toggleDone(at.key, at.index);
-  emit("logged");
+  emit("logged", wasNow);
 }
 function done() {
   flush();
@@ -133,7 +137,7 @@ const pickHeight = `${SET_DOCK.pick.height + SET_DOCK.pick.hint}px`;
       <span class="t-bodys tnum ml">{{ line }}</span>
       <Icon name="down" :size="16" class="up" />
     </button>
-    <button v-if="now" type="button" class="btn primary t-bodys" :disabled="workout.saving" data-dock-log @click="log"><Icon name="check" :size="16" :sw="3" />Log</button>
+    <button v-if="!ticked" type="button" class="btn primary t-bodys" :disabled="workout.saving" data-dock-log @click="log"><Icon name="check" :size="16" :sw="3" />Log</button>
     <button v-else type="button" class="btn primary t-bodys" data-dock-done @click="done"><Icon name="check" :size="16" :sw="3" />Done</button>
   </div>
 
@@ -202,7 +206,7 @@ const pickHeight = `${SET_DOCK.pick.height + SET_DOCK.pick.hint}px`;
 
     <div class="row pfoot">
       <button type="button" class="cbtn" aria-label="Back to where it was" data-dock-undo @click="undo"><Icon name="undo" :size="18" /></button>
-      <button v-if="now" type="button" class="btn primary t-bodys logb" :disabled="workout.saving" data-dock-log @click="log">
+      <button v-if="!ticked" type="button" class="btn primary t-bodys logb" :disabled="workout.saving" data-dock-log @click="log">
         <Icon name="check" :size="16" :sw="3" />Log {{ setWord.toLowerCase() }}
       </button>
       <button v-else type="button" class="btn primary t-bodys logb" data-dock-done @click="done"><Icon name="check" :size="16" :sw="3" />Done</button>
