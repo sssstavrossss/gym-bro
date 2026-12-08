@@ -150,7 +150,7 @@ describe("training's wheels", () => {
 
   it("say what the kg counts: the whole bar with the bar, or one dumbbell", () => {
     expect(loadMeaning("barbell")).toBe("Total, with the 20 kg bar");
-    expect(loadMeaning("ez-bar")).toBe("Total, with the bar");
+    expect(loadMeaning("ez-bar")).toBe("Total, with the 10 kg bar");
     expect(loadMeaning("dumbbell")).toBe("One dumbbell");
     expect(loadMeaning("machine")).toBeUndefined();
     expect(loadMeaning(null)).toBeUndefined();

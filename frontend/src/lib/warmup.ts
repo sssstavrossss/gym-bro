@@ -9,6 +9,8 @@ export interface WarmupSet {
 
 /** An Olympic bar's weight: a barbell warm-up never goes under it. */
 export const BAR_KG = 20;
+/** An EZ bar's weight, for what the kg wheel says it counts (`LOAD_MEANS` in lib/dial.ts). */
+export const EZ_BAR_KG = 10;
 
 /** A compound ramps up in three sets; an isolation move takes one. */
 const COMPOUND = [

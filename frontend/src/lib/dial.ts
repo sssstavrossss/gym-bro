@@ -5,7 +5,7 @@
 // picks is remembered per preset (state/dialSteps.ts).
 
 import type { ExerciseItem } from "./exercises";
-import { BAR_KG } from "./warmup";
+import { BAR_KG, EZ_BAR_KG } from "./warmup";
 import { REST, restSeconds, type SetField } from "./workout";
 
 export type DialFormat = "num" | "clock" | "half";
@@ -236,7 +236,7 @@ export function loadDial(equipment: string | null | undefined): DialId {
  */
 export const LOAD_MEANS: Readonly<Partial<Record<string, string>>> = {
   barbell: `Total, with the ${BAR_KG} kg bar`,
-  "ez-bar": "Total, with the bar",
+  "ez-bar": `Total, with the ${EZ_BAR_KG} kg bar`,
   dumbbell: "One dumbbell",
 };
 
