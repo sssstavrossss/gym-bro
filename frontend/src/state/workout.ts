@@ -35,7 +35,7 @@ import { loadStep, loadTargetOf, suggestLoad, suggestMore, type EaseFrom, type L
 import { newBests, type NewBest } from "../lib/records";
 import { beforeFromDays, nextLine, type Before } from "../lib/workoutDone";
 import { warmupRamp, workingKg } from "../lib/warmup";
-import { carryOn } from "../lib/timeline";
+import { carryOn, nextSet } from "../lib/timeline";
 import { fitSets, MAX_EVERY, MAX_EXTRA_REPS, MAX_MINUTES, MIN_MINUTES, newTimed, nextRoundSet, plannedRounds, stopped, type BlockFormat, type TimedState } from "../lib/timed";
 import { exercises } from "./exercises";
 import { rememberedRest, rememberRest } from "./exerciseRests";
@@ -698,12 +698,14 @@ export function toggleDone(key: string, index: number, now = new Date()): void {
     active.exercises[active.exercises.indexOf(group[0])] = { ...group[0], timed: stopped(timed, now) };
   }
   const endsRound = roundDone(active.exercises, key, index);
-  const rest = next.doneAt && endsRound && !timed ? roundRest(group, index) : 0;
+  // After the last set to do there is nothing to rest for, so no rest starts (and none is left running).
+  const left = !!nextSet(active.exercises);
+  const rest = next.doneAt && endsRound && !timed && left ? roundRest(group, index) : 0;
   if (rest) {
     active.restFor = rest;
     active.restEndsAt = new Date(now.getTime() + rest * 1000).toISOString();
-  } else if (!next.doneAt || group.length > 1 || timed || restOver(active, now)) {
-    // Unticked, mid-round or on the clock: no rest. One that already ran out is done with once the next set is.
+  } else if (!next.doneAt || !left || group.length > 1 || timed || restOver(active, now)) {
+    // Unticked, mid-round, on the clock or the last set: no rest. One that already ran out is done with once the next set is.
     active.restEndsAt = null;
   }
   save();

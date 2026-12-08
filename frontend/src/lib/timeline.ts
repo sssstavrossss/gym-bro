@@ -179,8 +179,8 @@ export function timelineRows(input: TimelineInput): TimelineRow[] {
     rows.push({ key: `merge:${head}`, type: "merge", lane: 0, state: done ? "done" : "next", head, open: input.live && !done ? true : undefined });
   });
 
-  // A rest whose next set is folded away (or after the last set) waits at the end.
-  if (input.resting && !restShown) rows.push({ key: "rest", type: "rest", lane: 0, state: "now" });
+  // A rest whose next set is folded away waits at the end; with no set left to do there is no rest to show.
+  if (input.resting && !restShown && now) rows.push({ key: "rest", type: "rest", lane: 0, state: "now" });
   if (input.ended) rows.push({ key: "end", type: "end", lane: 0, state: "done" });
   if (!input.still) rows.push({ key: "add", type: "add", lane: 0, state: "next" });
   return rows;

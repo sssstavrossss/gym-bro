@@ -122,11 +122,11 @@ describe("the timeline's rows", () => {
     expect(keys([timed]).some((key) => key.startsWith("pause:"))).toBe(false);
   });
 
-  it("put the rest at the end when its set is folded away, or there is none", () => {
+  it("put the rest at the end when its set is folded away, and none after the last set", () => {
     const squat = ex("squat", [done(100, 5)]);
     const bench = ex("bench", [todo()]);
     expect(keys([squat, bench], { resting: true, isOpen: () => false })).toEqual(["start", "ex:squat", "merge:squat", "ex:bench", "merge:bench", "rest", "add"]);
-    expect(keys([squat], { resting: true }).slice(-2)).toEqual(["rest", "add"]);
+    expect(keys([squat], { resting: true })).not.toContain("rest");
   });
 
   it("head each part, with no node", () => {
