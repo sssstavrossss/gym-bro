@@ -350,6 +350,16 @@ public static class ProfileEndpoints
             profile.FatLimits = fatLimits;
         }
 
+        if (request.SetPicker is { } setPicker)
+        {
+            if (!SetPickers.IsValid(setPicker))
+            {
+                return ApiResults.Error("The set picker is pad or strips.");
+            }
+
+            profile.SetPicker = setPicker;
+        }
+
         if (request.SodiumLimit is { } sodiumLimit)
         {
             if (!SodiumLimits.IsValid(sodiumLimit))
@@ -474,7 +484,7 @@ public static class ProfileEndpoints
             profile.TimeZone, profile.TimeZoneFollowsDevice, FoodCountries.Home(profile), profile.FoodCountryFollowsZone, profile.WeightUnit, profile.HeightUnit, profile.FoodUnit, profile.FatLimits, profile.SodiumLimit,
             profile.HomeHidden, profile.MacrosHidden, profile.ProgressHidden, profile.MacrosOrder, profile.ProgressOrder, profile.FanPages,
             TrainingSettings.Of(profile), profile.TrainingNumbersHidden, profile.TrainingNumbersOrder, profile.BigThree, profile.CardLifts,
-            ExerciseRests.Read(profile.ExerciseRests)));
+            ExerciseRests.Read(profile.ExerciseRests), profile.SetPicker));
     }
 
     /// <summary>
@@ -595,7 +605,8 @@ public static class ProfileEndpoints
             profile.TrainingNumbersOrder,
             profile.BigThree,
             profile.CardLifts,
-            ExerciseRests.Read(profile.ExerciseRests));
+            ExerciseRests.Read(profile.ExerciseRests),
+            profile.SetPicker);
 
     public static WeightResponse ToWeight(WeightSnapshot weight) => new(
         weight.AsOf,
@@ -671,7 +682,8 @@ public sealed record ProfileResponse(
     string[]? TrainingNumbersOrder = null,
     string[]? BigThree = null,
     string[]? CardLifts = null,
-    IReadOnlyDictionary<string, int>? ExerciseRests = null);
+    IReadOnlyDictionary<string, int>? ExerciseRests = null,
+    string? SetPicker = null);
 
 /// <summary>
 /// Display preferences. None of them changes the targets, so saving one writes no target history.
@@ -681,14 +693,14 @@ public sealed record SettingsRequest(string? TimeZone, bool? TimeZoneFollowsDevi
     string?[]? HomeHidden = null, string?[]? MacrosHidden = null, string?[]? ProgressHidden = null, string? FoodCountry = null, bool? FoodCountryFollowsZone = null,
     string?[]? MacrosOrder = null, string?[]? ProgressOrder = null, string?[]? FanPages = null, TrainingSettingsRequest? Training = null,
     string?[]? TrainingNumbersHidden = null, string?[]? TrainingNumbersOrder = null, string?[]? BigThree = null, string?[]? CardLifts = null,
-    Dictionary<string, int?>? ExerciseRests = null, bool? EaseOff = null);
+    Dictionary<string, int?>? ExerciseRests = null, bool? EaseOff = null, string? SetPicker = null);
 
 /// <summary>The hidden lists and page orders are null until the app first saves them. <see cref="FoodCountry"/> is the one in use.</summary>
 public sealed record SettingsResponse(
     string TimeZone, bool TimeZoneFollowsDevice, string FoodCountry, bool FoodCountryFollowsZone, string WeightUnit, string HeightUnit, string FoodUnit, string FatLimits, string SodiumLimit,
     string[]? HomeHidden, string[]? MacrosHidden, string[]? ProgressHidden, string[]? MacrosOrder = null, string[]? ProgressOrder = null, string[]? FanPages = null,
     TrainingSettings? Training = null, string[]? TrainingNumbersHidden = null, string[]? TrainingNumbersOrder = null, string[]? BigThree = null, string[]? CardLifts = null,
-    IReadOnlyDictionary<string, int>? ExerciseRests = null);
+    IReadOnlyDictionary<string, int>? ExerciseRests = null, string? SetPicker = null);
 
 public sealed record WeightResponse(
     DateOnly AsOf,

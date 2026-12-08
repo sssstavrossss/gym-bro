@@ -1,10 +1,18 @@
 import { expect, type Locator, type Page } from "@playwright/test";
 
-// The number wheel (README, *Picking a number*), as a test drives it: tap the number, type it, Enter.
+// The number wheel (README, *Picking a number*), as a test drives it: tap the number, type it, Enter. A live
+// workout's set is on the set dock instead (README, *Logging a workout*): its strip for the number, typed the same way.
 // Not a spec: the specs that log sets import it.
 
 /** Picks `value` for the button `target` (a set's kg, reps, time…), typed as a keyboard would: "62.5", or "130" for 1:30. */
 export async function pick(page: Page, target: Locator, value: number | string): Promise<void> {
+  const cell = await target.getAttribute("data-cell");
+  const row = target.locator("xpath=ancestor::*[@data-set-state][1]");
+  const live = cell != null && (await page.locator("[data-workout-end], [data-set-panel], [data-set-mini]").count()) > 0;
+  if (live && cell) {
+    await pickOnDock(page, row, cell.slice(cell.lastIndexOf("-") + 1), value);
+    return;
+  }
   await target.click();
   const dial = page.locator("[data-dial]");
   await expect(dial.locator("[data-dial-track]")).toBeFocused();
@@ -19,6 +27,31 @@ export async function pick(page: Page, target: Locator, value: number | string):
   }).toBe(true);
   await page.keyboard.press("Enter");
   await expect(dial).toHaveCount(0);
+}
+
+/**
+ * A live set's number on the dock: the dock brought to its row (a tap on the row; on the row it's on already, nothing),
+ * on the strips, the number typed into its strip, then the dock hidden, as the wheel closes after Enter.
+ */
+export async function pickOnDock(page: Page, row: Locator, field: string, value: number | string): Promise<void> {
+  const panel = page.locator("[data-set-panel]");
+  if ((await row.getAttribute("data-docked")) === null) {
+    if (await page.locator("[data-set-mini-open]").count()) await page.locator("[data-set-mini-open]").click();
+    if ((await row.getAttribute("data-docked")) === null) await row.locator("[data-cell]").first().click();
+  }
+  await expect(panel).toBeVisible();
+  if (await panel.locator("[data-dock-pad]").count()) await panel.locator('[data-set-picker="strips"]').click();
+  const strip = panel.locator(`[data-dock-field="${field}"]`);
+  await strip.focus();
+  const typed = String(value);
+  await page.keyboard.type(typed);
+  // As the strip reads it (lib/dial typedValue): a time's digits are h:mm:ss from the right ("130" is 1:30).
+  const digits = typed.replace(/\D/g, "").padStart(6, "0");
+  const expected = field === "seconds" ? Number(digits.slice(0, 2)) * 3600 + Number(digits.slice(2, 4)) * 60 + Number(digits.slice(4)) : Number.parseFloat(typed);
+  await expect(strip).toHaveAttribute("aria-valuenow", String(expected));
+  await page.keyboard.press("Enter");
+  await panel.locator("[data-dock-hide]").click();
+  await expect(panel).toHaveCount(0);
 }
 
 /** The set on the timeline: `[data-set]` of an exercise (by its id), by index. */

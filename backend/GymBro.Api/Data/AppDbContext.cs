@@ -92,6 +92,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
         profile.Property(p => p.SodiumLimit).HasColumnName("sodium_limit").HasMaxLength(8).HasDefaultValue(SodiumLimits.Normal);
         profile.Property(p => p.FreshStartDeclinedOn).HasColumnName("fresh_start_declined_on");
         profile.Property(p => p.EaseOffOn).HasColumnName("ease_off_on");
+        profile.Property(p => p.SetPicker).HasColumnName("set_picker").HasMaxLength(8);
         profile.Property(p => p.GoalKeptOn).HasColumnName("goal_kept_on");
         profile.Property(p => p.GoalKeptKg).HasColumnName("goal_kept_kg").HasPrecision(5, 2);
         profile.Property(p => p.HomeHidden).HasColumnName("home_hidden").HasColumnType("text[]");

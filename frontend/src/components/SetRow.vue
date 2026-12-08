@@ -9,10 +9,12 @@ import { plateLine, SHOW_PLATES } from "../lib/plates";
 import { paceLine } from "../lib/cardio";
 import { exerciseHint, exerciseItem, pickValue, toggleDone, workout } from "../state/workout";
 import { openDialRow } from "../ui";
+import { dockedOn, setDock, tapSet } from "../state/setDock";
 
-// One set on the workout's timeline (README, *Logging a workout*): its numbers on one line, each a button that opens
-// the number wheel. The set to do is the same line a touch bigger, with its ✓ to log it; any other set is ticked or
-// unticked by its node on the rail. A number not picked yet shows the hint (the set before, last time, or the
+// One set on the workout's timeline (README, *Logging a workout*): its numbers on one line. In the live workout a tap
+// anywhere on the row but its ✓ brings the set dock to it (state/setDock.ts, components/SetDock.vue), and the row the
+// dock is on is lit; on a past workout each number is a button that opens the number wheel. The set to do is the same
+// line a touch bigger, with its ✓ to log it; any other set is ticked or unticked by its node on the rail. A number not picked yet shows the hint (the set before, last time, or the
 // suggestion) in grey, and a log takes it. A long press lifts the set (the timeline drags it, or opens its menu when
 // it's let go where it was); a right click asks for the menu at once.
 /** `title`: in a superset or circuit, which exercise the set to do is ("B · Triceps Pushdown"). */
@@ -56,9 +58,16 @@ function hintFor(field: SetField, value: number | null): string | undefined {
   return undefined;
 }
 
-/** A tap on a number opens the wheel on it, with the set's other numbers a ‹ › or a swipe away (kg → reps → RIR). */
+/** The live workout's numbers are on the dock: a tap on the row (but its ✓) brings it here, or hides it from here. */
+const live = computed(() => !props.past && !props.still);
+const lit = computed(() => live.value && dockedOn(props.exercise.key, props.index) && !setDock.mini);
+function tapRow(event: MouseEvent) {
+  if (held || !live.value || (event.target as Element | null)?.closest?.("[data-log-set]")) return;
+  tapSet(props.exercise.key, props.index);
+}
+/** On a past workout a tap on a number opens the wheel on it, with the set's other numbers a ‹ › or a swipe away (kg → reps → RIR). */
 function edit(field: SetField, event: MouseEvent) {
-  if (held) return;
+  if (held || live.value) return;
   const row = fields.value.map((each) => {
     const before = shown(each);
     const spec = dialSpec(fieldDial(each, item.value?.equipment), {
@@ -116,9 +125,9 @@ onBeforeUnmount(() => window.clearTimeout(timer));
 
 <template>
   <div
-    ref="root" class="col setr" :class="state" :data-set-state="state" :data-set="index" :data-exercise="exercise.exerciseId"
+    ref="root" class="col setr" :class="[state, { lit }]" :data-set-state="state" :data-docked="lit ? '' : undefined" :data-set="index" :data-exercise="exercise.exerciseId"
     :data-done="set.doneAt ? '' : undefined"
-    @pointerdown="press" @pointermove="move" @pointerup="cancel" @pointerleave="leave" @pointercancel="cancel" @contextmenu="context"
+    @pointerdown="press" @pointermove="move" @pointerup="cancel" @pointerleave="leave" @pointercancel="cancel" @contextmenu="context" @click="tapRow"
   >
     <span v-if="isNow && title" class="t-capn c2 btitle">{{ title }}</span>
     <div class="row line">
@@ -187,4 +196,10 @@ onBeforeUnmount(() => window.clearTimeout(timer));
 .tick::before { right: 0; }
 .tick > :deep(svg) { margin-right: 5px; }
 .bsub { padding-bottom: var(--space-2xs); }
+/* The set on the dock: lit inside the row's own lines, clear of the hairline under it and of the node's curve into it. */
+.setr.lit { position: relative; isolation: isolate; }
+.setr.lit::before {
+  content: ""; position: absolute; z-index: -1; left: calc(-1 * var(--space-xs)); right: calc(-1 * var(--space-2xs)); top: 5px; bottom: 6px;
+  background: var(--color-surface-2); border-radius: var(--radius-m); pointer-events: none;
+}
 </style>

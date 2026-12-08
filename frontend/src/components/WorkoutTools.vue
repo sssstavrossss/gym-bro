@@ -32,7 +32,8 @@ interface TimelineHandle {
   rowsOpen: (head: string) => TimelineRow[];
 }
 /** tray: a free workout (a Quick start): the tools are the first page of a tray of suggested exercises. */
-const props = defineProps<{ timeline: TimelineHandle | null; exercises: DraftExercise[]; workoutId: string; tray?: boolean }>();
+/** `hidden`: the set dock is up in full, so the tools (and the tray) step out of its way. */
+const props = defineProps<{ timeline: TimelineHandle | null; exercises: DraftExercise[]; workoutId: string; tray?: boolean; hidden?: boolean }>();
 const emit = defineEmits<{
   exercise: [before: string | null, part: WorkoutPart | null];
   /** An exercise carried from the picker, let go: where it goes, or null when it went back. */
@@ -547,7 +548,7 @@ function runAct(act: RowAct, event: MouseEvent) {
 
 <template>
   <div
-    ref="strip" class="tools" :class="{ held: !!drag.tool, tray, acting }" :role="rowActs.pinned ? 'menu' : undefined" :aria-label="rowActs.pinned ? rowActs.title : undefined"
+    v-show="!hidden" ref="strip" class="tools" :class="{ held: !!drag.tool, tray, acting }" :role="rowActs.pinned ? 'menu' : undefined" :aria-label="rowActs.pinned ? rowActs.title : undefined"
     :data-menu="rowActs.pinned && acting ? '' : undefined" data-tools data-toast-floor
   >
     <!-- Pinned for an exercise: what its menu said about it, over the card -->

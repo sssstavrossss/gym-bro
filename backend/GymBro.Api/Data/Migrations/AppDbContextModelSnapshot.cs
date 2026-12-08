@@ -1369,6 +1369,11 @@ namespace GymBro.Api.Data.Migrations
                         .HasDefaultValue(false)
                         .HasColumnName("reminders_enabled");
 
+                    b.Property<string>("SetPicker")
+                        .HasMaxLength(8)
+                        .HasColumnType("character varying(8)")
+                        .HasColumnName("set_picker");
+
                     b.Property<string>("Sex")
                         .IsRequired()
                         .HasMaxLength(8)

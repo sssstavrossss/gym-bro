@@ -39,6 +39,7 @@ import { carryOn, nextSet } from "../lib/timeline";
 import { fitSets, MAX_EVERY, MAX_EXTRA_REPS, MAX_MINUTES, MIN_MINUTES, newTimed, nextRoundSet, plannedRounds, stopped, type BlockFormat, type TimedState } from "../lib/timed";
 import { exercises } from "./exercises";
 import { rememberedRest, rememberRest } from "./exerciseRests";
+import { flushDock } from "./setDock";
 import { loadPlan, plan } from "./plan";
 import { deviceTimeZone } from "./profile";
 
@@ -679,6 +680,8 @@ export function exerciseNewBest(exercise: DraftExercise): NewBest | null {
 
 /** Ticks a set off (or back on). In the live workout a ticked working set starts the rest timer. */
 export function toggleDone(key: string, index: number, now = new Date()): void {
+  // A number still settling on the set dock goes to its set first, so the tick takes it.
+  flushDock();
   const active = editing();
   const exercise = find(key);
   const set = exercise?.sets[index];

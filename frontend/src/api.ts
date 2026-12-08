@@ -104,6 +104,8 @@ export interface ProfileResponse {
   cardLifts?: string[] | null;
   /** The rest set by hand for each exercise, in seconds (README → Rest timer). Absent from an older server. */
   exerciseRests?: Record<string, number> | null;
+  /** How a live workout's set numbers are picked: "pad" or "strips"; null (the pad) until switched. */
+  setPicker?: string | null;
 }
 
 export type TrendState = "normal" | "low_accuracy" | "fresh_start";
@@ -546,6 +548,7 @@ export interface SettingsBody {
   exerciseRests?: Record<string, number | null>;
   /** "Use my usual weights" (true) or "Ease in again" (false) after a break. */
   easeOff?: boolean;
+  setPicker?: "pad" | "strips";
 }
 
 export interface SettingsResponse {
@@ -571,6 +574,7 @@ export interface SettingsResponse {
   bigThree?: string[] | null;
   cardLifts?: string[] | null;
   exerciseRests?: Record<string, number> | null;
+  setPicker?: string | null;
 }
 
 /** Display preferences. Saving one never changes the targets or adds history. */

@@ -63,6 +63,7 @@ import {
 } from "../state/workout";
 import { openDial, openExercise, toast } from "../ui";
 import { clearRowActs, rowActs, toolView } from "../state/workoutTools";
+import { dockTo } from "../state/setDock";
 import { ARC, arcRow, arcStart, type RowAct, type RowInfo } from "../lib/rowActs";
 
 // The workout as one timeline, drawn like a git graph (README, *Logging a workout*; docs/training.md, decisions 12
@@ -72,7 +73,14 @@ import { ARC, arcRow, arcStart, type RowAct, type RowInfo } from "../lib/rowActs
 /** `endedAt`: a past workout's end, for its last node. */
 /** `acts`: the tools card is up under the timeline, so what can be done to a row held shows there (README *Hold actions*). */
 /** `still`: only to look at, under a saved workout's summary in History; nothing on it changes the workout. */
-const props = defineProps<{ exercises: DraftExercise[]; live: boolean; now: number; startedAt: string | null; endedAt?: string | null; day?: string; acts?: boolean; still?: boolean }>();
+/**
+ * `place`: brings a row into the room the sheet has for the timeline (WorkoutSheet: above the tools, under the sticky
+ * line), the set to do as it moves on or an exercise just added. Without it, the browser's nearest scroll.
+ */
+const props = defineProps<{
+  exercises: DraftExercise[]; live: boolean; now: number; startedAt: string | null; endedAt?: string | null; day?: string; acts?: boolean; still?: boolean;
+  place?: (row: HTMLElement, why: "now" | "exercise") => void;
+}>();
 /** Each part's node on the main line. */
 const PART_ICONS: Record<string, string> = { warmup: "flame", main: "dumbbell", cooldown: "stretch" };
 /** A past workout recorded as it went shows its rests too; one with an end time ends on its own node. */
@@ -122,7 +130,9 @@ async function openRun(key: string) {
   if (!run.length) return;
   overrides.set(run[0].key, true);
   await nextTick();
-  list.value?.querySelector(`[data-workout-exercise="${byKey.value.get(key)?.exerciseId}"]`)?.scrollIntoView?.({ block: "nearest" });
+  const row = list.value?.querySelector<HTMLElement>(`[data-row="ex:${CSS.escape(key)}"]`);
+  if (row && props.place) props.place(row, "exercise");
+  else list.value?.querySelector(`[data-workout-exercise="${byKey.value.get(key)?.exerciseId}"]`)?.scrollIntoView?.({ block: "nearest" });
 }
 // ---- A tool waiting on a folded exercise opens it (WorkoutTools, README *Tools*) ----
 /** The runs a tool opened, with how they were before. */
@@ -159,7 +169,9 @@ defineExpose({
 watch(() => (nowSet.value ? `${nowSet.value.key}:${nowSet.value.index}` : ""), async (at, before) => {
   if (!at || at === before) return;
   await nextTick();
-  list.value?.querySelector('[data-set-state="now"]')?.scrollIntoView?.({ block: "nearest" });
+  const row = list.value?.querySelector<HTMLElement>('[data-set-state="now"]');
+  if (row && props.place) props.place(row, "now");
+  else row?.scrollIntoView?.({ block: "nearest" });
 });
 
 // ---- Words ----
@@ -395,7 +407,7 @@ function setActs(exercise: DraftExercise, index: number): RowAct[] {
     if (set.type !== "warmup") acts.push(set.type === "drop" ? working : { id: "drop", icon: "stairs", label: "Drop", about: "Make it a drop set", run: () => setSetType(exercise.key, index, "drop") });
     acts.push({ id: "failure", icon: "bolt", label: "Failure", about: "Taken to failure · RIR 0", off: set.type === "warmup" || set.rir === 0, run: () => setValue(exercise.key, index, "rir", 0) });
   }
-  acts.push({ id: "numbers", icon: "edit", label: "Numbers", about: "Its numbers on the wheel", run: () => openNumbers(exercise, index) });
+  acts.push({ id: "numbers", icon: "edit", label: "Numbers", about: props.live ? "Its numbers on the dock" : "Its numbers on the wheel", run: () => openNumbers(exercise, index) });
   acts.push(exercise.sets.length < 2
     ? { id: "remove", icon: "trash", label: "Remove", about: "Its only set: the exercise goes, with Undo", away: true, run: () => remove(exercise) }
     : { id: "delete", icon: "trash", label: "Delete", about: "With Undo", away: true, run: () => deleteSet(exercise, index) });
@@ -424,8 +436,12 @@ function exerciseActs(exercise: DraftExercise): RowAct[] {
   acts.push({ id: "remove", icon: "trash", label: "Remove", about: "With Undo", away: true, run: () => remove(exercise) });
   return acts;
 }
-/** A set's numbers on the wheel, as a tap on them opens it. */
+/** A set's numbers: on the dock in the live workout, else on the wheel, as a tap on them opens it. */
 function openNumbers(exercise: DraftExercise, index: number) {
+  if (props.live) {
+    dockTo(exercise.key, index);
+    return;
+  }
   list.value?.querySelector<HTMLElement>(`[data-row="set:${CSS.escape(exercise.key)}:${index}"] .nv`)?.click();
 }
 function rowInfo(exercise: DraftExercise): RowInfo {
