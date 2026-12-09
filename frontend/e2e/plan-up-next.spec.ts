@@ -92,7 +92,7 @@ test("Up next: skip with Undo, start the plan workout prefilled, finish it, and 
   await expect(workout.locator(`[data-set][data-exercise="${bench}"]`)).toHaveCount(3);
   const card = setRow(workout, bench, 0);
   await expect(card.getByLabel("Set 1, RIR")).toContainText("3");
-  await expect(workout.locator("[data-workout-status]")).toContainText(`0 of ${sets} sets`);
+  await expect(workout.locator("[data-workout-status]")).toContainText(`Starts with your first set · ${sets} sets`);
 
   await pick(page, card.getByLabel("Set 1, kg"), 60);
   await pick(page, card.getByLabel("Set 1, Reps"), 8);

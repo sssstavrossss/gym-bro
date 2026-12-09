@@ -64,6 +64,7 @@ import {
 import { openDial, openExercise, toast } from "../ui";
 import { clearRowActs, rowActs, toolView } from "../state/workoutTools";
 import { dockTo } from "../state/setDock";
+import { copyDaySections } from "../state/copyDay";
 import { ARC, arcRow, arcStart, type RowAct, type RowInfo } from "../lib/rowActs";
 
 // The workout as one timeline, drawn like a git graph (README, *Logging a workout*; docs/training.md, decisions 12
@@ -161,6 +162,7 @@ function setFolds(kept: readonly (readonly [string, boolean])[]) {
   for (const [head, open] of kept) overrides.set(head, open);
 }
 defineExpose({
+  openMenu,
   openRun, rows, list, join, editRest, springOpen, springBack, rowsOpen, folds: foldState, setFolds,
   exerciseRow: (key: string) => list.value?.querySelector<HTMLElement>(`[data-row="ex:${key}"]`) ?? null,
 });
@@ -345,8 +347,15 @@ function addMenu(anchor: Element) {
   }];
   if (one && isWeights(one) && !one.part && !one.timed) items.push({ id: "add-warmup", icon: "flame", label: "Warm-up sets", run: () => warmUp(one) });
   if (one && isWeights(one) && !one.timed) items.push({ id: "add-drop", icon: "stairs", label: "Drop set", run: () => addSet(one.key, "drop") });
-  const sections: MenuSection[] = [{ items }, { title: "Next", items: [{ id: "add-exercise", icon: "dumbbell", label: "Exercise", run: () => emit("add") }] }];
+  const nextItems: MenuItem[] = [{ id: "add-exercise", icon: "dumbbell", label: "Exercise", run: () => emit("add") }];
+  // A live workout can take another day's exercises after its own (README, *Copy a day*).
+  if (props.live && copyDaySections().length) nextItems.push({ id: "copy-day", icon: "copy", label: "Copy a day…", run: (at) => window.setTimeout(() => openMenu(at, "Copy a day", copyDaySections()), 0) });
+  const sections: MenuSection[] = [{ items }, { title: "Next", items: nextItems }];
   menu.value = { key: "add", anchor, label: "Add", sections, head: run };
+}
+/** A menu of the sheet's own (Copy a day's More days…), shown as the timeline's are. */
+function openMenu(anchor: Element, label: string, sections: MenuSection[]) {
+  menu.value = { key: "copy", anchor, label, sections };
 }
 function exerciseMenu(exercise: DraftExercise, anchor: Element) {
   const items: MenuItem[] = [

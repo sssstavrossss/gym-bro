@@ -140,8 +140,9 @@ export function readyQuickAdd(): void {
 }
 
 /**
- * Quick start: the workout starts now, empty, and the sheet opens on its timeline, where + Exercise adds the first one
- * (README, *Logging a workout*). The one going, if there is one, is left as it is.
+ * Quick start: the workout opens empty on its timeline, where + Exercise (or Copy a day) adds the first one (README,
+ * *Logging a workout*). Its clock starts with the first set ticked off (`startClockOnFirstSet`). The one going, if
+ * there is one, is left as it is.
  */
 export function quickStart(now = new Date()): DraftWorkout {
   if (workout.active) return workout.active;
@@ -149,15 +150,18 @@ export function quickStart(now = new Date()): DraftWorkout {
   return startWorkout(now);
 }
 
-/** Starts a workout now, or with the times set on Add exercise before it began. Returns the one going if there is one. */
+/**
+ * Opens a new workout, not started: its clock starts with the first set ticked off, so a workout can be put together
+ * ahead and done later. Times set on Add exercise before it began start it with them. Returns the one going if there is one.
+ */
 export function startWorkout(now = new Date()): DraftWorkout {
   if (workout.active) return workout.active;
   workout.summary = null;
   workout.before = {};
-  const startedAt = quickTimes.timesSet && quickTimes.startedAt ? quickTimes.startedAt : now.toISOString();
+  const startedAt = quickTimes.timesSet && quickTimes.startedAt ? quickTimes.startedAt : null;
   workout.active = {
     id: newId(),
-    date: todayInZone(deviceTimeZone(), new Date(startedAt)),
+    date: todayInZone(deviceTimeZone(), startedAt ? new Date(startedAt) : now),
     startedAt,
     endedAt: quickTimes.timesSet ? quickTimes.endedAt : null,
     name: null,
@@ -180,6 +184,16 @@ export function startPlanWorkout(next: UpNext, now = new Date()): DraftWorkout {
   const active = startWorkout(now);
   active.name = next.workout.name;
   active.plan = { workoutId: next.workout.id, position: next.position };
+  active.exercises = planExercises(next);
+  // An EMOM gets a set each round, whatever the plan's (or the lighter week's) count.
+  for (const exercise of [...active.exercises]) if (exercise.timed) fitEmom(active, exercise.key);
+  save();
+  for (const exercise of active.exercises) void loadPrevious(exercise.exerciseId);
+  return active;
+}
+
+/** A plan day's exercises as the workout starts them: this week's sets (half in a lighter week), targets, circuits joined. */
+function planExercises(next: UpNext): DraftExercise[] {
   // A plan circuit starts joined, and on the clock when it's done for time, as an EMOM or as an AMRAP (with its minutes).
   const main: DraftExercise[] = next.workout.exercises.map((exercise, index) => ({
     key: `e${++keySeq}`,
@@ -195,12 +209,7 @@ export function startPlanWorkout(next: UpNext, now = new Date()): DraftWorkout {
   const mobility = (list: PlanExercise[] | null | undefined, part: WorkoutPart): DraftExercise[] => (list ?? []).map((exercise) => ({
     key: `e${++keySeq}`, exerciseId: exercise.exerciseId, sets: Array.from({ length: exercise.sets }, () => emptySet()), target: targetOf(exercise, next), part,
   }));
-  active.exercises = [...mobility(next.workout.warmUp, "warmup"), ...main, ...mobility(next.workout.coolDown, "cooldown")];
-  // An EMOM gets a set each round, whatever the plan's (or the lighter week's) count.
-  for (const exercise of [...active.exercises]) if (exercise.timed) fitEmom(active, exercise.key);
-  save();
-  for (const exercise of active.exercises) void loadPrevious(exercise.exerciseId);
-  return active;
+  return [...mobility(next.workout.warmUp, "warmup"), ...main, ...mobility(next.workout.coolDown, "cooldown")];
 }
 
 export const SKIP_OFFLINE = "You're offline. Skipping a workout needs a connection.";
@@ -244,8 +253,6 @@ async function loadPrevious(exerciseId: string): Promise<void> {
 /** Adds an exercise with as many sets as last time (3 when it is new, 1 for cardio: one run), and loads its "last time". */
 export async function addExercise(exerciseId: string, now = new Date()): Promise<string> {
   const active = editing() ?? startWorkout(now);
-  // A quick workout emptied again starts over at the next first exercise, unless its start was set by hand.
-  if (active === workout.active && !active.exercises.length && !active.timesSet && !active.plan) active.startedAt = now.toISOString();
   await loadPrevious(exerciseId);
   const last = workout.previous[exerciseId];
   const sets = Array.from({ length: startingSets(last, exerciseItem(exerciseId)?.category === "cardio") }, () => emptySet());
@@ -264,6 +271,17 @@ export async function addExercise(exerciseId: string, now = new Date()): Promise
  */
 export async function repeatWorkout(source: RepeatSource, now = new Date()): Promise<DraftWorkout> {
   if (workout.active) return workout.active;
+  const from = await readRepeat(source);
+  if (workout.active) return workout.active;
+  const active = startWorkout(now);
+  active.name = from.name;
+  active.exercises = repeated(from.exercises);
+  save();
+  return active;
+}
+
+/** A workout to copy, whole: the saved one read when only its ids are known, and each exercise's last time loaded. */
+async function readRepeat(source: RepeatSource): Promise<RepeatSource> {
   let from = source;
   if (from.workoutId && from.exercises.every((exercise) => !exercise.sets)) {
     try {
@@ -282,18 +300,88 @@ export async function repeatWorkout(source: RepeatSource, now = new Date()): Pro
       // Offline with nothing kept: each exercise starts with the usual sets.
     }
   }
-  if (workout.active) return workout.active;
-  const active = startWorkout(now);
-  active.name = from.name;
-  active.exercises = repeatExercises(
-    from.exercises,
+  return from;
+}
+
+/** Exercises copied as Repeat copies them (`repeatExercises`), warm-ups ramped to today's weight; `leave` left out. */
+function repeated(source: RepeatSource["exercises"], leave: ReadonlySet<string> = new Set()): DraftExercise[] {
+  const out = repeatExercises(
+    source,
     () => `e${++keySeq}`,
     (id) => startingSets(workout.previous[id], exerciseItem(id)?.category === "cardio"),
-    (id) => exercises.state !== "ready" || !!exerciseItem(id),
+    (id) => !leave.has(id) && (exercises.state !== "ready" || !!exerciseItem(id)),
   );
-  for (const exercise of active.exercises) rampWarmups(exercise);
-  save();
-  return active;
+  for (const exercise of out) rampWarmups(exercise);
+  return out;
+}
+
+/** What a copy changed, to put back with Undo. */
+export interface Copied {
+  added: number;
+  skipped: number;
+  undo: () => void;
+}
+
+/**
+ * Copy a day (README, *Logging a workout*): a workout done before, copied into the live workout as Repeat copies it
+ * (the sets empty, so the hints and load suggestions come from each exercise's latest time; warm-ups ramped). It goes
+ * in after what's there, an exercise already in the workout left out; an unnamed workout takes the day's name. Null
+ * when there's no live workout (or another started while the day was read).
+ */
+export async function copyDay(source: RepeatSource): Promise<Copied | null> {
+  const active = workout.active;
+  if (!active) return null;
+  const from = await readRepeat(source);
+  if (workout.active !== active) return null;
+  const have = new Set(active.exercises.map((exercise) => exercise.exerciseId));
+  const added = repeated(from.exercises, have);
+  const skipped = new Set(from.exercises.map((exercise) => exercise.exerciseId).filter((id) => have.has(id))).size;
+  return putIn(active, added, skipped, from.name, null);
+}
+
+/**
+ * A plan day copied in: its exercises as the plan starts them, this week's sets and targets (`next`: Up next with the
+ * day picked). Into an empty workout off the plan it becomes that plan workout, so the plan moves on when it's saved;
+ * into one with exercises the main ones go in after them, any already there left out.
+ */
+export function copyPlanDay(next: UpNext): Copied | null {
+  const active = workout.active;
+  if (!active) return null;
+  const have = new Set(active.exercises.map((exercise) => exercise.exerciseId));
+  // Into exercises already there, the day's own warm-up moves and stretches stay out: they'd land mid-workout.
+  const all = planExercises(next).filter((exercise) => !active.exercises.length || !exercise.part);
+  const added = all.filter((exercise) => !have.has(exercise.exerciseId));
+  if (added[0]?.superset) added[0] = { ...added[0], superset: false };
+  const skipped = new Set(all.filter((exercise) => have.has(exercise.exerciseId)).map((exercise) => exercise.exerciseId)).size;
+  const plan = !active.exercises.length && !active.plan ? { workoutId: next.workout.id, position: next.position } : null;
+  const copied = putIn(active, added, skipped, next.workout.name, plan);
+  for (const exercise of added) {
+    if (exercise.timed) fitEmom(active, exercise.key);
+    void loadPrevious(exercise.exerciseId);
+  }
+  if (added.length) save();
+  return copied;
+}
+
+function putIn(active: DraftWorkout, added: DraftExercise[], skipped: number, name: string | null, plan: DraftWorkout["plan"] | null): Copied {
+  const before = { exercises: [...active.exercises], name: active.name, plan: active.plan };
+  if (added.length) {
+    active.exercises.splice(addIndex(active.exercises), 0, ...added);
+    if (!active.name && name) active.name = name;
+    if (plan) active.plan = plan;
+    save();
+  }
+  return {
+    added: added.length,
+    skipped,
+    undo: () => {
+      if (workout.active !== active) return;
+      active.exercises = before.exercises;
+      active.name = before.name;
+      active.plan = before.plan;
+      save();
+    },
+  };
 }
 
 /**
@@ -318,6 +406,8 @@ export async function addDescribed(found: DescribedWorkoutExercise[], now = new 
   const active = editing() ?? startWorkout(now);
   const added = describedExercises(found, () => `e${++keySeq}`, now.toISOString());
   active.exercises.push(...added);
+  // They come ticked off, so the live workout's clock starts with them.
+  if (active === workout.active && added.some((exercise) => exercise.sets.some((set) => set.doneAt))) startClockOnFirstSet(active, now);
   save();
   await Promise.all(added.map((exercise) => loadPrevious(exercise.exerciseId)));
   return added;
@@ -517,7 +607,18 @@ export function startClock(key: string, now = new Date()): void {
   const timed = found?.run[0].timed;
   if (!found || !timed || timed.startedAt) return;
   active.exercises[found.at] = { ...found.run[0], timed: { ...timed, startedAt: now.toISOString(), endedAt: null, seconds: null } };
+  startClockOnFirstSet(active, now);
   save();
+}
+
+/**
+ * The live workout's clock starts with its first set ticked off (or a block's clock started), unless a start was set
+ * by hand: until then it says "Not started", so it can be put together ahead and done later. Its day is the day it starts.
+ */
+function startClockOnFirstSet(active: DraftWorkout, now: Date): void {
+  if (active.startedAt) return;
+  active.startedAt = now.toISOString();
+  active.date = todayInZone(deviceTimeZone(), now);
 }
 
 export function stopClock(key: string, now = new Date()): void {
@@ -693,6 +794,7 @@ export function toggleDone(key: string, index: number, now = new Date()): void {
   const next = toggleSet(set, hints, fields, now);
   exercise.sets[index] = next;
   if (!live) return;
+  if (next.doneAt) startClockOnFirstSet(active, now);
   // In a superset the rest comes after the round, the longest any of its exercises asks for; between them there is none.
   // A block on the clock has no rest timer: the clock is the rest. For time stops once every round is ticked.
   const group = groupOf(active.exercises, key);

@@ -51,12 +51,13 @@ test("Quick start: the workout starts now on its timeline, an empty one closes t
   await page.goto("/train");
   await expect(page.locator("[data-start-workout]")).toContainText("Quick start");
 
-  // + starts the workout now and opens it on its timeline, empty: its clock runs, with + Exercise and End.
+  // + opens the workout on its timeline, empty, with + Exercise and End: its clock waits for the first set.
   await page.getByRole("button", { name: "Empty workout" }).click();
   const workout = page.getByRole("dialog", { name: "Workout", exact: true });
   const chip = workout.locator("[data-workout-times-chip]");
-  await expect(chip).toHaveText(/\d{2}:\d{2} – now$/);
-  await expect(workout.getByText(/^Started \d{2}:\d{2}$/)).toBeVisible();
+  await expect(chip).toHaveText(/Set start$/);
+  await expect(workout.locator("[data-workout-status]")).toHaveText("Starts with your first set");
+  await expect(workout.getByText("Starts with the first set")).toBeVisible();
   await expect(workout.locator("[data-workout-end-now]")).toBeVisible();
   // Under it the tray already suggests exercises (README *Tray*), so it isn't blank.
   await expect(page.locator("[data-tray-pick]").first()).toBeVisible();

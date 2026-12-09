@@ -202,7 +202,7 @@ test("Repeat on a workout from the history starts it again: its sets' kinds and 
   await review.locator("[data-done-repeat]").click();
 
   const live = page.getByRole("dialog", { name: "Push day" });
-  await expect(live.locator("[data-workout-status]")).toContainText("0 of");
+  await expect(live.locator("[data-workout-status]")).toContainText("Starts with your first set");
   const lifts = live.locator("[data-workout-exercise]");
   await expect(lifts).toHaveCount(3);
   await expect(lifts.nth(1)).toHaveAttribute("data-workout-exercise", row);

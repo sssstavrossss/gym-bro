@@ -51,7 +51,7 @@ test("each exercise branches off the main line with its own + Set, and a superse
   await expect(workout.locator(`[data-workout-exercise="${benchId}"][data-open]`)).toBeVisible();
   await expect(workout.locator('[data-row^="merge:"]')).toHaveCount(1);
   await expect(workout.locator('[data-row^="merge:"]')).toHaveClass(/\bopen\b/);
-  await expect(workout.locator('[data-row="start"]')).toContainText("Started");
+  await expect(workout.locator('[data-row="start"]')).toContainText("Starts with the first set");
   await expect(workout.locator('[data-row^="ex:"]')).toHaveClass(/\bl1\b/);
   const plus = workout.locator("[data-branch-add]");
   await expect(plus).toHaveCount(1);
