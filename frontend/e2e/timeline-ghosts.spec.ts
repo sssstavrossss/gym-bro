@@ -165,3 +165,20 @@ test("before the first tick, warm-ups can go in and Start starts the clock", asy
   await expect(workout.locator("[data-workout-status]")).not.toHaveText(/^Starts with your first set/);
   await expect(workout.locator("[data-workout-times-chip]")).not.toHaveText(/Set start$/);
 });
+
+test("an empty workout has one place for an exercise, so a suggestion tapped goes straight in, with no ghosts", async ({ page }) => {
+  await page.goto("/");
+  await setup(page);
+  await page.goto("/train");
+  await page.getByRole("button", { name: "Empty workout" }).click();
+  const workout = page.getByRole("dialog", { name: "Workout" });
+  const pick = page.locator("[data-tray-pick]").first();
+  await expect(pick).toBeVisible();
+  const id = await pick.getAttribute("data-tray-pick");
+  await pick.click();
+  await expect(workout.locator(`[data-set][data-exercise="${id}"]`).first()).toBeVisible();
+  await expect(page.locator("[data-ghosts]")).toHaveCount(0);
+  // With one in, the next one gets its places to pick from.
+  await page.locator("[data-tray-pick]").first().click();
+  await expect(page.locator("[data-ghosts]")).toBeVisible();
+});
