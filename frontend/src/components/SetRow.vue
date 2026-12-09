@@ -9,7 +9,7 @@ import { plateLine, SHOW_PLATES } from "../lib/plates";
 import { paceLine } from "../lib/cardio";
 import { exerciseHint, exerciseItem, pickValue, toggleDone, workout } from "../state/workout";
 import { openDialRow } from "../ui";
-import { dockedOn, setDock, tapSet } from "../state/setDock";
+import { dockedOn, tapSet } from "../state/setDock";
 
 // One set on the workout's timeline (README, *Logging a workout*): its numbers on one line. In the live workout a tap
 // anywhere on the row but its ✓ brings the set dock to it (state/setDock.ts, components/SetDock.vue), and the row the
@@ -60,7 +60,7 @@ function hintFor(field: SetField, value: number | null): string | undefined {
 
 /** The live workout's numbers are on the dock: a tap on the row (but its ✓) brings it here, or hides it from here. */
 const live = computed(() => !props.past && !props.still);
-const lit = computed(() => live.value && dockedOn(props.exercise.key, props.index) && !setDock.mini);
+const lit = computed(() => live.value && dockedOn(props.exercise.key, props.index));
 function tapRow(event: MouseEvent) {
   if (held || !live.value || (event.target as Element | null)?.closest?.("[data-log-set]")) return;
   tapSet(props.exercise.key, props.index);

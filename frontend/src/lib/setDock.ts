@@ -16,9 +16,6 @@ export const SET_DOCK = {
   rirMax: 5,
   /** A change is saved to the set once the number has stopped this long. */
   saveAfterMs: 220,
-  /** A drag of the timeline this far (or a wheel) shrinks the dock to one line. */
-  miniAfterPx: 24,
-  miniWheelPx: 8,
   /** Where things land in the timeline's room, from its top: the dock's set, an exercise added. */
   centreAt: 0.5,
   exerciseAt: 0.3,
@@ -83,15 +80,6 @@ export function liveLine(values: DockValues, last: LastSet | null): string {
   if (before == null) return text;
   const pct = ((now - before) / before) * 100;
   return Math.abs(pct) < 1 ? `${text} · same` : `${text} · ${pct > 0 ? "+" : "−"}${Math.abs(Math.round(pct))}%`;
-}
-
-/** "60 kg × 9 · RIR 2": the set on the dock's one line. */
-export function setLine(values: DockValues): string {
-  const parts: string[] = [];
-  if (values.kg != null) parts.push(`${kgText(values.kg)} kg`);
-  if (values.reps != null) parts.push(values.kg != null ? `× ${values.reps}` : `${values.reps} reps`);
-  if (values.rir != null) parts.push(values.rir === 0 ? "· Failure" : `· RIR ${values.rir}`);
-  return parts.join(" ");
 }
 
 /** A fast button: what it sets, and whether it can't go further (it stays where it is, dimmed, so nothing moves). */

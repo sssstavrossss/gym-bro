@@ -3,7 +3,7 @@ import { addToWorkout } from "./timeline";
 
 // The set dock (README, *Logging a workout*): a tap on a live set's row docks its numbers at the bottom of the sheet,
 // on the pad until strips are picked (saved on the account), with fast buttons and Log. It follows the workout until
-// hidden, shrinks to one line as the timeline scrolls, and goes after the workout's last set.
+// hidden (a scroll of the timeline leaves it as it is), names the exercise in its head, and goes after the workout's last set.
 
 function headers(oid: string) {
   return { "X-Test-Oid": oid, "X-Test-Name": "Test User", "Content-Type": "application/json" };
@@ -54,14 +54,14 @@ test("A tap on a set docks its numbers: pad first, strips saved, fast buttons, L
   await expect(panel).toHaveCount(0);
   await expect(end).toBeVisible();
 
-  // A tap on the row (not its ✓): the pad, the row lit, the exercise held at the top, and End out of the way.
+  // A tap on the row (not its ✓): the pad, the row lit, the exercise and set in the dock's head, and End out of the way.
   await rows.first().locator("[data-cell]").nth(1).click();
   await expect(panel).toBeVisible();
   await expect(panel.locator("[data-dock-pad]")).toBeVisible();
   await expect(panel.getByRole("radio", { name: "Pad" })).toHaveAttribute("aria-checked", "true");
   await expect(rows.first()).toHaveAttribute("data-docked", "");
-  await expect(workout.locator("[data-dock-stick]")).toContainText("Barbell Squat");
-  await expect(workout.locator("[data-dock-stick]")).toContainText("Set 1 of 3");
+  await expect(panel.locator("[data-dock-name]")).toHaveText("Barbell Squat");
+  await expect(panel.locator("[data-dock-set]")).toHaveText("Set 1 of 3");
   await expect(end).toBeHidden();
   // The header is as it was.
   await expect(workout.getByRole("button", { name: "Hide the workout" })).toBeVisible();
@@ -86,7 +86,7 @@ test("A tap on a set docks its numbers: pad first, strips saved, fast buttons, L
   await expect(rows.first()).toHaveAttribute("data-done", "");
   await expect(rows.first().locator('[data-cell$="-kg"]')).toContainText("62.5");
   await expect(rows.nth(1)).toHaveAttribute("data-docked", "");
-  await expect(workout.locator("[data-dock-stick]")).toContainText("Set 2 of 3");
+  await expect(panel.locator("[data-dock-set]")).toHaveText("Set 2 of 3");
 
   // A tap on the row it's on hides it; another brings it back.
   await rows.nth(1).locator("[data-cell]").nth(1).click();
@@ -95,13 +95,12 @@ test("A tap on a set docks its numbers: pad first, strips saved, fast buttons, L
   await rows.nth(1).locator("[data-cell]").nth(1).click();
   await expect(panel).toBeVisible();
 
-  // Scrolling the timeline shrinks it to one line, End back; a tap on the line opens it again.
+  // Scrolling the timeline leaves it as it is: the pad or strips still up, End still under it.
   await workout.locator(".sheet-body").hover();
   await page.mouse.wheel(0, 200);
-  await expect(workout.locator("[data-set-mini]")).toBeVisible();
-  await expect(end).toBeVisible();
-  await workout.locator("[data-set-mini-open]").click();
-  await expect(panel).toBeVisible();
+  await page.waitForTimeout(300);
+  await expect(panel.locator("[data-dock-strips]")).toBeVisible();
+  await expect(end).toBeHidden();
 
   // ⌄ hides it; the row's ✓ still ticks a set without it.
   await panel.locator("[data-dock-hide]").click();
@@ -117,7 +116,6 @@ test("A tap on a set docks its numbers: pad first, strips saved, fast buttons, L
   await expect(rows).toHaveCount(0);
   await expect(workout.getByRole("button", { name: /^Barbell Squat 62\.5 kg × / })).toBeVisible();
   await expect(panel).toHaveCount(0);
-  await expect(workout.locator("[data-dock-stick]")).toHaveCount(0);
   await expect(end).toBeVisible();
 });
 

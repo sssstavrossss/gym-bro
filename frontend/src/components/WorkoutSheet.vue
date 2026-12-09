@@ -47,7 +47,6 @@ import { describe, loadDescribe } from "../state/describe";
 import { findExercises, resetWorkoutDescribe, workoutDescribe } from "../state/workoutDescribe";
 import { closeSheet, openFood, toast, toastError, ui } from "../ui";
 import { nextSet } from "../lib/timeline";
-import { setName } from "../lib/setEntry";
 import { revealBy, SET_DOCK } from "../lib/setDock";
 import { dockTo, flushDock, hideDock, setDock } from "../state/setDock";
 
@@ -418,9 +417,8 @@ const dockSet = computed(() => {
   const exercise = current.exercises.find((each) => each.key === setDock.key);
   return exercise && exercise.sets[setDock.index] ? { exercise, index: setDock.index } : null;
 });
+/** The dock is up: the tools, Discard and End wait under it, until ⌄ (or a tap on its set) hides it. */
 const dockShown = computed(() => !!dockSet.value && view.value === "log" && !showSummary.value && !confirming.value && !showPicker.value);
-/** The whole dock is up: the tools, Discard and End wait under it (its one line lets them back). */
-const dockFull = computed(() => dockShown.value && !setDock.mini);
 const nowSet = computed(() => (active.value ? nextSet(active.value.exercises) : null));
 const nowKey = computed(() => (nowSet.value ? `${nowSet.value.key}:${nowSet.value.index}` : ""));
 const dockIsNow = computed(() => !!dockSet.value && nowKey.value === `${dockSet.value.exercise.key}:${dockSet.value.index}`);
@@ -449,30 +447,25 @@ function toNow() {
  * exercise done out of order): on to that exercise's next set not done yet, else to the set to do, else it hides.
  */
 function dockLogged(wasNow: boolean) {
-  setDock.mini = false;
   const at = dockSet.value;
   if (wasNow || !at) return;
   const later = at.exercise.sets.findIndex((each, index) => index > at.index && !each.doneAt);
   if (later >= 0) dockTo(at.exercise.key, later);
   else toNow();
 }
-function dockGrow() {
-  setDock.mini = false;
-}
-// Wherever it goes (or grows back from its line), the dock's set comes to the middle of the timeline's room.
-watch(() => (dockShown.value && !setDock.mini ? `${setDock.key}:${setDock.index}` : ""), (at) => {
+// Wherever it goes, the dock's set comes to the middle of the timeline's room.
+watch(() => (dockShown.value ? `${setDock.key}:${setDock.index}` : ""), (at) => {
   if (at) window.setTimeout(centreDock, 80);
 });
 
 // ---- What moves comes into view ----
-/** The room the timeline has: under the sticky line, above the tools when they float over it. */
+/** The room the timeline has: the sheet's body, above the tools when they float over it. */
 function room(): { body: HTMLElement; top: number; bottom: number } | null {
   const body = sheet.value?.body;
   if (!body) return null;
   const box = body.getBoundingClientRect();
-  const stick = body.querySelector<HTMLElement>("[data-dock-stick]");
   const tools = body.parentElement?.querySelector<HTMLElement>(".toolfoot > .tools");
-  const top = stick ? stick.getBoundingClientRect().bottom : box.top;
+  const top = box.top;
   const bottom = tools && tools.offsetParent ? Math.min(box.bottom, tools.getBoundingClientRect().top - 8) : box.bottom;
   return { body, top, bottom };
 }
@@ -511,33 +504,15 @@ watch(setCounts, (next, before) => {
   void nextTick(() => window.setTimeout(() => placeRow(setRowEl(grown.key, index), SET_DOCK.centreAt), 120));
 });
 
-// ---- A scroll of the timeline shrinks the dock to its one line ----
-let touchY: number | null = null;
-const inBody = (target: EventTarget | null) => !!sheet.value?.body?.contains(target as Node | null);
-function scrollStart(event: TouchEvent) {
-  touchY = inBody(event.target) ? event.touches[0]?.clientY ?? null : null;
-}
-function scrollMove(event: TouchEvent) {
-  if (touchY == null || !dockFull.value) return;
-  if (Math.abs((event.touches[0]?.clientY ?? touchY) - touchY) > SET_DOCK.miniAfterPx) setDock.mini = true;
-}
-function wheeled(event: WheelEvent) {
-  letGo();
-  if (dockFull.value && inBody(event.target) && Math.abs(event.deltaY) > SET_DOCK.miniWheelPx) setDock.mini = true;
-}
-/** The sticky line: the dock's exercise, and which set of how many. */
-const stickName = computed(() => (dockSet.value ? exerciseItem(dockSet.value.exercise.exerciseId)?.name ?? dockSet.value.exercise.exerciseId : ""));
-const stickSet = computed(() => (dockSet.value ? `${setName(dockSet.value.exercise.sets, dockSet.value.index)} of ${dockSet.value.exercise.sets.length}` : ""));
-
 // Last, as it reads what's set up above. Never left hidden: should the tools go (the workout ended, a confirm came up) the carry ends with them.
 watch(() => showTools.value, (on) => { if (!on) carrying.value = false; });
 </script>
 
 <template>
   <BottomSheet
-    ref="sheet" :open="open" :label="label" full class="wsheet" :class="{ tooled: showTools && !dockFull, docked: dockShown, dockfull: dockFull }"
+    ref="sheet" :open="open" :label="label" full class="wsheet" :class="{ tooled: showTools && !dockShown, docked: dockShown }"
     :style="{ '--dock-room': SET_DOCK.spacer }" :back="back"
-    @close="closeSheet" @pointerdown.capture="letGo" @wheel.capture.passive="wheeled" @touchstart.capture.passive="scrollStart" @touchmove.capture.passive="scrollMove"
+    @close="closeSheet" @pointerdown.capture="letGo" @wheel.capture.passive="letGo"
   >
     <template #header>
       <div v-if="doneDraft" class="row hdr">
@@ -623,12 +598,6 @@ watch(() => showTools.value, (on) => { if (!on) carrying.value = false; });
     </div>
 
     <div v-else-if="active" class="col body">
-      <!-- The dock's exercise, held at the top of the timeline over what scrolls under it (nothing moves as it comes or goes) -->
-      <button v-if="dockShown" type="button" class="stick" :aria-label="`${stickName}, ${stickSet}. Show it`" data-dock-stick @click="centreDock">
-        <span class="sdot" aria-hidden="true" />
-        <span class="t-bodys snm">{{ stickName }}</span>
-        <span class="t-label c2 tnum sset">{{ stickSet }}</span>
-      </button>
       <WorkoutTimes v-if="timesOpen" :now="now" />
       <div v-if="workoutDescribe.unmatched" class="well row unmatched" role="status" data-describe-unmatched>
         <span class="t-label grow">{{ workoutDescribe.unmatched }}</span>
@@ -694,18 +663,18 @@ watch(() => showTools.value, (on) => { if (!on) carrying.value = false; });
       </div>
       <div v-else class="toolfoot">
         <SetDock
-          v-if="dockShown && dockSet" ref="dockRef" :exercise="dockSet.exercise" :index="dockSet.index" :now="dockIsNow" :mini="setDock.mini"
-          @hide="hideDock" @grow="dockGrow" @logged="dockLogged" @done="toNow"
+          v-if="dockShown && dockSet" ref="dockRef" :exercise="dockSet.exercise" :index="dockSet.index" :now="dockIsNow"
+          @hide="hideDock" @centre="centreDock" @logged="dockLogged" @done="toNow"
         />
         <WorkoutTools
-          v-if="showTools" ref="tools" :hidden="dockFull" :timeline="(timeline as any)" :exercises="active.exercises" :workout-id="active.id" :tray="trayOn"
+          v-if="showTools" ref="tools" :hidden="dockShown" :timeline="(timeline as any)" :exercises="active.exercises" :workout-id="active.id" :tray="trayOn"
           @exercise="addAt" @carried="carried" @add="(id) => addHere(id, null)" @find="(start) => addEnd(start)"
         />
         <WorkoutPicker
           v-if="showPicker" ref="pickerRef" :exercises="active.exercises" :before="picking?.at?.before ?? null" :describe="describe.available" :carrying="carrying" :start="picking?.start"
           @pick="pickHere" @carry="carry" @close="picking = null" @describe="startDescribe"
         />
-        <div v-show="!dockFull" class="row endacts" data-workout-end>
+        <div v-show="!dockShown" class="row endacts" data-workout-end>
           <button type="button" class="btn secondary t-bodys" data-workout-discard @click="discard"><Icon name="trash" :size="16" /> Discard</button>
           <button type="button" class="btn primary t-bodys fill" :disabled="workout.saving" data-workout-end-now @click="finish()">
             <span class="tnum">{{ endWhen ? `${endLabel} · ${endWhen}` : endLabel }}</span>
@@ -757,16 +726,7 @@ html.dt-xl .donefoot .btn { flex-basis: 100%; }
 .wsheet.docked .toolfoot { display: flex; flex-direction: column; gap: var(--space-m); }
 /* The dock up: the timeline needs no room for the tools under it, and has room under its last set so even it can sit
    in the middle. */
-.wsheet.dockfull :deep(.sheet-body) { padding-bottom: var(--space-l); }
+.wsheet.docked :deep(.sheet-body) { padding-bottom: var(--space-l); }
 .wsheet.docked :deep(.sheet-body::after) { content: ""; flex: none; height: var(--dock-room); }
-/* The dock's exercise, held at the top of the timeline: 40px over the rows, taking no room of its own. */
-.stick {
-  position: sticky; top: 0; z-index: 3; height: 40px; margin-bottom: calc(-40px - var(--space-s)); width: 100%; flex: none;
-  display: flex; align-items: center; gap: var(--space-xs); padding: 0 var(--space-2xs) 2px; border: 0; border-bottom: 1px solid var(--color-border);
-  background: var(--color-surface); color: var(--text-primary); font: inherit; text-align: left;
-}
-.sdot { width: 8px; height: 8px; border-radius: 50%; background: var(--color-action); flex: none; }
-.snm { flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.sset { flex: none; }
 .wsheet :deep(.sheet-body::-webkit-scrollbar) { display: none; }
 </style>
