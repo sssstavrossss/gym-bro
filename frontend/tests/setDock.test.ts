@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  aimText, applyFast, lastTimeSet, estMax, fastColumns, fastGrid, kgAtMax, liveLine, revealBy, SET_DOCK, sameEffortReps, setLine, setPickerOf, stripHint,
+  aimText, applyFast, lastTimeSet, estMax, fastColumns, fastGrid, kgAtMax, liveLine, revealBy, SET_DOCK, sameEffortReps, setPickerOf, stripHint,
 } from "../src/lib/setDock";
 
 const labels = (grid: ReturnType<typeof fastGrid>) => grid.map((row) => row.map((each) => each?.label ?? null));
@@ -33,12 +33,6 @@ describe("set dock", () => {
     expect(liveLine({ reps: 7, rir: 1 }, { reps: 8 })).toBe("−1 on last");
     expect(liveLine({ reps: 8, rir: 1 }, { reps: 8 })).toBe("Same as last");
     expect(liveLine({ reps: 8 }, null)).toBe("");
-  });
-
-  it("puts the set on one line", () => {
-    expect(setLine({ kg: 62.5, reps: 9, rir: 2 })).toBe("62.5 kg × 9 · RIR 2");
-    expect(setLine({ kg: 60, reps: 9, rir: 0 })).toBe("60 kg × 9 · Failure");
-    expect(setLine({ reps: 12, rir: 1 })).toBe("12 reps · RIR 1");
   });
 
   it("has a step up on the top row, a step down under it, and the long buttons last", () => {

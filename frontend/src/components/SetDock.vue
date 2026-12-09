@@ -8,7 +8,7 @@ import { setName } from "../lib/setEntry";
 import { dialSpec, dialText, fieldDial, loadMeaning, type DialSpec } from "../lib/dial";
 import { FIELD_CAPTIONS } from "../lib/timeline";
 import {
-  aimText, applyFast, fastColumns, fastGrid, kgText, lastTimeSet, liveLine, SET_DOCK, setLine, stripHint, type DockValues, type Fast, type SetPicker,
+  aimText, applyFast, fastColumns, fastGrid, kgText, lastTimeSet, liveLine, SET_DOCK, stripHint, type DockValues, type Fast, type SetPicker,
 } from "../lib/setDock";
 import { exerciseHint, exerciseItem, pickValue, toggleDone, workout } from "../state/workout";
 import { chooseSetPicker, setPicker } from "../state/setPicker";
@@ -16,15 +16,20 @@ import { onDockFlush } from "../state/setDock";
 
 // The set dock (README, *Logging a workout*): the numbers of the live workout's set it's on, at the bottom of the sheet
 // under the thumb. Strips or the pad (one setting, saved on the account), fast buttons a step up and down, and Log. A
-// change goes to the set as soon as the number stops. `mini`: one line (the set and Log) while the timeline is looked at.
-// `now`: it's on the set to do (a log there lets the workout move it on; elsewhere the sheet moves it along that exercise).
-const props = defineProps<{ exercise: DraftExercise; index: number; now: boolean; mini: boolean }>();
-const emit = defineEmits<{ hide: []; grow: []; logged: [wasNow: boolean]; done: [] }>();
+// change goes to the set as soon as the number stops. Its head names the exercise and the set (a tap brings the set to
+// the middle), so nothing is held over the timeline. It stays as it is while the timeline scrolls: only ⌄ (or a tap on
+// its set) hides it. `now`: it's on the set to do (a log there lets the workout move it on; elsewhere the sheet moves
+// it along that exercise).
+const props = defineProps<{ exercise: DraftExercise; index: number; now: boolean }>();
+const emit = defineEmits<{ hide: []; centre: []; logged: [wasNow: boolean]; done: [] }>();
 
 const item = computed(() => exerciseItem(props.exercise.exerciseId));
 const fields = computed(() => measureFields(item.value?.measure ?? "weight_reps"));
 const set = computed(() => props.exercise.sets[props.index]);
 const setWord = computed(() => setName(props.exercise.sets, props.index));
+const name = computed(() => item.value?.name ?? props.exercise.exerciseId);
+/** "Set 2 of 3". */
+const setOf = computed(() => `${setWord.value} of ${props.exercise.sets.length}`);
 /** Logged already: the dock only changes its numbers, and **Done** goes back to the set to do. Any other set logs. */
 const ticked = computed(() => !!set.value?.doneAt);
 const hints = computed(() => setHints(props.exercise, props.index, workout.previous[props.exercise.exerciseId]?.sets ?? [], exerciseHint(props.exercise)));
@@ -97,7 +102,6 @@ function done() {
 const dock = computed<DockValues>(() => ({ kg: values.kg, reps: values.reps, rir: values.rir }));
 const last = computed(() => lastTimeSet(props.exercise.sets, props.index, workout.previous[props.exercise.exerciseId]?.sets));
 const live = computed(() => liveLine(dock.value, last.value));
-const line = computed(() => setLine(dock.value) || fields.value.map((field) => `${dialText(values[field] ?? 0, spec(field)!.spec.format, spec(field)!.spec.step)} ${spec(field)!.spec.unit}`).join(" · "));
 const aim = computed(() => aimText(props.exercise.target?.repMin, props.exercise.target?.repMax));
 function hintOf(field: SetField): string {
   if (field === "kg" || field === "reps" || field === "rir") return stripHint(field, loadMeaning(item.value?.equipment), aim.value);
@@ -130,21 +134,12 @@ const pickHeight = `${SET_DOCK.pick.height + SET_DOCK.pick.hint}px`;
 </script>
 
 <template>
-  <!-- One line, while the timeline is looked at -->
-  <div v-if="mini" class="row dmini" data-set-mini>
-    <button type="button" class="mline" :aria-label="`${setWord}: ${line}. Show the numbers`" data-set-mini-open @click="emit('grow')">
-      <span class="t-label">{{ setWord }}</span>
-      <span class="t-bodys tnum ml">{{ line }}</span>
-      <Icon name="down" :size="16" class="up" />
-    </button>
-    <button v-if="!ticked" type="button" class="btn primary t-bodys" :disabled="workout.saving" data-dock-log @click="log"><Icon name="check" :size="16" :sw="3" />Log</button>
-    <button v-else type="button" class="btn primary t-bodys" data-dock-done @click="done"><Icon name="check" :size="16" :sw="3" />Done</button>
-  </div>
-
-  <div v-else class="col spanel" role="group" :aria-label="`${setWord} numbers`" data-set-panel>
+  <div class="col spanel" role="group" :aria-label="`${setWord} numbers`" data-set-panel>
     <div class="row phead">
-      <span class="t-label sw">{{ setWord }}</span>
-      <span class="t-capn c2 live tnum" data-dock-live>{{ live }}</span>
+      <button type="button" class="col ptitle" :aria-label="`${name}, ${setOf}. Show it`" data-dock-title @click="emit('centre')">
+        <span class="t-bodys pname" data-dock-name>{{ name }}</span>
+        <span class="t-capn c2 tnum psub"><span data-dock-set>{{ setOf }}</span><span v-if="live" data-dock-live> · {{ live }}</span></span>
+      </button>
       <div class="pswitch" role="radiogroup" aria-label="Pick numbers with">
         <button
           v-for="each in PICKERS" :key="each.id" type="button" role="radio" class="psb" :class="{ on: setPicker === each.id }" :aria-checked="setPicker === each.id"
@@ -217,9 +212,12 @@ const pickHeight = `${SET_DOCK.pick.height + SET_DOCK.pick.hint}px`;
 <style scoped>
 .tnum { font-variant-numeric: tabular-nums; }
 .spanel { gap: var(--space-xs); }
-.phead { gap: var(--space-xs); align-items: center; flex-wrap: nowrap; min-height: 24px; }
-.sw { flex: none; white-space: nowrap; }
-.live { flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.phead { gap: var(--space-xs); align-items: center; flex-wrap: nowrap; }
+/* The exercise and the set, two lines that keep their height whatever they say (cut short, never wrapped). */
+.ptitle {
+  flex: 1 1 auto; min-width: 0; gap: 0; align-items: stretch; text-align: left; padding: 0; border: 0; background: none; color: var(--text-primary); font: inherit;
+}
+.pname, .psub { display: block; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .fold { margin: -10px -12px -10px 0; }
 .pick { flex: none; overflow: hidden; }
 .pick > * { height: 100%; }
@@ -245,13 +243,6 @@ const pickHeight = `${SET_DOCK.pick.height + SET_DOCK.pick.hint}px`;
 .psb.on { background: var(--color-action); color: var(--color-on-action); }
 .pfoot { gap: var(--space-s); align-items: center; flex-wrap: nowrap; }
 .logb { flex: 1 1 auto; min-width: 0; }
-.dmini { gap: var(--space-s); align-items: center; flex-wrap: nowrap; }
-.mline {
-  flex: 1 1 auto; min-width: 0; min-height: var(--control-hit); display: flex; align-items: center; gap: var(--space-xs);
-  padding: 0 var(--space-m); border-radius: var(--radius-pill); background: var(--color-surface-2); color: var(--text-primary); border: 0; font: inherit;
-}
-.ml { flex: 1 1 auto; min-width: 0; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.up { transform: rotate(180deg); color: var(--text-secondary); flex: none; }
 /* At the largest text sizes the fast buttons stay in their grid, the words cut short rather than wrapping. */
-html.dt-xl .row.phead, html.dt-xl .row.pfoot, html.dt-xl .row.dmini, html.dt-xl .row.cols, html.dt-xl .row.padrow { flex-wrap: nowrap; }
+html.dt-xl .row.phead, html.dt-xl .row.pfoot, html.dt-xl .row.cols, html.dt-xl .row.padrow { flex-wrap: nowrap; }
 </style>
