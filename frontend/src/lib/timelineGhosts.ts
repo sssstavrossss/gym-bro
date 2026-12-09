@@ -1,0 +1,422 @@
+// The timeline's ghosts (README, *Logging a workout* → *Ghosts*): with nothing dragged, a row pressed or a tool tapped
+// turns the timeline into what it can become. Every change is a ghost in its own place, and what can't be a place
+// folds away. A tap on a ghost does it (components/TimelineGhosts.vue runs its action); Cancel changes nothing.
+//
+// What a press can do is limited on purpose: a set stays in its exercise (delete it there and add one in the other
+// instead), and moves within it only as what it becomes (a warm-up first, a drop set after a set), never as a plain
+// reorder. An exercise moves between the others, joins a superset, or changes where it is.
+import { emptySet, exerciseGroups, type DraftExercise, type DraftSet, type SetType, type WorkoutPart } from "./workout";
+import { setLabels } from "./setEntry";
+import { moveExercise, setUnit, type MoveContext } from "./timelineMove";
+import { dropKg, type ToolId } from "./workoutTools";
+
+/** What opened the ghosts: a set, an exercise, a whole superset (by its own heading), or a tool (with a tray pick). */
+export type GhostHeld =
+  | { kind: "set"; key: string; index: number }
+  | { kind: "exercise"; key: string }
+  | { kind: "run"; key: string }
+  | { kind: "tool"; tool: ToolId; pick?: string };
+
+/** How a ghost reads: a move (quiet, often one slim line), a change, a join, or one that takes something away (red). */
+export type GhostTone = "move" | "act" | "join" | "away";
+
+/** What a ghost does, as data: the sheet runs it (state/workout, the dock, the rest wheel, the picker, Swap). */
+export type GhostAction =
+  /** A new exercise list, worked out here (a move, a join, a set placed or added). */
+  | { do: "take"; exercises: DraftExercise[]; said: string }
+  | { do: "copy-set"; key: string; index: number }
+  | { do: "set-type"; key: string; index: number; type: SetType }
+  | { do: "failure"; key: string; index: number }
+  | { do: "numbers"; key: string; index: number }
+  | { do: "delete-set"; key: string; index: number }
+  | { do: "remove"; keys: string[] }
+  | { do: "add-set"; keys: string[] }
+  | { do: "warmups"; key: string }
+  /** Joins the exercise to the one before it, or splits it off (state/workout `toggleSuperset`). */
+  | { do: "superset"; key: string }
+  | { do: "split-all"; keys: string[] }
+  | { do: "rest"; key: string }
+  | { do: "swap"; key: string }
+  | { do: "how-to"; exerciseId: string }
+  /** After a break: back to the usual weights (`off`), or ease in again (state/workout `setEaseOff`). */
+  | { do: "ease"; off: boolean }
+  /** The picker, for this place; with `pick`, that exercise goes straight there. */
+  | { do: "add-exercise"; before: string | null; part: WorkoutPart | null; pick?: string };
+
+/** A change in its place. `focus`: the timeline row (a `data-row`) to keep in view once it's done. */
+export interface Ghost {
+  id: string;
+  label: string;
+  icon: string;
+  tone: GhostTone;
+  slim?: boolean;
+  action: GhostAction;
+  focus?: string;
+}
+
+/** The rows the ghosts sit among: the timeline as it would be folded for what's held. */
+export type GhostItem =
+  | { kind: "exercise"; id: string; key: string; exerciseId: string; number: string; sets: number; held: boolean }
+  | { kind: "run"; id: string; names: string; held: boolean }
+  | { kind: "set"; id: string; key: string; index: number; label: string; type: SetType; text: string; held: boolean; lane: boolean }
+  | { kind: "ghost"; id: string; ghost: Ghost; lane: boolean }
+  /** A box round an exercise or superset: what's held (`own`), or one it can join (its join ghost at its end). */
+  | { kind: "frame"; id: string; items: GhostItem[]; join: Ghost | null; own: boolean };
+
+export interface GhostContext extends MoveContext {
+  /** "2:30": an exercise's rest between sets, for its Rest ghost. */
+  restOf: (exercise: DraftExercise) => string;
+  /** After a break, a lift eased back in can go back to its usual weights, or ease in again (README *After a break*). */
+  easeOf?: (exercise: DraftExercise) => { off: boolean; kg: number } | null;
+}
+
+const ord = (n: number) => `${n}${n % 10 === 1 && n % 100 !== 11 ? "st" : n % 10 === 2 && n % 100 !== 12 ? "nd" : n % 10 === 3 && n % 100 !== 13 ? "rd" : "th"}`;
+const clone = (list: readonly DraftExercise[]) => JSON.parse(JSON.stringify(list)) as DraftExercise[];
+
+/** Each exercise's number on the timeline: 1, 2, 3a, 3b (a superset is one number, its exercises lettered). */
+export function exerciseNumbers(exercises: readonly DraftExercise[]): Map<string, string> {
+  const map = new Map<string, string>();
+  exerciseGroups(exercises).forEach((run, r) => run.forEach((exercise, k) => map.set(exercise.key, `${r + 1}${run.length > 1 ? "abcdefghij"[k] ?? "" : ""}`)));
+  return map;
+}
+
+/** "80 kg × 8 · RIR 2", a set's numbers as its row in the ghosts shows them. */
+export function setText(set: DraftSet): string {
+  if (set.seconds != null && set.kg == null && set.reps == null) return `${set.seconds} s`;
+  if (set.metres != null && set.kg == null && set.reps == null) return `${set.metres} m`;
+  const kg = set.kg != null ? `${set.kg} kg` : "— kg";
+  const reps = set.reps != null ? `${set.reps}` : "—";
+  return `${kg} × ${reps}${set.rir != null ? ` · RIR ${set.rir}` : ""}`;
+}
+
+/** "set 2", "the warm-up", "the drop set". */
+function setWord(sets: readonly DraftSet[], index: number): string {
+  const set = sets[index];
+  return set.type === "warmup" ? "the warm-up" : set.type === "drop" ? "the drop set" : `set ${setLabels(sets)[index]}`;
+}
+
+/**
+ * What stays open while the ghosts are up, and once one is done: a set opens only its own exercise (it never leaves
+ * it); an exercise or a superset folds them all; a tool that lands among sets (Set, Drop, Failure) opens them all,
+ * the others fold them. Pairs for the timeline's `setFolds`: each run's first exercise, open or not.
+ */
+export function ghostFolds(exercises: readonly DraftExercise[], held: GhostHeld): [string, boolean][] {
+  const open = held.kind === "tool" && (held.tool === "set" || held.tool === "drop" || held.tool === "failure");
+  return exerciseGroups(exercises).map((run) => [run[0].key, open || (held.kind === "set" && run.some((each) => each.key === held.key))]);
+}
+
+/** The timeline as the ghosts show it for what's held. */
+export function timelineGhosts(exercises: readonly DraftExercise[], held: GhostHeld, context: GhostContext): GhostItem[] {
+  const build = new Builder(exercises, context);
+  if (held.kind === "set") return build.forSet(held.key, held.index);
+  if (held.kind === "exercise" || held.kind === "run") return build.forExercise(held.key, held.kind === "run");
+  if (held.tool === "exercise") return build.forNewExercise(held.pick ?? null);
+  if (held.tool === "set") return build.forSetTool();
+  return build.forTool(held.tool);
+}
+
+/** Every ghost in the items, by id. */
+export function ghostsOf(items: readonly GhostItem[]): Map<string, Ghost> {
+  const map = new Map<string, Ghost>();
+  const walk = (list: readonly GhostItem[]) => list.forEach((item) => {
+    if (item.kind === "ghost") map.set(item.id, item.ghost);
+    if (item.kind === "frame") {
+      if (item.join) map.set(item.join.id, item.join);
+      walk(item.items);
+    }
+  });
+  walk(items);
+  return map;
+}
+
+class Builder {
+  private readonly runs: DraftExercise[][];
+  private readonly numbers: Map<string, string>;
+  constructor(private readonly exercises: readonly DraftExercise[], private readonly context: GhostContext) {
+    this.runs = exerciseGroups(exercises);
+    this.numbers = exerciseNumbers(exercises);
+  }
+
+  private nameOf = (exercise: DraftExercise) => this.context.nameOf(exercise.exerciseId);
+  private weights = (exercise: DraftExercise) => this.context.measureOf(exercise.exerciseId) === "weight_reps" && !exercise.timed;
+
+  private runHead(run: DraftExercise[], held = false): GhostItem[] {
+    return run.length > 1 ? [{ kind: "run", id: `run:${run[0].key}`, names: run.length > 2 ? "Circuit" : "Superset", held }] : [];
+  }
+  private head(exercise: DraftExercise, held = false): GhostItem {
+    return { kind: "exercise", id: `ex:${exercise.key}`, key: exercise.key, exerciseId: exercise.exerciseId, number: this.numbers.get(exercise.key) ?? "", sets: exercise.sets.length, held };
+  }
+  private set(exercise: DraftExercise, index: number, lane: boolean, held = false): GhostItem {
+    const set = exercise.sets[index];
+    return { kind: "set", id: `set:${exercise.key}:${index}`, key: exercise.key, index, label: setLabels(exercise.sets)[index], type: set.type, text: setText(set), held, lane };
+  }
+  private item(ghost: Ghost, lane = false): GhostItem {
+    return { kind: "ghost", id: ghost.id, ghost, lane };
+  }
+
+  // ---- A set: its own exercise open, the rest folded ----
+  forSet(key: string, index: number): GhostItem[] {
+    const out: GhostItem[] = [];
+    const source = this.exercises.find((each) => each.key === key);
+    if (!source?.sets[index]) return out;
+    const { start, end } = setUnit(source.sets, index);
+    const set = source.sets[index];
+    const labels = setLabels(source.sets);
+    const single = end - start === 1;
+    const canPlace = this.weights(source) && single;
+    for (const run of this.runs) {
+      out.push(...this.runHead(run));
+      for (const exercise of run) {
+        const lane = run.length > 1;
+        out.push(this.head(exercise));
+        if (exercise.key !== key) continue;
+        const rest = source.sets.map((_, i) => i).filter((i) => i < start || i >= end);
+        const hasWarmups = source.sets.some((each) => each.type === "warmup");
+        for (let at = 0; at <= rest.length; at++) {
+          if (at === start) {
+            for (let i = start; i < end; i++) out.push(this.set(source, i, lane, true));
+            this.setInPlace(source, index).forEach((ghost) => out.push(this.item(ghost, lane)));
+          } else {
+            if (at === 0 && canPlace && !hasWarmups && set.type === "working") {
+              out.push(this.item({ id: "warmup-first", tone: "act", icon: "flame", label: "Make it a warm-up, first", action: { do: "take", exercises: placed(this.exercises, key, start, end, 0, "warmup"), said: "Made it a warm-up" }, focus: `set:${key}:0` }, lane));
+            }
+            // Hung off the set before it: a drop set of that one.
+            const prev = at > 0 ? source.sets[rest[at - 1]] : null;
+            if (prev && canPlace && prev.type !== "warmup" && set.type !== "warmup") {
+              let parent = rest[at - 1];
+              while (parent > 0 && source.sets[parent].type === "drop") parent--;
+              out.push(this.item({ id: `drop:${at}`, tone: "act", icon: "stairs", slim: true, label: `Drop set of set ${labels[parent]}`, action: { do: "take", exercises: placed(this.exercises, key, start, end, at, "drop"), said: "Made it a drop set" }, focus: `set:${key}:${at}` }, lane));
+            }
+          }
+          if (at < rest.length) out.push(this.set(source, rest[at], lane));
+        }
+      }
+    }
+    return out;
+  }
+  /** What changes the held set where it is. Delete goes last, in red. */
+  private setInPlace(exercise: DraftExercise, index: number): Ghost[] {
+    const set = exercise.sets[index];
+    const key = exercise.key;
+    const own = `set:${key}:${index}`;
+    const word = setWord(exercise.sets, index);
+    const out: Ghost[] = [{ id: "copy", tone: "act", icon: "copy", label: `Copy ${word} right after`, action: { do: "copy-set", key, index }, focus: `set:${key}:${index + 1}` }];
+    if (this.weights(exercise)) {
+      const prev = exercise.sets[index - 1];
+      if (set.type === "working" && prev && prev.type !== "warmup") {
+        let parent = index - 1;
+        while (parent > 0 && exercise.sets[parent].type === "drop") parent--;
+        out.push({ id: "drop", tone: "act", icon: "stairs", label: `Make it a drop set of set ${setLabels(exercise.sets)[parent]}`, action: { do: "set-type", key, index, type: "drop" }, focus: own });
+      }
+      if (set.type !== "working") out.push({ id: "working", tone: "act", icon: "dumbbell", label: "Make it a working set", action: { do: "set-type", key, index, type: "working" }, focus: own });
+      if (set.type === "working" && exercise.sets.slice(0, index).every((each) => each.type === "warmup") && exercise.sets.some((each) => each.type === "warmup")) {
+        out.push({ id: "warmup", tone: "act", icon: "flame", label: "Make it a warm-up too", action: { do: "set-type", key, index, type: "warmup" }, focus: own });
+      }
+      if (set.type !== "warmup" && set.rir !== 0) out.push({ id: "failure", tone: "act", icon: "bolt", label: "Taken to failure · RIR 0", action: { do: "failure", key, index }, focus: own });
+    }
+    out.push({ id: "numbers", tone: "act", icon: "edit", label: "Its numbers, on the dock", action: { do: "numbers", key, index }, focus: own });
+    out.push(exercise.sets.length < 2
+      ? { id: "delete", tone: "away", icon: "trash", label: "Delete · the exercise goes too", action: { do: "remove", keys: [key] } }
+      : { id: "delete", tone: "away", icon: "trash", label: `Delete ${word}`, action: { do: "delete-set", key, index }, focus: `set:${key}:${Math.max(0, index - 1)}` });
+    return out;
+  }
+
+  // ---- An exercise (or a whole superset): all folded, a ghost at every gap, a frame round each it can join ----
+  forExercise(key: string, wholeRun: boolean): GhostItem[] {
+    const out: GhostItem[] = [];
+    const fromRun = this.runs.find((run) => run.some((each) => each.key === key));
+    if (!fromRun) return out;
+    const whole = wholeRun || fromRun.length === 1;
+    const others = this.runs.map((run) => run.filter((each) => (whole ? !fromRun.includes(each) : each.key !== key))).filter((run) => run.length);
+    const order = (list: readonly DraftExercise[]) => list.map((each) => each.key).join(",");
+    const now = order(this.exercises);
+    const held = fromRun.find((each) => each.key === key)!;
+    const name = whole && fromRun.length > 1 ? `the ${fromRun.length > 2 ? "circuit" : "superset"}` : this.nameOf(held);
+    let o = 0;
+    const gap = (at: number) => {
+      const verdict = moveExercise(this.exercises, { key, whole, at }, this.context);
+      if (!verdict.ok || order(verdict.exercises) === now) return;
+      out.push(this.item({ id: `gap:${at}`, tone: verdict.ask ? "act" : "move", icon: "move", slim: !verdict.ask, label: verdict.ask?.action ?? `Move here · ${ord(at + 1)}`, action: { do: "take", exercises: verdict.exercises, said: verdict.ask?.action ?? `Moved ${name}` }, focus: `ex:${key}` }));
+    };
+    for (const run of this.runs) {
+      const isFrom = run === fromRun;
+      const rest = others[o];
+      if (!isFrom || !whole) gap(o);
+      const rows: GhostItem[] = [...this.runHead(run, isFrom && whole && run.length > 1), ...run.map((exercise) => this.head(exercise, isFrom && (whole || exercise.key === key)))];
+      if (isFrom && whole) {
+        // Its own place: what changes it, right under it.
+        const acts = run.length > 1 ? this.runInPlace(run) : this.exerciseInPlace(held, run);
+        out.push({ kind: "frame", id: "frame:own", items: [...rows, ...acts.map((ghost) => this.item(ghost, true))], join: null, own: true });
+        continue;
+      }
+      if (isFrom) {
+        // Held out of its superset: its own place stays in the frame, with what changes it under it.
+        const inner: GhostItem[] = [];
+        for (const row of rows) {
+          inner.push(row);
+          if (row.kind === "exercise" && row.held) inner.push(...this.exerciseInPlace(held, run).map((ghost) => this.item(ghost, true)));
+        }
+        out.push({ kind: "frame", id: `frame:${o}`, items: inner, join: null, own: true });
+      } else {
+        // A run it can join gets a frame, with the join as a ghost inside it, at its end.
+        const verdict = moveExercise(this.exercises, { key, whole, at: o, join: true }, this.context);
+        const join: Ghost | null = verdict.ok && rest
+          ? { id: `join:${o}`, tone: "join", icon: "link", label: `${verdict.ask?.action ?? (rest.length + (whole ? fromRun.length : 1) > 2 ? "Circuit" : "Superset")} with ${rest.map(this.nameOf).join(" + ")}`, action: { do: "take", exercises: verdict.exercises, said: verdict.ask?.action ?? "Joined" }, focus: `ex:${key}` }
+          : null;
+        out.push({ kind: "frame", id: `frame:${o}`, items: rows, join, own: false });
+      }
+      if (rest) o++;
+    }
+    gap(others.length);
+    return out;
+  }
+  private exerciseInPlace(exercise: DraftExercise, run: DraftExercise[]): Ghost[] {
+    const key = exercise.key;
+    const own = `ex:${key}`;
+    const out: Ghost[] = [{ id: "add-set", tone: "act", icon: "plus", label: "One more set, at its end", action: { do: "add-set", keys: [key] }, focus: own }];
+    if (this.weights(exercise) && !exercise.part && !exercise.sets.some((set) => set.type === "warmup") && exercise.sets.some((set) => set.kg != null)) {
+      out.push({ id: "add-warmups", tone: "act", icon: "flame", label: "Warm-up sets before it", action: { do: "warmups", key }, focus: own });
+    }
+    if (run.length > 1 && run[0].key !== key) out.push({ id: "split", tone: "act", icon: "link", label: `Split from ${this.nameOf(run[run.indexOf(exercise) - 1])}`, action: { do: "superset", key }, focus: own });
+    if (!exercise.timed) out.push({ id: "rest", tone: "act", icon: "timer", label: `${run.length > 1 ? "Rest between rounds" : "Rest between sets"} · ${this.context.restOf(exercise)}`, action: { do: "rest", key }, focus: own });
+    out.push({ id: "swap", tone: "act", icon: "swap", label: "Swap for another exercise", action: { do: "swap", key }, focus: own });
+    const ease = this.context.easeOf?.(exercise);
+    if (ease) {
+      const kg = `${Number(ease.kg.toFixed(2))} kg`;
+      out.push(ease.off
+        ? { id: "ease-off", tone: "act", icon: "undo", label: `Use my usual weights · ${kg}`, action: { do: "ease", off: true }, focus: own }
+        : { id: "ease-on", tone: "act", icon: "sprout", label: `Ease in again · ${kg}`, action: { do: "ease", off: false }, focus: own });
+    }
+    out.push({ id: "how-to", tone: "act", icon: "info", label: "How to do it", action: { do: "how-to", exerciseId: exercise.exerciseId }, focus: own });
+    out.push({ id: "remove", tone: "away", icon: "trash", label: `Remove ${this.nameOf(exercise)}`, action: { do: "remove", keys: [key] } });
+    return out;
+  }
+  /** A whole superset, by its own heading. */
+  private runInPlace(run: DraftExercise[]): Ghost[] {
+    const own = `ex:${run[0].key}`;
+    const word = run.length > 2 ? "circuit" : "superset";
+    const keys = run.map((each) => each.key);
+    const out: Ghost[] = [{ id: "add-round", tone: "act", icon: "plus", label: "One more round · a set each", action: { do: "add-set", keys }, focus: own }];
+    if (!run[0].timed) out.push({ id: "rest", tone: "act", icon: "timer", label: `Rest after each round · ${this.context.restOf(run[0])}`, action: { do: "rest", key: run[0].key }, focus: own });
+    out.push({ id: "split-all", tone: "act", icon: "link", label: `Split the ${word} apart`, action: { do: "split-all", keys: keys.slice(1) }, focus: own });
+    out.push({ id: "remove", tone: "away", icon: "trash", label: `Remove the ${word} · ${run.length} exercises`, action: { do: "remove", keys } });
+    return out;
+  }
+
+  // ---- The Exercise tool, or a pick from the tray: all folded, a ghost at every gap ----
+  forNewExercise(pick: string | null): GhostItem[] {
+    const out: GhostItem[] = [];
+    const runs = this.runs;
+    const gap = (at: number) => {
+      const before = runs[at]?.[0] ?? null;
+      const part = (before ?? runs.at(-1)?.[0])?.part ?? null;
+      const last = at === runs.length;
+      out.push(this.item({
+        id: `new:${at}`, tone: last ? "act" : "move", icon: pick ? "plus" : "dumbbell", slim: !last,
+        label: pick ? (last ? "Add it here, last" : `Add it here · ${ord(at + 1)}`) : last ? "New exercise here, last" : `New exercise here · ${ord(at + 1)}`,
+        action: { do: "add-exercise", before: before?.key ?? null, part, ...(pick ? { pick } : {}) },
+      }));
+    };
+    runs.forEach((run, at) => {
+      gap(at);
+      out.push({ kind: "frame", id: `frame:${at}`, items: [...this.runHead(run), ...run.map((exercise) => this.head(exercise))], join: null, own: false });
+    });
+    gap(runs.length);
+    return out;
+  }
+
+  // ---- The Set tool: every exercise open, a ghost after each set (a copy of the one it lands after) ----
+  forSetTool(): GhostItem[] {
+    const out: GhostItem[] = [];
+    for (const run of this.runs) {
+      out.push(...this.runHead(run));
+      for (const exercise of run) {
+        const lane = run.length > 1;
+        out.push(this.head(exercise));
+        exercise.sets.forEach((_, i) => {
+          out.push(this.set(exercise, i, lane));
+          const last = i === exercise.sets.length - 1;
+          out.push(this.item({
+            id: `add:${exercise.key}:${i}`, tone: last ? "act" : "move", icon: "plus", slim: !last,
+            label: last ? `One more set of ${this.nameOf(exercise)}` : `A set here · a copy of ${setWord(exercise.sets, i)}`,
+            action: { do: "copy-set", key: exercise.key, index: i }, focus: `set:${exercise.key}:${i + 1}`,
+          }, lane));
+        });
+      }
+    }
+    return out;
+  }
+
+  // ---- The other tools: each puts a ghost only where it fits ----
+  forTool(tool: ToolId): GhostItem[] {
+    const out: GhostItem[] = [];
+    const runs = this.runs;
+    const ghost = (lane: boolean, each: Ghost) => out.push(this.item(each, lane));
+    runs.forEach((run, r) => {
+      if (tool === "superset" && r > 0 && !run[0].timed && !runs[r - 1][0].timed) {
+        const size = runs[r - 1].length + run.length;
+        ghost(false, { id: `join:${run[0].key}`, tone: "join", icon: "link", label: size > 2 ? `Make a circuit of these ${size}` : "Superset these two", action: { do: "superset", key: run[0].key }, focus: `ex:${run[0].key}` });
+      }
+      out.push(...this.runHead(run));
+      run.forEach((exercise, k) => {
+        const lane = run.length > 1;
+        out.push(this.head(exercise));
+        const weights = this.weights(exercise);
+        if (tool === "superset" && k > 0) ghost(lane, { id: `split:${exercise.key}`, tone: "act", icon: "link", label: `Split ${this.nameOf(exercise)} off`, action: { do: "superset", key: exercise.key }, focus: `ex:${exercise.key}` });
+        if (tool === "warmup" && weights && !exercise.part && !exercise.sets.some((set) => set.type === "warmup") && exercise.sets.some((set) => set.kg != null)) {
+          ghost(lane, { id: `warm:${exercise.key}`, tone: "act", icon: "flame", label: `Warm-ups before ${this.nameOf(exercise)}`, action: { do: "warmups", key: exercise.key }, focus: `ex:${exercise.key}` });
+        }
+        if (tool === "rest" && !exercise.timed && (k === 0 || !lane)) {
+          ghost(lane, { id: `rest:${exercise.key}`, tone: "act", icon: "timer", label: `Rest for ${lane ? `the ${run.length > 2 ? "circuit" : "superset"} · after each round` : this.nameOf(exercise)} · ${this.context.restOf(exercise)}`, action: { do: "rest", key: exercise.key }, focus: `ex:${exercise.key}` });
+        }
+        if (tool !== "drop" && tool !== "failure") return;
+        const labels = setLabels(exercise.sets);
+        exercise.sets.forEach((set, i) => {
+          out.push(this.set(exercise, i, lane));
+          if (tool === "failure" && weights && set.type !== "warmup" && set.rir !== 0) {
+            ghost(lane, { id: `fail:${exercise.key}:${i}`, tone: "act", icon: "bolt", slim: true, label: `${set.type === "drop" ? "The drop set" : `Set ${labels[i]}`} to failure · RIR 0`, action: { do: "failure", key: exercise.key, index: i }, focus: `set:${exercise.key}:${i}` });
+          }
+          // A drop set hangs off a working set with a weight, after the drops it has.
+          const next = exercise.sets[i + 1];
+          if (tool === "drop" && weights && set.type !== "warmup" && set.kg != null && next?.type !== "drop") {
+            let parent = i;
+            while (parent > 0 && exercise.sets[parent].type === "drop") parent--;
+            const kg = dropKg(set.kg);
+            ghost(lane, {
+              id: `drop:${exercise.key}:${i}`, tone: "act", icon: "stairs", slim: true, label: `Drop set of set ${labels[parent]} · ${kg} kg`,
+              action: { do: "take", exercises: withSet(this.exercises, exercise.key, i + 1, { ...emptySet("drop"), kg, reps: set.reps }), said: "Drop set added" },
+              focus: `set:${exercise.key}:${i + 1}`,
+            });
+          }
+          // Failure: one more set at the end, to failure, with the last working set's numbers.
+          if (tool === "failure" && weights && i === exercise.sets.length - 1) {
+            const like = [...exercise.sets].reverse().find((each) => each.type === "working");
+            if (like) ghost(lane, {
+              id: `addfail:${exercise.key}`, tone: "act", icon: "plus", label: `Add a set to failure${like.kg != null ? ` · ${like.kg} kg` : ""}`,
+              action: { do: "take", exercises: withSet(this.exercises, exercise.key, exercise.sets.length, { ...emptySet("working"), kg: like.kg, reps: like.reps, rir: 0 }), said: "Set to failure added" },
+              focus: `set:${exercise.key}:${exercise.sets.length}`,
+            });
+          }
+        });
+      });
+    });
+    return out;
+  }
+}
+
+/** The held sets taken out and put back at `at` (counted without them), the first made `type`. */
+function placed(exercises: readonly DraftExercise[], key: string, start: number, end: number, at: number, type: "warmup" | "drop"): DraftExercise[] {
+  const next = clone(exercises);
+  const exercise = next.find((each) => each.key === key)!;
+  const unit = exercise.sets.splice(start, end - start);
+  unit[0].type = type;
+  if (type === "warmup") unit[0].rir = null;
+  exercise.sets.splice(at, 0, ...unit);
+  return next;
+}
+/** `set` put in at `at` in the exercise. */
+function withSet(exercises: readonly DraftExercise[], key: string, at: number, set: DraftSet): DraftExercise[] {
+  const next = clone(exercises);
+  next.find((each) => each.key === key)!.sets.splice(at, 0, set);
+  return next;
+}

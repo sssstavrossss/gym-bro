@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { dragMode } from "./timeline";
 
 // The tray on a free workout (README *Logging a workout* → *Tray*): an empty Quick start isn't blank, it opens on
 // the day's suggestions; a tap adds one at the end, a hold carries it onto the timeline, ⌕ opens the picker, and the
@@ -9,6 +10,8 @@ function headers(oid: string) {
 }
 
 test.use({ viewport: { width: 390, height: 844 } });
+// The drags and the menus of drag mode (README *Ghosts*): taps are the default.
+test.beforeEach(({ page }) => dragMode(page));
 
 async function setup(page: Page): Promise<void> {
   const oid = `e2e-tray-${Date.now()}-${test.info().project.name}`;

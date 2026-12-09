@@ -32,6 +32,7 @@ import { dialSpec, restDial } from "../lib/dial";
 import { moveExercise, moveSet, setUnit, type MoveAsk, type MoveContext, type MoveVerdict } from "../lib/timelineMove";
 import { exercisePlace, joinAt, landing, raiseFor, runBlocks, setPlace, shiftOf, type Box, type Neighbour, type Slot } from "../lib/timelineDrag";
 import { scrollParent } from "../lib/cleanTap";
+import type { GhostHeld } from "../lib/timelineGhosts";
 import { holdNoSelect } from "../lib/noSelect";
 import { exercises as library } from "../state/exercises";
 import {
@@ -81,13 +82,26 @@ import { ARC, arcRow, arcStart, type RowAct, type RowInfo } from "../lib/rowActs
 const props = defineProps<{
   exercises: DraftExercise[]; live: boolean; now: number; startedAt: string | null; endedAt?: string | null; day?: string; acts?: boolean; still?: boolean;
   place?: (row: HTMLElement, why: "now" | "exercise") => void;
+  /** Taps, not drags (lib/timelineInput): a press or ⋯ opens the ghosts (`ghosts`) instead of lifting or the actions. */
+  tap?: boolean;
 }>();
 /** Each part's node on the main line. */
 const PART_ICONS: Record<string, string> = { warmup: "flame", main: "dumbbell", cooldown: "stretch" };
 /** A past workout recorded as it went shows its rests too; one with an end time ends on its own node. */
 const restsShown = computed(() => !props.live && pastRests(props.exercises, props.startedAt, props.endedAt ?? null));
 const ended = computed(() => !props.live && !!props.startedAt && !!props.endedAt);
-const emit = defineEmits<{ add: []; swap: [DraftExercise] }>();
+const emit = defineEmits<{
+  add: []; swap: [DraftExercise];
+  /** In tap mode: what was pressed, and the middle of its row on screen (the ghosts keep it there). */
+  ghosts: [held: GhostHeld, rowMid: number];
+}>();
+/** Tap mode: the press opens the ghosts for its row. */
+function ghostsFor(held: GhostHeld, anchor: Element, pressed = false) {
+  const box = (anchor.closest("[data-row]") ?? anchor).getBoundingClientRect();
+  // A hold's release leaves a click behind: it mustn't land on a ghost.
+  if (pressed) swallowClick();
+  emit("ghosts", held, box.top + Math.min(box.height, 52) / 2);
+}
 
 const list = ref<HTMLOListElement | null>(null);
 const byKey = computed(() => new Map(props.exercises.map((exercise) => [exercise.key, exercise])));
@@ -163,7 +177,7 @@ function setFolds(kept: readonly (readonly [string, boolean])[]) {
 }
 defineExpose({
   openMenu,
-  openRun, rows, list, join, editRest, springOpen, springBack, rowsOpen, folds: foldState, setFolds,
+  openRun, rows, list, join, editRest, openNumbers, easeChoice, springOpen, springBack, rowsOpen, folds: foldState, setFolds,
   exerciseRow: (key: string) => list.value?.querySelector<HTMLElement>(`[data-row="ex:${key}"]`) ?? null,
 });
 
@@ -470,6 +484,7 @@ function showActs(exercise: DraftExercise, index: number | null, x: number, y: n
 const middleOf = (el: Element) => { const box = el.getBoundingClientRect(); return { x: box.left + box.width / 2, y: box.top + box.height / 2 }; };
 /** An exercise's ⋯ (its photo): what can be done to it, up to tap; again, and they go. */
 function moreFor(exercise: DraftExercise, anchor: Element) {
+  if (props.tap) return ghostsFor({ kind: "exercise", key: exercise.key }, anchor);
   if (!props.acts) {
     exerciseMenu(exercise, anchor);
     return;
@@ -484,6 +499,7 @@ function moreFor(exercise: DraftExercise, anchor: Element) {
 }
 /** A set's right click (a mouse's long press). */
 function setMore(exercise: DraftExercise, index: number, anchor: Element) {
+  if (props.tap) return ghostsFor({ kind: "set", key: exercise.key, index }, anchor);
   if (!props.acts) {
     setMenu(exercise, index, anchor);
     return;
@@ -642,6 +658,7 @@ const unitBoxes = (current: Drag) => boxes.filter((box) => current.unit.includes
 type From = { x: number; y: number; pointerId: number; touch: boolean };
 function hold(row: TimelineRow, anchor: Element, from: From) {
   if (row.type !== "set" || !ex(row.exercise)) return;
+  if (props.tap) return ghostsFor({ kind: "set", key: row.exercise, index: row.index }, anchor, true);
   const exercise = ex(row.exercise);
   const { start, end } = setUnit(exercise.sets, row.index);
   const unit = Array.from({ length: end - start }, (_, n) => `set:${exercise.key}:${start + n}`);
@@ -651,6 +668,7 @@ function holdExercise(row: TimelineRow, anchor: Element, from: From) {
   if (row.type !== "exercise" && row.type !== "run") return;
   const run = runOf(row.head);
   if (!run.length) return;
+  if (props.tap) return ghostsFor(row.type === "run" ? { kind: "run", key: row.head } : { kind: "exercise", key: row.exercise }, anchor, true);
   // A superset's own heading lifts all of it; an exercise's, only it (out of the superset), unless the block is on
   // a clock, which moves whole.
   const whole = row.type === "run" || run.length === 1 || !!run[0].timed;

@@ -3,6 +3,14 @@ import { expect, type Locator, type Page } from "@playwright/test";
 // The workout timeline's menus (README, *Logging a workout*), as a test drives them. Not a spec: the workout specs
 // import it. The menus float over the sheet, outside its dialog, so they are found on the page.
 
+/**
+ * The timeline as it was dragged (README *Ghosts*: taps are the default, drag stays behind `TIMELINE_INPUT`): for the
+ * specs of the drags, the hold actions and the menus a ⋯ or right click opens in that mode. Call before `page.goto`.
+ */
+export async function dragMode(page: Page): Promise<void> {
+  await page.addInitScript(() => sessionStorage.setItem("gymbro-timeline-input", "drag"));
+}
+
 /** The menu open over the page. */
 export function menu(page: Page): Locator {
   return page.locator("[data-menu]");

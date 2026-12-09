@@ -1,6 +1,8 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { setRow } from "./dial";
-import { closeMenu, exerciseMenu } from "./timeline";
+import { closeMenu, dragMode, exerciseMenu } from "./timeline";
+
+test.beforeEach(({ page }) => dragMode(page));
 
 function headers(oid: string) {
   return { "X-Test-Oid": oid, "X-Test-Name": "Test User", "Content-Type": "application/json" };

@@ -15,7 +15,8 @@ import CappedList from "./CappedList.vue";
 import SetDock from "./SetDock.vue";
 import CopyDay from "./CopyDay.vue";
 import PastTimes from "./PastTimes.vue";
-import { clockTime, pastLines, shortDay, timesLabel, undoneSets, workoutStatus, type WorkoutPart } from "../lib/workout";
+import TimelineGhosts, { type GhostsDone } from "./TimelineGhosts.vue";
+import { clock, clockTime, pastLines, shortDay, timesLabel, undoneSets, workoutStatus, type WorkoutPart } from "../lib/workout";
 import { todayInZone } from "../lib/dates";
 import { loadExercises } from "../state/exercises";
 import { deviceTimeZone } from "../state/profile";
@@ -31,11 +32,13 @@ import {
   finishWorkout,
   forgetQuickTimes,
   logActiveAsPast,
+  pauseWorkout,
   placeExercise,
   quickTimes,
   repeatWorkout,
   restorePast,
   restoreWorkout,
+  resumeWorkout,
   savePast,
   workout,
 } from "../state/workout";
@@ -48,7 +51,10 @@ import { leftLine, describeLeftShownAt } from "../lib/describe";
 import { connection } from "../state/connection";
 import { describe, loadDescribe } from "../state/describe";
 import { findExercises, resetWorkoutDescribe, workoutDescribe } from "../state/workoutDescribe";
-import { closeSheet, openFood, toast, toastError, ui } from "../ui";
+import { closeSheet, dismissToast, openFood, toast, toastError, ui } from "../ui";
+import { timelineInput } from "../lib/timelineInput";
+import type { GhostHeld } from "../lib/timelineGhosts";
+import { clearRowActs } from "../state/workoutTools";
 import { nextSet } from "../lib/timeline";
 import { revealBy, SET_DOCK } from "../lib/setDock";
 import { dockTo, flushDock, hideDock, setDock } from "../state/setDock";
@@ -87,6 +93,10 @@ function go(next: View) {
 }
 /** One screen back, or out of the sheet from the screen it opened on (Describe opened from Train goes back to Train). */
 function back() {
+  if (ghosts.value) {
+    ghosts.value = null;
+    return;
+  }
   const previous = trail.back();
   if (previous) view.value = previous;
   else closeSheet();
@@ -99,6 +109,9 @@ function home() {
 const BACK_TO: Record<View, string> = { log: "Back to the workout", add: "Back to Add exercise", describe: "Back to Describe a workout", swap: "Back to the swap" };
 const backLabel = computed(() => (trail.last ? BACK_TO[trail.last.screen] : "Back"));
 const timeline = ref<InstanceType<typeof WorkoutTimeline> | null>(null);
+/** Taps change the timeline, not drags (lib/timelineInput): what's held while its ghosts are up. */
+const taps = timelineInput() === "tap";
+const ghosts = ref<{ held: GhostHeld; rowMid: number | null } | null>(null);
 const sheet = ref<InstanceType<typeof BottomSheet> | null>(null);
 // ---- Back on the timeline where it was left (README *Logging a workout*) ----
 /** How far the timeline was scrolled when another screen opened over it, and the runs opened or folded by hand. */
@@ -141,6 +154,8 @@ const timesOpen = ref(false);
 const waiting = ref(false);
 
 const now = ref(Date.now());
+/** The clock the workout is drawn by: paused, it holds at the pause (the rest, the time, the timeline). */
+const shownNow = computed(() => (active.value?.pausedAt && !past.value ? Date.parse(active.value.pausedAt) : now.value));
 let timer: number | undefined;
 // The clock the timeline draws by. A rest's end sounds from state/restTimer.ts, open or closed.
 function tick() {
@@ -161,6 +176,7 @@ watch(open, (shown) => {
     resetWorkoutDescribe();
     trail.clear();
     picking.value = null;
+    ghosts.value = null;
     place = null;
     letGo();
     return;
@@ -329,6 +345,68 @@ function discard() {
 /** The live footer's main button: "End now · 18:47", or "End at 19:10" once an end is set. */
 const endLabel = computed(() => (active.value?.endedAt ? `End at ${clockTime(active.value.endedAt)}` : "End now"));
 const endWhen = computed(() => (active.value?.endedAt ? "" : clockTime(now.value)));
+
+// ---- Ghosts (README *Logging a workout* → *Ghosts*): taps change the timeline, not drags (lib/timelineInput) ----
+function openGhosts(held: GhostHeld, rowMid: number | null) {
+  if (!current.value || workout.saving) return;
+  clearRowActs();
+  ghosts.value = { held, rowMid };
+}
+async function ghostsDone(result: GhostsDone) {
+  const from = ghosts.value;
+  ghosts.value = null;
+  timeline.value?.setFolds(result.folds);
+  await nextTick();
+  await nextTick();
+  const list = timeline.value?.list as HTMLElement | null | undefined;
+  const body = sheet.value?.body;
+  // The row it changed stays where it was pressed (a tool's: a little way down from the top).
+  const row = result.focus ? list?.querySelector<HTMLElement>(`[data-row="${CSS.escape(result.focus)}"]`) : null;
+  if (row && body) {
+    const box = row.getBoundingClientRect();
+    body.scrollTop += box.top + Math.min(box.height, 52) / 2 - (from?.rowMid ?? result.listTop + 160);
+  }
+  const action = result.action;
+  const exercise = (key: string) => current.value?.exercises.find((each) => each.key === key) ?? null;
+  if (!action) return;
+  if (action.do === "numbers") {
+    const found = exercise(action.key);
+    if (found) timeline.value?.openNumbers(found, action.index);
+  } else if (action.do === "rest") {
+    const found = exercise(action.key);
+    const at = timeline.value?.exerciseRow(action.key);
+    if (found && at) timeline.value?.editRest(found, at);
+  } else if (action.do === "swap") {
+    const found = exercise(action.key);
+    if (found) startSwap(found);
+  } else if (action.do === "add-exercise") {
+    if (action.pick) void addHere(action.pick, { before: action.before, part: action.part });
+    else addAt(action.before, action.part);
+  }
+}
+
+// ---- Pause (README *Logging a workout* → *Pause*): between Discard and End once it has started ----
+const paused = computed(() => !!active.value?.pausedAt && !past.value);
+const pausedLabel = computed(() => (active.value?.pausedAt ? clock(Math.max(0, (now.value - Date.parse(active.value.pausedAt)) / 1000)) : ""));
+function togglePause() {
+  if (!active.value) return;
+  if (active.value.pausedAt) {
+    const took = resumeWorkout();
+    toast(`Paused ${clock(took)} · left out of the workout's time`);
+    return;
+  }
+  pauseWorkout();
+  navigator.vibrate?.(10);
+}
+/** Paused, a tick waits: it says so instead. */
+function pausedTick(event: MouseEvent) {
+  if (!paused.value) return;
+  if (!(event.target as Element | null)?.closest?.("[data-log-set], [data-dock-log], [data-round-done], [data-block-start]")) return;
+  event.preventDefault();
+  event.stopPropagation();
+  dismissToast();
+  toast("Paused · resume to tick it off");
+}
 /** No workout yet (Describe a workout opened from Train): Add exercise and Describe are its pages, closed with × instead of going back. */
 const fresh = computed(() => !past.value && !active.value);
 /** The times chip's: the workout's own, or those waiting for the first exercise. */
@@ -521,9 +599,9 @@ watch(() => showTools.value, (on) => { if (!on) carrying.value = false; });
 
 <template>
   <BottomSheet
-    ref="sheet" :open="open" :label="label" full class="wsheet" :class="{ tooled: showTools && !dockShown, docked: dockShown }"
+    ref="sheet" :open="open" :label="label" full class="wsheet" :class="{ tooled: showTools && !dockShown, docked: dockShown, paused }"
     :style="{ '--dock-room': SET_DOCK.spacer }" :back="back"
-    @close="closeSheet" @pointerdown.capture="letGo" @wheel.capture.passive="letGo"
+    @close="closeSheet" @pointerdown.capture="letGo" @wheel.capture.passive="letGo" @click.capture="pausedTick"
   >
     <template #header>
       <div v-if="doneDraft" class="row hdr">
@@ -562,7 +640,7 @@ watch(() => showTools.value, (on) => { if (!on) carrying.value = false; });
       <div v-else-if="active" class="row hdr">
         <span class="col grow g2">
           <h2 class="t-head m0">{{ active.name ?? "Workout" }}</h2>
-          <span class="t-capn c2" data-workout-status>{{ workoutStatus(active, now) }}</span>
+          <span class="t-capn c2" :class="{ held: paused }" data-workout-status>{{ workoutStatus(active, shownNow) }}</span>
         </span>
         <button
           type="button" class="btn sm secondary t-label tnum tchip" :aria-expanded="timesOpen" :aria-label="active.startedAt ? `Times: ${timesLabel(active)}` : 'Times: not started. Set a start'"
@@ -601,7 +679,7 @@ watch(() => showTools.value, (on) => { if (!on) carrying.value = false; });
       </div>
       <WorkoutTimeline
         ref="timeline" :exercises="past.draft.exercises" :live="false" :now="now" :started-at="past.draft.startedAt" :ended-at="past.draft.endedAt" :day="past.draft.date"
-        @add="go('add')" @swap="startSwap"
+        :tap="taps" @add="go('add')" @swap="startSwap" @ghosts="openGhosts"
       />
       <CopyDay v-if="past.isNew && !past.draft.exercises.length" @menu="(at, sections) => timeline?.openMenu(at, 'Copy a day', sections)" />
     </div>
@@ -613,8 +691,8 @@ watch(() => showTools.value, (on) => { if (!on) carrying.value = false; });
         <button type="button" class="cbtn" aria-label="Dismiss" @click="workoutDescribe.unmatched = ''"><Icon name="x" :size="16" /></button>
       </div>
       <WorkoutTimeline
-        ref="timeline" :exercises="active.exercises" :live="true" :now="now" :started-at="active.startedAt" :acts="showTools && !showPicker" :place="placeFor"
-        @add="addEnd" @swap="startSwap"
+        ref="timeline" :exercises="active.exercises" :live="true" :now="shownNow" :started-at="active.startedAt" :acts="showTools && !showPicker" :place="placeFor"
+        :tap="taps" @add="addEnd" @swap="startSwap" @ghosts="openGhosts"
       />
       <!-- Empty: the days it can be copied from, in the room the timeline leaves (README, *Copy a day*) -->
       <CopyDay v-if="!active.exercises.length" @menu="(at, sections) => timeline?.openMenu(at, 'Copy a day', sections)" />
@@ -660,7 +738,7 @@ watch(() => showTools.value, (on) => { if (!on) carrying.value = false; });
         />
         <div v-show="!dockShown" class="col pastfoot">
           <span class="t-capn c2 footline" data-past-foot>{{ pastSays?.foot }}</span>
-          <div class="row pastacts">
+          <div class="row pastacts" data-ghost-bar>
             <button v-if="!past.isNew" type="button" class="btn secondary t-bodys" :disabled="workout.saving" @click="deletePastNow"><Icon name="trash" :size="16" /> Delete</button>
             <button v-else type="button" class="btn secondary t-bodys" aria-label="Discard" data-past-discard @click="closeSheet"><Icon name="trash" :size="16" /></button>
             <button type="button" class="btn primary t-bodys grow" :disabled="workout.saving" data-past-save @click="savePastNow">
@@ -696,15 +774,23 @@ watch(() => showTools.value, (on) => { if (!on) carrying.value = false; });
           @hide="hideDock" @centre="centreDock" @logged="dockLogged" @done="toNow"
         />
         <WorkoutTools
-          v-if="showTools" ref="tools" :hidden="dockShown" :timeline="(timeline as any)" :exercises="active.exercises" :workout-id="active.id" :tray="trayOn"
-          @exercise="addAt" @carried="carried" @add="(id) => addHere(id, null)" @find="(start) => addEnd(start)"
+          v-if="showTools" ref="tools" :hidden="dockShown" :timeline="(timeline as any)" :exercises="active.exercises" :workout-id="active.id" :tray="trayOn" :taps="taps"
+          @exercise="addAt" @carried="carried" @add="(id) => addHere(id, null)" @find="(start) => addEnd(start)" @ghosts="(tool, pick) => openGhosts({ kind: 'tool', tool, pick }, null)"
         />
         <WorkoutPicker
           v-if="showPicker" ref="pickerRef" :exercises="active.exercises" :before="picking?.at?.before ?? null" :describe="describe.available" :carrying="carrying" :start="picking?.start"
           @pick="pickHere" @carry="carry" @close="picking = null" @describe="startDescribe"
         />
-        <div v-show="!dockShown" class="row endacts" data-workout-end>
-          <button type="button" class="btn secondary t-bodys" data-workout-discard @click="discard"><Icon name="trash" :size="16" /> Discard</button>
+        <div v-show="!dockShown" class="row endacts" data-workout-end data-ghost-bar>
+          <!-- Started, Discard is its icon, so Discard · Pause · End keep one line -->
+          <button v-if="active.startedAt" type="button" class="btn secondary t-bodys" aria-label="Discard" data-workout-discard @click="discard"><Icon name="trash" :size="16" /></button>
+          <button v-else type="button" class="btn secondary t-bodys" data-workout-discard @click="discard"><Icon name="trash" :size="16" /> Discard</button>
+          <button
+            v-if="active.startedAt" type="button" class="btn secondary t-bodys pause" :class="{ on: paused }" :aria-pressed="paused"
+            :aria-label="paused ? `Resume, paused ${pausedLabel}` : 'Pause the workout'" data-workout-pause @click="togglePause"
+          >
+            <Icon :name="paused ? 'play' : 'pause'" :size="14" /><span class="tnum">{{ paused ? pausedLabel : "Pause" }}</span>
+          </button>
           <button v-if="active.startedAt" type="button" class="btn primary t-bodys fill" :disabled="workout.saving" data-workout-end-now @click="finish()">
             <span class="tnum">{{ endWhen ? `${endLabel} · ${endWhen}` : endLabel }}</span>
           </button>
@@ -716,6 +802,7 @@ watch(() => showTools.value, (on) => { if (!on) carrying.value = false; });
       </div>
     </template>
   </BottomSheet>
+  <TimelineGhosts v-if="ghosts && current && open" :exercises="current.exercises" :held="ghosts.held" :row-mid="ghosts.rowMid" :ease-of="timeline?.easeChoice" @done="ghostsDone" @cancel="ghosts = null" />
 </template>
 
 <style scoped>
@@ -737,6 +824,14 @@ watch(() => showTools.value, (on) => { if (!on) carrying.value = false; });
 .endacts .fill { flex: 1 1 0; min-width: 0; }
 html.dt-xl .row.endacts { flex-wrap: wrap; }
 html.dt-xl .endacts .btn { flex-basis: 100%; }
+/* Started: Discard (its icon) · Pause · End. Pause is a fixed width, so nothing moves as its time counts. */
+.endacts [data-workout-discard][aria-label] { flex: none; padding-inline: 0; width: var(--control-btn); justify-content: center; }
+.endacts .pause { flex: none; width: var(--control-pause); gap: var(--space-xs); }
+.endacts .pause.on { color: var(--color-action); outline: 1.5px solid var(--color-action); outline-offset: -1.5px; }
+html.dt-xl .endacts .pause, html.dt-xl .endacts [data-workout-discard][aria-label] { flex: 1 1 0; width: auto; }
+/* Paused: the ticks wait, dimmed, and the time holds in the action colour */
+.wsheet.paused :deep([data-log-set]), .wsheet.paused :deep([data-dock-log]), .wsheet.paused :deep([data-round-done]), .wsheet.paused :deep([data-block-start]) { opacity: .35; }
+[data-workout-status].held { color: var(--color-action); }
 .tnum { font-variant-numeric: tabular-nums; }
 .row.unmatched { gap: var(--space-s); flex-wrap: nowrap; align-items: center; }
 .dfoot { gap: var(--space-m); }

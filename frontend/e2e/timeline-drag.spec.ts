@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { pick, setRow } from "./dial";
-import { addToWorkout, closeMenu, exerciseMenu, fromExerciseMenu, menu } from "./timeline";
+import { addToWorkout, closeMenu, dragMode, exerciseMenu, fromExerciseMenu, menu } from "./timeline";
 
 // Dragging sets on the workout timeline (README, *Logging a workout*; docs/training.md, decision 15).
 
@@ -9,6 +9,8 @@ function headers(oid: string) {
 }
 
 test.use({ viewport: { width: 390, height: 844 } });
+// The drags and the menus of drag mode (README *Ghosts*): taps are the default.
+test.beforeEach(({ page }) => dragMode(page));
 
 async function setup(page: Page): Promise<void> {
   const oid = `e2e-drag-${Date.now()}-${test.info().project.name}`;

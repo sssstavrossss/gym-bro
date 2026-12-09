@@ -1,0 +1,158 @@
+import { describe, expect, it } from "vitest";
+import type { ExerciseMeasure } from "../src/lib/exercises";
+import { exerciseNumbers, ghostFolds, ghostsOf, timelineGhosts, type Ghost, type GhostContext, type GhostItem } from "../src/lib/timelineGhosts";
+import { emptySet, pausedFor, resumeAt, workoutStatus, type DraftExercise, type DraftSet, type DraftWorkout } from "../src/lib/workout";
+
+const todo = (kg: number | null = null, reps: number | null = null, type: DraftSet["type"] = "working"): DraftSet => ({ ...emptySet(type), kg, reps });
+const ex = (key: string, sets: DraftSet[], more: Partial<DraftExercise> = {}): DraftExercise => ({ key, exerciseId: key, sets, ...more });
+
+const MEASURES: Record<string, ExerciseMeasure> = { plank: "time" };
+const NAMES: Record<string, string> = { bench: "Bench Press", row: "Row", press: "Military Press", pull: "Pulldown", plank: "Plank" };
+const context: GhostContext = { nameOf: (id) => NAMES[id] ?? id, measureOf: (id) => MEASURES[id] ?? "weight_reps", restOf: () => "2:30" };
+
+/** Bench (a warm-up and three working sets), Row, then Military Press and Pulldown as a superset. */
+const workout = () => [
+  ex("bench", [todo(40, 10, "warmup"), todo(80, 8), todo(80, 8), todo(80, 8)]),
+  ex("row", [todo(60, 10), todo(60, 10)]),
+  ex("press", [todo(40, 10), todo(40, 10)]),
+  ex("pull", [todo(50, 10), todo(50, 10)], { superset: true }),
+];
+const all = (items: GhostItem[]) => [...ghostsOf(items).values()];
+const labels = (items: GhostItem[]) => all(items).map((ghost) => ghost.label);
+const byId = (items: GhostItem[], id: string): Ghost => {
+  const ghost = ghostsOf(items).get(id);
+  if (!ghost) throw new Error(`no ghost ${id}: ${[...ghostsOf(items).keys()].join(", ")}`);
+  return ghost;
+};
+const taken = (ghost: Ghost) => {
+  if (ghost.action.do !== "take") throw new Error(`${ghost.id} does ${ghost.action.do}`);
+  return ghost.action.exercises;
+};
+const shape = (exercise: DraftExercise | undefined) => exercise?.sets.map((set) => `${set.type[0]}${set.kg ?? ""}${set.rir === 0 ? "!" : ""}`).join(" ");
+const order = (exercises: DraftExercise[]) => exercises.map((exercise) => `${exercise.superset ? "+" : ""}${exercise.key}`).join(" ");
+
+describe("numbers on the ghosts' timeline", () => {
+  it("counts exercises, a superset one number with its exercises lettered", () => {
+    expect([...exerciseNumbers(workout()).values()]).toEqual(["1", "2", "3a", "3b"]);
+  });
+});
+
+describe("a set held", () => {
+  it("opens its own exercise only, and folds the rest", () => {
+    const items = timelineGhosts(workout(), { kind: "set", key: "row", index: 0 }, context);
+    expect(items.filter((item) => item.kind === "set").every((item) => item.kind === "set" && item.key === "row")).toBe(true);
+    expect(ghostFolds(workout(), { kind: "set", key: "row", index: 0 })).toEqual([["bench", false], ["row", true], ["press", false]]);
+  });
+
+  it("can become a drop set of the one before, or a warm-up first, but is never just reordered", () => {
+    const items = timelineGhosts(workout(), { kind: "set", key: "row", index: 1 }, context);
+    expect(labels(items)).toContain("Make it a warm-up, first");
+    expect(labels(items)).toContain("Make it a drop set of set 1");
+    expect(shape(taken(byId(items, "warmup-first")).find((each) => each.key === "row"))).toBe("w60 w60");
+    expect(labels(items).some((label) => label.startsWith("Move"))).toBe(false);
+  });
+
+  it("offers no warm-up first when the exercise has warm-ups already", () => {
+    expect(labels(timelineGhosts(workout(), { kind: "set", key: "bench", index: 3 }, context))).not.toContain("Make it a warm-up, first");
+  });
+
+  it("deleting the last set says the exercise goes too", () => {
+    const one = [ex("row", [todo(60, 10)])];
+    expect(byId(timelineGhosts(one, { kind: "set", key: "row", index: 0 }, context), "delete").action).toEqual({ do: "remove", keys: ["row"] });
+  });
+
+  it("a timed exercise's set gets no warm-up, drop or failure", () => {
+    const items = timelineGhosts([ex("plank", [{ ...emptySet(), seconds: 60 }, { ...emptySet(), seconds: 60 }])], { kind: "set", key: "plank", index: 1 }, context);
+    expect(all(items).map((ghost) => ghost.id)).toEqual(["copy", "numbers", "delete"]);
+  });
+});
+
+describe("an exercise held", () => {
+  it("moves to any other gap, and joins a run in its frame", () => {
+    const items = timelineGhosts(workout(), { kind: "exercise", key: "bench" }, context);
+    const moves = all(items).filter((ghost) => ghost.id.startsWith("gap:"));
+    expect(moves.map((ghost) => order(taken(ghost)))).toEqual(["row bench press +pull", "row press +pull bench"]);
+    expect(labels(items)).toContain("Superset with Row");
+    expect(labels(items)).toContain("Make a circuit with Military Press + Pulldown");
+  });
+
+  it("has what changes it in its own place, Remove last", () => {
+    const own = timelineGhosts(workout(), { kind: "exercise", key: "row" }, context).find((item) => item.kind === "frame" && item.own);
+    const ids = own?.kind === "frame" ? own.items.filter((item) => item.kind === "ghost").map((item) => item.id) : [];
+    expect(ids).toEqual(["add-set", "add-warmups", "rest", "swap", "how-to", "remove"]);
+  });
+
+  it("a superset's own heading does the whole of it", () => {
+    const items = timelineGhosts(workout(), { kind: "run", key: "press" }, context);
+    expect(byId(items, "add-round").action).toEqual({ do: "add-set", keys: ["press", "pull"] });
+    expect(byId(items, "split-all").action).toEqual({ do: "split-all", keys: ["pull"] });
+    expect(byId(items, "remove").label).toBe("Remove the superset · 2 exercises");
+  });
+});
+
+describe("tools tapped", () => {
+  it("Failure: each set not at RIR 0, and one more set to failure at each exercise's end", () => {
+    const items = timelineGhosts(workout(), { kind: "tool", tool: "failure" }, context);
+    expect(all(items).filter((ghost) => ghost.id.startsWith("fail:bench")).length).toBe(3);
+    const add = byId(items, "addfail:bench");
+    expect(add.label).toBe("Add a set to failure · 80 kg");
+    expect(shape(taken(add).find((each) => each.key === "bench"))).toBe("w40 w80 w80 w80 w80!");
+    expect(add.focus).toBe("set:bench:4");
+  });
+
+  it("Exercise: a ghost at every gap, the picker opened for that place; a tray pick goes straight there", () => {
+    const items = timelineGhosts(workout(), { kind: "tool", tool: "exercise" }, context);
+    expect(all(items).map((ghost) => ghost.action)).toEqual([
+      { do: "add-exercise", before: "bench", part: null },
+      { do: "add-exercise", before: "row", part: null },
+      { do: "add-exercise", before: "press", part: null },
+      { do: "add-exercise", before: null, part: null },
+    ]);
+    const picked = timelineGhosts(workout(), { kind: "tool", tool: "exercise", pick: "curl" }, context);
+    expect(byId(picked, "new:1").label).toBe("Add it here · 2nd");
+    expect(byId(picked, "new:1").action).toEqual({ do: "add-exercise", before: "row", part: null, pick: "curl" });
+  });
+
+  it("Superset: joins a run with the one above, and splits one off", () => {
+    const labelsNow = labels(timelineGhosts(workout(), { kind: "tool", tool: "superset" }, context));
+    expect(labelsNow).toEqual(["Superset these two", "Make a circuit of these 3", "Split Pulldown off"]);
+  });
+
+  it("Drop: after a set with a weight, at about 80%", () => {
+    const items = timelineGhosts([ex("row", [todo(60, 10), todo(60, 10)])], { kind: "tool", tool: "drop" }, context);
+    expect(labels(items)).toEqual(["Drop set of set 1 · 47.5 kg", "Drop set of set 2 · 47.5 kg"]);
+    expect(shape(taken(byId(items, "drop:row:0"))[0])).toBe("w60 d47.5 w60");
+  });
+
+  it("opens the sets for Set, Drop and Failure, and folds them for the others", () => {
+    expect(ghostFolds(workout(), { kind: "tool", tool: "drop" }).every(([, open]) => open)).toBe(true);
+    expect(ghostFolds(workout(), { kind: "tool", tool: "rest" }).every(([, open]) => !open)).toBe(true);
+  });
+});
+
+describe("pause", () => {
+  const base = (): DraftWorkout => ({
+    id: "w", date: "2026-12-09", startedAt: "2026-12-09T10:00:00Z", endedAt: null, name: null, restFor: 120,
+    exercises: [ex("row", [{ ...todo(60, 10), doneAt: "2026-12-09T10:05:00Z" }, todo(60, 10)])],
+    restEndsAt: "2026-12-09T10:07:00Z",
+  });
+  const t = (time: string) => Date.parse(`2026-12-09T${time}Z`);
+
+  it("leaves paused time out of the clock, the pause still on as well", () => {
+    const paused = { ...base(), pausedAt: "2026-12-09T10:06:00Z", pausedSeconds: 30 };
+    expect(pausedFor(paused, t("10:08:00"))).toBe(150);
+    expect(workoutStatus(paused, t("10:10:00")).startsWith("5:30")).toBe(true);
+  });
+
+  it("resumed, a running rest ends as much later as the pause was long", () => {
+    const resumed = resumeAt({ ...base(), pausedAt: "2026-12-09T10:06:00Z" }, t("10:09:00"));
+    expect(resumed.took).toBe(180);
+    expect(resumed.restEndsAt).toBe("2026-12-09T10:10:00.000Z");
+    expect(resumed.pausedSeconds).toBe(180);
+  });
+
+  it("a rest that had ended before the pause stays ended", () => {
+    const resumed = resumeAt({ ...base(), pausedAt: "2026-12-09T10:08:00Z" }, t("10:09:00"));
+    expect(resumed.restEndsAt).toBe("2026-12-09T10:07:00Z");
+  });
+});

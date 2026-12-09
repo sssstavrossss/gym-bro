@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { addToWorkout, toTools } from "./timeline";
+import { addToWorkout, dragMode, toTools } from "./timeline";
 
 // The workout's tools (README, *Tools*): a strip of pieces dragged onto the timeline. A drag adds or changes
 // something where it lands, a drag back to the footer puts the tool back, and a tap only says what it does.
@@ -9,6 +9,8 @@ function headers(oid: string) {
 }
 
 test.use({ viewport: { width: 390, height: 844 } });
+// The drags and the menus of drag mode (README *Ghosts*): taps are the default.
+test.beforeEach(({ page }) => dragMode(page));
 
 async function setup(page: Page): Promise<void> {
   const oid = `e2e-tools-${Date.now()}-${test.info().project.name}`;

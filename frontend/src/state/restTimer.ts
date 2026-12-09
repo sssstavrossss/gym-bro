@@ -38,7 +38,8 @@ export function startRestTimer(): void {
   prepareRestCue();
   // A new end (a set ticked off, the length changed) sets the timer again. One already past when it's set (✓ to
   // skip, a shorter length, the app opened after it ran out) ends quietly.
-  watch(() => workout.active?.restEndsAt ?? null, (ends) => {
+  // Paused, a rest holds: nothing sounds until it's resumed, and then at its new end.
+  watch(() => (workout.active?.pausedAt ? null : workout.active?.restEndsAt ?? null), (ends) => {
     window.clearTimeout(timer);
     timer = undefined;
     cancelRestEnd();
