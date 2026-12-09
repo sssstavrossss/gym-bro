@@ -215,3 +215,21 @@ test("in a superset the sets take turns, and Copy on one copies its whole round"
   await expect(sets.nth(2)).toHaveAttribute("data-exercise", BENCH);
   await expect(sets.nth(3)).toHaveAttribute("data-exercise", ROW);
 });
+
+test("a tray pick can join an exercise as a superset, from the frame round it", async ({ page }) => {
+  const workout = await benchWorkout(page);
+  const pick = page.locator("[data-tray-pick]").first();
+  await expect(pick).toBeVisible();
+  const id = await pick.getAttribute("data-tray-pick");
+  await pick.click();
+  const ghosts = page.locator("[data-ghosts]");
+  const join = ghosts.locator('[data-ghost="join:0"]');
+  await expect(join).toContainText("Superset with Barbell Bench Press - Medium Grip");
+  await join.click();
+  await expect(ghosts).toHaveCount(0);
+  await expect(toast(page, /^Superset: Barbell Bench Press - Medium Grip \+ /)).toBeVisible();
+  await expect(workout.getByRole("group", { name: /^Superset: Barbell Bench Press - Medium Grip, / })).toBeVisible();
+  const sets = workout.locator("[data-set]");
+  await expect(sets.nth(0)).toHaveAttribute("data-exercise", BENCH);
+  await expect(sets.nth(1)).toHaveAttribute("data-exercise", id!);
+});

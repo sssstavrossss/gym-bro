@@ -16,7 +16,7 @@ import SetDock from "./SetDock.vue";
 import CopyDay from "./CopyDay.vue";
 import PastTimes from "./PastTimes.vue";
 import TimelineGhosts, { type GhostsDone } from "./TimelineGhosts.vue";
-import { clock, clockTime, pastLines, shortDay, timesLabel, undoneSets, workoutStatus, type WorkoutPart } from "../lib/workout";
+import { clock, clockTime, exerciseGroups, pastLines, shortDay, timesLabel, undoneSets, workoutStatus, type WorkoutPart } from "../lib/workout";
 import { todayInZone } from "../lib/dates";
 import { loadExercises } from "../state/exercises";
 import { deviceTimeZone } from "../state/profile";
@@ -41,6 +41,7 @@ import {
   restoreWorkout,
   resumeWorkout,
   savePast,
+  toggleSuperset,
   workout,
 } from "../state/workout";
 import { canDescribe, DESCRIBE_WORKOUT_MAX, describeWorkoutPlaceholder } from "../lib/describeWorkout";
@@ -74,7 +75,9 @@ const today = computed(() => todayInZone(deviceTimeZone(), new Date(now.value)))
 type View = "log" | "add" | "swap" | "describe";
 const view = ref<View>("log");
 /** On a live workout with an exercise, the picker opens over it for that place instead (README *Picker*). */
-type Picking = { at: { before: string | null; part: WorkoutPart | null } | null; start?: PickerStart };
+/** Where an exercise picked goes: before `before` (null: last), in `part`; with `join`, it joins the run above. */
+type Place = { before: string | null; part: WorkoutPart | null; join?: boolean };
+type Picking = { at: Place | null; start?: PickerStart };
 const picking = ref<Picking | null>(null);
 /**
  * The screens ← goes back through, latest last, with what was open over each (lib/screenTrail.ts): Describe opened
@@ -202,14 +205,23 @@ watch(open, (shown) => {
 onBeforeUnmount(() => window.clearInterval(timer));
 
 /** Where the Exercise tool was dropped (WorkoutTools): the exercise picked next goes there. */
-const insertAt = ref<{ before: string | null; part: WorkoutPart | null } | null>(null);
+const insertAt = ref<Place | null>(null);
+/** An exercise just added goes to its place, and joins the run above it when asked (README *Ghosts*). */
+function put(key: string, at: Place) {
+  placeExercise(key, at.before, at.part);
+  if (!at.join) return;
+  toggleSuperset(key);
+  const run = exerciseGroups(current.value?.exercises ?? []).find((each) => each.some((exercise) => exercise.key === key));
+  if (run && run.length > 1) toast(`${run.length > 2 ? "Circuit" : "Superset"}: ${run.map((exercise) => exerciseItem(exercise.exerciseId)?.name ?? exercise.exerciseId).join(" + ")}`);
+}
 const canPick = computed(() => !!active.value && !past.value && view.value === "log");
-function addAt(before: string | null, part: WorkoutPart | null) {
+function addAt(before: string | null, part: WorkoutPart | null, join = false) {
+  const at: Place = join ? { before, part, join } : { before, part };
   if (canPick.value) {
-    picking.value = { at: { before, part } };
+    picking.value = { at };
     return;
   }
-  insertAt.value = { before, part };
+  insertAt.value = at;
   go("add");
 }
 function addEnd(filter?: Partial<PickerFilter>) {
@@ -239,12 +251,12 @@ const showPicker = computed(() => !!picking.value && canPick.value && !showSumma
 function pickHere(exerciseId: string) {
   void addHere(exerciseId, picking.value?.at ?? null);
 }
-async function addHere(exerciseId: string, at: { before: string | null; part: WorkoutPart | null } | null) {
+async function addHere(exerciseId: string, at: Place | null) {
   picking.value = null;
   carrying.value = false;
   timesOpen.value = false;
   const key = await addExercise(exerciseId);
-  if (key && at) placeExercise(key, at.before, at.part);
+  if (key && at) put(key, at);
   if (!key) return;
   await nextTick();
   // As after Add exercise: the one added opens, the others fold as usual.
@@ -267,7 +279,7 @@ const trayOn = computed(() => !!active.value && !active.value.plan);
 async function pick(exerciseId: string) {
   const at = insertAt.value;
   const key = await addExercise(exerciseId);
-  if (key && at) placeExercise(key, at.before, at.part);
+  if (key && at) put(key, at);
   timesOpen.value = false;
   changed = !!key;
   home();
@@ -388,8 +400,8 @@ async function ghostsDone(result: GhostsDone) {
     const found = exercise(action.key);
     if (found) startSwap(found);
   } else if (action.do === "add-exercise") {
-    if (action.pick) void addHere(action.pick, { before: action.before, part: action.part });
-    else addAt(action.before, action.part);
+    if (action.pick) void addHere(action.pick, { before: action.before, part: action.part, join: action.join });
+    else addAt(action.before, action.part, action.join);
   }
 }
 
