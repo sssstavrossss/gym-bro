@@ -1,0 +1,140 @@
+import { expect, test, type Locator, type Page } from "@playwright/test";
+import { addToWorkout, toTools } from "./timeline";
+
+// The timeline's ghosts and Pause (README, *Logging a workout* → *Ghosts*, *Pause*): with taps the default, a held
+// set, an exercise's ⋯ or a tool tapped shows every change in its own place; a tap does one, Cancel does nothing.
+// Paused, the time holds and nothing can be ticked off, but everything can still be changed.
+
+function headers(oid: string) {
+  return { "X-Test-Oid": oid, "X-Test-Name": "Test User", "Content-Type": "application/json" };
+}
+
+test.use({ viewport: { width: 390, height: 844 } });
+
+async function setup(page: Page): Promise<void> {
+  const oid = `e2e-ghosts-${Date.now()}-${test.info().project.name}`;
+  const when = await page.evaluate(() => {
+    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+    const today = new Intl.DateTimeFormat("en-CA", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+    return { zone, today };
+  });
+  expect((await page.request.put(`/api/weigh-ins/${when.today}`, { headers: headers(oid), data: { kg: 83.6, timeZone: when.zone } })).ok()).toBeTruthy();
+  const profile = await page.request.put("/api/profile", {
+    headers: headers(oid),
+    data: {
+      sex: "male", birthYear: 1990, heightCm: 180, activity: "moderate", goal: "lose",
+      rateKgPerWeek: 0.5, goalWeightKg: 80, proteinSetting: "normal", proteinGramsPerKg: 2,
+      fatSetting: "normal", fatPercent: 25, timeZone: when.zone,
+    },
+  });
+  expect(profile.ok(), await profile.text()).toBeTruthy();
+  await page.addInitScript((id) => {
+    sessionStorage.setItem("gymbro-e2e", "1");
+    sessionStorage.setItem("gymbro-e2e-oid", id);
+  }, oid);
+}
+
+const BENCH = "barbell-bench-press-medium-grip";
+
+async function benchWorkout(page: Page): Promise<Locator> {
+  await page.goto("/");
+  await setup(page);
+  await page.goto("/train");
+  await page.getByRole("button", { name: "Empty workout" }).click();
+  await addToWorkout(page, "add-exercise");
+  const adding = page.getByRole("dialog", { name: "Add exercise" });
+  await adding.getByLabel("Search exercises").fill("barbell bench press");
+  await adding.getByRole("button", { name: "Add Barbell Bench Press - Medium Grip", exact: true }).click();
+  const workout = page.getByRole("dialog", { name: "Workout" });
+  await expect(workout.locator(`[data-set][data-exercise="${BENCH}"]`).first()).toBeVisible();
+  return workout;
+}
+
+/** Holds a row still for longer than a hold takes, with the mouse, away from its ✓ and its numbers. */
+async function hold(page: Page, row: Locator): Promise<void> {
+  await row.scrollIntoViewIfNeeded();
+  const box = (await row.boundingBox())!;
+  await page.mouse.move(box.x + box.width * 0.6, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.waitForTimeout(650);
+  await page.mouse.up();
+}
+
+const toast = (page: Page, text: string | RegExp) => page.locator(".toast").filter({ hasText: text });
+
+test("taps change the timeline: a held set becomes what a ghost says, a tool's ghost adds a set to failure, Cancel changes nothing", async ({ page }) => {
+  const workout = await benchWorkout(page);
+  const sets = workout.locator(`[data-set][data-exercise="${BENCH}"]`);
+  const count = await sets.count();
+  const ghosts = page.locator("[data-ghosts]");
+
+  // A set held: its ghosts, with the bar in the footer's row saying what's held.
+  await hold(page, workout.locator('[data-row^="set:"]').first());
+  await expect(ghosts).toBeVisible();
+  await expect(page.locator("[data-ghost-say]")).toContainText("Tap what it becomes");
+  await expect(ghosts.locator(".num").first()).toHaveText("1");
+  await ghosts.locator('[data-ghost="copy"]').click();
+  await expect(ghosts).toHaveCount(0);
+  await expect(sets).toHaveCount(count + 1);
+  await expect(toast(page, "Set copied")).toBeVisible();
+
+  // A tool tapped: no drag, its ghosts. To failure adds one more set, at RIR 0.
+  await toTools(page);
+  await page.locator('[data-tool="failure"]').click();
+  await expect(ghosts).toBeVisible();
+  await ghosts.locator('[data-ghost^="addfail:"]').click();
+  await expect(sets).toHaveCount(count + 2);
+  await expect(sets.last()).toContainText("Failure");
+  await expect(toast(page, "Set to failure added")).toBeVisible();
+
+  // Undo puts it back as it was.
+  await toast(page, "Set to failure added").getByRole("button", { name: "Undo" }).click();
+  await expect(sets).toHaveCount(count + 1);
+
+  // Cancel, and Esc, change nothing.
+  await page.locator('[data-tool="set"]').click();
+  await expect(ghosts).toBeVisible();
+  await page.locator("[data-ghosts-cancel]").click();
+  await expect(ghosts).toHaveCount(0);
+  await workout.locator(`[data-timeline] [data-exercise-menu="${BENCH}"]`).click();
+  await expect(ghosts.locator('[data-ghost="remove"]')).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(ghosts).toHaveCount(0);
+  await expect(sets).toHaveCount(count + 1);
+});
+
+test("Pause holds the clock and the ticks; everything else can still change, and resuming says how long it was", async ({ page }) => {
+  const workout = await benchWorkout(page);
+  const sets = workout.locator(`[data-set][data-exercise="${BENCH}"]`);
+  const pause = workout.locator("[data-workout-pause]");
+  await expect(pause).toHaveCount(0);
+
+  // Started by the first tick, Pause sits between Discard (its icon now) and End.
+  await workout.locator("[data-log-set]").first().click();
+  await expect(sets.first()).toHaveAttribute("data-done", "");
+  await expect(pause).toBeVisible();
+  await expect(workout.locator("[data-workout-discard]")).toHaveAttribute("aria-label", "Discard");
+
+  await pause.click();
+  await expect(pause).toHaveAttribute("aria-pressed", "true");
+  const held = await workout.locator("[data-workout-status]").textContent();
+  await page.waitForTimeout(2200);
+  await expect(workout.locator("[data-workout-status]")).toHaveText(held!);
+
+  // A tick waits, and says so.
+  await workout.locator("[data-log-set]").first().click();
+  await expect(toast(page, "Paused · resume to tick it off")).toBeVisible();
+  await expect(workout.locator("[data-set][data-done]")).toHaveCount(1);
+
+  // A change still goes in.
+  const count = await sets.count();
+  await hold(page, workout.locator('[data-row^="set:"]').nth(1));
+  await page.locator('[data-ghosts] [data-ghost="copy"]').click();
+  await expect(sets).toHaveCount(count + 1);
+
+  await pause.click();
+  await expect(pause).toHaveAttribute("aria-pressed", "false");
+  await expect(toast(page, /Paused 0:0\d · left out of the workout's time/)).toBeVisible();
+  await workout.locator("[data-log-set]").first().click();
+  await expect(workout.locator("[data-set][data-done]")).toHaveCount(2);
+});

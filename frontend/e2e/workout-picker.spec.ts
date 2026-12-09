@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { addToWorkout, toTools } from "./timeline";
+import { addToWorkout, dragMode, toTools } from "./timeline";
 
 // The picker over the workout (README *Logging a workout* → *Picker*): + Add → Exercise and the Exercise tool open
 // it for their place instead of leaving the workout; a tap adds; its filters narrow the list; typing folds them away.
@@ -9,6 +9,8 @@ function headers(oid: string) {
 }
 
 test.use({ viewport: { width: 390, height: 844 } });
+// The drags and the menus of drag mode (README *Ghosts*): taps are the default.
+test.beforeEach(({ page }) => dragMode(page));
 
 async function setup(page: Page): Promise<void> {
   const oid = `e2e-picker-${Date.now()}-${test.info().project.name}`;

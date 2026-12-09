@@ -9,6 +9,7 @@ export const ICONS: Record<string, string> = {
   flame: '<path d="M12 3c.8 3.2 5 5.2 5 10a5 5 0 0 1-10 0c0-2.4 1.3-4 2.6-5 .2 1.7 1 2.7 2.4 3.1.2-3-1.2-5.3 0-8.1Z"/>',
   stairs: '<path d="M4 5h5v5h5v5h6M16 18l4-3-4-3"/>',
   play: '<path d="M7 4.5v15l12-7.5z"/>',
+  pause: '<rect x="6" y="4.5" width="4" height="15" rx="1"/><rect x="14" y="4.5" width="4" height="15" rx="1"/>',
   flag: '<path d="M5 21V4"/><path d="M5 4h12l-2.5 4.5L17 13H5"/>',
   more: '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',
   external: '<path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>',

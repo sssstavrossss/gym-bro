@@ -13,7 +13,7 @@ import { holdLift } from "../lib/holdLift";
 import type { TimelineRow } from "../lib/timeline";
 import type { DraftExercise, WorkoutPart } from "../lib/workout";
 import { inferDay, shortName, trayFilter, trayPages, type PickerFilter } from "../lib/exercisePicker";
-import { carriedSpot, foldedHead, nearestSpot, opensFor, runRows, seeHint, spotsInside, SPRING_MS, TOOLS, toolMark, toolSpots, type HintSeen, type Tool, type ToolAction, type ToolContext, type ToolMark, type ToolSpot } from "../lib/workoutTools";
+import { carriedSpot, foldedHead, nearestSpot, opensFor, runRows, seeHint, spotsInside, SPRING_MS, TOOLS, toolMark, toolSpots, type HintSeen, type Tool, type ToolAction, type ToolContext, type ToolId, type ToolMark, type ToolSpot } from "../lib/workoutTools";
 import { exercises as library } from "../state/exercises";
 import { doneExercises, exerciseItem, exerciseRest, addWarmups, insertSet, loadHistory, setExercises, setValue, workoutHistory } from "../state/workout";
 import { clearRowActs, clearToolView, rowActs, toolView } from "../state/workoutTools";
@@ -33,7 +33,8 @@ interface TimelineHandle {
 }
 /** tray: a free workout (a Quick start): the tools are the first page of a tray of suggested exercises. */
 /** `hidden`: the set dock is up in full, so the tools (and the tray) step out of its way. */
-const props = defineProps<{ timeline: TimelineHandle | null; exercises: DraftExercise[]; workoutId: string; tray?: boolean; hidden?: boolean }>();
+/** `taps`: tools are tapped, not dragged (lib/timelineInput): a tool or a tray pick opens the ghosts (`ghosts`). */
+const props = defineProps<{ timeline: TimelineHandle | null; exercises: DraftExercise[]; workoutId: string; tray?: boolean; hidden?: boolean; taps?: boolean }>();
 const emit = defineEmits<{
   exercise: [before: string | null, part: WorkoutPart | null];
   /** An exercise carried from the picker, let go: where it goes, or null when it went back. */
@@ -42,6 +43,8 @@ const emit = defineEmits<{
   add: [exerciseId: string];
   /** The tray's ⌕: the picker, opened on the page showing (its filters, from `trayFilter`). */
   find: [start: Partial<PickerFilter>];
+  /** Tap mode: a tool tapped, or a suggestion (the Exercise tool with that pick): the ghosts show where it goes. */
+  ghosts: [tool: ToolId, pick?: string];
 }>();
 
 const context: ToolContext = {
@@ -78,10 +81,15 @@ onMounted(() => {
 });
 const caption = computed(() => {
   const tool = TOOLS.find((each) => each.id === teach.value);
+  if (props.taps) return hint.value ? "Tap a tool, then where it goes" : "";
   return tool ? `${tool.label} · ${tool.about}. Drag it onto the timeline` : hint.value ? "Drag a tool onto the timeline" : "";
 });
 /** A tap doesn't act: the tool hops, and the line over the strip says what it does and to drag it. */
 function tap(tool: Tool) {
+  if (props.taps) {
+    emit("ghosts", tool.id);
+    return;
+  }
   if (suppressClick) {
     suppressClick = false;
     return;
@@ -139,7 +147,8 @@ const trayHold = holdLift<string>({
   lift: (id, x, y, touch) => carry(id, x, y, touch),
 });
 function tapPick(id: string) {
-  if (trayHold.tap()) emit("add", id);
+  if (props.taps) emit("ghosts", "exercise", id);
+  else if (trayHold.tap()) emit("add", id);
 }
 /** Once something from the card is up the finger carries it: the pages mustn't turn under it. Set up front, so the browser waits on it. */
 function holdTouch(event: TouchEvent) {
@@ -436,7 +445,7 @@ function run(action: ToolAction, anchor: Element) {
 
 // ---- Picking a tool up: pulled, or held still ----
 function down(tool: Tool, event: PointerEvent) {
-  if (event.button !== 0 || drag.tool) return;
+  if (props.taps || event.button !== 0 || drag.tool) return;
   pending = { tool, x: event.clientX, y: event.clientY, id: event.pointerId, touch: event.pointerType !== "mouse" };
   pressed.value = tool.id;
   window.clearTimeout(holdTimer);
@@ -604,11 +613,11 @@ function runAct(act: RowAct, event: MouseEvent) {
           @change="(at) => { pageId = panels[at]?.id ?? pageId; position = null; }" @progress="(at) => (position = at)"
         >
           <div v-for="panel in panels" :key="panel.id" class="tpage" :class="{ picks: panel.id !== 'tools' }" :data-tray-page="panel.id">
-            <div v-if="panel.id === 'tools'" class="strip" :class="{ intro }" role="toolbar" aria-label="Tools: drag one onto the timeline">
+            <div v-if="panel.id === 'tools'" class="strip" :class="{ intro }" role="toolbar" :aria-label="taps ? 'Tools: tap one' : 'Tools: drag one onto the timeline'">
               <button
                 v-for="(tool, at) in TOOLS" :key="tool.id" type="button" class="cell"
                 :class="{ pressed: pressed === tool.id, hop: hop === tool.id }" :style="{ '--i': at }"
-                :aria-label="`${tool.label}: drag onto the timeline`" :data-tool="tool.id"
+                :aria-label="`${tool.label}: ${taps ? 'tap, then tap where it goes' : 'drag onto the timeline'}`" :data-tool="tool.id"
                 @pointerdown="down(tool, $event)" @click="tap(tool)" @contextmenu.prevent
               >
                 <span class="tok"><Icon :name="tool.icon" :size="20" /></span>
@@ -619,7 +628,7 @@ function runAct(act: RowAct, event: MouseEvent) {
               <button
                 v-for="pick in panel.picks" :key="pick.id" type="button" class="pick" :class="{ pressing: trayPressing === pick.id }"
                 :aria-label="`Add ${pick.name}`" :data-tray-pick="pick.id"
-                @pointerdown="trayHold.press(pick.id, $event)" @click="tapPick(pick.id)" @contextmenu.prevent
+                @pointerdown="taps || trayHold.press(pick.id, $event)" @click="tapPick(pick.id)" @contextmenu.prevent
               >
                 <span class="ph">
                   <img v-if="trayPhoto(pick.id) && !trayBroken.has(pick.id)" :src="trayPhoto(pick.id)" alt="" draggable="false" loading="lazy" @error="trayBroken.add(pick.id)" />
@@ -660,7 +669,7 @@ function runAct(act: RowAct, event: MouseEvent) {
         <Icon :name="teach ? TOOLS.find((each) => each.id === teach)!.icon : 'grip'" :size="12" />
         <span>{{ caption }}</span>
       </p>
-      <div ref="plainStrip" class="strip plain" :class="{ intro, hiding: acting }" role="toolbar" aria-label="Tools: drag one onto the timeline">
+      <div ref="plainStrip" class="strip plain" :class="{ intro, hiding: acting }" role="toolbar" :aria-label="taps ? 'Tools: tap one' : 'Tools: drag one onto the timeline'">
         <!-- While a tool is up the strip says what it does -->
         <p v-if="drag.tool" class="t-label about" data-tool-about>
           <Icon :name="drag.tool.icon" :size="16" />
@@ -671,7 +680,7 @@ function runAct(act: RowAct, event: MouseEvent) {
           <button
             v-for="(tool, at) in TOOLS" :key="tool.id" type="button" class="cell"
             :class="{ pressed: pressed === tool.id, hop: hop === tool.id }" :style="{ '--i': at }"
-            :aria-label="`${tool.label}: drag onto the timeline`" :data-tool="tool.id"
+            :aria-label="`${tool.label}: ${taps ? 'tap, then tap where it goes' : 'drag onto the timeline'}`" :data-tool="tool.id"
             @pointerdown="down(tool, $event)" @click="tap(tool)" @contextmenu.prevent
           >
             <span class="tok"><Icon :name="tool.icon" :size="20" /></span>

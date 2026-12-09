@@ -69,6 +69,10 @@ export interface DraftWorkout {
   skipped?: boolean;
   /** The start (or end) was set by hand on the time card, so the first exercise added doesn't move it to now. */
   timesSet?: boolean;
+  /** Paused since (ISO): the clock and a running rest hold, and nothing is ticked off until it's resumed. */
+  pausedAt?: string | null;
+  /** The pauses before, in seconds: left out of the clock. Kept on this device only (the saved length counts them). */
+  pausedSeconds?: number;
 }
 
 /** A set as the API sends it back (`GET /api/workouts/previous`). */
@@ -361,7 +365,29 @@ export function workoutStatus(workout: DraftWorkout, now: number): string {
   const totals = workoutTotals(workout);
   if (!workout.startedAt) return totals.plannedSets ? `${NOT_STARTED} · ${totals.plannedSets} ${totals.plannedSets === 1 ? "set" : "sets"}` : NOT_STARTED;
   const until = workout.endedAt ? Math.min(now, Date.parse(workout.endedAt)) : now;
-  return `${clock(workout.startedAt ? (until - Date.parse(workout.startedAt)) / 1000 : 0)} · ${totals.sets} of ${totals.plannedSets} ${totals.plannedSets === 1 ? "set" : "sets"}`;
+  const took = Math.max(0, (until - Date.parse(workout.startedAt)) / 1000 - pausedFor(workout, until));
+  return `${clock(took)} · ${totals.sets} of ${totals.plannedSets} ${totals.plannedSets === 1 ? "set" : "sets"}`;
+}
+
+/** Seconds the workout has been paused up to `now`, the pause still on (if any) included. */
+export function pausedFor(workout: Pick<DraftWorkout, "pausedAt" | "pausedSeconds">, now: number): number {
+  const on = workout.pausedAt ? Math.max(0, (now - Date.parse(workout.pausedAt)) / 1000) : 0;
+  return (workout.pausedSeconds ?? 0) + on;
+}
+
+/**
+ * Resumed at `now`: what changes so the pause is as if it never ran. A rest that was running ends that much later,
+ * and a block's clock that was running starts that much later; the pause's length is kept to leave out of the clock.
+ */
+export function resumeAt(workout: DraftWorkout, now: number): { took: number; restEndsAt: string | null; exercises: DraftExercise[]; pausedSeconds: number } {
+  const since = workout.pausedAt ? Date.parse(workout.pausedAt) : now;
+  const took = Math.max(0, now - since);
+  const later = (stamp: string) => new Date(Date.parse(stamp) + took).toISOString();
+  const restEndsAt = workout.restEndsAt && Date.parse(workout.restEndsAt) > since ? later(workout.restEndsAt) : workout.restEndsAt;
+  const exercises = workout.exercises.map((exercise) => (exercise.timed?.startedAt && !exercise.timed.endedAt
+    ? { ...exercise, timed: { ...exercise.timed, startedAt: later(exercise.timed.startedAt) } }
+    : exercise));
+  return { took: took / 1000, restEndsAt, exercises, pausedSeconds: (workout.pausedSeconds ?? 0) + took / 1000 };
 }
 
 /** "18:05" on the device's clock. */

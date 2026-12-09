@@ -1,12 +1,14 @@
 import { expect, test, type Page } from "@playwright/test";
 import { pick, setRow } from "./dial";
-import { addToWorkout, exerciseMenu, menu } from "./timeline";
+import { addToWorkout, dragMode, exerciseMenu, menu } from "./timeline";
 
 function headers(oid: string) {
   return { "X-Test-Oid": oid, "X-Test-Name": "Test User", "Content-Type": "application/json" };
 }
 
 test.use({ viewport: { width: 390, height: 844 } });
+// The drags and the menus of drag mode (README *Ghosts*): taps are the default.
+test.beforeEach(({ page }) => dragMode(page));
 
 async function setup(page: Page): Promise<string> {
   const oid = `e2e-branches-${Date.now()}-${test.info().project.name}`;

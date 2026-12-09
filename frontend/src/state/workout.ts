@@ -15,6 +15,7 @@ import {
   repeatExercises,
   REST,
   restSeconds,
+  resumeAt,
   roundDone,
   toggleSuperset as joinNext,
   atLocal,
@@ -609,7 +610,7 @@ export function stepExtraReps(key: string, delta: number): void {
 /** Starts the run's clock. A rest still running ends: the clock is the rest now. */
 export function startClock(key: string, now = new Date()): void {
   const active = workout.active;
-  if (!active) return;
+  if (!active || active.pausedAt) return;
   active.restEndsAt = null;
   const found = runAt(active, key);
   const timed = found?.run[0].timed;
@@ -638,12 +639,37 @@ export function stopClock(key: string, now = new Date()): void {
   save();
 }
 
+/**
+ * Pause (README *Logging a workout* → *Pause*): the live workout's clock and a running rest hold, and nothing can be
+ * ticked off; everything can still be changed. Resumed, the rest goes on from where it was and the pause is left out
+ * of the clock. Only on a workout that has started.
+ */
+export function pauseWorkout(now = new Date()): void {
+  const active = workout.active;
+  if (!active?.startedAt || active.endedAt || active.pausedAt) return;
+  active.pausedAt = now.toISOString();
+  save();
+}
+
+/** Resumes a paused workout. Returns how long the pause was, in seconds (0 when it wasn't paused). */
+export function resumeWorkout(now = new Date()): number {
+  const active = workout.active;
+  if (!active?.pausedAt) return 0;
+  const next = resumeAt(active, now.getTime());
+  active.restEndsAt = next.restEndsAt;
+  active.exercises = next.exercises;
+  active.pausedSeconds = next.pausedSeconds;
+  active.pausedAt = null;
+  save();
+  return next.took;
+}
+
 /** Round done: ticks the next set of each exercise in the run. An AMRAP adds a set like the last when it runs out. */
 export function tickRound(key: string, now = new Date()): void {
   const active = workout.active;
   const found = active ? runAt(active, key) : null;
   const format = found?.run[0].timed?.format;
-  if (!active || !found || !format) return;
+  if (!active || !found || !format || active.pausedAt) return;
   for (const exercise of found.run) {
     const next = nextRoundSet(exercise, format);
     if (!next) continue;
@@ -798,6 +824,8 @@ export function toggleDone(key: string, index: number, now = new Date()): void {
   if (!active || !exercise || !set) return;
   const fields = measureFields(item?.measure ?? "weight_reps");
   const live = active === workout.active;
+  // Paused, nothing is ticked off (taking one back is still an edit).
+  if (live && active.pausedAt && !set.doneAt) return;
   const hints = hintsFor(exercise, index);
   const next = toggleSet(set, hints, fields, now);
   exercise.sets[index] = next;

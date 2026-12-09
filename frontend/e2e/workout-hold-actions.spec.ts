@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { dragMode } from "./timeline";
 
 // Hold actions (README *Logging a workout* → *Hold actions*): a set or an exercise held on a live workout swaps the
 // tools for what can be done to it, with a few over the finger. Dropped on one, it's done; let go where it was (or
@@ -9,6 +10,8 @@ function headers(oid: string) {
 }
 
 test.use({ viewport: { width: 390, height: 844 } });
+// The drags and the menus of drag mode (README *Ghosts*): taps are the default.
+test.beforeEach(({ page }) => dragMode(page));
 
 const bench = "barbell-bench-press-medium-grip";
 
