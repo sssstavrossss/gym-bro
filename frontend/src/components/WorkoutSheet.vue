@@ -351,6 +351,13 @@ const endWhen = computed(() => (active.value?.endedAt ? "" : clockTime(now.value
 function openGhosts(held: GhostHeld, rowMid: number | null) {
   if (!current.value || workout.saving) return;
   clearRowActs();
+  // An empty workout has one place for an exercise, so there's nothing to pick: a tray pick goes straight in, and
+  // the Exercise tool opens the picker.
+  if (held.kind === "tool" && held.tool === "exercise" && !current.value.exercises.length) {
+    if (held.pick) void addHere(held.pick, null);
+    else addAt(null, null);
+    return;
+  }
   ghosts.value = { held, rowMid };
 }
 async function ghostsDone(result: GhostsDone) {
