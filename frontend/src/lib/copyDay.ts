@@ -20,11 +20,14 @@ export interface CopyDayRow {
   when: string;
   /** Exercise ids in order, each once. */
   exercises: string[];
+  /** A workout done with no name: it reads "Workout", and the toast names it by its day. */
+  unnamed?: true;
 }
 
 /**
  * The workouts done, newest first: one per name (its latest time), since the same day done again copies the same
- * exercises. One without a name or without exercises isn't listed, nor one skipped.
+ * exercises. One without a name reads "Workout", one per set of exercises (most quick workouts have no name). One
+ * without exercises isn't listed, nor one skipped.
  */
 export function doneDays(
   rows: readonly { id: string; name: string | null; date: string; status: string; exercises: readonly string[] }[],
@@ -36,9 +39,11 @@ export function doneDays(
   for (const row of rows) {
     if (row.status !== "done" || !row.exercises.length) continue;
     const name = row.name?.trim();
-    if (!name || seen.has(name.toLowerCase())) continue;
-    seen.add(name.toLowerCase());
-    out.push({ id: row.id, kind: "done", name, when: dayLabel(row.date), exercises: [...new Set(row.exercises)] });
+    const exercises = [...new Set(row.exercises)];
+    const key = name ? `name:${name.toLowerCase()}` : `exercises:${[...exercises].sort().join(",")}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({ id: row.id, kind: "done", name: name || "Workout", when: dayLabel(row.date), exercises, ...(name ? {} : { unnamed: true as const }) });
     if (out.length >= limit) break;
   }
   return out;
@@ -72,6 +77,11 @@ export function shortExercise(name: string): string {
 /** "Bench Press, Squat, Row": the day's exercises on one line (cut short by the row, not here). */
 export function dayLine(exercises: readonly string[], nameOf: (id: string) => string): string {
   return exercises.map((id) => shortExercise(nameOf(id))).join(", ");
+}
+
+/** What a day is called in the toast: its name, or "Tue 8 Dec's workout" for one without. */
+export function copiedName(day: CopyDayRow): string {
+  return day.unnamed ? `${day.when}'s workout` : day.name;
 }
 
 /** What the toast says once a day is copied in: "Copied Push day · 5 exercises", with the ones already there left out. */

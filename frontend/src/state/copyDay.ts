@@ -1,5 +1,5 @@
 import { computed, ref } from "vue";
-import { copiedLine, doneDays, planDays, type CopyDayRow } from "../lib/copyDay";
+import { copiedLine, copiedName, doneDays, planDays, type CopyDayRow } from "../lib/copyDay";
 import { shortDay } from "../lib/workout";
 import { upNext } from "../lib/plan";
 import type { RepeatSource } from "../lib/train";
@@ -57,7 +57,7 @@ export async function copyDayIn(day: CopyDayRow): Promise<void> {
       toastError("Couldn't copy that day.");
       return;
     }
-    toast(copiedLine(day.name, copied.added, copied.skipped), copied.added ? { label: "Undo", run: copied.undo } : undefined);
+    toast(copiedLine(copiedName(day), copied.added, copied.skipped), copied.added ? { label: "Undo", run: copied.undo } : undefined);
   } finally {
     copying.value = false;
   }
