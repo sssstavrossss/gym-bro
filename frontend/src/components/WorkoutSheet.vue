@@ -13,6 +13,7 @@ import WorkoutTimes from "./WorkoutTimes.vue";
 import WorkoutDone from "./WorkoutDone.vue";
 import CappedList from "./CappedList.vue";
 import SetDock from "./SetDock.vue";
+import CopyDay from "./CopyDay.vue";
 import { clockTime, shortDay, timesLabel, undoneSets, workoutStatus, type WorkoutPart } from "../lib/workout";
 import { todayInZone } from "../lib/dates";
 import { loadExercises } from "../state/exercises";
@@ -409,6 +410,10 @@ async function deletePastNow() {
     run: () => void restorePast(result).then((ok) => { if (!ok) toastError("Couldn't bring the workout back."); }),
   });
 }
+// The clock starts with the first set ticked off: said once, as it does.
+watch(() => [active.value?.id, active.value?.startedAt] as const, ([id, started], [idBefore, startedBefore]) => {
+  if (id && id === idBefore && started && !startedBefore) toast(`Started ${clockTime(started)}, with your first set`);
+});
 // ---- The set dock (README, *Logging a workout*) ----
 /** The set the dock is on, while the live workout's timeline shows. */
 const dockSet = computed(() => {
@@ -554,9 +559,9 @@ watch(() => showTools.value, (on) => { if (!on) carrying.value = false; });
           <span class="t-capn c2" data-workout-status>{{ workoutStatus(active, now) }}</span>
         </span>
         <button
-          type="button" class="btn sm secondary t-label tnum" :aria-expanded="timesOpen" :aria-label="`Times: ${timesLabel(active)}`"
+          type="button" class="btn sm secondary t-label tnum tchip" :aria-expanded="timesOpen" :aria-label="active.startedAt ? `Times: ${timesLabel(active)}` : 'Times: not started. Set a start'"
           data-workout-times-chip @click="timesOpen = !timesOpen"
-        ><Icon name="clock" :size="14" /> {{ timesLabel(active) }}</button>
+        ><Icon name="clock" :size="14" /> {{ active.startedAt ? timesLabel(active) : "Set start" }}</button>
         <button type="button" class="cbtn" aria-label="Hide the workout" @click="closeSheet"><Icon name="down" :size="18" /></button>
       </div>
     </template>
@@ -607,6 +612,8 @@ watch(() => showTools.value, (on) => { if (!on) carrying.value = false; });
         ref="timeline" :exercises="active.exercises" :live="true" :now="now" :started-at="active.startedAt" :acts="showTools && !showPicker" :place="placeFor"
         @add="addEnd" @swap="startSwap"
       />
+      <!-- Empty: the days it can be copied from, in the room the timeline leaves (README, *Copy a day*) -->
+      <CopyDay v-if="!active.exercises.length" @menu="(at, sections) => timeline?.openMenu(at, 'Copy a day', sections)" />
     </div>
 
     <template v-if="doneDraft" #footer>
@@ -729,4 +736,6 @@ html.dt-xl .donefoot .btn { flex-basis: 100%; }
 .wsheet.docked :deep(.sheet-body) { padding-bottom: var(--space-l); }
 .wsheet.docked :deep(.sheet-body::after) { content: ""; flex: none; height: var(--dock-room); }
 .wsheet :deep(.sheet-body::-webkit-scrollbar) { display: none; }
+/* "Set start" and "18:05 – now" take the same room, so the header doesn't shift as the clock starts. */
+.tchip { min-width: 116px; justify-content: center; }
 </style>

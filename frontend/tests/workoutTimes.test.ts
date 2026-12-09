@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { atLocal, clockTime, localDay, startDayLabel, timesLabel, timesProblem, workoutStatus, type DraftWorkout } from "../src/lib/workout";
+import { atLocal, clockTime, emptySet, localDay, startDayLabel, timesLabel, timesProblem, workoutStatus, type DraftWorkout } from "../src/lib/workout";
 
 // Built from the device's own clock, so the tests hold in any time zone.
 const at = (hours: number, minutes: number, day = 27) => new Date(2026, 10, day, hours, minutes).toISOString();
@@ -41,5 +41,12 @@ describe("workout times", () => {
     const draft: DraftWorkout = { id: "w", date: "2026-11-27", startedAt: at(18, 0), endedAt: null, name: null, exercises: [], restEndsAt: null, restFor: 0 };
     expect(workoutStatus(draft, now)).toBe("1:30:00 · 0 of 0 sets");
     expect(workoutStatus({ ...draft, endedAt: at(19, 0) }, now)).toBe("1:00:00 · 0 of 0 sets");
+  });
+
+  it("says a workout not started yet waits for its first set", () => {
+    const draft: DraftWorkout = { id: "w", date: "2026-11-27", startedAt: null, endedAt: null, name: null, exercises: [], restEndsAt: null, restFor: 0 };
+    expect(workoutStatus(draft, now)).toBe("Starts with your first set");
+    const one = { key: "e1", exerciseId: "bench", sets: [emptySet(), emptySet()] };
+    expect(workoutStatus({ ...draft, exercises: [one] }, now)).toBe("Starts with your first set · 2 sets");
   });
 });

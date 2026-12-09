@@ -253,7 +253,8 @@ test("exercises drag by their heading: reordered with Undo, joined, out of a sup
     localStorage.setItem(key, JSON.stringify(draft));
   }, bench);
   await page.reload();
-  await page.getByRole("button", { name: "Resume", exact: true }).click();
+  // (Nothing ticked off yet: the workout is ready, not going.)
+  await page.getByRole("button", { name: "Open", exact: true }).click();
   await expect(workout.locator('[data-part="main"]')).toBeVisible();
   // Just over the WORKOUT heading: the end of the warm-up.
   await dragTo(page, heading(row), async () => { const box = (await workout.locator('[data-part="main"]').boundingBox())!; return box.y - 4; });

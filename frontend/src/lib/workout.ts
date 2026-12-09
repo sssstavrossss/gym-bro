@@ -320,12 +320,16 @@ export function exerciseSummary(sets: readonly DraftSet[], measure: ExerciseMeas
 }
 
 
+/** A live workout's clock waits for its first set ticked off (README, *Logging a workout*). */
+export const NOT_STARTED = "Starts with your first set";
+
 /**
  * "12:40 · 4 of 16 sets": how long it has run and the sets ticked off, for the sheet and the Train card. With an
- * end set on the time card, the time stops there.
+ * end set on the time card, the time stops there. Not started yet: "Starts with your first set · 16 sets".
  */
 export function workoutStatus(workout: DraftWorkout, now: number): string {
   const totals = workoutTotals(workout);
+  if (!workout.startedAt) return totals.plannedSets ? `${NOT_STARTED} · ${totals.plannedSets} ${totals.plannedSets === 1 ? "set" : "sets"}` : NOT_STARTED;
   const until = workout.endedAt ? Math.min(now, Date.parse(workout.endedAt)) : now;
   return `${clock(workout.startedAt ? (until - Date.parse(workout.startedAt)) / 1000 : 0)} · ${totals.sets} of ${totals.plannedSets} ${totals.plannedSets === 1 ? "set" : "sets"}`;
 }

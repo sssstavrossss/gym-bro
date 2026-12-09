@@ -195,10 +195,10 @@ function logPast() {
     <section v-if="cards.inProgress" class="card prompt row" aria-labelledby="workout-title" data-workout-card>
       <span class="tdisc" aria-hidden="true"><Icon name="dumbbell" :size="18" :sw="2.2" /></span>
       <span class="col grow g2">
-        <h2 id="workout-title" class="t-bodys m0">{{ workout.active?.name ?? "Workout" }} in progress</h2>
+        <h2 id="workout-title" class="t-bodys m0">{{ workout.active?.name ?? "Workout" }} {{ workout.active?.startedAt ? "in progress" : "ready" }}</h2>
         <span class="t-capn c2">{{ status }}</span>
       </span>
-      <button type="button" class="btn sm primary t-label" @click="openWorkout()"><Icon name="play" :size="14" /> Resume</button>
+      <button type="button" class="btn sm primary t-label" @click="openWorkout()"><Icon name="play" :size="14" /> {{ workout.active?.startedAt ? "Resume" : "Open" }}</button>
     </section>
 
     <!-- Start one now: empty, described in words, or the last one again. Home's "Log your first food today" shape. -->

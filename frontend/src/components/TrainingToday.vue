@@ -57,10 +57,10 @@ function start() {
   <section v-if="state === 'running'" class="card row tcard" aria-label="Today's workout" data-training-today="running">
     <span class="tdisc" aria-hidden="true"><Icon name="dumbbell" :size="18" :sw="2.2" /></span>
     <span class="col grow ttext">
-      <span class="t-bodys">{{ workout.active?.name ?? "Workout" }} in progress</span>
+      <span class="t-bodys">{{ workout.active?.name ?? "Workout" }} {{ workout.active?.startedAt ? "in progress" : "ready" }}</span>
       <span class="t-capn c2">{{ workout.active ? workoutStatus(workout.active, now) : "" }}</span>
     </span>
-    <button type="button" class="btn sm primary t-label" @click="openWorkout()"><Icon name="play" :size="14" /> Resume</button>
+    <button type="button" class="btn sm primary t-label" @click="openWorkout()"><Icon name="play" :size="14" /> {{ workout.active?.startedAt ? "Resume" : "Open" }}</button>
   </section>
 
   <section v-else-if="state === 'today' && next" class="card row tcard" aria-label="Today's workout" data-training-today="today">
