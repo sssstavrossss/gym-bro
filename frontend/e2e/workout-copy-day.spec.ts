@@ -172,3 +172,26 @@ test("Done already: a workout not started becomes one logged afterwards, copies 
   expect(saved.map((each) => [each.name, each.exercises])).toEqual([["Push day", [bench]]]);
   await expect(page.locator("[data-workout-card]")).toHaveCount(0);
 });
+
+test("A workout done with no name is on the card as Workout, and copies in without naming this one", async ({ page }) => {
+  await page.goto("/");
+  const oid = await setup(page);
+  const when = await page.evaluate(() => {
+    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+    return { zone, date: new Intl.DateTimeFormat("en-CA", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(Date.now() - 5 * 86_400_000)) };
+  });
+  const saved = await page.request.put(`/api/workouts/${crypto.randomUUID()}`, {
+    headers: headers(oid),
+    data: { date: when.date, name: null, timeZone: when.zone, kind: "strength", status: "done", sets: [{ exerciseId: squat, block: 0, type: "working", kg: 90, reps: 5, rir: 2, doneAt: new Date().toISOString() }] },
+  });
+  expect(saved.ok(), await saved.text()).toBeTruthy();
+  await page.goto("/train");
+  await page.getByRole("button", { name: "Empty workout" }).click();
+  const workout = page.getByRole("dialog", { name: "Workout" });
+  const rows = workout.locator("[data-copy-day] [data-copy-row]");
+  await expect(rows).toHaveCount(3);
+  await expect(rows.nth(2)).toContainText(/^Workout · /);
+  await rows.nth(2).click();
+  await expect(page.getByText(/^Copied .+'s workout · 1 exercise$/)).toBeVisible();
+  await expect(workout.getByRole("heading", { name: "Workout" })).toBeVisible();
+});

@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { copiedLine, COPY_DAY, dayLine, doneDays, planDays, shortExercise } from "../src/lib/copyDay";
+import { copiedLine, copiedName, COPY_DAY, dayLine, doneDays, planDays, shortExercise } from "../src/lib/copyDay";
 
 const row = (id: string, name: string | null, date: string, exercises: string[], status = "done") => ({ id, name, date, status, exercises });
 const label = (date: string) => `day ${date}`;
 
 describe("Copy a day", () => {
-  it("lists workouts done newest first, one per name, without skipped, unnamed or empty ones", () => {
+  it("lists workouts done newest first, one per name, without skipped or empty ones", () => {
     const rows = [
       row("w5", "Push day", "2026-12-05", ["bench", "press", "bench"]),
       row("w4", "Legs", "2026-12-02", ["squat"]),
@@ -17,7 +17,20 @@ describe("Copy a day", () => {
     expect(doneDays(rows, label)).toEqual([
       { id: "w5", kind: "done", name: "Push day", when: "day 2026-12-05", exercises: ["bench", "press"] },
       { id: "w4", kind: "done", name: "Legs", when: "day 2026-12-02", exercises: ["squat"] },
+      { id: "w2", kind: "done", name: "Workout", when: "day 2026-11-28", exercises: ["row"], unnamed: true },
     ]);
+  });
+
+  it("lists a workout with no name as Workout, one per set of exercises, and names it by its day in the toast", () => {
+    const rows = [
+      row("q3", null, "2026-12-08", ["bench", "row"]),
+      row("q2", "  ", "2026-12-06", ["row", "bench"]),
+      row("q1", null, "2026-12-04", ["squat"]),
+    ];
+    const days = doneDays(rows, label);
+    expect(days.map((each) => [each.id, each.name])).toEqual([["q3", "Workout"], ["q1", "Workout"]]);
+    expect(copiedName(days[0])).toBe("day 2026-12-08's workout");
+    expect(copiedName({ id: "p", kind: "done", name: "Push day", when: "Fri 5 Dec", exercises: [] })).toBe("Push day");
   });
 
   it("stops at the card's days and More days…", () => {
