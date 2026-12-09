@@ -67,6 +67,16 @@ describe("a set held", () => {
   });
 });
 
+describe("a set held in a superset", () => {
+  it("Copy repeats the whole round, a set each", () => {
+    const superset = [ex("press", [todo(20, 10, "warmup"), todo(40, 10)]), ex("pull", [todo(50, 10)], { superset: true })];
+    const held = (key: string, index: number) => byId(timelineGhosts(superset, { kind: "set", key, index }, context), "copy");
+    expect(held("pull", 0).label).toBe("Copy the round · a set each");
+    expect(held("pull", 0).focus).toBe("set:pull:1");
+    expect(held("press", 0).label).toBe("Copy the warm-up round · a set each");
+  });
+});
+
 describe("an exercise held", () => {
   it("moves to any other gap, and joins a run in its frame", () => {
     const items = timelineGhosts(workout(), { kind: "exercise", key: "bench" }, context);
@@ -132,6 +142,20 @@ describe("tools tapped", () => {
     const items = timelineGhosts([ex("row", [todo(60, 10), todo(60, 10)])], { kind: "tool", tool: "drop" }, context);
     expect(labels(items)).toEqual(["Drop set of set 1 · 47.5 kg", "Drop set of set 2 · 47.5 kg"]);
     expect(shape(taken(byId(items, "drop:row:0"))[0])).toBe("w60 d47.5 w60");
+  });
+
+  it("Set: in a superset, one ghost a round that copies the whole round", () => {
+    const superset = [ex("press", [todo(20, 10, "warmup"), todo(40, 10), todo(40, 10)]), ex("pull", [todo(50, 10), todo(50, 10)], { superset: true })];
+    const items = timelineGhosts(superset, { kind: "tool", tool: "set" }, context);
+    expect(labels(items)).toEqual(["A warm-up round here · a set each", "A round here · a copy of round 1", "One more round · a set each"]);
+    const more = byId(items, "add:press:2");
+    expect(more.action).toEqual({ do: "copy-set", key: "press", index: 2 });
+    expect(more.focus).toBe("set:press:3");
+  });
+
+  it("Set: a set with a drop set gets its ghost after the drop", () => {
+    const items = timelineGhosts([ex("row", [todo(60, 10), todo(48, 10, "drop"), todo(60, 10)])], { kind: "tool", tool: "set" }, context);
+    expect(labels(items)).toEqual(["A drop set here · a copy of the drop set", "One more set of Row"]);
   });
 
   it("opens the sets for Set, Drop and Failure, and folds them for the others", () => {

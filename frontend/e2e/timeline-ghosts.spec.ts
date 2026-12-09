@@ -182,3 +182,36 @@ test("an empty workout has one place for an exercise, so a suggestion tapped goe
   await page.locator("[data-tray-pick]").first().click();
   await expect(page.locator("[data-ghosts]")).toBeVisible();
 });
+
+test("in a superset the sets take turns, and Copy on one copies its whole round", async ({ page }) => {
+  const workout = await benchWorkout(page);
+  const ROW = "bent-over-barbell-row";
+  await addToWorkout(page, "add-exercise");
+  const adding = page.getByRole("dialog", { name: "Add exercise" });
+  await adding.getByLabel("Search exercises").fill("bent over barbell row");
+  await adding.getByRole("button", { name: "Add Bent Over Barbell Row", exact: true }).click();
+  const ghosts = page.locator("[data-ghosts]");
+  // With an exercise in, the one added gets its places: the end.
+  if (await ghosts.isVisible()) await ghosts.locator('[data-ghost^="new:"]').last().click();
+  await expect(workout.locator(`[data-set][data-exercise="${ROW}"]`).first()).toBeVisible();
+
+  await toTools(page);
+  await page.locator('[data-tool="superset"]').click();
+  await ghosts.locator('[data-ghost^="join:"]').click();
+  await expect(ghosts).toHaveCount(0);
+  // The tool left them folded: the superset opens as one.
+  await workout.getByRole("button", { name: /Barbell Bench Press - Medium Grip \d+ sets$/ }).click();
+  const sets = workout.locator("[data-set]");
+  await expect(sets.nth(0)).toHaveAttribute("data-exercise", BENCH);
+  await expect(sets.nth(1)).toHaveAttribute("data-exercise", ROW);
+  const count = await sets.count();
+
+  // The row's first set held: Copy is the round, a set each, straight after it.
+  await hold(page, workout.locator('[data-row^="set:"]').filter({ has: page.locator(`[data-set="0"][data-exercise="${ROW}"]`) }));
+  await expect(ghosts.locator('[data-ghost="copy"]')).toContainText("Copy the round · a set each");
+  await ghosts.locator('[data-ghost="copy"]').click();
+  await expect(toast(page, "Round copied")).toBeVisible();
+  await expect(sets).toHaveCount(count + 2);
+  await expect(sets.nth(2)).toHaveAttribute("data-exercise", BENCH);
+  await expect(sets.nth(3)).toHaveAttribute("data-exercise", ROW);
+});

@@ -8,7 +8,7 @@ import Icon from "./Icon.vue";
 import { ghostFolds, ghostsOf, timelineGhosts, type Ghost, type GhostAction, type GhostHeld, type GhostItem } from "../lib/timelineGhosts";
 import { setName } from "../lib/setEntry";
 import { photoUrl } from "../lib/exercises";
-import { clock, exerciseGroups, type DraftExercise } from "../lib/workout";
+import { clock, copySet, exerciseGroups, type DraftExercise } from "../lib/workout";
 import { TOOLS } from "../lib/workoutTools";
 import { exercises as library } from "../state/exercises";
 import {
@@ -46,7 +46,14 @@ function run(action: GhostAction): GhostAction | null {
   const said = (text: string) => toast(text, { label: "Undo", run: () => setExercises(before) });
   switch (action.do) {
     case "take": setExercises(clone(action.exercises)); said(action.said); return null;
-    case "copy-set": duplicateSet(action.key, action.index); said("Set copied"); return null;
+    case "copy-set": {
+      // The store swaps the list in, so what was added is read off the copy, not the prop (which catches up later).
+      const count = (list: readonly DraftExercise[]) => list.reduce((sum, each) => sum + each.sets.length, 0);
+      const copied = copySet(before, action.key, action.index);
+      duplicateSet(action.key, action.index);
+      said(copied && count(copied.exercises) - count(before) > 1 ? "Round copied" : "Set copied");
+      return null;
+    }
     case "set-type": setSetType(action.key, action.index, action.type); said(action.type === "warmup" ? "Made it a warm-up" : action.type === "drop" ? "Made it a drop set" : "Made it a working set"); return null;
     case "failure": setValue(action.key, action.index, "rir", 0); said("Taken to failure"); return null;
     case "delete-set": removeSet(action.key, action.index); said("Set deleted"); return null;

@@ -424,7 +424,8 @@ function setActs(exercise: DraftExercise, index: number): RowAct[] {
   const set = exercise.sets[index];
   if (!set) return [];
   const working: RowAct = { id: "working", icon: "dumbbell", label: "Working", about: "Make it a working set again", run: () => setSetType(exercise.key, index, "working") };
-  const acts: RowAct[] = [{ id: "duplicate", icon: "copy", label: "Copy", about: "The same numbers again, right after it", run: () => duplicateSet(exercise.key, index) }];
+  const round = groupOf(props.exercises, exercise.key).length > 1 && set.type !== "drop";
+  const acts: RowAct[] = [{ id: "duplicate", icon: "copy", label: "Copy", about: round ? "The whole round again, a set each" : "The same numbers again, right after it", run: () => duplicateSet(exercise.key, index) }];
   if (isWeights(exercise) && !exercise.timed) {
     acts.push(set.type === "warmup" ? working : { id: "warmup", icon: "flame", label: "Warm-up", about: "Make it a warm-up: it won't count", run: () => setSetType(exercise.key, index, "warmup") });
     if (set.type !== "warmup") acts.push(set.type === "drop" ? working : { id: "drop", icon: "stairs", label: "Drop", about: "Make it a drop set", run: () => setSetType(exercise.key, index, "drop") });

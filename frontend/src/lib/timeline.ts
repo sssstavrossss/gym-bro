@@ -9,7 +9,7 @@
 // on one branch with its exercises lettered. An exercise, or a superset, folds to its heading and opens in place.
 // This file lays it out; components/WorkoutTimeline.vue measures where the nodes landed and draws the rail.
 
-import { exerciseGroups, partHeading, type DraftExercise, type DraftSet, type SetField } from "./workout";
+import { exerciseGroups, partHeading, setRounds, type DraftExercise, type DraftSet, type SetField } from "./workout";
 
 export type RowState = "done" | "now" | "next";
 export type Lane = 0 | 1 | 2;
@@ -80,14 +80,12 @@ export function pastRests(exercises: readonly DraftExercise[], startedAt: string
   return ticks.length > 1 && ticks.every((at) => at >= from && at <= to);
 }
 
-/** A run's sets in the order they are done: one set of each exercise a round, A1, B1, A2, B2. */
-export function roundOrder(run: readonly DraftExercise[]): { exercise: DraftExercise; index: number }[] {
-  const rounds = Math.max(0, ...run.map((exercise) => exercise.sets.length));
-  const out: { exercise: DraftExercise; index: number }[] = [];
-  for (let round = 0; round < rounds; round++) {
-    for (const exercise of run) if (round < exercise.sets.length) out.push({ exercise, index: round });
-  }
-  return out;
+/**
+ * A run's sets in the order they are done, each with its round (`setRounds`): warm-ups first, then one set of each
+ * exercise a round, A1, B1, A2, B2, a drop set right after its set.
+ */
+export function roundOrder(run: readonly DraftExercise[]): { exercise: DraftExercise; index: number; round: number }[] {
+  return setRounds(run).flatMap((each, round) => each.sets.map(({ exercise, index }) => ({ exercise, index, round })));
 }
 
 /** The set to do next in the live workout: the first not ticked off, in the order sets are done. */
@@ -136,11 +134,12 @@ export function timelineRows(input: TimelineInput): TimelineRow[] {
     });
     // Rests between sets in the live workout; a clocked block keeps its own clock, a past workout its sets only.
     const pauses = (input.live || !!input.pastRests) && !run[0].timed;
-    let before: { exercise: DraftExercise; index: number } | null = null;
-    const setRows = (exercise: DraftExercise, index: number, lane: Lane) => {
+    // A rest comes between rounds: never between a superset's exercises, nor between a set and its drop set.
+    let before: { exercise: DraftExercise; index: number; round: number } | null = null;
+    const setRows = (exercise: DraftExercise, index: number, round: number, lane: Lane) => {
       const isNow = !!now && now.key === exercise.key && now.index === index;
-      const between = before && (run.length === 1 || before.index !== index) ? before : null;
-      before = { exercise, index };
+      const between = before && before.round !== round ? before : null;
+      before = { exercise, index, round };
       if (isNow && input.resting) {
         rows.push({ key: "rest", type: "rest", lane, state: "now", wide: pair || undefined });
         restShown = true;
@@ -166,14 +165,14 @@ export function timelineRows(input: TimelineInput): TimelineRow[] {
     if (!multi) {
       const exercise = run[0];
       rows.push(exerciseRow(exercise, 0));
-      if (open) exercise.sets.forEach((_, index) => setRows(exercise, index, 1));
+      if (open) for (const { index, round } of roundOrder(run)) setRows(exercise, index, round, 1);
       // Its own + at the end of the branch while it's going; a finished or folded one just merges.
       if (open && input.live && !done) rows.push(plus(exercise, 0));
       rows.push({ key: `merge:${head}`, type: "merge", lane: 0, state: done ? "done" : "next", head, open: input.live && !done ? true : undefined });
       return;
     }
     run.forEach((exercise, k) => rows.push(exerciseRow(exercise, k)));
-    if (open) for (const { exercise, index } of roundOrder(run)) setRows(exercise, index, laneOf(run.indexOf(exercise)));
+    if (open) for (const { exercise, index, round } of roundOrder(run)) setRows(exercise, index, round, laneOf(run.indexOf(exercise)));
     if (open && input.live && !done) run.forEach((exercise, k) => rows.push(plus(exercise, k)));
     if (pair) rows.push({ key: `knot:${head}`, type: "knot", lane: 1, state: done ? "done" : "next", head, wide: true });
     rows.push({ key: `merge:${head}`, type: "merge", lane: 0, state: done ? "done" : "next", head, open: input.live && !done ? true : undefined });

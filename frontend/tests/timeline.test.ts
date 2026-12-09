@@ -18,6 +18,14 @@ describe("the set to do", () => {
     expect(roundOrder([a, b]).map(({ exercise, index }) => `${exercise.key}${index}`)).toEqual(["a0", "b0", "a1", "b1", "b2"]);
   });
 
+  it("puts a superset's warm-ups before its first round, and a drop set straight after its set", () => {
+    const a = ex("a", [todo(40, 10, "warmup"), todo(80, 8), todo(80, 8), todo(64, 8, "drop")]);
+    const b = ex("b", [todo(60, 10), todo(60, 10)], { superset: true });
+    expect(roundOrder([a, b]).map(({ exercise, index, round }) => `${exercise.key}${index}@${round}`)).toEqual(["a0@0", "a1@1", "b0@1", "a2@2", "a3@2", "b1@2"]);
+    // The warm-up comes first, so it's the set to do.
+    expect(nextSet([a, b])).toEqual({ key: "a", index: 0 });
+  });
+
   it("is the first not ticked off, in the order sets are done", () => {
     const squat = ex("squat", [done(100, 5), done(100, 5)]);
     const curl = ex("curl", [done(14, 10), todo()]);
@@ -114,6 +122,11 @@ describe("the timeline's rows", () => {
     // Ticked, and the next set came without a rest running: over, with no length to show.
     expect(pause("pause:bench:1")).toMatchObject({ state: "done", seconds: null });
     expect(pause("pause:bench:2")).toMatchObject({ state: "next", seconds: null });
+  });
+
+  it("put no rest between a set and its drop set", () => {
+    const bench = ex("bench", [todo(80, 8), todo(64, 8, "drop"), todo(80, 8)]);
+    expect(keys([bench]).filter((key) => key.startsWith("set:") || key.startsWith("pause:"))).toEqual(["set:bench:0", "set:bench:1", "pause:bench:1", "set:bench:2"]);
   });
 
   it("put no rests in a past workout or on a clock", () => {

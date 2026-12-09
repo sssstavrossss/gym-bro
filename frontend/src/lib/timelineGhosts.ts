@@ -5,7 +5,7 @@
 // What a press can do is limited on purpose: a set stays in its exercise (delete it there and add one in the other
 // instead), and moves within it only as what it becomes (a warm-up first, a drop set after a set), never as a plain
 // reorder. An exercise moves between the others, joins a superset, or changes where it is.
-import { emptySet, exerciseGroups, type DraftExercise, type DraftSet, type SetType, type WorkoutPart } from "./workout";
+import { copySet, emptySet, exerciseGroups, roundOf, setRounds, type DraftExercise, type DraftSet, type SetType, type WorkoutPart } from "./workout";
 import { setLabels } from "./setEntry";
 import { moveExercise, setUnit, type MoveContext } from "./timelineMove";
 import { dropKg, type ToolId } from "./workoutTools";
@@ -194,13 +194,23 @@ class Builder {
     }
     return out;
   }
+  /** Copy in a superset is the whole round again (lib/workout.ts `copySet`); a drop set's copy is another drop set. */
+  private copyLabel(exercise: DraftExercise, index: number, word: string): string {
+    const run = this.runs.find((each) => each.includes(exercise)) ?? [exercise];
+    if (run.length < 2 || exercise.sets[index].type === "drop") return `Copy ${word} right after`;
+    const round = roundOf(this.exercises, exercise.key, index);
+    return round?.warmup ? "Copy the warm-up round · a set each" : "Copy the round · a set each";
+  }
+  private copyFocus(key: string, index: number): string {
+    return `set:${key}:${copySet(this.exercises, key, index)?.at ?? index + 1}`;
+  }
   /** What changes the held set where it is. Delete goes last, in red. */
   private setInPlace(exercise: DraftExercise, index: number): Ghost[] {
     const set = exercise.sets[index];
     const key = exercise.key;
     const own = `set:${key}:${index}`;
     const word = setWord(exercise.sets, index);
-    const out: Ghost[] = [{ id: "copy", tone: "act", icon: "copy", label: `Copy ${word} right after`, action: { do: "copy-set", key, index }, focus: `set:${key}:${index + 1}` }];
+    const out: Ghost[] = [{ id: "copy", tone: "act", icon: "copy", label: this.copyLabel(exercise, index, word), action: { do: "copy-set", key, index }, focus: this.copyFocus(key, index) }];
     if (this.weights(exercise)) {
       const prev = exercise.sets[index - 1];
       if (set.type === "working" && prev && prev.type !== "warmup") {
@@ -333,20 +343,36 @@ class Builder {
   }
 
   // ---- The Set tool: every exercise open, a ghost after each set (a copy of the one it lands after) ----
+  // A copy goes after its round (lib/workout.ts `copySet`), so a set followed by its drop set has its ghost after the
+  // drop; in a superset a ghost copies the whole round, under the round's first exercise.
   forSetTool(): GhostItem[] {
     const out: GhostItem[] = [];
     for (const run of this.runs) {
       out.push(...this.runHead(run));
+      const rounds = setRounds(run);
+      const roundAt = (exercise: DraftExercise, i: number) => rounds.findIndex((round) => round.sets.some((one) => one.exercise === exercise && one.index === i));
       for (const exercise of run) {
         const lane = run.length > 1;
         out.push(this.head(exercise));
-        exercise.sets.forEach((_, i) => {
+        exercise.sets.forEach((set, i) => {
           out.push(this.set(exercise, i, lane));
           const last = i === exercise.sets.length - 1;
+          const next = exercise.sets[i + 1];
+          let label: string;
+          if (set.type === "drop") label = last ? `One more drop set of ${this.nameOf(exercise)}` : "A drop set here · a copy of the drop set";
+          else if (next?.type === "drop") return;
+          else if (!lane) label = last ? `One more set of ${this.nameOf(exercise)}` : `A set here · a copy of ${setWord(exercise.sets, i)}`;
+          else {
+            // One ghost a round: under its first exercise's last set in it.
+            const r = roundAt(exercise, i);
+            const round = rounds[r];
+            if (!round || round.sets[0].exercise !== exercise) return;
+            const work = rounds.slice(0, r + 1).filter((each) => !each.warmup).length;
+            label = round.warmup ? "A warm-up round here · a set each" : r === rounds.length - 1 ? "One more round · a set each" : `A round here · a copy of round ${work}`;
+          }
           out.push(this.item({
             id: `add:${exercise.key}:${i}`, tone: last ? "act" : "move", icon: "plus", slim: !last,
-            label: last ? `One more set of ${this.nameOf(exercise)}` : `A set here · a copy of ${setWord(exercise.sets, i)}`,
-            action: { do: "copy-set", key: exercise.key, index: i }, focus: `set:${exercise.key}:${i + 1}`,
+            label, action: { do: "copy-set", key: exercise.key, index: i }, focus: this.copyFocus(exercise.key, i),
           }, lane));
         });
       }
