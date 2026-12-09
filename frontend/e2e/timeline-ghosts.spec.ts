@@ -224,7 +224,7 @@ test("a tray pick can join an exercise as a superset, from the frame round it", 
   await pick.click();
   const ghosts = page.locator("[data-ghosts]");
   const join = ghosts.locator('[data-ghost="join:0"]');
-  await expect(join).toContainText("Superset with Barbell Bench Press - Medium Grip");
+  await expect(join).toHaveText(/Superset with Barbell Bench Press$/);
   await join.click();
   await expect(ghosts).toHaveCount(0);
   await expect(toast(page, /^Superset: Barbell Bench Press - Medium Grip \+ /)).toBeVisible();

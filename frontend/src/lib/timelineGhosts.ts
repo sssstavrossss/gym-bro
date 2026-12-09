@@ -7,6 +7,7 @@
 // reorder. An exercise moves between the others, joins a superset, or changes where it is.
 import { copySet, emptySet, exerciseGroups, roundOf, setRounds, type DraftExercise, type DraftSet, type SetType, type WorkoutPart } from "./workout";
 import { setLabels } from "./setEntry";
+import { shortExercise } from "./copyDay";
 import { moveExercise, setUnit, type MoveContext } from "./timelineMove";
 import { dropKg, type ToolId } from "./workoutTools";
 
@@ -141,6 +142,8 @@ class Builder {
   }
 
   private nameOf = (exercise: DraftExercise) => this.context.nameOf(exercise.exerciseId);
+  /** "Barbell Bench Press", for a join's label, which names every exercise it joins. */
+  private shortOf = (exercise: DraftExercise) => shortExercise(this.nameOf(exercise));
   private weights = (exercise: DraftExercise) => this.context.measureOf(exercise.exerciseId) === "weight_reps" && !exercise.timed;
 
   private runHead(run: DraftExercise[], held = false): GhostItem[] {
@@ -274,7 +277,7 @@ class Builder {
         // A run it can join gets a frame, with the join as a ghost inside it, at its end.
         const verdict = moveExercise(this.exercises, { key, whole, at: o, join: true }, this.context);
         const join: Ghost | null = verdict.ok && rest
-          ? { id: `join:${o}`, tone: "join", icon: "link", label: `${verdict.ask?.action ?? (rest.length + (whole ? fromRun.length : 1) > 2 ? "Circuit" : "Superset")} with ${rest.map(this.nameOf).join(" + ")}`, action: { do: "take", exercises: verdict.exercises, said: verdict.ask?.action ?? "Joined" }, focus: `ex:${key}` }
+          ? { id: `join:${o}`, tone: "join", icon: "link", label: `${verdict.ask?.action ?? (rest.length + (whole ? fromRun.length : 1) > 2 ? "Circuit" : "Superset")} with ${rest.map(this.shortOf).join(" + ")}`, action: { do: "take", exercises: verdict.exercises, said: verdict.ask?.action ?? "Joined" }, focus: `ex:${key}` }
           : null;
         out.push({ kind: "frame", id: `frame:${o}`, items: rows, join, own: false });
       }
@@ -347,7 +350,7 @@ class Builder {
     };
     runs.forEach((run, at) => {
       gap(at);
-      const names = run.map(this.nameOf).join(" + ");
+      const names = run.map(this.shortOf).join(" + ");
       const kind = run.length > 1 ? "circuit" : "superset";
       const join: Ghost | null = this.canTakeNew(run, pick)
         ? {

@@ -141,6 +141,10 @@ describe("tools tapped", () => {
     const picked = timelineGhosts(workout(), { kind: "tool", tool: "exercise", pick: "curl" }, context);
     expect(byId(picked, "join:1").label).toBe("Superset with Row");
     expect(byId(picked, "join:2").action).toEqual({ do: "add-exercise", before: null, part: null, join: true, pick: "curl" });
+    // Short names, as on Copy a day: the grip or variant after " - " dropped, Dumbbell as DB.
+    const long: GhostContext = { ...context, nameOf: (id) => (id === "bench" ? "Barbell Bench Press - Medium Grip" : id === "row" ? "Dumbbell Row" : id) };
+    expect(byId(timelineGhosts(workout(), { kind: "tool", tool: "exercise", pick: "curl" }, long), "join:0").label).toBe("Superset with Barbell Bench Press");
+    expect(byId(timelineGhosts(workout(), { kind: "exercise", key: "press" }, long), "join:1").label).toBe("Superset with DB Row");
     // Not one it's in already, one started, one on a clock, or the warm-up.
     const started = workout();
     started[0].sets[0].doneAt = "2026-12-09T10:00:00Z";
