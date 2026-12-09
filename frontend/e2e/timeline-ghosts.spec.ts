@@ -138,3 +138,30 @@ test("Pause holds the clock and the ticks; everything else can still change, and
   await workout.locator("[data-log-set]").first().click();
   await expect(workout.locator("[data-set][data-done]")).toHaveCount(2);
 });
+
+test("before the first tick, warm-ups can go in and Start starts the clock", async ({ page }) => {
+  const workout = await benchWorkout(page);
+  const sets = workout.locator(`[data-set][data-exercise="${BENCH}"]`);
+  await expect(workout.locator("[data-workout-status]")).toHaveText(/^Starts with your first set/);
+  const heading = workout.getByRole("button", { name: /^Barbell Bench Press - Medium Grip \d+ sets$/ });
+  const count = await sets.count();
+  await expect(heading).toHaveAccessibleName(`Barbell Bench Press - Medium Grip ${count} sets`);
+
+  // No weight typed in yet (only hints), and still the Warm-up tool has a ghost on the exercise.
+  await toTools(page);
+  await page.locator('[data-tool="warmup"]').click();
+  const ghosts = page.locator("[data-ghosts]");
+  await ghosts.locator('[data-ghost^="warm:"]').click();
+  await expect(ghosts).toHaveCount(0);
+  // The Warm-up tool leaves the exercises folded: one warm-up more on its heading (no weight to ramp up to yet).
+  await expect(heading).toHaveAccessibleName(`Barbell Bench Press - Medium Grip ${count + 1} sets`);
+  // Nothing ticked, so not started yet: Start is where End will be.
+  await expect(workout.locator("[data-workout-pause]")).toHaveCount(0);
+
+  await workout.locator("[data-workout-start]").click();
+  await expect(workout.locator("[data-workout-start]")).toHaveCount(0);
+  await expect(workout.locator("[data-workout-end-now]")).toBeVisible();
+  await expect(workout.locator("[data-workout-pause]")).toBeVisible();
+  await expect(workout.locator("[data-workout-status]")).not.toHaveText(/^Starts with your first set/);
+  await expect(workout.locator("[data-workout-times-chip]")).not.toHaveText(/Set start$/);
+});

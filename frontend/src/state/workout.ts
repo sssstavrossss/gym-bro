@@ -620,8 +620,16 @@ export function startClock(key: string, now = new Date()): void {
   save();
 }
 
+/** Start on the sheet: the live workout's clock starts now, before a set is ticked off (warm-ups to add, say). */
+export function startNow(now = new Date()): void {
+  const active = workout.active;
+  if (!active || active.startedAt) return;
+  startClockOnFirstSet(active, now);
+  save();
+}
+
 /**
- * The live workout's clock starts with its first set ticked off (or a block's clock started), unless a start was set
+ * The live workout's clock starts with Start, or its first set ticked off (or a block's clock started), unless a start was set
  * by hand: until then it says "Not started", so it can be put together ahead and done later. Its day is the day it starts.
  */
 function startClockOnFirstSet(active: DraftWorkout, now: Date): void {

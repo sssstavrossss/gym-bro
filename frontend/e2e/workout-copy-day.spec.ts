@@ -137,7 +137,7 @@ test("Done already: a workout not started becomes one logged afterwards, copies 
   // Opened live and not started, the other kind is a tap away; End says what starts it.
   await page.getByRole("button", { name: "Empty workout" }).click();
   const live = page.getByRole("dialog", { name: "Workout" });
-  await expect(live.locator("[data-workout-wait]")).toHaveText(/Tick a set to start/);
+  await expect(live.locator("[data-workout-start]")).toHaveText(/Start/);
   await live.locator("[data-log-as-past]").click();
 
   // Logged afterwards: it says so at the top and what Save keeps at the bottom; no clock.
