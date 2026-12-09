@@ -3,14 +3,14 @@ import { computed, onBeforeUnmount, onMounted, reactive, watch } from "vue";
 import Icon from "./Icon.vue";
 import NumberStrip from "./NumberStrip.vue";
 import EffortPad from "./EffortPad.vue";
-import { measureFields, setHints, type DraftExercise, type SetField } from "../lib/workout";
+import { measureFields, type DraftExercise, type SetField } from "../lib/workout";
 import { setName } from "../lib/setEntry";
 import { dialSpec, dialText, fieldDial, loadMeaning, type DialSpec } from "../lib/dial";
 import { FIELD_CAPTIONS } from "../lib/timeline";
 import {
   aimText, applyFast, fastColumns, fastGrid, kgText, lastTimeSet, liveLine, SET_DOCK, stripHint, type DockValues, type Fast, type SetPicker,
 } from "../lib/setDock";
-import { exerciseHint, exerciseItem, pickValue, toggleDone, workout } from "../state/workout";
+import { exerciseItem, hintsFor, pickValue, toggleDone, workout } from "../state/workout";
 import { chooseSetPicker, setPicker } from "../state/setPicker";
 import { onDockFlush } from "../state/setDock";
 
@@ -32,7 +32,7 @@ const name = computed(() => item.value?.name ?? props.exercise.exerciseId);
 const setOf = computed(() => `${setWord.value} of ${props.exercise.sets.length}`);
 /** Logged already: the dock only changes its numbers, and **Done** goes back to the set to do. Any other set logs. */
 const ticked = computed(() => !!set.value?.doneAt);
-const hints = computed(() => setHints(props.exercise, props.index, workout.previous[props.exercise.exerciseId]?.sets ?? [], exerciseHint(props.exercise)));
+const hints = computed(() => hintsFor(props.exercise, props.index));
 /** What the set shows for a field: what's picked, else its hint. */
 const shown = (field: SetField) => set.value?.[field] ?? hints.value[field];
 

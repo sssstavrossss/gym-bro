@@ -14,7 +14,8 @@ import WorkoutDone from "./WorkoutDone.vue";
 import CappedList from "./CappedList.vue";
 import SetDock from "./SetDock.vue";
 import CopyDay from "./CopyDay.vue";
-import { clockTime, shortDay, timesLabel, undoneSets, workoutStatus, type WorkoutPart } from "../lib/workout";
+import PastTimes from "./PastTimes.vue";
+import { clockTime, pastLines, shortDay, timesLabel, undoneSets, workoutStatus, type WorkoutPart } from "../lib/workout";
 import { todayInZone } from "../lib/dates";
 import { loadExercises } from "../state/exercises";
 import { deviceTimeZone } from "../state/profile";
@@ -29,6 +30,7 @@ import {
   exerciseItem,
   finishWorkout,
   forgetQuickTimes,
+  logActiveAsPast,
   placeExercise,
   quickTimes,
   repeatWorkout,
@@ -167,12 +169,10 @@ watch(open, (shown) => {
   void loadDescribe();
   tick();
   timer = window.setInterval(tick, 1000);
-  // A live workout opens on its timeline, an empty one too (Quick start, README *Logging a workout*). With none, or a
-  // past one still empty (Log past), it opens on Add exercise.
-  view.value = active.value && !past.value ? "log" : !current.value || !current.value.exercises.length ? "add" : "log";
-  // A past workout opened empty (Log past) starts on Add exercise with its day and Save behind it.
+  // A workout opens on its timeline, live or past, an empty one too (Quick start, Log past: README *Logging a
+  // workout*), with Copy a day under it. With none, it opens on Add exercise.
+  view.value = current.value ? "log" : "add";
   trail.clear();
-  if (view.value === "add" && past.value) trail.leave("log");
   // Train's start card can open it on Describe a workout (once; the next open is the usual one).
   if (ui.workoutView === "describe" && !past.value) {
     workoutDescribe.error = "";
@@ -379,13 +379,19 @@ function logFood() {
   closeSummary();
   openFood("search", day);
 }
+const NOT_STARTED_TAP = "Tick off a set and the workout starts.";
 const pastTitle = computed(() => (past.value?.isNew ? "Log a workout" : "Edit workout"));
 const swapTitle = computed(() => `Swap ${swapping.value ? exerciseItem(swapping.value.exerciseId)?.name ?? "exercise" : "exercise"}`);
 const label = computed(() => (showSummary.value ? "Workout done" : reviewing.value ? doneName.value : view.value === "add" ? "Add exercise" : view.value === "describe" ? "Describe a workout" : view.value === "swap" ? swapTitle.value : past.value ? pastTitle.value : active.value?.name ?? "Workout"));
 
-function setPastDate(event: Event) {
-  const value = (event.target as HTMLInputElement).value;
-  if (past.value && /^\d{4}-\d{2}-\d{2}$/.test(value)) past.value.draft.date = value;
+/** A workout logged afterwards: what it is, and what Save keeps. */
+const pastSays = computed(() => (past.value ? pastLines(past.value.draft) : null));
+/** "Done this one already?": a quick workout not started yet becomes one logged afterwards, with what's in it. */
+const canLogAsPast = computed(() => !!active.value && !active.value.startedAt && !active.value.plan && !past.value);
+function logAsPast() {
+  hideDock();
+  timesOpen.value = false;
+  if (logActiveAsPast()) view.value = "log";
 }
 
 async function savePastNow() {
@@ -415,23 +421,23 @@ watch(() => [active.value?.id, active.value?.startedAt] as const, ([id, started]
   if (id && id === idBefore && started && !startedBefore) toast(`Started ${clockTime(started)}, with your first set`);
 });
 // ---- The set dock (README, *Logging a workout*) ----
-/** The set the dock is on, while the live workout's timeline shows. */
+/** The set the dock is on, while the workout's timeline shows (live, or logged afterwards). */
 const dockSet = computed(() => {
-  const current = active.value;
-  if (!current || past.value || !setDock.key) return null;
-  const exercise = current.exercises.find((each) => each.key === setDock.key);
+  const open = current.value;
+  if (!open || !setDock.key || reviewing.value) return null;
+  const exercise = open.exercises.find((each) => each.key === setDock.key);
   return exercise && exercise.sets[setDock.index] ? { exercise, index: setDock.index } : null;
 });
 /** The dock is up: the tools, Discard and End wait under it, until ⌄ (or a tap on its set) hides it. */
 const dockShown = computed(() => !!dockSet.value && view.value === "log" && !showSummary.value && !confirming.value && !showPicker.value);
-const nowSet = computed(() => (active.value ? nextSet(active.value.exercises) : null));
+const nowSet = computed(() => (current.value ? nextSet(current.value.exercises) : null));
 const nowKey = computed(() => (nowSet.value ? `${nowSet.value.key}:${nowSet.value.index}` : ""));
 const dockIsNow = computed(() => !!dockSet.value && nowKey.value === `${dockSet.value.exercise.key}:${dockSet.value.index}`);
 const dockRef = ref<InstanceType<typeof SetDock> | null>(null);
 // A new workout starts with the dock hidden; one ended or discarded takes it away.
-watch(() => active.value?.id ?? null, (id, before) => { if (id !== before) hideDock(); });
+watch(() => current.value?.id ?? null, (id, before) => { if (id !== before) hideDock(); });
 // The set it was on gone (deleted, swapped out): it goes to the set to do, or hides.
-watch(() => !!setDock.key && !dockSet.value && !!active.value && !past.value, (lost) => { if (lost) toNow(); });
+watch(() => !!setDock.key && !dockSet.value && !!current.value && !reviewing.value, (lost) => { if (lost) toNow(); });
 // It follows the workout: after the set it was on is logged, the next one (the next exercise's first, after an
 // exercise's last); after the workout's last set it hides.
 watch(nowKey, (next, before) => {
@@ -548,8 +554,8 @@ watch(() => showTools.value, (on) => { if (!on) carrying.value = false; });
       </div>
       <div v-else-if="past" class="row hdr">
         <span class="col grow g2">
-          <h2 class="t-head m0">{{ pastTitle }}</h2>
-          <span class="t-capn c2">{{ shortDay(past.draft.date) }}</span>
+          <h2 class="t-head m0">{{ past.isNew && past.draft.name ? past.draft.name : pastTitle }}</h2>
+          <span class="row g4 t-capn c2" data-past-status><Icon name="cal" :size="12" /> {{ pastSays?.status }}</span>
         </span>
         <button type="button" class="cbtn" aria-label="Close" @click="closeSheet"><Icon name="x" :size="18" /></button>
       </div>
@@ -587,10 +593,7 @@ watch(() => showTools.value, (on) => { if (!on) carrying.value = false; });
     <SwapList v-else-if="view === 'swap' && swapping" :key="swapping.key" :exercise-id="swapping.exerciseId" @pick="swapTo" />
 
     <div v-else-if="past" class="col body" data-past-workout>
-      <label class="field row day">
-        <span class="t-label c2 grow">Day</span>
-        <input class="t-body" type="date" :value="past.draft.date" :max="today" min="2000-01-01" aria-label="Day of the workout" data-no-autofocus @change="setPastDate" />
-      </label>
+      <PastTimes />
       <p v-if="pastError" class="t-label m0" role="alert">{{ pastError }}</p>
       <div v-if="workoutDescribe.unmatched" class="well row unmatched" role="status" data-describe-unmatched>
         <span class="t-label grow">{{ workoutDescribe.unmatched }}</span>
@@ -600,6 +603,7 @@ watch(() => showTools.value, (on) => { if (!on) carrying.value = false; });
         ref="timeline" :exercises="past.draft.exercises" :live="false" :now="now" :started-at="past.draft.startedAt" :ended-at="past.draft.endedAt" :day="past.draft.date"
         @add="go('add')" @swap="startSwap"
       />
+      <CopyDay v-if="past.isNew && !past.draft.exercises.length" @menu="(at, sections) => timeline?.openMenu(at, 'Copy a day', sections)" />
     </div>
 
     <div v-else-if="active" class="col body">
@@ -614,6 +618,12 @@ watch(() => showTools.value, (on) => { if (!on) carrying.value = false; });
       />
       <!-- Empty: the days it can be copied from, in the room the timeline leaves (README, *Copy a day*) -->
       <CopyDay v-if="!active.exercises.length" @menu="(at, sections) => timeline?.openMenu(at, 'Copy a day', sections)" />
+      <!-- Not started: the other kind of workout is a tap away, keeping what's in it -->
+      <button v-if="canLogAsPast" type="button" class="row aspast" data-log-as-past @click="logAsPast">
+        <Icon name="cal" :size="16" class="c2" />
+        <span class="t-label grow">Done this one already? <b>Log it with its day</b></span>
+        <Icon name="right" :size="14" class="c3" />
+      </button>
     </div>
 
     <template v-if="doneDraft" #footer>
@@ -643,9 +653,21 @@ watch(() => showTools.value, (on) => { if (!on) carrying.value = false; });
       </div>
     </template>
     <template v-else-if="past && view === 'log'" #footer>
-      <div class="row pastacts">
-        <button v-if="!past.isNew" type="button" class="btn secondary t-bodys" :disabled="workout.saving" @click="deletePastNow"><Icon name="trash" :size="16" /> Delete</button>
-        <button type="button" class="btn primary t-bodys grow" :disabled="workout.saving" @click="savePastNow">Save</button>
+      <div class="toolfoot">
+        <SetDock
+          v-if="dockShown && dockSet" ref="dockRef" :exercise="dockSet.exercise" :index="dockSet.index" :now="dockIsNow"
+          @hide="hideDock" @centre="centreDock" @logged="dockLogged" @done="toNow"
+        />
+        <div v-show="!dockShown" class="col pastfoot">
+          <span class="t-capn c2 footline" data-past-foot>{{ pastSays?.foot }}</span>
+          <div class="row pastacts">
+            <button v-if="!past.isNew" type="button" class="btn secondary t-bodys" :disabled="workout.saving" @click="deletePastNow"><Icon name="trash" :size="16" /> Delete</button>
+            <button v-else type="button" class="btn secondary t-bodys" aria-label="Discard" data-past-discard @click="closeSheet"><Icon name="trash" :size="16" /></button>
+            <button type="button" class="btn primary t-bodys grow" :disabled="workout.saving" data-past-save @click="savePastNow">
+              <Icon name="check" :size="16" :sw="3" /> <span class="tnum">{{ pastSays?.save }}</span>
+            </button>
+          </div>
+        </div>
       </div>
     </template>
     <template v-else-if="active && view === 'log'" #footer>
@@ -683,8 +705,12 @@ watch(() => showTools.value, (on) => { if (!on) carrying.value = false; });
         />
         <div v-show="!dockShown" class="row endacts" data-workout-end>
           <button type="button" class="btn secondary t-bodys" data-workout-discard @click="discard"><Icon name="trash" :size="16" /> Discard</button>
-          <button type="button" class="btn primary t-bodys fill" :disabled="workout.saving" data-workout-end-now @click="finish()">
+          <button v-if="active.startedAt" type="button" class="btn primary t-bodys fill" :disabled="workout.saving" data-workout-end-now @click="finish()">
             <span class="tnum">{{ endWhen ? `${endLabel} · ${endWhen}` : endLabel }}</span>
+          </button>
+          <!-- Not started: nothing to end yet, and the button says what starts it -->
+          <button v-else type="button" class="btn secondary t-bodys fill" data-workout-wait @click="toast(NOT_STARTED_TAP)">
+            <Icon name="play" :size="14" /> Tick a set to start
           </button>
         </div>
       </div>
@@ -716,6 +742,12 @@ html.dt-xl .endacts .btn { flex-basis: 100%; }
 .dfoot { gap: var(--space-m); }
 .dleft { margin: calc(var(--space-s) - var(--space-m)) 0 0; text-align: center; }
 .pastacts { gap: var(--space-s); flex-wrap: nowrap; }
+.pastfoot { gap: var(--space-xs); }
+/* Always a line over Save, so nothing moves as sets are ticked. */
+.footline { text-align: center; min-height: 1.4em; }
+.g4 { gap: 4px; align-items: center; }
+.aspast { gap: var(--space-s); align-items: center; width: 100%; min-height: var(--control-hit); padding: 0 var(--space-m); border: 0; border-radius: var(--radius-m, 12px); background: var(--color-surface-2); color: inherit; text-align: left; }
+.aspast b { font-weight: 600; }
 .pastacts .btn.grow { flex: 1 1 0; }
 .body .day.row { flex-wrap: nowrap; gap: var(--space-s); }
 .day input { flex: none; background: none; border: 0; color: var(--text-primary); color-scheme: dark; min-height: var(--control-hit); text-align: right; }

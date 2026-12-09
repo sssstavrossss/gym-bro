@@ -77,16 +77,18 @@ test("A first visit: start a workout, make a plan, explore by body area, and log
   await expect(page.locator("[data-workout-card]")).toHaveCount(0);
   await expect(page.locator("[data-start-workout]")).toBeVisible();
 
-  // Log past from History; once saved, it shows there and Import stops asking if you trained before.
+  // Done already, under Quick start; once saved, it shows in History and Import stops asking if you trained before.
   const history = page.locator("[data-workout-history]");
-  await history.getByRole("button", { name: "Log past" }).click();
+  await expect(page.locator("[data-start-past]")).toContainText("Done already");
+  await page.locator("[data-start-log-past]").click();
+  const log = page.getByRole("dialog", { name: "Log a workout" });
+  await log.locator("[data-timeline-add]").click();
   const add = page.getByRole("dialog", { name: "Add exercise" });
   await add.getByLabel("Search exercises").fill("plank");
   await add.locator('[data-exercise="plank"]:visible').click();
-  const log = page.getByRole("dialog", { name: "Log a workout" });
   await pick(page, log.getByLabel("Set 1, Time"), 100);
   await log.getByRole("button", { name: "Set 1 done" }).click();
-  await log.getByRole("button", { name: "Save", exact: true }).click();
+  await log.locator("[data-past-save]").click();
   await expect(log).toHaveCount(0);
   await expect(history).toContainText("Plank");
   await expect(page.locator("[data-history-empty]")).toHaveCount(0);

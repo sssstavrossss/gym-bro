@@ -17,6 +17,7 @@ import {
   restSeconds,
   roundDone,
   toggleSuperset as joinNext,
+  atLocal,
   withoutExercise,
   setHints,
   startingSets,
@@ -329,10 +330,10 @@ export interface Copied {
  * when there's no live workout (or another started while the day was read).
  */
 export async function copyDay(source: RepeatSource): Promise<Copied | null> {
-  const active = workout.active;
+  const active = editing();
   if (!active) return null;
   const from = await readRepeat(source);
-  if (workout.active !== active) return null;
+  if (editing() !== active) return null;
   const have = new Set(active.exercises.map((exercise) => exercise.exerciseId));
   const added = repeated(from.exercises, have);
   const skipped = new Set(from.exercises.map((exercise) => exercise.exerciseId).filter((id) => have.has(id))).size;
@@ -345,7 +346,7 @@ export async function copyDay(source: RepeatSource): Promise<Copied | null> {
  * into one with exercises the main ones go in after them, any already there left out.
  */
 export function copyPlanDay(next: UpNext): Copied | null {
-  const active = workout.active;
+  const active = editing();
   if (!active) return null;
   const have = new Set(active.exercises.map((exercise) => exercise.exerciseId));
   // Into exercises already there, the day's own warm-up moves and stretches stay out: they'd land mid-workout.
@@ -353,7 +354,8 @@ export function copyPlanDay(next: UpNext): Copied | null {
   const added = all.filter((exercise) => !have.has(exercise.exerciseId));
   if (added[0]?.superset) added[0] = { ...added[0], superset: false };
   const skipped = new Set(all.filter((exercise) => have.has(exercise.exerciseId)).map((exercise) => exercise.exerciseId)).size;
-  const plan = !active.exercises.length && !active.plan ? { workoutId: next.workout.id, position: next.position } : null;
+  // Only a live workout becomes the plan's: a past one is saved as it is, off the plan.
+  const plan = active === workout.active && !active.exercises.length && !active.plan ? { workoutId: next.workout.id, position: next.position } : null;
   const copied = putIn(active, added, skipped, next.workout.name, plan);
   for (const exercise of added) {
     if (exercise.timed) fitEmom(active, exercise.key);
@@ -375,7 +377,7 @@ function putIn(active: DraftWorkout, added: DraftExercise[], skipped: number, na
     added: added.length,
     skipped,
     undo: () => {
-      if (workout.active !== active) return;
+      if (editing() !== active) return;
       active.exercises = before.exercises;
       active.name = before.name;
       active.plan = before.plan;
@@ -431,6 +433,12 @@ export async function swapExercise(key: string, exerciseId: string): Promise<str
 /** The workout the sheet is editing: a past one when open, else the live one. */
 function editing(): DraftWorkout | null {
   return workout.past?.draft ?? workout.active;
+}
+
+/** A set's grey numbers: last time's, and in a live workout today's suggestion. What a tick takes, and what the dock shows. */
+export function hintsFor(exercise: DraftExercise, index: number): ReturnType<typeof setHints> {
+  const live = !workout.past && editing() === workout.active;
+  return setHints(exercise, index, workout.previous[exercise.exerciseId]?.sets ?? [], live ? exerciseHint(exercise) : null);
 }
 
 function find(key: string): DraftExercise | undefined {
@@ -790,7 +798,7 @@ export function toggleDone(key: string, index: number, now = new Date()): void {
   if (!active || !exercise || !set) return;
   const fields = measureFields(item?.measure ?? "weight_reps");
   const live = active === workout.active;
-  const hints = setHints(exercise, index, workout.previous[exercise.exerciseId]?.sets ?? [], live ? exerciseHint(exercise) : null);
+  const hints = hintsFor(exercise, index);
   const next = toggleSet(set, hints, fields, now);
   exercise.sets[index] = next;
   if (!live) return;
@@ -1085,6 +1093,30 @@ export function newPast(date?: string): void {
     draft: { id: newId(), date: date && date <= now ? date : now, startedAt: null, endedAt: null, name: null, exercises: [], restEndsAt: null, restFor: 0 },
     isNew: true,
   };
+}
+
+/**
+ * "Done this one already?": a quick workout not started yet becomes a past one (Log a workout) on today, with what's
+ * in it and its ticks; no clock and no rests. Not a plan's workout: a past one is saved off the plan.
+ */
+export function logActiveAsPast(): boolean {
+  const active = workout.active;
+  if (!active || active.startedAt || active.plan) return false;
+  workout.past = { draft: { ...active, date: today(), startedAt: null, endedAt: null, restEndsAt: null, restFor: 0 }, isNew: true };
+  workout.active = null;
+  save();
+  return true;
+}
+
+/** A past workout's times: from and to on its day ("HH:MM"; to before from is past midnight), or none. */
+export function setPastTimes(from: string | null, to: string | null): void {
+  const draft = workout.past?.draft;
+  if (!draft) return;
+  const start = from ? atLocal(draft.date, from) : null;
+  let end = start && to ? atLocal(draft.date, to) : null;
+  if (start && end && Date.parse(end) <= Date.parse(start)) end = new Date(Date.parse(end) + 86_400_000).toISOString();
+  draft.startedAt = start;
+  draft.endedAt = end;
 }
 
 export function closePast(): void {

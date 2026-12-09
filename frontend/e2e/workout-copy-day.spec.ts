@@ -125,3 +125,50 @@ test("A workout put together ahead stays ready on Train until its first set", as
   await expect(going).toContainText("Workout in progress");
   await expect(going.getByRole("button", { name: "Resume" })).toBeVisible();
 });
+
+test("Done already: a workout not started becomes one logged afterwards, copies a day, logs on the dock, and saves to History", async ({ page }) => {
+  await page.goto("/");
+  const oid = await setup(page);
+  await page.goto("/train");
+  // Quick start is the live one; Done already under it in the same shape.
+  await expect(page.locator("[data-start-workout]")).toContainText("Live, as you go");
+  await expect(page.locator("[data-start-past]")).toContainText("Log a workout with its day and times");
+
+  // Opened live and not started, the other kind is a tap away; End says what starts it.
+  await page.getByRole("button", { name: "Empty workout" }).click();
+  const live = page.getByRole("dialog", { name: "Workout" });
+  await expect(live.locator("[data-workout-wait]")).toHaveText(/Tick a set to start/);
+  await live.locator("[data-log-as-past]").click();
+
+  // Logged afterwards: it says so at the top and what Save keeps at the bottom; no clock.
+  const log = page.getByRole("dialog", { name: "Log a workout" });
+  await expect(log.locator("[data-past-status]")).toHaveText("Done before · tick the sets you did");
+  await expect(log.locator("[data-past-times]")).toContainText("Today");
+  await log.locator("[data-copy-row]").first().click();
+  await expect(page.getByText("Copied Push day · 2 exercises")).toBeVisible();
+  await expect(log.locator("h2")).toHaveText("Push day");
+  await expect(log.locator("[data-past-status]")).toHaveText("Done before · 0 of 3 sets ticked");
+  await expect(log.locator("[data-past-foot]")).toHaveText("Tick each set you did. Only ticked sets are saved.");
+
+  // A tap on a set docks it; Log takes last time's numbers, with no clock started and no rest.
+  const benchSets = log.locator(`[data-set][data-exercise="${bench}"]`);
+  await benchSets.first().locator("[data-cell]").first().click();
+  const dock = log.locator("[data-set-panel]");
+  await expect(dock.locator("[data-dock-name]")).toHaveText(/Barbell Bench Press/);
+  await dock.locator("[data-dock-log]").click();
+  await expect(benchSets.first()).toHaveAttribute("data-done", "");
+  await expect(benchSets.first().locator('[data-cell$="-kg"]')).toContainText("80");
+  await expect(page.getByText(/^Started /)).toHaveCount(0);
+  await dock.locator("[data-dock-log]").click();
+  await expect(log.locator("[data-past-status]")).toHaveText("Done before · 2 of 3 sets ticked");
+  await dock.locator("[data-dock-hide]").click();
+  await expect(log.locator("[data-past-foot]")).toHaveText("1 not ticked is left out");
+  await log.locator("[data-past-save]").click();
+  await expect(log).toHaveCount(0);
+
+  const today = await page.evaluate(() => new Intl.DateTimeFormat("en-CA", { year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date()));
+  const list = await page.request.get(`/api/workouts?from=${today}&to=${today}`, { headers: headers(oid) });
+  const saved = (await list.json()).workouts as { name: string | null; exercises: string[] }[];
+  expect(saved.map((each) => [each.name, each.exercises])).toEqual([["Push day", [bench]]]);
+  await expect(page.locator("[data-workout-card]")).toHaveCount(0);
+});

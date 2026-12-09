@@ -175,8 +175,11 @@ test("History: open a past workout to edit it, delete it with Undo, and log one 
   await review.locator("[data-done-edit]").click();
   const sheet = page.getByRole("dialog", { name: "Edit workout" });
   await expect(sheet.locator("[data-past-workout]")).toBeVisible();
+  await expect(sheet.locator("[data-past-status]")).toHaveText("Done before · 2 of 2 sets ticked");
   await sheet.getByRole("button", { name: "Set 2 done" }).click();
-  await sheet.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(sheet.locator("[data-past-foot]")).toHaveText("1 not ticked is left out");
+  await expect(sheet.locator("[data-past-save]")).toHaveText("Save 1 set to History");
+  await sheet.locator("[data-past-save]").click();
   await expect(sheet).toHaveCount(0);
   await expect(row).toContainText("Barbell Squat · 1 set · 500 kg");
 
@@ -188,8 +191,13 @@ test("History: open a past workout to edit it, delete it with Undo, and log one 
   await page.locator(".toast").getByRole("button", { name: "Undo" }).click();
   await expect(row).toContainText("1 set");
 
-  // Log past: a new workout on a day of your choosing.
+  // Log past: a new workout on a day of your choosing. It opens on its timeline, saying what it is; its + opens Add
+  // exercise.
   await history.getByRole("button", { name: "Log past" }).click();
+  const log = page.getByRole("dialog", { name: "Log a workout" });
+  await expect(log.locator("[data-past-status]")).toHaveText("Done before · tick the sets you did");
+  await expect(log.locator("[data-past-foot]")).toHaveText("Add what you did, or copy a day");
+  await log.locator("[data-timeline-add]").click();
   const add = page.getByRole("dialog", { name: "Add exercise" });
   // Only the exercises scroll, like Add food: the sheet itself has nothing to scroll, and each muscle group's page
   // scrolls on its own under the search and both rows of chips.
@@ -206,13 +214,28 @@ test("History: open a past workout to edit it, delete it with Undo, and log one 
   await expect(add.getByLabel("Search exercises")).toBeInViewport();
   await add.getByLabel("Search exercises").fill("plank");
   await add.locator('[data-exercise="plank"]:visible').click();
-  const log = page.getByRole("dialog", { name: "Log a workout" });
   await log.getByLabel("Day of the workout").fill(yesterday);
-  await log.getByRole("button", { name: "Save", exact: true }).click();
+  await log.locator("[data-past-save]").click();
   await expect(log.getByRole("alert")).toHaveText("Tick off a set to save the workout.");
-  await pick(page, log.getByLabel("Set 1, Time"), 100);
-  await log.getByRole("button", { name: "Set 1 done" }).click();
-  await log.getByRole("button", { name: "Save", exact: true }).click();
+  // Its numbers are on the set dock, as in a live workout; Log ticks the set.
+  await log.locator('[data-set][data-exercise="plank"]').first().locator("[data-cell]").first().click();
+  const dock = log.locator("[data-set-panel]");
+  await expect(dock.locator("[data-dock-name]")).toHaveText("Plank");
+  await dock.getByRole("radio", { name: "Strips" }).click();
+  await dock.locator('[data-dock-field="seconds"]').focus();
+  await page.keyboard.type("100");
+  await dock.locator("[data-dock-log]").click();
+  await expect(log.locator('[data-set][data-exercise="plank"]').first()).toHaveAttribute("data-done", "");
+  // It moves on to set 2, Save waiting under it, as End does; ⌄ puts it away.
+  await expect(dock.locator("[data-dock-set]")).toHaveText("Set 2 of 3");
+  await dock.locator("[data-dock-hide]").click();
+  // Times are optional: from adds an hour to, and the line under says how long.
+  await expect(log.locator("[data-past-minutes]")).toHaveText("Times are optional. With them, History shows how long it took.");
+  await log.getByLabel("Time it started").fill("18:00");
+  await expect(log.getByLabel("Time it ended")).toHaveValue("19:00");
+  await expect(log.locator("[data-past-minutes]")).toHaveText("60 min");
+  await expect(log.locator("[data-past-save]")).toHaveText("Save 1 set to History");
+  await log.locator("[data-past-save]").click();
   await expect(log).toHaveCount(0);
 
   const list = await page.request.get(`/api/workouts?from=${yesterday}&to=${today}`, { headers: headers(oid) });
