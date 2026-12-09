@@ -122,7 +122,7 @@ describe("tools tapped", () => {
 
   it("Exercise: a ghost at every gap, the picker opened for that place; a tray pick goes straight there", () => {
     const items = timelineGhosts(workout(), { kind: "tool", tool: "exercise" }, context);
-    expect(all(items).map((ghost) => ghost.action)).toEqual([
+    expect(all(items).filter((ghost) => ghost.id.startsWith("new:")).map((ghost) => ghost.action)).toEqual([
       { do: "add-exercise", before: "bench", part: null },
       { do: "add-exercise", before: "row", part: null },
       { do: "add-exercise", before: "press", part: null },
@@ -131,6 +131,28 @@ describe("tools tapped", () => {
     const picked = timelineGhosts(workout(), { kind: "tool", tool: "exercise", pick: "curl" }, context);
     expect(byId(picked, "new:1").label).toBe("Add it here · 2nd");
     expect(byId(picked, "new:1").action).toEqual({ do: "add-exercise", before: "row", part: null, pick: "curl" });
+  });
+
+  it("Exercise, or a tray pick: a frame round each exercise or superset it can join, the new one going at its end", () => {
+    const tool = timelineGhosts(workout(), { kind: "tool", tool: "exercise" }, context);
+    expect(byId(tool, "join:0").label).toBe("New exercise · a superset with Bench Press");
+    expect(byId(tool, "join:2").label).toBe("New exercise · a circuit with Military Press + Pulldown");
+    expect(byId(tool, "join:0").action).toEqual({ do: "add-exercise", before: "row", part: null, join: true });
+    const picked = timelineGhosts(workout(), { kind: "tool", tool: "exercise", pick: "curl" }, context);
+    expect(byId(picked, "join:1").label).toBe("Superset with Row");
+    expect(byId(picked, "join:2").action).toEqual({ do: "add-exercise", before: null, part: null, join: true, pick: "curl" });
+    // Short names, as on Copy a day: the grip or variant after " - " dropped, Dumbbell as DB.
+    const long: GhostContext = { ...context, nameOf: (id) => (id === "bench" ? "Barbell Bench Press - Medium Grip" : id === "row" ? "Dumbbell Row" : id) };
+    expect(byId(timelineGhosts(workout(), { kind: "tool", tool: "exercise", pick: "curl" }, long), "join:0").label).toBe("Superset with Barbell Bench Press");
+    expect(byId(timelineGhosts(workout(), { kind: "exercise", key: "press" }, long), "join:1").label).toBe("Superset with DB Row");
+    // Not one it's in already, one started, one on a clock, or the warm-up.
+    const started = workout();
+    started[0].sets[0].doneAt = "2026-12-09T10:00:00Z";
+    started[1].timed = { format: "emom", minutes: 10, every: 1 } as DraftExercise["timed"];
+    const frames = (list: DraftExercise[], pick: string) => timelineGhosts(list, { kind: "tool", tool: "exercise", pick }, context).flatMap((item) => (item.kind === "frame" ? [item.join?.id ?? null] : []));
+    expect(frames(started, "curl")).toEqual([null, null, "join:2"]);
+    expect(frames(workout(), "pull")).toEqual(["join:0", "join:1", null]);
+    expect(frames([ex("hip", [todo()], { part: "warmup" }), ex("bench", [todo()])], "curl")).toEqual([null, "join:1"]);
   });
 
   it("Superset: joins a run with the one above, and splits one off", () => {

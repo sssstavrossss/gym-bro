@@ -7,6 +7,7 @@
 // reorder. An exercise moves between the others, joins a superset, or changes where it is.
 import { copySet, emptySet, exerciseGroups, roundOf, setRounds, type DraftExercise, type DraftSet, type SetType, type WorkoutPart } from "./workout";
 import { setLabels } from "./setEntry";
+import { shortExercise } from "./copyDay";
 import { moveExercise, setUnit, type MoveContext } from "./timelineMove";
 import { dropKg, type ToolId } from "./workoutTools";
 
@@ -40,8 +41,11 @@ export type GhostAction =
   | { do: "how-to"; exerciseId: string }
   /** After a break: back to the usual weights (`off`), or ease in again (state/workout `setEaseOff`). */
   | { do: "ease"; off: boolean }
-  /** The picker, for this place; with `pick`, that exercise goes straight there. */
-  | { do: "add-exercise"; before: string | null; part: WorkoutPart | null; pick?: string };
+  /**
+   * The picker, for this place; with `pick`, that exercise goes straight there. With `join`, it goes at the end of the
+   * run just above `before` (the last run with null) and joins it, as a superset or a circuit.
+   */
+  | { do: "add-exercise"; before: string | null; part: WorkoutPart | null; pick?: string; join?: boolean };
 
 /** A change in its place. `focus`: the timeline row (a `data-row`) to keep in view once it's done. */
 export interface Ghost {
@@ -138,6 +142,8 @@ class Builder {
   }
 
   private nameOf = (exercise: DraftExercise) => this.context.nameOf(exercise.exerciseId);
+  /** "Barbell Bench Press", for a join's label, which names every exercise it joins. */
+  private shortOf = (exercise: DraftExercise) => shortExercise(this.nameOf(exercise));
   private weights = (exercise: DraftExercise) => this.context.measureOf(exercise.exerciseId) === "weight_reps" && !exercise.timed;
 
   private runHead(run: DraftExercise[], held = false): GhostItem[] {
@@ -271,7 +277,7 @@ class Builder {
         // A run it can join gets a frame, with the join as a ghost inside it, at its end.
         const verdict = moveExercise(this.exercises, { key, whole, at: o, join: true }, this.context);
         const join: Ghost | null = verdict.ok && rest
-          ? { id: `join:${o}`, tone: "join", icon: "link", label: `${verdict.ask?.action ?? (rest.length + (whole ? fromRun.length : 1) > 2 ? "Circuit" : "Superset")} with ${rest.map(this.nameOf).join(" + ")}`, action: { do: "take", exercises: verdict.exercises, said: verdict.ask?.action ?? "Joined" }, focus: `ex:${key}` }
+          ? { id: `join:${o}`, tone: "join", icon: "link", label: `${verdict.ask?.action ?? (rest.length + (whole ? fromRun.length : 1) > 2 ? "Circuit" : "Superset")} with ${rest.map(this.shortOf).join(" + ")}`, action: { do: "take", exercises: verdict.exercises, said: verdict.ask?.action ?? "Joined" }, focus: `ex:${key}` }
           : null;
         out.push({ kind: "frame", id: `frame:${o}`, items: rows, join, own: false });
       }
@@ -320,7 +326,15 @@ class Builder {
     return out;
   }
 
-  // ---- The Exercise tool, or a pick from the tray: all folded, a ghost at every gap ----
+  /**
+   * Whether a new exercise can join this run: not one on a clock or in the warm-up or cool-down, not one started (its
+   * done sets would be paired with sets not done), and not one it's in already (it can't be done with itself).
+   */
+  private canTakeNew(run: readonly DraftExercise[], pick: string | null): boolean {
+    return !run[0].timed && !run[0].part && !run.some((each) => each.sets.some((set) => set.doneAt) || each.exerciseId === pick);
+  }
+
+  // ---- The Exercise tool, or a pick from the tray: all folded, a ghost at every gap, a frame round each it can join ----
   forNewExercise(pick: string | null): GhostItem[] {
     const out: GhostItem[] = [];
     const runs = this.runs;
@@ -336,7 +350,16 @@ class Builder {
     };
     runs.forEach((run, at) => {
       gap(at);
-      out.push({ kind: "frame", id: `frame:${at}`, items: [...this.runHead(run), ...run.map((exercise) => this.head(exercise))], join: null, own: false });
+      const names = run.map(this.shortOf).join(" + ");
+      const kind = run.length > 1 ? "circuit" : "superset";
+      const join: Ghost | null = this.canTakeNew(run, pick)
+        ? {
+          id: `join:${at}`, tone: "join", icon: "link",
+          label: pick ? `${run.length > 1 ? "Circuit" : "Superset"} with ${names}` : `New exercise · a ${kind} with ${names}`,
+          action: { do: "add-exercise", before: runs[at + 1]?.[0].key ?? null, part: null, join: true, ...(pick ? { pick } : {}) },
+        }
+        : null;
+      out.push({ kind: "frame", id: `frame:${at}`, items: [...this.runHead(run), ...run.map((exercise) => this.head(exercise))], join, own: false });
     });
     gap(runs.length);
     return out;
