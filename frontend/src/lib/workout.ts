@@ -323,6 +323,36 @@ export function exerciseSummary(sets: readonly DraftSet[], measure: ExerciseMeas
 /** A live workout's clock waits for its first set ticked off (README, *Logging a workout*). */
 export const NOT_STARTED = "Starts with your first set";
 
+/** A workout logged afterwards (Log a workout, Edit workout): what it is, and what Save keeps (README, *Logging a workout*). */
+export interface PastLines {
+  /** Under its name: "Done before · 2 of 3 sets ticked". */
+  status: string;
+  /** Over Save, always there: what's left out, or what to do. */
+  foot: string;
+  /** "Save 2 sets to History". */
+  save: string;
+}
+export function pastLines(draft: Pick<DraftWorkout, "exercises">): PastLines {
+  const sets = draft.exercises.flatMap((exercise) => exercise.sets);
+  const ticked = sets.filter((set) => set.doneAt).length;
+  const left = sets.length - ticked;
+  const word = (n: number) => (n === 1 ? "set" : "sets");
+  return {
+    status: sets.length ? `Done before · ${ticked} of ${sets.length} ${word(sets.length)} ticked` : "Done before · tick the sets you did",
+    foot: !sets.length ? "Add what you did, or copy a day"
+      : !ticked ? "Tick each set you did. Only ticked sets are saved."
+      : !left ? "Every set is ticked"
+      : `${left} not ticked ${left === 1 ? "is" : "are"} left out`,
+    save: ticked ? `Save ${ticked} ${word(ticked)} to History` : "Save to History",
+  };
+}
+
+/** How long a past workout took, from its times: "65 min", or "" with none. */
+export function pastMinutes(startedAt: string | null, endedAt: string | null): string {
+  if (!startedAt || !endedAt) return "";
+  return `${Math.max(1, Math.round((Date.parse(endedAt) - Date.parse(startedAt)) / 60_000))} min`;
+}
+
 /**
  * "12:40 · 4 of 16 sets": how long it has run and the sets ticked off, for the sheet and the Train card. With an
  * end set on the time card, the time stops there. Not started yet: "Starts with your first set · 16 sets".

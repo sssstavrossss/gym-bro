@@ -58,7 +58,9 @@ test("Quick start: the workout starts now on its timeline, an empty one closes t
   await expect(chip).toHaveText(/Set start$/);
   await expect(workout.locator("[data-workout-status]")).toHaveText("Starts with your first set");
   await expect(workout.getByText("Starts with the first set")).toBeVisible();
-  await expect(workout.locator("[data-workout-end-now]")).toBeVisible();
+  // Nothing to end yet: the big button says what starts it.
+  await expect(workout.locator("[data-workout-end-now]")).toHaveCount(0);
+  await expect(workout.locator("[data-workout-wait]")).toHaveText(/Tick a set to start/);
   // Under it the tray already suggests exercises (README *Tray*), so it isn't blank.
   await expect(page.locator("[data-tray-pick]").first()).toBeVisible();
   // + Exercise opens the picker; nothing grabs focus there, so no keyboard comes up. ⌄ puts it away.

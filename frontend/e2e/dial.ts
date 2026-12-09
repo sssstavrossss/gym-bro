@@ -8,7 +8,7 @@ import { expect, type Locator, type Page } from "@playwright/test";
 export async function pick(page: Page, target: Locator, value: number | string): Promise<void> {
   const cell = await target.getAttribute("data-cell");
   const row = target.locator("xpath=ancestor::*[@data-set-state][1]");
-  const live = cell != null && (await page.locator("[data-workout-end], [data-set-panel], [data-set-mini]").count()) > 0;
+  const live = cell != null && (await page.locator("[data-workout-end], [data-past-workout], [data-set-panel]").count()) > 0;
   if (live && cell) {
     await pickOnDock(page, row, cell.slice(cell.lastIndexOf("-") + 1), value);
     return;

@@ -6,7 +6,7 @@ import { todayInZone } from "../lib/dates";
 import { EXERCISE_AREAS } from "../lib/exercises";
 import { answersOf, dayLabel, droppingLine, lighterOffer, mobilityLine, nextLine, PLAN_KINDS, planLine, projectDays, returnChoices, returnLine, type ReturnChoice, upNext, weekLine, workoutLine } from "../lib/plan";
 import { planBehindLine, trainingChanges, trainingFrom, usingLine } from "../lib/training";
-import { lastWorkout, repeatName, startText, trainCards, weekDiscs } from "../lib/train";
+import { DONE_ALREADY, lastWorkout, repeatName, startText, trainCards, weekDiscs } from "../lib/train";
 import { historyLine, shortDay, workoutStatus, workoutTotals } from "../lib/workout";
 import { describe, loadDescribe } from "../state/describe";
 import { exercises, loadExercises } from "../state/exercises";
@@ -201,18 +201,29 @@ function logPast() {
       <button type="button" class="btn sm primary t-label" @click="openWorkout()"><Icon name="play" :size="14" /> {{ workout.active?.startedAt ? "Resume" : "Open" }}</button>
     </section>
 
-    <!-- Start one now: empty, described in words, or the last one again. Home's "Log your first food today" shape. -->
-    <div v-if="cards.start" class="card prompt row" data-start-workout>
-      <span class="tdisc" aria-hidden="true"><Icon name="bolt" :size="18" /></span>
-      <button type="button" class="ptext col grow" @click="start">
-        <span class="t-bodys">{{ startCopy.title }}</span>
-        <span class="t-capn c2">{{ startCopy.caption }}</span>
-      </button>
-      <span class="apill" role="group" :aria-label="startCopy.title">
-        <button type="button" aria-label="Empty workout" data-start-empty @click="start"><Icon name="plus" :size="16" :sw="2.6" /></button>
-        <button v-if="describe.available" type="button" aria-label="Describe a workout" data-start-describe @click="startDescribed"><Icon name="sparkle" :size="16" /></button>
-        <button v-if="again" type="button" :aria-label="`Repeat ${repeatName(again)}`" :disabled="repeating" data-start-repeat @click="repeat"><Icon name="refresh" :size="16" /></button>
-      </span>
+    <!-- Start one now (live): empty, described in words, or the last one again. Home's "Log your first food today"
+         shape. Under it, in the same shape, one done already (Log a workout). -->
+    <div v-if="cards.start" class="card prompt startcard" data-start-workout>
+      <div class="row startrow">
+        <span class="tdisc" aria-hidden="true"><Icon name="bolt" :size="18" /></span>
+        <button type="button" class="ptext col grow" @click="start">
+          <span class="t-bodys">{{ startCopy.title }}</span>
+          <span class="t-capn c2">{{ startCopy.caption }}</span>
+        </button>
+        <span class="apill" role="group" :aria-label="startCopy.title">
+          <button type="button" aria-label="Empty workout" data-start-empty @click="start"><Icon name="plus" :size="16" :sw="2.6" /></button>
+          <button v-if="describe.available" type="button" aria-label="Describe a workout" data-start-describe @click="startDescribed"><Icon name="sparkle" :size="16" /></button>
+          <button v-if="again" type="button" :aria-label="`Repeat ${repeatName(again)}`" :disabled="repeating" data-start-repeat @click="repeat"><Icon name="refresh" :size="16" /></button>
+        </span>
+      </div>
+      <div class="row startrow donerow" data-start-past>
+        <span class="tdisc" aria-hidden="true"><Icon name="cal" :size="18" /></span>
+        <button type="button" class="ptext col grow" @click="logPast">
+          <span class="t-bodys">{{ DONE_ALREADY.title }}</span>
+          <span class="t-capn c2">{{ DONE_ALREADY.caption }}</span>
+        </button>
+        <button type="button" class="btn sm secondary t-label" data-start-log-past @click="logPast">Log it</button>
+      </div>
     </div>
 
     <!-- Up next: the plan's next workout, with this week above it. -->
@@ -398,6 +409,11 @@ function logPast() {
 .hbtn:last-child { margin-right: calc((var(--control-s) - var(--control-hit)) / 2); }
 .g2 { gap: var(--space-2xs); min-width: 0; }
 .dt-xl .card.prompt { flex-wrap: wrap; }
+/* Quick start over Done already: two rows of the prompt's shape in one card, a hairline between. */
+.card.prompt.startcard { flex-direction: column; align-items: stretch; gap: var(--space-s); }
+.startrow { gap: var(--space-m); align-items: center; flex-wrap: nowrap; }
+.donerow { border-top: 1px solid var(--color-border); padding-top: var(--space-s); }
+.dt-xl .startrow { flex-wrap: wrap; }
 /* At XL the library row keeps its disc beside the words; only the words wrap. */
 .dt-xl .xrow { flex-wrap: nowrap; }
 /* Explore: a library row, then its body areas as chips that open it there. */

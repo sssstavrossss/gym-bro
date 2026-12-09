@@ -33,15 +33,15 @@ describe("trainCards", () => {
 
 describe("startText", () => {
   it("names the card by whether there is a plan, and offers Describe only when it works", () => {
-    expect(startText(false, true)).toEqual({ title: "Quick start", caption: "Add exercises as you go, or describe it" });
-    expect(startText(false, false).caption).toBe("Add exercises as you go and tick off each set");
-    expect(startText(true, true)).toEqual({ title: "Quick start", caption: "Off the plan: add exercises as you go, or describe it" });
-    expect(startText(true, false).caption).toBe("Off the plan: add exercises as you go");
+    expect(startText(false, true)).toEqual({ title: "Quick start", caption: "Live: add exercises as you go, or describe it" });
+    expect(startText(false, false).caption).toBe("Live: add exercises as you go and tick off each set");
+    expect(startText(true, true)).toEqual({ title: "Quick start", caption: "Live, off the plan: add exercises as you go, or describe it" });
+    expect(startText(true, false).caption).toBe("Live, off the plan: add exercises as you go");
   });
 
   it("offers the last workout again when there is one", () => {
-    expect(startText(true, true, { name: "Lower B", exercises: [{ exerciseId: "barbell-squat" }] }).caption).toBe("Empty, describe it, or repeat Lower B");
-    expect(startText(false, false, { name: null, exercises: [{ exerciseId: "plank" }] })).toEqual({ title: "Quick start", caption: "Empty, or repeat your last workout" });
+    expect(startText(true, true, { name: "Lower B", exercises: [{ exerciseId: "barbell-squat" }] }).caption).toBe("Live, as you go: empty, describe it, or repeat Lower B");
+    expect(startText(false, false, { name: null, exercises: [{ exerciseId: "plank" }] })).toEqual({ title: "Quick start", caption: "Live, as you go: empty, or repeat your last workout" });
   });
 });
 

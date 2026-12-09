@@ -3,17 +3,15 @@ import { computed, onBeforeUnmount, ref } from "vue";
 import Icon from "./Icon.vue";
 import { clockTime, FIELD_LABELS, measureFields, setHints, type DraftExercise, type SetField } from "../lib/workout";
 import { setName } from "../lib/setEntry";
-import { dialSpec, fieldDial, loadMeaning } from "../lib/dial";
-import { FIELD_CAPTIONS, fieldParts, type RowState } from "../lib/timeline";
+import { fieldParts, type RowState } from "../lib/timeline";
 import { plateLine, SHOW_PLATES } from "../lib/plates";
 import { paceLine } from "../lib/cardio";
-import { exerciseHint, exerciseItem, pickValue, toggleDone, workout } from "../state/workout";
-import { openDialRow } from "../ui";
+import { exerciseItem, hintsFor, toggleDone, workout } from "../state/workout";
 import { dockedOn, tapSet } from "../state/setDock";
 
-// One set on the workout's timeline (README, *Logging a workout*): its numbers on one line. In the live workout a tap
-// anywhere on the row but its ✓ brings the set dock to it (state/setDock.ts, components/SetDock.vue), and the row the
-// dock is on is lit; on a past workout each number is a button that opens the number wheel. The set to do is the same
+// One set on the workout's timeline (README, *Logging a workout*): its numbers on one line. In a workout, live or
+// logged afterwards, a tap anywhere on the row but its ✓ brings the set dock to it (state/setDock.ts,
+// components/SetDock.vue), and the row the dock is on is lit. The set to do is the same
 // line a touch bigger, with its ✓ to log it; any other set is ticked or unticked by its node on the rail. A number not picked yet shows the hint (the set before, last time, or the
 // suggestion) in grey, and a log takes it. A long press lifts the set (the timeline drags it, or opens its menu when
 // it's let go where it was); a right click asks for the menu at once.
@@ -30,13 +28,9 @@ const item = computed(() => exerciseItem(props.exercise.exerciseId));
 const measure = computed(() => item.value?.measure ?? "weight_reps");
 const fields = computed(() => measureFields(measure.value));
 const set = computed(() => props.exercise.sets[props.index]);
-const hints = computed(() => setHints(
-  props.exercise, props.index,
-  props.past ? [] : workout.previous[props.exercise.exerciseId]?.sets ?? [],
-  props.past ? null : exerciseHint(props.exercise),
-));
+/** The grey numbers: the dock's own, so a log takes what the row shows. History's timeline has none. */
+const hints = computed(() => (props.still ? setHints(props.exercise, props.index, [], null) : hintsFor(props.exercise, props.index)));
 const name = computed(() => setName(props.exercise.sets, props.index));
-const exName = computed(() => item.value?.name ?? props.exercise.exerciseId);
 const shown = (field: SetField) => set.value[field] ?? hints.value[field];
 const typed = (field: SetField) => set.value[field] != null;
 const parts = (field: SetField) => fieldParts(field, shown(field));
@@ -48,34 +42,12 @@ const showing = computed(() => fields.value.filter((field) => !set.value.doneAt 
 const plates = computed(() => (SHOW_PLATES && isNow.value && !props.past && item.value?.equipment === "barbell" && measure.value === "weight_reps" ? plateLine(shown("kg")) : ""));
 const pace = computed(() => (isNow.value && measure.value === "distance_time" ? paceLine(props.exercise, props.index) : ""));
 
-function hintFor(field: SetField, value: number | null): string | undefined {
-  if (SHOW_PLATES && field === "kg" && item.value?.equipment === "barbell") return plateLine(value);
-  // What the kg counts: the whole bar, or one dumbbell.
-  if (field === "kg") return loadMeaning(item.value?.equipment);
-  const target = props.exercise.target;
-  if (field === "reps" && target?.repMin != null && target.repMax != null) return target.repMin === target.repMax ? `Aim: ${target.repMin}` : `Aim: ${target.repMin}–${target.repMax}`;
-  if (field === "rir") return "Reps in reserve: 0 is all-out";
-  return undefined;
-}
-
-/** The live workout's numbers are on the dock: a tap on the row (but its ✓) brings it here, or hides it from here. */
-const live = computed(() => !props.past && !props.still);
+/** A workout's numbers are on the dock, live or logged afterwards: a tap on the row (but its ✓) brings it here, or hides it from here. */
+const live = computed(() => !props.still);
 const lit = computed(() => live.value && dockedOn(props.exercise.key, props.index));
 function tapRow(event: MouseEvent) {
   if (held || !live.value || (event.target as Element | null)?.closest?.("[data-log-set]")) return;
   tapSet(props.exercise.key, props.index);
-}
-/** On a past workout a tap on a number opens the wheel on it, with the set's other numbers a ‹ › or a swipe away (kg → reps → RIR). */
-function edit(field: SetField, event: MouseEvent) {
-  if (held || live.value) return;
-  const row = fields.value.map((each) => {
-    const before = shown(each);
-    const spec = dialSpec(fieldDial(each, item.value?.equipment), {
-      label: `${exName.value} · ${name.value} · ${FIELD_CAPTIONS[each]}`, hint: hintFor(each, before), hintIcon: each === "rir" ? "gauge" : undefined, value: before,
-    });
-    return { name: FIELD_CAPTIONS[each], spec, save: (value: number) => pickValue(props.exercise.key, props.index, each, value, before) };
-  });
-  openDialRow(`${exName.value} · ${name.value}`, row, Math.max(0, fields.value.indexOf(field)), event.currentTarget as Element);
 }
 const valueLabel = (field: SetField) => `${name.value}, ${FIELD_LABELS[field]}`;
 /** Between kg and reps a ×, as a set is said: 60 × 10; before reps in reserve a dot. */
@@ -136,7 +108,7 @@ onBeforeUnmount(() => window.clearTimeout(timer));
           <span v-if="between(field, at)" class="x t-capn" aria-hidden="true">{{ between(field, at) }}</span>
           <component
             :is="still ? 'span' : 'button'" :type="still ? undefined : 'button'" class="nv" :class="{ hinted: !typed(field) && !set.doneAt, still }" :aria-label="still ? undefined : valueLabel(field)"
-            :data-cell="`${exercise.key}-${index}-${field}`" @click="still || edit(field, $event)"
+            :data-cell="`${exercise.key}-${index}-${field}`"
           >
             <span v-if="failure(field)" class="in fail" data-failure><Icon name="bolt" :size="12" /><span class="n t-label">Failure</span></span>
             <span v-else class="in">

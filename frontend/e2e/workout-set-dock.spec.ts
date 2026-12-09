@@ -48,7 +48,7 @@ test("A tap on a set docks its numbers: pad first, strips saved, fast buttons, L
   const workout = page.getByRole("dialog", { name: "Workout" });
   const rows = workout.locator('[data-set][data-exercise="barbell-squat"]');
   const panel = workout.locator("[data-set-panel]");
-  const end = workout.locator("[data-workout-end-now]");
+  const end = workout.locator("[data-workout-end]");
   // Adding an exercise doesn't start on its sets: the dock waits for a tap.
   await expect(rows.first()).toHaveAttribute("data-set-state", "now");
   await expect(panel).toHaveCount(0);

@@ -44,11 +44,14 @@ export function startText(hasPlan: boolean, canDescribe: boolean, repeat?: Repea
   const title = "Quick start";
   if (repeat) {
     const again = `repeat ${repeatName(repeat)}`;
-    return { title, caption: canDescribe ? `Empty, describe it, or ${again}` : `Empty, or ${again}` };
+    return { title, caption: canDescribe ? `Live, as you go: empty, describe it, or ${again}` : `Live, as you go: empty, or ${again}` };
   }
-  if (hasPlan) return { title, caption: canDescribe ? "Off the plan: add exercises as you go, or describe it" : "Off the plan: add exercises as you go" };
-  return { title, caption: canDescribe ? "Add exercises as you go, or describe it" : "Add exercises as you go and tick off each set" };
+  if (hasPlan) return { title, caption: canDescribe ? "Live, off the plan: add exercises as you go, or describe it" : "Live, off the plan: add exercises as you go" };
+  return { title, caption: canDescribe ? "Live: add exercises as you go, or describe it" : "Live: add exercises as you go and tick off each set" };
 }
+
+/** The row under Quick start, for a workout done already (Log a workout). */
+export const DONE_ALREADY = { title: "Done already", caption: "Log a workout with its day and times" } as const;
 
 /** An exercise as Repeat copies it: its sets' kinds, and whether it's joined to the one before or on the clock. */
 export interface RepeatExercise {
