@@ -521,12 +521,94 @@ export function groupName(size: number): string {
   return size > 2 ? "Circuit" : "Superset";
 }
 
+/** A set in a run: which exercise, and where in its sets. */
+export interface RunSet<T extends Pick<DraftExercise, "sets"> = DraftExercise> {
+  exercise: T;
+  index: number;
+}
+
+/** What is done before a rest: a set of each exercise in the run (with its drop sets), or each one's warm-up. */
+export interface Round<T extends Pick<DraftExercise, "sets"> = DraftExercise> {
+  /** Warm-ups only: the short rest after it. */
+  warmup: boolean;
+  sets: RunSet<T>[];
+}
+
 /**
- * Whether set `index` ends a round: every exercise in its run that has a set at that place has it ticked off. Rest
- * starts then, not between the exercises of a superset. Straight sets end a round with each set.
+ * A run's sets as rounds, in the order they are done (README, *Supersets and circuits*). The warm-ups an exercise
+ * starts with come first, a round of them at a time (A's first, B's first, then A's second); then a round of each
+ * exercise's next set (A1, B1, then A2, B2), each drop set right after the set it drops from, in the same round, so
+ * no rest comes between them. An exercise with more sets than the others does its last ones alone. Straight sets
+ * (a run of one) keep their own order: a round is a set and its drop sets.
+ */
+export function setRounds<T extends Pick<DraftExercise, "sets">>(run: readonly T[]): Round<T>[] {
+  const parts = run.map((exercise) => {
+    const warmups: number[] = [];
+    let at = 0;
+    while (at < exercise.sets.length && exercise.sets[at].type === "warmup") warmups.push(at++);
+    const sets: number[][] = [];
+    for (; at < exercise.sets.length; at++) {
+      if (exercise.sets[at].type === "drop" && sets.length) sets[sets.length - 1].push(at);
+      else sets.push([at]);
+    }
+    return { exercise, warmups, sets };
+  });
+  const rounds: Round<T>[] = [];
+  const warmRounds = Math.max(0, ...parts.map((part) => part.warmups.length));
+  for (let k = 0; k < warmRounds; k++) {
+    rounds.push({ warmup: true, sets: parts.flatMap(({ exercise, warmups }) => (k < warmups.length ? [{ exercise, index: warmups[k] }] : [])) });
+  }
+  const workRounds = Math.max(0, ...parts.map((part) => part.sets.length));
+  for (let k = 0; k < workRounds; k++) {
+    const sets = parts.flatMap(({ exercise, sets }) => (sets[k] ?? []).map((index) => ({ exercise, index })));
+    rounds.push({ warmup: sets.every(({ exercise, index }) => exercise.sets[index].type === "warmup"), sets });
+  }
+  return rounds;
+}
+
+/** The round set `index` of `key` is in, within its run. */
+export function roundOf(exercises: readonly DraftExercise[], key: string, index: number): Round | null {
+  return setRounds(groupOf(exercises, key)).find((round) => round.sets.some((set) => set.exercise.key === key && set.index === index)) ?? null;
+}
+
+/**
+ * Copy on a set (its Copy, the Set tool's ghosts): the same numbers again, not ticked off. A drop set gets another
+ * drop set right after it. Any other set goes again after its round: straight sets, after its own drop sets (they
+ * stay with the set they drop from); in a superset or circuit the whole round goes again, a copy of each exercise's
+ * set in it after that exercise's sets of the round, so the rounds stay paired (`setRounds`). Returns the exercises
+ * and where the copy of `key`'s set is; null when there's no such set.
+ */
+export function copySet(exercises: readonly DraftExercise[], key: string, index: number): { exercises: DraftExercise[]; at: number } | null {
+  const held = exercises.find((exercise) => exercise.key === key);
+  const set = held?.sets[index];
+  if (!held || !set) return null;
+  const fresh = (one: DraftSet): DraftSet => ({ ...one, doneAt: null });
+  const put = (sets: readonly DraftSet[], at: number, one: DraftSet) => [...sets.slice(0, at), fresh(one), ...sets.slice(at)];
+  if (set.type === "drop") {
+    return { exercises: exercises.map((each) => (each === held ? { ...each, sets: put(each.sets, index + 1, set) } : each)), at: index + 1 };
+  }
+  // Each exercise in the round: the set it copies (its first in the round, not a drop) and the last it has there.
+  const span = new Map<string, { first: number; last: number }>();
+  for (const { exercise, index: at } of roundOf(exercises, key, index)?.sets ?? [{ exercise: held, index }]) {
+    const seen = span.get(exercise.key);
+    span.set(exercise.key, seen ? { first: seen.first, last: Math.max(seen.last, at) } : { first: at, last: at });
+  }
+  return {
+    exercises: exercises.map((each) => {
+      const own = span.get(each.key);
+      return own ? { ...each, sets: put(each.sets, own.last + 1, each.sets[own.first]) } : each;
+    }),
+    at: span.get(key)!.last + 1,
+  };
+}
+
+/**
+ * Whether set `index` ends a round: every set in its round is ticked off (see `setRounds`). Rest starts then, not
+ * between the exercises of a superset, nor between a set and its drop set.
  */
 export function roundDone(exercises: readonly DraftExercise[], key: string, index: number): boolean {
-  return groupOf(exercises, key).every((exercise) => !exercise.sets[index] || exercise.sets[index].doneAt != null);
+  const round = roundOf(exercises, key, index);
+  return !round || round.sets.every(({ exercise, index: at }) => exercise.sets[at].doneAt != null);
 }
 
 /** Joins an exercise to the run before it, or splits it off again. The first exercise has nothing to join. */

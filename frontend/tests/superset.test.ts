@@ -8,12 +8,16 @@ import {
   groupName,
   groupOf,
   roundDone,
+  roundOf,
+  copySet,
+  setRounds,
   swapExercise,
   toggleSuperset,
   toRequest,
   withoutExercise,
   type DraftExercise,
   type DraftWorkout,
+  type SetType,
 } from "../src/lib/workout";
 
 const done = (): ReturnType<typeof emptySet> => ({ ...emptySet(), kg: 50, reps: 10, doneAt: "2026-11-25T17:05:00.000Z" });
@@ -53,6 +57,50 @@ describe("supersets", () => {
     expect(roundDone(list, "b", 2)).toBe(true);
     // Straight sets end a round with each set.
     expect(roundDone([exercise("c", false, [done()])], "c", 0)).toBe(true);
+  });
+
+  it("does a superset in rounds: warm-ups first, then a set of each, a drop set right after its own set", () => {
+    const sets = (...types: SetType[]) => types.map((type) => emptySet(type));
+    // Bench: 2 warm-ups, 3 sets, a drop after the third. Row: 1 warm-up, 3 sets.
+    const bench = exercise("a", false, sets("warmup", "warmup", "working", "working", "working", "drop"));
+    const row = exercise("b", true, sets("warmup", "working", "working", "working"));
+    const rounds = setRounds([bench, row]).map((round) => `${round.warmup ? "W:" : ""}${round.sets.map(({ exercise, index }) => `${exercise.key}${index}`).join(" ")}`);
+    expect(rounds).toEqual(["W:a0 b0", "W:a1", "a2 b1", "a3 b2", "a4 a5 b3"]);
+    // Index pairing had the second warm-up with row's first set, and the drop set a round of its own.
+    expect(roundOf([bench, row], "a", 5)?.sets.map(({ exercise, index }) => `${exercise.key}${index}`)).toEqual(["a4", "a5", "b3"]);
+  });
+
+  it("keeps straight sets in their own order, a set and its drop sets one round", () => {
+    const one = exercise("a", false, [emptySet("warmup"), emptySet(), emptySet("drop"), emptySet("drop"), emptySet()]);
+    expect(setRounds([one]).map((round) => round.sets.map(({ index }) => index))).toEqual([[0], [1, 2, 3], [4]]);
+    // A drop set with no set before it to drop from is a round of its own.
+    expect(setRounds([exercise("b", false, [emptySet("drop"), emptySet()])]).map((round) => round.sets.length)).toEqual([1, 1]);
+  });
+
+  it("copies the whole round in a superset, so the rounds stay paired", () => {
+    const a = exercise("a", false, [emptySet("warmup"), { ...emptySet(), kg: 80 }, { ...emptySet(), kg: 80 }, { ...emptySet("drop"), kg: 64 }]);
+    const b = exercise("b", true, [{ ...emptySet(), kg: 60 }, { ...done(), kg: 62 }]);
+    const tag = { warmup: "W", working: "", drop: "D" } as const;
+    const shape = (list: DraftExercise[]) => list.map((each) => each.sets.map((set) => `${tag[set.type]}${set.kg ?? ""}${set.doneAt ? "✓" : ""}`).join(" "));
+    // Round 2 is a's second 80 with its drop, and b's 62 (done): each goes again, not ticked, after its sets of the round.
+    const round = copySet([a, b], "b", 1)!;
+    expect(shape(round.exercises)).toEqual(["W 80 80 D64 80", "60 62✓ 62"]);
+    expect(round.at).toBe(2);
+    expect(setRounds(round.exercises).map((each) => each.sets.length)).toEqual([1, 2, 3, 2]);
+    // The warm-up round goes again as a warm-up.
+    expect(shape(copySet([a, b], "a", 0)!.exercises)).toEqual(["W W 80 80 D64", "60 62✓"]);
+    // A drop set gets another drop set right after it.
+    expect(shape(copySet([a, b], "a", 3)!.exercises)[0]).toBe("W 80 80 D64 D64");
+    // Straight sets: the set again after its drop set, which stays with the one it drops from.
+    expect(shape(copySet([exercise("c", false, [{ ...emptySet(), kg: 80 }, { ...emptySet("drop"), kg: 64 }])], "c", 0)!.exercises)).toEqual(["80 D64 80"]);
+    expect(copySet([a], "x", 0)).toBeNull();
+  });
+
+  it("ends a round only once its drop set is ticked too, so no rest comes between them", () => {
+    const one = [exercise("a", false, [done(), { ...emptySet("drop") }, emptySet()])];
+    expect(roundDone(one, "a", 0)).toBe(false);
+    one[0].sets[1] = { ...done(), type: "drop" };
+    expect(roundDone(one, "a", 1)).toBe(true);
   });
 
   it("joins an exercise to the one before, splits it off again, and leaves the first alone", () => {

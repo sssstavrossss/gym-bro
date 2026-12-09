@@ -17,6 +17,8 @@ import {
   restSeconds,
   resumeAt,
   roundDone,
+  roundOf,
+  copySet,
   toggleSuperset as joinNext,
   atLocal,
   withoutExercise,
@@ -27,6 +29,7 @@ import {
   type DraftExercise,
   type DraftSet,
   type DraftWorkout,
+  type Round,
   type SetField,
   type SetType,
   type WorkoutPart,
@@ -509,13 +512,17 @@ export function insertSet(key: string, index: number, set: DraftSet): void {
   exercise.sets.splice(Math.max(0, Math.min(index, exercise.sets.length)), 0, { ...set, doneAt: null });
   save();
 }
-/** From a set's menu: the same numbers again, right after it, not ticked off. */
-export function duplicateSet(key: string, index: number): void {
-  const exercise = find(key);
-  const set = exercise?.sets[index];
-  if (!exercise || !set) return;
-  exercise.sets.splice(index + 1, 0, { ...set, doneAt: null });
+/**
+ * Copy on a set: the same numbers again, not ticked off, after its round; in a superset the whole round goes again
+ * (lib/workout.ts `copySet`). Returns where the copy of this set is, or null.
+ */
+export function duplicateSet(key: string, index: number): number | null {
+  const active = editing();
+  const copied = active ? copySet(active.exercises, key, index) : null;
+  if (!active || !copied) return null;
+  active.exercises = copied.exercises;
   save();
+  return copied.at;
 }
 
 /** Takes an exercise out, and returns it with where it was, for Undo. */
@@ -849,12 +856,13 @@ export function toggleDone(key: string, index: number, now = new Date()): void {
   const endsRound = roundDone(active.exercises, key, index);
   // After the last set to do there is nothing to rest for, so no rest starts (and none is left running).
   const left = !!nextSet(active.exercises);
-  const rest = next.doneAt && endsRound && !timed && left ? roundRest(group, index) : 0;
+  const rest = next.doneAt && endsRound && !timed && left ? roundRest(group, roundOf(active.exercises, key, index)) : 0;
   if (rest) {
     active.restFor = rest;
     active.restEndsAt = new Date(now.getTime() + rest * 1000).toISOString();
-  } else if (!next.doneAt || !left || group.length > 1 || timed || restOver(active, now)) {
-    // Unticked, mid-round, on the clock or the last set: no rest. One that already ran out is done with once the next set is.
+  } else if (!next.doneAt || !left || !endsRound || group.length > 1 || timed || restOver(active, now)) {
+    // Unticked, mid-round (a superset's, or a set before its drop set), on the clock or the last set: no rest. One that
+    // already ran out is done with once the next set is.
     active.restEndsAt = null;
   }
   save();
@@ -864,10 +872,9 @@ export function toggleDone(key: string, index: number, now = new Date()): void {
  * The rest after a round (one set, or a set of each exercise in a superset): the longest any of them asks for, or
  * `REST.warmup` when every set in it is a warm-up. Never after cardio, stretches or holds, warm-up or not.
  */
-export function roundRest(group: readonly DraftExercise[], index: number): number {
+export function roundRest(group: readonly DraftExercise[], round: Round | null): number {
   const longest = Math.max(0, ...group.map(exerciseRest));
-  const warm = group.every((exercise) => !exercise.sets[index] || exercise.sets[index].type === "warmup");
-  return longest > 0 && warm ? REST.warmup : longest;
+  return longest > 0 && round?.warmup ? REST.warmup : longest;
 }
 
 /** The rest after a warm-up set on its own: the short one (see `roundRest`). */
