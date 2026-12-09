@@ -33,6 +33,7 @@ import {
   forgetQuickTimes,
   logActiveAsPast,
   pauseWorkout,
+  startNow,
   placeExercise,
   quickTimes,
   repeatWorkout,
@@ -457,7 +458,6 @@ function logFood() {
   closeSummary();
   openFood("search", day);
 }
-const NOT_STARTED_TAP = "Tick off a set and the workout starts.";
 const pastTitle = computed(() => (past.value?.isNew ? "Log a workout" : "Edit workout"));
 const swapTitle = computed(() => `Swap ${swapping.value ? exerciseItem(swapping.value.exerciseId)?.name ?? "exercise" : "exercise"}`);
 const label = computed(() => (showSummary.value ? "Workout done" : reviewing.value ? doneName.value : view.value === "add" ? "Add exercise" : view.value === "describe" ? "Describe a workout" : view.value === "swap" ? swapTitle.value : past.value ? pastTitle.value : active.value?.name ?? "Workout"));
@@ -794,9 +794,9 @@ watch(() => showTools.value, (on) => { if (!on) carrying.value = false; });
           <button v-if="active.startedAt" type="button" class="btn primary t-bodys fill" :disabled="workout.saving" data-workout-end-now @click="finish()">
             <span class="tnum">{{ endWhen ? `${endLabel} · ${endWhen}` : endLabel }}</span>
           </button>
-          <!-- Not started: nothing to end yet, and the button says what starts it -->
-          <button v-else type="button" class="btn secondary t-bodys fill" data-workout-wait @click="toast(NOT_STARTED_TAP)">
-            <Icon name="play" :size="14" /> Tick a set to start
+          <!-- Not started: nothing to end yet. Start starts the clock now; the first set ticked off does too -->
+          <button v-else type="button" class="btn primary t-bodys fill" data-workout-start @click="startNow()">
+            <Icon name="play" :size="14" /> Start
           </button>
         </div>
       </div>

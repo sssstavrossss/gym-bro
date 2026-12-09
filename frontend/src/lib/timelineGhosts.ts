@@ -270,11 +270,18 @@ class Builder {
     gap(others.length);
     return out;
   }
+  /**
+   * Warm-ups can go before a weights exercise with none yet, until a working set is done; a weight need not be typed
+   * (a workout not started shows only hints): `addWarmups` ramps up to the typed, suggested or last weight, else adds one.
+   */
+  private canWarmUp(exercise: DraftExercise): boolean {
+    return this.weights(exercise) && !exercise.part && !exercise.sets.some((set) => set.type === "warmup" || set.doneAt);
+  }
   private exerciseInPlace(exercise: DraftExercise, run: DraftExercise[]): Ghost[] {
     const key = exercise.key;
     const own = `ex:${key}`;
     const out: Ghost[] = [{ id: "add-set", tone: "act", icon: "plus", label: "One more set, at its end", action: { do: "add-set", keys: [key] }, focus: own }];
-    if (this.weights(exercise) && !exercise.part && !exercise.sets.some((set) => set.type === "warmup") && exercise.sets.some((set) => set.kg != null)) {
+    if (this.canWarmUp(exercise)) {
       out.push({ id: "add-warmups", tone: "act", icon: "flame", label: "Warm-up sets before it", action: { do: "warmups", key }, focus: own });
     }
     if (run.length > 1 && run[0].key !== key) out.push({ id: "split", tone: "act", icon: "link", label: `Split from ${this.nameOf(run[run.indexOf(exercise) - 1])}`, action: { do: "superset", key }, focus: own });
@@ -363,7 +370,7 @@ class Builder {
         out.push(this.head(exercise));
         const weights = this.weights(exercise);
         if (tool === "superset" && k > 0) ghost(lane, { id: `split:${exercise.key}`, tone: "act", icon: "link", label: `Split ${this.nameOf(exercise)} off`, action: { do: "superset", key: exercise.key }, focus: `ex:${exercise.key}` });
-        if (tool === "warmup" && weights && !exercise.part && !exercise.sets.some((set) => set.type === "warmup") && exercise.sets.some((set) => set.kg != null)) {
+        if (tool === "warmup" && this.canWarmUp(exercise)) {
           ghost(lane, { id: `warm:${exercise.key}`, tone: "act", icon: "flame", label: `Warm-ups before ${this.nameOf(exercise)}`, action: { do: "warmups", key: exercise.key }, focus: `ex:${exercise.key}` });
         }
         if (tool === "rest" && !exercise.timed && (k === 0 || !lane)) {

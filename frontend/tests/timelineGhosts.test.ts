@@ -82,6 +82,16 @@ describe("an exercise held", () => {
     expect(ids).toEqual(["add-set", "add-warmups", "rest", "swap", "how-to", "remove"]);
   });
 
+  it("offers warm-ups before a workout starts, with no weight typed in, until a working set is done", () => {
+    // A quick start's sets are empty: only grey hints until one is typed or ticked.
+    const fresh = [ex("bench", [todo(), todo(), todo()]), ex("row", [todo(), todo()])];
+    const own = timelineGhosts(fresh, { kind: "exercise", key: "bench" }, context).find((item) => item.kind === "frame" && item.own);
+    expect(own?.kind === "frame" && own.items.some((item) => item.kind === "ghost" && item.id === "add-warmups")).toBe(true);
+    expect([...ghostsOf(timelineGhosts(fresh, { kind: "tool", tool: "warmup" }, context)).keys()]).toEqual(["warm:bench", "warm:row"]);
+    const going = [ex("bench", [{ ...todo(80, 8), doneAt: "2026-12-09T17:00:00Z" }, todo()]), ex("row", [todo()])];
+    expect([...ghostsOf(timelineGhosts(going, { kind: "tool", tool: "warmup" }, context)).keys()]).toEqual(["warm:row"]);
+  });
+
   it("a superset's own heading does the whole of it", () => {
     const items = timelineGhosts(workout(), { kind: "run", key: "press" }, context);
     expect(byId(items, "add-round").action).toEqual({ do: "add-set", keys: ["press", "pull"] });
