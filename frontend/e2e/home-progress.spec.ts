@@ -284,3 +284,62 @@ test("the Burn page draws the daily burn over the BMR, with today's numbers", as
   await page.reload();
   await expect(title).toHaveText("Burn");
 });
+
+test("each page's y labels get a column fitted to them, and the strip lines up with that page's plot", async ({ page }) => {
+  const oid = `e2e-home-ycol-${Date.now()}-${test.info().project.name}`;
+  await page.goto("/");
+  const when = await clock(page);
+  for (let ago = 6; ago >= 0; ago -= 1) {
+    expect((await page.request.put(`/api/weigh-ins/${shift(when.today, -ago)}`, { headers: headers(oid), data: { kg: 84 - ago * 0.1, timeZone: when.zone } })).ok()).toBeTruthy();
+  }
+  expect((await page.request.put("/api/profile", {
+    headers: headers(oid),
+    data: {
+      sex: "male", birthYear: 1990, heightCm: 180, activity: "moderate", goal: "lose",
+      rateKgPerWeek: 0.5, goalWeightKg: 80, proteinSetting: "normal", proteinGramsPerKg: 2,
+      fatSetting: "normal", fatPercent: 25, timeZone: when.zone,
+    },
+  })).ok()).toBeTruthy();
+  execFileSync("psql", [
+    "-h", "127.0.0.1", "-U", "gymbro", "-d", "gymbro",
+    "-c", `UPDATE profiles SET created_at = created_at - interval '10 days' WHERE user_id = '${oid}'; UPDATE target_history SET effective_date = effective_date - 10 WHERE user_id = '${oid}';`,
+  ], { env: { ...process.env, PGPASSWORD: "gymbro" } });
+  for (let ago = 6; ago >= 1; ago -= 1) {
+    const saved = await page.request.post("/api/log-entries", {
+      headers: headers(oid),
+      data: { idempotencyKey: `${oid}-${ago}`, localDate: shift(when.today, -ago), timeZone: when.zone, time: "12:30", name: "Fictional lunch bowl", kcal: 2100, protein: 120, fat: 55, carbs: 200 },
+    });
+    expect(saved.ok(), await saved.text()).toBeTruthy();
+  }
+  await page.addInitScript((id) => {
+    sessionStorage.setItem("gymbro-e2e", "1");
+    sessionStorage.setItem("gymbro-e2e-oid", id);
+  }, oid);
+  await page.goto("/today");
+  const progress = page.getByRole("region", { name: "Progress", exact: true });
+  const measure = (name: string) => progress.locator(`[data-page="${name}"]`).evaluate((el) => {
+    const view = el.querySelector("[data-chart-view]")!.getBoundingClientRect();
+    const strip = el.querySelector(".ostrip")!.getBoundingClientRect();
+    const labels = [...el.querySelectorAll(".ylab")].map((label) => label.getBoundingClientRect());
+    return {
+      column: parseFloat((el as HTMLElement).style.getPropertyValue("--ycol")),
+      widest: Math.max(...labels.map((label) => label.width)),
+      plotEnd: view.right,
+      stripEnd: strip.right,
+      labelStart: Math.min(...labels.map((label) => label.left)),
+    };
+  });
+  await expect(progress.locator('[data-page="weight"] .ylab').first()).toBeVisible();
+  const weight = await measure("weight");
+  await showPage(progress, "Calories");
+  await expect(progress.locator('[data-page="kcal"] .ylab').first()).toBeVisible();
+  const kcal = await measure("kcal");
+  for (const item of [weight, kcal]) {
+    // The widest label plus the 6px gap (lib/chartColumn.ts), the labels starting just past the plot.
+    expect(item.column).toBe(Math.max(18, Math.ceil(item.widest) + 6));
+    expect(Math.abs(item.labelStart - item.plotEnd - 6)).toBeLessThan(1);
+    expect(Math.abs(item.stripEnd - item.plotEnd)).toBeLessThan(1);
+  }
+  // "3,000" needs more room than "84.0", so the pages differ.
+  expect(kcal.column).toBeGreaterThan(weight.column);
+});

@@ -1,12 +1,13 @@
 // Hold a chart card's chart about a quarter second, then drag: the window follows the finger a day at a time, with the
 // day under it read out. Touch events, so a quick swipe stays the pages' and a held drag can take the touch from them.
 import { ref } from "vue";
+import { columnOf, Y_AXIS } from "./chartColumn";
 import { dayIndexAt } from "./progressWindow";
 import type { ChartWindow } from "./useChartWindow";
 
 export const HOLD_MS = 260;
-/** The y labels' column on the chart's right (ChartFrame.vue). */
-export const Y_COLUMN = 34;
+/** The y labels' column before it's fitted to its labels (`lib/chartColumn.ts`). */
+export const Y_COLUMN = Y_AXIS.fallback;
 /** The plot's height, under the dates row (ChartFrame.vue). */
 export const PLOT_H = 140;
 
@@ -23,7 +24,7 @@ export function useChartHold(win: ChartWindow, read: (page: string, index: numbe
 
   function readAt(el: HTMLElement, clientX: number, page: string) {
     const rect = el.getBoundingClientRect();
-    const plot = rect.width - Y_COLUMN;
+    const plot = rect.width - columnOf(el);
     const x = Math.max(0, Math.min(plot - 1, clientX - rect.left));
     const found = read(page, dayIndexAt(x, plot, win.days.value.length));
     if (!found) return;
@@ -60,7 +61,7 @@ export function useChartHold(win: ChartWindow, read: (page: string, index: numbe
     event.preventDefault();
     event.stopPropagation();
     const { el, page } = hold;
-    const plot = el.getBoundingClientRect().width - Y_COLUMN;
+    const plot = el.getBoundingClientRect().width - columnOf(el);
     // Drag right to see earlier days, as if pulling the chart along.
     if (win.length.value >= win.history.value) readAt(el, point.clientX, page);
     else win.moveTo(hold.from + dx / (plot / win.length.value), () => readAt(el, point.clientX, page));

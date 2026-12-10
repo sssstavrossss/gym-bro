@@ -1,5 +1,6 @@
 <script setup lang="ts" generic="P extends string">
 import { computed, onBeforeUnmount, provide, ref } from "vue";
+import ChartColumnScope from "./ChartColumnScope.vue";
 import ProgressStrip from "./ProgressStrip.vue";
 import Segmented from "./Segmented.vue";
 import SwipePanels from "./SwipePanels.vue";
@@ -20,6 +21,9 @@ import { PLOT_H, Y_COLUMN, type Readout } from "../lib/useChartHold";
  * A card that folds gaps (README → Gaps fold on Home's charts) passes its folds: each draws as a band under the
  * drawing with its length inside, its dates go in a row over the plot (`placeGapTags`), the strip draws them too, and
  * the charts' frames get them (FOLDS_KEY) for the dates row.
+ *
+ * Each page's chart fits its y labels' column (lib/chartColumn.ts) and reports it here, so the page's folds, strip and
+ * hold use that page's plot width (`--ycol` on the page).
  */
 /**
  * A number under the chart. On a page of several lines each stat is a line's: `color` is its swatch, so the stats are
@@ -90,31 +94,52 @@ const panels = ref<InstanceType<typeof SwipePanels> | null>(null);
 
 // Folded gaps. The charts' frames read the window's folds for their dates row.
 if (props.chartFolds) provide(FOLDS_KEY, computed(() => props.chartFolds ?? []));
-/** The plot's width (the chart less its y labels), measured, for the bands and the dates over them. */
-const plotW = ref(0);
+/** Each page's y-label column, as its chart fitted it; the fallback until then. */
+const columns = ref<Partial<Record<P, number>>>({});
+const columnOf = (item: P) => columns.value[item] ?? Y_COLUMN;
+const reporters = new Map<P, (px: number) => void>();
+/** One function a page, so a re-render hands the page's scope the same one. */
+function reporterOf(item: P) {
+  let report = reporters.get(item);
+  if (!report) {
+    report = (px: number) => { if (columns.value[item] !== px) columns.value = { ...columns.value, [item]: px }; };
+    reporters.set(item, report);
+  }
+  return report;
+}
+
+/** The chart's width with its y labels, measured; a page's plot is this less its column. */
+const wrapW = ref(0);
 let observer: ResizeObserver | null = null;
 function watchPlot(el: unknown) {
   if (!(el instanceof HTMLElement) || observer || typeof ResizeObserver === "undefined") return;
-  observer = new ResizeObserver(() => { if (el.clientWidth) plotW.value = el.clientWidth; });
+  observer = new ResizeObserver(() => { if (el.clientWidth) wrapW.value = el.clientWidth; });
   observer.observe(el);
 }
 onBeforeUnmount(() => observer?.disconnect());
 const row = computed(() => (props.foldRow ? FOLD.tags.rowPx : 0));
-const foldVars = { ...foldCssVars(), "--plot": `${PLOT_H}px`, "--ycol": `${Y_COLUMN}px` };
-/** Each band on the plot, in px: centred on its folded days, at its own width (one of three, by how long the gap was). */
-const bands = computed(() => {
-  const perDay = plotW.value / Math.max(1, props.length);
-  return (props.chartFolds ?? []).map((fold) => {
-    const span = plotBand(fold, perDay);
-    return { key: `${fold.start}`, short: fold.short, left: span.from * perDay, width: (span.to - span.from) * perDay };
-  });
-});
-/** The dates row over the plot. */
-const dateTags = computed(() => {
+const foldVars = { ...foldCssVars(), "--plot": `${PLOT_H}px` };
+
+/**
+ * Each page's bands on the plot, in px (centred on its folded days, at its own width, one of three by how long the gap
+ * was), and the dates row over them; worked out once per window and column, not on every render.
+ */
+const foldLayout = computed(() => {
   void fontsReady.value;
-  if (!props.length || !plotW.value) return [];
-  return placeGapTags((props.chartFolds ?? []).map((fold) => ({ ...fold, key: fold.start })), plotW.value / props.length, plotW.value, (text) => textWidth(text));
+  return Object.fromEntries(props.pages.map((item) => {
+    const plotW = Math.max(0, wrapW.value - columnOf(item));
+    const perDay = plotW / Math.max(1, props.length);
+    const bands = (props.chartFolds ?? []).map((fold) => {
+      const span = plotBand(fold, perDay);
+      return { key: `${fold.start}`, short: fold.short, left: span.from * perDay, width: (span.to - span.from) * perDay };
+    });
+    const tags = props.length && plotW
+      ? placeGapTags((props.chartFolds ?? []).map((fold) => ({ ...fold, key: fold.start })), plotW / props.length, plotW, (text) => textWidth(text))
+      : [];
+    return [item, { plotW, bands, tags }];
+  })) as Record<P, { plotW: number; bands: { key: string; short: string; left: number; width: number }[]; tags: ReturnType<typeof placeGapTags> }>;
 });
+
 defineExpose({ go: (index: number, behavior?: ScrollBehavior) => panels.value?.go(index, behavior) });
 </script>
 
@@ -151,23 +176,23 @@ defineExpose({ go: (index: number, behavior?: ScrollBehavior) => panels.value?.g
       @change="emit('page', $event)"
       @settings="emit('settings')"
     >
-      <div v-for="(item, index) in pages" :key="item" class="ppage" :data-page="item" role="group" :aria-label="names[index]" :aria-hidden="item === page ? undefined : 'true'">
+      <div v-for="(item, index) in pages" :key="item" class="ppage" :style="{ '--ycol': `${columnOf(item)}px` }" :data-page="item" role="group" :aria-label="names[index]" :aria-hidden="item === page ? undefined : 'true'">
         <div :ref="chartRef(item)" class="chartwrap" :class="{ held: held && item === page, folding: chartFolds }" :style="chartFolds ? { paddingTop: `${row}px`, ...foldVars } : undefined" data-progress-chart>
           <template v-if="chartFolds">
             <!-- Under the drawing, so a last value's pill or a line crossing a short gap reads over them. -->
-            <div v-if="plotW" class="folds" :style="{ top: `${row}px` }" aria-hidden="true">
-              <span v-for="band in bands" :key="band.key" class="fold" :style="{ left: `${band.left}px`, width: `${band.width}px` }" data-fold />
+            <div v-if="foldLayout[item].plotW" class="folds" :style="{ top: `${row}px` }" aria-hidden="true">
+              <span v-for="band in foldLayout[item].bands" :key="band.key" class="fold" :style="{ left: `${band.left}px`, width: `${band.width}px` }" data-fold />
             </div>
             <div class="plotbox" :ref="watchPlot" aria-hidden="true" />
           </template>
-          <slot name="chart" :page="item" />
-          <template v-if="chartFolds && plotW">
+          <ChartColumnScope :report="reporterOf(item)"><slot name="chart" :page="item" /></ChartColumnScope>
+          <template v-if="chartFolds && foldLayout[item].plotW">
             <!-- Each gap's length in its band, read bottom to top as on the strip. -->
             <div class="flens" :style="{ top: `${row}px` }" aria-hidden="true">
-              <span v-for="band in bands" :key="band.key" class="flen" :style="{ left: `${band.left + band.width / 2}px` }" data-gap-length>{{ band.short }}</span>
+              <span v-for="band in foldLayout[item].bands" :key="band.key" class="flen" :style="{ left: `${band.left + band.width / 2}px` }" data-gap-length>{{ band.short }}</span>
             </div>
             <div class="gapdates" aria-hidden="true">
-              <span v-for="tag in dateTags" :key="tag.key" class="gdate" :style="{ left: `${tag.left}px`, width: `${tag.width}px` }" data-gap-dates>{{ tag.text }}</span>
+              <span v-for="tag in foldLayout[item].tags" :key="tag.key" class="gdate" :style="{ left: `${tag.left}px`, width: `${tag.width}px` }" data-gap-dates>{{ tag.text }}</span>
             </div>
           </template>
           <template v-if="readout && item === page">
@@ -231,6 +256,8 @@ defineExpose({ go: (index: number, behavior?: ScrollBehavior) => panels.value?.g
 /* Folded gaps: the bands sit under the drawing (z-index −1 inside the chart), with dashed sides. */
 .chartwrap.folding { isolation: isolate; }
 .folds, .flens, .plotbox { position: absolute; left: 0; right: var(--ycol); pointer-events: none; }
+/* Measures the chart's whole width; each page takes its own column off it. */
+.plotbox { right: 0; }
 .folds, .flens { height: var(--plot); }
 .folds { z-index: -1; }
 .plotbox { top: 0; height: 0; }
