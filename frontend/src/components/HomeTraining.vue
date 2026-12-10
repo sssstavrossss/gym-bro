@@ -3,7 +3,6 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue"
 import ChartCard, { type ChartStat } from "./ChartCard.vue";
 import Icon from "./Icon.vue";
 import InfoTip from "./InfoTip.vue";
-import LinesChart, { type ChartLine } from "./LinesChart.vue";
 import SeriesChart from "./SeriesChart.vue";
 import WeekBarsChart from "./WeekBarsChart.vue";
 import { ApiError, getTrainingNumbers, type TrainingNumbersResponse } from "../api";
@@ -12,12 +11,12 @@ import { dayMonth, diffDays } from "../lib/dates";
 import { muscleLabel } from "../lib/exercises";
 import { countLength, FOLD, foldForPlot, windowFolds } from "../lib/folds";
 import { formatDecimal } from "../lib/format";
-import { LINE_COLORS, nextFocus, type Edges } from "../lib/linesChart";
+import type { Edges } from "../lib/linesChart";
 import { MUSCLE_SHAPES, type MuscleView } from "../lib/muscleMap";
 import type { StripShape } from "../lib/progressWindow";
 import {
-  axisText, breakReasons, cardDays, hasData, kgText, liftSeries, lineEdges, linesStats, pageLines, readoutText, seriesStrip, shortName, stripOf,
-  TRAINING_INFO, TRAINING_PAGES, TRAINING_TITLES, vo2Series, vo2Stats, weekStrip, weekWords, type CardDay, type TrainingPage,
+  axisText, cardDays, hasData, lineEdges, seriesStrip, TRAINING_INFO, TRAINING_PAGES, TRAINING_TITLES, weekStrip, weekWords, type CardDay,
+  type TrainingPage,
 } from "../lib/trainingCard";
 import { NUMBERS, weekStart } from "../lib/trainingNumbers";
 import {
@@ -30,13 +29,13 @@ import { useChartWindow } from "../lib/useChartWindow";
 import { cardPages, pageOrder } from "../state/cardPages";
 import { connection } from "../state/connection";
 import { profile } from "../state/profile";
-import { trainingCard } from "../state/trainingCard";
 import { workoutHistory } from "../state/workout";
 import { openCardPages, openExercise, openOffline, toastError } from "../ui";
 
 /**
  * Home's Training card (README → Training numbers on Home): Strength (% of your best, by muscle) and This week (the
- * week against your usual, sets per muscle), then the Big three and VO2 max, on the chart card the Progress card uses.
+ * week against your usual, sets per muscle), on the chart card the Progress card uses, with the strip at the bottom
+ * so a finger dragging it doesn't cover the page.
  * Hidden until a workout is done. It loads everything once and slices each window from it. Stretches of 14 days or
  * more with no workout fold, and the ranges count workouts (README → Gaps fold on Home's charts). This week's numbers
  * and grid follow the window: moved back, they're the window's last week.
@@ -76,10 +75,8 @@ const data = ref<TrainingNumbersResponse | null>(null);
 const failed = ref(false);
 const had = ref(read(hasKey) === "1");
 const card = ref<{ go: (index: number, behavior?: ScrollBehavior) => void } | null>(null);
-/** The line picked in the Big three's key. */
-const focus = ref<string | null>(null);
 
-/** A day the ranges count: a lift or a run. 14 days or more without one fold. */
+/** A day the ranges count: a lift or a run (the API's VO2 max is on run days). 14 days or more without one fold. */
 const trained = (day: CardDay) => Object.keys(day.lifts).length > 0 || !!day.vo2;
 const raw = computed(() => (data.value ? cardDays(data.value) : []));
 const folded = computed(() => {
@@ -129,7 +126,6 @@ async function load() {
     const next = await getTrainingNumbers("all");
     if (id !== requestId) return;
     data.value = next;
-    trainingCard.data = next;
     had.value = next.earliest != null;
     write(hasKey, had.value ? "1" : null);
   } catch (error) {
@@ -142,8 +138,6 @@ onMounted(() => { void load(); });
 // A workout saved, edited or deleted reloads the history; a weigh-in moves the trend weight body-weight moves use,
 // and a target change the diet phases.
 watch(() => workoutHistory.rows, () => { void load(); });
-// A line picked in the pages sheet.
-watch(() => trainingCard.saved, () => { void load(); });
 watch(() => `${profile.weight?.latestDate ?? ""}:${profile.weight?.trendKg ?? ""}:${profile.targets?.effectiveDate ?? ""}:${profile.targets?.kcal ?? ""}`, () => { void load(); });
 
 function pickRange(value: string) {
@@ -191,10 +185,11 @@ const FILLS: Record<Tone, string> = {
 const tappable = (id: string | null) => !!id && muscleNow.value[id] != null;
 function paint(id: string | null) {
   const on = !!id && picked.value === id;
+  // The picked muscle is red, so it stands out from the shades of the others.
   return {
-    fill: id ? FILLS[toneOf(muscleNow.value[id] ?? null)] : "var(--muscle-rest)",
-    stroke: on ? "var(--text-primary)" : "none",
-    strokeWidth: on ? "2.2" : "0",
+    fill: on ? "var(--muscle-picked)" : id ? FILLS[toneOf(muscleNow.value[id] ?? null)] : "var(--muscle-rest)",
+    stroke: on ? "var(--color-surface)" : "none",
+    strokeWidth: on ? "1.6" : "0",
     paintOrder: "stroke",
     cursor: tappable(id) ? "pointer" : "default",
   };
@@ -239,54 +234,16 @@ const grid = computed(() => muscleGrid(data.value?.weeks ?? [], shown.value, fol
 const gridTemplate = computed(() => grid.value.cols.map((col) => (col.kind === "gap" ? "14px" : "minmax(0, 1fr)")).join(" "));
 const tileAxis = (value: number) => axisText(tile.value, value);
 
-// ---- Big three and VO2 max ----
-const lines = computed(() => (data.value ? pageLines(data.value) : []));
-const bigThreeLines = computed((): ChartLine[] => {
-  // A line keeps its pick's colour, the one beside it in the pages sheet, even when a pick before it has no line here.
-  const picks = data.value?.bigThree ?? [];
-  return lines.value.map((id) => ({
-    id,
-    color: LINE_COLORS[picks.indexOf(id)],
-    name: shortName(names.value[id] ?? id),
-    days: liftSeries(days.value, id),
-    edges: lineEdges(history.value, winFrom.value, days.value.length, (list) => liftSeries(list, id), (day) => !!day.lifts[id]),
-  }));
-});
-const vo2 = computed(() => vo2Series(days.value));
-const vo2Edges = computed(() => lineEdges(history.value, winFrom.value, days.value.length, vo2Series, (day) => !!day.vo2));
-/** Why VO2 max is blank or wide, and each big-three lift's last day. */
-const reasons = computed(() => (data.value ? breakReasons(data.value) : null));
-const bigThreeText = (value: number) => kgText(value).replace(" kg", "");
-const vo2Text = (value: number) => formatDecimal(value, 1);
-const vo2Axis = (value: number) => String(Math.round(value));
-
 // ---- The card's parts ----
 const strips = computed(() => Object.fromEntries(pages.value.map((item): [TrainingPage, StripShape] => {
   const list = stripDays.value;
   const stripDates = list.map((day) => day.date);
   if (item === "strength") return [item, seriesStrip(stripDates, stripDates.map((date) => strengthByDate.value.get(date) ?? { value: null }))];
-  if (item === "week") return [item, weekStrip(tile.value, stripDates, data.value?.weeks ?? [], undefined, undefined, folds.value.strip)];
-  return [item, stripOf(item, list, lines.value)];
+  return [item, weekStrip(tile.value, stripDates, data.value?.weeks ?? [], undefined, undefined, folds.value.strip)];
 })) as Record<TrainingPage, StripShape>);
 
-function statsOf(item: TrainingPage): ChartStat[] {
-  if (item === "bigThree") {
-    const picks = data.value?.bigThree ?? [];
-    const stats = linesStats(picks, days.value, names.value, focus.value, LINE_COLORS);
-    // At now, a lift with nothing here says when it was last done.
-    const last = reasons.value?.lifts ?? {};
-    if (shownOffset.value > 0) return stats;
-    return stats.map((stat, index) => (stat.sub === "none here" && last[picks[index]] ? { ...stat, sub: last[picks[index]] } : stat));
-  }
-  if (item === "vo2") {
-    const stats = vo2Stats(days.value);
-    // At now, a blank or wide number says why under it.
-    const reason = shownOffset.value === 0 ? reasons.value?.vo2 : null;
-    return reason ? stats.map((stat, index) => (index === 0 ? { ...stat, sub: reason.short } : stat)) : stats;
-  }
-  // Strength and This week have their own rows under the strip.
-  return [];
-}
+/** Both pages have their own rows instead of the three numbers. */
+const statsOf = (): ChartStat[] => [];
 
 const { held, readout, chartRef, end: endHold } = useChartHold(
   win,
@@ -298,11 +255,8 @@ const { held, readout, chartRef, end: endHold } = useChartHold(
       const value = strength.value[index]?.value;
       return { date: day.date, text: value == null ? `${dayMonth(day.date)} · no workout` : `${dayMonth(day.date)} · ${formatDecimal(value, 1)}% of best` };
     }
-    if (kind === "week") {
-      const bar = bars.value[tile.value].find((row) => row.start === weekStart(day.date));
-      return { date: day.date, text: bar ? `Week of ${dayMonth(bar.start)} · ${weekWords(tile.value, bar.value)}` : `${dayMonth(day.date)} · no workouts` };
-    }
-    return { date: day.date, text: readoutText(kind, day, names.value, kind === "bigThree" ? lines.value : []) };
+    const bar = bars.value[tile.value].find((row) => row.start === weekStart(day.date));
+    return { date: day.date, text: bar ? `Week of ${dayMonth(bar.start)} · ${weekWords(tile.value, bar.value)}` : `${dayMonth(day.date)} · no workouts` };
   },
   // All fits the plot, so it holds too.
   () => true,
@@ -362,7 +316,7 @@ onBeforeUnmount(() => {
     @page="onPage"
     @move="win.moveTo"
     @settings="openCardPages('training')"
-    @line="(item, id) => { if (item === 'bigThree') focus = nextFocus(focus, id); }"
+    strip-last
   >
     <template #tools>
       <button v-if="connection.offline" type="button" class="offc c2" aria-label="Offline: these numbers are from the last time you were online" @click="openOffline">
@@ -421,7 +375,7 @@ onBeforeUnmount(() => {
         @span="span = $event"
       />
       <WeekBarsChart
-        v-else-if="item === 'week'"
+        v-else
         v-model:pan="pan"
         :dates="dates"
         :bars="bars[tile]"
@@ -431,34 +385,6 @@ onBeforeUnmount(() => {
         :selected="readout?.date ?? props.selected"
         :axis="tileAxis"
         empty="No workouts in these dates."
-        @span="span = $event"
-      />
-      <LinesChart
-        v-else-if="item === 'bigThree'"
-        v-model:pan="pan"
-        :focus="focus"
-        :lines="bigThreeLines"
-        :folds="folds.lines"
-        :range="axisRange"
-        :title="TRAINING_TITLES[item]"
-        :selected="readout?.date ?? ''"
-        :format="bigThreeText"
-        :axis="bigThreeText"
-        empty="None of these lifts in these dates."
-        @span="span = $event"
-      />
-      <SeriesChart
-        v-else
-        v-model:pan="pan"
-        :days="vo2"
-        :folds="folds.lines"
-        :edges="vo2Edges"
-        :range="axisRange"
-        :title="TRAINING_TITLES[item]"
-        :selected="readout?.date ?? ''"
-        :format="vo2Text"
-        :axis="vo2Axis"
-        :empty="shownOffset === 0 && reasons?.vo2 ? `${reasons.vo2.long.join('. ')}.` : 'No run of 1.5 km or more in these dates.'"
         @span="span = $event"
       />
     </template>

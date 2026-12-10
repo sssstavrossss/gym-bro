@@ -79,10 +79,10 @@ describe("card pages", () => {
     const store = stubStorage({});
     expect(DEFAULT_HIDDEN).toEqual([]);
     expect(readHidden("training")).toEqual([]);
-    writeHidden("training", ["vo2"]);
-    expect(store.get(HIDDEN_KEYS.training)).toBe('["vo2"]');
+    writeHidden("training", ["week"]);
+    expect(store.get(HIDDEN_KEYS.training)).toBe('["week"]');
     // A list saved before the pages changed keeps only the ids it still has.
-    expect(visiblePages(pageIds("training"), ["relative", "cardio", "vo2"])).toEqual(["strength", "week", "bigThree"]);
+    expect(visiblePages(pageIds("training"), ["relative", "cardio", "vo2", "bigThree"])).toEqual(["strength", "week"]);
     expect(pageGroups("training").flatMap((group) => group.pages)).toEqual([...pageIds("training")]);
     expect(pageGroups("progress")).toEqual([{ title: "", pages: pageIds("progress") }]);
     expect(pageRows("training")[0]).toEqual({ id: "strength", title: "Strength", caption: "Always shown" });

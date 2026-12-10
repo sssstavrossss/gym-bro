@@ -93,14 +93,9 @@ test("A long break folds to a band in the chart and the strip, with counted rang
   const plot = await box(workouts);
   for (const tag of tags) expect(tag.x >= plot.x - 0.5 && tag.x + tag.width <= plot.x + plot.width + 0.5).toBe(true);
 
-  // Big three: the lines run through the fold dashed.
-  await card.getByRole("button", { name: "Big three", exact: true }).click();
-  const big = card.locator('[data-page="bigThree"]');
-  await expect(big.locator("[data-line-bridge]").first()).toBeAttached();
-
-  // VO2 max: no run since the break, so the subtitle says when the last one was.
-  await card.getByRole("button", { name: "Estimated VO2 max", exact: true }).click();
-  await expect(card.locator('[data-page="vo2"] [data-training-stats]')).toContainText("last run");
+  // Strength: its line runs through the fold dashed.
+  await card.getByRole("button", { name: "Strength", exact: true }).click();
+  await expect(card.locator('[data-page="strength"] [data-series-bridge]').first()).toBeAttached();
 
   // All fits the plot: still one band.
   await card.getByRole("button", { name: "This week", exact: true }).click();

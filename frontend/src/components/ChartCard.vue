@@ -45,6 +45,8 @@ const props = defineProps<{
   names: readonly string[];
   /** Each page's name for a screen reader, where it differs from its dot's (one that would repeat another on the screen). */
   pageLabels?: readonly string[];
+  /** The strip under everything else, just above the dots, so a finger dragging it doesn't cover the page. */
+  stripLast?: boolean;
   page: P;
   start: number;
   /** Said in place of the pages while there is nothing to show (loading, failed). */
@@ -213,7 +215,7 @@ defineExpose({ go: (index: number, behavior?: ScrollBehavior) => panels.value?.g
           </template>
         </div>
         <slot name="under" :page="item" :plot-w="foldLayout[item].plotW" :per-day="foldLayout[item].plotW / Math.max(1, length)" />
-        <ProgressStrip :folds="stripFolds" :shape="strips[item]" :span="stripSpan" :length="length" :offset="offset" :label="period" @move="emit('move', $event)" />
+        <ProgressStrip v-if="!stripLast" :folds="stripFolds" :shape="strips[item]" :span="stripSpan" :length="length" :offset="offset" :label="period" @move="emit('move', $event)" />
         <div v-if="pageStats[item].length" class="pstats" v-bind="statsAttrs?.(item) ?? {}">
           <component
             :is="stat.line ? 'button' : 'div'" v-for="stat in pageStats[item]" :key="stat.label" class="cell"
@@ -227,6 +229,7 @@ defineExpose({ go: (index: number, behavior?: ScrollBehavior) => panels.value?.g
           </component>
         </div>
         <slot name="below" :page="item" />
+        <ProgressStrip v-if="stripLast" class="last" :folds="stripFolds" :shape="strips[item]" :span="stripSpan" :length="length" :offset="offset" :label="period" @move="emit('move', $event)" />
       </div>
     </SwipePanels>
   </section>
@@ -251,6 +254,8 @@ defineExpose({ go: (index: number, behavior?: ScrollBehavior) => panels.value?.g
 .ranges.counts :deep(.seg-btn:first-child) { flex: 0 0 auto; padding-inline: var(--space-m); }
 .msg { margin: 0; min-height: 200px; display: flex; align-items: center; justify-content: center; }
 .ppage { display: flex; flex-direction: column; gap: var(--space-m); min-width: 0; }
+/* At the bottom of a page the card is taller than, too. */
+.ppage > .last { margin-top: auto; }
 .pstats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .cell { display: flex; flex-direction: column; align-items: center; gap: var(--space-2xs); min-width: 0; text-align: center; padding: 0 var(--space-xs); }
 .cell + .cell { border-left: 1px solid var(--color-border); }
