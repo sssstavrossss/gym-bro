@@ -75,15 +75,17 @@ describe("card pages", () => {
     expect(parseHidden('{"fat":true}')).toEqual([]);
   });
 
-  it("starts Training numbers with its default pages off, and keeps an empty choice", () => {
+  it("starts Training numbers with every page on, Strength first and always shown", () => {
     const store = stubStorage({});
-    expect(readHidden("training")).toEqual([...DEFAULT_HIDDEN]);
-    writeHidden("training", []);
-    expect(store.get(HIDDEN_KEYS.training)).toBe("[]");
+    expect(DEFAULT_HIDDEN).toEqual([]);
     expect(readHidden("training")).toEqual([]);
+    writeHidden("training", ["vo2"]);
+    expect(store.get(HIDDEN_KEYS.training)).toBe('["vo2"]');
+    // A list saved before the pages changed keeps only the ids it still has.
+    expect(visiblePages(pageIds("training"), ["relative", "cardio", "vo2"])).toEqual(["strength", "week", "bigThree"]);
     expect(pageGroups("training").flatMap((group) => group.pages)).toEqual([...pageIds("training")]);
     expect(pageGroups("progress")).toEqual([{ title: "", pages: pageIds("progress") }]);
-    expect(pageRows("training")[0]).toEqual({ id: "workouts", title: "Workouts", caption: "Always shown" });
+    expect(pageRows("training")[0]).toEqual({ id: "strength", title: "Strength", caption: "Always shown" });
   });
 
   it("shows every page when storage is blocked", () => {

@@ -1,0 +1,347 @@
+// Home's Training card's own pages (docs/training.md → Training card pages): Strength (% of your best, by muscle, with
+// the diet phases under it) and This week (six numbers against your usual, then sets per muscle a week). Pure: the card
+// hands in the API's answer and its window; every threshold is in shared/training-numbers.json (card.strength,
+// card.week).
+import type { CardWeek, DietPhase, TrainingNumbersResponse } from "../api";
+import type { SeriesDay } from "../components/SeriesChart.vue";
+import { addDays, dayMonth, diffDays } from "./dates";
+import { muscleLabel } from "./exercises";
+import { formatDecimal, signed } from "./format";
+import { awayText } from "./progression";
+import { kgText, weekBars, weeksOutsideGaps, weekWords, type CardDay, type WeekBar, type WeekPage } from "./trainingCard";
+import { NUMBERS, weekStart, type TrainingNumbers } from "./trainingNumbers";
+
+// ---- Strength ----
+
+/** Each lift's muscles, as the API sends them. */
+export type LiftMuscles = NonNullable<TrainingNumbersResponse["muscles"]>;
+
+/** The lifts Strength counts: those done at least `minWorkouts` times. */
+export function countedLifts(answer: Pick<TrainingNumbersResponse, "lifts">, numbers: TrainingNumbers = NUMBERS): string[] {
+  return answer.lifts.filter((lift) => lift.points.length >= numbers.card.strength.minWorkouts).map((lift) => lift.exerciseId);
+}
+
+/**
+ * Each lift's weight in a muscle's line: 1 where the muscle is a main one, `helping` where the lift helps it. For all
+ * muscles (`muscle` null) every lift weighs 1. Only `lifts` (the counted ones) are in it.
+ */
+export function liftWeights(muscle: string | null, lifts: readonly string[], muscles: LiftMuscles, numbers: TrainingNumbers = NUMBERS): Record<string, number> {
+  const weights: Record<string, number> = {};
+  for (const id of lifts) {
+    if (muscle == null) weights[id] = 1;
+    else if (muscles[id]?.main.includes(muscle)) weights[id] = 1;
+    else if (muscles[id]?.helping.includes(muscle)) weights[id] = numbers.card.strength.helping;
+  }
+  return weights;
+}
+
+/** A group's weights (Push, Pull, Legs): each lift at its most over the group's muscles. */
+export function groupWeights(group: readonly string[], lifts: readonly string[], muscles: LiftMuscles, numbers: TrainingNumbers = NUMBERS): Record<string, number> {
+  const weights: Record<string, number> = {};
+  for (const muscle of group) {
+    for (const [id, weight] of Object.entries(liftWeights(muscle, lifts, muscles, numbers))) weights[id] = Math.max(weights[id] ?? 0, weight);
+  }
+  return weights;
+}
+
+/** Each lift's best est. max over the days, and the day of it. */
+export function liftBests(days: readonly CardDay[]): Map<string, { value: number; date: string }> {
+  const best = new Map<string, { value: number; date: string }>();
+  for (const day of days) {
+    for (const [id, point] of Object.entries(day.lifts)) {
+      const held = best.get(id);
+      if (!held || point.value > held.value) best.set(id, { value: point.value, date: day.date });
+    }
+  }
+  return best;
+}
+
+/**
+ * Strength as % of your best on each day: each lift's value against its best, averaged by `weights`. A lift's value
+ * is its best est. max in the `bestOfDays` up to its last day, so a light day doesn't dip the line; it counts until
+ * it's `staleAfterDays` old, so a lift you've stopped doing drops out. A day gets a value when one of the lifts was
+ * done on it. Work it out over the whole history and slice the window from it: a day reads the same wherever the
+ * window sits.
+ */
+export function strengthSeries(
+  days: readonly CardDay[],
+  weights: Record<string, number>,
+  bests: ReadonlyMap<string, { value: number }>,
+  numbers: TrainingNumbers = NUMBERS,
+): SeriesDay[] {
+  const cfg = numbers.card.strength;
+  const recent = new Map<string, { date: string; value: number }[]>();
+  const held = new Map<string, { value: number; date: string }>();
+  const ids = Object.keys(weights).filter((id) => bests.has(id));
+  return days.map(({ date, lifts }) => {
+    let done = false;
+    for (const id of ids) {
+      const point = lifts[id];
+      if (!point) continue;
+      done = true;
+      const list = (recent.get(id) ?? []).filter((row) => diffDays(date, row.date) < cfg.bestOfDays);
+      list.push({ date, value: point.value });
+      recent.set(id, list);
+      held.set(id, { value: Math.max(...list.map((row) => row.value)), date });
+    }
+    if (!done) return { date, value: null };
+    let sum = 0;
+    let weight = 0;
+    for (const id of ids) {
+      const now = held.get(id);
+      if (!now || diffDays(date, now.date) > numbers.card.staleAfterDays) continue;
+      sum += (now.value / bests.get(id)!.value) * weights[id];
+      weight += weights[id];
+    }
+    return { date, value: weight ? (sum / weight) * 100 : null };
+  });
+}
+
+export const lastValue = (series: readonly SeriesDay[]) => [...series].reverse().find((day) => day.value != null) ?? null;
+export const firstValue = (series: readonly SeriesDay[]) => series.find((day) => day.value != null) ?? null;
+
+/** "96%". */
+export const share = (value: number) => `${Math.round(value)}%`;
+/** "+3%", "−2%", "0%": a change in % of best. */
+export const change = (value: number) => `${signed(Math.round(value), 0)}%`;
+
+/** The body map's shade for a muscle's % of best: idle with none (or none lately), else a step darker at each tone. */
+export type Tone = "idle" | "t1" | "t2" | "t3" | "t4";
+export function toneOf(value: number | null, numbers: TrainingNumbers = NUMBERS): Tone {
+  if (value == null) return "idle";
+  const steps = numbers.card.strength.tones.filter((tone) => value >= tone).length;
+  return (["t1", "t2", "t3", "t4"] as const)[Math.min(3, steps)];
+}
+
+/**
+ * Each muscle's % of best now, for the map: its line's last value, or null when it has none or its last is older than
+ * `staleAfterDays`.
+ */
+export function muscleShares(
+  days: readonly CardDay[],
+  muscleIds: readonly string[],
+  lifts: readonly string[],
+  muscles: LiftMuscles,
+  bests: ReadonlyMap<string, { value: number }>,
+  today: string,
+  numbers: TrainingNumbers = NUMBERS,
+): Record<string, number | null> {
+  return Object.fromEntries(muscleIds.map((muscle) => {
+    const weights = liftWeights(muscle, lifts, muscles, numbers);
+    if (!Object.keys(weights).length) return [muscle, null];
+    const last = lastValue(strengthSeries(days, weights, bests, numbers));
+    return [muscle, last && diffDays(today, last.date) <= numbers.card.staleAfterDays ? last.value : null];
+  }));
+}
+
+/** The last day a lift with `muscle` as a main one was done, or null. */
+export function lastTrained(days: readonly CardDay[], muscle: string, muscles: LiftMuscles): string | null {
+  for (let i = days.length - 1; i >= 0; i--) if (Object.keys(days[i].lifts).some((id) => muscles[id]?.main.includes(muscle))) return days[i].date;
+  return null;
+}
+
+export interface StrengthSummary { now: number | null; change: number; note: string; best: string | null }
+
+/**
+ * The Strength page's summary beside the map: the % of best at the window's end (or the last there is), its change
+ * over the window, and a note. A picked muscle's note is its week ("2× this week · 9 sets") or when it was last
+ * trained; with all muscles, how you're doing against before your last break. A picked muscle also says when its line
+ * was last at its best.
+ */
+export function strengthSummary(
+  args: {
+    window: readonly SeriesDay[];
+    full: readonly SeriesDay[];
+    muscle: string | null;
+    /** This week's (the calendar week's) row. */
+    week: CardWeek | null;
+    lastTrained: string | null;
+    today: string;
+    /** The last folded gap: its first day and its length as shown ("3w"). */
+    gap: { start: string; short: string } | null;
+  },
+  numbers: TrainingNumbers = NUMBERS,
+): StrengthSummary {
+  const { window, full, muscle, week, today, gap } = args;
+  const now = lastValue(window) ?? lastValue(full);
+  const start = firstValue(window);
+  let note = "";
+  if (muscle) {
+    const row = week?.muscles?.[muscle];
+    if (row && row.sets > 0) note = `${row.days}× this week · ${formatDecimal(Math.round(row.sets * 2) / 2, 1).replace(/\.0$/, "")} sets`;
+    else if (args.lastTrained) {
+      const days = diffDays(today, args.lastTrained);
+      note = `Last trained ${days < 14 ? `${days} ${days === 1 ? "day" : "days"}` : awayText(days)} ago`;
+    } else note = "Not trained yet";
+  } else if (gap && now && now.date > gap.start) {
+    const before = [...full].reverse().find((day) => day.value != null && day.date < gap.start);
+    if (before?.value) {
+      const kept = (now.value! / before.value) * 100;
+      note = kept >= 100 ? `${change(kept - 100)} on before your ${gap.short} break` : `Back to ${share(kept)} of before your ${gap.short} break`;
+    }
+  }
+  const best = muscle ? [...full].reverse().find((day) => day.value != null && day.value >= numbers.card.strength.atBest)?.date ?? null : null;
+  return { now: now?.value ?? null, change: now && start ? now.value! - start.value! : 0, note, best: best ? dayMonth(best) : null };
+}
+
+/** A line's change over the window ("+3%"), or "–" with fewer than one value. */
+export function windowChange(window: readonly SeriesDay[]): string {
+  const a = firstValue(window);
+  const b = lastValue(window);
+  return a && b ? change(b.value! - a.value!) : "–";
+}
+
+/** The diet phases over the window's days, as runs of one phase each, in px; days without a phase have none. */
+export function phaseRuns(dates: readonly string[], phases: readonly DietPhase[], perDay: number): { kind: DietPhase["kind"]; left: number; width: number }[] {
+  const runs: { kind: DietPhase["kind"] | null; left: number; width: number }[] = [];
+  dates.forEach((date, index) => {
+    const kind = phases.find((phase) => date >= phase.from && date <= phase.to)?.kind ?? null;
+    const prev = runs.at(-1);
+    if (prev && prev.kind === kind) prev.width += perDay;
+    else runs.push({ kind, left: index * perDay, width: perDay });
+  });
+  return runs.filter((run): run is { kind: DietPhase["kind"]; left: number; width: number } => run.kind != null);
+}
+
+export const PHASE_NAMES: Record<DietPhase["kind"], string> = { cut: "Cut", maintain: "Maintain", bulk: "Bulk" };
+
+/**
+ * The Strength page's diet row: how strength went through your last cut ("kept 97%": its % of best at the cut's end
+ * over the last before it) or bulk ("+4%"), "Cutting since 9 Nov" while it's still going; with neither, since you started
+ * maintaining; with no targets, none.
+ */
+export function phaseRow(full: readonly SeriesDay[], phases: readonly DietPhase[]): { label: string; value: string } {
+  const valued = (phase: DietPhase) => full.some((day) => day.value != null && day.date >= phase.from && day.date <= phase.to);
+  const phase = [...phases].reverse().find((item) => item.kind !== "maintain" && valued(item)) ?? [...phases].reverse().find(valued);
+  if (!phase) return { label: phases.length ? "Diet phases" : "Diet phases from your targets", value: "–" };
+  const inside = full.filter((day) => day.value != null && day.date >= phase.from && day.date <= phase.to);
+  const end = inside.at(-1)!;
+  const start = [...full].reverse().find((day) => day.value != null && day.date < phase.from) ?? inside[0];
+  // The last phase runs to today, so it's still going.
+  const going = phase === phases.at(-1);
+  const dates = `${dayMonth(phase.from)} – ${dayMonth(phase.to)}`;
+  if (phase.kind === "cut") return { label: going ? `Cutting since ${dayMonth(phase.from)}` : `Through your cut (${dates})`, value: `kept ${share((end.value! / start.value!) * 100)}` };
+  if (phase.kind === "bulk") return { label: going ? `Bulking since ${dayMonth(phase.from)}` : `Through your bulk (${dates})`, value: change(end.value! - start.value!) };
+  return { label: `Maintaining since ${dayMonth(phase.from)}`, value: change(end.value! - start.value!) };
+}
+
+export interface LiftRow { id: string; name: string; sub: string; share: string }
+
+/** A picked muscle's lifts: its heaviest-weighted, then most done, three; each with its est. max now and % of best. */
+export function liftRows(
+  weights: Record<string, number>,
+  days: readonly CardDay[],
+  bests: ReadonlyMap<string, { value: number }>,
+  names: Record<string, string>,
+  count = 3,
+): LiftRow[] {
+  const done = (id: string) => days.filter((day) => day.lifts[id]).length;
+  return Object.entries(weights)
+    .sort((a, b) => b[1] - a[1] || done(b[0]) - done(a[0]))
+    .slice(0, count)
+    .map(([id]) => {
+      const latest = [...days].reverse().find((day) => day.lifts[id])?.lifts[id];
+      const best = bests.get(id);
+      return { id, name: names[id] ?? id, sub: latest ? `${kgText(latest.value)} est. max` : "", share: latest && best ? share((latest.value / best.value) * 100) : "–" };
+    });
+}
+
+// ---- This week ----
+
+export const TILES = ["workouts", "sets", "time", "effort", "cardio", "volume"] as const satisfies readonly WeekPage[];
+export type Tile = (typeof TILES)[number];
+export const TILE_LABELS: Record<Tile, string> = { workouts: "Workouts", sets: "Hard sets", time: "Time", effort: "Effort", cardio: "Cardio", volume: "Volume" };
+
+/** Each tile's weeks in the window. */
+export function tileBars(weeks: readonly CardWeek[], from: string, to: string, today: string, numbers: TrainingNumbers = NUMBERS): Record<Tile, WeekBar[]> {
+  return Object.fromEntries(TILES.map((tile) => [tile, weekBars(tile, weeks, from, to, today, numbers)])) as Record<Tile, WeekBar[]>;
+}
+
+/** The weeks a tile's usual counts: full weeks in the window outside a gap, not the shown week; effort's need a RIR. */
+export function usualWeeks(tile: Tile, bars: readonly WeekBar[], shown: string, gaps: readonly { start: string; end: string }[]): WeekBar[] {
+  return weeksOutsideGaps(bars, gaps).filter((bar) => !bar.now && bar.start !== shown && (tile !== "effort" || bar.value > 0));
+}
+
+export interface TileRow { tile: Tile; label: string; value: string; sub: string; trend: "up" | "down" | "same" }
+
+/**
+ * The six numbers for the shown week (the window's last) against your usual, the average of `usualWeeks`. Within
+ * `usualWithin` of it reads as usual. Effort is lower when harder, so it says harder or easier.
+ */
+export function weekTiles(bars: Record<Tile, WeekBar[]>, shown: string, gaps: readonly { start: string; end: string }[], numbers: TrainingNumbers = NUMBERS): TileRow[] {
+  return TILES.map((tile) => {
+    const now = bars[tile].find((bar) => bar.start === shown)?.value ?? 0;
+    const usualList = usualWeeks(tile, bars[tile], shown, gaps);
+    const usual = usualList.length ? usualList.reduce((sum, bar) => sum + bar.value, 0) / usualList.length : null;
+    const same = usual == null || Math.abs(now - usual) <= usual * numbers.card.week.usualWithin || (tile === "effort" && !now);
+    const trend = same ? "same" : now > usual! ? "up" : "down";
+    let sub: string;
+    if (usual == null) sub = "no usual yet";
+    else if (tile === "effort") sub = !now ? `usual ${weekWords(tile, usual)}` : same ? "as usual" : now < usual ? "harder" : "easier";
+    else sub = `usual ${tileValue(tile, tile === "workouts" ? Math.round(usual) : usual)}`;
+    return { tile, label: TILE_LABELS[tile], value: tileValue(tile, now), sub, trend };
+  });
+}
+
+/** A tile's number: "3", "14", "1h 05", "RIR 1.8", "35 min", "12.4 t". */
+export function tileValue(tile: Tile, value: number): string {
+  if (tile === "workouts" || tile === "sets") return formatDecimal(Math.round(value * 2) / 2, 1).replace(/\.0$/, "");
+  return weekWords(tile, value);
+}
+
+/** The shown week's dates and how many weeks its usual is from ("1 – 7 Dec · usual: 6 weeks"). */
+export function weekPeriod(shown: string, usual: number): string {
+  const end = addDays(shown, 6);
+  const dates = shown.slice(0, 7) === end.slice(0, 7) ? `${Number(shown.slice(8))} – ${dayMonth(end)}` : `${dayMonth(shown)} – ${dayMonth(end)}`;
+  return `${dates} · usual: ${usual} ${usual === 1 ? "week" : "weeks"}`;
+}
+
+/** The week the window ends in, which This week's numbers and grid show. */
+export const shownWeek = (last: string, numbers: TrainingNumbers = NUMBERS) => weekStart(last, numbers);
+
+// ---- The grid: sets per muscle a week ----
+
+/** A grid row's name: "Back" for the lats and middle back, short names where the library's are long. */
+const ROW_NAMES: Record<string, string> = { "lats,middle-back": "Back", quadriceps: "Quads", abdominals: "Abs" };
+export const rowName = (muscles: readonly string[]) => ROW_NAMES[muscles.join()] ?? muscleLabel(muscles[0]);
+
+export type GridCol = { kind: "week"; start: string } | { kind: "gap"; short: string };
+export interface GridRow { name: string; cells: (number | null)[]; days: number }
+export type Heat = "h0" | "h1" | "h2" | "h3" | "h4";
+
+/**
+ * Sets per muscle a week over the `gridWeeks` weeks to the shown one, from your first week on. A week wholly inside a
+ * folded gap is left out, and a run of them is one narrow column with the gap's length. A row with more than one
+ * muscle takes its most; its days are the shown week's days it was a main muscle.
+ */
+export function muscleGrid(
+  weeks: readonly CardWeek[],
+  shown: string,
+  gaps: readonly { start: string; end: string; short: string }[],
+  numbers: TrainingNumbers = NUMBERS,
+): { cols: GridCol[]; rows: GridRow[] } {
+  const cfg = numbers.card.week;
+  const byStart = new Map(weeks.map((week) => [week.start, week]));
+  const first = weeks[0]?.start ?? shown;
+  const cols: GridCol[] = [];
+  for (let i = cfg.gridWeeks - 1; i >= 0; i--) {
+    const start = addDays(shown, -7 * i);
+    if (start < first) continue;
+    const gap = gaps.find((fold) => start >= fold.start && addDays(start, 6) <= fold.end);
+    if (!gap) cols.push({ kind: "week", start });
+    else if (cols.at(-1)?.kind !== "gap") cols.push({ kind: "gap", short: gap.short });
+  }
+  const setsOf = (start: string, muscle: string) => byStart.get(start)?.muscles?.[muscle]?.sets ?? 0;
+  const rows = cfg.gridRows.map((muscles) => ({
+    name: rowName(muscles),
+    cells: cols.map((col) => (col.kind === "gap" ? null : Math.max(...muscles.map((muscle) => setsOf(col.start, muscle))))),
+    days: Math.max(...muscles.map((muscle) => byStart.get(shown)?.muscles?.[muscle]?.days ?? 0)),
+  }));
+  return { cols, rows };
+}
+
+/** A cell's shade: none, then a step darker at each of `heat`'s sets. */
+export function heatOf(sets: number, numbers: TrainingNumbers = NUMBERS): Heat {
+  if (sets <= 0) return "h0";
+  return (["h1", "h2", "h3", "h4"] as const)[Math.min(3, numbers.card.week.heat.filter((step) => sets >= step).length)];
+}

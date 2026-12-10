@@ -618,7 +618,8 @@ public static class WorkoutEndpoints
     /// Home's Training numbers card over a range (as Progress; the app asks for 1y or all and slices its windows out),
     /// in one read of the caller's done workouts and weigh-ins (docs/training.md → Training numbers card): the weeks
     /// with cardio time and records, each lift's est. max per day, the big three's total for your weight, estimated
-    /// VO2 max from runs, and the picks. Worked out on each request; nothing estimated is stored.
+    /// VO2 max from runs, the picks, each week's effort and sets per muscle, each lift's muscles, and the diet phases
+    /// from the targets' history. Worked out on each request; nothing estimated is stored.
     /// </summary>
     private static async Task<IResult> Numbers(
         ClaimsPrincipal principal,
@@ -716,7 +717,16 @@ public static class WorkoutEndpoints
             TrainingWeeks.Of(workouts, weekFrom, today, plan, numbers),
             TrainingCard.CardioByDay(sets, id => library.Find(id)?.Category == "cardio"),
             TrainingCard.RecordsByDay(sets, MeasureOf, numbers),
-            numbers);
+            numbers,
+            TrainingCard.Efforts(sets.Where(row => row.Set.Date >= weekFrom), library, numbers));
+
+        // The targets' history, for the diet phases under the Strength chart.
+        var targets = await db.TargetHistories.AsNoTracking()
+            .Where(row => row.UserId == userId && row.EffectiveDate <= today)
+            .OrderBy(row => row.EffectiveDate)
+            .Select(row => new { row.EffectiveDate, row.Kcal, row.Tdee })
+            .ToListAsync(cancellationToken);
+        var phases = TrainingCard.Phases(targets.Select(row => (row.EffectiveDate, row.Kcal, row.Tdee)).ToList(), today, numbers.Card.Phases);
 
         var shown = bigThree.Concat(picked).ToHashSet();
         return Results.Ok(new
@@ -739,6 +749,8 @@ public static class WorkoutEndpoints
             sex = profile?.Sex is Sexes.Male or Sexes.Female ? profile.Sex : null,
             relative = relative.Where(point => point.Date >= from).ToList(),
             vo2 = TrainingCard.Vo2(sets, numbers).Where(point => point.Date >= from).ToList(),
+            muscles = TrainingCard.MusclesOf(lifts.Select(lift => lift.ExerciseId), library),
+            phases = phases.Where(phase => phase.To >= from).ToList(),
         });
     }
 

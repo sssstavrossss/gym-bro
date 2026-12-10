@@ -7,7 +7,7 @@ import { LINE_COLORS, bandPaths, bridgesPath, edgeValues, foldRuns, joinedRuns, 
 import { evenAxisLabels, valueY } from "../lib/progressChart";
 
 /**
- * Up to three lines on one chart card page (the Training numbers card's Big three and Your lifts), each in its own
+ * Up to three lines on one chart card page (the Training numbers card's Big three), each in its own
  * colour with its last value at its end. A line breaks where two values are more than four weeks apart
  * (`LINE_GAP_DAYS`), and a value with none near it is a dot. The key is the card's stats, each with its line's colour; tapping one picks
  * its line (`focus`). A line's range is drawn only for the picked line (or the only line), in two shades as on the

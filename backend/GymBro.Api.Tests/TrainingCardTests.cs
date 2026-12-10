@@ -202,6 +202,75 @@ public sealed class TrainingCardTests
         Assert.False(CardPicks.Lifts(["pullups", "dumbbell-bench-press", "chin-up", "pushups"], big, Library, Numbers).Ok);
         Assert.False(CardPicks.Lifts(["not-an-exercise"], big, Library, Numbers).Ok);
     }
+
+    [Fact]
+    public void Efforts_average_a_weeks_rir_and_count_its_sets_per_muscle()
+    {
+        var next = Day.AddDays(7);
+        var sets = new[]
+        {
+            Lift("barbell-bench-press-medium-grip", Day, 60, 8, rir: 3, type: "warmup"),
+            Lift("barbell-bench-press-medium-grip", Day, 80, 5, rir: 2),
+            Lift("barbell-bench-press-medium-grip", Day, 80, 5, rir: 1),
+            Lift("barbell-bench-press-medium-grip", Day.AddDays(2), 70, 8, rir: null),
+            Lift("barbell-bench-press-medium-grip", Day.AddDays(2), 55, 10, rir: 0, type: "drop"),
+            Lift("barbell-squat", next, 100, 5, rir: 2),
+            Run(next, 5000, 1500),
+        };
+        var efforts = TrainingCard.Efforts(sets, Library, Numbers);
+        var first = efforts[Numbers.WeekStart(Day)];
+        // The warm-up and the drop set have no say in the RIR; the set without one is left out.
+        Assert.Equal(1.5m, first.Rir);
+        // Three working sets and a drop set (half): chest is the bench's main muscle on two days, triceps help.
+        Assert.Equal(new CardMuscle(3.5m, 2), first.Muscles["chest"]);
+        Assert.Equal(1.75m, first.Muscles["triceps"].Sets);
+        Assert.Equal(0, first.Muscles["triceps"].Days);
+        // The run is cardio, so it works no muscle.
+        var second = efforts[Numbers.WeekStart(next)];
+        Assert.Equal(2m, second.Rir);
+        Assert.Equal(1m, second.Muscles["quadriceps"].Sets);
+        Assert.DoesNotContain("chest", second.Muscles.Keys);
+
+        var weeks = TrainingCard.Weeks(
+            [new TrainingWeek(Numbers.WeekStart(Day), 2, null, 2, true, 3.5m, 0, 0, 0, 0), new TrainingWeek(Numbers.WeekStart(Day).AddDays(14), 0, null, 2, false, 0, 0, 0, 0, 0)],
+            new Dictionary<DateOnly, int>(), new Dictionary<DateOnly, int>(), Numbers, efforts);
+        Assert.Equal(1.5m, weeks[0].Rir);
+        Assert.Null(weeks[1].Rir);
+        Assert.Empty(weeks[1].Muscles);
+    }
+
+    [Fact]
+    public void Lift_muscles_come_from_the_library_and_a_helping_muscle_is_never_a_main_one()
+    {
+        var muscles = TrainingCard.MusclesOf(["barbell-squat", "barbell-bench-press-medium-grip", "not-an-exercise"], Library);
+        Assert.Contains("quadriceps", muscles["barbell-squat"].Main);
+        Assert.Contains("chest", muscles["barbell-bench-press-medium-grip"].Main);
+        Assert.Contains("triceps", muscles["barbell-bench-press-medium-grip"].Helping);
+        Assert.All(muscles.Values, lift => Assert.Empty(lift.Main.Intersect(lift.Helping)));
+        Assert.Empty(muscles["not-an-exercise"].Main);
+    }
+
+    [Fact]
+    public void Phases_follow_each_targets_calories_over_its_burn_and_join_runs_of_one_kind()
+    {
+        var settings = new PhaseSettings(0.95m, 1.03m);
+        var phases = TrainingCard.Phases(
+            [(Day, 2500, 2500), (Day.AddDays(10), 2000, 2500), (Day.AddDays(20), 2100, 2450), (Day.AddDays(40), 2480, 2500), (Day.AddDays(50), 2800, 2500), (Day.AddDays(90), 1500, 2500)],
+            Day.AddDays(60),
+            settings);
+        Assert.Equal(
+            [
+                new DietPhase(DietPhases.Maintain, Day, Day.AddDays(9)),
+                new DietPhase(DietPhases.Cut, Day.AddDays(10), Day.AddDays(39)),
+                new DietPhase(DietPhases.Maintain, Day.AddDays(40), Day.AddDays(49)),
+                new DietPhase(DietPhases.Bulk, Day.AddDays(50), Day.AddDays(60)),
+            ],
+            phases);
+        Assert.Empty(TrainingCard.Phases([], Day, settings));
+        // A target without a burn reads as maintaining.
+        Assert.Equal(DietPhases.Maintain, TrainingCard.Phases([(Day, 2000, 0)], Day, settings)[0].Kind);
+        Assert.Equal((0.95m, 1.03m), (Numbers.Card.Phases.CutBelow, Numbers.Card.Phases.BulkAbove));
+    }
 }
 
 [Collection(ApiCollection.Name)]
@@ -262,12 +331,22 @@ public sealed class TrainingCardEndpointTests(ApiFactory factory)
         var thisWeek = weeks[weeks.GetArrayLength() - 1];
         Assert.Equal(1500, thisWeek.GetProperty("cardioSeconds").GetInt32());
         Assert.True(thisWeek.GetProperty("records").GetInt32() > 0);
+        // Every set logged RIR 2; the squat's quads are this week's, the bench's chest last week's.
+        Assert.Equal(2m, thisWeek.GetProperty("rir").GetDecimal());
+        Assert.Equal(1m, thisWeek.GetProperty("muscles").GetProperty("quadriceps").GetProperty("sets").GetDecimal());
+        Assert.Equal(1, thisWeek.GetProperty("muscles").GetProperty("quadriceps").GetProperty("days").GetInt32());
+        Assert.Contains("quadriceps", root.GetProperty("muscles").GetProperty("barbell-squat").GetProperty("main").EnumerateArray().Select(item => item.GetString()));
+        // The profile wrote a target, so there's a phase up to today.
+        var phase = root.GetProperty("phases").EnumerateArray().Last();
+        Assert.Equal(Today.ToString("yyyy-MM-dd"), phase.GetProperty("to").GetString());
+        Assert.Contains(phase.GetProperty("kind").GetString(), new[] { "cut", "maintain", "bulk" });
 
         // Someone else sees none of it.
         var other = factory.AsUser(TestData.NewUser("card-other"));
         using var empty = JsonDocument.Parse(await other.GetStringAsync("/api/workouts/numbers?range=30d"));
         Assert.Equal(0, empty.RootElement.GetProperty("lifts").GetArrayLength());
         Assert.Equal(0, empty.RootElement.GetProperty("vo2").GetArrayLength());
+        Assert.Equal(0, empty.RootElement.GetProperty("phases").GetArrayLength());
         Assert.Equal(JsonValueKind.Null, empty.RootElement.GetProperty("sex").ValueKind);
 
         Assert.Equal(HttpStatusCode.BadRequest, (await client.GetAsync("/api/workouts/numbers?range=2y")).StatusCode);

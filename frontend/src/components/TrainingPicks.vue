@@ -9,25 +9,22 @@ import { profile } from "../state/profile";
 import { trainingCard } from "../state/trainingCard";
 
 /**
- * The Training numbers pages sheet's lines (README → Training numbers on Home): the Big three and Your lifts, each
- * in the colour its line has on the card, with Swap, and for Your lifts remove and Add a lift. Picking opens the
- * library in the sheet (CardPagesSheet); Reset goes back to the defaults (squat, bench, deadlift; your most done).
+ * The Training numbers pages sheet's lines (README → Training numbers on Home): the Big three, each in the colour its
+ * line has on the card, with Swap. Picking opens the library in the sheet (CardPagesSheet); Reset goes back to the
+ * defaults (squat, bench, deadlift).
  */
 const emit = defineEmits<{
-  /** Pick an exercise for a place: `index` past the list adds one. */
+  /** Pick an exercise for a place. */
   pick: [slot: PickSlot, index: number];
-  remove: [index: number];
   reset: [slot: PickSlot];
 }>();
 
 const data = computed(() => trainingCard.data);
 const bigThree = computed(() => data.value?.bigThree ?? NUMBERS.card.bigThree);
-const lifts = computed(() => (data.value?.picks ?? []).slice(0, NUMBERS.card.lines));
 const nameOf = (id: string) => data.value?.names[id] ?? exercises.items.find((item) => item.id === id)?.name ?? id;
-const own = computed(() => ({ bigThree: !!profile.saved?.bigThree?.length, lifts: !!profile.saved?.cardLifts?.length }));
+const own = computed(() => ({ bigThree: !!profile.saved?.bigThree?.length }));
 const sections = computed(() => [
   { slot: "bigThree" as const, title: "Big three", ids: bigThree.value, hint: own.value.bigThree ? "" : "Squat, bench press and deadlift" },
-  { slot: "lifts" as const, title: "Your lifts", ids: lifts.value, hint: own.value.lifts ? "" : "Your most done lifts, until you pick" },
 ]);
 </script>
 
@@ -50,19 +47,8 @@ const sections = computed(() => [
           <span class="sw" :style="{ background: LINE_COLORS[index] }" aria-hidden="true" />
           <span class="t-body name">{{ nameOf(id) }}</span>
         </span>
-        <button
-          v-if="section.slot === 'lifts' && section.ids.length > 1" type="button" class="btn sm secondary"
-          :aria-label="`Remove ${nameOf(id)}`" data-pick-remove @click="emit('remove', index)"
-        >
-          <Icon name="x" :size="16" />
-        </button>
         <button type="button" class="btn sm secondary t-label" :aria-label="`Swap ${nameOf(id)}`" data-pick-swap @click="emit('pick', section.slot, index)">
           <Icon name="swap" :size="14" /> Swap
-        </button>
-      </div>
-      <div v-if="section.slot === 'lifts' && section.ids.length < NUMBERS.card.lines" class="row pick">
-        <button type="button" class="btn sm secondary t-label" data-pick-add @click="emit('pick', 'lifts', section.ids.length)">
-          <Icon name="plus" :size="14" /> Add a lift
         </button>
       </div>
     </section>

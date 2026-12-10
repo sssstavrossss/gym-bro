@@ -3,7 +3,7 @@ import { goalKind, PAGE_TITLES, PROGRESS_PAGES, type GoalKind } from "./progress
 import { DEFAULT_HIDDEN, TRAINING_CAPTIONS, TRAINING_GROUPS, TRAINING_PAGES, TRAINING_TITLES } from "./trainingCard";
 
 // Home's swipe cards (Macros, Progress and Training numbers) can hide and reorder pages. Each card's first page in
-// the default order (Macros, Weight, Workouts) can move but is always shown. The choices follow the account,
+// the default order (Macros, Weight, Strength) can move but is always shown. The choices follow the account,
 // with a copy on each device (see hiddenSync).
 
 export type PageCard = "macros" | "progress" | "training";

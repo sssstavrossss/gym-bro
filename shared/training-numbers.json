@@ -75,6 +75,29 @@
       "likely": 0.03,
       "likelyPerWeekOld": 0.01,
       "fiveKMetres": 5000
+    },
+    "phases": { "cutBelow": 0.95, "bulkAbove": 1.03 },
+    "strength": {
+      "helping": 0.5,
+      "minWorkouts": 2,
+      "bestOfDays": 7,
+      "tones": [90, 94, 97],
+      "atBest": 99.5,
+      "groups": {
+        "push": ["chest", "shoulders", "triceps"],
+        "pull": ["lats", "middle-back", "biceps"],
+        "legs": ["quadriceps", "hamstrings", "glutes"]
+      }
+    },
+    "week": {
+      "usualWithin": 0.05,
+      "gridWeeks": 8,
+      "heat": [4, 7, 10],
+      "trainedDays": 2,
+      "gridRows": [
+        ["chest"], ["lats", "middle-back"], ["shoulders"], ["biceps"], ["triceps"],
+        ["quadriceps"], ["hamstrings"], ["glutes"], ["lower-back"]
+      ]
     }
   }
 }

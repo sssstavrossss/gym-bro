@@ -43,6 +43,8 @@ const props = defineProps<{
   pages: readonly P[];
   /** Each page's title, in `pages` order. */
   names: readonly string[];
+  /** Each page's name for a screen reader, where it differs from its dot's (one that would repeat another on the screen). */
+  pageLabels?: readonly string[];
   page: P;
   start: number;
   /** Said in place of the pages while there is nothing to show (loading, failed). */
@@ -88,6 +90,12 @@ defineSlots<{
   info?: (props: { page: P }) => unknown;
   /** A page's chart, in the frame the hold reads. */
   chart: (props: { page: P }) => unknown;
+  /** Over a page's chart (Training's body map, its week's numbers). */
+  top?: (props: { page: P }) => unknown;
+  /** Between a page's chart and its strip, lined up with the plot: `plotW` px wide, `perDay` px a day. */
+  under?: (props: { page: P; plotW: number; perDay: number }) => unknown;
+  /** Under a page's strip, after its numbers; a page with no numbers (`stats` gives none) has only this. */
+  below?: (props: { page: P }) => unknown;
 }>();
 
 const panels = ref<InstanceType<typeof SwipePanels> | null>(null);
@@ -140,6 +148,9 @@ const foldLayout = computed(() => {
   })) as Record<P, { plotW: number; bands: { key: string; short: string; left: number; width: number }[]; tags: ReturnType<typeof placeGapTags> }>;
 });
 
+/** Each page's numbers, asked for once a render. */
+const pageStats = computed(() => Object.fromEntries(props.pages.map((item) => [item, props.stats(item)])) as Record<P, ChartStat[]>);
+
 defineExpose({ go: (index: number, behavior?: ScrollBehavior) => panels.value?.go(index, behavior) });
 </script>
 
@@ -176,7 +187,8 @@ defineExpose({ go: (index: number, behavior?: ScrollBehavior) => panels.value?.g
       @change="emit('page', $event)"
       @settings="emit('settings')"
     >
-      <div v-for="(item, index) in pages" :key="item" class="ppage" :style="{ '--ycol': `${columnOf(item)}px` }" :data-page="item" role="group" :aria-label="names[index]" :aria-hidden="item === page ? undefined : 'true'">
+      <div v-for="(item, index) in pages" :key="item" class="ppage" :style="{ '--ycol': `${columnOf(item)}px` }" :data-page="item" role="group" :aria-label="pageLabels?.[index] ?? names[index]" :aria-hidden="item === page ? undefined : 'true'">
+        <slot name="top" :page="item" />
         <div :ref="chartRef(item)" class="chartwrap" :class="{ held: held && item === page, folding: chartFolds }" :style="chartFolds ? { paddingTop: `${row}px`, ...foldVars } : undefined" data-progress-chart>
           <template v-if="chartFolds">
             <!-- Under the drawing, so a last value's pill or a line crossing a short gap reads over them. -->
@@ -200,10 +212,11 @@ defineExpose({ go: (index: number, behavior?: ScrollBehavior) => panels.value?.g
             <span class="t-capn readout" :style="{ left: `${readout.label}px` }" data-progress-readout>{{ readout.text }}</span>
           </template>
         </div>
+        <slot name="under" :page="item" :plot-w="foldLayout[item].plotW" :per-day="foldLayout[item].plotW / Math.max(1, length)" />
         <ProgressStrip :folds="stripFolds" :shape="strips[item]" :span="stripSpan" :length="length" :offset="offset" :label="period" @move="emit('move', $event)" />
-        <div class="pstats" v-bind="statsAttrs?.(item) ?? {}">
+        <div v-if="pageStats[item].length" class="pstats" v-bind="statsAttrs?.(item) ?? {}">
           <component
-            :is="stat.line ? 'button' : 'div'" v-for="stat in stats(item)" :key="stat.label" class="cell"
+            :is="stat.line ? 'button' : 'div'" v-for="stat in pageStats[item]" :key="stat.label" class="cell"
             :class="{ sw: stat.line, on: stat.pressed }"
             v-bind="stat.line ? { type: 'button', 'aria-pressed': !!stat.pressed, 'data-line-key': stat.line } : {}"
             @click="stat.line && emit('line', item, stat.line)"
@@ -213,6 +226,7 @@ defineExpose({ go: (index: number, behavior?: ScrollBehavior) => panels.value?.g
             <span class="t-capn c2">{{ stat.sub }}</span>
           </component>
         </div>
+        <slot name="below" :page="item" />
       </div>
     </SwipePanels>
   </section>
