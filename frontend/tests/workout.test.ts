@@ -23,6 +23,7 @@ import {
   type DraftWorkout,
   type SavedSet,
 } from "../src/lib/workout";
+import { dropKg } from "../src/lib/dropSets";
 
 const now = new Date("2026-11-25T17:30:00Z");
 
@@ -63,6 +64,33 @@ describe("hints and ticking", () => {
     const squat = exercise("a", [{ ...emptySet(), kg: 85, reps: 6, rir: 1, doneAt: now.toISOString() }, emptySet()]);
     expect(setHints(squat, 1, last)).toMatchObject({ kg: 85, reps: 6, rir: 1 });
     expect(setHints(exercise("b"), 0, [])).toEqual({ kg: null, reps: null, rir: null, seconds: null, metres: null });
+  });
+
+  it("a blank drop set hints about 80% of the set above, the same reps, at RIR 0, not the working set's numbers", () => {
+    const done = { ...emptySet(), kg: 80, reps: 8, rir: 1, doneAt: now.toISOString() };
+    const squat = exercise("a", [done, emptySet("drop"), emptySet("drop")]);
+    expect(setHints(squat, 1, [])).toMatchObject({ kg: 65, reps: 8, rir: 0 });
+    // A second drop goes down from the first.
+    expect(setHints(squat, 2, [])).toMatchObject({ kg: 52.5, reps: 8, rir: 0 });
+  });
+
+  it("a drop set hints last time's drop in the same place, as the same share of today's working weight", () => {
+    const before = [saved(40, 10, "warmup"), saved(80, 8), saved(60, 10, "drop"), saved(80, 7), saved(80, 6)];
+    const done = { ...emptySet(), kg: 90, reps: 8, rir: 1, doneAt: now.toISOString() };
+    const squat = exercise("a", [emptySet("warmup"), done, emptySet("drop"), emptySet(), emptySet("drop")]);
+    // 60 of 80 last time is 75% of today's 90: 67.5 kg, with last time's 10 reps.
+    expect(setHints(squat, 2, before)).toMatchObject({ kg: 67.5, reps: 10, rir: 0 });
+    // Set 2 had no drop last time: 80% of the set above it.
+    expect(setHints(squat, 4, before).kg).toBe(dropKg(setHints(squat, 3, before).kg));
+  });
+
+  it("working sets line up with last time's working sets, whatever drop sets either had", () => {
+    const before = [saved(80, 8), saved(60, 10, "drop"), saved(82.5, 7)];
+    const squat = exercise("a", [emptySet(), emptySet()]);
+    expect(setHints(squat, 1, before)).toMatchObject({ kg: 82.5, reps: 7 });
+    // After a drop done today, the next working set doesn't take the drop's lighter weight.
+    const today = exercise("a", [{ ...emptySet(), kg: 80, reps: 8, doneAt: now.toISOString() }, { ...emptySet("drop"), kg: 60, reps: 10, doneAt: now.toISOString() }, emptySet()]);
+    expect(setHints(today, 2, before).kg).toBe(80);
   });
 
   it("hints a plan circuit's distance and set reps, with no reps in reserve", () => {

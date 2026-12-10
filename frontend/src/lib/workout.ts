@@ -4,6 +4,7 @@ import { addDays, dayMonth, parse } from "./dates";
 import { cardioSet, distanceText, paceUnit } from "./cardio";
 import type { ExerciseItem, ExerciseMeasure } from "./exercises";
 import type { PlanTarget } from "./plan";
+import { DROP_SETS, dropKg, dropPlace, lastDrop, roundKg } from "./dropSets";
 import { perSet } from "./progression";
 
 /** What a suggestion puts in a working set's hints: a weight, and reps or seconds set by set (lib/progression.ts). */
@@ -127,12 +128,21 @@ export function setHints(
   lastTime: readonly SavedSet[],
   suggestion?: SetSuggestion | null,
 ): WorkoutSetValues {
-  const before = exercise.sets[index - 1];
-  // A warm-up done before it doesn't set a working set's weight.
-  const fromBefore = !!before?.doneAt && (before.type !== "warmup" || exercise.sets[index]?.type === "warmup");
+  const drop = dropPlace(exercise.sets, index);
+  if (drop) return dropHints(exercise, index, drop, lastTime, suggestion);
+  // The set before it, past any drop sets (lighter on purpose); a warm-up done before it doesn't set a working set's weight.
+  const type = exercise.sets[index]?.type;
+  let at = index - 1;
+  while (at > 0 && exercise.sets[at].type === "drop") at--;
+  const before = exercise.sets[at];
+  const fromBefore = !!before?.doneAt && (before.type !== "warmup" || type === "warmup");
+  // Last time's set in the same place: a working set its working set (drop sets don't shift them), a warm-up as before.
+  const lastWorking = lastTime.filter((set) => set.type === "working");
   const source: WorkoutSetValues | undefined = fromBefore
     ? before
-    : lastTime.filter((set) => set.type !== "warmup")[index - warmupsBefore(exercise, index)] ?? lastTime[lastTime.length - 1];
+    : type === "working"
+      ? lastWorking[exercise.sets.slice(0, index).filter((set) => set.type === "working").length] ?? lastWorking[lastWorking.length - 1] ?? lastTime[lastTime.length - 1]
+      : lastTime.filter((set) => set.type !== "warmup")[index - warmupsBefore(exercise, index)] ?? lastTime[lastTime.length - 1];
   // A working set not following one done today takes the suggested weight, and the reps or seconds to aim for.
   const suggested = !fromBefore && suggestion && exercise.sets[index]?.type === "working" ? suggestion : null;
   const workingIndex = exercise.sets.slice(0, index).filter((set) => set.type === "working").length;
@@ -145,6 +155,38 @@ export function setHints(
     rir: exercise.target?.circuit ? null : exercise.target?.rir ?? source?.rir ?? null,
     seconds: perSet(suggested?.seconds, workingIndex) ?? source?.seconds ?? exercise.target?.seconds ?? null,
     metres: exercise.target?.metres ?? source?.metres ?? null,
+  };
+}
+
+/**
+ * A drop set's hints (lib/dropSets.ts): last time's drop in the same place (the k-th after the same working set), its
+ * weight the same share of today's working set as it was of last time's, and its reps; with none, about 80% of the set
+ * above with the same reps. Taken to failure: RIR 0.
+ */
+function dropHints(
+  exercise: DraftExercise,
+  index: number,
+  place: { parent: number; working: number; k: number },
+  lastTime: readonly SavedSet[],
+  suggestion?: SetSuggestion | null,
+): WorkoutSetValues {
+  const valueOf = (at: number): WorkoutSetValues => {
+    const set = exercise.sets[at];
+    const hints = setHints(exercise, at, lastTime, suggestion);
+    return { kg: set.kg ?? hints.kg, reps: set.reps ?? hints.reps, rir: set.rir ?? hints.rir, seconds: set.seconds ?? hints.seconds, metres: set.metres ?? hints.metres };
+  };
+  const above = valueOf(index - 1);
+  const last = lastDrop(lastTime, place);
+  const parentKg = place.k === 1 ? above.kg : valueOf(place.parent).kg;
+  const kg = last?.drop.kg != null
+    ? last.parent.kg && parentKg != null ? roundKg((last.drop.kg / last.parent.kg) * parentKg) : last.drop.kg
+    : dropKg(above.kg);
+  return {
+    kg,
+    reps: last?.drop.reps ?? above.reps,
+    rir: exercise.target?.circuit ? null : DROP_SETS.rir,
+    seconds: last?.drop.seconds ?? above.seconds,
+    metres: last?.drop.metres ?? above.metres,
   };
 }
 
