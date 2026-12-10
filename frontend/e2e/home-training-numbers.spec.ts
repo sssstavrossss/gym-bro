@@ -86,10 +86,25 @@ test("Training numbers shows Strength by muscle and This week against your usual
   const rowsBottom = await strength.locator("[data-strength-rows]").evaluate((el) => el.getBoundingClientRect().bottom);
   const stripTop = await strength.locator("[data-progress-strip]").evaluate((el) => el.getBoundingClientRect().top);
   expect(stripTop).toBeGreaterThanOrEqual(rowsBottom);
+  // The map is centred in its room, and grows into the height This week's grid gives the card.
+  const map = strength.locator("[data-strength-map]");
+  const figure = await map.locator("svg").first().boundingBox();
+  expect(figure!.height).toBeGreaterThan(152);
+  const [mapBox, figures] = await map.evaluate((el) => {
+    const svgs = [...el.querySelectorAll("svg")].map((svg) => svg.getBoundingClientRect());
+    return [el.getBoundingClientRect().toJSON(), { left: svgs[0].left, right: svgs.at(-1)!.right, top: svgs[0].top, bottom: svgs[0].bottom }];
+  });
+  expect(Math.abs((figures.left - mapBox.left) - (mapBox.right - figures.right))).toBeLessThan(2);
+  expect(Math.abs((figures.top - mapBox.top) - (mapBox.bottom - figures.bottom))).toBeLessThan(2);
+  await expect(strength.locator('[data-map-key="shades"]')).toBeVisible();
   await strength.locator('[data-muscle="quadriceps"]').first().click();
   await expect(strength.locator("[data-strength-who]")).toHaveText("Quadriceps");
-  // The picked muscle is red.
-  await expect(strength.locator('[data-muscle="quadriceps"]').first()).toHaveAttribute("style", /fill: var\(--muscle-picked\)/);
+  // The picked muscle takes the accent, the others go pale, and the key says so.
+  await expect(strength.locator('[data-muscle="quadriceps"]').first()).toHaveAttribute("style", /fill: var\(--color-hit\)/);
+  await expect(strength.locator('[data-muscle="chest"]').first()).toHaveAttribute("style", /fill: color-mix\(in srgb, var\(--color-hit\) 30%/);
+  await expect(strength.locator('[data-map-key="picked"]')).toHaveText(/picked\s*others/);
+  // Picking doesn't resize the map.
+  expect((await map.locator("svg").first().boundingBox())!.height).toBeCloseTo(figure!.height, 0);
   // A muscle's rows are its lifts.
   await expect(strength.locator('[data-lift-row="barbell-squat"]')).toBeVisible();
   // Outside the map is all of them again.
@@ -110,6 +125,8 @@ test("Training numbers shows Strength by muscle and This week against your usual
     expect(Math.abs(bottom - zero)).toBeLessThan(0.5);
   }
   await expect(week.locator('[data-grid-row="Quads"]')).toBeVisible();
+  await expect(week.locator("[data-grid-row]")).toHaveCount(13);
+  await expect(week.locator('[data-grid-row="Core"]')).toBeVisible();
   const gridBottom = await week.locator("[data-muscle-grid]").evaluate((el) => el.getBoundingClientRect().bottom);
   expect(await week.locator("[data-progress-strip]").evaluate((el) => el.getBoundingClientRect().top)).toBeGreaterThanOrEqual(gridBottom);
 

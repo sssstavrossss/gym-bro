@@ -301,8 +301,8 @@ export const shownWeek = (last: string, numbers: TrainingNumbers = NUMBERS) => w
 
 // ---- The grid: sets per muscle a week ----
 
-/** A grid row's name: "Back" for the lats and middle back, short names where the library's are long. */
-const ROW_NAMES: Record<string, string> = { "lats,middle-back": "Back", quadriceps: "Quads", abdominals: "Abs" };
+/** A grid row's name: "Back" for the lats and middle back, "Core" for the abs, short names where the library's are long. */
+const ROW_NAMES: Record<string, string> = { "lats,middle-back": "Back", quadriceps: "Quads", abdominals: "Core" };
 export const rowName = (muscles: readonly string[]) => ROW_NAMES[muscles.join()] ?? muscleLabel(muscles[0]);
 
 export type GridCol = { kind: "week"; start: string } | { kind: "gap"; short: string };

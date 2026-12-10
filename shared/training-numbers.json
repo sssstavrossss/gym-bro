@@ -95,8 +95,8 @@
       "heat": [4, 7, 10],
       "trainedDays": 2,
       "gridRows": [
-        ["chest"], ["lats", "middle-back"], ["shoulders"], ["biceps"], ["triceps"],
-        ["quadriceps"], ["hamstrings"], ["glutes"], ["lower-back"]
+        ["chest"], ["lats", "middle-back"], ["traps"], ["shoulders"], ["biceps"], ["triceps"], ["forearms"],
+        ["abdominals"], ["quadriceps"], ["hamstrings"], ["glutes"], ["calves"], ["lower-back"]
       ]
     }
   }

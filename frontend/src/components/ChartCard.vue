@@ -254,6 +254,9 @@ defineExpose({ go: (index: number, behavior?: ScrollBehavior) => panels.value?.g
 .ranges.counts :deep(.seg-btn:first-child) { flex: 0 0 auto; padding-inline: var(--space-m); }
 .msg { margin: 0; min-height: 200px; display: flex; align-items: center; justify-content: center; }
 .ppage { display: flex; flex-direction: column; gap: var(--space-m); min-width: 0; }
+/* Stretched to the track, not 100% of it: a track as tall as its tallest page has no height to take 100% of, and a
+   shorter page would stop short of the card's bottom. */
+.ppage[data-page] { height: auto; align-self: stretch; }
 /* At the bottom of a page the card is taller than, too. */
 .ppage > .last { margin-top: auto; }
 .pstats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
