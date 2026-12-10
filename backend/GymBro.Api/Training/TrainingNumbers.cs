@@ -44,7 +44,8 @@ public sealed record Vo2Settings(
 /// Home's Training numbers card (docs/training.md → Training numbers card): the default big three, the most lines a
 /// chart draws, the likely range as a share of an estimate's (the possible range is twice the likely, as weight's
 /// bands), how long a lift's last est. max still counts toward a total, the workouts an exercise needs in the dates to
-/// count in the Strength Index, the cardio minutes a week aimed at, and DOTS by sex.
+/// count in the Strength Index, the cardio minutes a week aimed at, DOTS by sex, and where a diet phase changes. The
+/// Strength and This week pages' own numbers (<c>card.strength</c>, <c>card.week</c>) are the app's alone.
 /// </summary>
 public sealed record CardSettings(
     IReadOnlyList<string> BigThree,
@@ -54,7 +55,14 @@ public sealed record CardSettings(
     int IndexMinWorkouts,
     int CardioMinutesAWeek,
     IReadOnlyDictionary<string, DotsSettings> Dots,
-    Vo2Settings Vo2);
+    Vo2Settings Vo2,
+    PhaseSettings Phases);
+
+/// <summary>
+/// A target's calories as a share of its burn: under <see cref="CutBelow"/> is a cut, over <see cref="BulkAbove"/> a
+/// bulk, between them maintaining (Home's Strength page, docs/training.md → Training card pages).
+/// </summary>
+public sealed record PhaseSettings(decimal CutBelow, decimal BulkAbove);
 
 /// <summary>
 /// Every threshold the workout numbers use, from <c>shared/training-numbers.json</c>, which the app reads too, so the

@@ -71,7 +71,10 @@ test("A long break folds to a band in the chart and the strip, with counted rang
   await card.screenshot({ path: test.info().outputPath("fold-gaps-7.png") });
 
   // Seven workouts reach back over the break: one band, its length in it, its dates above.
-  const workouts = card.locator('[data-page="workouts"]');
+  // This week's bars: the Workouts tile.
+  await card.getByRole("button", { name: "This week", exact: true }).click();
+  const workouts = card.locator('[data-page="week"]');
+  await workouts.locator('[data-tile="workouts"]').click();
   await expect(workouts.locator("[data-fold]")).toHaveCount(1);
   await expect(workouts.locator("[data-gap-length]")).toHaveText(/^\d+mo$/);
   await expect(workouts.locator("[data-gap-dates]").first()).toBeVisible();
@@ -100,7 +103,7 @@ test("A long break folds to a band in the chart and the strip, with counted rang
   await expect(card.locator('[data-page="vo2"] [data-training-stats]')).toContainText("last run");
 
   // All fits the plot: still one band.
-  await card.getByRole("button", { name: "Workouts", exact: true }).click();
+  await card.getByRole("button", { name: "This week", exact: true }).click();
   await expect(workouts).not.toHaveAttribute("aria-hidden", "true");
   await ranges.getByRole("radio", { name: "All" }).click();
   await expect(workouts.locator("[data-fold]")).toHaveCount(1);

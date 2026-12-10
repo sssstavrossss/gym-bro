@@ -75,7 +75,7 @@ export interface TrainingNumbers {
     likelyShare: number;
     /** A lift's est. max counts toward a total for this many days. */
     staleAfterDays: number;
-    /** Strength Index leaves out an exercise done fewer times than this in the window. */
+    /** An exercise done fewer times than this in the window is left out. */
     indexMinWorkouts: number;
     /** The weekly cardio line. */
     cardioMinutesAWeek: number;
@@ -94,6 +94,36 @@ export interface TrainingNumbers {
       likelyPerWeekOld: number;
       /** The race the time is given for. */
       fiveKMetres: number;
+    };
+    /** A target's calories over its burn: under `cutBelow` is a cut, over `bulkAbove` a bulk (the API works the phases out). */
+    phases: { cutBelow: number; bulkAbove: number };
+    /** The Strength page (lib/trainingCard.ts → Strength). */
+    strength: {
+      /** A lift's weight in a muscle it helps (a main muscle's lift weighs 1). */
+      helping: number;
+      /** A lift counts once it's been done this many times. */
+      minWorkouts: number;
+      /** A lift's value on a day is its best est. max in this many days up to it, so a light day doesn't dip the line. */
+      bestOfDays: number;
+      /** The body map's shades: % of best at or over each is a step darker. */
+      tones: number[];
+      /** At or over this % reads as at your best. */
+      atBest: number;
+      /** The muscles of the Push, Pull and Legs rows. */
+      groups: { push: string[]; pull: string[]; legs: string[] };
+    };
+    /** The This week page (lib/trainingCard.ts → This week). */
+    week: {
+      /** A tile within this share of its usual reads as usual. */
+      usualWithin: number;
+      /** The heat grid's weeks. */
+      gridWeeks: number;
+      /** Sets a week where the grid's cells step darker. */
+      heat: number[];
+      /** A muscle trained on this many days a week or more reads plain in the grid's days; fewer, faint. */
+      trainedDays: number;
+      /** The grid's rows, each one muscle or more (the most of them counts). */
+      gridRows: string[][];
     };
   };
 }

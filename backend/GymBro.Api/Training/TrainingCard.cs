@@ -29,8 +29,36 @@ public sealed record RelativePoint(DateOnly Date, decimal TotalKg, decimal Weigh
 /// </summary>
 public sealed record Vo2Point(DateOnly Date, decimal Value, decimal Likely, DateOnly RunDate, decimal Metres, int Seconds, int FiveKSeconds);
 
-/// <summary>A week of the card: <see cref="TrainingWeek"/>'s, the cardio time in it and the records its workouts set.</summary>
-public sealed record CardWeek(DateOnly Start, int Workouts, int? Planned, int Needed, bool Met, decimal Sets, decimal VolumeKg, int Seconds, int CardioSeconds, int Records);
+/// <summary>
+/// A week of the card: <see cref="TrainingWeek"/>'s, the cardio time in it, the records its workouts set, the average
+/// RIR of its working sets that logged one (null with none), and its hard sets per muscle (<see cref="CardMuscle"/>).
+/// </summary>
+public sealed record CardWeek(
+    DateOnly Start, int Workouts, int? Planned, int Needed, bool Met, decimal Sets, decimal VolumeKg, int Seconds, int CardioSeconds, int Records,
+    decimal? Rir, IReadOnlyDictionary<string, CardMuscle> Muscles);
+
+/// <summary>
+/// A muscle's week: its sets as <see cref="MuscleVolume.Count"/> counts them (a main muscle's in full, a helping one's
+/// as half, each set for what it's worth) and the days it was worked as a main muscle.
+/// </summary>
+public sealed record CardMuscle(decimal Sets, int Days);
+
+/// <summary>A week's effort: the average RIR of its working sets that logged one, and its sets per muscle.</summary>
+public sealed record WeekEffort(decimal? Rir, IReadOnlyDictionary<string, CardMuscle> Muscles);
+
+/// <summary>The muscles a lift works: its main ones, and the ones it helps (none of them main).</summary>
+public sealed record LiftMuscles(IReadOnlyList<string> Main, IReadOnlyList<string> Helping);
+
+/// <summary>A run of days on one diet phase (<see cref="DietPhases"/>), <see cref="From"/> to <see cref="To"/> inclusive.</summary>
+public sealed record DietPhase(string Kind, DateOnly From, DateOnly To);
+
+/// <summary>The kinds of <see cref="DietPhase"/>.</summary>
+public static class DietPhases
+{
+    public const string Cut = "cut";
+    public const string Maintain = "maintain";
+    public const string Bulk = "bulk";
+}
 
 /// <summary>
 /// Home's Training numbers card (docs/training.md → Training numbers card). Everything is worked out from the sets
@@ -254,16 +282,88 @@ public static class TrainingCard
             .GroupBy(row => row.Set.Date)
             .ToDictionary(day => day.Key, day => day.Sum(row => row.Set.Seconds!.Value));
 
-    /// <summary>The weeks with their cardio time and records added.</summary>
+    /// <summary>The weeks with their cardio time, records and effort (by week start; a week without one has none) added.</summary>
     public static IReadOnlyList<CardWeek> Weeks(
-        IReadOnlyList<TrainingWeek> weeks, IReadOnlyDictionary<DateOnly, int> cardioByDay, IReadOnlyDictionary<DateOnly, int> recordsByDay, TrainingNumbers numbers)
+        IReadOnlyList<TrainingWeek> weeks,
+        IReadOnlyDictionary<DateOnly, int> cardioByDay,
+        IReadOnlyDictionary<DateOnly, int> recordsByDay,
+        TrainingNumbers numbers,
+        IReadOnlyDictionary<DateOnly, WeekEffort>? effortByWeek = null)
     {
         int Sum(IReadOnlyDictionary<DateOnly, int> byDay, DateOnly start) =>
             byDay.Where(day => numbers.WeekStart(day.Key) == start).Sum(day => day.Value);
+        var none = new Dictionary<string, CardMuscle>();
         return weeks
-            .Select(week => new CardWeek(
-                week.Start, week.Workouts, week.Planned, week.Needed, week.Met, week.Sets, week.VolumeKg, week.Seconds,
-                Sum(cardioByDay, week.Start), Sum(recordsByDay, week.Start)))
+            .Select(week =>
+            {
+                var effort = effortByWeek?.GetValueOrDefault(week.Start);
+                return new CardWeek(
+                    week.Start, week.Workouts, week.Planned, week.Needed, week.Met, week.Sets, week.VolumeKg, week.Seconds,
+                    Sum(cardioByDay, week.Start), Sum(recordsByDay, week.Start), effort?.Rir, effort?.Muscles ?? none);
+            })
             .ToList();
+    }
+
+    /// <summary>
+    /// Each week's effort, by week start: the average RIR of the working sets ticked off with one (to a tenth), and
+    /// the sets per muscle of the sets that count (warm-ups left out; cardio and stretches don't count, as
+    /// <see cref="MuscleVolume.Count"/> says).
+    /// </summary>
+    public static IReadOnlyDictionary<DateOnly, WeekEffort> Efforts(IEnumerable<CardSet> sets, ExerciseLibrary library, TrainingNumbers numbers) =>
+        sets.Where(row => row.Set.Counts)
+            .GroupBy(row => numbers.WeekStart(row.Set.Date))
+            .ToDictionary(week => week.Key, week =>
+            {
+                var rirs = week.Where(row => row.Set.Scores && row.Set.Rir is not null).Select(row => (decimal)row.Set.Rir!.Value).ToList();
+                var muscles = MuscleVolume.Count(week.Select(row => (row.Set.Date, row.ExerciseId, WorkoutRules.Worth(row.Set.Type))), library)
+                    .ToDictionary(item => item.Muscle, item => new CardMuscle(item.Sets, item.Days), StringComparer.Ordinal);
+                return new WeekEffort(rirs.Count > 0 ? Math.Round(rirs.Average(), 1, MidpointRounding.AwayFromZero) : null, muscles);
+            });
+
+    /// <summary>Each lift's muscles from the library; a lift it doesn't know works none.</summary>
+    public static IReadOnlyDictionary<string, LiftMuscles> MusclesOf(IEnumerable<string> exerciseIds, ExerciseLibrary library) =>
+        exerciseIds.Distinct(StringComparer.Ordinal).ToDictionary(id => id, id =>
+        {
+            var exercise = library.Find(id);
+            var main = exercise?.PrimaryMuscles.Distinct(StringComparer.Ordinal).ToList() ?? [];
+            return new LiftMuscles(main, exercise?.SecondaryMuscles.Distinct(StringComparer.Ordinal).Except(main, StringComparer.Ordinal).ToList() ?? []);
+        }, StringComparer.Ordinal);
+
+    /// <summary>
+    /// The diet phases from the targets' history (oldest first, one a date): a target's calories under
+    /// <see cref="PhaseSettings.CutBelow"/> of its burn is a cut, over <see cref="PhaseSettings.BulkAbove"/> a bulk,
+    /// else maintaining. Each holds until the next target, the last until <paramref name="today"/>; runs of the same
+    /// kind join.
+    /// </summary>
+    public static IReadOnlyList<DietPhase> Phases(IReadOnlyList<(DateOnly Date, int Kcal, int Tdee)> targets, DateOnly today, PhaseSettings settings)
+    {
+        var phases = new List<DietPhase>();
+        for (var i = 0; i < targets.Count; i++)
+        {
+            var (date, kcal, tdee) = targets[i];
+            if (date > today)
+            {
+                break;
+            }
+
+            var to = i + 1 < targets.Count && targets[i + 1].Date <= today ? targets[i + 1].Date.AddDays(-1) : today;
+            if (to < date)
+            {
+                continue;
+            }
+
+            var share = tdee > 0 ? (decimal)kcal / tdee : 1m;
+            var kind = share < settings.CutBelow ? DietPhases.Cut : share > settings.BulkAbove ? DietPhases.Bulk : DietPhases.Maintain;
+            if (phases.Count > 0 && phases[^1].Kind == kind)
+            {
+                phases[^1] = phases[^1] with { To = to };
+            }
+            else
+            {
+                phases.Add(new DietPhase(kind, date, to));
+            }
+        }
+
+        return phases;
     }
 }

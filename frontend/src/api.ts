@@ -865,6 +865,17 @@ export interface CardWeek {
   cardioSeconds: number;
   /** New records set that week. */
   records: number;
+  /** The average RIR of the week's working sets that logged one. Absent from an answer cached before it was sent. */
+  rir?: number | null;
+  /** Sets per muscle (a main muscle's in full, a helping one's as half) and the days it was a main one. */
+  muscles?: Record<string, { sets: number; days: number }>;
+}
+
+/** A run of days on one diet phase, from the targets' calories against their burn. */
+export interface DietPhase {
+  kind: "cut" | "maintain" | "bulk";
+  from: string;
+  to: string;
 }
 
 /** Home's Training numbers card (`GET /api/workouts/numbers`), worked out on each request. */
@@ -884,6 +895,9 @@ export interface TrainingNumbersResponse {
   sex: "male" | "female" | null;
   relative: RelativePoint[];
   vo2: Vo2Point[];
+  /** Each lift's muscles. Absent, like `phases`, from an answer cached before they were sent. */
+  muscles?: Record<string, { main: string[]; helping: string[] }>;
+  phases?: DietPhase[];
 }
 
 /** Kept for offline use, like Progress. */

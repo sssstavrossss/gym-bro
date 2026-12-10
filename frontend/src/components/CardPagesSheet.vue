@@ -15,11 +15,11 @@ import { closeCardPages, toastError, ui } from "../ui";
 
 /**
  * Picks which pages a swipe card shows, and their order, on Home and on every macros card. Each
- * switch and each move applies at once. The card's first default page (Macros, Weight, Workouts) moves but
+ * switch and each move applies at once. The card's first default page (Macros, Weight, Strength) moves but
  * stays on. A page switched off keeps its place, so switching it back on puts it where it was.
  * A card with groups (Training numbers) lists each group under its name, and pages move within their group.
  * From a cog inside another sheet it opens over that sheet. Training numbers also lists the card's lines (the Big
- * three and Your lifts); Swap or Add a lift opens the exercise library in the sheet, and ← or Back returns.
+ * three); Swap opens the exercise library in the sheet, and ← or Back returns.
  */
 const open = computed(() => ui.sheet === "card-pages" || (ui.cardPagesOver && ui.sheet !== null));
 // The sheet under it closed or changed (a save, a toast's Undo), so this goes with it.
@@ -86,10 +86,6 @@ async function picked(id: string) {
   const error = await savePicks(now.slot, placePick(now.slot === "bigThree" ? bigThree : lifts, now.index, id));
   if (error) toastError(error);
 }
-async function removePick(index: number) {
-  const error = await savePicks("lifts", lists.value.lifts.filter((_, at) => at !== index));
-  if (error) toastError(error);
-}
 async function resetPicks(slot: PickSlot) {
   const error = await savePicks(slot, []);
   if (error) toastError(error);
@@ -128,7 +124,7 @@ function reset() {
           @said="said = $event"
         />
       </template>
-      <TrainingPicks v-if="card === 'training'" @pick="(slot, index) => (picking = { slot, index })" @remove="removePick" @reset="resetPicks" />
+      <TrainingPicks v-if="card === 'training'" @pick="(slot, index) => (picking = { slot, index })" @reset="resetPicks" />
       <div v-if="changed" class="row">
         <button type="button" class="btn sm secondary t-label" data-reset-order @click="reset"><Icon name="undo" :size="14" /> Reset order</button>
       </div>

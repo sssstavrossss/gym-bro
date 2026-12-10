@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { CardWeek, LiftPoint, TrainingNumbersResponse } from "../src/api";
 import {
-  axisText, breakReasons, weeksOutsideGaps, cardDays, hasData, lineEdges, pickProblem, placePick, liftSeries, linesStats, pageLines, percentSeries, relativeSeries, shortName, strengthIndex, stripOf,
-  TRAINING_GROUPS, TRAINING_PAGES, vo2Series, weekBars, weekStats, weekStrip,
+  axisText, breakReasons, weeksOutsideGaps, cardDays, hasData, hoursText, lineEdges, pickProblem, placePick, liftSeries, linesStats, pageLines, shortName, stripOf,
+  TRAINING_GROUPS, TRAINING_PAGES, vo2Series, weekBars, weekStrip, weekValue, weekWords,
 } from "../src/lib/trainingCard";
 import { NUMBERS } from "../src/lib/trainingNumbers";
 
@@ -52,34 +52,6 @@ describe("training numbers card", () => {
     expect(series[0]).toMatchObject({ value: 100, likelyLow: 98, likelyHigh: 102, low: 96, high: 104 });
   });
 
-  it("draws a lift as % from its first in the window, with no range", () => {
-    const days = cardDays(answer());
-    const series = percentSeries(days.slice(4), "squat").filter((day) => day.value != null);
-    // From 6 Nov: 104 then 110.
-    expect(series.map((day) => Math.round(day.value! * 100) / 100)).toEqual([0, 5.77]);
-    expect(series[0].low).toBeUndefined();
-  });
-
-  it("averages each lift against its own start, weighted by how often it was done, leaving out a lift done once", () => {
-    const series = strengthIndex(cardDays(answer())).filter((day) => day.value != null);
-    // The curl, done once, isn't counted; the squat counts 3, the bench 2.
-    expect(series.map((day) => day.date)).toEqual(["2026-11-02", "2026-11-04", "2026-11-06", "2026-11-11", "2026-11-13"]);
-    const last = series[series.length - 1].value!;
-    expect(last).toBeCloseTo(((1.1 * 3 + 1.05 * 2) / 5 - 1) * 100, 6);
-    expect(series[0].value).toBe(0);
-  });
-
-  it("charts strength for your weight as the change in DOTS, with its range", () => {
-    const series = relativeSeries(cardDays(answer())).filter((day) => day.value != null);
-    expect(series[0].value).toBe(0);
-    expect(series[1].value).toBeCloseTo(5, 6);
-    expect(series[1].likelyHigh).toBeCloseTo((210 * 1.02 / 200 - 1) * 100, 6);
-    expect(series[1].high).toBeCloseTo((210 * 1.04 / 200 - 1) * 100, 6);
-    // Without a sex, × body weight.
-    const plain = relativeSeries(cardDays(answer({ relative: answer().relative.map((row) => ({ ...row, dots: null })) }))).filter((day) => day.value != null);
-    expect(plain[1].value).toBeCloseTo((3.875 / 3.75 - 1) * 100, 6);
-  });
-
   it("draws VO2 max with its range", () => {
     expect(vo2Series(cardDays(answer())).find((day) => day.value != null)).toMatchObject({ value: 40, likelyLow: 38.8, low: 37.6 });
   });
@@ -92,22 +64,34 @@ describe("training numbers card", () => {
     ]);
     const cardio = weekBars("cardio", answer().weeks, "2026-11-02", "2026-11-15", "2026-11-12");
     expect(cardio.map((bar) => [bar.value, bar.target])).toEqual([[0, NUMBERS.card.cardioMinutesAWeek], [30, NUMBERS.card.cardioMinutesAWeek]]);
-    const stats = weekStats("workouts", bars, answer().run, true);
-    expect(stats[0]).toEqual({ label: "This week", value: "1 workout", sub: "of 2" });
-    expect(stats[1].value).toBe("3 workouts");
-    expect(stats[2]).toEqual({ label: "Active weeks", value: "1", sub: "in a row" });
+    // Effort is the week's average RIR, with no line; none logged reads 0.
+    const effort = weekBars("effort", [week("2026-11-02", { rir: 1.8 }), week("2026-11-09")], "2026-11-02", "2026-11-15", "2026-11-12");
+    expect(effort.map((bar) => [bar.value, bar.target, bar.met])).toEqual([[1.8, null, true], [0, null, true]]);
+  });
+
+  it("says a week's value in words", () => {
+    expect(weekWords("workouts", 1)).toBe("1 workout");
+    expect(weekWords("volume", 12400)).toBe("12.4 t");
+    expect(weekWords("effort", 1.84)).toBe("RIR 1.8");
+    expect(weekWords("effort", 0)).toBe("no RIR");
+    expect(weekWords("time", 65)).toBe("1h 05");
+    expect(weekWords("cardio", 35)).toBe("35 min");
+    expect(hoursText(45)).toBe("45 min");
+    expect(weekValue("time", week("2026-11-02", { seconds: 3900 }))).toBe(65);
   });
 
   it("hides a page with nothing to draw", () => {
     const full = answer();
-    expect(TRAINING_PAGES.filter((page) => hasData(page, full))).toEqual(["workouts", "sets", "index", "bigThree", "relative", "lifts", "vo2", "cardio"]);
+    expect(TRAINING_PAGES.filter((page) => hasData(page, full))).toEqual(["strength", "week", "bigThree", "vo2"]);
     const bare = answer({ lifts: [], relative: [], vo2: [], weeks: [week("2026-11-02", { workouts: 1 })] });
-    expect(TRAINING_PAGES.filter((page) => hasData(page, bare))).toEqual(["workouts"]);
+    expect(TRAINING_PAGES.filter((page) => hasData(page, bare))).toEqual(["week"]);
+    // Strength needs a lift done twice.
+    const once = answer({ lifts: [answer().lifts[2]], vo2: [] });
+    expect(TRAINING_PAGES.filter((page) => hasData(page, once))).toEqual(["week"]);
   });
 
   it("draws only the lines that have points, three at most", () => {
-    expect(pageLines("bigThree", answer())).toEqual(["squat", "bench"]);
-    expect(pageLines("lifts", answer())).toEqual(["curl"]);
+    expect(pageLines(answer())).toEqual(["squat", "bench"]);
   });
 
   it("shortens library names for the key", () => {
@@ -116,19 +100,19 @@ describe("training numbers card", () => {
     expect(shortName("Pullups")).toBe("Pullups");
   });
 
-  it("draws a line page's strip as one carried line, and a week page's as a bar a week", () => {
+  it("draws a line page's strip as one carried line, and a week's as a bar a week", () => {
     const days = cardDays(answer());
-    expect(stripOf("index", days, [], []).line.match(/M/g)).toHaveLength(1);
-    const weeks = stripOf("workouts", days, answer().weeks, []);
+    expect(stripOf("bigThree", days, ["squat"]).line.match(/M/g)).toHaveLength(1);
+    const weeks = weekStrip("workouts", days.map((day) => day.date), answer().weeks);
     expect(weeks.line).toBe("");
     expect(weeks.bars).toHaveLength(2);
-    expect(stripOf("lifts", days, [], []).line).toBe("");
+    expect(stripOf("bigThree", days, []).line).toBe("");
   });
 
   it("breaks a line page's strip where values are more than four weeks apart", () => {
     const squat = { exerciseId: "squat", bodyWeight: false, points: [point("2026-07-01", 100), point("2026-07-08", 102), point("2026-11-13", 95)] };
     const days = cardDays(answer({ from: "2026-07-01", earliest: "2026-07-01", lifts: [squat] }));
-    expect(stripOf("bigThree", days, [], ["squat"]).line.match(/M/g)).toHaveLength(2);
+    expect(stripOf("bigThree", days, ["squat"]).line.match(/M/g)).toHaveLength(2);
   });
 
   it("puts a week's strip bar at its calendar week's middle, fainter short of its line, none for a week with nothing", () => {
@@ -153,28 +137,28 @@ describe("training numbers card", () => {
     for (const [, from, to] of strip.target.matchAll(/M([\d.]+),[\d.]+H([\d.]+)/g)) expect(Number(to) <= 8 || Number(from) >= 11).toBe(true);
   });
 
-  it("gives a lines page a stat a pick, in its line's colour, that picks its line when there are two", () => {
+  it("gives the Big three a stat a lift, in its line's colour, that picks its line when there are two", () => {
     const days = cardDays(answer());
     const colors = ["a", "b", "c"];
-    const stats = linesStats("bigThree", ["squat", "bench", "deadlift"], days, answer().names, "bench", colors);
+    const stats = linesStats(["squat", "bench", "deadlift"], days, answer().names, "bench", colors);
     expect(stats.map((stat) => [stat.label, stat.value, stat.sub, stat.color, stat.line, stat.pressed])).toEqual([
       ["Squat", "110 kg", "est. max", "a", "squat", false],
       ["Bench Press", "84 kg", "est. max", "b", "bench", true],
       ["deadlift", "–", "none here", "c", undefined, undefined],
     ]);
     // Only one line here: its stat names it, but there's nothing to pick between.
-    const one = linesStats("bigThree", ["squat", "bench", "deadlift"], days.filter((day) => day.date >= "2026-11-12"), answer().names, null, colors);
+    const one = linesStats(["squat", "bench", "deadlift"], days.filter((day) => day.date >= "2026-11-12"), answer().names, null, colors);
     expect(one.map((stat) => [stat.value, stat.line])).toEqual([["110 kg", undefined], ["–", undefined], ["–", undefined]]);
   });
 });
 
 describe("axisText", () => {
   it("never reads -0 at a scale's zero", () => {
-    expect(axisText("index", -0)).toBe("0%");
-    expect(axisText("index", -1e-12)).toBe("0%");
-    expect(axisText("index", 5)).toBe("+5%");
+    expect(axisText("sets", -0)).toBe("0");
+    expect(axisText("sets", -1e-12)).toBe("0");
     expect(axisText("workouts", -0)).toBe("0");
     expect(axisText("volume", 2500)).toBe("2.5k");
+    expect(axisText("effort", 1.5)).toBe("1.5");
   });
 });
 
@@ -204,7 +188,7 @@ describe("picks", () => {
 });
 
 describe("training numbers after a break", () => {
-  it("says why Strength for your weight and VO2 max are blank, and when each big-three lift was last done", () => {
+  it("says why VO2 max is blank, and when each big-three lift was last done", () => {
     const old = { exerciseId: "deadlift", bodyWeight: false, points: [point("2026-05-29", 150)] };
     const back = answer({
       to: "2026-12-05",
@@ -214,12 +198,11 @@ describe("training numbers after a break", () => {
       vo2: [{ date: "2026-05-30", value: 44, likely: 1.2, runDate: "2026-05-30", metres: 5000, seconds: 1400, fiveKSeconds: 1400 }],
     });
     const why = breakReasons(back);
-    expect(why.relative).toEqual({ kind: "blank", short: "waiting on deadlift", long: ["No deadlift since 29 May", "All three count within 8 weeks"] });
     expect(why.vo2).toEqual({ kind: "blank", short: "last run 30 May", long: ["No run of 1.5 km or more since 30 May", "It uses your best run in 4 weeks"] });
     expect(why.lifts).toEqual({ squat: "last 30 Nov", bench: "last 2 Dec", deadlift: "last 29 May" });
   });
 
-  it("says when they're wide: a wide likely range, or a VO2 max from a run two weeks old", () => {
+  it("says when VO2 max is wide: from a run two weeks old", () => {
     const wide = answer({
       to: "2026-12-05",
       relative: [{ date: "2026-12-01", totalKg: 300, weightKg: 80, ratio: 3.75, dots: 200, likely: 0.06 }],
@@ -227,9 +210,8 @@ describe("training numbers after a break", () => {
       lifts: [{ exerciseId: "squat", bodyWeight: false, points: [point("2026-12-01", 100)] }, { exerciseId: "bench", bodyWeight: false, points: [point("2026-12-01", 80)] }, { exerciseId: "deadlift", bodyWeight: false, points: [point("2026-12-01", 120)] }],
     });
     const why = breakReasons(wide);
-    expect(why.relative?.kind).toBe("wide");
     expect(why.vo2).toMatchObject({ kind: "wide", short: "from 20 Nov's run" });
-    expect(breakReasons(answer()).relative).toBeNull();
+    expect(breakReasons({ ...answer(), to: "2026-11-15" }).vo2).toBeNull();
   });
 
   it("finds a line's nearest values outside the window, so it runs on to the plot's edges", () => {
