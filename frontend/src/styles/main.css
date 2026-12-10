@@ -511,6 +511,16 @@ html.dt-xl .gstats { grid-template-columns: minmax(0, 1fr); }
 .apill button:active::before { filter: brightness(.94); }
 .apill button:focus-visible { outline: 2px solid var(--text-primary); outline-offset: -2px; border-radius: var(--radius-m); }
 
+/* An icon switch between two ways of picking (the set dock's Strips | Pad, a food amount's Keypad | Tape): two icons
+   in a 30px face, each in a 44px hit. `.on` is the one in use. */
+.pswitch { flex: none; display: flex; gap: 2px; padding: 2px; border-radius: var(--radius-pill); background: var(--btn-bg, var(--color-surface-2)); }
+.psb {
+  position: relative; width: 34px; height: 26px; border: 0; border-radius: var(--radius-pill); background: none; color: var(--text-secondary);
+  display: inline-flex; align-items: center; justify-content: center; padding: 0;
+}
+.psb::after { content: ""; position: absolute; inset: -9px -3px; }
+.psb.on { background: var(--color-action); color: var(--color-on-action); }
+
 /* Chips: options to choose from. .on is the chosen one. Padding keeps the visible face compact; min-height is the touch target. */
 .chip {
   position: relative; box-sizing: border-box;

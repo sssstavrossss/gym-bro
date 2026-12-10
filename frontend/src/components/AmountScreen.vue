@@ -10,8 +10,9 @@ import { keyboardEntry } from "../lib/viewport";
  * low on the screen, right above the tray. The tray stays at the bottom of the sheet with everything
  * you tap, by the thumb: a box with the amount in large type and its unit, the tape when the screen
  * has one (`tape` slot), the quick amounts and the buttons. On a touch screen a tap anywhere on the box
- * opens the number wheel (the screen asks for it with `pick`) unless the screen has a tape instead
- * (`pickable` false); with a keyboard the amount is a field. The unit word opens a menu of the units.
+ * opens the number wheel (the screen asks for it with `pick`) unless the screen has a tape or keypad instead
+ * (`pickable` false); with a keyboard the amount is a field. `box-end` sits at the box's right end (a food's
+ * Keypad | Tape switch). The unit word opens a menu of the units.
  * When the page is taller than the room above the tray (a small phone, large text), the page scrolls
  * and the tray stays. Logging a food, adding an ingredient and logging a recipe all use it. The
  * state stays with the screen that shows it.
@@ -122,6 +123,7 @@ const menu = computed<MenuSection[]>(() => [{
           <span v-else class="t-head c2 unitword">{{ unitWord }}</span>
         </div>
         <span class="t-capn c2 subline" aria-live="polite" data-amount-size><slot name="subline" /></span>
+        <slot name="box-end" />
       </div>
       <slot name="tape" />
       <!-- One line that scrolls sideways when long serving names or large text don't fit. -->

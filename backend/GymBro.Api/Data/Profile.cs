@@ -83,6 +83,12 @@ public sealed class Profile
     /// </summary>
     public string? SetPicker { get; set; }
 
+    /// <summary>
+    /// How a food's amount is picked on a touch screen (README, The amount screen): <c>keypad</c> or <c>tape</c>. Null
+    /// until the person switches, which the app reads as the keypad.
+    /// </summary>
+    public string? FoodPicker { get; set; }
+
     /// <summary>"Keep my goal" on goal reached: the weigh-in day it was said on. The card stays hidden for that day and goal.</summary>
     public DateOnly? GoalKeptOn { get; set; }
 
@@ -190,6 +196,14 @@ public static class SetPickers
     public const string Strips = "strips";
 
     public static bool IsValid(string value) => value is Pad or Strips;
+}
+
+public static class FoodPickers
+{
+    public const string Keypad = "keypad";
+    public const string Tape = "tape";
+
+    public static bool IsValid(string value) => value is Keypad or Tape;
 }
 
 public static class SodiumLimits

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { amountShown, amountTape, fastAmounts, slideTo } from "./amountTape";
+import { amountKeypad, amountShown, amountTape, fastAmounts, slideTo, typeOnKeypad, useTape } from "./amountTape";
 import { unitWord } from "./amountUnit";
 
 function headers(oid: string): Record<string, string> {
@@ -88,6 +88,7 @@ test("the amount tray stays at the bottom with the amount and its tape in it, an
   const sheet = foodSheet(page);
   const tray = sheet.locator("[data-amount-tray]");
   await expect(amountShown(sheet)).toHaveText("100");
+  await useTape(sheet);
   await expect(amountTape(sheet)).toHaveAttribute("aria-valuenow", "100");
   // No size: half, one and two helpings, and + Serving.
   await expect(fastAmounts(sheet).getByRole("button")).toHaveText(["50 g", "100 g", "200 g", "Serving"]);
@@ -145,6 +146,56 @@ test("an egg goes on a gram tape with its sizes as fast buttons, and a tap on th
   await expect(fast.locator('[aria-pressed="true"]')).toHaveCount(0);
   await sheet.getByRole("button", { name: /^Add · 120 kcal/ }).click();
   await expect(page.locator("[data-session] button.frow").filter({ hasText: name })).toContainText("120 g");
+});
+
+test("on a phone the amount is typed on the keypad until the tape is picked, and the pick stays on the account", async ({ page }) => {
+  const name = "Fictional tray keypad egg";
+  await setUp(page, name, { servingQuantity: 56, servingLabel: "stk" });
+  await openFood(page, name);
+
+  const sheet = foodSheet(page);
+  const amount = amountShown(sheet);
+  const fast = fastAmounts(sheet);
+  const keypad = amountKeypad(sheet);
+  // Never switched: the keypad, in the tape's place, its switch in the amount box.
+  await expect(keypad).toBeVisible();
+  await expect(amountTape(sheet)).toHaveCount(0);
+  await expect(sheet.locator('[data-amount-box] [data-food-picker="keypad"]')).toHaveAttribute("aria-checked", "true");
+  await expect(keypad.getByRole("button")).toHaveCount(12);
+
+  // The first press replaces the amount; the next ones type onto it.
+  await typeOnKeypad(sheet, "150");
+  await expect(amount).toHaveText("150");
+  await expect(sheet.getByRole("button", { name: /^Add · 150 kcal/ })).toBeVisible();
+  await keypad.getByRole("button", { name: "Delete digit" }).click();
+  await expect(amount).toHaveText("15");
+
+  // A fast button sets it, and the next press starts a new amount.
+  await fast.getByRole("button", { name: "2 stk 112 g" }).click();
+  await expect(amount).toHaveText("112");
+  await typeOnKeypad(sheet, "9");
+  await expect(amount).toHaveText("9");
+  await typeOnKeypad(sheet, "0.5");
+  await expect(amount).toHaveText("90.5");
+
+  // Keys are 44px tall and as wide as a third of the tray.
+  const key = (await keypad.locator('[data-key="5"]').boundingBox())!;
+  expect(key.height).toBeGreaterThanOrEqual(44);
+  expect(key.width).toBeGreaterThan(90);
+
+  // The tape instead: picked once, it's on the account.
+  await sheet.locator('[data-food-picker="tape"]').click();
+  await expect(amountTape(sheet)).toBeVisible();
+  await expect(keypad).toHaveCount(0);
+  await expect(amount).toHaveText("90.5");
+  await expect.poll(async () => {
+    const answer = await page.request.get("/api/profile", { headers: { "X-Test-Oid": await page.evaluate(() => sessionStorage.getItem("gymbro-e2e-oid") ?? "") } });
+    return (await answer.json()).profile?.foodPicker;
+  }).toBe("tape");
+  await sheet.getByRole("button", { name: /^Add · \d+ kcal/ }).click();
+  await openFood(page, name);
+  await expect(amountTape(sheet)).toBeVisible();
+  await expect(keypad).toHaveCount(0);
 });
 
 test("the first fast button is the amount logged last time", async ({ page }) => {
@@ -214,6 +265,7 @@ test("the tape's tick follows the food: a gram for oil, ten for chicken, half a 
   await openFood(page, oil);
   await expect(amount).toHaveText("10");
   await expect(fastAmounts(sheet).getByRole("button")).toHaveText(["5 g", "10 g", "20 g", "Serving"]);
+  await useTape(sheet);
   await tape.focus();
   await tape.press("ArrowRight");
   await expect(amount).toHaveText("11");

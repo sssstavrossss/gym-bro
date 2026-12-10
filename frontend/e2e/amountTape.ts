@@ -1,7 +1,8 @@
 import { expect, type Locator } from "@playwright/test";
 
-// The food amount screen's tape (README, *The amount screen*): on a phone the amount is set by sliding
-// the tape or tapping a fast button under it. Not a spec: the specs that set an amount import it.
+// The food amount screen's tape and keypad (README, *The amount screen*): on a phone the amount is typed on the keypad
+// (until the tape is picked) or set by sliding the tape, or by a fast button under it. Not a spec: the specs that set
+// an amount import it.
 
 /** The tape, a slider named "Amount tape, g" (or ml, oz, or the size word for a food with no weight). */
 export function amountTape(screen: Locator): Locator {
@@ -18,8 +19,29 @@ export function fastAmounts(screen: Locator): Locator {
   return screen.locator("[data-amount-tray]").getByRole("group", { name: "Quick amounts" });
 }
 
+/** The keypad, shown on a phone until the tape is picked. */
+export function amountKeypad(screen: Locator): Locator {
+  return screen.locator("[data-amount-keypad]");
+}
+
+/** Types an amount on the keypad, key by key: the first press replaces the amount. */
+export async function typeOnKeypad(screen: Locator, text: string): Promise<void> {
+  for (const key of text) await amountKeypad(screen).locator(`[data-key="${key}"]`).click();
+}
+
+/**
+ * Picks the tape on a phone, where the keypad is the default. It's saved on the account, so the next amount screens open
+ * on the tape too. With a keyboard there is no switch: the tape is always under the field.
+ */
+export async function useTape(screen: Locator): Promise<void> {
+  const tape = screen.locator('[data-food-picker="tape"]');
+  if ((await tape.count()) > 0 && (await tape.getAttribute("aria-checked")) !== "true") await tape.click();
+  await expect(amountTape(screen)).toBeVisible();
+}
+
 /** Slides the tape to a value with its keys: Page Up/Down a big step, arrows a tick, as a keyboard user would. */
 export async function slideTo(screen: Locator, value: number): Promise<void> {
+  await useTape(screen);
   const tape = amountTape(screen);
   await tape.focus();
   const now = async () => Number(await tape.getAttribute("aria-valuenow"));

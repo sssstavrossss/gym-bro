@@ -1276,6 +1276,11 @@ namespace GymBro.Api.Data.Migrations
                         .HasDefaultValue(true)
                         .HasColumnName("food_country_follows_zone");
 
+                    b.Property<string>("FoodPicker")
+                        .HasMaxLength(8)
+                        .HasColumnType("character varying(8)")
+                        .HasColumnName("food_picker");
+
                     b.Property<string>("FoodUnit")
                         .IsRequired()
                         .ValueGeneratedOnAdd()

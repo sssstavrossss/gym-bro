@@ -233,14 +233,6 @@ const pickHeight = `${SET_DOCK.pick.height + SET_DOCK.pick.hint}px`;
 .fb { min-width: 0; width: 100%; padding-inline: var(--space-2xs); }
 .fl { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fb.off { opacity: .4; }
-/* Strips or pad: two icons in a 30px face, each in a 44px hit. */
-.pswitch { flex: none; display: flex; gap: 2px; padding: 2px; border-radius: var(--radius-pill); background: var(--color-surface-2); }
-.psb {
-  position: relative; width: 34px; height: 26px; border: 0; border-radius: var(--radius-pill); background: none; color: var(--text-secondary);
-  display: inline-flex; align-items: center; justify-content: center; padding: 0;
-}
-.psb::after { content: ""; position: absolute; inset: -9px -3px; }
-.psb.on { background: var(--color-action); color: var(--color-on-action); }
 .pfoot { gap: var(--space-s); align-items: center; flex-wrap: nowrap; }
 .logb { flex: 1 1 auto; min-width: 0; }
 /* At the largest text sizes the fast buttons stay in their grid, the words cut short rather than wrapping. */
