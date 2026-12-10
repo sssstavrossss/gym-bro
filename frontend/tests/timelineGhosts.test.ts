@@ -162,8 +162,16 @@ describe("tools tapped", () => {
 
   it("Drop: after a set with a weight, at about 80%", () => {
     const items = timelineGhosts([ex("row", [todo(60, 10), todo(60, 10)])], { kind: "tool", tool: "drop" }, context);
-    expect(labels(items)).toEqual(["Drop set of set 1 · 47.5 kg", "Drop set of set 2 · 47.5 kg"]);
+    expect(labels(items)).toEqual(["Drop set of set 1 · 47.5 kg", "Set 2 becomes a drop set of set 1", "Drop set of set 2 · 47.5 kg"]);
     expect(shape(taken(byId(items, "drop:row:0"))[0])).toBe("w60 d47.5 w60");
+  });
+
+  it("Drop: a working set after another one becomes a drop set of it, where it is; never the first or after warm-ups", () => {
+    const sets = [todo(40, 10, "warmup"), todo(60, 10), todo(60, 10), todo(48, 10, "drop"), todo(60, 10)];
+    const items = timelineGhosts([ex("row", sets)], { kind: "tool", tool: "drop" }, context);
+    expect(labels(items).filter((label) => label.includes("becomes"))).toEqual(["Set 2 becomes a drop set of set 1", "Set 3 becomes a drop set of set 2"]);
+    expect(byId(items, "todrop:row:4").action).toEqual({ do: "set-type", key: "row", index: 4, type: "drop" });
+    expect(byId(items, "todrop:row:4").focus).toBe("set:row:4");
   });
 
   it("Set: in a superset, one ghost a round that copies the whole round", () => {
@@ -173,6 +181,15 @@ describe("tools tapped", () => {
     const more = byId(items, "add:press:2");
     expect(more.action).toEqual({ do: "copy-set", key: "press", index: 2 });
     expect(more.focus).toBe("set:press:3");
+  });
+
+  it("Set: in a superset, a round with a drop set still gets one round ghost, after the drop", () => {
+    const superset = [ex("press", [todo(40, 10), todo(32, 10, "drop"), todo(40, 10)]), ex("pull", [todo(50, 10), todo(50, 10)], { superset: true })];
+    const items = timelineGhosts(superset, { kind: "tool", tool: "set" }, context);
+    expect(labels(items)).toEqual(["A round here · a copy of round 1", "One more round · a set each"]);
+    const round = byId(items, "add:press:1");
+    expect(round.action).toEqual({ do: "copy-set", key: "press", index: 0 });
+    expect(round.focus).toBe("set:press:2");
   });
 
   it("Set: a set with a drop set gets its ghost after the drop", () => {

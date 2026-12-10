@@ -91,6 +91,16 @@ test("taps change the timeline: a held set becomes what a ghost says, a tool's g
   await toast(page, "Set to failure added").getByRole("button", { name: "Undo" }).click();
   await expect(sets).toHaveCount(count + 1);
 
+  // The Drop tool changes a set where it is, too: set 2 becomes a drop set of set 1.
+  await page.locator('[data-tool="drop"]').click();
+  await expect(ghosts).toBeVisible();
+  await expect(ghosts.locator('[data-ghost^="todrop:"]').first()).toContainText("Set 2 becomes a drop set of set 1");
+  await ghosts.locator('[data-ghost^="todrop:"]').first().click();
+  await expect(ghosts).toHaveCount(0);
+  await expect(sets).toHaveCount(count + 1);
+  await expect(toast(page, "Made it a drop set")).toBeVisible();
+  await toast(page, "Made it a drop set").getByRole("button", { name: "Undo" }).click();
+
   // Cancel, and Esc, change nothing.
   await page.locator('[data-tool="set"]').click();
   await expect(ghosts).toBeVisible();

@@ -382,20 +382,24 @@ class Builder {
           const last = i === exercise.sets.length - 1;
           const next = exercise.sets[i + 1];
           let label: string;
-          if (set.type === "drop") label = last ? `One more drop set of ${this.nameOf(exercise)}` : "A drop set here · a copy of the drop set";
-          else if (next?.type === "drop") return;
-          else if (!lane) label = last ? `One more set of ${this.nameOf(exercise)}` : `A set here · a copy of ${setWord(exercise.sets, i)}`;
-          else {
-            // One ghost a round: under its first exercise's last set in it.
+          // The set the ghost copies: this one, or in a superset its round's first set here (its drop sets stay).
+          let from = i;
+          if (lane) {
+            // One ghost a round: under its first exercise's last set in it, drop sets included.
             const r = roundAt(exercise, i);
             const round = rounds[r];
             if (!round || round.sets[0].exercise !== exercise) return;
+            const own = round.sets.filter((one) => one.exercise === exercise);
+            if (own[own.length - 1].index !== i) return;
+            from = own[0].index;
             const work = rounds.slice(0, r + 1).filter((each) => !each.warmup).length;
             label = round.warmup ? "A warm-up round here · a set each" : r === rounds.length - 1 ? "One more round · a set each" : `A round here · a copy of round ${work}`;
-          }
+          } else if (set.type === "drop") label = last ? `One more drop set of ${this.nameOf(exercise)}` : "A drop set here · a copy of the drop set";
+          else if (next?.type === "drop") return;
+          else label = last ? `One more set of ${this.nameOf(exercise)}` : `A set here · a copy of ${setWord(exercise.sets, i)}`;
           out.push(this.item({
             id: `add:${exercise.key}:${i}`, tone: last ? "act" : "move", icon: "plus", slim: !last,
-            label, action: { do: "copy-set", key: exercise.key, index: i }, focus: this.copyFocus(exercise.key, i),
+            label, action: { do: "copy-set", key: exercise.key, index: from }, focus: this.copyFocus(exercise.key, from),
           }, lane));
         });
       }
@@ -431,6 +435,16 @@ class Builder {
           out.push(this.set(exercise, i, lane));
           if (tool === "failure" && weights && set.type !== "warmup" && set.rir !== 0) {
             ghost(lane, { id: `fail:${exercise.key}:${i}`, tone: "act", icon: "bolt", slim: true, label: `${set.type === "drop" ? "The drop set" : `Set ${labels[i]}`} to failure · RIR 0`, action: { do: "failure", key: exercise.key, index: i }, focus: `set:${exercise.key}:${i}` });
+          }
+          // A working set right after another one (or its drop set) can become a drop set of it, where it is.
+          const prev = exercise.sets[i - 1];
+          if (tool === "drop" && weights && set.type === "working" && prev && prev.type !== "warmup") {
+            let parent = i - 1;
+            while (parent > 0 && exercise.sets[parent].type === "drop") parent--;
+            ghost(lane, {
+              id: `todrop:${exercise.key}:${i}`, tone: "act", icon: "stairs", slim: true, label: `Set ${labels[i]} becomes a drop set of set ${labels[parent]}`,
+              action: { do: "set-type", key: exercise.key, index: i, type: "drop" }, focus: `set:${exercise.key}:${i}`,
+            });
           }
           // A drop set hangs off a working set with a weight, after the drops it has.
           const next = exercise.sets[i + 1];
