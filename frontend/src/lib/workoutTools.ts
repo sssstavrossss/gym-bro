@@ -5,6 +5,7 @@
 // exercises; components/WorkoutTools.vue does the dragging. A tap on a tool only says what it does: the + at the end
 // of the timeline (and each branch's + Set) covers the quick adds.
 
+import { dropKg } from "./dropSets";
 import { setName } from "./setEntry";
 import type { ExerciseMeasure } from "./exercises";
 import type { Lane, TimelineRow } from "./timeline";
@@ -103,8 +104,7 @@ export interface ToolContext {
 /** "Barbell Bench Press - Medium Grip" reads "Barbell Bench Press" in a note. */
 const short = (exercise: DraftExercise, context: ToolContext) => context.nameOf(exercise.exerciseId).replace(/ - .*$/, "");
 const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.max(0, Math.round(seconds % 60))).padStart(2, "0")}`;
-/** A drop set's weight: about 80% of the set it drops from, to the nearest 2.5 kg. */
-export const dropKg = (kg: number | null) => (kg == null ? null : Math.round((kg * 0.8) / 2.5) * 2.5);
+export { dropKg } from "./dropSets";
 
 /** A copy of a set to add: its numbers, not ticked off. A drop set's copy copies the set it drops from. */
 function copyOf(sets: readonly DraftSet[], index: number): DraftSet {
