@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { slideTo } from "./amountTape";
+import { slideTo, useTape } from "./amountTape";
 
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, timezoneId: "UTC" });
 
@@ -58,6 +58,7 @@ test("food in ounces: typed in oz, saved in grams, untouched amounts kept exactl
   await sheet(page).getByRole("button", { name: /My foods/ }).click();
   await sheet(page).getByRole("button", { name: /^Fictional oat bowl/ }).click();
   await expect(sheet(page).locator("[data-amount-box]")).toContainText("oz");
+  await useTape(sheet(page));
   await expect(sheet(page).getByRole("slider", { name: "Amount tape, oz" })).toBeVisible();
   await slideTo(sheet(page), 4);
   await expect(sheet(page).locator("[data-amount-size]")).toHaveText("= 113 g");

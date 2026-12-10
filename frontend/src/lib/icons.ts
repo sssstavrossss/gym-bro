@@ -50,6 +50,9 @@ export const ICONS: Record<string, string> = {
   // The set dock's two pickers (components/SetDock.vue): three strips, or the pad with its dot on a curve.
   strips: '<rect x="3" y="4" width="4.5" height="16" rx="2"/><rect x="9.75" y="4" width="4.5" height="16" rx="2"/><rect x="16.5" y="4" width="4.5" height="16" rx="2"/>',
   pad: '<rect x="3" y="3" width="18" height="18" rx="4"/><path d="M5 15c4-1 9-4 14-8" stroke-width="1.5" opacity=".6"/><circle cx="11" cy="12" r="2.6" fill="currentColor" stroke="none"/>',
+  // A food amount's two pickers (components/FoodAmountView.vue): the keypad's keys, or the tape with its ticks.
+  keypad: '<rect x="3.5" y="3" width="4" height="4" rx="1"/><rect x="10" y="3" width="4" height="4" rx="1"/><rect x="16.5" y="3" width="4" height="4" rx="1"/><rect x="3.5" y="10" width="4" height="4" rx="1"/><rect x="10" y="10" width="4" height="4" rx="1"/><rect x="16.5" y="10" width="4" height="4" rx="1"/><rect x="10" y="17" width="4" height="4" rx="1"/>',
+  tape: '<rect x="2.5" y="7" width="19" height="10" rx="2"/><path d="M6.5 7v4M10.5 7v2.5M14.5 7v4M18.5 7v2.5"/>',
   /** Describe a meal: Claude picks the foods. */
   sparkle: '<path d="M9.94 15.5A2 2 0 0 0 8.5 14.06l-6.14-1.58a.5.5 0 0 1 0-.96L8.5 9.94A2 2 0 0 0 9.94 8.5l1.58-6.14a.5.5 0 0 1 .96 0l1.58 6.14a2 2 0 0 0 1.44 1.44l6.14 1.58a.5.5 0 0 1 0 .96l-6.14 1.58a2 2 0 0 0-1.44 1.44l-1.58 6.14a.5.5 0 0 1-.96 0z"/><path d="M20 3v4M22 5h-4M4 17v2M5 18H3"/>',
   camera: '<path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/>',

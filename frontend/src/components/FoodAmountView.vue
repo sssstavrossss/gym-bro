@@ -3,20 +3,24 @@ import { computed, reactive, ref } from "vue";
 import AmountScreen, { type AmountChip, type AmountUnit } from "./AmountScreen.vue";
 import AmountTape from "./AmountTape.vue";
 import Icon from "./Icon.vue";
+import Keypad from "./Keypad.vue";
 import NumberField from "./NumberField.vue";
 import NutrientCard from "./NutrientCard.vue";
 import { primeKeyboard } from "../lib/focusField";
 import { helpingGrams, parseAmount, unitsForFood } from "../lib/foodAmount";
 import { FOOD_TAPE, fastAmounts, sizesFirst, snapTo, tapeMarks, tapeScale, typicalGrams, type TapeSize } from "../lib/foodTape";
 import { isConverted, toShown, unitName } from "../lib/foodUnits";
+import { keyboardEntry } from "../lib/viewport";
+import { chooseFoodPicker, foodPicker } from "../state/foodPicker";
 import { foodUnit } from "../state/units";
 import type { OwnServing } from "../lib/foodAmount";
 import type { MacroAmounts, MacroGoal } from "../lib/macros";
 import type { FoodAmount } from "../lib/useFoodAmount";
 
 /**
- * A food's amount screen: its name, the amount in grams (or ml) on a tape with fast buttons under it, the serving
- * form, and the nutrient card for that amount. The food sheet logs from it and the recipe sheet adds an ingredient
+ * A food's amount screen: its name, the amount in grams (or ml) on the keypad or a tape with fast buttons under it,
+ * the serving form, and the nutrient card for that amount. On a touch screen a switch in the amount box picks the
+ * keypad or the tape, saved on the account (the keypad until switched); with a keyboard the box is a field over the tape. The food sheet logs from it and the recipe sheet adds an ingredient
  * from it. A piece or serving is a mark on the tape and a fast button that sets its weight; the amount is saved in
  * grams. A food with no weight at all counts servings on the same tape. State lives in `useFoodAmount`, the tape's
  * rules in `lib/foodTape.ts`; the layout is `AmountScreen`.
@@ -102,13 +106,20 @@ const chips = computed<AmountChip[]>(() => [
 const tapeText = (shown: number) => `${shown} ${a.unitWord}`;
 const tapeFormat = (shown: number) => (a.isCount ? String(shown) : String(Math.round(shown * 10) / 10));
 
+/** The keypad on a touch screen once it's picked; with a keyboard the box is the field. */
+const keypad = computed(() => !keyboardEntry.value && foodPicker.value === "keypad");
+const PICKERS = [{ id: "keypad", label: "Keypad" }, { id: "tape", label: "Tape" }] as const;
+
 function setChip(id: string) {
   if (id === "serving") {
     toggleServing();
     return;
   }
   const item = fast.value.find((row) => row.id === id);
-  if (item) a.setAmount(item.value);
+  if (!item) return;
+  a.setAmount(item.value);
+  // On the keypad the next press starts a new amount, as when the screen opened.
+  if (keypad.value) a.fresh = true;
 }
 function setFromTape(shown: number) {
   a.setAmount(snapTo(shown, scale.value.tick));
@@ -140,8 +151,18 @@ function editServing(row: OwnServing) {
     @unit="setUnit"
     @chip="setChip"
   >
+    <template #box-end>
+      <div v-if="!keyboardEntry" class="pswitch inbox" role="radiogroup" aria-label="Pick the amount with" @click.stop>
+        <button
+          v-for="each in PICKERS" :key="each.id" type="button" role="radio" class="psb" :class="{ on: foodPicker === each.id }" :aria-checked="foodPicker === each.id"
+          :aria-label="each.label" :data-food-picker="each.id" @click="chooseFoodPicker(each.id)"
+        ><Icon :name="each.id" :size="16" /></button>
+      </div>
+    </template>
     <template #tape>
+      <Keypad v-if="keypad" @key="a.key" />
       <AmountTape
+        v-else
         :key="`${a.food?.id ?? a.entry?.id}-${a.unit}`" :model-value="value" :scale="scale" :marks="marks" :label="`Amount tape, ${a.fieldUnit}`"
         :value-text="tapeText(value)" :format="tapeFormat" @update:model-value="setFromTape"
       />
@@ -185,6 +206,8 @@ function editServing(row: OwnServing) {
 </template>
 
 <style scoped>
+/* In the sunk amount box the switch's track is the page's colour, so it reads as a control. */
+.pswitch.inbox { --btn-bg: var(--color-surface); }
 .per100 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gap8 { gap: var(--space-s); }
 .wrapc { flex-wrap: wrap; justify-content: center; }

@@ -106,6 +106,8 @@ export interface ProfileResponse {
   exerciseRests?: Record<string, number> | null;
   /** How a live workout's set numbers are picked: "pad" or "strips"; null (the pad) until switched. */
   setPicker?: string | null;
+  /** How a food's amount is picked on a touch screen: "keypad" or "tape"; null (the keypad) until switched. */
+  foodPicker?: string | null;
 }
 
 export type TrendState = "normal" | "low_accuracy" | "fresh_start";
@@ -549,6 +551,7 @@ export interface SettingsBody {
   /** "Use my usual weights" (true) or "Ease in again" (false) after a break. */
   easeOff?: boolean;
   setPicker?: "pad" | "strips";
+  foodPicker?: "keypad" | "tape";
 }
 
 export interface SettingsResponse {
@@ -575,6 +578,7 @@ export interface SettingsResponse {
   cardLifts?: string[] | null;
   exerciseRests?: Record<string, number> | null;
   setPicker?: string | null;
+  foodPicker?: string | null;
 }
 
 /** Display preferences. Saving one never changes the targets or adds history. */

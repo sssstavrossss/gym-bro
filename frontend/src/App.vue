@@ -43,6 +43,7 @@ import { refreshInbox } from "./state/inbox";
 import { loadToday, sendQueue, viewed } from "./state/log";
 import { startRestTimer } from "./state/restTimer";
 import { sendRests } from "./state/exerciseRests";
+import { sendFoodPicker } from "./state/foodPicker";
 import { sendSetPicker } from "./state/setPicker";
 import { startSync } from "./state/sync";
 import { closeCardPages, closeCopy, closeExercise, closeFanPages, closeFoodLayer, closeGroupSheet, closeImport, closeRecipeSheet, closeSheet, closeTraining, endSelect, openFood, openWeight, toast, ui } from "./ui";
@@ -97,6 +98,7 @@ onMounted(async () => {
       void sendQueue();
       void sendRests();
       void sendSetPicker();
+      void sendFoodPicker();
       await refreshInbox();
     }
   }
