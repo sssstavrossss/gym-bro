@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import CappedList from "../components/CappedList.vue";
 import Icon from "../components/Icon.vue";
 import OfflineLine from "../components/OfflineLine.vue";
 import { todayInZone } from "../lib/dates";
@@ -158,8 +159,7 @@ async function skipNext() {
   });
 }
 
-// History: the last year, ten at a time. Finished workouts still waiting to send show first.
-const shown = ref(10);
+// History: the last year, five rows and the rest scrolling in the card. Finished workouts still waiting to send show first.
 const nameOf = (id: string) => exercises.items.find((item) => item.id === id)?.name ?? id;
 const waitingRows = computed(() => workout.pending.map((draft) => ({
   id: draft.id,
@@ -170,7 +170,7 @@ function totalsOf(draft: (typeof workout.pending)[number]) {
   const totals = workoutTotals(draft);
   return { sets: totals.sets, volumeKg: totals.volumeKg, metres: totals.metres };
 }
-const rows = computed(() => workoutHistory.rows.slice(0, shown.value));
+const rows = computed(() => workoutHistory.rows);
 
 async function openRow(id: string) {
   if (await openPast(id, true)) openWorkout();
@@ -329,7 +329,7 @@ function logPast() {
       <p v-if="workout.pending.length" class="t-capn c2 m0" role="status">
         {{ workout.pending.length === 1 ? "1 workout is" : `${workout.pending.length} workouts are` }} waiting to send. They go when you're back online.
       </p>
-      <ul v-if="waitingRows.length || rows.length" class="list">
+      <CappedList v-if="waitingRows.length || rows.length" tag="ul" :max-rows="5" :watch-key="waitingRows.length + rows.length" class="list" data-history-list>
         <li v-for="row in waitingRows" :key="row.id" class="row hrow waiting">
           <span class="col grow text">
             <span class="t-body">{{ shortDay(row.date) }} <span class="t-label c2">· waiting</span></span>
@@ -345,13 +345,12 @@ function logPast() {
             <Icon name="right" :size="16" class="c3" />
           </button>
         </li>
-      </ul>
+      </CappedList>
       <div v-else-if="workoutHistory.state === 'failed'" class="row note">
         <span class="t-label c2 grow">Couldn't load your workouts.</span>
         <button type="button" class="btn sm secondary t-label" @click="loadHistory">Try again</button>
       </div>
       <p v-else class="t-capn c2 m0" data-history-empty>Workouts you finish show here.</p>
-      <button v-if="workoutHistory.rows.length > shown" type="button" class="btn sm secondary t-label more" @click="shown += 10">Show more</button>
     </section>
 
     <!-- Your training: what every plan is made from. With a plan made from older answers, Update plan. -->
@@ -437,7 +436,7 @@ function logPast() {
 .ghost { visibility: hidden; }
 .thead { gap: var(--space-s); flex-wrap: nowrap; }
 .names { overflow-wrap: anywhere; }
-.list { list-style: none; margin: 0; padding: 0; }
+.list, :deep(.list) { list-style: none; margin: 0; padding: 0; }
 .hrow {
   width: 100%; min-height: 56px; gap: var(--space-m); padding: var(--space-s) 0; flex-wrap: nowrap;
   background: none; border: 0; border-bottom: 1px solid var(--color-border); color: inherit; text-align: left;
@@ -446,7 +445,6 @@ function logPast() {
 .text { gap: var(--space-2xs); min-width: 0; }
 .line { overflow-wrap: anywhere; }
 .note { padding-block: var(--space-m); gap: var(--space-s); }
-.more { align-self: flex-start; }
 /* Back after a break: the plan's choices as rows, a disc, the words, a chevron. */
 .rlist { gap: 0; }
 .crow {

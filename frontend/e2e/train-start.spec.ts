@@ -142,3 +142,36 @@ test("Repeat starts the last workout again: its name, its exercises in order, an
   await expect(workout.locator("[data-rest]").getByRole("timer")).toHaveText(/^0:1[0-5]$/);
   await workout.getByRole("button", { name: "Discard" }).click();
 });
+
+test("History shows five workouts and scrolls the rest inside its card", async ({ page }) => {
+  await page.goto("/");
+  const oid = await setup(page);
+  const { zone, days } = await page.evaluate(() => {
+    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+    const format = (ms: number) => new Intl.DateTimeFormat("en-CA", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(ms));
+    return { zone, days: Array.from({ length: 7 }, (_, i) => format(Date.now() - (i + 1) * 86_400_000)) };
+  });
+  for (const [i, day] of days.entries()) {
+    const put = await page.request.put(`/api/workouts/${crypto.randomUUID()}`, {
+      headers: { "X-Test-Oid": oid, "X-Test-Name": "Test User", "Content-Type": "application/json" },
+      data: { date: day, timeZone: zone, name: `Day ${i + 1}`, sets: [{ exerciseId: "barbell-squat", block: 0, type: "working", kg: 100, reps: 5, doneAt: `${day}T17:00:00Z` }] },
+    });
+    expect(put.status(), await put.text()).toBe(201);
+  }
+
+  await page.goto("/train");
+  const list = page.locator("[data-history-list]");
+  await expect(list.locator("[data-workout-row]")).toHaveCount(7);
+  await expect(page.locator("[data-workout-history]").getByRole("button", { name: "Show more" })).toHaveCount(0);
+  // The box ends at the fifth row's bottom; the sixth and seventh are below it, reached by scrolling the list.
+  const fit = await list.evaluate((el) => {
+    const rows = [...el.children] as HTMLElement[];
+    return { height: el.clientHeight, fifth: rows[4].offsetTop + rows[4].offsetHeight, scrolls: el.scrollHeight > el.clientHeight + 1 };
+  });
+  expect(fit.scrolls).toBe(true);
+  expect(Math.abs(fit.height - fit.fifth)).toBeLessThanOrEqual(1);
+  await expect(page.locator("[data-workout-history] [data-scroll-bar]")).toBeVisible();
+  await list.evaluate((el) => { el.scrollTop = el.scrollHeight; });
+  await expect(list.locator("[data-workout-row]").last()).toBeInViewport();
+  await expect(list.locator("[data-workout-row]").last()).toContainText("Day 7");
+});
