@@ -2,6 +2,7 @@
 // a state (done, skipped, planned), the day card a tapped tile opens, and the four weeks' totals. Pure, so tested.
 import { distanceText } from "./cardio";
 import { addDays, parse } from "./dates";
+import { setsLabel } from "./format";
 
 export type WorkoutKind = "strength" | "cardio" | "hybrid" | "mobility" | "sport";
 export type TrainState = "done" | "skipped" | "planned";
@@ -64,7 +65,7 @@ export function savedLine(row: SavedWorkout): string {
   const minutes = minutesOf(row);
   const parts = row.metres
     ? [distanceText(row.metres), minutes != null ? `${minutes} min` : ""]
-    : [minutes != null ? `${minutes} min` : "", row.sets ? `${row.sets} ${row.sets === 1 ? "set" : "sets"}` : ""];
+    : [minutes != null ? `${minutes} min` : "", row.sets ? setsLabel(row.sets) : ""];
   return parts.filter(Boolean).join(" · ") || "Done";
 }
 

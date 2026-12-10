@@ -1,5 +1,6 @@
 // One exercise compared with the last time it was done (docs/training.md → Workout numbers): what changed and
 // whether it went up, down or stayed about the same. On the phone, from `previous`, so it works offline.
+import { setWorth } from "./dropSets";
 import type { ExerciseMeasure } from "./exercises";
 import { estimatedMax, pace, type ScoredSet } from "./records";
 import { NUMBERS, type TrainingNumbers } from "./trainingNumbers";
@@ -50,7 +51,7 @@ function totals(sets: readonly CompareSet[], numbers: TrainingNumbers): Totals {
   const max = (values: (number | null)[]) => values.reduce<number | null>((top, value) => (value != null && (top == null || value > top) ? value : top), null);
   const paces = scoring.map((set) => pace(set, numbers)).filter((value): value is number => value != null);
   return {
-    sets: counted.length,
+    sets: counted.reduce((sum, set) => sum + setWorth(set.type), 0),
     reps: counted.reduce((sum, set) => sum + (set.reps ?? 0), 0),
     seconds: counted.reduce((sum, set) => sum + (set.seconds ?? 0), 0),
     metres: round2(counted.reduce((sum, set) => sum + (set.metres ?? 0), 0)),

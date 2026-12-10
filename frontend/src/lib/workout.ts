@@ -4,7 +4,8 @@ import { addDays, dayMonth, parse } from "./dates";
 import { cardioSet, distanceText, paceUnit } from "./cardio";
 import type { ExerciseItem, ExerciseMeasure } from "./exercises";
 import type { PlanTarget } from "./plan";
-import { DROP_SETS, dropKg, dropPlace, lastDrop, roundKg } from "./dropSets";
+import { DROP_SETS, dropKg, dropPlace, lastDrop, roundKg, setWorth } from "./dropSets";
+import { setsLabel } from "./format";
 import { perSet } from "./progression";
 
 /** What a suggestion puts in a working set's hints: a weight, and reps or seconds set by set (lib/progression.ts). */
@@ -207,12 +208,17 @@ export function setCounts(set: DraftSet): boolean {
   return set.doneAt != null && set.type !== "warmup";
 }
 
-/** Sets that count, the sets planned, kg × reps, and the distance covered (metres of sets with no weight: a run, not a sled push). */
-export function workoutTotals(workout: DraftWorkout): { sets: number; plannedSets: number; volumeKg: number; metres: number } {
+/**
+ * What the sets that count come to (a drop set half, lib/dropSets.ts `setWorth`), how many are ticked off and planned
+ * (warm-ups left out, each set one), kg × reps, and the distance covered (metres of sets with no weight: a run, not a
+ * sled push).
+ */
+export function workoutTotals(workout: DraftWorkout): { sets: number; ticked: number; plannedSets: number; volumeKg: number; metres: number } {
   const sets = workout.exercises.flatMap((exercise) => exercise.sets);
   const counted = sets.filter(setCounts);
   return {
-    sets: counted.length,
+    sets: counted.reduce((sum, set) => sum + setWorth(set.type), 0),
+    ticked: counted.length,
     plannedSets: sets.filter((set) => set.type !== "warmup").length,
     volumeKg: Math.round(counted.reduce((sum, set) => sum + (set.kg ?? 0) * (set.reps ?? 0), 0) * 100) / 100,
     metres: Math.round(counted.reduce((sum, set) => sum + (set.kg == null ? set.metres ?? 0 : 0), 0) * 10) / 10,
@@ -408,7 +414,7 @@ export function workoutStatus(workout: DraftWorkout, now: number): string {
   if (!workout.startedAt) return totals.plannedSets ? `${NOT_STARTED} · ${totals.plannedSets} ${totals.plannedSets === 1 ? "set" : "sets"}` : NOT_STARTED;
   const until = workout.endedAt ? Math.min(now, Date.parse(workout.endedAt)) : now;
   const took = Math.max(0, (until - Date.parse(workout.startedAt)) / 1000 - pausedFor(workout, until));
-  return `${clock(took)} · ${totals.sets} of ${totals.plannedSets} ${totals.plannedSets === 1 ? "set" : "sets"}`;
+  return `${clock(took)} · ${totals.ticked} of ${totals.plannedSets} ${totals.plannedSets === 1 ? "set" : "sets"}`;
 }
 
 /** Seconds the workout has been paused up to `now`, the pause still on (if any) included. */
@@ -518,7 +524,7 @@ export function historyLine(row: { exercises: readonly string[]; sets: number; v
   if (row.status === "skipped" && !row.sets) return "Skipped";
   const names = row.exercises.slice(0, 2).map(nameOf).join(", ");
   const more = row.exercises.length > 2 ? ` +${row.exercises.length - 2}` : "";
-  const parts = [`${names}${more}` || "No exercises", `${row.sets} ${row.sets === 1 ? "set" : "sets"}`];
+  const parts = [`${names}${more}` || "No exercises", setsLabel(row.sets)];
   if (row.volumeKg > 0) parts.push(`${Math.round(row.volumeKg).toLocaleString("en-GB")} kg`);
   if (row.metres) parts.push(distanceText(row.metres));
   return parts.join(" · ");

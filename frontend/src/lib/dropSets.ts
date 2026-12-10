@@ -1,5 +1,5 @@
-// Drop sets (README, *Logging a workout* → *Drop sets*; issue #294): the rules for what a drop set hints, in one
-// place, so a setting can change the numbers, not the logic.
+// Drop sets (README, *Logging a workout* → *Drop sets*; issue #294): the rules for what a drop set hints and counts
+// for, in one place, so a setting can change the numbers, not the logic. The API's Training/DropSets.cs matches.
 import type { SetType } from "./workout";
 
 export const DROP_SETS = {
@@ -9,6 +9,9 @@ export const DROP_SETS = {
   stepKg: 2.5,
   /** Reps in reserve a drop set hints: it's taken to failure. */
   rir: 0,
+  /** What a drop set counts for among sets (the Workout done tile, History, a muscle's week): short and straight after
+   * its set, half. Volume and reps keep it whole. */
+  counts: 0.5,
 } as const;
 
 /** To the nearest step. */
@@ -39,3 +42,6 @@ export function lastDrop<T extends { type: SetType }>(lastTime: readonly T[], pl
   if (!drop || drop.type !== "drop" || lastTime.slice(at + 1, at + place.k).some((set) => set.type !== "drop")) return null;
   return { parent: lastTime[at], drop };
 }
+
+/** What a set counts for among sets: a warm-up nothing, a drop set `DROP_SETS.counts`, any other set 1. */
+export const setWorth = (type: SetType): number => (type === "warmup" ? 0 : type === "drop" ? DROP_SETS.counts : 1);

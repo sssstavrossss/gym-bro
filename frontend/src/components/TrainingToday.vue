@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import Icon from "./Icon.vue";
 import { todayInZone } from "../lib/dates";
+import { setsLabel } from "../lib/format";
 import { dayLabel, projectDays, upNext, weekLine, workoutLine } from "../lib/plan";
 import { workoutStatus } from "../lib/workout";
 import { loadPlan, plan } from "../state/plan";
@@ -34,7 +35,7 @@ const doneToday = computed(() => {
   const row = workoutHistory.rows.find((item) => item.planWorkoutId != null && ids.has(item.planWorkoutId) && item.date === today.value);
   if (!row) return null;
   const minutes = row.startedAt && row.endedAt ? Math.round((Date.parse(row.endedAt) - Date.parse(row.startedAt)) / 60_000) : null;
-  const line = [minutes != null ? `${minutes} min` : "", `${row.sets} ${row.sets === 1 ? "set" : "sets"}`].filter(Boolean).join(" · ");
+  const line = [minutes != null ? `${minutes} min` : "", setsLabel(row.sets)].filter(Boolean).join(" · ");
   return { name: row.name ?? "Workout", skipped: row.status === "skipped", line };
 });
 const coming = computed(() => (plan.current && next.value ? projectDays(plan.current, next.value, today.value, !!doneToday.value, 1)[0] ?? null : null));

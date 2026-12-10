@@ -285,7 +285,7 @@ public sealed class WorkoutEndpointTests(ApiFactory factory)
         var client = factory.AsUser(TestData.NewUser("workout-list"));
         var older = Guid.NewGuid();
         var newer = Guid.NewGuid();
-        await client.PutAsJsonAsync($"/api/workouts/{older}", Workout(Today.AddDays(-2), "Push", Set("barbell-bench-press-medium-grip", 60, 10, "warmup"), Set("barbell-bench-press-medium-grip", 80, 8), Set("barbell-bench-press-medium-grip", 80, 8, done: false)));
+        await client.PutAsJsonAsync($"/api/workouts/{older}", Workout(Today.AddDays(-2), "Push", Set("barbell-bench-press-medium-grip", 60, 10, "warmup"), Set("barbell-bench-press-medium-grip", 80, 8), Set("barbell-bench-press-medium-grip", 60, 10, "drop"), Set("barbell-bench-press-medium-grip", 80, 8, done: false)));
         await client.PutAsJsonAsync($"/api/workouts/{newer}", Workout(Today, null, Set("pullups", null, 10), Set("barbell-squat", 100, 5, block: 1)));
         await client.PutAsJsonAsync($"/api/workouts/{Guid.NewGuid()}", Workout(Today.AddDays(-40), "Too old"));
 
@@ -296,8 +296,9 @@ public sealed class WorkoutEndpointTests(ApiFactory factory)
         Assert.Equal(["pullups", "barbell-squat"], list[0].GetProperty("exercises").EnumerateArray().Select(item => item.GetString()!).ToArray());
         Assert.Equal(2, list[0].GetProperty("sets").GetInt32());
         Assert.Equal(500m, list[0].GetProperty("volumeKg").GetDecimal());
-        Assert.Equal(1, list[1].GetProperty("sets").GetInt32());
-        Assert.Equal(640m, list[1].GetProperty("volumeKg").GetDecimal());
+        // A drop set counts half a set (DropSets.Counts), and in full toward volume.
+        Assert.Equal(1.5m, list[1].GetProperty("sets").GetDecimal());
+        Assert.Equal(1240m, list[1].GetProperty("volumeKg").GetDecimal());
 
         Assert.Equal(0m, list[0].GetProperty("metres").GetDecimal());
 
@@ -429,14 +430,14 @@ public sealed class WorkoutEndpointTests(ApiFactory factory)
     }
 
     [Fact]
-    public async Task Muscles_counts_this_weeks_sets_per_muscle_main_in_full_and_helping_as_half()
+    public async Task Muscles_counts_this_weeks_sets_per_muscle_main_in_full_and_helping_as_half_a_drop_set_half_again()
     {
         var client = factory.AsUser(TestData.NewUser("workout-muscles"));
         var monday = Today.AddDays(-(((int)Today.DayOfWeek + 6) % 7));
         // Last week's doesn't count, nor does a warm-up.
         await client.PutAsJsonAsync($"/api/workouts/{Guid.NewGuid()}", Workout(monday.AddDays(-1), null, Set("barbell-squat", 100, 5)));
         await client.PutAsJsonAsync($"/api/workouts/{Guid.NewGuid()}", Workout(monday, null,
-            Set("barbell-squat", 40, 10, type: "warmup"), Set("barbell-squat", 100, 5), Set("pullups", null, 8)));
+            Set("barbell-squat", 40, 10, type: "warmup"), Set("barbell-squat", 100, 5), Set("barbell-squat", 80, 8, type: "drop"), Set("pullups", null, 8)));
         await client.PutAsJsonAsync($"/api/workouts/{Guid.NewGuid()}", Workout(Today, null, Set("barbell-squat", 100, 5)));
 
         using var json = JsonDocument.Parse(await client.GetStringAsync("/api/workouts/muscles"));
@@ -450,9 +451,10 @@ public sealed class WorkoutEndpointTests(ApiFactory factory)
         var muscles = root.GetProperty("muscles").EnumerateArray()
             .Select(item => (item.GetProperty("muscle").GetString(), item.GetProperty("sets").GetDecimal()))
             .ToList();
-        // Two squat sets (quadriceps; calves, glutes, hamstrings and lower back help) and a pull-up (lats; biceps and middle back help).
+        // Two squat sets and a drop set (2½: quadriceps; calves, glutes, hamstrings and lower back help) and a pull-up
+        // (lats; biceps and middle back help).
         Assert.Equal(
-            [("quadriceps", 2m), ("calves", 1m), ("glutes", 1m), ("hamstrings", 1m), ("lats", 1m), ("lower-back", 1m), ("biceps", 0.5m), ("middle-back", 0.5m)],
+            [("quadriceps", 2.5m), ("calves", 1.25m), ("glutes", 1.25m), ("hamstrings", 1.25m), ("lower-back", 1.25m), ("lats", 1m), ("biceps", 0.5m), ("middle-back", 0.5m)],
             muscles);
         var quads = root.GetProperty("muscles")[0];
         Assert.Equal(monday == Today ? 1 : 2, quads.GetProperty("days").GetInt32());
@@ -468,7 +470,7 @@ public sealed class WorkoutEndpointTests(ApiFactory factory)
         var cardio = library.All.First(item => item.Category == "cardio" && item.PrimaryMuscles.Count > 0);
         var stretch = library.All.First(item => item.Category == "stretching" && item.PrimaryMuscles.Count > 0);
         var day = new DateOnly(2026, 11, 23);
-        Assert.Empty(MuscleVolume.Count([(day, cardio.Id), (day, stretch.Id), (day, "not-an-exercise")], library));
+        Assert.Empty(MuscleVolume.Count([(day, cardio.Id, 1m), (day, stretch.Id, 1m), (day, "not-an-exercise", 1m)], library));
     }
 
     [Fact]

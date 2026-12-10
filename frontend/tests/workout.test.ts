@@ -132,9 +132,16 @@ describe("totals and finishing", () => {
   ]);
 
   it("counts ticked sets that aren't warm-ups", () => {
-    expect(workoutTotals(draft)).toEqual({ sets: 1, plannedSets: 3, volumeKg: 640, metres: 0 });
+    expect(workoutTotals(draft)).toEqual({ sets: 1, ticked: 1, plannedSets: 3, volumeKg: 640, metres: 0 });
     expect(undoneSets(draft)).toBe(2);
     expect(currentExercise(draft)).toBe("a");
+  });
+
+  it("a ticked drop set counts half a set, whole toward volume; the status still counts it as one ticked", () => {
+    const done = now.toISOString();
+    const lifted = workout([exercise("a", [{ ...emptySet(), kg: 80, reps: 8, doneAt: done }, { ...emptySet("drop"), kg: 60, reps: 10, doneAt: done }, emptySet()])]);
+    expect(workoutTotals(lifted)).toMatchObject({ sets: 1.5, ticked: 2, plannedSets: 3, volumeKg: 1240 });
+    expect(workoutStatus(lifted, Date.parse("2026-11-25T17:10:00Z"))).toMatch(/· 2 of 3 sets$/);
   });
 
   it("Finish keeps only ticked sets and drops empty exercises", () => {

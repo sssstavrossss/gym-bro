@@ -36,6 +36,15 @@ export function formatDecimal(value: number, digits = 1): string {
 
 export const int = (n: number) => Math.round(n).toLocaleString("en-US");
 
+/** A count of sets, to the nearest half (a drop set counts half, lib/dropSets.ts): "3", "3.5". */
+export const setNumber = (n: number) => formatDecimal(Math.round(n * 2) / 2, 1).replace(/\.0$/, "");
+
+/** "1 set", "3.5 sets". */
+export function setsLabel(n: number): string {
+  const text = setNumber(n);
+  return `${text} ${text === "1" ? "set" : "sets"}`;
+}
+
 /** Kilograms and trend, one decimal unless digits says otherwise. */
 export const kg = (n: number, digits = 1) => formatDecimal(n, digits);
 

@@ -126,15 +126,15 @@ public sealed class WorkoutNumbersTests
         Assert.Equal(4, days.Count);
         var last = days[^1];
         Assert.Equal(new DateOnly(2026, 12, 3), last.Date);
-        // Three working sets and the drop set count; the unticked one doesn't.
-        Assert.Equal(4, last.Sets);
+        // Three working sets and the drop set, as half a set (DropSets.Counts); the unticked one doesn't.
+        Assert.Equal(3.5m, last.Sets);
         Assert.Equal(43, last.Reps);
         Assert.Equal(2645m, last.VolumeKg);
         Assert.Equal((65m, 12), (last.Best!.Kg, last.Best.Reps));
         Assert.True(last.Best.Estimate.Rough);
         Assert.Equal(65m, last.Heaviest);
         Assert.Null(last.BestPace);
-        Assert.Equal(new HistoryTotals(4, 13, 136, 1980m + 2062.5m + 1755m + 2645m, 0, 0), totals);
+        Assert.Equal(new HistoryTotals(4, 12.5m, 136, 1980m + 2062.5m + 1755m + 2645m, 0, 0), totals);
     }
 
     [Fact]
