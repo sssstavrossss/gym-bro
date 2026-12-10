@@ -2,7 +2,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 
 // Home's Training numbers card (README → Training numbers on Home): hidden until a workout is done, then Strength
-// (% of your best by muscle), This week (against your usual), the big three and estimated VO2 max, with a cog in groups.
+// (% of your best by muscle) and This week (against your usual), with the strip at the bottom and a cog.
 
 function headers(oid: string) {
   return { "X-Test-Oid": oid, "X-Test-Name": "Test User", "Content-Type": "application/json" };
@@ -65,7 +65,7 @@ test("Training numbers is hidden with no workouts", async ({ page }) => {
   await expect(page.locator("[data-home-training]")).toHaveCount(0);
 });
 
-test("Training numbers shows Strength by muscle, This week against your usual, the big three and VO2 max", async ({ page }) => {
+test("Training numbers shows Strength by muscle and This week against your usual, with the strip at the bottom", async ({ page }) => {
   await page.goto("/");
   const oid = await seed(page);
   await page.goto("/today");
@@ -73,8 +73,8 @@ test("Training numbers shows Strength by muscle, This week against your usual, t
   const card = page.getByRole("region", { name: "Training numbers", exact: true });
   const title = card.locator("[data-progress-title]");
   await expect(title).toHaveText("Strength");
-  // Four pages on by default, each with something to draw.
-  await expect(card.locator(".ppage")).toHaveCount(4);
+  // Two pages.
+  await expect(card.locator(".ppage")).toHaveCount(2);
 
   // Strength: all muscles until one is tapped; the rows are push, pull, legs, the diet and upper/lower.
   const strength = card.locator('[data-page="strength"]');
@@ -82,8 +82,14 @@ test("Training numbers shows Strength by muscle, This week against your usual, t
   await expect(strength.locator("[data-strength-summary] [data-num]")).toHaveText(/^\d+%$/);
   await expect(strength.locator("[data-diet-row]")).toBeVisible();
   await expect(strength.locator("[data-phase]").first()).toBeAttached();
+  // The strip is the page's last part, under the rows, so a finger on it doesn't cover them.
+  const rowsBottom = await strength.locator("[data-strength-rows]").evaluate((el) => el.getBoundingClientRect().bottom);
+  const stripTop = await strength.locator("[data-progress-strip]").evaluate((el) => el.getBoundingClientRect().top);
+  expect(stripTop).toBeGreaterThanOrEqual(rowsBottom);
   await strength.locator('[data-muscle="quadriceps"]').first().click();
   await expect(strength.locator("[data-strength-who]")).toHaveText("Quadriceps");
+  // The picked muscle is red.
+  await expect(strength.locator('[data-muscle="quadriceps"]').first()).toHaveAttribute("style", /fill: var\(--muscle-picked\)/);
   // A muscle's rows are its lifts.
   await expect(strength.locator('[data-lift-row="barbell-squat"]')).toBeVisible();
   // Outside the map is all of them again.
@@ -104,86 +110,27 @@ test("Training numbers shows Strength by muscle, This week against your usual, t
     expect(Math.abs(bottom - zero)).toBeLessThan(0.5);
   }
   await expect(week.locator('[data-grid-row="Quads"]')).toBeVisible();
-
-  await card.getByRole("button", { name: "Big three", exact: true }).click();
-  await expect(title).toHaveText("Big three");
-  const big = card.locator('[data-page="bigThree"]');
-  await expect(big.locator("[data-line]")).toHaveCount(3);
-  // The stats are the key: a lift each, in its line's colour.
-  await expect(big.locator("[data-training-stats] .dot")).toHaveCount(3);
-  // No range until a line is picked in the key; then only its range, and the others dim.
-  await expect(big.locator("[data-lines-band]")).toHaveCount(0);
-  await big.locator('[data-line-key="barbell-squat"]').click();
-  await expect(big.locator('[data-line-key="barbell-squat"]')).toHaveAttribute("aria-pressed", "true");
-  await expect(big.locator('[data-lines-band="barbell-squat"]')).toHaveCount(1);
-  await expect(big.locator('[data-line="barbell-deadlift"]')).toHaveAttribute("opacity", "0.3");
-  await big.locator('[data-line-key="barbell-squat"]').click();
-  await expect(big.locator("[data-lines-band]")).toHaveCount(0);
-
-  await card.getByRole("button", { name: "Estimated VO2 max", exact: true }).click();
-  await expect(title).toHaveText("Estimated VO2 max");
-  // 5 km in 25:00 is a VDOT of 38.3.
-  await expect(card.locator('[data-page="vo2"] [data-training-stats]')).toContainText("38.3");
-  await expect(card.locator('[data-page="vo2"] [data-training-stats]')).toContainText("25:00");
+  const gridBottom = await week.locator("[data-muscle-grid]").evaluate((el) => el.getBoundingClientRect().bottom);
+  expect(await week.locator("[data-progress-strip]").evaluate((el) => el.getBoundingClientRect().top)).toBeGreaterThanOrEqual(gridBottom);
 
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   const axe = await new AxeBuilder({ page }).include("[data-home-training]").analyze();
   expect(axe.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.html.slice(0, 140)).join(" ;; ")}`)).toEqual([]);
 
-  // The cog: groups, Strength always on, the others can go.
+  // The cog: Strength always on, This week can go; no lines to pick.
   await card.getByRole("button", { name: "Choose training pages" }).click();
   const sheet = page.getByRole("dialog", { name: "Training numbers pages" });
-  await expect(sheet.getByRole("heading", { level: 3 })).toHaveText(["Training", "More", "Big three lines"]);
+  await expect(sheet.getByRole("heading", { level: 3 })).toHaveText(["Training"]);
+  await expect(sheet.locator("[data-picks]")).toHaveCount(0);
   await expect(sheet.getByRole("switch", { name: /^Strength/ })).toBeDisabled();
-  const vo2 = sheet.getByRole("switch", { name: /^Estimated VO2 max/ });
-  await expect(vo2).toHaveAttribute("aria-checked", "true");
-  await vo2.click();
-  await expect(vo2).toHaveAttribute("aria-checked", "false");
+  const weekSwitch = sheet.getByRole("switch", { name: /^This week/ });
+  await expect(weekSwitch).toHaveAttribute("aria-checked", "true");
+  await weekSwitch.click();
+  await expect(weekSwitch).toHaveAttribute("aria-checked", "false");
   await sheet.getByRole("button", { name: "Close" }).click();
-  await expect(card.locator(".ppage")).toHaveCount(3);
+  await expect(card.locator(".ppage")).toHaveCount(1);
 
   // The choice is on the account.
   await expect.poll(async () => (await (await page.request.get("/api/profile", { headers: headers(oid) })).json()).profile.trainingNumbersHidden)
-    .toEqual(["vo2"]);
-});
-
-test("Training numbers' cog swaps a big three lift, and Reset puts the defaults back", async ({ page }) => {
-  await page.goto("/");
-  const oid = await seed(page);
-  await page.goto("/today");
-  const card = page.getByRole("region", { name: "Training numbers", exact: true });
-  await expect(card.locator('[data-page="bigThree"] [data-line]')).toHaveCount(3);
-  const saved = async () => (await (await page.request.get("/api/profile", { headers: headers(oid) })).json()).profile;
-  const ids = (list: import("@playwright/test").Locator) => list.locator("[data-pick]").evaluateAll((rows) => rows.map((row) => row.getAttribute("data-pick")));
-
-  await card.getByRole("button", { name: "Choose training pages" }).click();
-  const sheet = page.getByRole("dialog", { name: "Training numbers pages" });
-  const big = sheet.locator('[data-picks="bigThree"]');
-  await expect(big).toContainText("Squat, bench press and deadlift");
-  expect(await ids(big)).toEqual(["barbell-squat", "barbell-bench-press-medium-grip", "barbell-deadlift"]);
-  // Your lifts are gone: Strength by muscle covers them.
-  await expect(sheet.locator('[data-picks="lifts"]')).toHaveCount(0);
-
-  // Swap the squat for a front squat: the library opens in the sheet, and the card has no line for it yet.
-  await big.getByRole("button", { name: "Swap Barbell Squat" }).click();
-  const library = page.getByRole("dialog", { name: "Swap Barbell Squat" });
-  await library.getByRole("searchbox", { name: "Search exercises" }).fill("front squat clean");
-  await library.locator('[data-exercise="front-squat-clean-grip"]:visible').click();
-  await expect(sheet.locator('[data-picks="bigThree"]')).toContainText("Front Squat (Clean Grip)");
-  await expect.poll(async () => (await saved()).bigThree).toEqual(["front-squat-clean-grip", "barbell-bench-press-medium-grip", "barbell-deadlift"]);
-  await expect(big).toContainText("Picked by you");
-  await expect(card.locator('[data-page="bigThree"] [data-line]')).toHaveCount(2);
-  // The bench keeps its colour, the one beside it in the sheet.
-  await expect(card.locator('[data-page="bigThree"] [data-line="barbell-bench-press-medium-grip"] path')).toHaveAttribute("stroke", "var(--chart-2)");
-
-  // ← goes back from the library without a change.
-  await big.getByRole("button", { name: "Swap Barbell Deadlift" }).click();
-  await page.getByRole("button", { name: "Back to Training numbers pages" }).click();
-  await expect(sheet).toBeVisible();
-
-  // Reset.
-  await big.getByRole("button", { name: "Reset Big three lines" }).click();
-  await expect.poll(async () => (await saved()).bigThree).toBeNull();
-  await expect.poll(() => ids(big)).toEqual(["barbell-squat", "barbell-bench-press-medium-grip", "barbell-deadlift"]);
-  await expect(big.locator("[data-picks-reset]")).toHaveCount(0);
+    .toEqual(["week"]);
 });

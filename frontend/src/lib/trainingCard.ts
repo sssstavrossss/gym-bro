@@ -1,23 +1,21 @@
 // Home's Training numbers card (docs/training.md → Training numbers card). Pure: the card passes the API's answer
 // (`GET /api/workouts/numbers`, everything) and slices its windows from the days this makes. Its Strength and This week
-// pages' own sums are in lib/trainingPages.ts; this has the pages, the weeks, the Big three and VO2 max.
+// pages' own sums are in lib/trainingPages.ts; this has the pages, the days and the weeks.
 import type { CardLift, CardWeek, LiftPoint, RelativePoint, TrainingNumbersResponse, Vo2Point } from "../api";
 import type { SeriesDay } from "../components/SeriesChart.vue";
-import { addDays, dayMonth, diffDays, range } from "./dates";
-import { formatDecimal, int, setsLabel, signed } from "./format";
+import { addDays, range } from "./dates";
+import { formatDecimal, int, setsLabel } from "./format";
 import { FOLD, placeWeeks, stripBand, type Span } from "./folds";
 import { lineStrip, monthStarts, STRIP_HEIGHT, type StripShape } from "./progressWindow";
-import type { ExerciseItem } from "./exercises";
 import { carriedForward, type Edges } from "./linesChart";
-import { awayText } from "./progression";
 import { NUMBERS, weekStart, type TrainingNumbers } from "./trainingNumbers";
-import { clock } from "./workout";
 
 /**
- * Strength and This week, then the Big three and VO2 max: the cog's order, which is also the swipe order until pages
- * are moved. Strength is the first, so it never hides (it does when there's no lift to draw).
+ * Strength and This week: the cog's order, which is also the swipe order until pages are moved. Strength is the
+ * first, so it never hides (it does when there's no lift to draw). The Big three and VO2 max were pages here until
+ * 2026-12-10; the API still sends them (idea: bring them back on these pages).
  */
-export const TRAINING_PAGES = ["strength", "week", "bigThree", "vo2"] as const;
+export const TRAINING_PAGES = ["strength", "week"] as const;
 export type TrainingPage = (typeof TRAINING_PAGES)[number];
 
 /** None start off; each shows once it has something to draw. */
@@ -26,31 +24,24 @@ export const DEFAULT_HIDDEN: readonly TrainingPage[] = [];
 export const TRAINING_TITLES: Record<TrainingPage, string> = {
   strength: "Strength",
   week: "This week",
-  bigThree: "Big three",
-  vo2: "Estimated VO2 max",
 };
 
 /** The cog's groups and each page's line. */
 export const TRAINING_GROUPS: readonly { title: string; pages: readonly TrainingPage[] }[] = [
   { title: "Training", pages: ["strength", "week"] },
-  { title: "More", pages: ["bigThree", "vo2"] },
 ];
 
 export const TRAINING_CAPTIONS: Record<TrainingPage, string> = {
   strength: "Always shown",
   week: "Your week against your usual",
-  bigThree: "Squat, bench and deadlift est. max",
-  vo2: "From your best recent run",
 };
 
 export const TRAINING_INFO: Record<TrainingPage, string> = {
   strength: "Each lift's estimated max against its own best, averaged over the lifts that work a muscle: its main lifts fully, the ones that help it by half. 100% is your best. A lift counts once you've done it twice, and for 8 weeks after you last did it. Tap a muscle for its own line and lifts; tap anywhere else for all of them. The band under the chart is your diet: cut, maintain or bulk, from your targets.",
   week: "The week against your usual: the average of the full weeks in these dates, leaving out weeks inside a break. Tap a number for its weeks on the chart. Effort is the average RIR of your working sets: lower is harder. The grid is sets per muscle a week, a helping muscle's as half.",
-  bigThree: "The estimated max of each, from your best set that day. Tap a name to see its range: darker is likely, fainter is possible.",
-  vo2: "Worked out from your best run of 1.5 km or more in the 28 days before, with Daniels' running formula. Easy runs read low, so the best one counts. The range grows as that run gets older.",
 };
 
-/** A day of the card: what each lift, the big three and VO2 max read that day (most days have nothing). */
+/** A day of the card: what each lift, the big three's total and VO2 max read that day (most days have nothing). A run day counts as a workout. */
 export interface CardDay {
   date: string;
   lifts: Record<string, LiftPoint>;
@@ -113,47 +104,16 @@ export function weekBars(page: WeekPage, weeks: readonly CardWeek[], from: strin
     });
 }
 
-// ---- Lines ----
-
-/** The likely and possible range around a value, from how far off it likely is (possible is twice that). */
-function ranged(value: number, likely: number): Pick<SeriesDay, "low" | "high" | "likelyLow" | "likelyHigh"> {
-  return { likelyLow: value - likely, likelyHigh: value + likely, low: value - 2 * likely, high: value + 2 * likely };
-}
-
-/** A lift's est. max in kg on the window's days, with its range. */
-export function liftSeries(window: readonly CardDay[], exerciseId: string): SeriesDay[] {
-  return window.map(({ date, lifts }) => {
-    const point = lifts[exerciseId];
-    return point ? { date, value: point.value, ...ranged(point.value, point.likely) } : { date, value: null };
-  });
-}
-
-/** Estimated VO2 max on the window's days, with its range. */
-export function vo2Series(window: readonly CardDay[]): SeriesDay[] {
-  return window.map(({ date, vo2 }) => (vo2 ? { date, value: vo2.value, ...ranged(vo2.value, vo2.likely) } : { date, value: null }));
-}
-
 // ---- Which pages show ----
 
 /** Whether a page has anything to draw in the loaded history; a page with nothing hides. */
 export function hasData(page: TrainingPage, answer: TrainingNumbersResponse, numbers: TrainingNumbers = NUMBERS): boolean {
-  const lift = (id: string) => answer.lifts.some((row) => row.exerciseId === id && row.points.length > 0);
-  switch (page) {
-    case "strength": return answer.lifts.some((row) => row.points.length >= numbers.card.strength.minWorkouts);
-    case "week": return true;
-    case "bigThree": return answer.bigThree.some(lift);
-    case "vo2": return answer.vo2.length > 0;
-  }
-}
-
-/** The lines the Big three draws: those with something to draw. */
-export function pageLines(answer: TrainingNumbersResponse, numbers: TrainingNumbers = NUMBERS): string[] {
-  return answer.bigThree.filter((id) => answer.lifts.some((row) => row.exerciseId === id)).slice(0, numbers.card.lines);
+  if (page === "strength") return answer.lifts.some((row) => row.points.length >= numbers.card.strength.minWorkouts);
+  return true;
 }
 
 // ---- Words ----
 
-export const pct = (value: number) => `${signed(value, 1)}%`;
 export const kgText = (value: number) => `${formatDecimal(Math.round(value * 2) / 2, 1).replace(/\.0$/, "")} kg`;
 
 /** A week's value in words: "3 workouts", "14 sets", "1h 05", "RIR 1.8", "12.4 t". */
@@ -190,74 +150,11 @@ export function axisText(page: WeekPage, raw: number): string {
   return int(value);
 }
 
-export interface Stat { label: string; value: string; sub: string }
-
-const lastOf = (days: readonly SeriesDay[]) => [...days].reverse().find((day) => day.value != null) ?? null;
-
-/** VO2 max's three numbers. */
-export function vo2Stats(window: readonly CardDay[]): Stat[] {
-  const point = [...window].reverse().find((day) => day.vo2)?.vo2 ?? null;
-  return [
-    { label: "Now", value: point ? formatDecimal(point.value, 1) : "–", sub: point ? `±${formatDecimal(point.likely, 1)} ml/kg/min` : "no run" },
-    { label: "5 km", value: point ? clock(point.fiveKSeconds) : "–", sub: "flat out, about" },
-    { label: "From", value: point ? dayMonth(point.runDate) : "–", sub: point ? `${formatDecimal(point.metres / 1000, 1)} km in ${clock(point.seconds)}` : "" },
-  ];
-}
-
-/** A stat that can also be a lines page's key: its line's colour, and the line it picks. */
-export interface LineStat extends Stat { color?: string; line?: string; pressed?: boolean }
-
-/**
- * The Big three's numbers, which are also its key: one a lift (it always shows all three), each with its
- * line's last value in the window and its line's colour (the pick's place). With more than one line in the window,
- * each line's stat picks it (`focus`); a pick with nothing here says so and picks nothing.
- */
-export function linesStats(
-  picks: readonly string[],
-  window: readonly CardDay[],
-  names: Record<string, string>,
-  focus: string | null,
-  colors: readonly string[],
-  numbers: TrainingNumbers = NUMBERS,
-): LineStat[] {
-  const rows = picks.slice(0, numbers.card.lines).map((id, index) => {
-    return { id, color: colors[index], now: lastOf(liftSeries(window, id)) };
-  });
-  const lines = rows.filter((row) => row.now).length;
-  return rows.map(({ id, color, now }): LineStat => ({
-    label: shortName(names[id] ?? id),
-    value: now ? kgText(now.value!) : "–",
-    sub: now ? "est. max" : "none here",
-    color,
-    ...(now && lines > 1 ? { line: id, pressed: focus === id } : {}),
-  }));
-}
-
-/** A library name short enough for a key or a stat: "Barbell Squat" → "Squat", "Barbell Bench Press - Medium Grip" → "Bench Press". */
-export function shortName(name: string): string {
-  return name.replace(/\s*[-–(].*$/, "").replace(/^(Barbell|Dumbbell|Smith Machine|Cable|Machine)\s+/i, "").trim() || name;
-}
-
-/** The held day's words on the Big three or VO2 max; a week's on This week. */
-export function readoutText(page: "bigThree" | "vo2", day: CardDay, names: Record<string, string>, lines: readonly string[]): string {
-  const date = dayMonth(day.date);
-  if (page === "vo2") return day.vo2 ? `${date} · ${formatDecimal(day.vo2.value, 1)} (±${formatDecimal(day.vo2.likely, 1)})` : `${date} · no run`;
-  const done = lines.filter((id) => day.lifts[id]);
-  if (!done.length) return `${date} · no workout`;
-  return `${date} · ${done.map((id) => `${shortName(names[id] ?? id)} ${kgText(day.lifts[id].value)}`).join(" · ")}`;
-}
-
 // ---- Strips ----
 
 /** A line's strip: each day's last value carried forward, so the miniature is one line, broken where the chart's is. */
 export function seriesStrip(dates: readonly string[], series: readonly Pick<SeriesDay, "value">[]): StripShape {
   return lineStrip(dates, carriedForward(dates, dates.map((_, index) => series[index]?.value ?? null)).map((value) => ({ value, spread: null })));
-}
-
-/** The Big three's strip (its first line) or VO2 max's. */
-export function stripOf(page: "bigThree" | "vo2", strip: readonly CardDay[], lines: readonly string[]): StripShape {
-  const dates = strip.map((day) => day.date);
-  return seriesStrip(dates, page === "vo2" ? vo2Series(strip) : lines[0] ? liftSeries(strip, lines[0]) : []);
 }
 
 /**
@@ -311,86 +208,4 @@ export function lineEdges(history: readonly CardDay[], from: number, length: num
   return { before: back >= 0 ? at(back) : undefined, after: ahead >= 0 ? at(ahead) : undefined };
 }
 
-// ---- Why a number is blank or wide (README → Training numbers on Home) ----
-
-/** When VO2 max says why it's blank or wide, after a break or before it's had enough. */
-export const REASONS = {
-  /** No value in this many days reads as blank (VO2 max's own look-back). */
-  blankAfterDays: NUMBERS.card.vo2.lookBackDays,
-  /** A VO2 max from a run this many days old or more reads as wide. */
-  runOldDays: 14,
-};
-
-/** A short reason for a stat's subtitle and a long one, in lines, for the chart when it has nothing to draw. */
-export interface Reason { kind: "blank" | "wide"; short: string; long: string[] }
-
-/**
- * Why VO2 max is blank or wide now, and each big-three lift's last day ("last 30 May"). VO2 max is blank with no run
- * of the distance in its look-back ("last run 30 May"); wide when it's from a run two weeks old or more, as easier runs
- * since don't count ("from 8 Nov's run").
- */
-export function breakReasons(answer: TrainingNumbersResponse, numbers: TrainingNumbers = NUMBERS, cfg = REASONS): { vo2: Reason | null; lifts: Record<string, string> } {
-  const to = answer.to;
-  const latest = (id: string) => answer.lifts.find((row) => row.exerciseId === id)?.points.at(-1)?.date ?? null;
-  const weeks = (days: number) => Math.round(days / 7);
-
-  let vo2: Reason | null = null;
-  const lastVo2 = answer.vo2.at(-1);
-  const km = formatDecimal(numbers.card.vo2.minMetres / 1000, 1);
-  if (!lastVo2 || diffDays(to, lastVo2.date) >= cfg.blankAfterDays) {
-    const since = lastVo2 ? dayMonth(lastVo2.runDate) : null;
-    vo2 = {
-      kind: "blank",
-      short: since ? `last run ${since}` : "no run yet",
-      long: [since ? `No run of ${km} km or more since ${since}` : `No run of ${km} km or more yet`, `It uses your best run in ${weeks(numbers.card.vo2.lookBackDays)} weeks`],
-    };
-  } else {
-    const old = diffDays(to, lastVo2.runDate);
-    if (old >= cfg.runOldDays) {
-      vo2 = { kind: "wide", short: `from ${dayMonth(lastVo2.runDate)}'s run`, long: [`Wide: from your run on ${dayMonth(lastVo2.runDate)}, ${awayText(old)} old`, "Easier runs since don't count"] };
-    }
-  }
-
-  const lifts: Record<string, string> = {};
-  for (const id of answer.bigThree) {
-    const day = latest(id);
-    if (day) lifts[id] = `last ${dayMonth(day)}`;
-  }
-  return { vo2, lifts };
-}
-
 export type { CardLift };
-
-// ---- Picks (the cog's Big three; the API keeps Your lifts) ----
-
-export type PickSlot = "bigThree" | "lifts";
-
-/**
- * Why an exercise can't go in a slot's place, or "" when it can. The big three are lifts with weight and reps; Your
- * lifts may also be a body-weight move the card knows the share of, and are outside the big three. The server checks
- * the same (`Training/CardPicks.cs`).
- */
-export function pickProblem(
-  slot: PickSlot,
-  index: number,
-  item: Pick<ExerciseItem, "id" | "measure"> | undefined,
-  bigThree: readonly string[],
-  lifts: readonly string[],
-  numbers: TrainingNumbers = NUMBERS,
-): string {
-  if (!item) return "That exercise isn't in the library.";
-  if (slot === "bigThree") {
-    if (item.measure !== "weight_reps") return "The big three are lifts with weight and reps.";
-    if (bigThree.some((id, at) => id === item.id && at !== index)) return "That lift is already in the big three.";
-    return "";
-  }
-  if (item.measure !== "weight_reps" && !(item.measure === "reps" && numbers.bodyWeightShares[item.id] != null)) return "That one has no weight to chart.";
-  if (bigThree.includes(item.id)) return "That lift is in the big three.";
-  if (lifts.some((id, at) => id === item.id && at !== index)) return "That lift is already picked.";
-  return "";
-}
-
-/** The list with `id` in place `index`, or added at the end when `index` is past it. */
-export function placePick(list: readonly string[], index: number, id: string): string[] {
-  return index >= list.length ? [...list, id] : list.map((item, at) => (at === index ? id : item));
-}
