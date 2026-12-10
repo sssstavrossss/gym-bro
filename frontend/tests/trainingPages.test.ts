@@ -177,8 +177,11 @@ describe("This week", () => {
     expect(rows.Chest).toEqual({ name: "Chest", cells: [0, 0, null, 6, 3], days: 1 });
     // Back takes the most of the lats and the middle back.
     expect(rows.Back.cells).toEqual([0, 0, null, 4.5, 0]);
-    expect(grid.rows.map((row) => row.name)).toEqual(["Chest", "Back", "Shoulders", "Biceps", "Triceps", "Quads", "Hamstrings", "Glutes", "Lower back"]);
+    expect(grid.rows.map((row) => row.name)).toEqual([
+      "Chest", "Back", "Traps", "Shoulders", "Biceps", "Triceps", "Forearms", "Core", "Quads", "Hamstrings", "Glutes", "Calves", "Lower back",
+    ]);
     expect(rowName(["triceps"])).toBe("Triceps");
+    expect(rowName(["abdominals"])).toBe("Core");
     expect([0, 2, 4, 7, 10, 20].map((sets) => heatOf(sets))).toEqual(["h0", "h1", "h2", "h3", "h4", "h4"]);
   });
 });

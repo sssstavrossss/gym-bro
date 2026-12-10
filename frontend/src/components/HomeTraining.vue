@@ -105,12 +105,8 @@ const titles = computed(() => pages.value.map((item) => TRAINING_TITLES[item]));
 /** Home's week strip is "This week" too, so the page's group says whose week it is. */
 const pageLabels = computed(() => pages.value.map((item) => item === "week" ? "Your training week" : TRAINING_TITLES[item]));
 const start = computed(() => followPage(page.value, pages.value));
-/**
- * The card is as tall as Strength, the tallest page; This week without it. At the largest text size This week's
- * tiles and grid outgrow it, so the card takes its tallest page instead (-1).
- */
-const largest = document.documentElement.classList.contains("dt-xl");
-const lockIndex = computed(() => largest ? -1 : Math.max(0, pages.value.indexOf(pages.value.includes("strength") ? "strength" : "week")));
+/** The card is as tall as its tallest page (This week, with its grid), and Strength's map grows into the room. */
+const lockIndex = -1;
 watch(pages, async (next) => {
   const target = followPage(page.value, next);
   await nextTick();
@@ -183,13 +179,20 @@ const FILLS: Record<Tone, string> = {
   idle: "var(--muscle-idle)",
 };
 const tappable = (id: string | null) => !!id && muscleNow.value[id] != null;
+/** With a muscle picked, it takes the accent and the others with a line go pale, so it stands out from them. */
+const PALE = "color-mix(in srgb, var(--color-hit) 30%, var(--color-track))";
+function fillOf(id: string | null): string {
+  if (!id) return "var(--muscle-rest)";
+  const tone = toneOf(muscleNow.value[id] ?? null);
+  if (!picked.value || tone === "idle") return FILLS[tone];
+  return picked.value === id ? FILLS.t4 : PALE;
+}
 function paint(id: string | null) {
   const on = !!id && picked.value === id;
-  // The picked muscle is red, so it stands out from the shades of the others.
   return {
-    fill: on ? "var(--muscle-picked)" : id ? FILLS[toneOf(muscleNow.value[id] ?? null)] : "var(--muscle-rest)",
-    stroke: on ? "var(--color-surface)" : "none",
-    strokeWidth: on ? "1.6" : "0",
+    fill: fillOf(id),
+    stroke: on ? "var(--text-primary)" : "none",
+    strokeWidth: on ? "2.2" : "0",
     paintOrder: "stroke",
     cursor: tappable(id) ? "pointer" : "default",
   };
@@ -331,7 +334,7 @@ onBeforeUnmount(() => {
       <!-- A tap on a muscle picks it; anywhere else here is all of them. -->
       <div v-if="item === 'strength'" class="row stop" data-strength-top @click="picked = null">
         <div class="map row" role="group" aria-label="Pick a muscle" data-strength-map>
-          <svg v-for="view in views" :key="view" viewBox="0 0 100 210" :data-muscle-view="view" @click="tapMuscle(null, $event)">
+          <svg v-for="view in views" :key="view" viewBox="12 0 76 210" :data-muscle-view="view" @click="tapMuscle(null, $event)">
             <template v-for="(shape, index) in MUSCLE_SHAPES[view]" :key="index">
               <path :d="shape.d" :data-muscle="shape.muscle ?? undefined" :style="paint(shape.muscle)" @click="tapMuscle(shape.muscle, $event)" />
               <path v-if="shape.mirror" :d="shape.d" transform="matrix(-1 0 0 1 100 0)" :style="paint(shape.muscle)" @click="tapMuscle(shape.muscle, $event)" />
@@ -344,9 +347,14 @@ onBeforeUnmount(() => {
           <span class="t-capn c2">of your best{{ summary.best ? ` (${summary.best})` : "" }}</span>
           <span class="t-capn tnum chg">{{ summary.change >= 0 ? "▲" : "▼" }} {{ formatDecimal(Math.abs(summary.change), 1) }}% in these dates</span>
           <span class="t-capn c2 note">{{ summary.note }}</span>
-          <span class="key row" aria-hidden="true">
+          <!-- The key says what the colours mean: the shades to your best, or the picked muscle against the rest. -->
+          <span v-if="!picked" class="key row" aria-hidden="true" data-map-key="shades">
             <i class="t1" /><i class="t2" /><i class="t3" /><i class="t4" />
             <span class="t-capn c3">→ at your best</span>
+          </span>
+          <span v-else class="key row" aria-hidden="true" data-map-key="picked">
+            <i class="t4" /><span class="t-capn c3">picked</span>
+            <i class="pale" /><span class="t-capn c3">others</span>
           </span>
         </div>
       </div>
@@ -450,11 +458,17 @@ onBeforeUnmount(() => {
 .ell { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* Strength: the map, its summary, the phases under the chart, three rows. */
-.stop { gap: var(--space-m); align-items: center; flex-wrap: nowrap; }
-.map { gap: var(--space-xs); flex: none; }
-.map svg { height: var(--muscle-map-height); aspect-ratio: 100 / 210; display: block; }
+/* The map takes the page's spare height (This week's grid is taller) and the width the summary leaves, centred in
+   it: a size container, so the figures never feed back into the page's height. */
+.stop { gap: var(--space-m); align-items: stretch; flex-wrap: nowrap; flex: 1 0 auto; min-height: var(--muscle-map-height); }
+.map {
+  container-type: size; flex: 1 1 0; min-width: 0; gap: var(--space-xs); justify-content: center; align-items: center; flex-wrap: nowrap;
+}
+/* Cropped to the figure (x 12–88 of 100), so its height, not its empty sides, takes the width. */
+.map svg { height: min(100cqh, (100cqw - var(--space-xs)) / 2 * 210 / 76); aspect-ratio: 76 / 210; display: block; flex: none; }
 .map path { transition: fill 0.15s; }
-.sum { gap: 2px; min-width: 0; }
+/* A fixed width, so a longer muscle name doesn't move the map. */
+.sum { gap: 2px; min-width: 0; flex: 0 0 min(9rem, 48%); justify-content: center; }
 .who { min-height: 1.3em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .big { font-size: 2rem; line-height: 1.1; font-weight: 650; }
 .chg { color: var(--color-hit); }
@@ -463,10 +477,12 @@ onBeforeUnmount(() => {
 .key { gap: 3px; align-items: center; margin-top: var(--space-2xs); }
 .key i { width: 14px; height: 8px; border-radius: 2px; display: block; }
 .key span { margin-left: 4px; }
+.key span + i { margin-left: var(--space-xs); }
 .t1 { background: color-mix(in srgb, var(--color-hit) 22%, var(--color-border)); }
 .t2 { background: color-mix(in srgb, var(--color-hit) 45%, var(--color-border)); }
 .t3 { background: color-mix(in srgb, var(--color-hit) 72%, var(--color-border)); }
 .t4 { background: var(--color-hit); }
+.pale { background: color-mix(in srgb, var(--color-hit) 30%, var(--color-track)); }
 /* Lined up with the plot: the chart less its y labels' column. */
 .phases { position: relative; height: 16px; margin-top: calc(-1 * var(--space-xs)); margin-right: var(--ycol, 34px); }
 .phase { position: absolute; top: 0; height: 16px; line-height: 16px; padding-left: 4px; border-radius: 3px; font-size: 10px; background: var(--color-track); color: var(--text-secondary); overflow: hidden; white-space: nowrap; }
@@ -508,4 +524,8 @@ html.dt-xl .gname { width: 4.5rem; }
 html.dt-xl .days { width: 1.6rem; }
 html.dt-xl .rows { min-height: calc(3 * 2.6rem); }
 html.dt-xl .lift, html.dt-xl .srow { flex-wrap: nowrap; }
+/* The summary's text is too wide to sit beside the map: it goes under it, and the map takes the room above. */
+html.dt-xl .stop { flex-direction: column; }
+html.dt-xl .map { flex: 1 1 0; min-height: var(--muscle-map-height); width: 100%; }
+html.dt-xl .sum { flex: none; }
 </style>
