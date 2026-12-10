@@ -49,7 +49,7 @@ public sealed record WorkoutSummary(
     int? SequencePosition,
     DateTimeOffset UpdatedAt,
     IReadOnlyList<string> Exercises,
-    int Sets,
+    decimal Sets,
     decimal VolumeKg,
     decimal Metres);
 
@@ -357,7 +357,7 @@ public static class WorkoutEndpoints
         var workouts = await inWeek.CountAsync(cancellationToken);
         var sets = await db.WorkoutSets.AsNoTracking()
             .Where(set => set.UserId == userId && set.Type != SetTypes.Warmup)
-            .Join(inWeek, set => set.SessionId, row => row.Id, (set, row) => new { row.LocalDate, set.ExerciseId })
+            .Join(inWeek, set => set.SessionId, row => row.Id, (set, row) => new { row.LocalDate, set.ExerciseId, set.Type })
             .ToListAsync(cancellationToken);
         var experience = await db.TrainingPlans.AsNoTracking()
             .Where(row => row.UserId == userId)
@@ -371,7 +371,7 @@ public static class WorkoutEndpoints
             workouts,
             experience,
             target = MuscleVolume.TargetFor(experience),
-            muscles = MuscleVolume.Count(sets.Select(set => (set.LocalDate, set.ExerciseId)), ExerciseCatalog.Current),
+            muscles = MuscleVolume.Count(sets.Select(set => (set.LocalDate, set.ExerciseId, WorkoutRules.Worth(set.Type))), ExerciseCatalog.Current),
         });
     }
 
@@ -707,7 +707,7 @@ public static class WorkoutEndpoints
                 return new WeekWorkout(
                     row.LocalDate,
                     seconds,
-                    counted.Count,
+                    counted.Sum(set => WorkoutRules.Worth(set.Type)),
                     counted.Sum(set => set.Reps ?? 0),
                     counted.Sum(set => (set.Kg ?? 0) * (set.Reps ?? 0)),
                     counted.Where(set => set.Kg is null).Sum(set => set.Metres ?? 0));
@@ -817,7 +817,7 @@ public static class WorkoutEndpoints
             session.SequencePosition,
             session.UpdatedAt,
             ordered.Select(set => set.ExerciseId).Distinct().ToList(),
-            ordered.Count(WorkoutRules.Counts),
+            WorkoutRules.SetCount(ordered),
             WorkoutRules.Volume(ordered),
             WorkoutRules.Distance(ordered));
     }

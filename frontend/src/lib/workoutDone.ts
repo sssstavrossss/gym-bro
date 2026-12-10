@@ -4,6 +4,8 @@
 // sets and records per exercise, and the history.
 import type { ExerciseDay, PreviousSets, WorkoutSummary } from "../api";
 import { distanceText } from "./cardio";
+import { setWorth } from "./dropSets";
+import { setNumber } from "./format";
 import { compareWithLast, type CompareSet, type Comparison } from "./compareLast";
 import { dayMonth } from "./dates";
 import { EXERCISE_PAGES, valueText } from "./exerciseNumbers";
@@ -73,7 +75,7 @@ export function tilesOf(now: DoneTotals, last: DoneTotals | null): Tile[] {
   };
   const tiles: Tile[] = [
     { key: "time", label: "Time", value: now.minutes == null ? "—" : minutesText(now.minutes), change: change(now.minutes, last?.minutes ?? null, (size) => `${size} min`), up: false },
-    { key: "sets", label: "Sets", value: String(now.sets), change: change(now.sets, last?.sets ?? null, fmt), up: !!last && now.sets > last.sets },
+    { key: "sets", label: "Sets", value: setNumber(now.sets), change: change(now.sets, last?.sets ?? null, setNumber), up: !!last && now.sets > last.sets },
   ];
   if (now.volumeKg > 0 || !now.metres) {
     tiles.push({
@@ -294,7 +296,7 @@ export function muscleRows(
 ): MuscleRow[] {
   const worked = new Map<string, number>();
   for (const exercise of exercises) {
-    const sets = exercise.sets.filter(setCounts).length;
+    const sets = exercise.sets.filter(setCounts).reduce((sum, set) => sum + setWorth(set.type), 0);
     if (!sets) continue;
     for (const muscle of exercise.primaryMuscles) worked.set(muscle, (worked.get(muscle) ?? 0) + sets);
   }
@@ -304,7 +306,7 @@ export function muscleRows(
     .slice(0, count)
     .map(([muscle]) => {
       const sets = week.muscles.find((row) => row.muscle === muscle)?.sets ?? 0;
-      return { muscle, line: `${fmt(sets)} of ${low}–${high} sets`, pct: low > 0 ? Math.min(1, sets / low) : 1, hit: sets >= low && sets <= high, over: sets > high };
+      return { muscle, line: `${setNumber(sets)} of ${low}–${high} sets`, pct: low > 0 ? Math.min(1, sets / low) : 1, hit: sets >= low && sets <= high, over: sets > high };
     });
 }
 

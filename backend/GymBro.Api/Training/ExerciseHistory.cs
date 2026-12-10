@@ -15,7 +15,7 @@ public sealed record HistorySet(string Type, decimal? Kg, int? Reps, int? Rir, i
 public sealed record HistoryDay(
     Guid WorkoutId,
     DateOnly Date,
-    int Sets,
+    decimal Sets,
     int Reps,
     decimal VolumeKg,
     int Seconds,
@@ -28,7 +28,7 @@ public sealed record HistoryDay(
     IReadOnlyList<HistorySet> Done);
 
 /// <summary>An exercise's totals over a range.</summary>
-public sealed record HistoryTotals(int Workouts, int Sets, int Reps, decimal VolumeKg, int Seconds, decimal Metres);
+public sealed record HistoryTotals(int Workouts, decimal Sets, int Reps, decimal VolumeKg, int Seconds, decimal Metres);
 
 /// <summary>
 /// An exercise over a range (docs/training.md → Workout numbers): a row per workout from <c>from</c>, oldest first, and
@@ -82,7 +82,7 @@ public static class ExerciseHistory
         return new HistoryDay(
             workoutId,
             sets[0].Date,
-            counted.Count,
+            counted.Sum(set => WorkoutRules.Worth(set.Type)),
             counted.Sum(set => set.Reps ?? 0),
             counted.Sum(set => (set.Kg ?? 0) * (set.Reps ?? 0)),
             counted.Sum(set => set.Seconds ?? 0),

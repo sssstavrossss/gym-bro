@@ -30,7 +30,7 @@ public sealed record RelativePoint(DateOnly Date, decimal TotalKg, decimal Weigh
 public sealed record Vo2Point(DateOnly Date, decimal Value, decimal Likely, DateOnly RunDate, decimal Metres, int Seconds, int FiveKSeconds);
 
 /// <summary>A week of the card: <see cref="TrainingWeek"/>'s, the cardio time in it and the records its workouts set.</summary>
-public sealed record CardWeek(DateOnly Start, int Workouts, int? Planned, int Needed, bool Met, int Sets, decimal VolumeKg, int Seconds, int CardioSeconds, int Records);
+public sealed record CardWeek(DateOnly Start, int Workouts, int? Planned, int Needed, bool Met, decimal Sets, decimal VolumeKg, int Seconds, int CardioSeconds, int Records);
 
 /// <summary>
 /// Home's Training numbers card (docs/training.md → Training numbers card). Everything is worked out from the sets

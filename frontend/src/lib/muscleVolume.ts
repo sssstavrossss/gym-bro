@@ -1,5 +1,6 @@
 // Progress → Strength's This week: sets per muscle against the weekly target (docs/training.md → Rules → Volume).
 import { muscleLabel } from "./exercises";
+import { setNumber, setsLabel } from "./format";
 
 export interface MuscleSets {
   muscle: string;
@@ -26,15 +27,15 @@ export function volumeStatus(sets: number, target: VolumeTarget): VolumeStatus {
   return sets > target.high ? "over" : "on";
 }
 
-const count = (sets: number) => `${sets} ${sets === 1 ? "set" : "sets"}`;
+const count = setsLabel;
 
-/** "7.5 sets", "1 set". */
+/** "7.5 sets", "1 set": to the nearest half (helping muscles count half, and a drop set half again). */
 export const setsText = count;
 
 /** "2.5 to go · 1 day", "On target · 2 days", "4 over · 3 days". */
 export function volumeLine(muscle: Pick<MuscleSets, "sets" | "days">, target: VolumeTarget): string {
   const status = volumeStatus(muscle.sets, target);
-  const words = status === "under" ? `${target.low - muscle.sets} to go` : status === "on" ? "On target" : `${muscle.sets - target.high} over`;
+  const words = status === "under" ? `${setNumber(target.low - muscle.sets)} to go` : status === "on" ? "On target" : `${setNumber(muscle.sets - target.high)} over`;
   if (!muscle.days) return `${words} · helping only`;
   return `${words} · ${muscle.days} ${muscle.days === 1 ? "day" : "days"}`;
 }

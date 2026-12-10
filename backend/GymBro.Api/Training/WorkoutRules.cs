@@ -294,6 +294,12 @@ public static class WorkoutRules
     /// <summary>A set that counts toward the workout's totals: ticked off and not a warm-up.</summary>
     public static bool Counts(Data.WorkoutSet set) => set.DoneAt is not null && set.Type != SetTypes.Warmup;
 
+    /// <summary>What a set counts for among sets: a warm-up nothing, a drop set <see cref="DropSets.Counts"/>, others 1.</summary>
+    public static decimal Worth(string type) => type == SetTypes.Warmup ? 0 : type == SetTypes.Drop ? DropSets.Counts : 1;
+
+    /// <summary>How many sets the ticked-off ones count for (<see cref="Worth"/>).</summary>
+    public static decimal SetCount(IEnumerable<Data.WorkoutSet> sets) => sets.Where(Counts).Sum(set => Worth(set.Type));
+
     private static string? Clean(string? text) => string.IsNullOrWhiteSpace(text) ? null : text.Trim();
 
     internal static bool Within(int? value, int max) => value is null || (value >= 0 && value <= max);

@@ -16,6 +16,9 @@ describe("sets per muscle this week", () => {
     expect(volumeLine({ sets: 12, days: 2 }, target)).toBe("On target · 2 days");
     expect(volumeLine({ sets: 18, days: 3 }, target)).toBe("4 over · 3 days");
     expect(volumeLine({ sets: 1.5, days: 0 }, target)).toBe("8.5 to go · helping only");
+    // A drop set on a helping muscle is a quarter: shown to the nearest half.
+    expect(volumeLine({ sets: 7.25, days: 1 }, target)).toBe("3 to go · 1 day");
+    expect(setsText(7.25)).toBe("7.5 sets");
     expect(setsText(1)).toBe("1 set");
     expect(setsText(7.5)).toBe("7.5 sets");
   });

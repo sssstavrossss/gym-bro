@@ -1,7 +1,7 @@
 namespace GymBro.Api.Training;
 
 /// <summary>A done workout as the week totals read it. <see cref="Seconds"/> is start to end, null without both.</summary>
-public sealed record WeekWorkout(DateOnly Date, int? Seconds, int Sets, int Reps, decimal VolumeKg, decimal Metres);
+public sealed record WeekWorkout(DateOnly Date, int? Seconds, decimal Sets, int Reps, decimal VolumeKg, decimal Metres);
 
 /// <summary>The plan's training days (0 = Monday) and the day it began.</summary>
 public sealed record PlanDays(IReadOnlyList<int> Weekdays, DateOnly StartDate);
@@ -10,7 +10,7 @@ public sealed record PlanDays(IReadOnlyList<int> Weekdays, DateOnly StartDate);
 /// One week, from <see cref="Start"/>: workouts done, the plan's days in it (null before a plan or with none), the
 /// workouts it needs to count, whether it has them (this week: so far), and its totals.
 /// </summary>
-public sealed record TrainingWeek(DateOnly Start, int Workouts, int? Planned, int Needed, bool Met, int Sets, int Reps, decimal VolumeKg, decimal Metres, int Seconds);
+public sealed record TrainingWeek(DateOnly Start, int Workouts, int? Planned, int Needed, bool Met, decimal Sets, int Reps, decimal VolumeKg, decimal Metres, int Seconds);
 
 /// <summary>
 /// Weeks on plan (<see cref="Kind"/> "plan"), or active weeks with no plan ("free"): how many weeks in a row counted,

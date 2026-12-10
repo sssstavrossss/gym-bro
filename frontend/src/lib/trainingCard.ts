@@ -4,7 +4,7 @@
 import type { CardLift, CardWeek, LiftPoint, RelativePoint, TrainingNumbersResponse, Vo2Point } from "../api";
 import type { SeriesDay } from "../components/SeriesChart.vue";
 import { addDays, dayMonth, diffDays, range } from "./dates";
-import { formatDecimal, int, signed } from "./format";
+import { formatDecimal, int, setsLabel, signed } from "./format";
 import { FOLD, placeWeeks, stripBand, type Span } from "./folds";
 import { lineStrip, monthStarts, STRIP_HEIGHT, type StripShape } from "./progressWindow";
 import type { ExerciseItem } from "./exercises";
@@ -253,7 +253,7 @@ export const kgText = (value: number) => `${formatDecimal(Math.round(value * 2) 
 function weekWords(page: WeekPage, value: number): string {
   if (page === "workouts") return `${value} ${value === 1 ? "workout" : "workouts"}`;
   if (page === "records") return `${value} ${value === 1 ? "record" : "records"}`;
-  if (page === "sets") return `${value} ${value === 1 ? "set" : "sets"}`;
+  if (page === "sets") return setsLabel(value);
   if (page === "volume") return `${int(value)} kg`;
   return `${int(value)} min`;
 }
