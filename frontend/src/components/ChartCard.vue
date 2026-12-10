@@ -43,6 +43,8 @@ const props = defineProps<{
   pages: readonly P[];
   /** Each page's title, in `pages` order. */
   names: readonly string[];
+  /** Each page's name for a screen reader, where it differs from its dot's (one that would repeat another on the screen). */
+  pageLabels?: readonly string[];
   page: P;
   start: number;
   /** Said in place of the pages while there is nothing to show (loading, failed). */
@@ -185,7 +187,7 @@ defineExpose({ go: (index: number, behavior?: ScrollBehavior) => panels.value?.g
       @change="emit('page', $event)"
       @settings="emit('settings')"
     >
-      <div v-for="(item, index) in pages" :key="item" class="ppage" :style="{ '--ycol': `${columnOf(item)}px` }" :data-page="item" role="group" :aria-label="names[index]" :aria-hidden="item === page ? undefined : 'true'">
+      <div v-for="(item, index) in pages" :key="item" class="ppage" :style="{ '--ycol': `${columnOf(item)}px` }" :data-page="item" role="group" :aria-label="pageLabels?.[index] ?? names[index]" :aria-hidden="item === page ? undefined : 'true'">
         <slot name="top" :page="item" />
         <div :ref="chartRef(item)" class="chartwrap" :class="{ held: held && item === page, folding: chartFolds }" :style="chartFolds ? { paddingTop: `${row}px`, ...foldVars } : undefined" data-progress-chart>
           <template v-if="chartFolds">

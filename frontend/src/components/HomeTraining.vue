@@ -105,6 +105,8 @@ const pages = computed((): TrainingPage[] => {
   return shown.length ? shown : ["week"];
 });
 const titles = computed(() => pages.value.map((item) => TRAINING_TITLES[item]));
+/** Home's week strip is "This week" too, so the page's group says whose week it is. */
+const pageLabels = computed(() => pages.value.map((item) => item === "week" ? "Your training week" : TRAINING_TITLES[item]));
 const start = computed(() => followPage(page.value, pages.value));
 /**
  * The card is as tall as Strength, the tallest page; This week without it. At the largest text size This week's
@@ -335,6 +337,7 @@ onBeforeUnmount(() => {
     :range="range"
     :pages="pages"
     :names="titles"
+    :page-labels="pageLabels"
     :page="page"
     :start="start"
     :message="message"
