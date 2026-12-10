@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { dayMonth } from "../lib/dates";
+import { fitColumn, Y_AXIS, Y_COLUMN_KEY } from "../lib/chartColumn";
 import { axisLabels, FOLDS_KEY } from "../lib/folds";
-import { textWidth } from "../lib/textWidth";
+import { fontsReady, textWidth } from "../lib/textWidth";
 import { chartLayout, monthTicks, visibleSpan } from "../lib/progressCard";
 import { PLOT_H, Y_COLUMN } from "../lib/useChartHold";
 
@@ -15,6 +16,9 @@ import { PLOT_H, Y_COLUMN } from "../lib/useChartHold";
  *
  * In a card that folds gaps (it provides FOLDS_KEY), the dates row leaves the folds out, keeps every label whole
  * inside the plot, and marks a new year with a dashed line up the plot and the year beside it (`axisLabels`).
+ *
+ * The y labels' column fits the widest label plus a gap (`lib/chartColumn.ts`), measured as drawn, so the text size
+ * and the font count; on a chart card's page the width is reported up (Y_COLUMN_KEY) for its folds, strip and hold.
  */
 const props = defineProps<{
   dates: readonly string[];
@@ -37,6 +41,27 @@ const emit = defineEmits<{
 }>();
 
 const H = PLOT_H;
+const ylabs = ref<HTMLElement | null>(null);
+/** The y labels' column, fitted once they're drawn. */
+const column = ref(Y_COLUMN);
+const report = inject(Y_COLUMN_KEY, null);
+function fit() {
+  const el = ylabs.value;
+  if (!el) return;
+  const next = fitColumn([...el.children].map((label) => label.getBoundingClientRect().width));
+  if (next != null && next !== column.value) column.value = next;
+}
+watch(column, (value) => report?.(value), { immediate: true });
+/** Watches each label's own size, so a change of text size fits the column again. */
+let labelSize: ResizeObserver | null = null;
+function watchLabels() {
+  if (typeof ResizeObserver === "undefined" || !ylabs.value) return;
+  labelSize ??= new ResizeObserver(fit);
+  labelSize.disconnect();
+  for (const label of ylabs.value.children) labelSize.observe(label);
+}
+// After the labels change on screen (a new range, a page's data), and again once the font has loaded.
+watch(() => `${props.empty ? "" : props.yLabels.map((label) => label.text).join("|")}:${fontsReady.value}`, () => { fit(); watchLabels(); }, { flush: "post" });
 const LABELS = 20;
 const view = ref<HTMLElement | null>(null);
 const viewWidth = ref(0);
@@ -105,6 +130,8 @@ function place() {
 }
 let resize: ResizeObserver | null = null;
 onMounted(() => {
+  fit();
+  watchLabels();
   if (view.value) viewWidth.value = view.value.clientWidth;
   if (typeof ResizeObserver !== "undefined" && view.value) {
     resize = new ResizeObserver(() => {
@@ -116,6 +143,7 @@ onMounted(() => {
 });
 onBeforeUnmount(() => {
   resize?.disconnect();
+  labelSize?.disconnect();
   cancelAnimationFrame(frame);
 });
 // Each source on its own, so a redraw that hands over equal dates doesn't place the view again mid-swipe.
@@ -129,7 +157,7 @@ watch(() => props.pan, () => {
 </script>
 
 <template>
-  <div class="pchart" :style="{ '--plot': `${H}px`, '--ycol': `${Y_COLUMN}px` }">
+  <div class="pchart" :style="{ '--plot': `${H}px`, '--ycol': `${column}px`, '--ygap': `${Y_AXIS.gap}px` }">
     <p v-if="empty" class="t-body c2 none">{{ empty }}</p>
     <div class="plotrow">
       <div ref="view" class="view" :class="{ scroll: layout.scrollable }" data-chart-view @scroll.passive="onScroll">
@@ -141,7 +169,7 @@ watch(() => props.pan, () => {
           <text v-for="label in xLabels" :key="label.key" :x="label.x" :y="H + LABELS - 3" :text-anchor="label.anchor" class="tag">{{ label.text }}</text>
         </svg>
       </div>
-      <div class="ylabs" aria-hidden="true">
+      <div ref="ylabs" class="ylabs" aria-hidden="true">
         <span v-for="label in (empty ? [] : yLabels)" :key="label.key" class="ylab" :style="{ top: `${label.top}px` }">{{ label.text }}</span>
       </div>
       <span v-show="fadeLeft" class="edge left" aria-hidden="true" data-fade-left />
@@ -163,7 +191,8 @@ watch(() => props.pan, () => {
 .fig :deep(.tag), .tag { font-size: 10.5px; fill: var(--text-tertiary); font-family: inherit; }
 .fig :deep(.pill) { font-size: 10.5px; font-weight: 700; fill: var(--text-primary); font-family: inherit; font-variant-numeric: tabular-nums; }
 .ylabs { position: relative; }
-.ylab { position: absolute; right: 0; transform: translateY(-50%); font-size: min(0.6471rem, 13px); line-height: 1; color: var(--text-tertiary); white-space: nowrap; font-variant-numeric: tabular-nums; }
+/* Each label starts just past the plot, so a short one sits as close as the widest. */
+.ylab { position: absolute; left: var(--ygap); transform: translateY(-50%); font-size: min(0.6471rem, 13px); line-height: 1; color: var(--text-tertiary); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .edge { position: absolute; top: 0; bottom: 0; width: 22px; pointer-events: none; }
 .edge.left { left: 0; background: linear-gradient(to right, var(--color-surface), transparent); }
 .edge.right { right: var(--ycol); background: linear-gradient(to left, var(--color-surface), transparent); }

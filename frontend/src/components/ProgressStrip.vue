@@ -102,11 +102,11 @@ function key(event: KeyboardEvent) {
 
 <style scoped>
 /*
- * A 44px hit around a 36px strip, lined up with the plot (not the 34px y labels). It pulls up into the page's gap
+ * A 44px hit around a 36px strip, lined up with the plot (not the y labels' column, the page's `--ycol`). It pulls up into the page's gap
  * under the chart. It takes every drag on it, so a slanted one can't turn into a page scroll halfway, and sits above
  * the pages' 24px previous/next tap zones, which would otherwise take its ends.
  */
-.ostrip { position: relative; z-index: 3; display: flex; align-items: center; height: var(--control-hit); margin: calc(var(--space-m) * -1) 34px calc(var(--space-xs) * -1) 0; touch-action: none; cursor: grab; -webkit-user-select: none; user-select: none; border-radius: var(--radius-xs); }
+.ostrip { position: relative; z-index: 3; display: flex; align-items: center; height: var(--control-hit); margin: calc(var(--space-m) * -1) var(--ycol, 34px) calc(var(--space-xs) * -1) 0; touch-action: none; cursor: grab; -webkit-user-select: none; user-select: none; border-radius: var(--radius-xs); }
 .ostrip:active { cursor: grabbing; }
 /* The window covers the whole strip (All, or a range longer than your history): nothing to drag. */
 .ostrip.whole { cursor: default; }
