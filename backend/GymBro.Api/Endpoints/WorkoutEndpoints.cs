@@ -712,13 +712,16 @@ public static class WorkoutEndpoints
                     counted.Sum(set => set.Reps ?? 0),
                     counted.Sum(set => (set.Kg ?? 0) * (set.Reps ?? 0)),
                     counted.Where(set => set.Kg is null).Sum(set => set.Metres ?? 0));
-            });
+            })
+            .ToList();
+        var cardioByDay = TrainingCard.CardioByDay(sets, id => library.Find(id)?.Category == "cardio");
         var weeks = TrainingCard.Weeks(
             TrainingWeeks.Of(workouts, weekFrom, today, plan, numbers),
-            TrainingCard.CardioByDay(sets, id => library.Find(id)?.Category == "cardio"),
+            cardioByDay,
             TrainingCard.RecordsByDay(sets, MeasureOf, numbers),
             numbers,
-            TrainingCard.Efforts(sets.Where(row => row.Set.Date >= weekFrom), library, numbers));
+            TrainingCard.Efforts(sets.Where(row => row.Set.Date >= weekFrom), library, numbers),
+            TrainingCard.SoFar(workouts, cardioByDay, today, numbers));
 
         // The targets' history, for the diet phases under the Strength chart.
         var targets = await db.TargetHistories.AsNoTracking()

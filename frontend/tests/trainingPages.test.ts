@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CardWeek, LiftPoint, TrainingNumbersResponse } from "../src/api";
+import { addDays } from "../src/lib/dates";
 import { cardDays, type CardDay } from "../src/lib/trainingCard";
 import { NUMBERS } from "../src/lib/trainingNumbers";
 import {
@@ -146,25 +147,88 @@ describe("This week", () => {
   const gaps = [{ start: "2026-10-17", end: "2026-11-01", short: "2w" }];
   const bars = tileBars(weeks, "2026-10-05", "2026-11-12", "2026-11-12");
 
-  it("puts the shown week against the full weeks outside the break", () => {
-    expect(usualWeeks("sets", bars.sets, "2026-11-09", gaps).map((bar) => bar.start)).toEqual(["2026-10-05", "2026-10-12", "2026-11-02"]);
-    const tiles = Object.fromEntries(weekTiles(bars, "2026-11-09", gaps).map((row) => [row.tile, row]));
+  it("counts the 8 whole weeks before the shown one as your usual, whatever the range", () => {
+    // Trained from a Monday, no breaks: the 8 weeks before 30 Nov, newest first.
+    expect(usualWeeks("2026-11-30", "2026-09-07", [])).toEqual([
+      "2026-11-23", "2026-11-16", "2026-11-09", "2026-11-02", "2026-10-26", "2026-10-19", "2026-10-12", "2026-10-05",
+    ]);
+    // Your first week started on a Wednesday: it's part of one, so it doesn't count.
+    expect(usualWeeks("2026-11-30", "2026-11-04", [])).toEqual(["2026-11-23", "2026-11-16", "2026-11-09"]);
+    expect(usualWeeks("2026-11-30", null, [])).toEqual([]);
+  });
+
+  it("steps over a break and the half-weeks either side of it, reaching back to still find 8", () => {
+    // 16 days off, Wed 14 Oct to Thu 29 Oct: the weeks of 12, 19 and 26 Oct all touch it.
+    const breaks = [{ start: "2026-10-14", end: "2026-10-29", days: 16 }];
+    expect(usualWeeks("2026-11-30", "2026-08-03", breaks)).toEqual([
+      "2026-11-23", "2026-11-16", "2026-11-09", "2026-11-02", "2026-10-05", "2026-09-28", "2026-09-21", "2026-09-14",
+    ]);
+    // Back on a Monday: the week you came back in is whole, so it counts.
+    expect(usualWeeks("2026-11-09", "2026-08-03", [{ start: "2026-10-14", end: "2026-11-01", days: 19 }])[0]).toBe("2026-11-02");
+    // Never more than 26 weeks back, however many breaks were stepped over.
+    // Here only every 4th week is clear of one: 4, 8 … 24 weeks back, and the 28th is past the 26.
+    const many = Array.from({ length: 40 }, (_, i) => i + 1).filter((back) => back % 4)
+      .map((back) => ({ start: addDays("2026-11-30", -7 * back + 2), end: addDays("2026-11-30", -7 * back + 4), days: 3 }));
+    expect(usualWeeks("2026-11-30", "2025-01-06", many)).toEqual([4, 8, 12, 16, 20, 24].map((back) => addDays("2026-11-30", -7 * back)));
+  });
+
+  it("starts your usual afresh after a break of 8 weeks or more", () => {
+    // 10 weeks off, back on Thu 29 Oct: only the whole weeks since count.
+    const long = [{ start: "2026-08-20", end: "2026-10-28", days: 70 }];
+    expect(usualWeeks("2026-11-30", "2026-01-05", long)).toEqual(["2026-11-23", "2026-11-16", "2026-11-09", "2026-11-02"]);
+    // A shorter break is stepped over instead.
+    const short = [{ start: "2026-09-10", end: "2026-10-28", days: 49 }];
+    expect(usualWeeks("2026-11-30", "2026-01-05", short)).toHaveLength(8);
+    // The thresholds are settings: at 4 weeks, the 7-week break starts afresh too.
+    const numbers = { ...NUMBERS, card: { ...NUMBERS.card, week: { ...NUMBERS.card.week, usual: { ...NUMBERS.card.week.usual, freshStartWeeks: 4 } } } };
+    expect(usualWeeks("2026-11-30", "2026-01-05", short, numbers)).toHaveLength(4);
+  });
+
+  const usualWeeksList = [
+    week("2026-11-02", { workouts: 3, sets: 30, seconds: 3600 * 3, soFar: { workouts: 1, sets: 8, volumeKg: 0, seconds: 3600, cardioSeconds: 0 } }),
+    // A week off that wasn't a break: it counts, as nothing.
+    week("2026-11-09", { soFar: { workouts: 0, sets: 0, volumeKg: 0, seconds: 0, cardioSeconds: 0 } }),
+    week("2026-11-16", { workouts: 2, sets: 20, rir: 2.4, seconds: 3600 * 2, soFar: { workouts: 2, sets: 20, volumeKg: 0, seconds: 7200, cardioSeconds: 0 } }),
+    week("2026-11-23", { workouts: 3, sets: 30, rir: 2, seconds: 3600 * 3, soFar: { workouts: 1, sets: 10, volumeKg: 0, seconds: 3600, cardioSeconds: 0 } }),
+    week("2026-11-30", { workouts: 1, sets: 8, rir: 1.5, seconds: 3600 }),
+  ];
+  const counted = ["2026-11-23", "2026-11-16", "2026-11-09", "2026-11-02"];
+
+  it("puts the shown week against the average of your usual's weeks, small and empty ones too", () => {
+    const tiles = Object.fromEntries(weekTiles(usualWeeksList, "2026-11-30", counted, false).map((row) => [row.tile, row]));
+    // (3 + 2 + 0 + 3) / 4 = 2 workouts.
     expect(tiles.workouts).toMatchObject({ value: "1", sub: "usual 2", trend: "down" });
-    expect(tiles.sets).toMatchObject({ value: "8", trend: "down" });
-    expect(tiles.time).toMatchObject({ value: "1h 00", sub: "usual 2h 20" });
-    // RIR 1.5 against a usual 2: harder.
+    expect(tiles.sets).toMatchObject({ value: "8", sub: "usual 20", trend: "down" });
+    expect(tiles.time).toMatchObject({ value: "1h 00", sub: "usual 2h 00" });
+    // Effort only from the weeks that logged a RIR: (2 + 2.4) / 2 = 2.2, so RIR 1.5 is harder.
     expect(tiles.effort).toMatchObject({ value: "RIR 1.5", sub: "harder", trend: "down" });
     expect(tiles.cardio).toMatchObject({ value: "0 min", trend: "same" });
-    // Moved back to 2 Nov: that week is the one shown, and 9 Nov is still now, so neither is in the usual.
-    const back = Object.fromEntries(weekTiles(bars, "2026-11-02", gaps).map((row) => [row.tile, row]));
-    expect(back.sets).toMatchObject({ value: "16", sub: "usual 25", trend: "down" });
-    expect(weekTiles(tileBars([week("2026-11-09")], "2026-11-09", "2026-11-12", "2026-11-12"), "2026-11-09", [])[0].sub).toBe("no usual yet");
     expect(tileValue("sets", 7.5)).toBe("7.5");
   });
 
+  it("holds a week still going against your usual by the same weekday", () => {
+    const tiles = Object.fromEntries(weekTiles(usualWeeksList, "2026-11-30", counted, true).map((row) => [row.tile, row]));
+    // By today you've usually done (1 + 2 + 0 + 1) / 4 = 1 workout and 9.5 sets.
+    expect(tiles.workouts).toMatchObject({ value: "1", sub: "usual 1", trend: "same" });
+    expect(tiles.sets).toMatchObject({ value: "8", sub: "usual 9.5", trend: "down" });
+    // Effort is an average, so it's the whole weeks'.
+    expect(tiles.effort.sub).toBe("harder");
+    // An answer cached before weeks had their totals so far: whole weeks, as before.
+    const old = usualWeeksList.map(({ soFar: _, ...rest }) => rest);
+    expect(weekTiles(old, "2026-11-30", counted, true)[0].sub).toBe("usual 2");
+  });
+
+  it("shows no ups or downs until your usual has 3 weeks", () => {
+    const tiles = weekTiles(usualWeeksList, "2026-11-30", counted.slice(0, 2), false);
+    expect(tiles.every((row) => row.sub === "no usual yet" && row.trend === "same")).toBe(true);
+    expect(weekTiles(usualWeeksList, "2026-11-30", counted.slice(0, 3), false)[0].sub).toBe("usual 2");
+  });
+
   it("says the shown week's dates and its usual's weeks", () => {
-    expect(weekPeriod("2026-11-09", 3)).toBe("9 – 15 Nov · usual: 3 weeks");
-    expect(weekPeriod("2026-11-30", 1)).toBe("30 Nov – 6 Dec · usual: 1 week");
+    expect(weekPeriod("2026-11-09", 8)).toBe("9 – 15 Nov · usual: 8 weeks");
+    expect(weekPeriod("2026-11-30", 3)).toBe("30 Nov – 6 Dec · usual: 3 weeks");
+    expect(weekPeriod("2026-11-30", 1)).toBe("30 Nov – 6 Dec · usual: 1 of 3 weeks");
+    expect(weekPeriod("2026-11-30", 8, "Wed")).toBe("30 Nov – 6 Dec · to Wed, usual: 8 weeks");
   });
 
   it("grids sets per muscle a week, a break as one narrow column, from your first week", () => {

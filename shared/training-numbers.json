@@ -91,6 +91,7 @@
     },
     "week": {
       "usualWithin": 0.05,
+      "usual": { "weeks": 8, "minWeeks": 3, "freshStartWeeks": 8, "lookBackWeeks": 26 },
       "gridWeeks": 8,
       "heat": [4, 7, 10],
       "trainedDays": 2,

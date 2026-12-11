@@ -38,7 +38,7 @@ export const TRAINING_CAPTIONS: Record<TrainingPage, string> = {
 
 export const TRAINING_INFO: Record<TrainingPage, string> = {
   strength: "Each lift's estimated max against its own best, averaged over the lifts that work a muscle: its main lifts fully, the ones that help it by half. 100% is your best. A lift counts once you've done it twice, and for 8 weeks after you last did it. Tap a muscle for its own line and lifts; tap anywhere else for all of them. The band under the chart is your diet: cut, maintain or bulk, from your targets.",
-  week: "The week against your usual: the average of the full weeks in these dates, leaving out weeks inside a break. Tap a number for its weeks on the chart. Effort is the average RIR of your working sets: lower is harder. The grid is sets per muscle a week, a helping muscle's as half.",
+  week: `The week against your usual: the average of your last ${NUMBERS.card.week.usual.weeks} whole weeks, whatever the dates, stepping over breaks of ${FOLD.minGapDays / 7} weeks or more. After ${NUMBERS.card.week.usual.freshStartWeeks} weeks or more away it starts again, from ${NUMBERS.card.week.usual.minWeeks} weeks. A week still going is compared by the same day. Tap a number for its weeks on the chart. Effort is the average RIR of your working sets: lower is harder. The grid is sets per muscle a week, a helping muscle's as half.`,
 };
 
 /** A day of the card: what each lift, the big three's total and VO2 max read that day (most days have nothing). A run day counts as a workout. */
