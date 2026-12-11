@@ -116,6 +116,17 @@ export interface TrainingNumbers {
     week: {
       /** A tile within this share of its usual reads as usual. */
       usualWithin: number;
+      /** Your usual (lib/trainingPages.ts → usualWeeks; docs/training.md → Your usual). */
+      usual: {
+        /** The average of this many counted weeks before the shown one. */
+        weeks: number;
+        /** Fewer counted weeks than this: no usual yet, so no ups or downs. */
+        minWeeks: number;
+        /** A break this many weeks long or longer starts your usual afresh: no week before it counts. */
+        freshStartWeeks: number;
+        /** No week further back than this counts, however many breaks were skipped. */
+        lookBackWeeks: number;
+      };
       /** The heat grid's weeks. */
       gridWeeks: number;
       /** Sets a week where the grid's cells step darker. */

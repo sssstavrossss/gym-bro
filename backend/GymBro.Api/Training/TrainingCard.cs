@@ -31,11 +31,19 @@ public sealed record Vo2Point(DateOnly Date, decimal Value, decimal Likely, Date
 
 /// <summary>
 /// A week of the card: <see cref="TrainingWeek"/>'s, the cardio time in it, the records its workouts set, the average
-/// RIR of its working sets that logged one (null with none), and its hard sets per muscle (<see cref="CardMuscle"/>).
+/// RIR of its working sets that logged one (null with none), its hard sets per muscle (<see cref="CardMuscle"/>), and
+/// its totals up to today's weekday (<see cref="WeekSoFar"/>), so a week still going can be held against your usual
+/// to the same day.
 /// </summary>
 public sealed record CardWeek(
     DateOnly Start, int Workouts, int? Planned, int Needed, bool Met, decimal Sets, decimal VolumeKg, int Seconds, int CardioSeconds, int Records,
-    decimal? Rir, IReadOnlyDictionary<string, CardMuscle> Muscles);
+    decimal? Rir, IReadOnlyDictionary<string, CardMuscle> Muscles, WeekSoFar? SoFar = null);
+
+/// <summary>A week's totals from its first day to the weekday today is (on a Wednesday: Monday to Wednesday).</summary>
+public sealed record WeekSoFar(int Workouts, decimal Sets, decimal VolumeKg, int Seconds, int CardioSeconds)
+{
+    public static readonly WeekSoFar None = new(0, 0, 0, 0, 0);
+}
 
 /// <summary>
 /// A muscle's week: its sets as <see cref="MuscleVolume.Count"/> counts them (a main muscle's in full, a helping one's
@@ -282,13 +290,17 @@ public static class TrainingCard
             .GroupBy(row => row.Set.Date)
             .ToDictionary(day => day.Key, day => day.Sum(row => row.Set.Seconds!.Value));
 
-    /// <summary>The weeks with their cardio time, records and effort (by week start; a week without one has none) added.</summary>
+    /// <summary>
+    /// The weeks with their cardio time, records, effort and totals so far (by week start; a week without effort has
+    /// none, one without anything so far has zeros) added.
+    /// </summary>
     public static IReadOnlyList<CardWeek> Weeks(
         IReadOnlyList<TrainingWeek> weeks,
         IReadOnlyDictionary<DateOnly, int> cardioByDay,
         IReadOnlyDictionary<DateOnly, int> recordsByDay,
         TrainingNumbers numbers,
-        IReadOnlyDictionary<DateOnly, WeekEffort>? effortByWeek = null)
+        IReadOnlyDictionary<DateOnly, WeekEffort>? effortByWeek = null,
+        IReadOnlyDictionary<DateOnly, WeekSoFar>? soFarByWeek = null)
     {
         int Sum(IReadOnlyDictionary<DateOnly, int> byDay, DateOnly start) =>
             byDay.Where(day => numbers.WeekStart(day.Key) == start).Sum(day => day.Value);
@@ -299,9 +311,35 @@ public static class TrainingCard
                 var effort = effortByWeek?.GetValueOrDefault(week.Start);
                 return new CardWeek(
                     week.Start, week.Workouts, week.Planned, week.Needed, week.Met, week.Sets, week.VolumeKg, week.Seconds,
-                    Sum(cardioByDay, week.Start), Sum(recordsByDay, week.Start), effort?.Rir, effort?.Muscles ?? none);
+                    Sum(cardioByDay, week.Start), Sum(recordsByDay, week.Start), effort?.Rir, effort?.Muscles ?? none,
+                    soFarByWeek is null ? null : soFarByWeek.GetValueOrDefault(week.Start) ?? WeekSoFar.None);
             })
             .ToList();
+    }
+
+    /// <summary>
+    /// Each week's totals up to the weekday <paramref name="today"/> is, by week start: on a Wednesday, every week's
+    /// Monday to Wednesday. This week's are its totals; a past week's are what you'd done by the same day, so a week
+    /// still going is held against your usual by today, not against whole weeks.
+    /// </summary>
+    public static IReadOnlyDictionary<DateOnly, WeekSoFar> SoFar(
+        IEnumerable<WeekWorkout> workouts, IReadOnlyDictionary<DateOnly, int> cardioByDay, DateOnly today, TrainingNumbers numbers)
+    {
+        var upTo = today.DayNumber - numbers.WeekStart(today).DayNumber;
+        bool ByToday(DateOnly day) => day.DayNumber - numbers.WeekStart(day).DayNumber <= upTo;
+        var cardio = cardioByDay.Where(day => ByToday(day.Key))
+            .GroupBy(day => numbers.WeekStart(day.Key))
+            .ToDictionary(week => week.Key, week => week.Sum(day => day.Value));
+        var byWeek = workouts.Where(workout => ByToday(workout.Date))
+            .GroupBy(workout => numbers.WeekStart(workout.Date))
+            .ToDictionary(week => week.Key, week => week.ToList());
+        return byWeek.Keys.Union(cardio.Keys).ToDictionary(start => start, start =>
+        {
+            var done = byWeek.GetValueOrDefault(start) ?? [];
+            return new WeekSoFar(
+                done.Count, done.Sum(workout => workout.Sets), done.Sum(workout => workout.VolumeKg),
+                done.Sum(workout => workout.Seconds ?? 0), cardio.GetValueOrDefault(start));
+        });
     }
 
     /// <summary>

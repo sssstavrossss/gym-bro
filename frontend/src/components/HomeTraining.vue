@@ -7,7 +7,7 @@ import SeriesChart from "./SeriesChart.vue";
 import WeekBarsChart from "./WeekBarsChart.vue";
 import { ApiError, getTrainingNumbers, type TrainingNumbersResponse } from "../api";
 import { followPage, visiblePages } from "../lib/cardPages";
-import { dayMonth, diffDays } from "../lib/dates";
+import { addDays, dayMonth, diffDays, weekdayShort } from "../lib/dates";
 import { muscleLabel } from "../lib/exercises";
 import { countLength, FOLD, foldForPlot, windowFolds } from "../lib/folds";
 import { formatDecimal } from "../lib/format";
@@ -231,8 +231,13 @@ function pickTile(item: Tile) {
 }
 const shown = computed(() => (last.value ? shownWeek(last.value) : today.value ? weekStart(today.value) : ""));
 const bars = computed(() => tileBars(data.value?.weeks ?? [], first.value, last.value, today.value));
-const tiles = computed(() => weekTiles(bars.value, shown.value, folds.value.chart));
-const usualCount = computed(() => usualWeeks("sets", bars.value.sets, shown.value, folds.value.chart).length);
+/** Your usual: the 8 counted weeks before the shown one, whatever the range (docs/training.md → Your usual). */
+const firstDay = computed(() => raw.value.find(trained)?.date ?? null);
+const usual = computed(() => (shown.value ? usualWeeks(shown.value, firstDay.value, folded.value.folds) : []));
+/** The weekday a week still going is held against your usual by; none on its last day, when it's whole. */
+const toDay = computed(() => (today.value && shown.value === weekStart(today.value) && today.value !== addDays(shown.value, 6) ? weekdayShort(today.value) : null));
+const tiles = computed(() => weekTiles(data.value?.weeks ?? [], shown.value, usual.value, toDay.value != null));
+const usualCount = computed(() => usual.value.length);
 const grid = computed(() => muscleGrid(data.value?.weeks ?? [], shown.value, folded.value.folds));
 const gridTemplate = computed(() => grid.value.cols.map((col) => (col.kind === "gap" ? "14px" : "minmax(0, 1fr)")).join(" "));
 const tileAxis = (value: number) => axisText(tile.value, value);
@@ -273,7 +278,7 @@ const message = computed(() => {
 /** Shown once a workout is done, or while the first load of a phone that had them comes. */
 const visible = computed(() => (data.value ? data.value.earliest != null : had.value));
 const title = computed(() => (page.value === "week" && shownOffset.value > 0 && shown.value ? `Week of ${dayMonth(shown.value)}` : TRAINING_TITLES[page.value]));
-const period = computed(() => (page.value === "week" && shown.value ? weekPeriod(shown.value, usualCount.value) : periodText.value));
+const period = computed(() => (page.value === "week" && shown.value ? weekPeriod(shown.value, usualCount.value, toDay.value) : periodText.value));
 
 onBeforeUnmount(() => {
   endHold();

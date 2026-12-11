@@ -8,7 +8,7 @@ import { addDays, dayMonth, diffDays } from "./dates";
 import { muscleLabel } from "./exercises";
 import { formatDecimal, signed } from "./format";
 import { awayText } from "./progression";
-import { kgText, weekBars, weeksOutsideGaps, weekWords, type CardDay, type WeekBar, type WeekPage } from "./trainingCard";
+import { kgText, weekBars, weekValue, weekWords, type CardDay, type WeekBar, type WeekPage } from "./trainingCard";
 import { NUMBERS, weekStart, type TrainingNumbers } from "./trainingNumbers";
 
 // ---- Strength ----
@@ -257,28 +257,57 @@ export function tileBars(weeks: readonly CardWeek[], from: string, to: string, t
   return Object.fromEntries(TILES.map((tile) => [tile, weekBars(tile, weeks, from, to, today, numbers)])) as Record<Tile, WeekBar[]>;
 }
 
-/** The weeks a tile's usual counts: full weeks in the window outside a gap, not the shown week; effort's need a RIR. */
-export function usualWeeks(tile: Tile, bars: readonly WeekBar[], shown: string, gaps: readonly { start: string; end: string }[]): WeekBar[] {
-  return weeksOutsideGaps(bars, gaps).filter((bar) => !bar.now && bar.start !== shown && (tile !== "effort" || bar.value > 0));
+/** A break as your usual reads it: a fold's first and last empty days, and how many days it ran (lib/folds). */
+export interface Break { start: string; end: string; days: number }
+
+/**
+ * The weeks your usual is the average of (docs/training.md → Your usual), newest first: up to `usual.weeks` whole
+ * weeks before the shown one. A week counts with whatever it had, a small or an empty one too (a week off isn't a
+ * break). It doesn't when it touches a break (14 or more days without a workout, a fold): one wholly inside, or the
+ * half-week you left or came back in. Nor does a week from before `firstDay` (your first workout), which is part of
+ * one. A break of `usual.freshStartWeeks` or longer starts your usual afresh: no week before it counts. Shorter ones
+ * are stepped over, but never more than `usual.lookBackWeeks` back.
+ */
+export function usualWeeks(shown: string, firstDay: string | null, breaks: readonly Break[], numbers: TrainingNumbers = NUMBERS): string[] {
+  const cfg = numbers.card.week.usual;
+  if (!firstDay) return [];
+  const fresh = [...breaks].reverse().find((gap) => gap.end < shown && gap.days >= cfg.freshStartWeeks * 7);
+  const out: string[] = [];
+  for (let back = 1; back <= cfg.lookBackWeeks && out.length < cfg.weeks; back++) {
+    const start = addDays(shown, -7 * back);
+    const end = addDays(start, 6);
+    if (start < firstDay || (fresh && start <= fresh.end)) break;
+    if (breaks.some((gap) => start <= gap.end && end >= gap.start)) continue;
+    out.push(start);
+  }
+  return out;
 }
 
 export interface TileRow { tile: Tile; label: string; value: string; sub: string; trend: "up" | "down" | "same" }
 
 /**
- * The six numbers for the shown week (the window's last) against your usual, the average of `usualWeeks`. Within
+ * The six numbers for the shown week against your usual: the average of the `usual` weeks (`usualWeeks`), once there
+ * are `usual.minWeeks` of them. With `soFar` (the shown week is still going) a usual week's totals are its totals by
+ * the same weekday; effort is an average, so it takes the whole week, and only weeks that logged a RIR. Within
  * `usualWithin` of it reads as usual. Effort is lower when harder, so it says harder or easier.
  */
-export function weekTiles(bars: Record<Tile, WeekBar[]>, shown: string, gaps: readonly { start: string; end: string }[], numbers: TrainingNumbers = NUMBERS): TileRow[] {
+export function weekTiles(weeks: readonly CardWeek[], shown: string, usual: readonly string[], soFar: boolean, numbers: TrainingNumbers = NUMBERS): TileRow[] {
+  const cfg = numbers.card.week;
+  const byStart = new Map(weeks.map((week) => [week.start, week]));
+  const shownWeek = byStart.get(shown);
+  const counted = usual.map((start) => byStart.get(start)).filter((week): week is CardWeek => week != null);
+  const enough = counted.length >= cfg.usual.minWeeks;
   return TILES.map((tile) => {
-    const now = bars[tile].find((bar) => bar.start === shown)?.value ?? 0;
-    const usualList = usualWeeks(tile, bars[tile], shown, gaps);
-    const usual = usualList.length ? usualList.reduce((sum, bar) => sum + bar.value, 0) / usualList.length : null;
-    const same = usual == null || Math.abs(now - usual) <= usual * numbers.card.week.usualWithin || (tile === "effort" && !now);
-    const trend = same ? "same" : now > usual! ? "up" : "down";
+    const now = shownWeek ? weekValue(tile, shownWeek) : 0;
+    const valueOf = (week: CardWeek) => weekValue(tile, soFar && tile !== "effort" && week.soFar ? { ...week, ...week.soFar } : week);
+    const list = counted.filter((week) => tile !== "effort" || week.rir).map(valueOf);
+    const usualValue = enough && list.length ? list.reduce((sum, value) => sum + value, 0) / list.length : null;
+    const same = usualValue == null || Math.abs(now - usualValue) <= usualValue * cfg.usualWithin || (tile === "effort" && !now);
+    const trend = same ? "same" : now > usualValue! ? "up" : "down";
     let sub: string;
-    if (usual == null) sub = "no usual yet";
-    else if (tile === "effort") sub = !now ? `usual ${weekWords(tile, usual)}` : same ? "as usual" : now < usual ? "harder" : "easier";
-    else sub = `usual ${tileValue(tile, tile === "workouts" ? Math.round(usual) : usual)}`;
+    if (usualValue == null) sub = "no usual yet";
+    else if (tile === "effort") sub = !now ? `usual ${weekWords(tile, usualValue)}` : same ? "as usual" : now < usualValue ? "harder" : "easier";
+    else sub = `usual ${tileValue(tile, tile === "workouts" ? Math.round(usualValue) : usualValue)}`;
     return { tile, label: TILE_LABELS[tile], value: tileValue(tile, now), sub, trend };
   });
 }
@@ -289,11 +318,16 @@ export function tileValue(tile: Tile, value: number): string {
   return weekWords(tile, value);
 }
 
-/** The shown week's dates and how many weeks its usual is from ("1 – 7 Dec · usual: 6 weeks"). */
-export function weekPeriod(shown: string, usual: number): string {
+/**
+ * The shown week's dates and how many weeks its usual is from ("1 – 7 Dec · usual: 8 weeks"); short of `minWeeks`,
+ * how far it's got ("usual: 1 of 3 weeks"). `toDay` names the weekday a week still going is compared to ("to Wed").
+ */
+export function weekPeriod(shown: string, usual: number, toDay: string | null = null, numbers: TrainingNumbers = NUMBERS): string {
   const end = addDays(shown, 6);
   const dates = shown.slice(0, 7) === end.slice(0, 7) ? `${Number(shown.slice(8))} – ${dayMonth(end)}` : `${dayMonth(shown)} – ${dayMonth(end)}`;
-  return `${dates} · usual: ${usual} ${usual === 1 ? "week" : "weeks"}`;
+  const min = numbers.card.week.usual.minWeeks;
+  const weeks = usual < min ? `${usual} of ${min} weeks` : `${usual} ${usual === 1 ? "week" : "weeks"}`;
+  return `${dates} · ${toDay ? `to ${toDay}, ` : ""}usual: ${weeks}`;
 }
 
 /** The week the window ends in, which This week's numbers and grid show. */

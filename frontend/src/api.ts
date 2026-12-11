@@ -873,6 +873,11 @@ export interface CardWeek {
   rir?: number | null;
   /** Sets per muscle (a main muscle's in full, a helping one's as half) and the days it was a main one. */
   muscles?: Record<string, { sets: number; days: number }>;
+  /**
+   * The week's totals up to the weekday today is (on a Wednesday, Monday to Wednesday), so a week still going is held
+   * against your usual by the same day. Absent from an answer cached before it was sent.
+   */
+  soFar?: { workouts: number; sets: number; volumeKg: number; seconds: number; cardioSeconds: number } | null;
 }
 
 /** A run of days on one diet phase, from the targets' calories against their burn. */

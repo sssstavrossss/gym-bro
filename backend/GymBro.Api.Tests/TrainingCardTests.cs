@@ -185,6 +185,33 @@ public sealed class TrainingCardTests
     }
 
     [Fact]
+    public void A_weeks_totals_so_far_run_to_todays_weekday()
+    {
+        var monday = Numbers.WeekStart(Day);
+        var lastWeek = monday.AddDays(-7);
+        var today = monday.AddDays(2);
+        WeekWorkout Workout(DateOnly date, decimal sets) => new(date, 3600, sets, 30, 1000, 0);
+        var workouts = new[]
+        {
+            // Last week: Monday and Wednesday count by a Wednesday, Friday doesn't.
+            Workout(lastWeek, 10), Workout(lastWeek.AddDays(2), 8), Workout(lastWeek.AddDays(4), 12),
+            Workout(monday, 9),
+        };
+        var cardio = new Dictionary<DateOnly, int> { [lastWeek.AddDays(1)] = 1200, [lastWeek.AddDays(5)] = 900 };
+        var soFar = TrainingCard.SoFar(workouts, cardio, today, Numbers);
+        Assert.Equal(new WeekSoFar(2, 18, 2000, 7200, 1200), soFar[lastWeek]);
+        Assert.Equal(new WeekSoFar(1, 9, 1000, 3600, 0), soFar[monday]);
+
+        var weeks = TrainingCard.Weeks(
+            [new TrainingWeek(lastWeek.AddDays(-7), 0, null, 2, false, 0, 0, 0, 0, 0), new TrainingWeek(lastWeek, 3, null, 2, true, 30, 90, 3000, 0, 10800)],
+            cardio, new Dictionary<DateOnly, int>(), Numbers, null, soFar);
+        // A week with nothing by today has zeros, not none (none is an answer from before this was sent).
+        Assert.Equal(WeekSoFar.None, weeks[0].SoFar);
+        Assert.Equal(2, weeks[1].SoFar!.Workouts);
+        Assert.Null(TrainingCard.Weeks([new TrainingWeek(monday, 1, null, 2, false, 9, 30, 1000, 0, 3600)], cardio, new Dictionary<DateOnly, int>(), Numbers)[0].SoFar);
+    }
+
+    [Fact]
     public void Picks_are_checked_before_they_are_saved()
     {
         Assert.Equal((true, null), CardPicks.BigThree([], Library, Numbers));

@@ -57,6 +57,41 @@ async function seed(page: Page) {
   return oid;
 }
 
+test("This week's usual is the whole weeks before it, and a week still going is held against them by the same day", async ({ page }) => {
+  await page.goto("/");
+  const { oid, zone } = await setup(page);
+  // A workout on the Monday of each of the last 5 weeks and on today. The first was on a Monday, so its week counts.
+  const dates = await page.evaluate((tz) => {
+    const format = (date: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(date);
+    const today = format(new Date());
+    const at = new Date(`${today}T12:00:00Z`);
+    const monday = new Date(at.getTime() - ((at.getUTCDay() + 6) % 7) * 86_400_000);
+    return { today, mondays: [5, 4, 3, 2, 1].map((back) => new Date(monday.getTime() - back * 7 * 86_400_000).toISOString().slice(0, 10)), sunday: at.getUTCDay() === 0 };
+  }, zone);
+  for (const date of [...dates.mondays, dates.today]) {
+    const saved = await page.request.put(`/api/workouts/${crypto.randomUUID()}`, {
+      headers: headers(oid),
+      data: { date, timeZone: zone, kind: "strength", status: "done", sets: [lift("barbell-squat", 100, 5)] },
+    });
+    expect(saved.ok(), await saved.text()).toBeTruthy();
+  }
+  const answer = await (await page.request.get("/api/workouts/numbers?range=all", { headers: headers(oid) })).json();
+  // Every past week did one workout by today's weekday (their Mondays).
+  for (const week of answer.weeks.filter((row: { start: string }) => row.start >= dates.mondays[0])) expect(week.soFar.workouts).toBe(1);
+
+  await page.goto("/today");
+  const card = page.getByRole("region", { name: "Training numbers", exact: true });
+  await card.getByRole("button", { name: "This week", exact: true }).click();
+  // Whatever the range, the usual is the 5 whole weeks there are; mid-week it says which day it's held to.
+  await expect(card.locator("[data-range-period]")).toHaveText(dates.sunday ? /· usual: 5 weeks$/ : /· to \w{3}, usual: 5 weeks$/);
+  const workouts = card.locator('[data-page="week"] [data-tile="workouts"]');
+  await expect(workouts.locator(".tus")).toHaveText("usual 1");
+  // The range only changes the chart: 7 workouts reach back 2 weeks, and the usual is still 5.
+  await card.locator(".ranges").getByText("7 workouts", { exact: true }).click();
+  await expect(card.locator("[data-range-period]")).toHaveText(/usual: 5 weeks$/);
+  await expect(workouts.locator(".tus")).toHaveText("usual 1");
+});
+
 test("Training numbers is hidden with no workouts", async ({ page }) => {
   await page.goto("/");
   await setup(page);
@@ -116,6 +151,9 @@ test("Training numbers shows Strength by muscle and This week against your usual
   await expect(title).toHaveText("This week");
   const week = card.locator('[data-page="week"]');
   await expect(week.locator("[data-tile]")).toHaveCount(6);
+  // A week of training is too little for a usual: no ups or downs until 3 weeks count.
+  await expect(card.locator("[data-range-period]")).toHaveText(/usual: [0-2] of 3 weeks$/);
+  await expect(week.locator('[data-tile="workouts"] .tus')).toHaveText("no usual yet");
   await week.locator('[data-tile="workouts"]').click();
   await expect(week.locator('[data-tile="workouts"]')).toHaveAttribute("aria-pressed", "true");
   await expect(week.locator("[data-week-bar]").first()).toBeVisible();
