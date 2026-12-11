@@ -156,6 +156,8 @@ public sealed class ProfileSettingsTests(ApiFactory factory)
         Assert.Equal(oldWorkouts.Select(item => item.GetProperty("exercises").GetRawText()), workouts.Select(item => item.GetProperty("exercises").GetRawText()));
         Assert.Equal(oldWorkouts.Select(item => item.GetProperty("minutes").GetInt32()), workouts.Select(item => item.GetProperty("minutes").GetInt32()));
         Assert.True(workouts[0].GetProperty("edited").GetBoolean());
+        // A change to the plan, so a version: made, edited, switches.
+        Assert.Equal(3, after.GetProperty("version").GetInt32());
         Assert.All(workouts, item =>
         {
             Assert.Equal(4, item.GetProperty("warmUp").GetArrayLength());
@@ -166,6 +168,7 @@ public sealed class ProfileSettingsTests(ApiFactory factory)
         await Settings(client, new { training = new { minutes = 60, experience = "some", equipment = new[] { "gym" } } });
         after = (await client.GetFromJsonAsync<JsonElement>("/api/plan")).GetProperty("plan");
         Assert.False(after.GetProperty("warmUp").GetBoolean());
+        Assert.Equal(4, after.GetProperty("version").GetInt32());
         Assert.All(after.GetProperty("workouts").EnumerateArray(), item => Assert.Equal(JsonValueKind.Null, item.GetProperty("warmUp").ValueKind));
     }
 

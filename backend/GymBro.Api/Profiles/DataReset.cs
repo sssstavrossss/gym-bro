@@ -1,4 +1,5 @@
 using GymBro.Api.Data;
+using GymBro.Api.Training;
 using Microsoft.EntityFrameworkCore;
 
 namespace GymBro.Api.Profiles;
@@ -18,7 +19,7 @@ public static class DataReset
     public static async Task<ResetSummary> SummaryAsync(AppDbContext db, string userId, CancellationToken cancellationToken)
     {
         var workouts = await db.WorkoutSessions.CountAsync(row => row.UserId == userId, cancellationToken);
-        var plan = await db.TrainingPlans.AsNoTracking().Where(row => row.UserId == userId)
+        var plan = await db.TrainingPlans.AsNoTracking().Active().Where(row => row.UserId == userId)
             .Select(row => new { row.Goal, row.Split }).FirstOrDefaultAsync(cancellationToken);
         var live = db.LogEntries.Where(row => row.UserId == userId && row.DeletedAt == null);
         var entries = await live.CountAsync(cancellationToken);
@@ -29,7 +30,7 @@ public static class DataReset
         return new ResetSummary(workouts, plan?.Goal, plan?.Split, entries, days, foods, recipes, groups);
     }
 
-    /// <summary>Every workout (its sets go with it) and the plan. Workout descriptions stay: they count toward Describe's limit.</summary>
+    /// <summary>Every workout (its sets go with it) and every plan, past ones too, with their versions and events. Workout descriptions stay: they count toward Describe's limit.</summary>
     public static async Task<ResetDone> TrainingAsync(AppDbContext db, string userId, CancellationToken cancellationToken)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);

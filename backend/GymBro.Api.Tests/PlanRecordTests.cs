@@ -1,0 +1,270 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using GymBro.Api.Data;
+using GymBro.Api.Data.Migrations;
+using GymBro.Api.Training;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace GymBro.Api.Tests;
+
+public sealed class PlanRecordRulesTests
+{
+    // PlanRecord.BlockAt mirrors blockAt in the app (lib/plan.ts).
+    [Theory]
+    [InlineData(0, 3, 6, null, 1, 1, false)]
+    [InlineData(2, 3, 6, null, 1, 1, false)]
+    [InlineData(3, 3, 6, null, 1, 2, false)]
+    [InlineData(17, 3, 6, null, 1, 6, false)]
+    [InlineData(18, 3, 6, null, 2, 1, false)]
+    [InlineData(5, 0, 6, null, 1, 6, false)]
+    // Go lighter at place 7 (block 1, week 3): a week of lighter workouts, then block 2 from week 1.
+    [InlineData(6, 3, 6, 7, 1, 3, false)]
+    [InlineData(7, 3, 6, 7, 1, 3, true)]
+    [InlineData(9, 3, 6, 7, 1, 3, true)]
+    [InlineData(10, 3, 6, 7, 2, 1, false)]
+    [InlineData(13, 3, 6, 7, 2, 2, false)]
+    public void Block_and_week_follow_the_app(int position, int perWeek, int blockWeeks, int? lighterFrom, int block, int week, bool early) =>
+        Assert.Equal(new BlockWeek(block, week, early), PlanRecord.BlockAt(position, perWeek, blockWeeks, lighterFrom));
+
+    [Fact]
+    public void Kinds_follow_the_split()
+    {
+        Assert.Equal(PlanKinds.Hybrid, PlanKinds.Of(Splits.Hyrox));
+        Assert.Equal(PlanKinds.Gym, PlanKinds.Of(Splits.UpperLower));
+        Assert.Equal(PlanSources.Own, PlanSources.Of(Splits.Custom));
+        Assert.Equal(PlanSources.Built, PlanSources.Of(Splits.FullBody));
+    }
+}
+
+[Collection(ApiCollection.Name)]
+public sealed class PlanRecordEndpointTests(ApiFactory factory)
+{
+    private static readonly DateTimeOffset Start = new(2026, 11, 25, 12, 0, 0, TimeSpan.Zero);
+    private static readonly DateOnly Today = new(2026, 11, 25);
+
+    private static object Answers(int minutes = 60, bool? lighterWeek = null) => new
+    {
+        lighterWeek,
+        goal = "muscle",
+        weekdays = new[] { 0, 2, 4, 6 },
+        minutes,
+        experience = "some",
+        equipment = new[] { "gym" },
+        goEasy = Array.Empty<string>(),
+        timeZone = "UTC",
+    };
+
+    private static Guid[] Ids(JsonElement plan) => [.. plan.GetProperty("workouts").EnumerateArray().Select(item => item.GetProperty("id").GetGuid())];
+
+    private static async Task<JsonElement> History(HttpClient client, Guid id) => await client.GetFromJsonAsync<JsonElement>($"/api/plans/{id}/history");
+
+    private static async Task<JsonElement> Done(HttpClient client, DateOnly day, Guid workoutId, int position, Guid? id = null)
+    {
+        var response = await client.PutAsJsonAsync($"/api/workouts/{id ?? Guid.NewGuid()}", new { date = day, timeZone = "UTC", status = "done", planWorkoutId = workoutId, sequencePosition = position });
+        Assert.True(response.IsSuccessStatusCode);
+        return await response.Content.ReadFromJsonAsync<JsonElement>();
+    }
+
+    [Fact]
+    public async Task Every_change_is_a_version_and_a_save_that_changes_nothing_isnt()
+    {
+        factory.Clock.UtcNow = Start;
+        var client = factory.AsUser(TestData.NewUser("plan-record-versions"));
+        var made = await (await client.PutAsJsonAsync("/api/plan", Answers())).Content.ReadFromJsonAsync<JsonElement>();
+        var id = made.GetProperty("id").GetGuid();
+        Assert.Equal(1, made.GetProperty("version").GetInt32());
+        Assert.Equal("gym", made.GetProperty("kind").GetString());
+        Assert.Equal("sets", made.GetProperty("log").GetString());
+        Assert.Equal("built", made.GetProperty("source").GetString());
+
+        // The same answers again: nothing changed, no version.
+        Assert.Equal(1, (await (await client.PutAsJsonAsync("/api/plan", Answers())).Content.ReadFromJsonAsync<JsonElement>()).GetProperty("version").GetInt32());
+
+        // Two workouts done, then the minutes change: version 2 from the next place, never used yet.
+        var ids = Ids(made);
+        factory.Clock.UtcNow = Start.AddDays(14);
+        await Done(client, Today, ids[0], 0);
+        await Done(client, Today.AddDays(2), ids[1], 1);
+        var longer = await (await client.PutAsJsonAsync("/api/plan", Answers(minutes: 75))).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(2, longer.GetProperty("version").GetInt32());
+
+        // A workout changed by hand: version 3, naming it.
+        var edit = new { name = "Push day", exercises = new[] { new { exerciseId = "barbell-bench-press-medium-grip", sets = 3, repMin = 6, repMax = 10, restSeconds = 120 } } };
+        Assert.Equal(3, (await (await client.PutAsJsonAsync($"/api/plan/workouts/{ids[2]}", edit)).Content.ReadFromJsonAsync<JsonElement>()).GetProperty("version").GetInt32());
+
+        var history = await History(client, id);
+        var versions = history.GetProperty("versions").EnumerateArray().ToList();
+        Assert.Equal(new string?[] { "started", "answers", "workout" }, versions.Select(item => item.GetProperty("reason").GetString()));
+        Assert.Equal(new[] { 0, 2, 2 }, versions.Select(item => item.GetProperty("fromPosition").GetInt32()));
+        Assert.Equal(60, versions[0].GetProperty("content").GetProperty("minutes").GetInt32());
+        Assert.Equal(75, versions[1].GetProperty("content").GetProperty("minutes").GetInt32());
+        Assert.Equal(ids[2], versions[2].GetProperty("workoutId").GetGuid());
+        Assert.Equal("Push day", versions[2].GetProperty("content").GetProperty("workouts")[2].GetProperty("name").GetString());
+        // The lighter week switched is a change too.
+        Assert.Equal(4, (await (await client.PutAsJsonAsync("/api/plan", Answers(minutes: 75, lighterWeek: false))).Content.ReadFromJsonAsync<JsonElement>()).GetProperty("version").GetInt32());
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("custom")]
+    [InlineData("hyrox")]
+    public async Task A_version_backfilled_by_the_migration_reads_as_the_plan_so_the_next_save_adds_none(string? split)
+    {
+        factory.Clock.UtcNow = Start;
+        var client = factory.AsUser(TestData.NewUser($"plan-record-backfill-{split}"));
+        var body = split is null ? Answers() : new
+        {
+            goal = split == "hyrox" ? "hyrox" : "muscle",
+            weekdays = new[] { 0, 2, 4 },
+            minutes = 60,
+            experience = "some",
+            equipment = new[] { "gym" },
+            goEasy = Array.Empty<string>(),
+            split,
+            timeZone = "UTC",
+        };
+        var made = await client.PutAsJsonAsync("/api/plan", body);
+        Assert.Equal(HttpStatusCode.Created, made.StatusCode);
+        var id = (await made.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            await db.TrainingPlanVersions.Where(row => row.PlanId == id).ExecuteDeleteAsync();
+            await db.Database.ExecuteSqlRawAsync(AddPlanRecord.VersionsSql + " WHERE p.id = {0}", id);
+        }
+
+        var again = await (await client.PutAsJsonAsync("/api/plan", body)).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(1, again.GetProperty("version").GetInt32());
+    }
+
+    [Fact]
+    public async Task A_workout_keeps_the_plan_version_block_and_week_it_was_done_in()
+    {
+        factory.Clock.UtcNow = Start;
+        var client = factory.AsUser(TestData.NewUser("plan-record-stamps"));
+        var made = await (await client.PutAsJsonAsync("/api/plan", Answers())).Content.ReadFromJsonAsync<JsonElement>();
+        var planId = made.GetProperty("id").GetGuid();
+        var ids = Ids(made);
+        factory.Clock.UtcNow = Start.AddDays(14);
+
+        var first = await Done(client, Today, ids[0], 0);
+        var stamp = first.GetProperty("plan");
+        Assert.Equal(planId, stamp.GetProperty("id").GetGuid());
+        Assert.Equal(1, stamp.GetProperty("version").GetInt32());
+        Assert.Equal(1, stamp.GetProperty("block").GetInt32());
+        Assert.Equal(1, stamp.GetProperty("week").GetInt32());
+
+        // Four a week: the fifth is week 2.
+        var fifth = await Done(client, Today.AddDays(8), ids[0], 4);
+        Assert.Equal(2, fifth.GetProperty("plan").GetProperty("week").GetInt32());
+
+        // The plan changes; the first workout saved again keeps what it was done with.
+        await client.PutAsJsonAsync("/api/plan", Answers(minutes: 75));
+        var again = await Done(client, Today, ids[0], 0, first.GetProperty("id").GetGuid());
+        Assert.Equal(1, again.GetProperty("plan").GetProperty("version").GetInt32());
+        // A new one is stamped with the version it's done with.
+        Assert.Equal(2, (await Done(client, Today.AddDays(10), ids[1], 5)).GetProperty("plan").GetProperty("version").GetInt32());
+
+        // Not from a plan: no stamp. In the history list too.
+        var free = await client.PutAsJsonAsync($"/api/workouts/{Guid.NewGuid()}", new { date = Today, timeZone = "UTC", status = "done" });
+        Assert.Equal(JsonValueKind.Null, (await free.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("plan").ValueKind);
+
+        var history = await History(client, planId);
+        Assert.Equal(3, history.GetProperty("sessions").GetArrayLength());
+        var block = Assert.Single(history.GetProperty("blocks").EnumerateArray());
+        Assert.Equal(1, block.GetProperty("block").GetInt32());
+        Assert.Equal(3, block.GetProperty("done").GetInt32());
+        Assert.Equal(Today, DateOnly.Parse(block.GetProperty("from").GetString()!));
+        Assert.Equal(Today.AddDays(10), DateOnly.Parse(block.GetProperty("to").GetString()!));
+    }
+
+    [Fact]
+    public async Task Ending_keeps_the_plan_under_Past_plans_to_use_again_or_delete()
+    {
+        factory.Clock.UtcNow = Start;
+        var client = factory.AsUser(TestData.NewUser("plan-record-past"));
+        var made = await (await client.PutAsJsonAsync("/api/plan", Answers())).Content.ReadFromJsonAsync<JsonElement>();
+        var planId = made.GetProperty("id").GetGuid();
+        var ids = Ids(made);
+        var workout = (await Done(client, Today, ids[0], 0)).GetProperty("id").GetGuid();
+        Assert.Empty((await client.GetFromJsonAsync<JsonElement>("/api/plans/past")).EnumerateArray());
+        // Only a past plan can be used again or deleted.
+        Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsync($"/api/plans/{planId}/again", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await client.DeleteAsync($"/api/plans/{planId}")).StatusCode);
+
+        factory.Clock.UtcNow = Start.AddDays(3);
+        Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync("/api/plan")).StatusCode);
+        Assert.Equal(JsonValueKind.Null, (await client.GetFromJsonAsync<JsonElement>("/api/plan")).GetProperty("plan").ValueKind);
+        var past = Assert.Single((await client.GetFromJsonAsync<JsonElement>("/api/plans/past")).EnumerateArray());
+        Assert.Equal(planId, past.GetProperty("id").GetGuid());
+        Assert.Equal("stopped", past.GetProperty("endReason").GetString());
+        Assert.Equal(Today.AddDays(3), DateOnly.Parse(past.GetProperty("endedOn").GetString()!));
+        Assert.Equal(1, past.GetProperty("done").GetInt32());
+        Assert.Equal(1, past.GetProperty("versions").GetInt32());
+
+        var history = await History(client, planId);
+        Assert.Equal("ended", history.GetProperty("status").GetString());
+        Assert.Equal("ended", Assert.Single(history.GetProperty("events").EnumerateArray()).GetProperty("kind").GetString());
+
+        // Use again: a new plan from today, the same workouts with new ids, at the first one.
+        var again = await client.PostAsync($"/api/plans/{planId}/again", null);
+        Assert.Equal(HttpStatusCode.Created, again.StatusCode);
+        var fresh = await again.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.NotEqual(planId, fresh.GetProperty("id").GetGuid());
+        Assert.Equal("again", fresh.GetProperty("source").GetString());
+        Assert.Equal(1, fresh.GetProperty("version").GetInt32());
+        Assert.Equal(JsonValueKind.Null, fresh.GetProperty("lastPosition").ValueKind);
+        Assert.Empty(Ids(fresh).Intersect(ids));
+        Assert.Equal(made.GetProperty("workouts").GetArrayLength(), fresh.GetProperty("workouts").GetArrayLength());
+        Assert.Equal(fresh.GetProperty("id").GetGuid(), (await client.GetFromJsonAsync<JsonElement>("/api/plan")).GetProperty("plan").GetProperty("id").GetGuid());
+
+        // Using another past plan again replaces the active one.
+        Assert.Equal(HttpStatusCode.Created, (await client.PostAsync($"/api/plans/{planId}/again", null)).StatusCode);
+        var pastNow = (await client.GetFromJsonAsync<JsonElement>("/api/plans/past")).EnumerateArray().ToList();
+        Assert.Equal(2, pastNow.Count);
+        Assert.Contains(pastNow, item => item.GetProperty("id").GetGuid() == fresh.GetProperty("id").GetGuid() && item.GetProperty("endReason").GetString() == "replaced");
+
+        // Deleting a past plan keeps its workouts, without the plan.
+        Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync($"/api/plans/{planId}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/api/plans/{planId}/history")).StatusCode);
+        var kept = await client.GetFromJsonAsync<JsonElement>($"/api/workouts/{workout}");
+        Assert.Equal(JsonValueKind.Null, kept.GetProperty("plan").ValueKind);
+        Assert.Equal(ids[0], kept.GetProperty("planWorkoutId").GetGuid());
+    }
+
+    [Fact]
+    public async Task Go_lighter_is_an_event_until_undone()
+    {
+        factory.Clock.UtcNow = Start;
+        var client = factory.AsUser(TestData.NewUser("plan-record-lighter"));
+        var made = await (await client.PutAsJsonAsync("/api/plan", Answers())).Content.ReadFromJsonAsync<JsonElement>();
+        var planId = made.GetProperty("id").GetGuid();
+        await Done(client, Today, Ids(made)[0], 0);
+
+        Assert.Equal(HttpStatusCode.OK, (await client.PutAsJsonAsync("/api/plan/lighter", new { position = 1 })).StatusCode);
+        var lighter = Assert.Single((await History(client, planId)).GetProperty("events").EnumerateArray());
+        Assert.Equal("lighter", lighter.GetProperty("kind").GetString());
+        Assert.Equal(1, lighter.GetProperty("position").GetInt32());
+
+        Assert.Equal(HttpStatusCode.OK, (await client.DeleteAsync("/api/plan/lighter")).StatusCode);
+        Assert.Empty((await History(client, planId)).GetProperty("events").EnumerateArray());
+    }
+
+    [Fact]
+    public async Task Someone_elses_plans_arent_there()
+    {
+        factory.Clock.UtcNow = Start;
+        var owner = factory.AsUser(TestData.NewUser("plan-record-owner"));
+        var other = factory.AsUser(TestData.NewUser("plan-record-other"));
+        var planId = (await (await owner.PutAsJsonAsync("/api/plan", Answers())).Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        await owner.DeleteAsync("/api/plan");
+
+        Assert.Equal(HttpStatusCode.NotFound, (await other.GetAsync($"/api/plans/{planId}/history")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await other.PostAsync($"/api/plans/{planId}/again", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await other.DeleteAsync($"/api/plans/{planId}")).StatusCode);
+        Assert.Empty((await other.GetFromJsonAsync<JsonElement>("/api/plans/past")).EnumerateArray());
+        Assert.Single((await owner.GetFromJsonAsync<JsonElement>("/api/plans/past")).EnumerateArray());
+    }
+}

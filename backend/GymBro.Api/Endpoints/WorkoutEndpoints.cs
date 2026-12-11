@@ -34,7 +34,15 @@ public sealed record WorkoutView(
     int? SequencePosition,
     DateTimeOffset UpdatedAt,
     IReadOnlyList<WorkoutSetView> Sets,
-    IReadOnlyList<TimedBlock> Blocks);
+    IReadOnlyList<TimedBlock> Blocks,
+    PlanStamp? Plan = null);
+
+/// <summary>Where a workout sat in its plan when it was saved (docs/training.md, Plan history).</summary>
+public sealed record PlanStamp(Guid Id, int? Version, int? Block, int? Week)
+{
+    public static PlanStamp? Of(WorkoutSession session) =>
+        session.PlanId is { } id ? new PlanStamp(id, session.PlanVersion, session.PlanBlock, session.PlanWeek) : null;
+}
 
 /// <summary>One row of the history: what was trained, and how much.</summary>
 public sealed record WorkoutSummary(
@@ -51,7 +59,8 @@ public sealed record WorkoutSummary(
     IReadOnlyList<string> Exercises,
     decimal Sets,
     decimal VolumeKg,
-    decimal Metres);
+    decimal Metres,
+    PlanStamp? Plan = null);
 
 /// <summary>The last workout that had an exercise, and that exercise's sets in it.</summary>
 /// <summary>An exercise's sets in one earlier workout.</summary>
@@ -142,7 +151,9 @@ public static class WorkoutEndpoints
             session.Sets.Clear();
         }
 
+        var planChanged = created || session.PlanWorkoutId != draft.PlanWorkoutId || session.SequencePosition != draft.SequencePosition;
         Fill(session, draft, userId, now, db);
+        await PlanRecord.StampAsync(db, session, planChanged, cancellationToken);
         await db.SaveChangesAsync(cancellationToken);
         return Results.Json(ToView(session), statusCode: created ? StatusCodes.Status201Created : StatusCodes.Status200OK);
     }
@@ -359,7 +370,7 @@ public static class WorkoutEndpoints
             .Where(set => set.UserId == userId && set.Type != SetTypes.Warmup)
             .Join(inWeek, set => set.SessionId, row => row.Id, (set, row) => new { row.LocalDate, set.ExerciseId, set.Type })
             .ToListAsync(cancellationToken);
-        var experience = await db.TrainingPlans.AsNoTracking()
+        var experience = await db.TrainingPlans.AsNoTracking().Active()
             .Where(row => row.UserId == userId)
             .Select(row => (string?)row.Experience)
             .FirstOrDefaultAsync(cancellationToken);
@@ -598,7 +609,7 @@ public static class WorkoutEndpoints
                     sets.Sum(set => (set.Kg ?? 0) * (set.Reps ?? 0)),
                     sets.Where(set => set.Kg is null).Sum(set => set.Metres ?? 0));
             });
-        var plan = await db.TrainingPlans.AsNoTracking()
+        var plan = await db.TrainingPlans.AsNoTracking().Active()
             .Where(row => row.UserId == userId)
             .Select(row => new PlanDays(row.Weekdays, row.StartDate))
             .FirstOrDefaultAsync(cancellationToken);
@@ -686,7 +697,7 @@ public static class WorkoutEndpoints
             .Where(row => row.UserId == userId)
             .Select(row => new { row.Sex, row.BigThree, row.CardLifts })
             .FirstOrDefaultAsync(cancellationToken);
-        var plan = await db.TrainingPlans.AsNoTracking()
+        var plan = await db.TrainingPlans.AsNoTracking().Active()
             .Where(row => row.UserId == userId)
             .Select(row => new PlanDays(row.Weekdays, row.StartDate))
             .FirstOrDefaultAsync(cancellationToken);
@@ -812,7 +823,8 @@ public static class WorkoutEndpoints
         session.SequencePosition,
         session.UpdatedAt,
         session.Sets.OrderBy(set => set.Position).Select(ToView).ToList(),
-        TimedBlocks.Deserialize(session.Blocks));
+        TimedBlocks.Deserialize(session.Blocks),
+        PlanStamp.Of(session));
 
     private static WorkoutSetView ToView(WorkoutSet set) => new(
         set.ExerciseId, set.Block, set.Type, set.Reps, set.Kg, set.Rir, set.Seconds, set.Metres, set.Calories, set.DoneAt);
@@ -834,6 +846,7 @@ public static class WorkoutEndpoints
             ordered.Select(set => set.ExerciseId).Distinct().ToList(),
             WorkoutRules.SetCount(ordered),
             WorkoutRules.Volume(ordered),
-            WorkoutRules.Distance(ordered));
+            WorkoutRules.Distance(ordered),
+            PlanStamp.Of(session));
     }
 }

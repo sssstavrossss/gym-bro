@@ -34,6 +34,18 @@ public sealed class WorkoutSession
     /// <summary>Its place in the plan's sequence, with <see cref="PlanWorkoutId"/>.</summary>
     public int? SequencePosition { get; set; }
 
+    /// <summary>
+    /// Where it sat in its plan when it was saved (docs/training.md, Plan history): the plan, the version it was done
+    /// with, and its block and week. Stamped by the server once and kept, so a later change can't rewrite the past.
+    /// </summary>
+    public Guid? PlanId { get; set; }
+
+    public int? PlanVersion { get; set; }
+
+    public int? PlanBlock { get; set; }
+
+    public int? PlanWeek { get; set; }
+
     public DateTimeOffset CreatedAt { get; set; }
 
     public DateTimeOffset UpdatedAt { get; set; }

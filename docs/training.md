@@ -157,6 +157,19 @@ Designed so other kinds of training need no migration later.
 - **Set:** session, exercise, block, order, type (warm-up, working, drop). The measured fields are nullable: reps, kg, RIR, seconds, metres, calories. Plus done-at.
 - Everything is scoped by the caller's `oid`. Sessions are logged offline-first and synced like the rest of the app.
 
+## Plan history (agreed 2026-12-11)
+
+Workout plans step A: a plan is a record over time, so later steps can ask "did the plan work" (block review), mix kinds of training, and use a past plan again.
+
+- **Kinds.** Gym, Hybrid (Hyrox), Cardio and Mobility. One active plan per kind, and they can all run at once on different days. A Cardio plan mixes running, swimming, sport and anything else; sport isn't a kind of its own. Until several plans arrive, one plan is active at a time.
+- **What to log.** A plan sets a default, every set or just the session (time, effort, a note), and any workout can differ. The workout stores an override only when it differs.
+- **Effort.** Easy, Steady and Hard, stored as 1, 5 and 10, so finer steps need no migration.
+- **Versions.** Every save that changes the plan is a version, even one nobody trained with. Versions are never overwritten or collapsed. A version keeps the answers and workouts as JSON with a format number, the day and the place in the sequence it starts at, and why it was made.
+- **Stamps.** A workout done from a plan keeps the plan, the version, the block and the week, stamped by the server when saved and kept after, so a change to the plan never rewrites what was done. The block and week mirror the app's `blockAt` (`PlanRecord.BlockAt`).
+- **Events.** A lighter week taken early, the answer after a break, the end. Blocks aren't events: they're read from the stamps. Undoing a lighter week or a break's answer before it begins removes its event; the versions stay.
+- **Ending.** Ending keeps the plan under Past plans with its versions, events and workouts. Use again starts a new plan from its last version; delete removes a past plan and its history, and its workouts stay without the plan.
+- **Not part of a plan.** A workout done outside a plan will be offered a link (as the planned workout, as an extra, or none). Not linking never drops it from stats or later decisions.
+
 ## Workout numbers (agreed 2026-12-03)
 
 The numbers behind #257 (strength, 1RM, totals), #260 (a richer Workout done) and a new Home card. They are built in steps, each on the last: (1) the numbers, (2) an exercise page, (3) Workout done, (4) the Home card. Step 1 has no screens of its own.

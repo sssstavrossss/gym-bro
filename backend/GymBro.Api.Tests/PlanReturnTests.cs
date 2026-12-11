@@ -116,9 +116,17 @@ public sealed class PlanReturnEndpointTests(ApiFactory factory)
     public async Task Make_a_new_plan_starts_over_from_today_even_with_the_same_answers()
     {
         var (client, ids) = await AwayFromAPlan("plan-return-new");
+        var before = (await Plan(client)).GetProperty("id").GetGuid();
         var made = await client.PutAsJsonAsync("/api/plan", Answers(startOver: true));
-        Assert.Equal(HttpStatusCode.OK, made.StatusCode);
+        // A new plan: the one so far ends, replaced, and stays under Past plans with its workouts.
+        Assert.Equal(HttpStatusCode.Created, made.StatusCode);
         var plan = await made.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.NotEqual(before, plan.GetProperty("id").GetGuid());
+        Assert.Equal(1, plan.GetProperty("version").GetInt32());
+        var past = Assert.Single((await client.GetFromJsonAsync<JsonElement>("/api/plans/past")).EnumerateArray());
+        Assert.Equal(before, past.GetProperty("id").GetGuid());
+        Assert.Equal("replaced", past.GetProperty("endReason").GetString());
+        Assert.Equal(4, past.GetProperty("done").GetInt32());
         Assert.Empty(Ids(plan).Intersect(ids));
         Assert.Equal(JsonValueKind.Null, plan.GetProperty("lastPosition").ValueKind);
         Assert.Equal(DateOnly.FromDateTime(factory.Clock.UtcNow.UtcDateTime), DateOnly.Parse(plan.GetProperty("startDate").GetString()!));
