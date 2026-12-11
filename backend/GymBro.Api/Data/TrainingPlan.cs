@@ -1,14 +1,37 @@
 namespace GymBro.Api.Data;
 
 /// <summary>
-/// A person's training plan: the setup's answers and the workouts made from them, in sequence order
-/// (docs/training.md, Data model). One per person; a new plan replaces it.
+/// A training plan: the setup's answers and the workouts made from them, in sequence order (docs/training.md, Data
+/// model). Plans are kept as a record (Plan history): one is active per kind, and an ended one stays with its versions
+/// (<see cref="TrainingPlanVersion"/>) and events (<see cref="TrainingPlanEvent"/>) until it is deleted.
 /// </summary>
 public sealed class TrainingPlan
 {
     public Guid Id { get; set; }
 
     public string UserId { get; set; } = "";
+
+    /// <summary>Its own name, or null for the split's ("Upper / Lower").</summary>
+    public string? Name { get; set; }
+
+    /// <summary>What it's for, one of <see cref="Training.PlanKinds"/>. One active plan per kind.</summary>
+    public string Kind { get; set; } = Training.PlanKinds.Gym;
+
+    /// <summary>What its workouts log by default, one of <see cref="Training.PlanLogs"/>.</summary>
+    public string Log { get; set; } = Training.PlanLogs.Sets;
+
+    /// <summary>Where it came from, one of <see cref="Training.PlanSources"/>, and the plan it came from, if any.</summary>
+    public string Source { get; set; } = Training.PlanSources.Built;
+
+    public Guid? SourcePlanId { get; set; }
+
+    /// <summary><see cref="Training.PlanStatuses.Active"/> or <see cref="Training.PlanStatuses.Ended"/>.</summary>
+    public string Status { get; set; } = Training.PlanStatuses.Active;
+
+    /// <summary>The person's day it ended, and why (<see cref="Training.PlanEndReasons"/>). Null while active.</summary>
+    public DateOnly? EndedOn { get; set; }
+
+    public string? EndReason { get; set; }
 
     /// <summary>One of <see cref="Training.PlanGoals"/>.</summary>
     public string Goal { get; set; } = Training.PlanGoals.Muscle;

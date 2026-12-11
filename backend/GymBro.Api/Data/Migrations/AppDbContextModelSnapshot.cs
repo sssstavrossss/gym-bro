@@ -1227,9 +1227,17 @@ namespace GymBro.Api.Data.Migrations
                         .HasColumnType("character varying(16)")
                         .HasColumnName("activity");
 
+                    b.PrimitiveCollection<string[]>("BigThree")
+                        .HasColumnType("text[]")
+                        .HasColumnName("big_three");
+
                     b.Property<int>("BirthYear")
                         .HasColumnType("integer")
                         .HasColumnName("birth_year");
+
+                    b.PrimitiveCollection<string[]>("CardLifts")
+                        .HasColumnType("text[]")
+                        .HasColumnName("card_lifts");
 
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
@@ -1238,6 +1246,10 @@ namespace GymBro.Api.Data.Migrations
                     b.Property<DateOnly?>("EaseOffOn")
                         .HasColumnType("date")
                         .HasColumnName("ease_off_on");
+
+                    b.PrimitiveCollection<string[]>("ExerciseRests")
+                        .HasColumnType("text[]")
+                        .HasColumnName("exercise_rests");
 
                     b.PrimitiveCollection<string[]>("FanPages")
                         .HasColumnType("text[]")
@@ -1409,26 +1421,6 @@ namespace GymBro.Api.Data.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("training_cool_down");
 
-                    b.PrimitiveCollection<string[]>("TrainingNumbersHidden")
-                        .HasColumnType("text[]")
-                        .HasColumnName("training_numbers_hidden");
-
-                    b.PrimitiveCollection<string[]>("TrainingNumbersOrder")
-                        .HasColumnType("text[]")
-                        .HasColumnName("training_numbers_order");
-
-                    b.PrimitiveCollection<string[]>("BigThree")
-                        .HasColumnType("text[]")
-                        .HasColumnName("big_three");
-
-                    b.PrimitiveCollection<string[]>("CardLifts")
-                        .HasColumnType("text[]")
-                        .HasColumnName("card_lifts");
-
-                    b.PrimitiveCollection<string[]>("ExerciseRests")
-                        .HasColumnType("text[]")
-                        .HasColumnName("exercise_rests");
-
                     b.PrimitiveCollection<string[]>("TrainingEquipment")
                         .HasColumnType("text[]")
                         .HasColumnName("training_equipment");
@@ -1444,6 +1436,14 @@ namespace GymBro.Api.Data.Migrations
                     b.Property<int?>("TrainingMinutes")
                         .HasColumnType("integer")
                         .HasColumnName("training_minutes");
+
+                    b.PrimitiveCollection<string[]>("TrainingNumbersHidden")
+                        .HasColumnType("text[]")
+                        .HasColumnName("training_numbers_hidden");
+
+                    b.PrimitiveCollection<string[]>("TrainingNumbersOrder")
+                        .HasColumnType("text[]")
+                        .HasColumnName("training_numbers_order");
 
                     b.Property<bool?>("TrainingWarmUp")
                         .HasColumnType("boolean")
@@ -2200,6 +2200,15 @@ namespace GymBro.Api.Data.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("ease_in");
 
+                    b.Property<string>("EndReason")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("end_reason");
+
+                    b.Property<DateOnly?>("EndedOn")
+                        .HasColumnType("date")
+                        .HasColumnName("ended_on");
+
                     b.PrimitiveCollection<string[]>("Equipment")
                         .IsRequired()
                         .HasColumnType("text[]")
@@ -2222,6 +2231,14 @@ namespace GymBro.Api.Data.Migrations
                         .HasColumnType("character varying(16)")
                         .HasColumnName("goal");
 
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasDefaultValue("gym")
+                        .HasColumnName("kind");
+
                     b.Property<int?>("LighterFrom")
                         .HasColumnType("integer")
                         .HasColumnName("lighter_from");
@@ -2230,9 +2247,22 @@ namespace GymBro.Api.Data.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("lighter_week");
 
+                    b.Property<string>("Log")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasDefaultValue("sets")
+                        .HasColumnName("log");
+
                     b.Property<int>("Minutes")
                         .HasColumnType("integer")
                         .HasColumnName("minutes");
+
+                    b.Property<string>("Name")
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("name");
 
                     b.Property<string>("ReturnChoice")
                         .HasMaxLength(16)
@@ -2247,6 +2277,18 @@ namespace GymBro.Api.Data.Migrations
                         .HasColumnType("text")
                         .HasColumnName("return_undo");
 
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasDefaultValue("built")
+                        .HasColumnName("source");
+
+                    b.Property<Guid?>("SourcePlanId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("source_plan_id");
+
                     b.Property<string>("Split")
                         .IsRequired()
                         .HasMaxLength(24)
@@ -2256,6 +2298,14 @@ namespace GymBro.Api.Data.Migrations
                     b.Property<DateOnly>("StartDate")
                         .HasColumnType("date")
                         .HasColumnName("start_date");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasDefaultValue("active")
+                        .HasColumnName("status");
 
                     b.Property<DateTimeOffset>("UpdatedAt")
                         .HasColumnType("timestamp with time zone")
@@ -2283,10 +2333,118 @@ namespace GymBro.Api.Data.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("UserId")
-                        .IsUnique();
+                    b.HasIndex("UserId", "Kind")
+                        .IsUnique()
+                        .HasFilter("status = 'active'");
+
+                    b.HasIndex("UserId", "Status");
 
                     b.ToTable("training_plans", (string)null);
+                });
+
+            modelBuilder.Entity("GymBro.Api.Data.TrainingPlanEvent", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Detail")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("detail");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("kind");
+
+                    b.Property<DateOnly>("On")
+                        .HasColumnType("date")
+                        .HasColumnName("on_date");
+
+                    b.Property<Guid>("PlanId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("plan_id");
+
+                    b.Property<int?>("Position")
+                        .HasColumnType("integer")
+                        .HasColumnName("position");
+
+                    b.Property<string>("UserId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId");
+
+                    b.HasIndex("PlanId", "On");
+
+                    b.ToTable("training_plan_events", (string)null);
+                });
+
+            modelBuilder.Entity("GymBro.Api.Data.TrainingPlanVersion", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Content")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("content");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateOnly>("FromDate")
+                        .HasColumnType("date")
+                        .HasColumnName("from_date");
+
+                    b.Property<int>("FromPosition")
+                        .HasColumnType("integer")
+                        .HasColumnName("from_position");
+
+                    b.Property<int>("Number")
+                        .HasColumnType("integer")
+                        .HasColumnName("number");
+
+                    b.Property<Guid>("PlanId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("plan_id");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("reason");
+
+                    b.Property<string>("UserId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("user_id");
+
+                    b.Property<Guid?>("WorkoutId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("workout_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId");
+
+                    b.HasIndex("PlanId", "Number")
+                        .IsUnique();
+
+                    b.ToTable("training_plan_versions", (string)null);
                 });
 
             modelBuilder.Entity("GymBro.Api.Data.UserNotification", b =>
@@ -2478,6 +2636,22 @@ namespace GymBro.Api.Data.Migrations
                         .HasColumnType("character varying(2000)")
                         .HasColumnName("notes");
 
+                    b.Property<int?>("PlanBlock")
+                        .HasColumnType("integer")
+                        .HasColumnName("plan_block");
+
+                    b.Property<Guid?>("PlanId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("plan_id");
+
+                    b.Property<int?>("PlanVersion")
+                        .HasColumnType("integer")
+                        .HasColumnName("plan_version");
+
+                    b.Property<int?>("PlanWeek")
+                        .HasColumnType("integer")
+                        .HasColumnName("plan_week");
+
                     b.Property<Guid?>("PlanWorkoutId")
                         .HasColumnType("uuid")
                         .HasColumnName("plan_workout_id");
@@ -2507,6 +2681,8 @@ namespace GymBro.Api.Data.Migrations
                         .HasColumnName("user_id");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("PlanId");
 
                     b.HasIndex("UserId", "LocalDate");
 
@@ -2761,6 +2937,24 @@ namespace GymBro.Api.Data.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("GymBro.Api.Data.TrainingPlanEvent", b =>
+                {
+                    b.HasOne("GymBro.Api.Data.TrainingPlan", null)
+                        .WithMany()
+                        .HasForeignKey("PlanId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("GymBro.Api.Data.TrainingPlanVersion", b =>
+                {
+                    b.HasOne("GymBro.Api.Data.TrainingPlan", null)
+                        .WithMany()
+                        .HasForeignKey("PlanId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("GymBro.Api.Data.UserNotification", b =>
                 {
                     b.HasOne("GymBro.Api.Data.AppUser", null)
@@ -2796,6 +2990,11 @@ namespace GymBro.Api.Data.Migrations
 
             modelBuilder.Entity("GymBro.Api.Data.WorkoutSession", b =>
                 {
+                    b.HasOne("GymBro.Api.Data.TrainingPlan", null)
+                        .WithMany()
+                        .HasForeignKey("PlanId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.HasOne("GymBro.Api.Data.AppUser", null)
                         .WithMany()
                         .HasForeignKey("UserId")

@@ -53,6 +53,10 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
 
     public DbSet<TrainingPlan> TrainingPlans => Set<TrainingPlan>();
 
+    public DbSet<TrainingPlanVersion> TrainingPlanVersions => Set<TrainingPlanVersion>();
+
+    public DbSet<TrainingPlanEvent> TrainingPlanEvents => Set<TrainingPlanEvent>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         var user = modelBuilder.Entity<AppUser>();
@@ -695,11 +699,17 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
         session.Property(w => w.Notes).HasColumnName("notes").HasMaxLength(2000);
         session.Property(w => w.PlanWorkoutId).HasColumnName("plan_workout_id");
         session.Property(w => w.SequencePosition).HasColumnName("sequence_position");
+        session.Property(w => w.PlanId).HasColumnName("plan_id");
+        session.Property(w => w.PlanVersion).HasColumnName("plan_version");
+        session.Property(w => w.PlanBlock).HasColumnName("plan_block");
+        session.Property(w => w.PlanWeek).HasColumnName("plan_week");
         session.Property(w => w.CreatedAt).HasColumnName("created_at");
         session.Property(w => w.UpdatedAt).HasColumnName("updated_at");
         session.Property(w => w.Blocks).HasColumnName("blocks").HasColumnType("jsonb").HasDefaultValueSql("'[]'::jsonb");
         session.HasIndex(w => new { w.UserId, w.LocalDate });
         session.HasOne<AppUser>().WithMany().HasForeignKey(w => w.UserId).OnDelete(DeleteBehavior.Cascade);
+        session.HasIndex(w => w.PlanId);
+        session.HasOne<TrainingPlan>().WithMany().HasForeignKey(w => w.PlanId).OnDelete(DeleteBehavior.SetNull);
         session.HasMany(w => w.Sets).WithOne().HasForeignKey(s => s.SessionId).OnDelete(DeleteBehavior.Cascade);
 
         var set = modelBuilder.Entity<WorkoutSet>();
@@ -727,6 +737,14 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
         plan.HasKey(p => p.Id);
         plan.Property(p => p.Id).HasColumnName("id").ValueGeneratedNever();
         plan.Property(p => p.UserId).HasColumnName("user_id").HasMaxLength(64);
+        plan.Property(p => p.Name).HasColumnName("name").HasMaxLength(80);
+        plan.Property(p => p.Kind).HasColumnName("kind").HasMaxLength(16).HasDefaultValue("gym");
+        plan.Property(p => p.Log).HasColumnName("log").HasMaxLength(16).HasDefaultValue("sets");
+        plan.Property(p => p.Source).HasColumnName("source").HasMaxLength(16).HasDefaultValue("built");
+        plan.Property(p => p.SourcePlanId).HasColumnName("source_plan_id");
+        plan.Property(p => p.Status).HasColumnName("status").HasMaxLength(16).HasDefaultValue("active");
+        plan.Property(p => p.EndedOn).HasColumnName("ended_on");
+        plan.Property(p => p.EndReason).HasColumnName("end_reason").HasMaxLength(16);
         plan.Property(p => p.Goal).HasColumnName("goal").HasMaxLength(16);
         plan.Property(p => p.Weekdays).HasColumnName("weekdays").HasColumnType("integer[]");
         plan.Property(p => p.Minutes).HasColumnName("minutes");
@@ -747,7 +765,41 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
         plan.Property(p => p.Workouts).HasColumnName("workouts").HasColumnType("jsonb");
         plan.Property(p => p.CreatedAt).HasColumnName("created_at");
         plan.Property(p => p.UpdatedAt).HasColumnName("updated_at");
-        plan.HasIndex(p => p.UserId).IsUnique();
+        // One active plan per kind; ended plans stay as the record (docs/training.md, Plan history).
+        plan.HasIndex(p => new { p.UserId, p.Kind }).IsUnique().HasFilter("status = 'active'");
+        plan.HasIndex(p => new { p.UserId, p.Status });
         plan.HasOne<AppUser>().WithMany().HasForeignKey(p => p.UserId).OnDelete(DeleteBehavior.Cascade);
+
+        var version = modelBuilder.Entity<TrainingPlanVersion>();
+        version.ToTable("training_plan_versions");
+        version.HasKey(v => v.Id);
+        version.Property(v => v.Id).HasColumnName("id").ValueGeneratedNever();
+        version.Property(v => v.PlanId).HasColumnName("plan_id");
+        version.Property(v => v.UserId).HasColumnName("user_id").HasMaxLength(64);
+        version.Property(v => v.Number).HasColumnName("number");
+        version.Property(v => v.FromDate).HasColumnName("from_date");
+        version.Property(v => v.FromPosition).HasColumnName("from_position");
+        version.Property(v => v.Reason).HasColumnName("reason").HasMaxLength(16);
+        version.Property(v => v.WorkoutId).HasColumnName("workout_id");
+        version.Property(v => v.Content).HasColumnName("content").HasColumnType("jsonb");
+        version.Property(v => v.CreatedAt).HasColumnName("created_at");
+        version.HasIndex(v => new { v.PlanId, v.Number }).IsUnique();
+        version.HasIndex(v => v.UserId);
+        version.HasOne<TrainingPlan>().WithMany().HasForeignKey(v => v.PlanId).OnDelete(DeleteBehavior.Cascade);
+
+        var planEvent = modelBuilder.Entity<TrainingPlanEvent>();
+        planEvent.ToTable("training_plan_events");
+        planEvent.HasKey(e => e.Id);
+        planEvent.Property(e => e.Id).HasColumnName("id").ValueGeneratedNever();
+        planEvent.Property(e => e.PlanId).HasColumnName("plan_id");
+        planEvent.Property(e => e.UserId).HasColumnName("user_id").HasMaxLength(64);
+        planEvent.Property(e => e.Kind).HasColumnName("kind").HasMaxLength(16);
+        planEvent.Property(e => e.On).HasColumnName("on_date");
+        planEvent.Property(e => e.Position).HasColumnName("position");
+        planEvent.Property(e => e.Detail).HasColumnName("detail").HasMaxLength(32);
+        planEvent.Property(e => e.CreatedAt).HasColumnName("created_at");
+        planEvent.HasIndex(e => new { e.PlanId, e.On });
+        planEvent.HasIndex(e => e.UserId);
+        planEvent.HasOne<TrainingPlan>().WithMany().HasForeignKey(e => e.PlanId).OnDelete(DeleteBehavior.Cascade);
     }
 }

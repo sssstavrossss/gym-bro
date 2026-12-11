@@ -431,10 +431,12 @@ public static class ProfileEndpoints
 
             training.SaveTo(profile);
             // The plan takes the warm-up and cool-down switches at once; the rest waits for Update plan.
-            if (await db.TrainingPlans.FirstOrDefaultAsync(row => row.UserId == profile.UserId, cancellationToken) is { } plan
+            if (await db.TrainingPlans.Active().FirstOrDefaultAsync(row => row.UserId == profile.UserId, cancellationToken) is { } plan
                 && Mobility.Follow(plan, training, ExerciseCatalog.Current))
             {
                 plan.UpdatedAt = clock.GetUtcNow();
+                var today = await ProgressEndpoints.TodayAsync(profile.UserId, db, clock, cancellationToken);
+                await PlanRecord.SnapshotAsync(db, plan, PlanVersionReasons.Answers, today, await PlanRecord.NextPositionAsync(db, plan, cancellationToken), plan.UpdatedAt, cancellationToken);
             }
         }
 

@@ -168,7 +168,7 @@ public static class ExerciseEndpoints
         }
 
         var userId = Caller.Id(principal);
-        var plan = await db.TrainingPlans.AsNoTracking()
+        var plan = await db.TrainingPlans.AsNoTracking().Active()
             .Where(row => row.UserId == userId)
             .Select(row => new { row.Equipment, row.GoEasy })
             .FirstOrDefaultAsync(cancellationToken);
