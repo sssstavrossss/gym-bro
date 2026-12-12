@@ -76,7 +76,8 @@ test("a Cardio plan from scratch runs beside the gym plan, Up next counts its we
   await first.locator('[data-scratch-chip="Ride"]').click();
   await expect(first.locator("[data-scratch-workout-name]")).toHaveValue("Ride");
   await expect(first.locator('[data-scratch-chip="Ride"]')).toHaveAttribute("aria-pressed", "true");
-  expect(await gap()).toBe(before);
+  // Within half a pixel: a sheet on a fractional offset measures 116.00006 one time and 116 the next; a wrap is a whole row.
+  expect(await gap()).toBeCloseTo(before, 0);
   // An empty name stops Start.
   await first.locator("[data-scratch-workout-name]").fill("");
   await expect(sheet.locator("[data-scratch-save]")).toBeDisabled();
