@@ -1821,6 +1821,12 @@ export interface WorkoutResponse {
   sequencePosition: number | null;
   updatedAt: string;
   sets: SavedSet[];
+  /** How it felt: 1, 5 or 10, or null. Missing from a copy kept before it was added. */
+  effort?: number | null;
+  /** For a free workout: "instead", "extra" or "none" (lib/workoutLog.ts). */
+  planLink?: string | null;
+  /** The plan it was done in (or counts for, as an extra). */
+  plan?: { id: string; version: number | null; block: number | null; week: number | null } | null;
   /** Blocks done on the clock, with their scores (lib/timed.ts). Missing from a workout saved before they existed. */
   blocks?: TimedBlockBody[];
 }
@@ -1909,6 +1915,10 @@ export interface WorkoutSummary {
   volumeKg: number;
   /** Distance covered (README → Workouts). Missing from copies kept before it was added. */
   metres?: number;
+  /** How it felt, and the plan answer (lib/workoutLog.ts). Missing from copies kept before they were added. */
+  effort?: number | null;
+  planLink?: string | null;
+  plan?: { id: string } | null;
 }
 
 /** Workouts from one date through another (up to 366 days), newest first. Kept for offline use. */
@@ -1973,11 +1983,20 @@ export async function deletePlanReturn(planId: string): Promise<Plan> {
 }
 
 /** Saves one plan workout as edited by hand; the whole plan comes back. */
-export async function putPlanWorkout(id: string, exercises: PlanExercise[], name?: string): Promise<Plan> {
+export async function putPlanWorkout(id: string, exercises: PlanExercise[], name?: string, log?: { log: "sets" | "session"; sessionMinutes?: number | null }): Promise<Plan> {
   return jsonOrThrow(await request(`/api/plan/workouts/${encodeURIComponent(id)}`, {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ exercises, name }),
+    body: JSON.stringify({ exercises, name, log: log?.log, sessionMinutes: log?.sessionMinutes ?? undefined }),
+  }));
+}
+
+/** What the plan's workouts log unless one says otherwise (a new version). The plan comes back. */
+export async function putPlanLog(planId: string, log: "sets" | "session"): Promise<Plan> {
+  return jsonOrThrow(await request(`/api/plan/log${planQuery(planId)}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ log }),
   }));
 }
 

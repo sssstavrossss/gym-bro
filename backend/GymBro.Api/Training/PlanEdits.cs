@@ -2,7 +2,11 @@ namespace GymBro.Api.Training;
 
 /// <summary>A plan workout's exercises as the editor sends them (docs/training.md, phase 5).</summary>
 /// <param name="Name">A new name, or null to keep it.</param>
-public sealed record PlanWorkoutRequest(IReadOnlyList<PlanExerciseRequest>? Exercises, string? Name = null);
+/// <summary>A plan workout edited by hand. <see cref="Log"/> and <see cref="SessionMinutes"/> left out keep what it has.</summary>
+public sealed record PlanWorkoutRequest(IReadOnlyList<PlanExerciseRequest>? Exercises, string? Name = null, string? Log = null, int? SessionMinutes = null);
+
+/// <summary>What a whole plan logs (<see cref="PlanLogs"/>).</summary>
+public sealed record PlanLogRequest(string? Log);
 
 public sealed record PlanExerciseRequest(
     string? ExerciseId,
@@ -47,6 +51,32 @@ public static class PlanEdits
     public static readonly string BadClock = $"An EMOM or AMRAP runs for 1 to {TimedBlocks.MaxMinutes} minutes; for time has no minutes.";
 
     /// <summary>The name to store: the new one trimmed, or the current one when none is sent.</summary>
+    public const int MinSessionMinutes = 5;
+    public const int MaxSessionMinutes = 600;
+    public const string UnknownLog = "A plan logs every set (\"sets\") or just the session (\"session\").";
+    public const string BadSessionMinutes = "The usual time is 5 to 600 minutes.";
+
+    public static bool IsLog(string? log) => log is PlanLogs.Sets or PlanLogs.Session;
+
+    /// <summary>
+    /// A workout's own way to log: left out keeps <paramref name="current"/>; the plan's own way is stored as null, so
+    /// the workout follows the plan if that changes.
+    /// </summary>
+    public static (string? Log, string? Error) CheckLog(string? requested, string? current, string planLog)
+    {
+        if (requested is null)
+        {
+            return (current == planLog ? null : current, null);
+        }
+
+        if (!IsLog(requested))
+        {
+            return (null, UnknownLog);
+        }
+
+        return (requested == planLog ? null : requested, null);
+    }
+
     public static (string? Name, string? Error) CheckName(string? name, string current)
     {
         if (name is null)

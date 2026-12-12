@@ -191,10 +191,10 @@ public static class ExportTables
     /// <summary>One row per set, with its workout's columns repeated. A workout with no sets still gets a row.</summary>
     private static ExportTable Workouts(List<WorkoutSession> sessions) => new(
         "workouts",
-        ["date", "workout", "kind", "status", "started_at", "ended_at", "notes", "set", "exercise", "type", "reps", "kg", "rir", "seconds", "metres", "calories", "done_at"],
+        ["date", "workout", "kind", "status", "started_at", "ended_at", "notes", "effort", "set", "exercise", "type", "reps", "kg", "rir", "seconds", "metres", "calories", "done_at"],
         [.. sessions.SelectMany(session =>
         {
-            object?[] head = [session.LocalDate, session.Name, session.Kind, session.Status, session.StartedAt?.ToString("O"), session.EndedAt?.ToString("O"), session.Notes];
+            object?[] head = [session.LocalDate, session.Name, session.Kind, session.Status, session.StartedAt?.ToString("O"), session.EndedAt?.ToString("O"), session.Notes, session.Effort];
             var sets = session.Sets.OrderBy(row => row.Position).ToList();
             return sets.Count == 0
                 ? [[.. head, null, null, null, null, null, null, null, null, null, null]]

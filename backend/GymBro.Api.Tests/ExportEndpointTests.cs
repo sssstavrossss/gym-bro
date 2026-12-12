@@ -64,9 +64,9 @@ public sealed class ExportEndpointTests(ApiFactory factory)
             Lines(zip, "descriptions.csv"));
         Assert.Equal(
             [
-                "date,workout,kind,status,started_at,ended_at,notes,set,exercise,type,reps,kg,rir,seconds,metres,calories,done_at",
-                "2026-10-24,Fictional legs,strength,done,,,,1,barbell-squat,warmup,10,40,,,,,2026-10-24T17:00:00.0000000+00:00",
-                "2026-10-24,Fictional legs,strength,done,,,,2,barbell-squat,working,8,82.5,2,,,,2026-10-24T17:05:00.0000000+00:00",
+                "date,workout,kind,status,started_at,ended_at,notes,effort,set,exercise,type,reps,kg,rir,seconds,metres,calories,done_at",
+                "2026-10-24,Fictional legs,strength,done,,,,,1,barbell-squat,warmup,10,40,,,,,2026-10-24T17:00:00.0000000+00:00",
+                "2026-10-24,Fictional legs,strength,done,,,,,2,barbell-squat,working,8,82.5,2,,,,2026-10-24T17:05:00.0000000+00:00",
             ],
             Lines(zip, "workouts.csv"));
         var everything = string.Concat(zip.Entries.Select(Read));

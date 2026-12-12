@@ -671,7 +671,7 @@ watch(() => showTools.value, (on) => { if (!on) carrying.value = false; });
 
     <WorkoutDone v-if="doneDraft" :key="doneDraft.id" :draft="doneDraft" :live="showSummary" :waiting="showSummary && waiting" @log-food="logFood">
       <!-- From History, the workout as it went, only to look at; Edit changes it. -->
-      <section v-if="reviewing && past" class="col" aria-labelledby="done-timeline" data-done-timeline>
+      <section v-if="reviewing && past && past.draft.exercises.length" class="col" aria-labelledby="done-timeline" data-done-timeline>
         <h3 id="done-timeline" class="t-label c2 m0 sect">Timeline</h3>
         <CappedList :max-height="timelineCap" class="tlbox" data-done-timeline-box>
           <WorkoutTimeline

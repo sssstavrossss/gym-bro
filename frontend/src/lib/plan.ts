@@ -38,6 +38,10 @@ export interface PlanWorkout {
   /** Dynamic moves before its exercises and stretches after, when the plan has them on; null when off. */
   warmUp?: PlanExercise[] | null;
   coolDown?: PlanExercise[] | null;
+  /** Its own way to log, kept only when it differs from the plan's (lib/workoutLog.ts); null follows the plan. */
+  log?: "sets" | "session" | null;
+  /** Just the session's usual time, in minutes; null for `minutes`. */
+  sessionMinutes?: number | null;
 }
 
 /** The setup's answers, as `PUT /api/plan` takes them. Null takes the server's default. */
@@ -100,6 +104,8 @@ export interface Plan {
   name?: string | null;
   /** The latest version (docs/training.md, Plan history). */
   version?: number;
+  /** What its workouts log unless one says otherwise: every set or just the session. Absent from an older server: sets. */
+  log?: "sets" | "session";
 }
 
 /** How to go on after a break, as the server keeps it. */

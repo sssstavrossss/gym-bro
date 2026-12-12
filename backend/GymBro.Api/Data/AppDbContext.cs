@@ -697,6 +697,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
         session.Property(w => w.StartedAt).HasColumnName("started_at");
         session.Property(w => w.EndedAt).HasColumnName("ended_at");
         session.Property(w => w.Notes).HasColumnName("notes").HasMaxLength(2000);
+        session.Property(w => w.Effort).HasColumnName("effort");
+        session.Property(w => w.PlanLink).HasColumnName("plan_link").HasMaxLength(8);
         session.Property(w => w.PlanWorkoutId).HasColumnName("plan_workout_id");
         session.Property(w => w.SequencePosition).HasColumnName("sequence_position");
         session.Property(w => w.PlanId).HasColumnName("plan_id");

@@ -2612,6 +2612,10 @@ namespace GymBro.Api.Data.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
 
+                    b.Property<short?>("Effort")
+                        .HasColumnType("smallint")
+                        .HasColumnName("effort");
+
                     b.Property<DateTimeOffset?>("EndedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("ended_at");
@@ -2643,6 +2647,11 @@ namespace GymBro.Api.Data.Migrations
                     b.Property<Guid?>("PlanId")
                         .HasColumnType("uuid")
                         .HasColumnName("plan_id");
+
+                    b.Property<string>("PlanLink")
+                        .HasMaxLength(8)
+                        .HasColumnType("character varying(8)")
+                        .HasColumnName("plan_link");
 
                     b.Property<int?>("PlanVersion")
                         .HasColumnType("integer")

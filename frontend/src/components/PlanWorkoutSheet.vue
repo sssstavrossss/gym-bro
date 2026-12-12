@@ -3,9 +3,12 @@ import { computed, ref, watch } from "vue";
 import BottomSheet from "./BottomSheet.vue";
 import ExerciseBrowser from "./ExerciseBrowser.vue";
 import Icon from "./Icon.vue";
+import NumberField from "./NumberField.vue";
+import Segmented from "./Segmented.vue";
 import SwapList from "./SwapList.vue";
 import type { PlanExercise } from "../lib/plan";
-import { clockLabel, prescription } from "../lib/plan";
+import { clockLabel, planName, prescription } from "../lib/plan";
+import { logNote, logOf, planLog, PLAN_LOGS, sessionMinutes, type PlanLog } from "../lib/workoutLog";
 import {
   defaultPrescription,
   estimateMinutes,
@@ -43,12 +46,18 @@ const openIndex = ref<number | null>(null);
 const view = ref<"edit" | "add" | "swap">("edit");
 const swapIndex = ref<number | null>(null);
 const name = ref("");
+/** What this workout logs (docs/training.md → Logging and links): the plan's way, or its own. */
+const log = ref<PlanLog>("sets");
+/** A just-the-session workout's usual time, as typed. */
+const minutesText = ref("");
 
 watch(open, (shown) => {
   if (!shown) return;
   void loadExercises();
   list.value = (source.value?.exercises ?? []).map((item) => ({ ...item }));
   name.value = source.value?.name ?? "";
+  log.value = owner.value && source.value ? logOf(owner.value, source.value) : "sets";
+  minutesText.value = source.value ? String(sessionMinutes(source.value)) : "";
   openIndex.value = null;
   view.value = "edit";
   swapIndex.value = null;
@@ -66,8 +75,19 @@ const summary = computed(() => {
 /** The name as it will be saved: spaces tidied, empty not allowed. */
 const cleanName = computed(() => name.value.trim().replace(/\s+/g, " "));
 const renamed = computed(() => !!source.value && cleanName.value !== source.value.name);
-const changed = computed(() => !!source.value && (renamed.value || !sameExercises(list.value, source.value.exercises)));
-const canSave = computed(() => changed.value && list.value.length > 0 && cleanName.value.length > 0 && !plan.saving);
+const ownerName = computed(() => (owner.value ? planName(owner.value) : "The plan"));
+const logLine = computed(() => logNote(ownerName.value, owner.value ? planLog(owner.value) : "sets", log.value));
+/** The usual time as a whole number of minutes, or null while the field is blank or out of range. */
+const typedMinutes = computed(() => {
+  const value = Math.round(Number(minutesText.value));
+  return minutesText.value.trim() && value >= 5 && value <= 600 ? value : null;
+});
+const logChanged = computed(() => !!owner.value && !!source.value && log.value !== logOf(owner.value, source.value));
+const minutesChanged = computed(() => log.value === "session" && !!source.value && typedMinutes.value !== null && typedMinutes.value !== sessionMinutes(source.value));
+const changed = computed(() => !!source.value && (renamed.value || logChanged.value || minutesChanged.value || !sameExercises(list.value, source.value.exercises)));
+const canSave = computed(() =>
+  changed.value && list.value.length > 0 && cleanName.value.length > 0 && (log.value === "sets" || typedMinutes.value !== null) && !plan.saving,
+);
 const title = computed(() => {
   if (view.value === "add") return "Add exercise";
   if (view.value === "swap" && swapIndex.value != null) return `Swap ${nameOf(list.value[swapIndex.value]?.exerciseId ?? "")}`;
@@ -134,7 +154,10 @@ function swapTo(id: string) {
 async function save() {
   const current = source.value;
   if (!current || !canSave.value) return;
-  const error = await savePlanWorkout(current.id, list.value, renamed.value ? cleanName.value : undefined);
+  const way = logChanged.value || minutesChanged.value
+    ? { log: log.value, sessionMinutes: minutesChanged.value ? typedMinutes.value : undefined }
+    : undefined;
+  const error = await savePlanWorkout(current.id, list.value, renamed.value ? cleanName.value : undefined, way);
   if (error) {
     toastError(error);
     return;
@@ -175,8 +198,18 @@ function back() {
         <span class="t-label c2">Name</span>
         <input v-model="name" class="t-body grow nfield" type="text" :maxlength="MAX_NAME" autocomplete="off" enterkeyhint="done" aria-label="Workout name" data-no-autofocus data-plan-workout-name />
       </label>
+      <section class="col g8" data-plan-workout-log>
+        <h3 class="t-label c2 m0">What to log</h3>
+        <Segmented v-model="log" label="What to log" :options="PLAN_LOGS" />
+        <span class="t-capn c2 note2" data-plan-workout-log-note>{{ logLine }}</span>
+      </section>
+      <div v-if="log === 'session'" class="row frow" data-plan-workout-minutes>
+        <span class="t-body c2 grow">Usual time</span>
+        <span class="field t-body mfield"><NumberField v-model="minutesText" class="bare grow t-body" dial="session.minutes" label="Usual time in minutes" :min="5" :max="600" /><span class="c2">min</span></span>
+      </div>
+      <p v-if="log === 'session'" class="t-capn c2 m0">The exercises stay here as a guide. Log it asks only for the time and how it felt.</p>
       <p v-if="!list.length" class="t-label c2 m0" data-plan-workout-empty>No exercises yet. Add the first one, then set its sets, reps and rest.</p>
-      <p v-else class="t-capn c2 m0">Changes apply from the next time you start this workout.<template v-if="owner?.split !== 'custom'"> Remaking the plan from its answers puts back the suggested exercises.</template></p>
+      <p v-else-if="log === 'sets'" class="t-capn c2 m0">Changes apply from the next time you start this workout.<template v-if="owner?.split !== 'custom'"> Remaking the plan from its answers puts back the suggested exercises.</template></p>
       <ol class="col list" aria-label="Exercises">
         <li v-for="(item, index) in list" :key="item.exerciseId" class="card inset pe" :data-plan-exercise="item.exerciseId" :data-open="openIndex === index ? '' : undefined">
           <button type="button" class="row phead" :aria-expanded="openIndex === index" @click="openIndex = openIndex === index ? null : index">
@@ -270,6 +303,12 @@ function back() {
 .pe .acts { gap: var(--space-s); flex-wrap: nowrap; }
 .pe .acts .ends { gap: var(--space-s); margin-left: auto; flex-wrap: nowrap; }
 .addbtn { align-self: flex-start; }
+.g8 { gap: var(--space-xs); }
+/* Two lines kept, so switching the way doesn't move the exercises (DESIGN.md → no layout jumps). */
+.note2 { min-height: calc(2 * 1.4em); }
+.frow { gap: var(--space-xs); flex-wrap: nowrap; align-items: center; min-height: var(--control-hit); }
+.mfield { display: flex; align-items: center; gap: var(--space-xs); width: 7.5em; flex: none; }
+.mfield :deep(input), .mfield :deep(.npick) { text-align: right; }
 .field .nfield { min-width: 0; text-align: right; }
 .body .field.row { flex-wrap: nowrap; gap: var(--space-s); }
 </style>

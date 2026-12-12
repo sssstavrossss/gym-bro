@@ -24,6 +24,9 @@ public sealed record PlanExercise(
 /// <paramref name="Edited"/> is set once its exercises were changed by hand; remaking the plan drops that.
 /// <paramref name="WarmUp"/> and <paramref name="CoolDown"/> are its mobility moves before and stretches after, when
 /// the plan has them on (<see cref="Mobility"/>); they're made from its exercises, so an edit makes them again.
+/// <paramref name="Log"/> is the workout's own way to log (<see cref="PlanLogs"/>), kept only when it differs from
+/// the plan's; null follows the plan. <paramref name="SessionMinutes"/> is the usual time logged when it's just the
+/// session, null for <paramref name="Minutes"/>.
 /// </summary>
 public sealed record PlanWorkout(
     Guid Id,
@@ -32,7 +35,9 @@ public sealed record PlanWorkout(
     IReadOnlyList<PlanExercise> Exercises,
     bool Edited = false,
     IReadOnlyList<PlanExercise>? WarmUp = null,
-    IReadOnlyList<PlanExercise>? CoolDown = null);
+    IReadOnlyList<PlanExercise>? CoolDown = null,
+    string? Log = null,
+    int? SessionMinutes = null);
 
 /// <summary>
 /// Builds a plan from the setup's answers with fixed rules, no AI (docs/training.md, Rules). The split gives the

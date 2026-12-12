@@ -35,6 +35,7 @@ import {
   type WorkoutPart,
 } from "../lib/workout";
 import { targetOf, weekSets, type PlanExercise, type UpNext } from "../lib/plan";
+import { sessionTimes, type PlanLink } from "../lib/workoutLog";
 import type { RepeatSource } from "../lib/train";
 import { loadStep, loadTargetOf, suggestLoad, suggestMore, type EaseFrom, type LoadSuggestion, type LoadTarget, type MoreSuggestion } from "../lib/progression";
 import { newBests, type NewBest } from "../lib/records";
@@ -232,6 +233,89 @@ export async function skipPlanWorkout(next: UpNext): Promise<{ id: string } | { 
   }
   refresh();
   return { id: skipped.id };
+}
+
+export const LOG_OFFLINE_NOTE = "Saved on this phone. It goes to your account when you're back online.";
+
+/**
+ * Log it (docs/training.md, Logging and links): a just-the-session plan workout, saved with no sets: its day, its
+ * length, how it felt and a note. Offline it waits on the phone like a finished workout, and the plan moves on.
+ */
+export async function logSession(
+  next: UpNext,
+  kind: string,
+  input: { date: string; minutes: number; effort: number | null; notes: string },
+  now = new Date(),
+): Promise<{ id: string; waiting: boolean } | { error: string }> {
+  const logged: DraftWorkout = {
+    id: newId(), date: input.date, ...sessionTimes(input.date, today(), input.minutes, now), name: next.workout.name, exercises: [],
+    restEndsAt: null, restFor: 0, plan: { workoutId: next.workout.id, position: next.position }, kind, effort: input.effort, notes: input.notes.trim() || null,
+  };
+  try {
+    await putWorkout(logged.id, toRequest(logged, deviceTimeZone()));
+  } catch (error) {
+    if (error instanceof ApiError) return { error: error.message };
+    workout.pending = [...workout.pending, logged];
+    writeJson(pendingKey(), workout.pending);
+    return { id: logged.id, waiting: true };
+  }
+  refresh();
+  return { id: logged.id, waiting: false };
+}
+
+/** Undo for Log it: gone from the phone if it was waiting there, else from the account. */
+export async function unlogSession(id: string): Promise<boolean> {
+  if (workout.pending.some((item) => item.id === id)) {
+    workout.pending = workout.pending.filter((item) => item.id !== id);
+    writeJson(pendingKey(), workout.pending);
+    return true;
+  }
+  return unskipPlanWorkout(id);
+}
+
+/**
+ * Workout done's own changes, saved as they're made: how it felt, the note, and how a free workout counts for a
+ * plan. The workout is sent whole again (its id keeps it one); one waiting on the phone is changed there.
+ * Returns null when saved (or waiting), else what the server said.
+ */
+export async function changeDone(draft: DraftWorkout, change: Partial<Pick<DraftWorkout, "effort" | "notes" | "planLink" | "linkPlanId" | "plan" | "name">>): Promise<string | null> {
+  Object.assign(draft, change);
+  if (workout.summary?.id === draft.id) save();
+  if (workout.pending.some((item) => item.id === draft.id)) {
+    workout.pending = workout.pending.map((item) => (item.id === draft.id ? { ...item, ...change } : item));
+    writeJson(pendingKey(), workout.pending);
+    return null;
+  }
+  try {
+    await putWorkout(draft.id, toRequest(dropUndone(draft), deviceTimeZone()));
+  } catch (error) {
+    if (error instanceof ApiError) return error.message;
+    workout.pending = [...workout.pending, dropUndone(draft)];
+    writeJson(pendingKey(), workout.pending);
+    return null;
+  }
+  refresh();
+  return null;
+}
+
+/**
+ * Count it for a plan: as the plan's next workout (`next`), as an extra for `planId`, or for none; null takes the
+ * answer back (as if never asked). Returns the change to undo it with, and what went wrong if anything.
+ */
+export async function linkDone(
+  draft: DraftWorkout,
+  link: PlanLink | null,
+  planId: string | null,
+  next: UpNext | null,
+): Promise<{ undo: Parameters<typeof changeDone>[1]; error: string | null }> {
+  const undo = { planLink: draft.planLink ?? null, linkPlanId: draft.linkPlanId ?? null, plan: draft.plan ?? null, name: draft.name };
+  // Counted as the plan's workout, it takes its place in the sequence, and its name when it has none of its own.
+  const counted = draft.planLink === "instead" ? draft.plan : null;
+  const change: Parameters<typeof changeDone>[1] =
+    link === "instead" && next
+      ? { planLink: "instead", linkPlanId: null, plan: counted ?? { workoutId: next.workout.id, position: next.position }, name: draft.name ?? next.workout.name }
+      : { planLink: link === "instead" ? null : link, linkPlanId: link === "extra" ? planId : null, plan: null };
+  return { undo, error: await changeDone(draft, change) };
 }
 
 /** Undo for Skip. */
@@ -1104,8 +1188,9 @@ export async function openPast(id: string, review = false): Promise<boolean> {
   try {
     const saved = await getWorkout(id);
     const draft = fromSaved(saved);
-    // A skipped one has nothing to sum up: it opens to edit, where ticking sets saves it as done.
-    const summed = review && draft.exercises.length > 0;
+    // A skipped one has nothing to sum up: it opens to edit, where ticking sets saves it as done. Just the session
+    // (done, no sets) opens on its summary: its time, how it felt and its note.
+    const summed = review && (draft.exercises.length > 0 || !draft.skipped);
     // The summary opens whole: each exercise's numbers first, all at once (kept for offline, like the exercise page).
     const before = summed ? await pastBefore(draft) : undefined;
     workout.past = { draft, isNew: false, review: summed, before };

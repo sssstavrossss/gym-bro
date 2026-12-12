@@ -115,6 +115,7 @@ public static class PlanEndpoints
         api.MapPost("/plan/preview", Preview);
         api.MapPut("/plan", Put);
         api.MapPut("/plan/workouts/{id:guid}", PutWorkout);
+        api.MapPut("/plan/log", PutLog);
         api.MapPut("/plan/lighter", PutLighter);
         api.MapDelete("/plan/lighter", DeleteLighter);
         api.MapPut("/plan/return", PutReturn);
@@ -280,6 +281,9 @@ public static class PlanEndpoints
             plan.LighterFrom = null;
         }
 
+        // A kept workout keeps its own way to log and its usual time.
+        var logs = current.ToDictionary(item => item.Id);
+        workouts = [.. workouts.Select(item => logs.TryGetValue(item.Id, out var was) ? item with { Log = was.Log, SessionMinutes = was.SessionMinutes } : item)];
         if (startOver)
         {
             workouts = PlanReturns.Renewed(workouts);
@@ -340,12 +344,77 @@ public static class PlanEndpoints
             return ApiResults.Error(nameError!);
         }
 
+        var (log, logError) = PlanEdits.CheckLog(body.Log, workouts[index].Log, plan.Log);
+        if (logError is not null)
+        {
+            return ApiResults.Error(logError);
+        }
+
+        if (body.SessionMinutes is < PlanEdits.MinSessionMinutes or > PlanEdits.MaxSessionMinutes)
+        {
+            return ApiResults.Error(PlanEdits.BadSessionMinutes);
+        }
+
         // Its warm-up and cool-down follow the new exercises.
-        workouts[index] = Mobility.Attach(workouts[index] with { Name = name, Exercises = exercises, Minutes = PlanGenerator.Minutes(exercises, plan.Minutes), Edited = true }, PlanRules.AnswersOf(plan), ExerciseCatalog.Current);
+        workouts[index] = Mobility.Attach(
+            workouts[index] with
+            {
+                Name = name,
+                Exercises = exercises,
+                Minutes = PlanGenerator.Minutes(exercises, plan.Minutes),
+                Edited = true,
+                Log = log,
+                SessionMinutes = body.SessionMinutes ?? workouts[index].SessionMinutes,
+            },
+            PlanRules.AnswersOf(plan),
+            ExerciseCatalog.Current);
         plan.Workouts = PlanWorkouts.Serialize(workouts);
         plan.UpdatedAt = clock.GetUtcNow();
         var today = await ProgressEndpoints.TodayAsync(userId, db, clock, cancellationToken);
         await PlanRecord.SnapshotAsync(db, plan, PlanVersionReasons.Workout, today, await NextPositionAsync(db, plan, cancellationToken), plan.UpdatedAt, cancellationToken, id);
+        await db.SaveChangesAsync(cancellationToken);
+        return Results.Ok(await ViewAsync(db, plan, clock, cancellationToken));
+    }
+
+    /// <summary>
+    /// What the plan logs by default, every set or just the session (docs/training.md, Logging and links). A workout
+    /// whose own way is now the plan's follows the plan again. A new version, as any change to the plan.
+    /// </summary>
+    private static async Task<IResult> PutLog(
+        ClaimsPrincipal principal,
+        PlanLogRequest body,
+        Guid? planId,
+        AppDbContext db,
+        TimeProvider clock,
+        CancellationToken cancellationToken)
+    {
+        if (Caller.MissingOid(principal) is { } denied)
+        {
+            return denied;
+        }
+
+        if (!PlanEdits.IsLog(body.Log))
+        {
+            return ApiResults.Error(PlanEdits.UnknownLog);
+        }
+
+        var userId = Caller.Id(principal);
+        var plan = await ActiveAsync(db, userId, planId, cancellationToken);
+        if (plan is null)
+        {
+            return Results.NotFound();
+        }
+
+        if (plan.Log == body.Log)
+        {
+            return Results.Ok(await ViewAsync(db, plan, clock, cancellationToken));
+        }
+
+        plan.Log = body.Log!;
+        plan.Workouts = PlanWorkouts.Serialize(PlanWorkouts.Parse(plan.Workouts).Select(item => item.Log == plan.Log ? item with { Log = null } : item).ToList());
+        plan.UpdatedAt = clock.GetUtcNow();
+        var today = await ProgressEndpoints.TodayAsync(userId, db, clock, cancellationToken);
+        await PlanRecord.SnapshotAsync(db, plan, PlanVersionReasons.Answers, today, await NextPositionAsync(db, plan, cancellationToken), plan.UpdatedAt, cancellationToken);
         await db.SaveChangesAsync(cancellationToken);
         return Results.Ok(await ViewAsync(db, plan, clock, cancellationToken));
     }

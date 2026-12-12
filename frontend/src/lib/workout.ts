@@ -71,6 +71,14 @@ export interface DraftWorkout {
   skipped?: boolean;
   /** The start (or end) was set by hand on the time card, so the first exercise added doesn't move it to now. */
   timesSet?: boolean;
+  /** Saved with no sets: its kind (a just-the-session plan workout), which the server can't take from exercises. */
+  kind?: string | null;
+  /** A note, and how it felt (1 easy, 5 steady, 10 hard), from Workout done or Log it. */
+  notes?: string | null;
+  effort?: number | null;
+  /** For a workout done outside every plan: how it was counted (lib/workoutLog.ts), and the plan an extra counts for. */
+  planLink?: "instead" | "extra" | "none" | null;
+  linkPlanId?: string | null;
   /** Paused since (ISO): the clock and a running rest hold, and nothing is ticked off until it's resumed. */
   pausedAt?: string | null;
   /** The pauses before, in seconds: left out of the clock. Kept on this device only (the saved length counts them). */
@@ -89,14 +97,18 @@ export interface SavedSet extends WorkoutSetValues {
 export interface WorkoutRequestBody {
   date: string;
   timeZone: string;
-  /** Left to the server, which takes it from the exercises (cardio, hybrid, strength). */
-  kind: null;
+  /** Left to the server, which takes it from the exercises (cardio, hybrid, strength), except with no sets. */
+  kind: string | null;
   name: string | null;
   status: "done" | "skipped";
   startedAt: string | null;
   endedAt: string | null;
   planWorkoutId: string | null;
   sequencePosition: number | null;
+  notes: string | null;
+  effort: number | null;
+  planLink: "instead" | "extra" | "none" | null;
+  planId: string | null;
   sets: (WorkoutSetValues & { exerciseId: string; block: number; type: SetType; calories: null; doneAt: string | null })[];
   blocks: TimedBlockBody[];
 }
@@ -290,6 +302,13 @@ export function fieldText(field: SetField, value: number | null): string {
   return field === "seconds" ? clock(value) : number(value);
 }
 
+function linkOf(workout: DraftWorkout): WorkoutRequestBody["planLink"] {
+  const link = workout.planLink ?? null;
+  if (link === "instead") return workout.plan ? link : null;
+  if (link === "extra") return !workout.plan && workout.linkPlanId ? link : null;
+  return link === "none" && !workout.plan ? link : null;
+}
+
 /** The whole workout as `PUT /api/workouts/{id}` takes it. Each exercise is its own block, except that a superset shares one. */
 export function toRequest(workout: DraftWorkout, timeZone: string): WorkoutRequestBody {
   let block = -1;
@@ -298,13 +317,18 @@ export function toRequest(workout: DraftWorkout, timeZone: string): WorkoutReque
   return {
     date: workout.date,
     timeZone,
-    kind: null,
+    kind: workout.kind && !workout.exercises.some((exercise) => exercise.sets.length) ? workout.kind : null,
     name: workout.name,
     status: workout.skipped && !workout.exercises.some((exercise) => exercise.sets.length) ? "skipped" : "done",
     startedAt: workout.startedAt,
     endedAt: workout.endedAt,
     planWorkoutId: workout.plan?.workoutId ?? null,
     sequencePosition: workout.plan?.position ?? null,
+    notes: workout.notes?.trim() || null,
+    effort: workout.effort ?? null,
+    // "instead" only on a plan workout; "extra" with its plan; "none" with nothing (the server checks the same).
+    planLink: linkOf(workout),
+    planId: linkOf(workout) === "extra" ? workout.linkPlanId ?? null : null,
     sets: exercises.flatMap((exercise, at) => {
       if (at === 0 || !exercise.superset) block++;
       return exercise.sets.map((set) => ({
@@ -484,6 +508,7 @@ export function timesProblem(startedAt: string, endedAt: string | null, now: num
 export function fromSaved(saved: {
   id: string; date: string; name: string | null; startedAt: string | null; endedAt: string | null; sets: readonly SavedSet[];
   status?: string; planWorkoutId?: string | null; sequencePosition?: number | null; blocks?: readonly TimedBlockBody[];
+  kind?: string; notes?: string | null; effort?: number | null; planLink?: string | null; plan?: { id: string } | null;
 }): DraftWorkout {
   const exercises: DraftExercise[] = [];
   let last: { block: number; exerciseId: string } | null = null;
@@ -505,6 +530,9 @@ export function fromSaved(saved: {
   return {
     id: saved.id, date: saved.date, startedAt: saved.startedAt, endedAt: saved.endedAt, name: saved.name, exercises, restEndsAt: null, restFor: 0,
     plan, skipped: saved.status === "skipped",
+    kind: saved.kind ?? null, notes: saved.notes ?? null, effort: saved.effort ?? null,
+    planLink: saved.planLink === "instead" || saved.planLink === "extra" || saved.planLink === "none" ? saved.planLink : null,
+    linkPlanId: saved.planLink === "extra" ? saved.plan?.id ?? null : null,
   };
 }
 
