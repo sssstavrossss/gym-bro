@@ -108,7 +108,8 @@ public sealed record ReviewTip(string Kind, string? ExerciseId = null, string? M
 /// <summary>
 /// A block's review (docs/training.md → Block review): the verdict and what it rests on, what was done against the
 /// plan, the lifts, sets a week per muscle against the aim, body and food, the next block, one tip at most, and the
-/// answer to "How was this block?". Names come from the library in the app.
+/// answer to "How was this block?", and its last working week (the lifts and sets a week count to it). Names come
+/// from the library in the app.
 /// </summary>
 public sealed record BlockReviewView(
     Guid PlanId,
@@ -136,7 +137,8 @@ public sealed record BlockReviewView(
     ReviewBody Body,
     ReviewNext? Next,
     ReviewTip? Tip,
-    int? Answer);
+    int? Answer,
+    int LastWorking);
 
 /// <summary>A day of food: kcal and protein logged, and the target's on that day.</summary>
 public sealed record ReviewFoodDay(DateOnly Date, decimal Kcal, decimal Protein, int? TargetKcal, int? TargetProtein);
@@ -315,7 +317,7 @@ public static class BlockReview
             planId, name, split, input.Block, facts.From, facts.To, facts.Weeks, verdict,
             facts.Done, facts.Planned, facts.Skipped, setShare, rir, planRir,
             judged.Count, ups, held, downs, average,
-            lifts, muscles, aim, body, input.Next, tip, input.Answer);
+            lifts, muscles, aim, body, input.Next, tip, input.Answer, facts.LastWorking);
     }
 
     /// <summary>

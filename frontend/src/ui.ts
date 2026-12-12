@@ -110,6 +110,8 @@ export const ui = reactive({
   planViewId: null as string | null,
   /** Edit plan or a workout's editor opened from the plan's sheet: Back and saving go back to it. */
   planReturn: false,
+  /** The block review open (components/BlockReviewSheet.vue): its plan, its block, and what opened it, for Back. */
+  review: null as { planId: string; block: number; from: "train" | "done" | "history" } | null,
   /** The swipe card whose pages the card pages sheet picks. */
   cardPages: "progress" as PageCard,
   /** The card pages sheet is open over another sheet (a cog on Add food or a recipe), which stays open under it. */
@@ -327,6 +329,15 @@ export function openPlanView(id: string | null = null): void {
   ui.planViewId = id;
   ui.planReturn = false;
   ui.sheet = "plan-view";
+}
+
+/**
+ * A block's review (components/BlockReviewSheet.vue; docs/training.md → Block review), from Up next, Workout done or
+ * the plan's History. Back goes to Workout done or History as they were; from Up next there's only ×.
+ */
+export function openBlockReview(planId: string, block: number, from: "train" | "done" | "history"): void {
+  ui.review = { planId, block, from };
+  ui.sheet = "block-review";
 }
 
 /** Past plans: ended ones, to look back at, use again or delete (components/PastPlansSheet.vue). */

@@ -11,7 +11,7 @@ import { logOf, logTag, planLog, planLogToast, PLAN_LOGS, sessionLine, type Plan
 import { deletePast, loadPlanHistory, pastPlans, plan, planById, planOfKind, setPlanLog, useAgain } from "../state/plan";
 import { deviceTimeZone } from "../state/profile";
 import { workout } from "../state/workout";
-import { closeSheet, openPastPlans, openPlan, openPlanScratch, openPlanWorkout, toast, toastError, ui } from "../ui";
+import { closeSheet, openBlockReview, openPastPlans, openPlan, openPlanScratch, openPlanWorkout, toast, toastError, ui } from "../ui";
 
 // A plan's own sheet (docs/training.md, Plan history): its workouts, and its history as a record, newest first. The
 // active plan's workouts open in the editor; a past plan's are read only, with Use again and Delete. A version opens
@@ -266,7 +266,11 @@ async function remove() {
                 <span class="col grow g2 htext">
                   <span class="row nhead"><span class="t-bodys grow">{{ row.title }}</span><span class="t-capn c3">{{ row.date }}</span></span>
                   <span v-if="row.line" class="t-capn c2">{{ row.line }}</span>
-                  <span v-if="row.well" class="well t-capn blk"><Icon name="layers" :size="14" class="c2" /> {{ row.well }}</span>
+                  <button v-if="row.review && planId" type="button" class="well blk revrow" :data-plan-review="row.review.block" @click="openBlockReview(planId, row.review.block, 'history')">
+                    <span class="col grow g2"><span class="t-label">{{ row.review.title }}</span><span class="t-capn c2">{{ row.review.sub }}</span></span>
+                    <Icon name="right" :size="16" class="c3" />
+                  </button>
+                  <span v-else-if="row.well" class="well t-capn blk"><Icon name="layers" :size="14" class="c2" /> {{ row.well }}</span>
                   <span v-if="row.version" class="row vrow">
                     <span class="tag t-capn">Version {{ row.version }}</span>
                     <span class="t-capn c3 grow">{{ row.used }}</span>
@@ -341,6 +345,8 @@ async function remove() {
 .hev.now::before { background: repeating-linear-gradient(var(--color-action) 0 4px, transparent 4px 8px); }
 .htext { padding-top: 2px; }
 .blk { display: flex; gap: var(--space-xs); align-items: center; padding: var(--space-xs) var(--space-s); margin-top: var(--space-2xs); }
+/* A block over with its review: the summary opens it. */
+.revrow { width: 100%; min-height: var(--control-hit); border: 0; color: inherit; text-align: left; font: inherit; }
 .vrow { gap: var(--space-s); align-items: center; margin-top: var(--space-2xs); flex-wrap: nowrap; }
 .note { gap: var(--space-s); }
 .confirm { gap: var(--space-s); padding: var(--space-m); }

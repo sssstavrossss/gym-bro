@@ -218,6 +218,7 @@ Step A, PR 5: the Add a plan sheet, and Cardio and Mobility plans made from scra
 - **Later, not F:** plan and block bands on the charts, and planned against done in This week (idea issues).
 - **Main lifts** are the five heaviest done in the block: the big compound lifts carry the most weight, and a plan's own order differs by split. Body-weight moves count as Home's chart does (a share of the trend weight).
 - **Over** is read from the stamps, so it needs no new table: a later block has a workout, the plan ended (judged on the working weeks reached), or every place was done or skipped. Opening the review is a `review` event; Up next offers it for 14 days after the block's last week.
+- **F2, the sheet** (built 2026-12-12, as the mock). The server sends facts (the lifts' numbers, the tip's kind with its exercise or muscle); `lib/blockReview.ts` words them, so the reason line ("4 of 5 main lifts went up, about 5% on average, while you were on a cut."), the tags and the tip read the same everywhere and are tested in one place. The Workout done card shows from the start when the workout's place ends its block (`endsBlock`, from the place alone), so nothing jumps when the verdict arrives with the reloaded plan. A block over before the next one has a workout keeps its review under History's Now row. Opening from Up next has only ×; from Workout done or History, ‹ goes back there.
 
 ## Workout numbers (agreed 2026-12-03)
 

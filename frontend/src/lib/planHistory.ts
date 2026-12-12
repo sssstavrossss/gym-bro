@@ -1,6 +1,7 @@
 // A plan as a record over time (docs/training.md, Plan history): what the server keeps (versions, events, blocks and
 // the workouts done from it), and the lines the plan sheet's History and Past plans show from it.
 import { dayMonth, diffDays, spanLabel } from "./dates";
+import { historyWell } from "./blockReview";
 import { blockAt, goalLabel, planName, scratchKind, splitLabel, workoutChangeLines, workoutChanges, type PlanGoal, type PlanWorkout, type Split } from "./plan";
 
 /** A version's whole plan, as saved (server `PlanContent`). */
@@ -51,6 +52,10 @@ export interface PlanBlock {
   to: string;
   done: number;
   skipped: number;
+  /** Its review's verdict once the block is over (docs/training.md → Block review); a Cardio or Mobility plan's have none. */
+  verdict?: string | null;
+  /** Its review was opened. */
+  seen?: boolean;
 }
 
 export interface PlanSession {
@@ -205,6 +210,8 @@ export interface HistoryRow {
   line: string;
   /** A block's summary under it. */
   well?: string;
+  /** A block over with a verdict: its summary opens its review instead (lib/blockReview.ts → historyWell). */
+  review?: { block: number; title: string; sub: string };
   /** The version this row saved, to See it. */
   version?: number;
   /** "12 workouts with it". */
@@ -223,6 +230,9 @@ export interface HistoryNow {
 }
 
 const blockSummary = (block: PlanBlock) => `Block ${block.block} · ${dateSpan(block.from, block.to)} · ${block.done} done, ${block.skipped} skipped`;
+/** A block summed up: its review to open once it has a verdict, else its summary. */
+const summed = (block: PlanBlock): Pick<HistoryRow, "well" | "review"> =>
+  block.verdict ? { review: { block: block.block, ...historyWell({ ...block, verdict: block.verdict }) } } : { well: blockSummary(block) };
 
 /**
  * History's rows, newest first: where the plan is now, each version with what it changed, each block as it began
@@ -286,7 +296,7 @@ export function historyRows(
       });
     } else if (event.kind === "ended") {
       const last = history.blocks.at(-1);
-      rows.push({ ...base, icon: "flag", title: endLine(event.detail, options.replacedBy), line: "", well: last ? blockSummary(last) : undefined, rank: 0 });
+      rows.push({ ...base, icon: "flag", title: endLine(event.detail, options.replacedBy), line: "", ...(last ? summed(last) : {}), rank: 0 });
     }
   });
 
@@ -294,14 +304,17 @@ export function historyRows(
   history.blocks.forEach((block, index) => {
     const before = history.blocks[index - 1];
     if (!before) return;
-    rows.push({ key: `b${block.block}`, icon: "layers", date: dayMonth(block.from), on: block.from, title: `Block ${block.block} began`, line: "", well: blockSummary(before), rank: 3, order: block.block });
+    rows.push({ key: `b${block.block}`, icon: "layers", date: dayMonth(block.from), on: block.from, title: `Block ${block.block} began`, line: "", ...summed(before), rank: 3, order: block.block });
   });
 
   rows.sort((a, b) => (a.on !== b.on ? (a.on < b.on ? 1 : -1) : a.rank !== b.rank ? a.rank - b.rank : b.order - a.order));
   const out: HistoryRow[] = rows.map(({ on: _on, rank: _rank, order: _order, ...row }) => row);
   const now = options.now;
   if (now && history.status === "active") {
-    out.unshift({ key: "now", icon: "flag", date: "Now", title: now.title ?? `Block ${now.block} · week ${now.week} of ${now.blockWeeks}`, line: `${now.next} next`, now: true });
+    // The block just over, before the next one has a workout: its review sits under Now until then.
+    const last = history.blocks.at(-1);
+    const over = last?.verdict && !now.title && now.block > last.block ? { review: summed(last).review } : {};
+    out.unshift({ key: "now", icon: "flag", date: "Now", title: now.title ?? `Block ${now.block} · week ${now.week} of ${now.blockWeeks}`, line: `${now.next} next`, now: true, ...over });
   }
   return out;
 }
