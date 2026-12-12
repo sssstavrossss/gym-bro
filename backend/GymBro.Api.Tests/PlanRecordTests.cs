@@ -225,6 +225,12 @@ public sealed class PlanRecordEndpointTests(ApiFactory factory)
         var pastNow = (await client.GetFromJsonAsync<JsonElement>("/api/plans/past")).EnumerateArray().ToList();
         Assert.Equal(2, pastNow.Count);
         Assert.Contains(pastNow, item => item.GetProperty("id").GetGuid() == fresh.GetProperty("id").GetGuid() && item.GetProperty("endReason").GetString() == "replaced");
+        // A replaced plan names the plan that took its place; one ended by hand names none.
+        var replaced = pastNow.Single(item => item.GetProperty("id").GetGuid() == fresh.GetProperty("id").GetGuid());
+        Assert.Equal(made.GetProperty("split").GetString(), replaced.GetProperty("replacedBy").GetProperty("split").GetString());
+        Assert.Equal(JsonValueKind.Null, pastNow.Single(item => item.GetProperty("id").GetGuid() == planId).GetProperty("replacedBy").ValueKind);
+        Assert.Equal(0, replaced.GetProperty("skipped").GetInt32());
+        Assert.Equal("again", (await History(client, fresh.GetProperty("id").GetGuid())).GetProperty("source").GetString());
 
         // Deleting a past plan keeps its workouts, without the plan.
         Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync($"/api/plans/{planId}")).StatusCode);

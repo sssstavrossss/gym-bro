@@ -35,7 +35,10 @@ public sealed record PlanView(
     int Version,
     PlanBack? Back = null);
 
-/// <summary>An ended plan under Past plans: what it was, how long it ran, and how much was done from it.</summary>
+/// <summary>
+/// An ended plan under Past plans: what it was, how long it ran, how much was done and skipped from it, and for one
+/// replaced, the plan that took its place (its name and split), null once that one is deleted.
+/// </summary>
 public sealed record PastPlanView(
     Guid Id,
     string? Name,
@@ -43,11 +46,17 @@ public sealed record PastPlanView(
     string Split,
     string Goal,
     IReadOnlyList<int> Weekdays,
+    int Minutes,
     DateOnly StartDate,
     DateOnly? EndedOn,
     string? EndReason,
     int Done,
-    int Versions);
+    int Versions,
+    int Skipped = 0,
+    PlanName? ReplacedBy = null);
+
+/// <summary>What a plan is called: its own name, or its split's.</summary>
+public sealed record PlanName(string? Name, string Split);
 
 /// <summary>One version of a plan in its history, with what it held.</summary>
 public sealed record PlanVersionView(int Number, DateOnly FromDate, int FromPosition, string Reason, Guid? WorkoutId, PlanContent? Content);
@@ -66,6 +75,7 @@ public sealed record PlanHistoryView(
     string? Name,
     string Kind,
     string Split,
+    string Source,
     string Status,
     DateOnly StartDate,
     DateOnly? EndedOn,
@@ -514,7 +524,7 @@ public static class PlanEndpoints
         return Results.NoContent();
     }
 
-    /// <summary>Past plans: the ended ones, latest first, with how much was done from each.</summary>
+    /// <summary>Past plans: the ended ones, latest first, with how much was done and skipped from each and what replaced it.</summary>
     private static async Task<IResult> Past(ClaimsPrincipal principal, AppDbContext db, CancellationToken cancellationToken)
     {
         if (Caller.MissingOid(principal) is { } denied)
@@ -530,12 +540,22 @@ public static class PlanEndpoints
             {
                 Plan = row,
                 Done = db.WorkoutSessions.Count(session => session.UserId == userId && session.PlanId == row.Id && session.Status == WorkoutStatuses.Done),
+                Skipped = db.WorkoutSessions.Count(session => session.UserId == userId && session.PlanId == row.Id && session.Status == WorkoutStatuses.Skipped),
                 Versions = db.TrainingPlanVersions.Count(version => version.PlanId == row.Id),
             })
             .ToListAsync(cancellationToken);
+        // The plan that replaced one is the first made once it ended (both are saved with the same moment).
+        var made = await db.TrainingPlans.AsNoTracking()
+            .Where(row => row.UserId == userId)
+            .OrderBy(row => row.CreatedAt)
+            .Select(row => new { row.Id, row.Name, row.Split, row.CreatedAt })
+            .ToListAsync(cancellationToken);
+        PlanName? ReplacedBy(TrainingPlan plan) => plan.EndReason != PlanEndReasons.Replaced
+            ? null
+            : made.FirstOrDefault(row => row.Id != plan.Id && row.CreatedAt >= plan.UpdatedAt) is { } next ? new PlanName(next.Name, next.Split) : null;
         return Results.Ok(plans.Select(row => new PastPlanView(
-            row.Plan.Id, row.Plan.Name, row.Plan.Kind, row.Plan.Split, row.Plan.Goal, row.Plan.Weekdays, row.Plan.StartDate,
-            row.Plan.EndedOn, row.Plan.EndReason, row.Done, row.Versions)).ToList());
+            row.Plan.Id, row.Plan.Name, row.Plan.Kind, row.Plan.Split, row.Plan.Goal, row.Plan.Weekdays, row.Plan.Minutes, row.Plan.StartDate,
+            row.Plan.EndedOn, row.Plan.EndReason, row.Done, row.Versions, row.Skipped, ReplacedBy(row.Plan))).ToList());
     }
 
     /// <summary>
@@ -575,6 +595,7 @@ public static class PlanEndpoints
             plan.Name,
             plan.Kind,
             plan.Split,
+            plan.Source,
             plan.Status,
             plan.StartDate,
             plan.EndedOn,

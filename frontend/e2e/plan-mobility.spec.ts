@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { openPlanView } from "./planView";
 import { closeMenu, dragMode, exerciseMenu, menu } from "./timeline";
 
 function headers(oid: string) {
@@ -64,8 +65,9 @@ test("Plan: a mobility warm-up and cool-down frame each workout", async ({ page 
   await sheet.locator("[data-plan-save]").click();
   await expect(sheet).toBeHidden();
 
-  const card = page.locator("[data-plan-card]");
+  const card = await openPlanView(page);
   await expect(card.locator('[data-plan-workout="Full body A"] [data-plan-mobility]')).toHaveText("+ 3 min warm-up · 3 min cool-down");
+  await page.goto("/train");
   const saved = (await (await page.request.get("/api/plan", { headers: headers(oid) })).json()).plan;
   expect([saved.warmUp, saved.coolDown]).toEqual([true, true]);
   const first = saved.workouts[0] as { name: string; warmUp: unknown[]; exercises: unknown[]; coolDown: unknown[] };
@@ -97,8 +99,10 @@ test("Plan: a mobility warm-up and cool-down frame each workout", async ({ page 
   await cool.click();
   await training.getByRole("button", { name: "Close" }).click();
   await expect(training).toBeHidden();
-  await expect(card.locator("[data-plan-mobility]")).toHaveCount(0);
   await expect(page.locator("[data-training-behind]")).toHaveCount(0);
+  await openPlanView(page);
+  await expect(card.locator('[data-plan-workout="Full body A"]')).toBeVisible();
+  await expect(card.locator("[data-plan-mobility]")).toHaveCount(0);
   const after = (await (await page.request.get("/api/plan", { headers: headers(oid) })).json()).plan;
   expect([after.warmUp, after.coolDown]).toEqual([false, false]);
   expect(after.workouts.map((item: { exercises: unknown[] }) => item.exercises)).toEqual(saved.workouts.map((item: { exercises: unknown[] }) => item.exercises));

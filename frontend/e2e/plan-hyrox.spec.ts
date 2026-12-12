@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { openPlanView } from "./planView";
 import { setRow } from "./dial";
 import { closeMenu, dragMode, exerciseMenu } from "./timeline";
 
@@ -61,9 +62,11 @@ test("a Hyrox plan: strength days between station circuits and runs, and Station
 
   const card = page.locator("[data-plan-card]");
   await expect(card).toContainText("Hyrox · 3 days · 60 min");
-  await expect(card.locator('[data-plan-workout="Stations A"]')).toContainText("5 exercises · 3 rounds");
-  await expect(card.locator('[data-plan-workout="Stations A"]')).toContainText("Run · SkiErg · Sled Push · Sled Pull · Burpee Broad Jump");
-  await expect(card.locator('[data-plan-workout="Runs B"]')).toContainText("1 exercise · ");
+  const view = await openPlanView(page);
+  await expect(view.locator('[data-plan-workout="Stations A"]')).toContainText("5 exercises · 3 rounds");
+  await expect(view.locator('[data-plan-workout="Stations A"]')).toContainText("Run · SkiErg · Sled Push · Sled Pull · Burpee Broad Jump");
+  await expect(view.locator('[data-plan-workout="Runs B"]')).toContainText("1 exercise · ");
+  await page.getByRole("dialog", { name: "Hyrox" }).getByRole("button", { name: "Close" }).click();
 
   const saved = (await (await page.request.get("/api/plan", { headers: headers(oid) })).json()).plan;
   expect(saved.split).toBe("hyrox");

@@ -1,5 +1,6 @@
 import { markRaw, reactive } from "vue";
-import { ApiError, deletePlan, deletePlanLighter, deletePlanReturn, getPlan, putPlan, putPlanLighter, putPlanReturn, putPlanWorkout } from "../api";
+import { ApiError, deletePastPlan, deletePlan, deletePlanLighter, deletePlanReturn, getPastPlans, getPlan, getPlanHistory, postPlanAgain, putPlan, putPlanLighter, putPlanReturn, putPlanWorkout } from "../api";
+import type { PastPlan, PlanHistory } from "../lib/planHistory";
 import { defaultAnswers, type Plan, type PlanAnswers, type PlanExercise, type PlanGoal, type PlanReturn } from "../lib/plan";
 import { trainingFrom } from "../lib/training";
 import { deviceTimeZone, profile } from "./profile";
@@ -34,6 +35,7 @@ export async function savePlan(answers: PlanAnswers, startOver = false): Promise
   try {
     plan.current = markRaw(await putPlan(answers, deviceTimeZone(), startOver));
     plan.state = "ready";
+    if (startOver) void loadPastPlans();
     // The server keeps the answers as Your training, for the next plan.
     if (profile.saved) profile.saved = { ...profile.saved, training: trainingFrom(answers) };
     return null;
@@ -92,7 +94,7 @@ export async function answerReturn(choice: PlanReturn | null): Promise<string | 
   }
 }
 
-/** Ends the plan, after the sheet asked. Returns null when ended, else what went wrong. */
+/** Ends the plan, after the sheet asked: it moves to Past plans. Returns null when ended, else what went wrong. */
 export async function endPlan(): Promise<string | null> {
   try {
     await deletePlan();
@@ -100,5 +102,58 @@ export async function endPlan(): Promise<string | null> {
     return error instanceof ApiError ? error.message : PLAN_OFFLINE;
   }
   plan.current = null;
+  void loadPastPlans();
+  return null;
+}
+
+/** Past plans (docs/training.md, Plan history): ended plans, latest first. Offline, the last copy shows. */
+export const pastPlans = reactive({
+  state: "idle" as "idle" | "loading" | "ready" | "failed",
+  rows: [] as PastPlan[],
+});
+
+export async function loadPastPlans(): Promise<void> {
+  if (pastPlans.state === "idle" || pastPlans.state === "failed") pastPlans.state = "loading";
+  try {
+    pastPlans.rows = markRaw(await getPastPlans());
+    pastPlans.state = "ready";
+  } catch {
+    if (pastPlans.state !== "ready") pastPlans.state = "failed";
+  }
+}
+
+/** A plan's history, or null when it couldn't load. */
+export async function loadPlanHistory(id: string): Promise<PlanHistory | null> {
+  try {
+    return markRaw(await getPlanHistory(id));
+  } catch {
+    return null;
+  }
+}
+
+/** Use again: the past plan starts again from today, and the plan running now moves to Past plans. */
+export async function useAgain(id: string): Promise<string | null> {
+  if (plan.saving) return null;
+  plan.saving = true;
+  try {
+    plan.current = markRaw(await postPlanAgain(id));
+    plan.state = "ready";
+    await loadPastPlans();
+    return null;
+  } catch (error) {
+    return error instanceof ApiError ? error.message : PLAN_OFFLINE;
+  } finally {
+    plan.saving = false;
+  }
+}
+
+/** Deletes a past plan and its history; its workouts stay. Returns null when deleted, else what went wrong. */
+export async function deletePast(id: string): Promise<string | null> {
+  try {
+    await deletePastPlan(id);
+  } catch (error) {
+    return error instanceof ApiError ? error.message : PLAN_OFFLINE;
+  }
+  pastPlans.rows = markRaw(pastPlans.rows.filter((row) => row.id !== id));
   return null;
 }

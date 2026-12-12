@@ -169,6 +169,7 @@ Workout plans step A: a plan is a record over time, so later steps can ask "did 
 - **Events.** A lighter week taken early, the answer after a break, the end. Blocks aren't events: they're read from the stamps. Undoing a lighter week or a break's answer before it begins removes its event; the versions stay.
 - **Ending.** Ending keeps the plan under Past plans with its versions, events and workouts. Use again starts a new plan from its last version; delete removes a past plan and its history, and its workouts stay without the plan.
 - **Not part of a plan.** A workout done outside a plan will be offered a link (as the planned workout, as an extra, or none). Not linking never drops it from stats or later decisions.
+- **Where it shows (PR 2, 2026-12-12).** Train lists plans, not workouts: **Your plans** has a row per plan with where it is ("Block 2 · week 3 of 6 · Upper B next"), then **Past plans**. A plan's sheet has **Workouts | History**. History is the record on a rail, newest first: now, each version with what it changed and how many workouts were done with it (See it opens it as it was), each block as it began with the one before summed up, lighter weeks, breaks and the end. Past plans list dates, done and skipped, and how each ended; one opens read only with **Use again** (asking first when a plan is running) and **Delete**. Plans from before history began show only "Started". Mocked first (`/mock-plan-sheet`) and approved.
 
 ## Workout numbers (agreed 2026-12-03)
 

@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { openPlanView, editPlan } from "./planView";
 
 function headers(oid: string) {
   return { "X-Test-Oid": oid, "X-Test-Name": "Test User", "Content-Type": "application/json" };
@@ -54,9 +55,10 @@ test("Build your own: empty workouts in turn, fill and rename one, and fewer day
   await setupSheet.locator("[data-plan-save]").click();
   await expect(page.getByText("Plan made")).toBeVisible();
 
-  const card = page.locator("[data-plan-card]");
+  const card = await openPlanView(page);
   await expect(card.locator("[data-plan-workout]")).toHaveCount(3);
   await expect(card.locator('[data-plan-workout="Workout A"]')).toContainText("No exercises yet");
+  await page.getByRole("dialog", { name: "Your own" }).getByRole("button", { name: "Close" }).click();
   const next = page.locator("[data-up-next]");
   await expect(next).toContainText("No exercises yet");
   await next.locator("[data-up-next-fill]").click();
@@ -75,11 +77,12 @@ test("Build your own: empty workouts in turn, fill and rename one, and fewer day
   await sheet.locator("[data-plan-workout-save]").click();
   await expect(page.getByText("Saved Push day")).toBeVisible();
 
-  await expect(card.locator('[data-plan-workout="Push day"]')).toContainText("1 exercise · 3 sets");
   await expect(next.getByRole("button", { name: "Start Push day" })).toBeVisible();
+  await openPlanView(page);
+  await expect(card.locator('[data-plan-workout="Push day"]')).toContainText("1 exercise · 3 sets");
 
   // Fewer days keep what's built and drop the last workout, saying so first.
-  await card.getByRole("button", { name: "Edit", exact: true }).click();
+  await editPlan(page);
   const editSheet = page.getByRole("dialog", { name: "Edit plan" });
   await settled(editSheet);
   await editSheet.getByRole("button", { name: "Friday" }).click();

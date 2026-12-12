@@ -10,6 +10,7 @@ import type { ExerciseItem, ExerciseMeasure } from "./lib/exercises";
 import type { Estimate, ExerciseRecords } from "./lib/records";
 import type { RecordKind } from "./lib/trainingNumbers";
 import type { Plan, PlanAnswers, PlanExercise, PlanPreview, PlanReturn } from "./lib/plan";
+import type { PastPlan, PlanHistory } from "./lib/planHistory";
 import type { TrainingSettings } from "./lib/training";
 import type { LiftProgress } from "./lib/strength";
 import type { TimedBlockBody } from "./lib/timed";
@@ -1990,6 +1991,28 @@ export async function deletePlanLighter(): Promise<Plan> {
 /** Ends your plan. Workouts done from it stay. */
 export async function deletePlan(): Promise<void> {
   const response = await request("/api/plan", { method: "DELETE" });
+  if (response.status === 204) return;
+  await jsonOrThrow(response);
+}
+
+/** Past plans: the ended ones, latest first (docs/training.md, Plan history). Kept for offline use. */
+export async function getPastPlans(): Promise<PastPlan[]> {
+  return cachedJson<PastPlan[]>("/api/plans/past");
+}
+
+/** A plan as a record: its versions, events, blocks and the workouts done from it. Kept for offline use. */
+export async function getPlanHistory(id: string): Promise<PlanHistory> {
+  return cachedJson<PlanHistory>(`/api/plans/${encodeURIComponent(id)}/history`);
+}
+
+/** Use again: a past plan's last version starts again from today, ending the plan running now. */
+export async function postPlanAgain(id: string): Promise<Plan> {
+  return jsonOrThrow(await request(`/api/plans/${encodeURIComponent(id)}/again`, { method: "POST" }));
+}
+
+/** Deletes a past plan and its history. Workouts done from it stay. */
+export async function deletePastPlan(id: string): Promise<void> {
+  const response = await request(`/api/plans/${encodeURIComponent(id)}`, { method: "DELETE" });
   if (response.status === 204) return;
   await jsonOrThrow(response);
 }
