@@ -246,7 +246,8 @@ function onKey(event: KeyboardEvent) {
   position: absolute; left: 0; top: 0; width: 16px; height: 16px; opacity: 0;
   font-size: 16px; border: 0; padding: 0; margin: 0; pointer-events: none; caret-color: transparent;
 }
-.scroller { position: absolute; inset: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; }
+.scroller { position: absolute; inset: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; scrollbar-width: none; }
+.scroller::-webkit-scrollbar { display: none; }
 .safe-top {
   position: fixed; top: 0; left: 0; right: 0; z-index: 15; pointer-events: none;
   height: var(--sat);
