@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { openPlanView, editPlan } from "./planView";
 
 function headers(oid: string) {
   return { "X-Test-Oid": oid, "X-Test-Name": "Test User", "Content-Type": "application/json" };
@@ -42,6 +43,8 @@ test("Edit a plan workout: steppers, move, swap, add and remove, then save; it s
   expect(made.status(), await made.text()).toBe(201);
   await page.goto("/train");
 
+  // The plan's workouts are in its own sheet, from Your plans.
+  await openPlanView(page);
   await page.getByRole("button", { name: "Edit Upper A" }).click();
   const sheet = page.getByRole("dialog", { name: "Edit Upper A" });
   const save = sheet.locator("[data-plan-workout-save]");
@@ -86,7 +89,8 @@ test("Edit a plan workout: steppers, move, swap, add and remove, then save; it s
   await save.click();
   await expect(page.getByText("Saved Upper A")).toBeVisible();
   await expect(sheet).toBeHidden();
-  const row = page.locator('[data-plan-workout="Upper A"]');
+  // Saving goes back to the plan's sheet.
+  const row = (await openPlanView(page)).locator('[data-plan-workout="Upper A"]');
   await expect(row.locator("[data-plan-edited]")).toHaveText("Edited by you");
   await expect(row).toContainText("Dumbbell Bench Press");
 
@@ -99,6 +103,7 @@ test("Edit a plan workout: steppers, move, swap, add and remove, then save; it s
   expect(saved.exercises[4]).toMatchObject({ sets: 3, seconds: 60, repMin: null });
 
   // Starting it uses the edit.
+  await page.getByRole("dialog", { name: "Upper / Lower" }).getByRole("button", { name: "Close" }).click();
   await page.locator("[data-up-next]").getByRole("button", { name: "Start Upper A" }).click();
   const workout = page.getByRole("dialog", { name: "Upper A" });
   await expect(workout.locator('[data-workout-exercise="plank"]')).toHaveCount(1);
@@ -106,6 +111,6 @@ test("Edit a plan workout: steppers, move, swap, add and remove, then save; it s
   await workout.getByRole("button", { name: "Hide the workout" }).click();
 
   // Remaking the plan from its answers says the edit goes.
-  await page.locator("[data-plan-card]").getByRole("button", { name: "Edit", exact: true }).click();
+  await editPlan(page);
   await expect(page.locator("[data-plan-edits-note]")).toContainText("Your changes to Upper A won't be kept.");
 });

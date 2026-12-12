@@ -1,0 +1,306 @@
+<script setup lang="ts">
+import { computed, ref, watch } from "vue";
+import BottomSheet from "./BottomSheet.vue";
+import Icon from "./Icon.vue";
+import Segmented from "./Segmented.vue";
+import { dayMonth, todayInZone } from "../lib/dates";
+import { mobilityLine, planLine, planName, upNext, workoutLine, type PlanWorkout } from "../lib/plan";
+import { endLine, historyRows, historyStats, spanOf, type PlanHistory } from "../lib/planHistory";
+import { exercises, loadExercises } from "../state/exercises";
+import { deletePast, loadPlanHistory, pastPlans, plan, useAgain } from "../state/plan";
+import { deviceTimeZone } from "../state/profile";
+import { workout } from "../state/workout";
+import { closeSheet, openPastPlans, openPlan, openPlanWorkout, toast, toastError, ui } from "../ui";
+
+// A plan's own sheet (docs/training.md, Plan history): its workouts, and its history as a record, newest first. The
+// active plan's workouts open in the editor; a past plan's are read only, with Use again and Delete. A version opens
+// as it was.
+const open = computed(() => ui.sheet === "plan-view");
+const pastId = computed(() => ui.planViewId);
+const past = computed(() => (pastId.value ? pastPlans.rows.find((row) => row.id === pastId.value) ?? null : null));
+const planId = computed(() => pastId.value ?? plan.current?.id ?? null);
+
+const tab = ref<"workouts" | "history">("workouts");
+const versionNo = ref<number | null>(null);
+const confirmingAgain = ref(false);
+const confirmingDelete = ref(false);
+const busy = ref(false);
+
+const history = ref<PlanHistory | null>(null);
+const historyState = ref<"loading" | "ready" | "failed">("loading");
+let seq = 0;
+async function load() {
+  const id = planId.value;
+  if (!id) return;
+  const mine = ++seq;
+  if (history.value?.id !== id) {
+    history.value = null;
+    historyState.value = "loading";
+  }
+  const found = await loadPlanHistory(id);
+  if (mine !== seq) return;
+  if (found) {
+    history.value = found;
+    historyState.value = "ready";
+  } else if (!history.value) {
+    historyState.value = "failed";
+  }
+}
+
+// A different plan starts on its workouts; coming back from Edit plan or the editor keeps the tab.
+watch(planId, () => {
+  tab.value = "workouts";
+});
+watch(open, (shown) => {
+  if (!shown) return;
+  versionNo.value = null;
+  confirmingAgain.value = false;
+  confirmingDelete.value = false;
+  void loadExercises();
+  void load();
+}, { immediate: true });
+// A change to the active plan is a new version: History follows it.
+watch(() => plan.current?.version, () => {
+  if (open.value && !pastId.value) void load();
+});
+
+const nameOf = (id: string) => exercises.items.find((item) => item.id === id)?.name ?? id;
+const names = (item: PlanWorkout) => item.exercises.map((exercise) => nameOf(exercise.exerciseId)).join(" · ");
+
+// Up next, as Train has it: where the plan is now.
+const next = computed(() => {
+  if (pastId.value || !plan.current) return null;
+  const waiting = workout.pending.flatMap((draft) => (draft.plan ? [draft.plan] : []));
+  return upNext(plan.current, waiting);
+});
+
+const version = computed(() => (versionNo.value != null ? history.value?.versions.find((item) => item.number === versionNo.value) ?? null : null));
+const title = computed(() => {
+  if (past.value) return planName(past.value);
+  if (plan.current) return planName(plan.current);
+  return history.value ? planName(history.value) : "Plan";
+});
+const sub = computed(() => {
+  if (version.value) return `Version ${version.value.number} · from ${dayMonth(version.value.fromDate)}`;
+  if (past.value) return `${spanOf(past.value.startDate, past.value.endedOn)} · ${endLine(past.value.endReason, past.value.replacedBy)}`;
+  if (plan.current) return `${planLine(plan.current)} · since ${dayMonth(plan.current.startDate)}`;
+  return "";
+});
+
+/** The active plan's workouts as they are; a past plan's as its last version had them; a version's as it was. */
+const workouts = computed<PlanWorkout[]>(() => {
+  if (version.value) return version.value.content?.workouts ?? [];
+  if (!pastId.value) return plan.current?.workouts ?? [];
+  return history.value?.versions.at(-1)?.content?.workouts ?? [];
+});
+
+const today = computed(() => todayInZone(deviceTimeZone()));
+const stats = computed(() => (history.value ? historyStats(history.value, today.value) : []));
+const rows = computed(() => {
+  if (!history.value) return [];
+  const now = next.value && plan.current
+    ? { block: next.value.block, week: next.value.week, blockWeeks: plan.current.blockWeeks, next: next.value.workout.name }
+    : null;
+  return historyRows(history.value, { now, nameOf, replacedBy: past.value?.replacedBy });
+});
+const versionRow = computed(() => (versionNo.value != null ? rows.value.find((row) => row.version === versionNo.value) ?? null : null));
+
+const back = computed(() => {
+  if (versionNo.value != null) return () => { versionNo.value = null; };
+  if (pastId.value) return () => openPastPlans();
+  return null;
+});
+
+async function again() {
+  const id = pastId.value;
+  if (!id || busy.value) return;
+  if (plan.current && !confirmingAgain.value) {
+    confirmingAgain.value = true;
+    return;
+  }
+  busy.value = true;
+  const name = title.value;
+  const error = await useAgain(id);
+  busy.value = false;
+  if (error) {
+    toastError(error);
+    return;
+  }
+  closeSheet();
+  toast(`${name} starts again from week 1`);
+}
+
+async function remove() {
+  const id = pastId.value;
+  if (!id || busy.value) return;
+  busy.value = true;
+  const name = title.value;
+  const error = await deletePast(id);
+  busy.value = false;
+  if (error) {
+    toastError(error);
+    return;
+  }
+  if (pastPlans.rows.length) openPastPlans();
+  else closeSheet();
+  toast(`${name} deleted · its workouts stay in History`);
+}
+</script>
+
+<template>
+  <BottomSheet :open="open" :label="title" full :back="back" @close="closeSheet">
+    <template #header>
+      <div class="row hdr">
+        <button v-if="back" type="button" class="cbtn" :aria-label="versionNo != null ? 'Back to History' : 'Back to Past plans'" data-plan-view-back @click="back()"><Icon name="left" :size="18" /></button>
+        <span class="col grow g2">
+          <h2 class="t-head m0" data-plan-view-title>{{ title }}</h2>
+          <span class="t-capn c2" data-plan-view-sub>{{ sub }}</span>
+        </span>
+        <button type="button" class="cbtn" aria-label="Close" @click="closeSheet"><Icon name="x" :size="18" /></button>
+      </div>
+    </template>
+
+    <div class="col body" data-plan-view :data-plan-view-past="pastId ? '' : undefined">
+      <!-- A version, as it was: its workouts, read only. -->
+      <template v-if="version">
+        <p v-if="versionRow" class="well t-capn m0 row vnote" data-plan-version-note>
+          <Icon name="info" :size="14" class="c2" />
+          <span class="grow">{{ [versionRow.title, versionRow.line, versionRow.used].filter(Boolean).join(". ") }}.</span>
+        </p>
+        <ol class="list" :aria-label="`Version ${version.number}`" data-plan-version>
+          <li v-for="item in workouts" :key="item.id" class="row prow" :data-plan-workout="item.name">
+            <span class="col grow g2">
+              <span class="row nhead"><span class="t-bodys grow">{{ item.name }}</span><span class="t-label c2">{{ workoutLine(item) }}</span></span>
+              <span class="t-capn c2 names">{{ names(item) }}</span>
+              <span v-if="mobilityLine(item)" class="t-capn c2">{{ mobilityLine(item) }}</span>
+            </span>
+          </li>
+        </ol>
+      </template>
+
+      <template v-else>
+        <Segmented v-model="tab" size="compact" class="full" label="Show" :options="[{ value: 'workouts', label: 'Workouts' }, { value: 'history', label: 'History' }]" />
+
+        <!-- Workouts: the active plan's open in the editor; a past plan's are read only. -->
+        <template v-if="tab === 'workouts'">
+          <p v-if="pastId && !workouts.length" class="t-capn c2 m0">{{ historyState === "failed" ? "Couldn't load its workouts. Looking back needs a connection." : "Loading its workouts…" }}</p>
+          <ol class="list" aria-label="Workouts" data-plan-workouts>
+            <li v-for="item in workouts" :key="item.id" :data-plan-workout="item.name" :aria-current="next?.workout.id === item.id ? 'step' : undefined">
+              <button v-if="!pastId" type="button" class="row prow" :aria-label="`Edit ${item.name}, ${workoutLine(item)}${item.edited ? ', edited by you' : ''}`" @click="openPlanWorkout(item.id, true)">
+                <span class="col grow g2">
+                  <span class="row nhead"><span class="t-bodys grow">{{ item.name }}</span><span class="t-label c2">{{ workoutLine(item) }}</span></span>
+                  <span class="t-capn c2 names">{{ names(item) }}</span>
+                  <span v-if="mobilityLine(item)" class="t-capn c2" data-plan-mobility>{{ mobilityLine(item) }}</span>
+                  <span v-if="next?.workout.id === item.id || item.edited" class="t-capn c3">
+                    <template v-if="next?.workout.id === item.id">Next</template><template v-if="next?.workout.id === item.id && item.edited"> · </template><span v-if="item.edited" data-plan-edited>Edited by you</span>
+                  </span>
+                </span>
+                <Icon name="right" :size="16" class="c3" />
+              </button>
+              <span v-else class="row prow">
+                <span class="col grow g2">
+                  <span class="row nhead"><span class="t-bodys grow">{{ item.name }}</span><span class="t-label c2">{{ workoutLine(item) }}</span></span>
+                  <span class="t-capn c2 names">{{ names(item) }}</span>
+                  <span v-if="mobilityLine(item)" class="t-capn c2">{{ mobilityLine(item) }}</span>
+                </span>
+              </span>
+            </li>
+          </ol>
+        </template>
+
+        <!-- History: a few numbers, then the record, newest first. -->
+        <template v-else>
+          <template v-if="history">
+            <div class="row stats" data-plan-stats>
+              <span v-for="item in stats" :key="item.value" class="col g2"><span class="t-bodys">{{ item.value }}</span><span class="t-capn c2">{{ item.label }}</span></span>
+            </div>
+            <ol class="hist" :aria-label="`History of ${title}`" data-plan-history>
+              <li v-for="(row, index) in rows" :key="row.key" class="hev" :class="{ now: row.now, last: index === rows.length - 1 }" :data-plan-history-row="row.key">
+                <span class="hnode" aria-hidden="true"><Icon :name="row.icon" :size="14" :sw="2.4" /></span>
+                <span class="col grow g2 htext">
+                  <span class="row nhead"><span class="t-bodys grow">{{ row.title }}</span><span class="t-capn c3">{{ row.date }}</span></span>
+                  <span v-if="row.line" class="t-capn c2">{{ row.line }}</span>
+                  <span v-if="row.well" class="well t-capn blk"><Icon name="layers" :size="14" class="c2" /> {{ row.well }}</span>
+                  <span v-if="row.version" class="row vrow">
+                    <span class="tag t-capn">Version {{ row.version }}</span>
+                    <span class="t-capn c3 grow">{{ row.used }}</span>
+                    <button type="button" class="btn sm secondary t-label" :aria-label="`See version ${row.version}`" :data-plan-see="row.version" @click="versionNo = row.version">See it</button>
+                  </span>
+                </span>
+              </li>
+            </ol>
+          </template>
+          <div v-else-if="historyState === 'failed'" class="row note">
+            <span class="t-label c2 grow">Couldn't load its history. Looking back needs a connection.</span>
+            <button type="button" class="btn sm secondary t-label" @click="load">Try again</button>
+          </div>
+          <p v-else class="t-capn c2 m0">Loading its history…</p>
+        </template>
+
+        <!-- A past plan: Delete at the end, away from the thumb's main button. -->
+        <div v-if="pastId" class="col g8 delwrap">
+          <div v-if="confirmingDelete" class="card outline col confirm" role="alertdialog" aria-labelledby="pd-h" aria-describedby="pd-d" data-plan-delete-confirm>
+            <h3 id="pd-h" class="t-head m0">Delete {{ title }}?</h3>
+            <p id="pd-d" class="t-label c2 m0">Its history goes. Workouts you did from it stay in History.</p>
+            <div class="row cbtns">
+              <button type="button" class="btn sm secondary t-label" :disabled="busy" data-plan-delete-yes @click="remove">Delete</button>
+              <button type="button" class="btn sm primary t-label" @click="confirmingDelete = false">Keep it</button>
+            </div>
+          </div>
+          <button v-else type="button" class="btn sm secondary t-label endbtn" data-plan-delete @click="confirmingDelete = true"><Icon name="trash" :size="14" /> Delete plan</button>
+        </div>
+      </template>
+    </div>
+
+    <!-- What you do stays by the thumb: Edit plan, or Use again for a past one. A version has nothing to do. -->
+    <template v-if="!version" #footer>
+      <template v-if="pastId">
+        <div v-if="confirmingAgain && plan.current" class="col g8 again" role="alertdialog" aria-labelledby="pa-d" data-plan-again-confirm>
+          <span id="pa-d" class="t-label">This ends {{ planName(plan.current) }}. It moves to Past plans with its history.</span>
+          <div class="row g8 abtns">
+            <button type="button" class="btn secondary t-bodys" @click="confirmingAgain = false">Keep {{ planName(plan.current) }}</button>
+            <button type="button" class="btn primary t-bodys" :disabled="busy" data-plan-again-yes @click="again">Use again</button>
+          </div>
+        </div>
+        <button v-else type="button" class="btn primary block t-bodys" :disabled="busy || !past" data-plan-again @click="again"><Icon name="refresh" :size="16" /> Use again</button>
+      </template>
+      <button v-else type="button" class="btn secondary block t-bodys" data-plan-edit @click="openPlan(null, true)">Edit plan</button>
+    </template>
+  </BottomSheet>
+</template>
+
+<style scoped>
+.m0 { margin: 0; }
+.g2 { gap: var(--space-2xs); min-width: 0; }
+.g8 { gap: var(--space-s); }
+.hdr { gap: var(--space-s); flex-wrap: nowrap; }
+.body { gap: var(--space-l); }
+.list { list-style: none; margin: 0; padding: 0; }
+.list > li + li { border-top: 1px solid var(--color-border); }
+.prow { width: 100%; min-height: 56px; gap: var(--space-m); padding: var(--space-s) 0; flex-wrap: nowrap; background: none; border: 0; color: inherit; text-align: left; }
+/* The name keeps its line; a long summary goes under it rather than squeezing it. */
+.row.nhead { gap: 0 var(--space-s); flex-wrap: wrap; align-items: baseline; }
+.nhead > .grow { flex-shrink: 0; }
+.names { overflow-wrap: anywhere; }
+.stats { justify-content: space-between; gap: var(--space-m); flex-wrap: nowrap; }
+.vnote { gap: var(--space-s); align-items: flex-start; flex-wrap: nowrap; padding: var(--space-s) var(--space-m); }
+/* History: the workout timeline's rail, newest first. The past in the accent; now as a ring on a dashed line. */
+.hist { list-style: none; margin: 0; padding: 0; }
+.hev { position: relative; display: flex; gap: var(--space-m); padding-bottom: var(--space-l); }
+.hev::before { content: ""; position: absolute; left: 11px; top: 24px; bottom: 0; width: var(--line-rail); background: var(--color-action); }
+.hev.last { padding-bottom: 0; }
+.hev.last::before { display: none; }
+.hnode { flex: none; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; background: var(--color-action); color: var(--color-on-action); }
+.hev.now .hnode { background: var(--color-surface); color: var(--color-action); box-shadow: inset 0 0 0 var(--line-rail) var(--color-action); }
+.hev.now::before { background: repeating-linear-gradient(var(--color-action) 0 4px, transparent 4px 8px); }
+.htext { padding-top: 2px; }
+.blk { display: flex; gap: var(--space-xs); align-items: center; padding: var(--space-xs) var(--space-s); margin-top: var(--space-2xs); }
+.vrow { gap: var(--space-s); align-items: center; margin-top: var(--space-2xs); flex-wrap: nowrap; }
+.note { gap: var(--space-s); }
+.confirm { gap: var(--space-s); padding: var(--space-m); }
+.cbtns { gap: var(--space-s); justify-content: flex-end; }
+.endbtn { align-self: flex-start; }
+.again { width: 100%; }
+.abtns { flex-wrap: nowrap; }
+.abtns > .btn { flex: 1 1 0; min-width: 0; }
+</style>

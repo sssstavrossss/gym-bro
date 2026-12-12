@@ -95,6 +95,10 @@ export const ui = reactive({
   planAfresh: false,
   /** The plan workout open in the editor (components/PlanWorkoutSheet.vue). */
   planWorkoutId: null as string | null,
+  /** The plan open in its sheet (components/PlanViewSheet.vue): a past plan's id, or null for the active plan. */
+  planViewId: null as string | null,
+  /** Edit plan or a workout's editor opened from the plan's sheet: Back and saving go back to it. */
+  planReturn: false,
   /** The swipe card whose pages the card pages sheet picks. */
   cardPages: "progress" as PageCard,
   /** The card pages sheet is open over another sheet (a cog on Add food or a recipe), which stays open under it. */
@@ -270,12 +274,40 @@ export function openWorkout(view: "describe" | null = null): void {
   ui.sheet = "workout";
 }
 
-/** New plan, or Edit plan when there is one (components/PlanSheet.vue). A new one starts on `split` when given. */
-export function openPlan(split: Split | null = null): void {
+/**
+ * New plan, or Edit plan when there is one (components/PlanSheet.vue). A new one starts on `split` when given. From
+ * the plan's sheet (`fromView`), Back and saving go back to it.
+ */
+export function openPlan(split: Split | null = null, fromView = false): void {
   ui.planSplit = split;
   ui.planUpdate = false;
   ui.planAfresh = false;
+  ui.planReturn = fromView;
   ui.sheet = "plan";
+}
+
+/** A plan's own sheet: its workouts and its history. Null opens the active plan; an id, a past one. */
+export function openPlanView(id: string | null = null): void {
+  ui.planViewId = id;
+  ui.planReturn = false;
+  ui.sheet = "plan-view";
+}
+
+/** Past plans: ended ones, to look back at, use again or delete (components/PastPlansSheet.vue). */
+export function openPastPlans(): void {
+  ui.planReturn = false;
+  ui.sheet = "past-plans";
+}
+
+/** Back from Edit plan or a workout's editor: to the plan's sheet when it opened them, else closed. */
+export function closePlanChild(): void {
+  if (!ui.planReturn) {
+    closeSheet();
+    return;
+  }
+  ui.planReturn = false;
+  ui.planViewId = null;
+  ui.sheet = "plan-view";
 }
 
 /**
@@ -283,6 +315,7 @@ export function openPlan(split: Split | null = null): void {
  * sequence over from today (docs/training.md → Long breaks).
  */
 export function openPlanAfresh(): void {
+  ui.planReturn = false;
   ui.planSplit = null;
   ui.planUpdate = false;
   ui.planAfresh = true;
@@ -291,6 +324,7 @@ export function openPlanAfresh(): void {
 
 /** Update plan: the plan sheet showing what Your training's changes do to the plan, to confirm or edit. */
 export function openPlanUpdate(): void {
+  ui.planReturn = false;
   ui.planSplit = null;
   ui.planUpdate = true;
   ui.planAfresh = false;
@@ -319,9 +353,10 @@ export function closeImport(): void {
   else closeSheet();
 }
 
-/** Edit one of the plan's workouts by hand. */
-export function openPlanWorkout(id: string): void {
+/** Edit one of the plan's workouts by hand. From the plan's sheet (`fromView`), Back and saving go back to it. */
+export function openPlanWorkout(id: string, fromView = false): void {
   ui.planWorkoutId = id;
+  ui.planReturn = fromView;
   ui.sheet = "plan-workout";
 }
 

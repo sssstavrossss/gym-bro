@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { openPlanView, editPlan } from "./planView";
 
 function headers(oid: string) {
   return { "X-Test-Oid": oid, "X-Test-Name": "Test User", "Content-Type": "application/json" };
@@ -89,8 +90,10 @@ test("A plan: answer the questions, see the preview, create it, edit it and end 
   await expect(page.getByText("Plan made")).toBeVisible();
   const card = page.locator("[data-plan-card]");
   await expect(card).toContainText("Muscle · Upper / Lower · 4 days · 55 min");
-  await expect(card.locator("[data-plan-workout]")).toHaveCount(4);
-  await expect(card.locator('[data-plan-workout="Upper A"]')).toContainText("exercises");
+  // The workouts are in the plan's own sheet, from Your plans.
+  const view = await openPlanView(page);
+  await expect(view.locator("[data-plan-workout]")).toHaveCount(4);
+  await expect(view.locator('[data-plan-workout="Upper A"]')).toContainText("exercises");
 
   const saved = await (await page.request.get("/api/plan", { headers: headers(oid) })).json();
   expect(saved.plan.equipment).toEqual(["dumbbells"]);
@@ -98,7 +101,7 @@ test("A plan: answer the questions, see the preview, create it, edit it and end 
   expect(saved.plan.weekdays).toEqual([0, 2, 3, 4]);
 
   // Edit: the plan's own answers come back, the rest is Your training, and a new split remakes the workouts.
-  await card.getByRole("button", { name: "Edit", exact: true }).click();
+  await editPlan(page);
   const edit = page.getByRole("dialog", { name: "Edit plan" });
   await settled(edit);
   await expect(edit.getByRole("radio", { name: "Muscle" })).toHaveAttribute("aria-checked", "true");
@@ -114,10 +117,11 @@ test("A plan: answer the questions, see the preview, create it, edit it and end 
   await edit.locator("[data-plan-save]").click();
   await expect(page.getByText("Plan saved")).toBeVisible();
   await expect(card).toContainText("Muscle · Full body · 4 days · 55 min");
-  await expect(card.locator("[data-plan-workout]")).toHaveCount(2);
+  // Saving goes back to the plan's sheet.
+  await expect(view.locator("[data-plan-workout]")).toHaveCount(2);
 
   // Ending asks first.
-  await card.getByRole("button", { name: "Edit", exact: true }).click();
+  await editPlan(page);
   await settled(edit);
   await edit.getByRole("button", { name: "End plan" }).click();
   const confirm = edit.getByRole("alertdialog", { name: "End your plan?" });

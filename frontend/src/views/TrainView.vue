@@ -5,17 +5,18 @@ import Icon from "../components/Icon.vue";
 import OfflineLine from "../components/OfflineLine.vue";
 import { todayInZone } from "../lib/dates";
 import { EXERCISE_AREAS } from "../lib/exercises";
-import { answersOf, dayLabel, droppingLine, lighterOffer, mobilityLine, nextLine, PLAN_KINDS, planLine, projectDays, returnChoices, returnLine, type ReturnChoice, upNext, weekLine, workoutLine } from "../lib/plan";
+import { answersOf, dayLabel, droppingLine, lighterOffer, nextLine, PLAN_KINDS, planLine, planName, projectDays, returnChoices, returnLine, type ReturnChoice, upNext, weekLine } from "../lib/plan";
+import { kindIcon, pastNames } from "../lib/planHistory";
 import { planBehindLine, trainingChanges, trainingFrom, usingLine } from "../lib/training";
 import { DONE_ALREADY, lastWorkout, repeatName, startText, trainCards, weekDiscs } from "../lib/train";
 import { historyLine, shortDay, workoutStatus, workoutTotals } from "../lib/workout";
 import { describe, loadDescribe } from "../state/describe";
 import { exercises, loadExercises } from "../state/exercises";
-import { answerReturn, endPlan, loadPlan, plan, setLighter } from "../state/plan";
+import { answerReturn, endPlan, loadPastPlans, loadPlan, pastPlans, plan, setLighter } from "../state/plan";
 import { training } from "../state/training";
 import { deviceTimeZone } from "../state/profile";
 import { loadHistory, newPast, openPast, quickStart, readyQuickAdd, repeatWorkout, skipPlanWorkout, startPlanWorkout, unskipPlanWorkout, workout, workoutHistory } from "../state/workout";
-import { openExercises, openImport, openPlan, openPlanAfresh, openPlans, openPlanUpdate, openPlanWorkout, openTraining, openWorkout, toast, toastError } from "../ui";
+import { openExercises, openImport, openPastPlans, openPlan, openPlanAfresh, openPlans, openPlanUpdate, openPlanView, openPlanWorkout, openTraining, openWorkout, toast, toastError } from "../ui";
 
 // Training (docs/training.md): start or resume a workout, the plan and the history. The exercise library is its own
 // sheet behind the search button; the list still loads here, for the names on the plan and in history.
@@ -25,6 +26,7 @@ onMounted(() => {
   void loadExercises();
   void loadHistory();
   void loadPlan();
+  void loadPastPlans();
   void loadDescribe();
   timer = window.setInterval(() => (now.value = Date.now()), 1000);
 });
@@ -289,36 +291,51 @@ function logPast() {
       </template>
     </section>
 
-    <section v-if="plan.current" class="card" aria-labelledby="plan-title" data-plan-card>
-      <div class="row thead">
-        <span class="col grow g2">
-          <h2 id="plan-title" class="section-title c2 m0">Your plan</h2>
-          <span class="t-capn c2">{{ planLine(plan.current) }}</span>
-        </span>
-        <button type="button" class="btn sm secondary t-label" @click="openPlan()">Edit</button>
-      </div>
-      <ol class="list pws">
-        <li v-for="item in plan.current.workouts" :key="item.id" :data-plan-workout="item.name" :aria-current="next?.workout.id === item.id ? 'step' : undefined">
-          <button type="button" class="row pw" :aria-label="`Edit ${item.name}, ${workoutLine(item)}${item.edited ? ', edited by you' : ''}`" @click="openPlanWorkout(item.id)">
-            <span class="col grow pwtext">
-              <span class="row pwhead"><span class="t-bodys grow">{{ item.name }}</span><span class="t-label c2">{{ workoutLine(item) }}</span></span>
-              <span class="t-capn c2">{{ item.exercises.map((exercise) => nameOf(exercise.exerciseId)).join(" · ") }}</span>
-              <span v-if="mobilityLine(item)" class="t-capn c2" data-plan-mobility>{{ mobilityLine(item) }}</span>
-              <span v-if="item.edited" class="t-capn c3" data-plan-edited>Edited by you</span>
+    <!-- Your plans: a row each, to its sheet (workouts and history), then Past plans. -->
+    <section v-if="plan.current" class="card" aria-labelledby="plans-title" data-plan-card>
+      <h2 id="plans-title" class="section-title c2 m0">Your plans</h2>
+      <ul class="list prows">
+        <li>
+          <button type="button" class="row prow" :aria-label="`${planName(plan.current)}: workouts and history`" :data-plan-open="planName(plan.current)" @click="openPlanView()">
+            <span class="tdisc" aria-hidden="true"><Icon :name="kindIcon(plan.current.kind)" :size="18" :sw="2.2" /></span>
+            <span class="col grow g2">
+              <span class="t-bodys">{{ planName(plan.current) }}</span>
+              <span v-if="next" class="t-capn c2" data-plan-where>Block {{ next.block }} · week {{ next.week }} of {{ plan.current.blockWeeks }} · {{ next.workout.name }} next</span>
+              <span class="t-capn c3">{{ planLine(plan.current) }}</span>
             </span>
             <Icon name="right" :size="16" class="c3" />
           </button>
         </li>
-      </ol>
+        <li v-if="pastPlans.rows.length">
+          <button type="button" class="row prow" data-past-plans @click="openPastPlans">
+            <span class="tdisc" aria-hidden="true"><Icon name="clock" :size="18" /></span>
+            <span class="col grow g2">
+              <span class="t-bodys">Past plans · {{ pastPlans.rows.length }}</span>
+              <span class="t-capn c2">{{ pastNames(pastPlans.rows) }}</span>
+            </span>
+            <Icon name="right" :size="16" class="c3" />
+          </button>
+        </li>
+      </ul>
     </section>
-    <!-- Make a plan: one row. Goal and days are asked in the sheet, with the week they make. -->
-    <div v-else-if="cards.makePlan" class="card prompt row" data-plan-card>
-      <span class="tdisc" aria-hidden="true"><Icon name="layers" :size="18" /></span>
-      <button type="button" class="ptext col grow" @click="openPlan()">
-        <span class="t-bodys">Make a plan</span>
-        <span class="t-capn c2">Workouts for your week that get harder week by week</span>
+    <!-- Make a plan: one row. Goal and days are asked in the sheet, with the week they make. Past plans under it. -->
+    <div v-else-if="cards.makePlan" class="card prompt startcard" data-plan-card>
+      <div class="row startrow">
+        <span class="tdisc" aria-hidden="true"><Icon name="layers" :size="18" /></span>
+        <button type="button" class="ptext col grow" @click="openPlan()">
+          <span class="t-bodys">Make a plan</span>
+          <span class="t-capn c2">Workouts for your week that get harder week by week</span>
+        </button>
+        <button type="button" class="btn sm primary t-label" data-see-plan @click="openPlan()">Make one</button>
+      </div>
+      <button v-if="pastPlans.rows.length" type="button" class="row startrow donerow prow" data-past-plans @click="openPastPlans">
+        <span class="tdisc" aria-hidden="true"><Icon name="clock" :size="18" /></span>
+        <span class="ptext col grow">
+          <span class="t-bodys">Past plans · {{ pastPlans.rows.length }}</span>
+          <span class="t-capn c2">Use one again, or see how it went</span>
+        </span>
+        <Icon name="right" :size="16" class="c3" />
       </button>
-      <button type="button" class="btn sm primary t-label" data-see-plan @click="openPlan()">Make one</button>
     </div>
 
     <section v-if="cards.history" class="card" aria-labelledby="history-title" data-workout-history>
@@ -418,16 +435,10 @@ function logPast() {
 /* Explore: a library row, then its body areas as chips that open it there. */
 .xrow { width: 100%; min-height: 56px; gap: var(--space-m); padding: 0; background: none; border: 0; color: inherit; text-align: left; flex-wrap: nowrap; }
 .xareas { display: flex; flex-wrap: wrap; column-gap: var(--space-xs); margin-block: calc((var(--control-hit) - var(--control-chip)) / -2); }
-.pws { display: flex; flex-direction: column; }
-.pw {
-  width: 100%; min-height: var(--control-hit); gap: var(--space-m); padding: var(--space-s) 0; flex-wrap: nowrap;
-  background: none; border: 0; color: inherit; text-align: left;
-}
-.pws li + li .pw { border-top: 1px solid var(--color-border); }
-.pwtext { gap: var(--space-2xs); min-width: 0; }
-/* The name keeps its line; a long summary (a finisher's "+ EMOM 10 min") goes under it rather than squeezing it. */
-.row.pwhead { gap: 0 var(--space-s); flex-wrap: wrap; }
-.pwhead > .grow { flex-shrink: 0; }
+/* Your plans: a row per plan, then Past plans, a hairline between. */
+.prows > li + li { border-top: 1px solid var(--color-border); }
+.prow { width: 100%; min-height: 56px; gap: var(--space-m); padding: var(--space-s) 0; flex-wrap: nowrap; background: none; border: 0; color: inherit; text-align: left; }
+.startcard > .prow.donerow { border-top: 1px solid var(--color-border); padding: var(--space-s) 0 0; min-height: 0; }
 .g8 { gap: var(--space-s); }
 .nbtns { flex-wrap: wrap; }
 .drop { gap: var(--space-xs); flex-wrap: nowrap; align-items: center; }

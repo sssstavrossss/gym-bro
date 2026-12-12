@@ -29,7 +29,7 @@ import { trainingChanges, trainingFrom, usingLine, withTraining } from "../lib/t
 import { exercises, loadExercises } from "../state/exercises";
 import { endPlan, plan, planDraft, savePlan } from "../state/plan";
 import { training } from "../state/training";
-import { closeSheet, openTraining, toast, toastError, ui } from "../ui";
+import { closePlanChild, closeSheet, openTraining, toast, toastError, ui } from "../ui";
 
 // New plan / Edit plan (docs/training.md, decision 3 and 8). The server makes the workouts; the preview shows
 // what the answers make before anything is saved.
@@ -145,7 +145,7 @@ async function save() {
     return;
   }
   const updated = reviewing.value;
-  closeSheet();
+  closePlanChild();
   toast(updated ? "Plan updated" : wasEditing ? "Plan saved" : "Plan made");
 }
 
@@ -156,14 +156,16 @@ async function end() {
     return;
   }
   closeSheet();
-  toast("Plan ended");
+  toast("Plan ended · it's under Past plans");
 }
 </script>
 
 <template>
-  <BottomSheet :open="open" :label="title" @close="closeSheet">
+  <BottomSheet :open="open" :label="title" :back="ui.planReturn ? closePlanChild : null" @close="closeSheet">
     <template #header>
       <div class="row hdr">
+        <!-- Opened from the plan's sheet: back to it. -->
+        <button v-if="ui.planReturn" type="button" class="cbtn" aria-label="Back to the plan" data-plan-back @click="closePlanChild"><Icon name="left" :size="18" /></button>
         <h2 class="t-head m0 grow">{{ title }}</h2>
         <!-- Finishing goes at the top: the plan starts, saves or updates from here, before ×. -->
         <button v-if="reviewing" type="button" class="btn sm primary t-label commit" :disabled="!!missing || plan.saving || !trainingChanged || previewState !== 'ready'" data-plan-update-save @click="save">Update plan</button>
@@ -321,7 +323,7 @@ async function end() {
       <div class="col g8 endwrap">
         <div v-if="confirmingEnd" class="card outline col confirm" role="alertdialog" aria-labelledby="pe-h" aria-describedby="pe-d">
           <h3 id="pe-h" class="t-head m0">End your plan?</h3>
-          <p id="pe-d" class="t-label c2 m0">Workouts you've done stay in History.</p>
+          <p id="pe-d" class="t-label c2 m0">It moves to Past plans with its history, where you can use it again. Workouts you've done stay in History.</p>
           <div class="row cbtns">
             <button type="button" class="btn sm secondary t-label" @click="end">End plan</button>
             <button type="button" class="btn sm primary t-label" @click="confirmingEnd = false">Keep it</button>

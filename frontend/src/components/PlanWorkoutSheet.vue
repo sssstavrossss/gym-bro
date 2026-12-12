@@ -29,7 +29,7 @@ import {
 import { clock } from "../lib/workout";
 import { exercises as library, loadExercises } from "../state/exercises";
 import { plan, savePlanWorkout } from "../state/plan";
-import { closeSheet, toast, toastError, ui } from "../ui";
+import { closePlanChild, closeSheet, toast, toastError, ui } from "../ui";
 
 // Edit a plan workout by hand (docs/training.md, phase 5; README → Edit a plan workout): its exercises in order,
 // each one's sets, reps or hold, and rest. Nothing is saved until Save.
@@ -137,7 +137,7 @@ async function save() {
     toastError(error);
     return;
   }
-  closeSheet();
+  closePlanChild();
   toast(`Saved ${cleanName.value}`);
 }
 
@@ -148,13 +148,15 @@ function back() {
 </script>
 
 <template>
-  <BottomSheet :open="open" :label="title" full :back="view !== 'edit' ? back : null" @close="closeSheet">
+  <BottomSheet :open="open" :label="title" full :back="view !== 'edit' ? back : ui.planReturn ? closePlanChild : null" @close="closeSheet">
     <template #header>
       <div v-if="view !== 'edit'" class="row hdr">
         <button type="button" class="cbtn" :aria-label="`Back to ${source?.name ?? 'the workout'}`" @click="back"><Icon name="left" :size="18" /></button>
         <h2 class="t-head m0 grow">{{ title }}</h2>
       </div>
       <div v-else class="row hdr">
+        <!-- Opened from the plan's sheet: back to it. -->
+        <button v-if="ui.planReturn" type="button" class="cbtn" aria-label="Back to the plan" data-plan-back @click="closePlanChild"><Icon name="left" :size="18" /></button>
         <span class="col grow g2">
           <h2 class="t-head m0">{{ title }}</h2>
           <span class="t-capn c2" data-plan-workout-summary>{{ summary }}</span>

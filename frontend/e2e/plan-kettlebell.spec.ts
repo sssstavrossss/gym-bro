@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { openPlanView } from "./planView";
 import { closeMenu, dragMode, exerciseMenu } from "./timeline";
 
 function headers(oid: string) {
@@ -50,9 +51,10 @@ test("a kettlebell plan ends each workout with a finisher on the clock", async (
   expect(b.exercises.find((item) => item.format)).toMatchObject({ format: "amrap", minutes: 8 });
 
   await page.goto("/train");
-  const card = page.locator("[data-plan-card]");
+  const card = await openPlanView(page);
   await expect(card.locator('[data-plan-workout="Full body A"]')).toContainText("sets + EMOM 10 min · ~40 min");
   await expect(card.locator('[data-plan-workout="Full body B"]')).toContainText("sets + AMRAP 8 min");
+  await page.goto("/train");
 
   // Started, the finisher is a swing and push-up EMOM: a set each minute, no reps in reserve.
   await page.locator("[data-up-next]").getByRole("button", { name: "Start Full body A" }).click();

@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { editPlan } from "./planView";
 
 // A lighter week early (docs/training.md, Rules → A lighter week early), and the lighter week as a setting.
 
@@ -92,7 +93,7 @@ test("Edit plan turns the lighter week off and on, keeping the workouts", async 
   expect(made.status(), await made.text()).toBe(201);
   await page.goto("/train");
 
-  await page.locator("[data-plan-card]").getByRole("button", { name: "Edit", exact: true }).click();
+  await editPlan(page);
   const sheet = page.getByRole("dialog", { name: "Edit plan" });
   const lighter = sheet.getByRole("switch", { name: /Lighter week/ });
   await expect(lighter).toHaveAttribute("aria-checked", "true");

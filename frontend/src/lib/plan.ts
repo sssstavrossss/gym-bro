@@ -92,6 +92,14 @@ export interface Plan {
   lifts?: LiftTrend;
   /** Back after a break (docs/training.md → Long breaks): set while there's one, with the answer once given. */
   back?: PlanBack | null;
+  /** gym, hybrid, cardio or mobility (one active plan of each). Absent from an older server. */
+  kind?: string;
+  /** built, own, or again (Use again). */
+  source?: string;
+  /** Its own name, when given; else its split's (`planName`). */
+  name?: string | null;
+  /** The latest version (docs/training.md, Plan history). */
+  version?: number;
 }
 
 /** How to go on after a break, as the server keeps it. */
@@ -221,6 +229,11 @@ export function easeInFor(answers: PlanAnswers): boolean {
 
 export function splitLabel(split: Split): string {
   return SPLITS.find((item) => item.id === split)?.label ?? split;
+}
+
+/** A plan's name: its own, or its split's ("Upper / Lower", "Your own"). */
+export function planName(plan: { name?: string | null; split: Split }): string {
+  return plan.name?.trim() || splitLabel(plan.split);
 }
 
 export function goalLabel(goal: PlanGoal): string {
@@ -649,7 +662,7 @@ export function lighterCaption(blockWeeks: number): string {
 
 /** How the block runs, in a line. */
 export function blockNote(preview: Pick<PlanPreview, "split" | "easeIn" | "blockWeeks">, lighterWeek = true): string {
-  if (preview.split === "custom") return "The workouts start empty. Once the plan starts, tap each one under Your plan to add exercises.";
+  if (preview.split === "custom") return "The workouts start empty. Once the plan starts, tap each one in your plan to add exercises.";
   const build = lighterWeek
     ? `Each week adds a little, then week ${preview.blockWeeks} is lighter so you recover.`
     : `Each week adds a little for ${preview.blockWeeks} weeks, then a new block starts.`;

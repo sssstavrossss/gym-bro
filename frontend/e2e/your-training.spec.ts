@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { editPlan } from "./planView";
 
 function headers(oid: string) {
   return { "X-Test-Oid": oid, "X-Test-Name": "Test User", "Content-Type": "application/json" };
@@ -101,7 +102,7 @@ test("Your training: set in Settings, kept on the account, and a new plan starts
   expect((await (await page.request.get("/api/plan", { headers: headers(oid) })).json()).plan.minutes).toBe(45);
 
   await page.goto("/train");
-  await page.locator("[data-plan-card]").getByRole("button", { name: "Edit", exact: true }).click();
+  await editPlan(page);
   const edit = page.getByRole("dialog", { name: "Edit plan" });
   await settled(edit);
   await expect(edit.locator("[data-plan-using]")).toContainText("Dumbbells · 50 min · New to training");
