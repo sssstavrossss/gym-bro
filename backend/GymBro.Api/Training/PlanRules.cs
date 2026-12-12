@@ -127,6 +127,15 @@ public sealed class PlanRequest
     /// <summary>Null takes the split that follows from the days.</summary>
     public string? Split { get; set; }
 
+    /// <summary>
+    /// The active plan these answers change (Edit plan, Update plan, Make a new plan after a break). Null with
+    /// <see cref="Add"/> makes a new plan; null without it changes the first active plan, as before several plans.
+    /// </summary>
+    public Guid? PlanId { get; set; }
+
+    /// <summary>A new plan beside the others (Your plans → Add). An active plan of the kind it makes ends, replaced.</summary>
+    public bool? Add { get; set; }
+
     /// <summary>A mobility warm-up of dynamic moves before each workout (<see cref="Mobility"/>). Null is off.</summary>
     public bool? WarmUp { get; set; }
 

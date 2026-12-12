@@ -703,3 +703,75 @@ export function kindGoal(kind: PlanKind, goal: PlanGoal): PlanGoal {
   if (kind.split === "custom") return goal;
   return goal === "hyrox" ? "muscle" : goal;
 }
+
+// Several plans at once (docs/training.md, Plan history → Several plans): one active plan per kind, all on the same
+// week. Gym and Hybrid for now, the kinds the setup's answers make.
+
+/** The order active plans are listed in, as the server lists them. */
+export const PLAN_KIND_ORDER = ["gym", "hybrid", "cardio", "mobility"] as const;
+export type PlanKindId = (typeof PLAN_KIND_ORDER)[number];
+const KIND_NAMES: Record<PlanKindId, string> = { gym: "Gym", hybrid: "Hybrid", cardio: "Cardio", mobility: "Mobility" };
+
+/** The kind a split's plan is, as the server keeps it: Hyrox's is hybrid, every other split's is gym. */
+export function planKindOf(split: Split): PlanKindId {
+  return split === "hyrox" ? "hybrid" : "gym";
+}
+
+/** A plan's kind; from its split for a plan from an older server. */
+export function kindOfPlan(plan: Pick<Plan, "split"> & { kind?: string }): PlanKindId {
+  return (PLAN_KIND_ORDER as readonly string[]).includes(plan.kind ?? "") ? (plan.kind as PlanKindId) : planKindOf(plan.split);
+}
+
+export function kindName(kind: PlanKindId): string {
+  return KIND_NAMES[kind];
+}
+
+/** Plans by kind, Gym first, as the server lists them. */
+export function sortPlans<T extends Pick<Plan, "split"> & { kind?: string }>(plans: readonly T[]): T[] {
+  return [...plans].sort((a, b) => PLAN_KIND_ORDER.indexOf(kindOfPlan(a)) - PLAN_KIND_ORDER.indexOf(kindOfPlan(b)));
+}
+
+/**
+ * The plans after one is saved: it takes its own place, and another of its kind is gone (replaced, now under Past
+ * plans), as is the one it started over from.
+ */
+export function withSaved<T extends Pick<Plan, "id" | "split"> & { kind?: string }>(plans: readonly T[], saved: T, replacing: string | null = null): T[] {
+  const kind = kindOfPlan(saved);
+  return sortPlans([...plans.filter((item) => item.id !== saved.id && item.id !== replacing && kindOfPlan(item) !== kind), saved]);
+}
+
+/**
+ * What a new or changed plan does to the others, under the goal: "A Hybrid plan. It runs beside Upper / Lower, on
+ * the same week." or "A Gym plan. It takes over from Upper / Lower, which moves to Past plans with its history."
+ * Empty with no other plan.
+ */
+export function kindNote(split: Split, plans: readonly Plan[], editing: string | null): string {
+  const kind = planKindOf(split);
+  const others = plans.filter((item) => item.id !== editing);
+  if (!others.length) return "";
+  const same = others.find((item) => kindOfPlan(item) === kind);
+  const lead = `A ${kindName(kind)} plan.`;
+  if (same) return `${lead} It takes over from ${planName(same)}, which moves to Past plans with its history.`;
+  return `${lead} It runs beside ${others.map(planName).join(" and ")}, on the same week.`;
+}
+
+/** The other plans that stay beside one of `kind`, for marking their days in the day picker. */
+export function besidePlans(kind: PlanKindId, plans: readonly Plan[], editing: string | null): Plan[] {
+  return plans.filter((item) => item.id !== editing && kindOfPlan(item) !== kind);
+}
+
+/** "Mon Wed Fri are Upper / Lower's." and, for days picked that another plan has: "Fri would have both: fine, if you have the time." */
+export function sharedDaysNote(picked: readonly number[], beside: readonly Plan[]): string {
+  if (!beside.length) return "";
+  const short = (day: number) => WEEKDAYS[day].slice(0, 3);
+  const days = (list: readonly number[]) => [...list].sort((a, b) => a - b).map(short).join(" ");
+  const marked = beside.map((item) => `${days(item.weekdays)} ${item.weekdays.length === 1 ? "is" : "are"} ${planName(item)}'s`).join("; ");
+  const shared = [...picked].sort((a, b) => a - b).filter((day) => beside.some((item) => item.weekdays.includes(day)));
+  if (!shared.length) return `${marked}.`;
+  return `${marked}. ${shared.map(short).join(", ")} would have both: fine, if you have the time.`;
+}
+
+/** The badge a plan's days wear (TrainBadge): Gym's is strength's dumbbell; the others are their own kind. */
+export function planBadgeKind(kind: PlanKindId): "strength" | "hybrid" | "cardio" | "mobility" {
+  return kind === "gym" ? "strength" : kind;
+}

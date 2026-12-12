@@ -3,20 +3,23 @@ import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import CappedList from "../components/CappedList.vue";
 import Icon from "../components/Icon.vue";
 import OfflineLine from "../components/OfflineLine.vue";
+import TrainBadge from "../components/TrainBadge.vue";
+import UpNextPlan from "../components/UpNextPlan.vue";
 import { todayInZone } from "../lib/dates";
 import { EXERCISE_AREAS } from "../lib/exercises";
-import { answersOf, dayLabel, droppingLine, lighterOffer, nextLine, PLAN_KINDS, planLine, planName, projectDays, returnChoices, returnLine, type ReturnChoice, upNext, weekLine } from "../lib/plan";
+import { PLAN_KINDS, planLine, planName, projectDays, upNext } from "../lib/plan";
 import { kindIcon, pastNames } from "../lib/planHistory";
-import { planBehindLine, trainingChanges, trainingFrom, usingLine } from "../lib/training";
+import { behindNames, planBehindLine, plansBehind, usingLine } from "../lib/training";
 import { DONE_ALREADY, lastWorkout, repeatName, startText, trainCards, weekDiscs } from "../lib/train";
 import { historyLine, shortDay, workoutStatus, workoutTotals } from "../lib/workout";
 import { describe, loadDescribe } from "../state/describe";
 import { exercises, loadExercises } from "../state/exercises";
-import { answerReturn, endPlan, loadPastPlans, loadPlan, pastPlans, plan, setLighter } from "../state/plan";
+import { loadPastPlans, loadPlan, pastPlans, plan } from "../state/plan";
 import { training } from "../state/training";
 import { deviceTimeZone } from "../state/profile";
-import { loadHistory, newPast, openPast, quickStart, readyQuickAdd, repeatWorkout, skipPlanWorkout, startPlanWorkout, unskipPlanWorkout, workout, workoutHistory } from "../state/workout";
-import { openExercises, openImport, openPastPlans, openPlan, openPlanAfresh, openPlans, openPlanUpdate, openPlanView, openPlanWorkout, openTraining, openWorkout, toast, toastError } from "../ui";
+import { trainingDays } from "../state/trainingDays";
+import { loadHistory, newPast, openPast, quickStart, readyQuickAdd, repeatWorkout, workout, workoutHistory } from "../state/workout";
+import { openExercises, openImport, openPastPlans, openPlan, openPlans, openPlanUpdate, openPlanView, openTraining, openWorkout, toastError } from "../ui";
 
 // Training (docs/training.md): start or resume a workout, the plan and the history. The exercise library is its own
 // sheet behind the search button; the list still loads here, for the names on the plan and in history.
@@ -33,8 +36,13 @@ onMounted(() => {
 onBeforeUnmount(() => window.clearInterval(timer));
 
 const status = computed(() => (workout.active ? workoutStatus(workout.active, now.value) : ""));
-/** Your training's answers the plan was made without (README → Your training): Update plan brings it up to them. */
-const behind = computed(() => (plan.current ? trainingChanges(trainingFrom(answersOf(plan.current)), training.value) : []));
+/** The plans made from older answers than Your training's (README → Your training): updated one at a time. */
+const behind = computed(() => plansBehind(plan.plans, training.value));
+const several = computed(() => plan.plans.length > 1);
+const behindText = computed(() => {
+  if (!behind.value.length) return "";
+  return several.value ? behindNames(behind.value.map((item) => planName(item.plan))) : planBehindLine(behind.value[0].changes);
+});
 
 /** Quick start: the workout starts now and opens on its timeline, empty, ready for + Exercise. */
 function start() {
@@ -51,14 +59,14 @@ function startDescribed() {
 const cards = computed(() => trainCards({
   active: !!workout.active,
   planState: plan.state,
-  hasPlan: !!plan.current,
+  hasPlan: plan.plans.length > 0,
   historyState: workoutHistory.state,
   historyRows: workoutHistory.rows.length,
   waiting: workout.pending.length,
 }));
 // Repeat: the last workout done, again, off the plan.
 const again = computed(() => lastWorkout(workout.pending, workoutHistory.rows));
-const startCopy = computed(() => startText(!!plan.current, describe.available, again.value));
+const startCopy = computed(() => startText(plan.plans.length > 0, describe.available, again.value));
 const repeating = ref(false);
 async function repeat() {
   if (!again.value || repeating.value) return;
@@ -72,94 +80,54 @@ const areas = EXERCISE_AREAS.filter((area) => area.id !== "all");
 /** Something logged, saved or waiting to send: Import offers more of it rather than asking if you trained before. */
 const hasHistory = computed(() => workoutHistory.rows.length > 0 || workout.pending.length > 0);
 
-// Up next: the plan's next workout, counting finished ones still waiting to send.
-const next = computed(() => {
-  if (!plan.current) return null;
-  const waiting = workout.pending.flatMap((draft) => (draft.plan ? [draft.plan] : []));
-  return upNext(plan.current, waiting);
-});
-/** The live workout is this one: Resume instead of Start, and no Skip. */
-const nextRunning = computed(() => !!next.value && workout.active?.plan?.position === next.value.position && workout.active.plan.workoutId === next.value.workout.id);
-const skipping = ref(false);
-
-// The calendar: Up next and the ones after it on your coming training days, a week's worth.
+// Up next (docs/training.md → Several plans): each plan's next workout, counting finished ones still waiting to send,
+// with its coming days, a week's worth; the plan whose next day is soonest first.
 const today = computed(() => todayInZone(deviceTimeZone(), new Date(now.value)));
-const doneToday = computed(() =>
-  workoutHistory.rows.some((row) => row.planWorkoutId != null && row.date === today.value)
-  || workout.pending.some((draft) => draft.plan && draft.date === today.value));
-const coming = computed(() => (plan.current && next.value ? projectDays(plan.current, next.value, today.value, doneToday.value, plan.current.weekdays.length) : []));
-const nextDay = computed(() => (coming.value[0] ? dayLabel(coming.value[0].date, today.value) : ""));
-// This week under Up next: days trained, skipped, today and the plan's coming days.
+const upNexts = computed(() => {
+  const waiting = workout.pending.flatMap((draft) => (draft.plan ? [draft.plan] : []));
+  const rows = plan.plans.flatMap((current) => {
+    const next = upNext(current, waiting);
+    if (!next) return [];
+    const ids = new Set(current.workouts.map((item) => item.id));
+    const doneToday = workoutHistory.rows.some((row) => row.planWorkoutId != null && ids.has(row.planWorkoutId) && row.date === today.value)
+      || workout.pending.some((draft) => draft.plan && ids.has(draft.plan.workoutId) && draft.date === today.value);
+    const coming = projectDays(current, next, today.value, doneToday, current.weekdays.length);
+    return [{ plan: current, next, coming, day: coming[0]?.date ?? null }];
+  });
+  return rows.sort((a, b) => (a.day ?? "9999") < (b.day ?? "9999") ? -1 : (a.day ?? "9999") > (b.day ?? "9999") ? 1 : 0);
+});
+/** The workout running is one of a plan's: that plan doesn't ask its break question until it's done. */
+const runningIn = (id: string) => workout.active?.plan != null && plan.plans.find((item) => item.id === id)?.workouts.some((each) => each.id === workout.active?.plan?.workoutId);
+// Back after a break (docs/training.md → Long breaks): one plan asks at a time, the soonest first; the rest wait a line.
+const asker = computed(() => upNexts.value.find((row) => row.plan.back && row.plan.back.choice == null && !runningIn(row.plan.id)) ?? null);
+const waitingOn = (id: string) => {
+  const row = upNexts.value.find((item) => item.plan.id === id);
+  if (!asker.value || asker.value.plan.id === id || !row?.plan.back || row.plan.back.choice != null) return null;
+  return planName(asker.value.plan);
+};
+// This week over Up next: days trained, skipped, today and every plan's coming days; with several plans, the
+// badge of each day's workouts under it, as Home has them.
 const week = computed(() => {
   const done = [...workoutHistory.rows.filter((row) => row.status === "done").map((row) => row.date), ...workout.pending.map((draft) => draft.date)];
   const skipped = workoutHistory.rows.filter((row) => row.status === "skipped").map((row) => row.date);
-  return weekDiscs(today.value, coming.value, done, skipped);
+  const coming = upNexts.value.flatMap((row) => row.coming).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+  return weekDiscs(today.value, coming, done, skipped);
 });
-
-function startNext() {
-  if (!next.value) return;
-  if (!workout.active) startPlanWorkout(next.value);
-  openWorkout();
-}
-
-// A lighter week early (docs/training.md, Rules → A lighter week early): offered when several lifts dropped two
-// sessions running; Go lighter takes it now, and Undo gives it back until a workout of it is done or skipped.
-const offerFor = (lighter: boolean) => {
-  if (!plan.current || !next.value) return null;
-  const dropping = lighterOffer(plan.current, { week: next.value.week, lighter });
-  return dropping ? droppingLine(dropping.map(nameOf)) : null;
+const badges = computed(() => (several.value ? trainingDays(today.value) : {}));
+const SPAN_DAY = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short" });
+/** "7 – 13 Dec", or "29 Dec – 4 Jan" across a month. */
+const weekSpan = computed(() => {
+  const first = week.value[0];
+  const last = week.value[week.value.length - 1];
+  if (!first || !last) return "";
+  const end = SPAN_DAY.format(new Date(`${last.date}T12:00:00`));
+  return first.date.slice(0, 7) === last.date.slice(0, 7) ? `${first.number} – ${end}` : `${SPAN_DAY.format(new Date(`${first.date}T12:00:00`))} – ${end}`;
+});
+/** "Block 1 · week 2 of 6 · Upper B next" on Your plans. */
+const whereOf = (id: string) => {
+  const row = upNexts.value.find((item) => item.plan.id === id);
+  return row ? `Block ${row.next.block} · week ${row.next.week} of ${row.plan.blockWeeks} · ${row.next.workout.name} next` : "";
 };
-const offer = computed(() => (next.value ? offerFor(next.value.lighter) : null));
-const undoable = computed(() => !!next.value?.early && plan.current?.lighterFrom === next.value.position);
-const AFTER_LIGHTER = "After it, a new block starts at week 1";
-// Go lighter and Undo swap the offer and the line after it in one slot, as tall as the taller, so the buttons stay put.
-const hiddenLine = computed(() => (offer.value ? AFTER_LIGHTER : undoable.value ? offerFor(false) : null));
-
-// Back after a break (docs/training.md → Long breaks): Up next asks once how the plan goes on, instead of the workout.
-// Change brings the question back until the first workout back is done.
-const asking = computed(() => !!plan.current?.back && plan.current.back.choice == null && !nextRunning.value);
-const choices = computed(() => (next.value && plan.current ? returnChoices(next.value, plan.current.blockWeeks) : []));
-const confirmingEnd = ref(false);
-async function choose(id: ReturnChoice) {
-  if (id === "end") { confirmingEnd.value = true; return; }
-  confirmingEnd.value = false;
-  if (id === "new") { openPlanAfresh(); return; }
-  const error = await answerReturn(id);
-  if (error) toastError(error);
-}
-async function changeReturn() {
-  const error = await answerReturn(null);
-  if (error) toastError(error);
-}
-async function endFromReturn() {
-  const error = await endPlan();
-  confirmingEnd.value = false;
-  if (error) toastError(error);
-  else toast("Plan ended");
-}
-
-async function goLighter(position: number | null) {
-  const error = await setLighter(position);
-  if (error) toastError(error);
-}
-
-async function skipNext() {
-  const current = next.value;
-  if (!current || skipping.value) return;
-  skipping.value = true;
-  const result = await skipPlanWorkout(current);
-  skipping.value = false;
-  if ("error" in result) {
-    toastError(result.error);
-    return;
-  }
-  toast(`Skipped ${current.workout.name}`, {
-    label: "Undo",
-    run: () => {
-      void unskipPlanWorkout(result.id).then((ok) => { if (!ok) toastError("Couldn't undo the skip. Try again when you're online."); });
-    },
-  });
-}
 
 // History: the last year, five rows and the rest scrolling in the card. Finished workouts still waiting to send show first.
 const nameOf = (id: string) => exercises.items.find((item) => item.id === id)?.name ?? id;
@@ -228,80 +196,43 @@ function logPast() {
       </div>
     </div>
 
-    <!-- Up next: the plan's next workout, with this week above it. -->
-    <section v-if="plan.current && next" class="card" aria-labelledby="next-title" data-up-next :data-position="next.position">
+    <!-- Up next: this week for every plan, then each plan's next workout, soonest first. -->
+    <section v-if="upNexts.length" class="card" aria-labelledby="next-title" data-up-next>
       <div class="row thead">
         <h2 id="next-title" class="section-title c2 grow m0">Up next</h2>
-        <span v-if="nextDay" class="t-capn c3" data-next-day>{{ nextDay }}</span>
+        <span v-if="several" class="t-capn c3" data-week-span>{{ weekSpan }}</span>
       </div>
-      <template v-if="asking && plan.current.back">
-        <span class="col g2">
-          <span class="t-bodys" data-plan-return-title>Back to your plan?</span>
-          <span class="t-capn c2">{{ returnLine(plan.current.back, next, plan.current.blockWeeks) }}</span>
-        </span>
-        <div class="col rlist" role="group" aria-label="How to go on" data-plan-return>
-          <button v-for="row in choices" :key="row.id" type="button" class="row crow" :disabled="plan.saving" :data-return-choice="row.id" @click="choose(row.id)">
-            <span class="disc" aria-hidden="true"><Icon :name="row.icon" :size="16" /></span>
-            <span class="col g2 grow">
-              <span class="t-body">{{ row.title }}</span>
-              <span class="t-capn c2">{{ row.sub }}</span>
-            </span>
-            <Icon name="right" :size="16" class="c3" />
-          </button>
-        </div>
-        <div v-if="confirmingEnd" class="well col g8" role="alertdialog" aria-labelledby="end-title" data-plan-return-end>
-          <span id="end-title" class="t-bodys">End your plan?</span>
-          <span class="t-capn c2">Workouts you've done stay in History.</span>
-          <div class="row g8 nbtns">
-            <button type="button" class="btn sm primary t-label" @click="confirmingEnd = false">Keep</button>
-            <button type="button" class="btn sm secondary t-label" :disabled="plan.saving" data-plan-return-end-confirm @click="endFromReturn">End plan</button>
-          </div>
-        </div>
-        <span class="t-capn c3">Lifts ease in either way: lighter weights that climb back over a few workouts.</span>
-      </template>
-      <template v-else>
-      <ol class="wkstrip" aria-label="This week" data-week>
+      <ol v-if="!asker" class="wkstrip" aria-label="This week" data-week>
         <li v-for="day in week" :key="day.date" class="wkday" :data-state="day.state" :data-date="day.date">
           <span class="t-cap c3" aria-hidden="true">{{ day.letter }}</span>
           <span class="wkdisc t-bodys" aria-hidden="true"><Icon v-if="day.state === 'done'" name="check" :size="16" :sw="2.6" /><template v-else>{{ day.number }}</template></span>
+          <span v-if="several" class="row wkbadges" aria-hidden="true"><TrainBadge v-for="(item, at) in (badges[day.date] ?? []).slice(0, 2)" :key="at" :kind="item.kind" :state="item.state" /></span>
           <span class="sr-only">{{ day.label }}</span>
         </li>
       </ol>
-      <span class="col g2">
-        <span class="t-bodys">{{ next.workout.name }}</span>
-        <span class="t-capn c2">{{ nextLine(next) }}</span>
-        <span class="t-capn c2">{{ weekLine(next, plan.current.blockWeeks) }}</span>
-        <span v-if="next.workout.exercises.length" class="t-capn c3 names">{{ next.workout.exercises.map((exercise) => nameOf(exercise.exerciseId)).join(" · ") }}</span>
-        <span v-if="offer || next.early" class="swap">
-          <span v-if="offer" class="row t-capn c2 drop" data-lighter-offer><Icon name="alert" :size="14" class="c2" /> {{ offer }}</span>
-          <span v-else class="t-capn c3" data-lighter-after>{{ AFTER_LIGHTER }}</span>
-          <span v-if="hiddenLine" class="row t-capn drop ghost" aria-hidden="true"><Icon name="alert" :size="14" /> {{ hiddenLine }}</span>
-        </span>
-      </span>
-      <p v-if="workout.active && !nextRunning" class="t-capn c2 m0">End the workout in progress to start this one.</p>
-      <div class="row g8 nbtns">
-        <span v-if="nextRunning" class="t-label c2" data-up-next-running>In progress</span>
-        <button v-else-if="!next.workout.exercises.length" type="button" class="btn sm primary t-label" :aria-label="`Add exercises to ${next.workout.name}`" data-up-next-fill @click="openPlanWorkout(next.workout.id)"><Icon name="plus" :size="14" /> Add exercises</button>
-        <button v-else-if="!workout.active" type="button" class="btn sm primary t-label" :aria-label="`Start ${next.workout.name}`" @click="startNext"><Icon name="play" :size="14" /> Start</button>
-        <button v-if="offer && !nextRunning" type="button" class="btn sm secondary t-label" :disabled="plan.saving" data-go-lighter @click="goLighter(next.position)"><Icon name="feather" :size="14" /> Go lighter</button>
-        <button v-else-if="undoable && !nextRunning" type="button" class="btn sm secondary t-label" aria-label="Undo the lighter week" :disabled="plan.saving" data-undo-lighter @click="goLighter(null)">Undo</button>
-        <button v-if="plan.current.back?.choice && !nextRunning" type="button" class="btn sm secondary t-label" aria-label="Change how the plan goes on" :disabled="plan.saving" data-plan-return-change @click="changeReturn">Change</button>
-        <button v-if="!nextRunning" type="button" class="btn sm secondary t-label" :aria-label="`Skip ${next.workout.name}`" :disabled="skipping" @click="skipNext">Skip</button>
-      </div>
-      </template>
+      <ul class="list nrows">
+        <UpNextPlan
+          v-for="row in upNexts" :key="row.plan.id"
+          :plan="row.plan" :next="row.next" :day="row.day" :today="today" :several="several"
+          :asking="asker?.plan.id === row.plan.id" :waiting-on="waitingOn(row.plan.id)"
+        />
+      </ul>
     </section>
 
     <!-- Your plans: a row each, to its sheet (workouts and history), then Past plans. -->
-    <section v-if="plan.current" class="card" aria-labelledby="plans-title" data-plan-card>
-      <h2 id="plans-title" class="section-title c2 m0">Your plans</h2>
+    <section v-if="plan.plans.length" class="card" aria-labelledby="plans-title" data-plan-card>
+      <div class="chead">
+        <h2 id="plans-title" class="section-title c2 grow">Your plans</h2>
+        <button type="button" class="btn sm secondary t-label" aria-label="Add a plan" data-plan-add @click="openPlan()"><Icon name="plus" :size="14" /> Add</button>
+      </div>
       <ul class="list prows">
-        <li>
-          <button type="button" class="row prow" :aria-label="`${planName(plan.current)}: workouts and history`" :data-plan-open="planName(plan.current)" @click="openPlanView()">
-            <span class="tdisc" aria-hidden="true"><Icon :name="kindIcon(plan.current.kind)" :size="18" :sw="2.2" /></span>
+        <li v-for="item in plan.plans" :key="item.id">
+          <button type="button" class="row prow" :aria-label="`${planName(item)}: workouts and history`" :data-plan-open="planName(item)" @click="openPlanView(item.id)">
+            <span class="tdisc" aria-hidden="true"><Icon :name="kindIcon(item.kind)" :size="18" :sw="2.2" /></span>
             <span class="col grow g2">
-              <span class="t-bodys">{{ planName(plan.current) }}</span>
-              <span v-if="next" class="t-capn c2" data-plan-where>Block {{ next.block }} · week {{ next.week }} of {{ plan.current.blockWeeks }} · {{ next.workout.name }} next</span>
-              <span class="t-capn c3">{{ planLine(plan.current) }}</span>
+              <span class="t-bodys">{{ planName(item) }}</span>
+              <span v-if="whereOf(item.id)" class="t-capn c2" data-plan-where>{{ whereOf(item.id) }}</span>
+              <span class="t-capn c3">{{ planLine(item) }}</span>
             </span>
             <Icon name="right" :size="16" class="c3" />
           </button>
@@ -370,15 +301,15 @@ function logPast() {
       <p v-else class="t-capn c2 m0" data-history-empty>Workouts you finish show here.</p>
     </section>
 
-    <!-- Your training: what every plan is made from. With a plan made from older answers, Update plan. -->
+    <!-- Your training: what every plan is made from. With plans made from older answers, Update each in turn. -->
     <div class="card prompt row" data-training-card>
       <span class="tdisc" aria-hidden="true"><Icon name="user" :size="18" /></span>
       <button type="button" class="ptext col grow" data-training-open @click="openTraining">
         <span class="t-bodys">Your training</span>
         <span class="t-capn c2">{{ usingLine(training) }}</span>
-        <span v-if="behind.length" class="t-capn c2" data-training-behind>{{ planBehindLine(behind) }}</span>
+        <span v-if="behindText" class="t-capn c2" data-training-behind>{{ behindText }}</span>
       </button>
-      <button v-if="behind.length" type="button" class="btn sm primary t-label" data-training-update @click="openPlanUpdate">Update plan</button>
+      <button v-if="behind.length" type="button" class="btn sm primary t-label" data-training-update @click="openPlanUpdate(behind[0].plan.id)">{{ several ? `Update ${planName(behind[0].plan)}` : "Update plan" }}</button>
       <button v-else type="button" class="btn sm secondary t-label" aria-label="Change Your training" @click="openTraining">Change</button>
     </div>
 
@@ -439,14 +370,7 @@ function logPast() {
 .prows > li + li { border-top: 1px solid var(--color-border); }
 .prow { width: 100%; min-height: 56px; gap: var(--space-m); padding: var(--space-s) 0; flex-wrap: nowrap; background: none; border: 0; color: inherit; text-align: left; }
 .startcard > .prow.donerow { border-top: 1px solid var(--color-border); padding: var(--space-s) 0 0; min-height: 0; }
-.g8 { gap: var(--space-s); }
-.nbtns { flex-wrap: wrap; }
-.drop { gap: var(--space-xs); flex-wrap: nowrap; align-items: center; }
-.swap { display: grid; }
-.swap > * { grid-area: 1 / 1; }
-.ghost { visibility: hidden; }
 .thead { gap: var(--space-s); flex-wrap: nowrap; }
-.names { overflow-wrap: anywhere; }
 .list, :deep(.list) { list-style: none; margin: 0; padding: 0; }
 .hrow {
   width: 100%; min-height: 56px; gap: var(--space-m); padding: var(--space-s) 0; flex-wrap: nowrap;
@@ -456,11 +380,7 @@ function logPast() {
 .text { gap: var(--space-2xs); min-width: 0; }
 .line { overflow-wrap: anywhere; }
 .note { padding-block: var(--space-m); gap: var(--space-s); }
-/* Back after a break: the plan's choices as rows, a disc, the words, a chevron. */
-.rlist { gap: 0; }
-.crow {
-  width: 100%; min-height: var(--control-hit); gap: var(--space-m); padding: var(--space-s) 0; flex-wrap: nowrap; align-items: center;
-  background: none; border: 0; border-bottom: 1px solid var(--color-border); color: inherit; text-align: left;
-}
-.crow:last-child { border-bottom: 0; }
+/* Up next: a row per plan, a hairline between; with several plans each day's badges under its disc. */
+.nrows > :deep(li + li) { border-top: 1px solid var(--color-border); }
+.wkbadges { gap: 2px; min-height: var(--badge); justify-content: center; flex-wrap: nowrap; }
 </style>

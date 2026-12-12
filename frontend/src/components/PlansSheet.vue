@@ -4,9 +4,9 @@ import BottomSheet from "./BottomSheet.vue";
 import Icon from "./Icon.vue";
 import PlanWeek from "./PlanWeek.vue";
 import { previewPlan } from "../api";
-import { defaultAnswers, kindDays, kindGoal, PLAN_KINDS, splitFor, splitLabel, type PlanAnswers, type PlanKind, type PlanPreview } from "../lib/plan";
+import { defaultAnswers, kindDays, kindGoal, kindNote, PLAN_KINDS, splitFor, splitLabel, type PlanAnswers, type PlanKind, type PlanPreview } from "../lib/plan";
 import { usingLine, withTraining } from "../lib/training";
-import { planDraft } from "../state/plan";
+import { plan, planDraft } from "../state/plan";
 import { training } from "../state/training";
 import { closeSheet, openPlan, openTraining, ui } from "../ui";
 
@@ -44,6 +44,9 @@ watch(answers, async (next) => {
     if (at === seq) previewState.value = "failed";
   }
 }, { deep: true });
+
+/** With other plans: whether this one runs beside them or takes over from one (docs/training.md → Several plans). */
+const note = computed(() => (kind.value ? kindNote(kind.value.split, plan.plans, null) : ""));
 
 function use() {
   if (!answers.value) return;
@@ -102,12 +105,16 @@ function use() {
     </div>
 
     <template v-if="kind" #footer>
-      <button type="button" class="btn primary block t-bodys" :disabled="previewState !== 'ready'" data-plan-kind-use @click="use">Use this plan</button>
+      <div class="col use">
+        <p v-if="note" class="t-capn c2 m0" data-plan-kind-note>{{ note }}</p>
+        <button type="button" class="btn primary block t-bodys" :disabled="previewState !== 'ready'" data-plan-kind-use @click="use">Use this plan</button>
+      </div>
     </template>
   </BottomSheet>
 </template>
 
 <style scoped>
+.use { gap: var(--space-s); }
 .m0 { margin: 0; }
 .g2 { gap: 2px; }
 .g4 { gap: var(--space-xs); }

@@ -5,8 +5,8 @@ import Icon from "./Icon.vue";
 import Segmented from "./Segmented.vue";
 import SwitchRow from "./SwitchRow.vue";
 import { EQUIPMENT, EXPERIENCES, JOINTS, MAX_MINUTES, MIN_MINUTES, MINUTE_STEP, stepMinutes, toggled, type Experience } from "../lib/plan";
-import { answersOf, MOBILITY_MINUTES } from "../lib/plan";
-import { planBehindLine, trainingChanges, trainingFrom, type TrainingSettings } from "../lib/training";
+import { MOBILITY_MINUTES, planName } from "../lib/plan";
+import { planBehindLine, plansBehind, type TrainingSettings } from "../lib/training";
 import { loadPlan, plan } from "../state/plan";
 import { saveTraining, training } from "../state/training";
 import { closeTraining, openPlanUpdate, toastError, ui } from "../ui";
@@ -30,8 +30,10 @@ const totalLine = computed(() => {
   const parts = warmUp && coolDown ? "the warm-up and cool-down" : warmUp ? "the warm-up" : "the cool-down";
   return extra ? `The workout itself. With ${parts}, about ${minutes + extra} min in all.` : "The workout itself, warming up included.";
 });
-/** What the plan was made with that these no longer are (the warm-up and cool-down it follows at once). */
-const behind = computed(() => (plan.current ? trainingChanges(trainingFrom(answersOf(plan.current)), answers.value) : []));
+/** The plans made with what these no longer are (the warm-up and cool-down they follow at once), updated one at a time. */
+const behind = computed(() => plansBehind(plan.plans, answers.value));
+const first = computed(() => behind.value[0] ?? null);
+const several = computed(() => plan.plans.length > 1);
 
 async function change(next: Partial<TrainingSettings>) {
   const error = await saveTraining({ ...answers.value, ...next });
@@ -103,11 +105,11 @@ function toggleJoint(id: (typeof JOINTS)[number]["id"]) {
         <SwitchRow title="Cool-down" caption="Stretches for the muscles you trained. 3 min, after the workout's time." :on="answers.coolDown" data-training-cool-down @toggle="change({ coolDown: !answers.coolDown })" />
       </div>
 
-      <div v-if="plan.current && behind.length" class="well col g8" data-training-plan-note>
-        <span class="t-label">{{ planBehindLine(behind) }}</span>
-        <button type="button" class="btn sm primary t-label upd" data-training-update @click="openPlanUpdate">Update plan</button>
+      <div v-if="first" class="well col g8" data-training-plan-note>
+        <span class="t-label">{{ planBehindLine(first.changes, several ? planName(first.plan) : null) }}</span>
+        <button type="button" class="btn sm primary t-label upd" data-training-update @click="openPlanUpdate(first.plan.id)">{{ several ? `Update ${planName(first.plan)}` : "Update plan" }}</button>
       </div>
-      <p v-else-if="plan.current" class="t-capn c2 m0" data-training-plan-note>Your plan uses these. The warm-up and cool-down switch on it at once.</p>
+      <p v-else-if="plan.plans.length" class="t-capn c2 m0" data-training-plan-note>{{ several ? "Your plans use these." : "Your plan uses these." }} The warm-up and cool-down switch on {{ several ? "them" : "it" }} at once.</p>
       <span class="t-capn c3">Training suggestions, not medical advice.</span>
     </div>
   </BottomSheet>

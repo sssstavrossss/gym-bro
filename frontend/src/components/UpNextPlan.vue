@@ -1,0 +1,199 @@
+<script setup lang="ts">
+import { computed, ref } from "vue";
+import Icon from "./Icon.vue";
+import { dayLabel, droppingLine, kindOfPlan, lighterOffer, nextLine, planBadgeKind, planName, returnChoices, returnLine, weekLine, type Plan, type ReturnChoice, type UpNext } from "../lib/plan";
+import { KIND_ICONS } from "../lib/trainingDays";
+import { exercises } from "../state/exercises";
+import { answerReturn, endPlan, plan as plans, setLighter } from "../state/plan";
+import { skipPlanWorkout, startPlanWorkout, unskipPlanWorkout, workout } from "../state/workout";
+import { openPlanAfresh, openPlanWorkout, openWorkout, toast, toastError } from "../ui";
+
+/**
+ * One plan's row in Train's Up next (docs/training.md → Several plans): its next workout with Start, Go lighter and
+ * Skip, or, back after a break, its question. Only one plan asks at a time: the others wait a line (`waitingOn`).
+ */
+const props = defineProps<{
+  plan: Plan;
+  next: UpNext;
+  /** The plan's first coming day, if any. */
+  day: string | null;
+  today: string;
+  /** More than one plan: rows are named, and the question names its plan. */
+  several: boolean;
+  /** Back after a break, this plan asks: its choices show. */
+  asking: boolean;
+  /** Back after a break too, but another plan asks first: its name. */
+  waitingOn: string | null;
+}>();
+
+const name = computed(() => planName(props.plan));
+const icon = computed(() => KIND_ICONS[planBadgeKind(kindOfPlan(props.plan))]);
+const nameOf = (id: string) => exercises.items.find((item) => item.id === id)?.name ?? id;
+const nextDay = computed(() => (props.day ? dayLabel(props.day, props.today) : ""));
+
+/** The live workout is this one: In progress instead of Start, and no Skip. */
+const running = computed(() => workout.active?.plan?.position === props.next.position && workout.active.plan.workoutId === props.next.workout.id);
+
+// A lighter week early (docs/training.md, Rules → A lighter week early): offered when several lifts dropped two
+// sessions running; Go lighter takes it now, and Undo gives it back until a workout of it is done or skipped.
+const offerFor = (lighter: boolean) => {
+  const dropping = lighterOffer(props.plan, { week: props.next.week, lighter });
+  return dropping ? droppingLine(dropping.map(nameOf)) : null;
+};
+const offer = computed(() => offerFor(props.next.lighter));
+const undoable = computed(() => !!props.next.early && props.plan.lighterFrom === props.next.position);
+const AFTER_LIGHTER = "After it, a new block starts at week 1";
+// Go lighter and Undo swap the offer and the line after it in one slot, as tall as the taller, so the buttons stay put.
+const hiddenLine = computed(() => (offer.value ? AFTER_LIGHTER : undoable.value ? offerFor(false) : null));
+
+const choices = computed(() => returnChoices(props.next, props.plan.blockWeeks));
+const confirmingEnd = ref(false);
+const skipping = ref(false);
+
+function start() {
+  if (!workout.active) startPlanWorkout(props.next);
+  openWorkout();
+}
+
+async function choose(id: ReturnChoice) {
+  if (id === "end") { confirmingEnd.value = true; return; }
+  confirmingEnd.value = false;
+  if (id === "new") { openPlanAfresh(props.plan.id); return; }
+  const error = await answerReturn(props.plan.id, id);
+  if (error) toastError(error);
+}
+async function changeReturn() {
+  const error = await answerReturn(props.plan.id, null);
+  if (error) toastError(error);
+}
+async function endFromReturn() {
+  const ended = name.value;
+  const error = await endPlan(props.plan.id);
+  confirmingEnd.value = false;
+  if (error) toastError(error);
+  else toast(props.several ? `${ended} ended` : "Plan ended");
+}
+
+async function goLighter(position: number | null) {
+  const error = await setLighter(props.plan.id, position);
+  if (error) toastError(error);
+}
+
+async function skip() {
+  const current = props.next;
+  if (skipping.value) return;
+  skipping.value = true;
+  const result = await skipPlanWorkout(current);
+  skipping.value = false;
+  if ("error" in result) {
+    toastError(result.error);
+    return;
+  }
+  toast(`Skipped ${current.workout.name}`, {
+    label: "Undo",
+    run: () => {
+      void unskipPlanWorkout(result.id).then((ok) => { if (!ok) toastError("Couldn't undo the skip. Try again when you're online."); });
+    },
+  });
+}
+</script>
+
+<template>
+  <li class="col g8 nrow" :data-up-next-plan="name" :data-position="next.position">
+    <!-- Back after a break: this plan asks how it goes on, instead of its workout. -->
+    <template v-if="asking && plan.back">
+      <div class="row top">
+        <span class="tdisc" aria-hidden="true"><Icon :name="icon" :size="18" :sw="2.2" /></span>
+        <span class="col grow g2">
+          <span class="t-bodys" data-plan-return-title>{{ several ? `Back to ${name}?` : "Back to your plan?" }}</span>
+          <span class="t-capn c2">{{ returnLine(plan.back, next, plan.blockWeeks) }}</span>
+        </span>
+      </div>
+      <div class="col rlist indent" role="group" aria-label="How to go on" data-plan-return>
+        <button v-for="row in choices" :key="row.id" type="button" class="row crow" :disabled="plans.saving" :data-return-choice="row.id" @click="choose(row.id)">
+          <span class="disc" aria-hidden="true"><Icon :name="row.icon" :size="16" /></span>
+          <span class="col g2 grow">
+            <span class="t-body">{{ row.title }}</span>
+            <span class="t-capn c2">{{ row.sub }}</span>
+          </span>
+          <Icon name="right" :size="16" class="c3" />
+        </button>
+      </div>
+      <div v-if="confirmingEnd" class="well col g8 indent-well" role="alertdialog" :aria-labelledby="`end-${plan.id}`" data-plan-return-end>
+        <span :id="`end-${plan.id}`" class="t-bodys">End {{ several ? name : "your plan" }}?</span>
+        <span class="t-capn c2">Workouts you've done stay in History.</span>
+        <div class="row g8 nbtns">
+          <button type="button" class="btn sm primary t-label" @click="confirmingEnd = false">Keep</button>
+          <button type="button" class="btn sm secondary t-label" :disabled="plans.saving" data-plan-return-end-confirm @click="endFromReturn">End plan</button>
+        </div>
+      </div>
+      <span class="t-capn c3 indent">Lifts ease in either way: lighter weights that climb back over a few workouts.</span>
+    </template>
+
+    <!-- Back after a break as well, but another plan asks first: one line until it's answered. -->
+    <div v-else-if="waitingOn && plan.back" class="row top" data-plan-return-waiting>
+      <span class="tdisc rest" aria-hidden="true"><Icon :name="icon" :size="18" :sw="2.2" /></span>
+      <span class="col grow g2">
+        <span class="t-bodys">Back to {{ name }}?</span>
+        <span class="t-capn c2">Asks once {{ waitingOn }} is answered</span>
+      </span>
+    </div>
+
+    <template v-else>
+      <div class="row top">
+        <span class="tdisc" aria-hidden="true"><Icon :name="icon" :size="18" :sw="2.2" /></span>
+        <span class="col grow g2">
+          <span class="row nhead">
+            <span class="t-bodys grow">{{ next.workout.name }}</span>
+            <span v-if="nextDay" class="t-capn c3" data-next-day>{{ nextDay }}</span>
+          </span>
+          <span class="t-capn c2">{{ nextLine(next) }}</span>
+          <span class="t-capn c2">{{ several ? `${name} · ` : "" }}{{ weekLine(next, plan.blockWeeks) }}</span>
+          <span v-if="next.workout.exercises.length" class="t-capn c3 names">{{ next.workout.exercises.map((exercise) => nameOf(exercise.exerciseId)).join(" · ") }}</span>
+          <span v-if="offer || next.early" class="swap">
+            <span v-if="offer" class="row t-capn c2 drop" data-lighter-offer><Icon name="alert" :size="14" class="c2" /> {{ offer }}</span>
+            <span v-else class="t-capn c3" data-lighter-after>{{ AFTER_LIGHTER }}</span>
+            <span v-if="hiddenLine" class="row t-capn drop ghost" aria-hidden="true"><Icon name="alert" :size="14" /> {{ hiddenLine }}</span>
+          </span>
+        </span>
+      </div>
+      <p v-if="workout.active && !running" class="t-capn c2 m0 indent">End the workout in progress to start this one.</p>
+      <div class="row g8 nbtns indent">
+        <span v-if="running" class="t-label c2" data-up-next-running>In progress</span>
+        <button v-else-if="!next.workout.exercises.length" type="button" class="btn sm primary t-label" :aria-label="`Add exercises to ${next.workout.name}`" data-up-next-fill @click="openPlanWorkout(next.workout.id)"><Icon name="plus" :size="14" /> Add exercises</button>
+        <button v-else-if="!workout.active" type="button" class="btn sm primary t-label" :aria-label="`Start ${next.workout.name}`" @click="start"><Icon name="play" :size="14" /> Start</button>
+        <button v-if="offer && !running" type="button" class="btn sm secondary t-label" :disabled="plans.saving" data-go-lighter @click="goLighter(next.position)"><Icon name="feather" :size="14" /> Go lighter</button>
+        <button v-else-if="undoable && !running" type="button" class="btn sm secondary t-label" aria-label="Undo the lighter week" :disabled="plans.saving" data-undo-lighter @click="goLighter(null)">Undo</button>
+        <button v-if="plan.back?.choice && !running" type="button" class="btn sm secondary t-label" :aria-label="`Change how ${several ? name : 'the plan'} goes on`" :disabled="plans.saving" data-plan-return-change @click="changeReturn">Change</button>
+        <button v-if="!running" type="button" class="btn sm secondary t-label" :aria-label="`Skip ${next.workout.name}`" :disabled="skipping" @click="skip">Skip</button>
+      </div>
+    </template>
+  </li>
+</template>
+
+<style scoped>
+.m0 { margin: 0; }
+.g2 { gap: var(--space-2xs); min-width: 0; }
+.g8 { gap: var(--space-s); }
+.nrow { padding-block: var(--space-m); }
+.nrow:first-child { padding-top: 0; }
+.nrow:last-child { padding-bottom: 0; }
+.row.top { gap: var(--space-m); flex-wrap: nowrap; align-items: flex-start; }
+.row.nhead { gap: 0 var(--space-s); flex-wrap: wrap; align-items: baseline; }
+/* Under the words, past the disc, so the buttons line up with the name. */
+.indent { padding-left: calc(var(--control-s) + var(--space-m)); }
+.indent-well { margin-left: calc(var(--control-s) + var(--space-m)); }
+.nbtns { flex-wrap: wrap; }
+.drop { gap: var(--space-xs); flex-wrap: nowrap; align-items: center; }
+.swap { display: grid; }
+.swap > * { grid-area: 1 / 1; }
+.ghost { visibility: hidden; }
+.names { overflow-wrap: anywhere; }
+/* Back after a break: the plan's choices as rows, a disc, the words, a chevron. */
+.rlist { gap: 0; }
+.crow {
+  width: 100%; min-height: var(--control-hit); gap: var(--space-m); padding: var(--space-s) 0; flex-wrap: nowrap; align-items: center;
+  background: none; border: 0; border-bottom: 1px solid var(--color-border); color: inherit; text-align: left;
+}
+.crow:last-child { border-bottom: 0; }
+</style>

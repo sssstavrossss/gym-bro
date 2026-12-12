@@ -609,19 +609,20 @@ public static class WorkoutEndpoints
                     sets.Sum(set => (set.Kg ?? 0) * (set.Reps ?? 0)),
                     sets.Where(set => set.Kg is null).Sum(set => set.Metres ?? 0));
             });
-        var plan = await db.TrainingPlans.AsNoTracking().Active()
+        // Every active plan's days (one plan per kind, all at once).
+        var plans = await db.TrainingPlans.AsNoTracking().Active()
             .Where(row => row.UserId == userId)
             .Select(row => new PlanDays(row.Weekdays, row.StartDate))
-            .FirstOrDefaultAsync(cancellationToken);
+            .ToListAsync(cancellationToken);
 
         return Results.Ok(new
         {
             range = normalized,
             from,
             to = today,
-            plan = plan is null ? null : new { days = plan.Weekdays.Distinct().Count(), startDate = plan.StartDate },
-            weeks = TrainingWeeks.Of(workouts, from, today, plan, numbers),
-            run = TrainingWeeks.Run(sessions.Select(row => row.LocalDate), today, plan, numbers),
+            plan = plans.Count == 0 ? null : new { days = plans.Sum(item => item.Weekdays.Distinct().Count()), startDate = plans.Min(item => item.StartDate) },
+            weeks = TrainingWeeks.Of(workouts, from, today, plans, numbers),
+            run = TrainingWeeks.Run(sessions.Select(row => row.LocalDate), today, plans, numbers),
         });
     }
 
@@ -697,10 +698,11 @@ public static class WorkoutEndpoints
             .Where(row => row.UserId == userId)
             .Select(row => new { row.Sex, row.BigThree, row.CardLifts })
             .FirstOrDefaultAsync(cancellationToken);
-        var plan = await db.TrainingPlans.AsNoTracking().Active()
+        // Every active plan's days (one plan per kind, all at once).
+        var plans = await db.TrainingPlans.AsNoTracking().Active()
             .Where(row => row.UserId == userId)
             .Select(row => new PlanDays(row.Weekdays, row.StartDate))
-            .FirstOrDefaultAsync(cancellationToken);
+            .ToListAsync(cancellationToken);
 
         var lifts = TrainingCard.Lifts(sets, MeasureOf, WeightOn, numbers);
         var (bigThree, picked) = TrainingCard.Picks(profile?.BigThree, profile?.CardLifts, lifts, numbers);
@@ -727,7 +729,7 @@ public static class WorkoutEndpoints
             .ToList();
         var cardioByDay = TrainingCard.CardioByDay(sets, id => library.Find(id)?.Category == "cardio");
         var weeks = TrainingCard.Weeks(
-            TrainingWeeks.Of(workouts, weekFrom, today, plan, numbers),
+            TrainingWeeks.Of(workouts, weekFrom, today, plans, numbers),
             cardioByDay,
             TrainingCard.RecordsByDay(sets, MeasureOf, numbers),
             numbers,
@@ -749,9 +751,9 @@ public static class WorkoutEndpoints
             from,
             to = today,
             earliest,
-            plan = plan is null ? null : new { days = plan.Weekdays.Distinct().Count(), startDate = plan.StartDate },
+            plan = plans.Count == 0 ? null : new { days = plans.Sum(item => item.Weekdays.Distinct().Count()), startDate = plans.Min(item => item.StartDate) },
             weeks,
-            run = TrainingWeeks.Run(sessions.Select(row => row.LocalDate), today, plan, numbers),
+            run = TrainingWeeks.Run(sessions.Select(row => row.LocalDate), today, plans, numbers),
             lifts = lifts
                 .Select(lift => lift with { Points = lift.Points.Where(point => point.Date >= from).ToList() })
                 .Where(lift => lift.Points.Count > 0 || shown.Contains(lift.ExerciseId))

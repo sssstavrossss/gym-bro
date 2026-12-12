@@ -13,7 +13,7 @@ import {
   type Before, type DoneRow,
 } from "../lib/workoutDone";
 import { log, totalsOf, viewed } from "../state/log";
-import { plan } from "../state/plan";
+import { plan, planOfWorkout } from "../state/plan";
 import { deviceTimeZone, shownTargets } from "../state/profile";
 import { doneNext, exerciseItem, workout, workoutHistory } from "../state/workout";
 import { openExercise } from "../ui";
@@ -74,14 +74,21 @@ onMounted(async () => {
 });
 const week = computed(() => (weeks.value ? weekLine(weeks.value.run) : weekFailed.value ? "Couldn't load this week" : ""));
 const run = computed(() => (weeks.value ? runLine(weeks.value.run) : ""));
+// The next of this workout's plan; for a workout off the plans, the soonest of any.
 const nextDay = computed(() => {
-  if (!plan.current) return "";
+  const own = planOfWorkout(props.draft.plan?.workoutId);
+  const plans = own ? [own] : plan.plans;
   const waiting = [...workout.pending, props.draft].flatMap((draft) => (draft.plan ? [draft.plan] : []));
-  const next = upNext(plan.current, waiting);
-  if (!next) return "";
-  const doneToday = props.draft.date === today && !!props.draft.plan;
-  const day = projectDays(plan.current, next, today, doneToday, 1)[0];
-  return day ? `Next: ${day.workout.name} · ${dayLabel(day.date, today)}` : `Next: ${next.workout.name}`;
+  const coming = plans.flatMap((each) => {
+    const next = upNext(each, waiting);
+    if (!next) return [];
+    const doneToday = props.draft.date === today && !!own && own.id === each.id;
+    const day = projectDays(each, next, today, doneToday, 1)[0];
+    return [{ name: day?.workout.name ?? next.workout.name, date: day?.date ?? null }];
+  }).sort((a, b) => (a.date ?? "9999").localeCompare(b.date ?? "9999"));
+  const first = coming[0];
+  if (!first) return "";
+  return first.date ? `Next: ${first.name} · ${dayLabel(first.date, today)}` : `Next: ${first.name}`;
 });
 /** The workout's main muscles: their rows show from the start, their numbers once the week is in. */
 const worked = computed(() => muscleRows(

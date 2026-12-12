@@ -1,6 +1,6 @@
 // Your training (README → Your training): the answers every new plan starts from, saved on the account.
 // The goal and the days stay with each plan.
-import { defaultAnswers, EQUIPMENT, EXPERIENCES, JOINTS, type EquipmentPreset, type Experience, type Joint, type Plan, type PlanAnswers } from "./plan";
+import { answersOf, defaultAnswers, EQUIPMENT, EXPERIENCES, JOINTS, type EquipmentPreset, type Experience, type Joint, type Plan, type PlanAnswers } from "./plan";
 
 export interface TrainingSettings {
   minutes: number;
@@ -75,12 +75,27 @@ export function trainingChanges(plan: TrainingSettings, training: TrainingSettin
 }
 
 /** "Your plan was made with 40 min and Some experience.": the answers it hasn't taken yet, as they were. */
-export function planBehindLine(changes: readonly TrainingChange[]): string {
+export function planBehindLine(changes: readonly TrainingChange[], name: string | null = null): string {
   const parts = changes.map((item) => {
     if (item.label === "Experience") return EXPERIENCE_TEXT[EXPERIENCES.find((option) => option.label === item.now)?.value ?? "some"];
     if (item.label === "Go easy on") return item.now === "Nothing" ? "nothing to go easy on" : `${item.now} to go easy on`;
     return item.now;
   });
   const list = parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}` : parts[0] ?? "";
-  return `Your plan was made with ${list}.`;
+  return `${name ?? "Your plan"} was made with ${list}.`;
+}
+
+/** The plans made from older answers than Your training's now, in their order, each with what changed. */
+export function plansBehind<T extends Plan>(plans: readonly T[], now: TrainingSettings): { plan: T; changes: TrainingChange[] }[] {
+  return plans.flatMap((plan) => {
+    const changes = trainingChanges(trainingFrom(answersOf(plan)), now);
+    return changes.length ? [{ plan, changes }] : [];
+  });
+}
+
+/** "Upper / Lower and Hyrox were made from older answers", for Train's Your training card. */
+export function behindNames(names: readonly string[]): string {
+  if (!names.length) return "";
+  const list = names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}` : names[0];
+  return `${list} ${names.length > 1 ? "were" : "was"} made from older answers`;
 }

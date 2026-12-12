@@ -16,6 +16,12 @@ public static class PlanKinds
 
     /// <summary>The kind a split's plan is: Hyrox's is hybrid, every other split's is gym.</summary>
     public static string Of(string split) => split == Splits.Hyrox ? Hybrid : Gym;
+
+    /// <summary>The order active plans are listed in: by kind, then the older first.</summary>
+    private static readonly string[] Order = [Gym, Hybrid, Cardio, Mobility];
+
+    public static IEnumerable<TrainingPlan> Ordered(IEnumerable<TrainingPlan> plans) =>
+        plans.OrderBy(plan => Array.IndexOf(Order, plan.Kind) is var index and >= 0 ? index : Order.Length).ThenBy(plan => plan.CreatedAt);
 }
 
 /// <summary>What a plan's workouts log by default: every set, or just the session (time, effort, a note).</summary>

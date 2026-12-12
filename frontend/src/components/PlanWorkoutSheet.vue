@@ -28,13 +28,15 @@ import {
 } from "../lib/planEdit";
 import { clock } from "../lib/workout";
 import { exercises as library, loadExercises } from "../state/exercises";
-import { plan, savePlanWorkout } from "../state/plan";
+import { plan, planOfWorkout, savePlanWorkout } from "../state/plan";
 import { closePlanChild, closeSheet, toast, toastError, ui } from "../ui";
 
 // Edit a plan workout by hand (docs/training.md, phase 5; README → Edit a plan workout): its exercises in order,
 // each one's sets, reps or hold, and rest. Nothing is saved until Save.
 const open = computed(() => ui.sheet === "plan-workout");
-const source = computed(() => plan.current?.workouts.find((item) => item.id === ui.planWorkoutId) ?? null);
+// The plan holding this workout (one of several, docs/training.md → Several plans).
+const owner = computed(() => planOfWorkout(ui.planWorkoutId));
+const source = computed(() => owner.value?.workouts.find((item) => item.id === ui.planWorkoutId) ?? null);
 const list = ref<PlanExercise[]>([]);
 /** The exercise showing its steppers and actions; one at a time. */
 const openIndex = ref<number | null>(null);
@@ -56,7 +58,7 @@ const byId = computed(() => new Map(library.items.map((item) => [item.id, item])
 const nameOf = (id: string) => byId.value.get(id)?.name ?? id;
 const measureOf = (id: string) => prescribedBy(byId.value.get(id)?.measure ?? "weight_reps");
 const sets = computed(() => list.value.reduce((sum, item) => sum + item.sets, 0));
-const minutes = computed(() => estimateMinutes(list.value, plan.current?.minutes ?? 60));
+const minutes = computed(() => estimateMinutes(list.value, owner.value?.minutes ?? 60));
 const summary = computed(() => {
   const count = list.value.length;
   return `${count} ${count === 1 ? "exercise" : "exercises"} · ${sets.value} ${sets.value === 1 ? "set" : "sets"} · ~${minutes.value} min`;
@@ -94,12 +96,12 @@ function remove(index: number) {
 
 function add(id: string) {
   const item = byId.value.get(id);
-  if (!item || !plan.current) return;
+  if (!item || !owner.value) return;
   if (list.value.some((each) => each.exerciseId === id)) {
     toastError(`${item.name} is already in this workout.`);
     return;
   }
-  list.value = [...list.value, defaultPrescription(item, plan.current)];
+  list.value = [...list.value, defaultPrescription(item, owner.value)];
   openIndex.value = list.value.length - 1;
   view.value = "edit";
 }
@@ -113,13 +115,13 @@ function startSwap(index: number) {
 function swapTo(id: string) {
   const index = swapIndex.value;
   const item = byId.value.get(id);
-  if (index == null || !item || !plan.current) return;
+  if (index == null || !item || !owner.value) return;
   const before = list.value[index];
   if (list.value.some((each, at) => at !== index && each.exerciseId === id)) {
     toastError(`${item.name} is already in this workout.`);
     return;
   }
-  const fresh = defaultPrescription(item, plan.current);
+  const fresh = defaultPrescription(item, owner.value);
   const sameKind = measureOf(before.exerciseId) === prescribedBy(item.measure);
   // A swap stays in its circuit, with the circuit's rest.
   const circuit = { superset: before.superset, format: before.format, minutes: before.minutes, ...(inCircuit(index) ? { restSeconds: before.restSeconds } : {}) };
@@ -174,7 +176,7 @@ function back() {
         <input v-model="name" class="t-body grow nfield" type="text" :maxlength="MAX_NAME" autocomplete="off" enterkeyhint="done" aria-label="Workout name" data-no-autofocus data-plan-workout-name />
       </label>
       <p v-if="!list.length" class="t-label c2 m0" data-plan-workout-empty>No exercises yet. Add the first one, then set its sets, reps and rest.</p>
-      <p v-else class="t-capn c2 m0">Changes apply from the next time you start this workout.<template v-if="plan.current?.split !== 'custom'"> Remaking the plan from its answers puts back the suggested exercises.</template></p>
+      <p v-else class="t-capn c2 m0">Changes apply from the next time you start this workout.<template v-if="owner?.split !== 'custom'"> Remaking the plan from its answers puts back the suggested exercises.</template></p>
       <ol class="col list" aria-label="Exercises">
         <li v-for="(item, index) in list" :key="item.exerciseId" class="card inset pe" :data-plan-exercise="item.exerciseId" :data-open="openIndex === index ? '' : undefined">
           <button type="button" class="row phead" :aria-expanded="openIndex === index" @click="openIndex = openIndex === index ? null : index">

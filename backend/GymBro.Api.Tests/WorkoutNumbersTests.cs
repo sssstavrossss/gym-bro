@@ -198,7 +198,7 @@ public sealed class WorkoutNumbersTests
     public void A_plan_week_counts_only_with_all_its_days_done_and_this_week_never_ends_the_run()
     {
         // 23 Nov had all four; 16 Nov had three of four, which ends the run. This week has two so far.
-        var run = TrainingWeeks.Run(Trained, Thursday, FourDays, Numbers);
+        var run = TrainingWeeks.Run(Trained, Thursday, [FourDays], Numbers);
         Assert.Equal(new WeeksRun(TrainingWeeks.PlanRun, 1, 0, 2, 4), run);
     }
 
@@ -207,35 +207,35 @@ public sealed class WorkoutNumbersTests
     {
         var pause = Numbers with { WeeksOn = Numbers.WeeksOn with { PauseWeeks = 1 } };
         // 23 Nov, then 16 Nov missed and carried, then 9 Nov and the plan's first week (three days, all done).
-        Assert.Equal(new WeeksRun(TrainingWeeks.PlanRun, 3, 1, 2, 4), TrainingWeeks.Run(Trained, Thursday, FourDays, pause));
+        Assert.Equal(new WeeksRun(TrainingWeeks.PlanRun, 3, 1, 2, 4), TrainingWeeks.Run(Trained, Thursday, [FourDays], pause));
 
         var gentler = Numbers with { WeeksOn = Numbers.WeeksOn with { PlanShare = 0.75m } };
-        Assert.Equal(new WeeksRun(TrainingWeeks.PlanRun, 4, 0, 2, 3), TrainingWeeks.Run(Trained, Thursday, FourDays, gentler));
+        Assert.Equal(new WeeksRun(TrainingWeeks.PlanRun, 4, 0, 2, 3), TrainingWeeks.Run(Trained, Thursday, [FourDays], gentler));
     }
 
     [Fact]
     public void With_no_plan_a_week_counts_at_two_workouts()
     {
         // Every week has two or more, this one included.
-        Assert.Equal(new WeeksRun(TrainingWeeks.FreeRun, 5, 0, 2, 2), TrainingWeeks.Run(Trained, Thursday, null, Numbers));
+        Assert.Equal(new WeeksRun(TrainingWeeks.FreeRun, 5, 0, 2, 2), TrainingWeeks.Run(Trained, Thursday, [], Numbers));
 
         // One workout last week ends it; one so far this week doesn't, and doesn't add.
         DateOnly[] sparse = [new(2026, 11, 9), new(2026, 11, 12), new(2026, 11, 17), new(2026, 11, 23), new(2026, 11, 26), new(2026, 12, 1)];
-        Assert.Equal(new WeeksRun(TrainingWeeks.FreeRun, 1, 0, 1, 2), TrainingWeeks.Run(sparse, Thursday, null, Numbers));
-        Assert.Equal(new WeeksRun(TrainingWeeks.FreeRun, 0, 0, 0, 2), TrainingWeeks.Run([], Thursday, null, Numbers));
+        Assert.Equal(new WeeksRun(TrainingWeeks.FreeRun, 1, 0, 1, 2), TrainingWeeks.Run(sparse, Thursday, [], Numbers));
+        Assert.Equal(new WeeksRun(TrainingWeeks.FreeRun, 0, 0, 0, 2), TrainingWeeks.Run([], Thursday, [], Numbers));
     }
 
     [Fact]
     public void Weeks_list_every_week_with_its_days_and_totals()
     {
         WeekWorkout At(int day, int sets) => new(new DateOnly(2026, 11, day), 3000, sets, sets * 10, sets * 500m, 0);
-        var weeks = TrainingWeeks.Of([At(4, 10), At(6, 12), At(23, 8)], new DateOnly(2026, 11, 5), Thursday, FourDays, Numbers);
+        var weeks = TrainingWeeks.Of([At(4, 10), At(6, 12), At(23, 8)], new DateOnly(2026, 11, 5), Thursday, [FourDays], Numbers);
         Assert.Equal([new DateOnly(2026, 11, 2), new(2026, 11, 9), new(2026, 11, 16), new(2026, 11, 23), new(2026, 11, 30)], weeks.Select(week => week.Start));
         Assert.Equal(new TrainingWeek(new DateOnly(2026, 11, 2), 2, 3, 3, false, 22, 220, 11000m, 0, 6000), weeks[0]);
         Assert.Equal((0, 4, false), (weeks[1].Workouts, weeks[1].Planned!.Value, weeks[1].Met));
 
         // Before the plan began a week has no plan days, and needs the free number.
-        var before = TrainingWeeks.Of([], new DateOnly(2026, 10, 26), new DateOnly(2026, 11, 1), FourDays, Numbers);
+        var before = TrainingWeeks.Of([], new DateOnly(2026, 10, 26), new DateOnly(2026, 11, 1), [FourDays], Numbers);
         Assert.Equal((null, 2), (before[0].Planned, before[0].Needed));
     }
 

@@ -161,7 +161,7 @@ Designed so other kinds of training need no migration later.
 
 Workout plans step A: a plan is a record over time, so later steps can ask "did the plan work" (block review), mix kinds of training, and use a past plan again.
 
-- **Kinds.** Gym, Hybrid (Hyrox), Cardio and Mobility. One active plan per kind, and they can all run at once on different days. A Cardio plan mixes running, swimming, sport and anything else; sport isn't a kind of its own. Until several plans arrive, one plan is active at a time.
+- **Kinds.** Gym, Hybrid (Hyrox), Cardio and Mobility. One active plan per kind, and they can all run at once on different days. A Cardio plan mixes running, swimming, sport and anything else; sport isn't a kind of its own. Several plans arrived in PR 3 (below).
 - **What to log.** A plan sets a default, every set or just the session (time, effort, a note), and any workout can differ. The workout stores an override only when it differs.
 - **Effort.** Easy, Steady and Hard, stored as 1, 5 and 10, so finer steps need no migration.
 - **Versions.** Every save that changes the plan is a version, even one nobody trained with. Versions are never overwritten or collapsed. A version keeps the answers and workouts as JSON with a format number, the day and the place in the sequence it starts at, and why it was made.
@@ -170,6 +170,20 @@ Workout plans step A: a plan is a record over time, so later steps can ask "did 
 - **Ending.** Ending keeps the plan under Past plans with its versions, events and workouts. Use again starts a new plan from its last version; delete removes a past plan and its history, and its workouts stay without the plan.
 - **Not part of a plan.** A workout done outside a plan will be offered a link (as the planned workout, as an extra, or none). Not linking never drops it from stats or later decisions.
 - **Where it shows (PR 2, 2026-12-12).** Train lists plans, not workouts: **Your plans** has a row per plan with where it is ("Block 2 · week 3 of 6 · Upper B next"), then **Past plans**. A plan's sheet has **Workouts | History**. History is the record on a rail, newest first: now, each version with what it changed and how many workouts were done with it (See it opens it as it was), each block as it began with the one before summed up, lighter weeks, breaks and the end. Past plans list dates, done and skipped, and how each ended; one opens read only with **Use again** (asking first when a plan is running) and **Delete**. Plans from before history began show only "Started". Mocked first (`/mock-plan-sheet`) and approved.
+
+## Several plans (PR 3, built 2026-12-12)
+
+Step A, PR 3: one active plan of each kind at once. Mocked first (`/mock-plans-3`) and approved.
+
+- **Kinds now.** Gym and Hybrid: a plan's kind comes from its split (`hyrox` is Hybrid, the rest Gym). Cardio and Mobility plans come with the Add a plan sheet (PR 5).
+- **Beside or instead.** A plan of another kind runs beside the others on the same week. A plan made, changed or used again into a kind ends that kind's plan as replaced, and it moves to Past plans with its history. The plan sheet says which under the goal before saving, and Explore says it above Use this plan. The Hyrox plan's own strength days beside a Gym plan are left to step B (priorities).
+- **Days.** The day picker marks the other plans' days with their badge. A day two plans share is allowed: "Fri would have both: fine, if you have the time." Nothing is locked to a day, as before.
+- **Up next.** One week strip for all plans, with each day's badges under it, then a row per plan, soonest first, each with its own Start, Skip and Go lighter. One workout runs at a time; the other rows say "End the workout in progress to start this one". Workout done's "Next" comes from that workout's plan.
+- **Back after a break.** Each plan asks for itself, one at a time, soonest first; the others wait a line ("Asks once Hyrox is answered"), so the screen never shows two sets of choices.
+- **Your training** stays shared. When it changes, the card lists the plans made from older answers and updates them one at a time.
+- **Home.** The strip shows up to two badges a day (first top right, second top left), the calendar tiles two under the number, and the Today card a row per plan due or done today, with "Next for Upper / Lower: Lower B · Mon" for a plan resting today. A plan's day is planned until a workout from that plan is done or skipped that day; a free workout takes the place of one planned day.
+- **Numbers.** Weekly numbers count every plan's days. Copy a day lists each plan's workouts, its next one first.
+- **API.** `GET /api/plan` returns `plans` (and `plan`, the first, for an older app). `PUT /api/plan` takes `planId` (the plan to change) or `add: true`; the plan's own calls take `?planId=`. No migration: the active-per-kind index came with PR 1.
 
 ## Workout numbers (agreed 2026-12-03)
 

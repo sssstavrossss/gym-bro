@@ -1928,10 +1928,14 @@ export async function deleteWorkout(id: string): Promise<void> {
 }
 
 /** Your training plan, or null. Kept for offline use. */
-export async function getPlan(): Promise<Plan | null> {
-  const body = await cachedJson<{ plan: Plan | null }>("/api/plan");
-  return body.plan;
+/** Every active plan, one per kind, Gym first (an older server sends only `plan`). */
+export async function getPlans(): Promise<Plan[]> {
+  const body = await cachedJson<{ plan: Plan | null; plans?: Plan[] }>("/api/plan");
+  return body.plans ?? (body.plan ? [body.plan] : []);
 }
+
+/** Which plan a call is about. */
+const planQuery = (planId: string) => `?planId=${encodeURIComponent(planId)}`;
 
 /** What the answers would make, not saved. */
 export async function previewPlan(answers: PlanAnswers): Promise<PlanPreview> {
@@ -1942,18 +1946,21 @@ export async function previewPlan(answers: PlanAnswers): Promise<PlanPreview> {
   }));
 }
 
-/** Makes your plan from the answers, or remakes it. */
-export async function putPlan(answers: PlanAnswers, timeZone: string, startOver = false): Promise<Plan> {
+/**
+ * Makes a plan from the answers (`planId` null: a new one, which takes over from one of its kind), or remakes the
+ * plan `planId`; `startOver` ends that one and starts a new one from today.
+ */
+export async function putPlan(answers: PlanAnswers, timeZone: string, planId: string | null, startOver = false): Promise<Plan> {
   return jsonOrThrow(await request("/api/plan", {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ ...answers, timeZone, ...(startOver ? { startOver: true } : {}) }),
+    body: JSON.stringify({ ...answers, timeZone, ...(planId ? { planId } : { add: true }), ...(startOver ? { startOver: true } : {}) }),
   }));
 }
 
 /** Back after a break: start the block again, or pick up where you left. The plan comes back. */
-export async function putPlanReturn(choice: PlanReturn): Promise<Plan> {
-  return jsonOrThrow(await request("/api/plan/return", {
+export async function putPlanReturn(planId: string, choice: PlanReturn): Promise<Plan> {
+  return jsonOrThrow(await request(`/api/plan/return${planQuery(planId)}`, {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ choice }),
@@ -1961,8 +1968,8 @@ export async function putPlanReturn(choice: PlanReturn): Promise<Plan> {
 }
 
 /** Change, before the first workout back: the answer is undone and Up next asks again. The plan comes back. */
-export async function deletePlanReturn(): Promise<Plan> {
-  return jsonOrThrow(await request("/api/plan/return", { method: "DELETE" }));
+export async function deletePlanReturn(planId: string): Promise<Plan> {
+  return jsonOrThrow(await request(`/api/plan/return${planQuery(planId)}`, { method: "DELETE" }));
 }
 
 /** Saves one plan workout as edited by hand; the whole plan comes back. */
@@ -1975,8 +1982,8 @@ export async function putPlanWorkout(id: string, exercises: PlanExercise[], name
 }
 
 /** Go lighter: the lighter week starts at this place in the sequence, the next workout's. The plan comes back. */
-export async function putPlanLighter(position: number): Promise<Plan> {
-  return jsonOrThrow(await request("/api/plan/lighter", {
+export async function putPlanLighter(planId: string, position: number): Promise<Plan> {
+  return jsonOrThrow(await request(`/api/plan/lighter${planQuery(planId)}`, {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ position }),
@@ -1984,13 +1991,13 @@ export async function putPlanLighter(position: number): Promise<Plan> {
 }
 
 /** Undo Go lighter, until a workout of that week is done or skipped (409 then). The plan comes back. */
-export async function deletePlanLighter(): Promise<Plan> {
-  return jsonOrThrow(await request("/api/plan/lighter", { method: "DELETE" }));
+export async function deletePlanLighter(planId: string): Promise<Plan> {
+  return jsonOrThrow(await request(`/api/plan/lighter${planQuery(planId)}`, { method: "DELETE" }));
 }
 
-/** Ends your plan. Workouts done from it stay. */
-export async function deletePlan(): Promise<void> {
-  const response = await request("/api/plan", { method: "DELETE" });
+/** Ends a plan; the others carry on. Workouts done from it stay. */
+export async function deletePlan(planId: string): Promise<void> {
+  const response = await request(`/api/plan${planQuery(planId)}`, { method: "DELETE" });
   if (response.status === 204) return;
   await jsonOrThrow(response);
 }
