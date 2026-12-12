@@ -318,6 +318,7 @@ public sealed class BlockReviewEndpointTests(ApiFactory factory)
         await Do(client, workouts[(places - 1) % workouts.Count], places - 1, Monday.AddDays(39), 60 + (blockWeeks - 1) * 2.5m);
         var due = GymPlan(await client.GetFromJsonAsync<JsonElement>("/api/plan")).GetProperty("review");
         Assert.Equal(1, due.GetProperty("block").GetInt32());
+        Assert.Equal(blockWeeks, due.GetProperty("weeks").GetInt32());
 
         var review = await client.GetFromJsonAsync<JsonElement>($"/api/plans/{id}/blocks/1/review");
         Assert.Equal(due.GetProperty("verdict").GetString(), review.GetProperty("verdict").GetString());
@@ -326,6 +327,7 @@ public sealed class BlockReviewEndpointTests(ApiFactory factory)
         Assert.Equal(1, review.GetProperty("skipped").GetInt32());
         Assert.Equal(places, review.GetProperty("planned").GetInt32());
         Assert.Equal(2, review.GetProperty("next").GetProperty("block").GetInt32());
+        Assert.Equal(blockWeeks - 1, review.GetProperty("lastWorking").GetInt32());
         Assert.True(review.GetProperty("lifts").GetArrayLength() > 0);
         Assert.Equal(JsonValueKind.Null, review.GetProperty("answer").ValueKind);
 

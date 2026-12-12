@@ -7,7 +7,8 @@ import WorkoutFeel from "./WorkoutFeel.vue";
 import { getMuscles, getTrainingWeeks, type MusclesResponse, type TrainingWeeksResponse } from "../api";
 import { todayInZone } from "../lib/dates";
 import { muscleLabel } from "../lib/exercises";
-import { dayLabel, projectDays, upNext } from "../lib/plan";
+import { doneCard, endsBlock } from "../lib/blockReview";
+import { dayLabel, planName, projectDays, scratchKind, upNext } from "../lib/plan";
 import { scoreLine } from "../lib/timed";
 import { exerciseGroups, type DraftSet, type DraftWorkout } from "../lib/workout";
 import {
@@ -18,7 +19,7 @@ import { log, totalsOf, viewed } from "../state/log";
 import { plan, planOfWorkout } from "../state/plan";
 import { deviceTimeZone, shownTargets } from "../state/profile";
 import { doneNext, exerciseItem, workout, workoutHistory } from "../state/workout";
-import { openExercise } from "../ui";
+import { openBlockReview, openExercise } from "../ui";
 
 // Workout done (README → Logging a workout → Workout done): the tiles against the last time of the same plan day,
 // the record the workout set, each exercise against its own last time, and, just finished, the week and the day's
@@ -77,20 +78,35 @@ onMounted(async () => {
 const week = computed(() => (weeks.value ? weekLine(weeks.value.run) : weekFailed.value ? "Couldn't load this week" : ""));
 const run = computed(() => (weeks.value ? runLine(weeks.value.run) : ""));
 // The next of this workout's plan; for a workout off the plans, the soonest of any.
-const nextDay = computed(() => {
-  const own = planOfWorkout(props.draft.plan?.workoutId);
+const ownPlan = computed(() => planOfWorkout(props.draft.plan?.workoutId));
+const coming = computed(() => {
+  const own = ownPlan.value;
   const plans = own ? [own] : plan.plans;
   const waiting = [...workout.pending, props.draft].flatMap((draft) => (draft.plan ? [draft.plan] : []));
-  const coming = plans.flatMap((each) => {
+  return plans.flatMap((each) => {
     const next = upNext(each, waiting);
     if (!next) return [];
     const doneToday = props.draft.date === today && !!own && own.id === each.id;
     const day = projectDays(each, next, today, doneToday, 1)[0];
-    return [{ name: day?.workout.name ?? next.workout.name, date: day?.date ?? null }];
+    return [{ planId: each.id, name: day?.workout.name ?? next.workout.name, date: day?.date ?? null }];
   }).sort((a, b) => (a.date ?? "9999").localeCompare(b.date ?? "9999"));
-  const first = coming[0];
+});
+const nextDay = computed(() => {
+  const first = coming.value[0];
   if (!first) return "";
   return first.date ? `Next: ${first.name} · ${dayLabel(first.date, today)}` : `Next: ${first.name}`;
+});
+
+// The block's last workout (docs/training.md → Block review): its review is the moment's news, under the tiles. The
+// card is there from the start; the verdict comes with the plan, reloaded once the workout is saved.
+const blockDone = computed(() => {
+  const own = ownPlan.value;
+  const position = props.draft.plan?.position;
+  if (!showWeek.value || !own || position == null || scratchKind(own.kind) || !endsBlock(position, own)) return null;
+  const block = endsBlock(position, own)!;
+  const due = own.review?.block === block ? own.review : null;
+  const next = coming.value.find((item) => item.planId === own.id)?.date ?? null;
+  return { planId: own.id, block, ...doneCard({ block, verdict: due?.verdict ?? "", weeks: due?.weeks ?? own.blockWeeks }, planName(own), next ? dayLabel(next, today) : null), known: !!due };
 });
 /** The workout's main muscles: their rows show from the start, their numbers once the week is in. */
 const worked = computed(() => muscleRows(
@@ -126,6 +142,19 @@ const food = computed(() => {
     </div>
     <p v-for="item in scores" :key="item.key" class="t-label m0" data-summary-score>{{ item.line }}</p>
     <p v-if="waiting" class="t-label c2 m0" role="status">Saved on this phone. It goes to your account when you're back online.</p>
+
+    <!-- The block's last workout: its review, under the tiles. -->
+    <button v-if="blockDone" type="button" class="col reccard" :data-done-review="blockDone.block" @click="openBlockReview(blockDone.planId, blockDone.block, 'done')">
+      <span class="row g8 rhead">
+        <span class="disc" aria-hidden="true"><Icon name="layers" :size="16" /></span>
+        <span class="col grow g2">
+          <span class="t-capn c2">{{ blockDone.title }}</span>
+          <span class="t-head" data-done-review-verdict>{{ blockDone.known ? blockDone.verdict : "\u00a0" }}</span>
+        </span>
+        <Icon name="right" :size="16" class="c3" />
+      </span>
+      <span class="t-capn c2 more">{{ blockDone.sub }}</span>
+    </button>
 
     <!-- How it felt and a note, and for a workout off the plans, Count it for a plan (docs/training.md, Logging and links). -->
     <WorkoutFeel :draft="draft" />

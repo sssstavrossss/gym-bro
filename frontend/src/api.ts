@@ -10,6 +10,7 @@ import type { ExerciseItem, ExerciseMeasure } from "./lib/exercises";
 import type { Estimate, ExerciseRecords } from "./lib/records";
 import type { RecordKind } from "./lib/trainingNumbers";
 import type { Plan, PlanAnswers, PlanExercise, PlanPreview, PlanReturn } from "./lib/plan";
+import type { BlockReview } from "./lib/blockReview";
 import type { PastPlan, PlanHistory } from "./lib/planHistory";
 import type { TrainingSettings } from "./lib/training";
 import type { LiftProgress } from "./lib/strength";
@@ -2049,6 +2050,20 @@ export async function getPastPlans(): Promise<PastPlan[]> {
 /** A plan as a record: its versions, events, blocks and the workouts done from it. Kept for offline use. */
 export async function getPlanHistory(id: string): Promise<PlanHistory> {
   return cachedJson<PlanHistory>(`/api/plans/${encodeURIComponent(id)}/history`);
+}
+
+/** A block's review (docs/training.md → Block review): did it work, against its plan, with body and food. */
+export async function getBlockReview(planId: string, block: number): Promise<BlockReview> {
+  return jsonOrThrow(await request(`/api/plans/${encodeURIComponent(planId)}/blocks/${block}/review`));
+}
+
+/** Marks a block's review opened, with How was this block?'s answer (1, 5, 10) when given; null keeps the one there. */
+export async function putBlockReview(planId: string, block: number, answer: number | null): Promise<{ block: number; answer: number | null }> {
+  return jsonOrThrow(await request(`/api/plans/${encodeURIComponent(planId)}/blocks/${block}/review`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ answer }),
+  }));
 }
 
 /** Use again: a past plan's last version starts again from today, ending the plan running now. */

@@ -1,5 +1,6 @@
 // Training plans (docs/training.md, phase 3; README → Training plans). The server makes the workouts;
 // this file holds the setup's choices, their labels and the lines the app shows.
+import type { ReviewDue } from "./blockReview";
 import { distanceText } from "./cardio";
 import { addDays, parse } from "./dates";
 import { awayText } from "./progression";
@@ -108,6 +109,8 @@ export interface Plan {
   version?: number;
   /** What its workouts log unless one says otherwise: every set or just the session. Absent from an older server: sets. */
   log?: "sets" | "session";
+  /** A block just over whose review isn't opened yet (docs/training.md → Block review): Up next offers it. */
+  review?: ReviewDue | null;
 }
 
 /** How to go on after a break, as the server keeps it. */

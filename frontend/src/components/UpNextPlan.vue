@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import Icon from "./Icon.vue";
+import { dueLine } from "../lib/blockReview";
 import { dayLabel, droppingLine, emptyScratch, kindOfPlan, lighterOffer, nextLine, placeLine, planBadgeKind, planName, returnChoices, returnLine, usualLine, type Plan, type ReturnChoice, type UpNext } from "../lib/plan";
 import { KIND_ICONS } from "../lib/trainingDays";
 import { logsSession, sessionLine } from "../lib/workoutLog";
 import { exercises } from "../state/exercises";
 import { answerReturn, endPlan, plan as plans, setLighter } from "../state/plan";
 import { skipPlanWorkout, startPlanWorkout, unskipPlanWorkout, workout } from "../state/workout";
-import { openPlanAfresh, openPlanWorkout, openSessionLog, openWorkout, toast, toastError } from "../ui";
+import { openBlockReview, openPlanAfresh, openPlanWorkout, openSessionLog, openWorkout, toast, toastError } from "../ui";
 
 /**
  * One plan's row in Train's Up next (docs/training.md → Several plans): its next workout with Start, Go lighter and
@@ -37,6 +38,9 @@ const nextDay = computed(() => (props.day ? dayLabel(props.day, props.today) : "
 const session = computed(() => logsSession(props.plan, props.next));
 /** A Cardio or Mobility workout with nothing in it, on Every set: its usual time, and Start opens it empty. */
 const bare = computed(() => emptyScratch(props.plan.kind, props.next.workout));
+
+/** A block just over (docs/training.md → Block review): a line to its review until it's opened. */
+const due = computed(() => (props.plan.review ? dueLine(props.plan.review) : null));
 
 /** The live workout is this one: In progress instead of Start, and no Skip. */
 const running = computed(() => workout.active?.plan?.position === props.next.position && workout.active.plan.workoutId === props.next.workout.id);
@@ -147,6 +151,11 @@ async function skip() {
     </div>
 
     <template v-else>
+      <button v-if="due && plan.review" type="button" class="row well blkline" :data-review-due="plan.review.block" @click="openBlockReview(plan.id, plan.review.block, 'train')">
+        <Icon name="layers" :size="16" class="c2" />
+        <span class="col grow g2"><span class="t-label">{{ due.title }}</span><span class="t-capn c2">{{ due.sub }}</span></span>
+        <Icon name="right" :size="16" class="c3" />
+      </button>
       <div class="row top">
         <span class="tdisc" aria-hidden="true"><Icon :name="icon" :size="18" :sw="2.2" /></span>
         <span class="col grow g2">
@@ -197,6 +206,8 @@ async function skip() {
 .swap > * { grid-area: 1 / 1; }
 .ghost { visibility: hidden; }
 .names { overflow-wrap: anywhere; }
+/* A block's review, until it's opened: a line in a well over the plan's next workout. */
+.blkline { width: 100%; gap: var(--space-s); flex-wrap: nowrap; align-items: center; min-height: var(--control-hit); padding: var(--space-xs) var(--space-m); border: 0; color: inherit; text-align: left; font: inherit; }
 /* Back after a break: the plan's choices as rows, a disc, the words, a chevron. */
 .rlist { gap: 0; }
 .crow {

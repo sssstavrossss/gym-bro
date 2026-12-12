@@ -137,6 +137,35 @@ export interface TrainingNumbers {
       gridRows: string[][];
     };
   };
+  /** A block's review (lib/blockReview.ts; docs/training.md → Block review). The server judges with the same. */
+  review: {
+    /** A lift up by this share or more, first weeks to last. */
+    up: number;
+    /** A lift down by this share or more. */
+    down: number;
+    /** Under this share of the block's workouts done is too little to tell. */
+    minDone: number;
+    /** It worked with this share of the main lifts up or more. */
+    upShare: number;
+    /** It worked with at most this many main lifts down. */
+    maxDown: number;
+    /** The first and last this many weeks are compared (half the working weeks at most). */
+    windowWeeks: number;
+    /** The main lifts: the heaviest this many. */
+    mainLifts: number;
+    /** Reps in reserve this far from the plan's reads as further from (or closer to) failure. */
+    rirGap: number;
+    /** Protein at this share of the target or more counts as hit. */
+    proteinHit: number;
+    /** Protein hit on under this share of the days logged gets the protein tip. */
+    proteinShare: number;
+    /** A muscle this many sets a week under its aim gets the under-aim tip. */
+    underBy: number;
+    /** Up next offers the review for this many days after the block. */
+    offerDays: number;
+    /** The tips, in the order tried; the first that applies is the one. */
+    tips: string[];
+  };
 }
 
 export const NUMBERS: TrainingNumbers = json as TrainingNumbers;

@@ -1,5 +1,6 @@
 import { markRaw, reactive } from "vue";
-import { ApiError, deletePastPlan, deletePlan, deletePlanLighter, deletePlanReturn, getPastPlans, getPlanHistory, getPlans, postPlanAgain, putPlan, putPlanLighter, putPlanLog, putPlanReturn, putPlanWorkout, putScratchPlan, type ScratchPlanBody } from "../api";
+import { ApiError, deletePastPlan, deletePlan, deletePlanLighter, deletePlanReturn, getBlockReview, getPastPlans, getPlanHistory, getPlans, postPlanAgain, putPlan, putBlockReview, putPlanLighter, putPlanLog, putPlanReturn, putPlanWorkout, putScratchPlan, type ScratchPlanBody } from "../api";
+import type { BlockReview } from "../lib/blockReview";
 import type { PastPlan, PlanHistory } from "../lib/planHistory";
 import { defaultAnswers, kindOfPlan, sortPlans, withSaved, type Plan, type PlanAnswers, type PlanExercise, type PlanGoal, type PlanReturn } from "../lib/plan";
 import { trainingFrom } from "../lib/training";
@@ -228,4 +229,29 @@ export async function deletePast(id: string): Promise<string | null> {
   }
   pastPlans.rows = markRaw(pastPlans.rows.filter((row) => row.id !== id));
   return null;
+}
+
+/** A block's review (docs/training.md → Block review), or what went wrong: it needs a connection. */
+export async function loadBlockReview(planId: string, block: number): Promise<BlockReview | string> {
+  try {
+    return markRaw(await getBlockReview(planId, block));
+  } catch (error) {
+    return error instanceof ApiError ? error.message : REVIEW_OFFLINE;
+  }
+}
+
+export const REVIEW_OFFLINE = "You're offline. A block's review needs a connection.";
+
+/**
+ * Marks a block's review opened, with How was this block?'s answer when given (null keeps the one there). Up next's
+ * line for it goes at once. Returns null when kept, else what went wrong.
+ */
+export async function markReview(planId: string, block: number, answer: number | null): Promise<string | null> {
+  plan.plans = plan.plans.map((item) => (item.id === planId && item.review?.block === block ? markRaw({ ...item, review: null }) : item));
+  try {
+    await putBlockReview(planId, block, answer);
+    return null;
+  } catch (error) {
+    return error instanceof ApiError ? error.message : REVIEW_OFFLINE;
+  }
 }

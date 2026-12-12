@@ -22,8 +22,8 @@ public sealed record PlanBlocks(
     IReadOnlyList<int> LighterFrom,
     IReadOnlyDictionary<int, int?> Answers);
 
-/// <summary>A block whose review Up next offers: over, not opened yet, and ended lately.</summary>
-public sealed record PlanReviewDue(int Block, string Verdict);
+/// <summary>A block whose review Up next offers: over, not opened yet, and ended lately; its verdict and weeks.</summary>
+public sealed record PlanReviewDue(int Block, string Verdict, int Weeks);
 
 /// <summary>
 /// Reads what a block's review needs (docs/training.md → Block review), every query scoped by the plan's owner, and
@@ -226,7 +226,7 @@ public static class BlockReviews
         }
 
         var review = (await ReviewsAsync(db, plan, data, [over], today, cancellationToken))[0];
-        return new PlanReviewDue(over.Block, review.Verdict);
+        return new PlanReviewDue(over.Block, review.Verdict, over.Weeks);
     }
 
     /// <summary>
