@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { openPlanView } from "./planView";
+import { addPlan, openPlanView } from "./planView";
 import { closeMenu, dragMode, exerciseMenu, menu } from "./timeline";
 
 function headers(oid: string) {
@@ -58,9 +58,7 @@ test("Plan: a mobility warm-up and cool-down frame each workout", async ({ page 
   await expect(warm).toHaveAttribute("aria-checked", "true");
   await training.getByRole("button", { name: "Close" }).click();
 
-  await page.locator("[data-see-plan]").click();
-  const sheet = page.getByRole("dialog", { name: "New plan" });
-  await settled(sheet);
+  const sheet = await addPlan(page, page.locator("[data-see-plan]"));
   await expect(sheet.locator('[data-plan-new-workout="Full body A"]')).toContainText("+ 3 min warm-up · 3 min cool-down");
   await sheet.locator("[data-plan-save]").click();
   await expect(sheet).toBeHidden();

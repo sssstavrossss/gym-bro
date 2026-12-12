@@ -14,8 +14,22 @@ public static class PlanKinds
 
     public static readonly IReadOnlySet<string> All = new HashSet<string>([Gym, Hybrid, Cardio, Mobility]);
 
-    /// <summary>The kind a split's plan is: Hyrox's is hybrid, every other split's is gym.</summary>
-    public static string Of(string split) => split == Splits.Hyrox ? Hybrid : Gym;
+    /// <summary>
+    /// The kind a split's plan is: Hyrox's is hybrid, every other split's is gym. Your own is the kind asked for (Add a
+    /// plan → Hybrid → Start from scratch), else the kind it already is, else gym.
+    /// </summary>
+    public static string Of(string split, string? asked = null, string? was = null) => split switch
+    {
+        Splits.Hyrox => Hybrid,
+        Splits.Custom => asked is Gym or Hybrid ? asked : was is Gym or Hybrid ? was : Gym,
+        _ => Gym,
+    };
+
+    /// <summary>
+    /// Cardio and Mobility: made from scratch (<see cref="ScratchPlans"/>), a name and a usual time for each workout,
+    /// with no blocks, lighter weeks or easing in. Up next counts the week instead.
+    /// </summary>
+    public static bool Scratch(string? kind) => kind is Cardio or Mobility;
 
     /// <summary>The order active plans are listed in: by kind, then the older first.</summary>
     private static readonly string[] Order = [Gym, Hybrid, Cardio, Mobility];

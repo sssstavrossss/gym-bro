@@ -192,6 +192,12 @@ public static class PlanEndpoints
             return ApiResults.Error(zoneError);
         }
 
+        // Cardio and Mobility are made from scratch: a name, the days and a workout a day, no other answers.
+        if (PlanKinds.Scratch(body.Kind?.Trim()))
+        {
+            return await PutScratchAsync(principal, body, db, users, clock, clientToday, cancellationToken);
+        }
+
         var (answers, error) = PlanRules.Check(body);
         if (answers is null)
         {
@@ -210,7 +216,13 @@ public static class PlanEndpoints
             return Results.NotFound();
         }
 
-        var kind = PlanKinds.Of(answers.Split);
+        // A Cardio or Mobility plan changes only from its own setup.
+        if (active is not null && PlanKinds.Scratch(active.Kind))
+        {
+            return ApiResults.Error(NotScratch);
+        }
+
+        var kind = PlanKinds.Of(answers.Split, body.Kind?.Trim(), active?.Kind);
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         // Make a new plan after a break starts over: the plan so far ends, kept under Past plans, and a new one
         // starts from today with new workout ids.
@@ -303,6 +315,96 @@ public static class PlanEndpoints
         return Results.Json(await ViewAsync(db, plan, clock, cancellationToken), statusCode: created ? StatusCodes.Status201Created : StatusCodes.Status200OK);
     }
 
+    public const string NotScratch = "A Cardio or Mobility plan changes from its own setup: its name, days and workouts.";
+
+    /// <summary>
+    /// A Cardio or Mobility plan, new (Add a plan → Start from scratch) or changed (Edit plan) (docs/training.md,
+    /// Cardio and Mobility plans): its name, days, a workout a day with a name and usual time, and what it logs. No
+    /// blocks: the lighter week and Ease in are off. An active plan of its kind ends, replaced, as any new plan's.
+    /// </summary>
+    private static async Task<IResult> PutScratchAsync(
+        ClaimsPrincipal principal,
+        PlanRequest body,
+        AppDbContext db,
+        UserDirectory users,
+        TimeProvider clock,
+        DateOnly clientToday,
+        CancellationToken cancellationToken)
+    {
+        var (answers, error) = ScratchPlans.Check(body);
+        if (answers is null)
+        {
+            return ApiResults.Error(error!);
+        }
+
+        await users.UpsertAsync(principal, cancellationToken);
+        var userId = Caller.Id(principal);
+        var now = clock.GetUtcNow();
+        var actives = await db.TrainingPlans.Active().Where(row => row.UserId == userId).ToListAsync(cancellationToken);
+        var active = body.PlanId is { } planId ? actives.FirstOrDefault(row => row.Id == planId) : null;
+        if (body.PlanId is not null && active is null)
+        {
+            return Results.NotFound();
+        }
+
+        // Edit plan keeps the kind: a Cardio plan stays one.
+        if (active is not null && active.Kind != answers.Kind)
+        {
+            return ApiResults.Error(NotScratch);
+        }
+
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        foreach (var other in actives.Where(row => row != active && row.Kind == answers.Kind))
+        {
+            PlanRecord.End(db, other, PlanEndReasons.Replaced, clientToday, now);
+        }
+
+        await db.SaveChangesAsync(cancellationToken);
+
+        // The kit it holds a Mobility plan's stretches to: Your training's, or the setup's defaults before there is one.
+        var profile = await db.Profiles.AsNoTracking().FirstOrDefaultAsync(row => row.UserId == userId, cancellationToken);
+        var training = profile is null ? null : TrainingSettings.Of(profile);
+        var plan = active;
+        var created = plan is null;
+        if (plan is null)
+        {
+            plan = new TrainingPlan
+            {
+                Id = Guid.NewGuid(),
+                UserId = userId,
+                StartDate = clientToday,
+                CreatedAt = now,
+                Kind = answers.Kind,
+                Source = PlanSources.Own,
+                Goal = PlanGoals.Fitness,
+                Split = Splits.Custom,
+                Experience = training?.Experience ?? Experience.Some,
+                Equipment = [.. training?.Equipment ?? [EquipmentPresets.Bodyweight]],
+                GoEasy = [.. training?.GoEasy ?? []],
+            };
+            db.TrainingPlans.Add(plan);
+        }
+
+        var workouts = ScratchPlans.Workouts(answers, PlanWorkouts.Parse(plan.Workouts), plan.Experience, plan.GoEasy, ExerciseCatalog.Current);
+        plan.Name = answers.Name;
+        plan.Weekdays = [.. answers.Weekdays];
+        plan.Minutes = ScratchPlans.Minutes(answers);
+        plan.EaseIn = false;
+        plan.WarmUp = false;
+        plan.CoolDown = false;
+        plan.BlockWeeks = PlanRules.BlockWeeks;
+        plan.LighterWeek = false;
+        plan.LighterFrom = null;
+        // A workout whose own way is now the plan's follows the plan again.
+        plan.Log = answers.Log;
+        plan.Workouts = PlanWorkouts.Serialize([.. workouts.Select(item => item.Log == answers.Log ? item with { Log = null } : item)]);
+        plan.UpdatedAt = now;
+        await PlanRecord.SnapshotAsync(db, plan, PlanVersionReasons.Answers, clientToday, await NextPositionAsync(db, plan, cancellationToken), now, cancellationToken);
+        await db.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return Results.Json(await ViewAsync(db, plan, clock, cancellationToken), statusCode: created ? StatusCodes.Status201Created : StatusCodes.Status200OK);
+    }
+
     /// <summary>
     /// Changes one of the plan's workouts by hand (docs/training.md, phase 5): its exercises in order, with sets,
     /// reps or hold, and rest. The workout keeps its id and place, so the sequence carries on; its minutes are
@@ -332,7 +434,8 @@ public static class PlanEndpoints
             return Results.NotFound();
         }
 
-        var (exercises, error) = PlanEdits.Check(body, ExerciseCatalog.Current);
+        var scratch = PlanKinds.Scratch(plan.Kind);
+        var (exercises, error) = PlanEdits.Check(body, ExerciseCatalog.Current, scratch);
         if (exercises is null)
         {
             return ApiResults.Error(error!);
@@ -361,7 +464,8 @@ public static class PlanEndpoints
             {
                 Name = name,
                 Exercises = exercises,
-                Minutes = PlanGenerator.Minutes(exercises, plan.Minutes),
+                // A Cardio or Mobility workout with no exercises takes its usual time.
+                Minutes = scratch && exercises.Count == 0 ? body.SessionMinutes ?? workouts[index].SessionMinutes ?? workouts[index].Minutes : PlanGenerator.Minutes(exercises, plan.Minutes),
                 Edited = true,
                 Log = log,
                 SessionMinutes = body.SessionMinutes ?? workouts[index].SessionMinutes,
@@ -595,6 +699,12 @@ public static class PlanEndpoints
     private static async Task<(PlanBack? Back, DateOnly Today)> BackAsync(AppDbContext db, TrainingPlan plan, TimeProvider clock, CancellationToken cancellationToken)
     {
         var today = await ProgressEndpoints.TodayAsync(plan.UserId, db, clock, cancellationToken);
+        // A Cardio or Mobility plan has no block to start again: it carries on from its next workout.
+        if (PlanKinds.Scratch(plan.Kind))
+        {
+            return (null, today);
+        }
+
         var last = await db.WorkoutSessions.AsNoTracking()
             .Where(row => row.UserId == plan.UserId && row.Status == WorkoutStatuses.Done && row.LocalDate <= today)
             .MaxAsync(row => (DateOnly?)row.LocalDate, cancellationToken);
@@ -711,7 +821,8 @@ public static class PlanEndpoints
             plan.EndReason,
             [.. versions.Select(row => new PlanVersionView(row.Number, row.FromDate, row.FromPosition, row.Reason, row.WorkoutId, PlanRecord.Parse(row.Content)))],
             events,
-            PlanRecord.Blocks(sessions.Select(row => (row.Block, row.Date, row.Status))),
+            // A Cardio or Mobility plan has no blocks.
+            PlanKinds.Scratch(plan.Kind) ? [] : PlanRecord.Blocks(sessions.Select(row => (row.Block, row.Date, row.Status))),
             sessions));
     }
 

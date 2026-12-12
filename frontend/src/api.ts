@@ -1968,6 +1968,26 @@ export async function putPlan(answers: PlanAnswers, timeZone: string, planId: st
   }));
 }
 
+/** A Cardio or Mobility plan from scratch: its name, days, a workout a day and what it logs (`PUT /api/plan` with its kind). */
+export interface ScratchPlanBody {
+  kind: "cardio" | "mobility";
+  /** Empty takes the kind's name. */
+  name: string;
+  log: "sets" | "session";
+  weekdays: number[];
+  /** One a day in order; a kept workout sends its id. */
+  workouts: { id: string | null; name: string; minutes: number }[];
+}
+
+/** Makes a Cardio or Mobility plan beside the others (`planId` null) or changes that one. The plan comes back. */
+export async function putScratchPlan(body: ScratchPlanBody, timeZone: string, planId: string | null): Promise<Plan> {
+  return jsonOrThrow(await request("/api/plan", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ...body, timeZone, ...(planId ? { planId } : { add: true }) }),
+  }));
+}
+
 /** Back after a break: start the block again, or pick up where you left. The plan comes back. */
 export async function putPlanReturn(planId: string, choice: PlanReturn): Promise<Plan> {
   return jsonOrThrow(await request(`/api/plan/return${planQuery(planId)}`, {

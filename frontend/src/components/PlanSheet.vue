@@ -54,9 +54,23 @@ const confirmingEnd = ref(false);
 const preview = ref<PlanPreview | null>(null);
 const previewState = ref<"loading" | "ready" | "failed">("loading");
 
-/** A new plan: its goal and days as last picked (here, or a kind in Explore → Plans), the rest from Your training. */
+/**
+ * A new plan: its goal and days as last picked (here, or a kind in Explore → Plans), the rest from Your training.
+ * From Add a plan, Gym keeps to the gym goals and Hybrid is Hyrox, and Your own takes the kind.
+ */
 function newAnswers(split: Split | null): PlanAnswers {
-  return { ...withTraining(defaultAnswers(), training.value), goal: planDraft.goal, weekdays: [...planDraft.weekdays], split };
+  const asked = ui.planKind;
+  const goal = asked === "hybrid" ? "hyrox" : asked === "gym" && planDraft.goal === "hyrox" ? "muscle" : planDraft.goal;
+  return { ...withTraining(defaultAnswers(), training.value), goal, weekdays: [...planDraft.weekdays], split, ...(asked ? { kind: asked } : {}) };
+}
+/** From Add a plan: the kind it was opened for. Back goes there, and Gym or Hybrid picks the goals shown. */
+const fromAdd = computed(() => !target.value && ui.planKind != null);
+/** Gym's goals without Hyrox when Add a plan asked for Gym; Hybrid has no goal row. */
+const goals = computed(() => (ui.planKind === "gym" && !target.value ? GOALS.filter((item) => item.value !== "hyrox") : GOALS));
+const showGoal = computed(() => !(ui.planKind === "hybrid" && !target.value));
+function back() {
+  if (fromAdd.value) ui.sheet = "plan-add";
+  else closePlanChild();
 }
 
 watch(open, (shown) => {
@@ -136,8 +150,9 @@ const editedNames = computed(() =>
 const dropped = computed(() => droppedOwn(target.value, split.value, answers.value.weekdays.length));
 
 // Several plans (docs/training.md → Several plans): what this one does to the others, and their days on the picker.
-const kind = computed(() => planKindOf(split.value));
-const kindLine = computed(() => kindNote(split.value, plan.plans, target.value?.id ?? null));
+const askedKind = computed(() => answers.value.kind ?? target.value?.kind ?? null);
+const kind = computed(() => planKindOf(split.value, askedKind.value));
+const kindLine = computed(() => kindNote(split.value, plan.plans, target.value?.id ?? null, askedKind.value));
 const beside = computed(() => besidePlans(kind.value, plan.plans, target.value?.id ?? null));
 const besideOn = (day: number) => beside.value.find((item) => item.weekdays.includes(day)) ?? null;
 const daysLine = computed(() => sharedDaysNote(answers.value.weekdays, beside.value));
@@ -166,7 +181,8 @@ async function save() {
     return;
   }
   const updated = reviewing.value;
-  closePlanChild();
+  if (fromAdd.value) closeSheet();
+  else closePlanChild();
   const said = updated ? "Plan updated" : wasEditing ? "Plan saved" : "Plan made";
   toast(over ? `${said} · ${over} is under Past plans` : said);
 }
@@ -184,11 +200,11 @@ async function end() {
 </script>
 
 <template>
-  <BottomSheet :open="open" :label="title" :back="ui.planReturn ? closePlanChild : null" @close="closeSheet">
+  <BottomSheet :open="open" :label="title" :back="ui.planReturn || fromAdd ? back : null" @close="closeSheet">
     <template #header>
       <div class="row hdr">
-        <!-- Opened from the plan's sheet: back to it. -->
-        <button v-if="ui.planReturn" type="button" class="cbtn" aria-label="Back to the plan" data-plan-back @click="closePlanChild"><Icon name="left" :size="18" /></button>
+        <!-- Opened from the plan's sheet or Add a plan: back to it. -->
+        <button v-if="ui.planReturn || fromAdd" type="button" class="cbtn" :aria-label="fromAdd ? 'Back to Add a plan' : 'Back to the plan'" data-plan-back @click="back"><Icon name="left" :size="18" /></button>
         <h2 class="t-head m0 grow">{{ title }}</h2>
         <!-- Finishing goes at the top: the plan starts, saves or updates from here, before ×. -->
         <button v-if="reviewing" type="button" class="btn sm primary t-label commit" :disabled="!!missing || plan.saving || !trainingChanged || previewState !== 'ready'" data-plan-update-save @click="save">Update plan</button>
@@ -202,7 +218,7 @@ async function end() {
     <!-- A new plan: goal and days, then what they make before it starts. The rest comes from Your training. -->
     <div v-if="!editing" class="col setup" data-plan-new>
       <div class="col g8">
-        <Segmented v-model="answers.goal" size="compact" class="full" label="Goal" :options="GOALS" />
+        <Segmented v-if="showGoal" v-model="answers.goal" size="compact" class="full" label="Goal" :options="goals" />
         <!-- With other plans: what this one does to them. Two lines kept, so changing the goal moves nothing. -->
         <p v-if="kindLine" class="row t-capn c2 m0 knote" data-plan-kind-note>
           <Icon :name="kindIcon(kind)" :size="14" class="c2 kicon" />

@@ -1,7 +1,7 @@
 // A plan as a record over time (docs/training.md, Plan history): what the server keeps (versions, events, blocks and
 // the workouts done from it), and the lines the plan sheet's History and Past plans show from it.
 import { dayMonth, diffDays, spanLabel } from "./dates";
-import { blockAt, goalLabel, planName, splitLabel, workoutChangeLines, workoutChanges, type PlanGoal, type PlanWorkout, type Split } from "./plan";
+import { blockAt, goalLabel, planName, scratchKind, splitLabel, workoutChangeLines, workoutChanges, type PlanGoal, type PlanWorkout, type Split } from "./plan";
 
 /** A version's whole plan, as saved (server `PlanContent`). */
 export interface PlanContent {
@@ -159,7 +159,8 @@ export function historyStats(history: PlanHistory, today: string): { value: stri
   return [
     { value: lengthLabel(history.startDate, end), label: history.endedOn ? dateSpan(history.startDate, history.endedOn) : `since ${dayMonth(history.startDate)}` },
     { value: `${done} done`, label: `${skipped} skipped` },
-    { value: plural(history.versions.length, "version"), label: plural(blocks, "block") },
+    // A Cardio or Mobility plan has no blocks (docs/training.md → Cardio and Mobility plans).
+    { value: plural(history.versions.length, "version"), label: scratchKind(history.kind) ? "no blocks" : plural(blocks, "block") },
   ];
 }
 
@@ -217,6 +218,8 @@ export interface HistoryNow {
   week: number;
   blockWeeks: number;
   next: string;
+  /** Instead of "Block 1 · week 2 of 6": "Week 3", for a plan without blocks. */
+  title?: string;
 }
 
 const blockSummary = (block: PlanBlock) => `Block ${block.block} · ${dateSpan(block.from, block.to)} · ${block.done} done, ${block.skipped} skipped`;
@@ -298,7 +301,7 @@ export function historyRows(
   const out: HistoryRow[] = rows.map(({ on: _on, rank: _rank, order: _order, ...row }) => row);
   const now = options.now;
   if (now && history.status === "active") {
-    out.unshift({ key: "now", icon: "flag", date: "Now", title: `Block ${now.block} · week ${now.week} of ${now.blockWeeks}`, line: `${now.next} next`, now: true });
+    out.unshift({ key: "now", icon: "flag", date: "Now", title: now.title ?? `Block ${now.block} · week ${now.week} of ${now.blockWeeks}`, line: `${now.next} next`, now: true });
   }
   return out;
 }

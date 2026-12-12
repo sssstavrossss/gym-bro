@@ -1,0 +1,140 @@
+import { expect, test, type Locator, type Page } from "@playwright/test";
+import { addPlan } from "./planView";
+
+// Add a plan and Cardio / Mobility plans from scratch (docs/training.md → Cardio and Mobility plans): what it's for,
+// then how; a Cardio plan runs beside the gym plan with no blocks, Up next counts its week, Edit plan opens the same
+// setup, and a Mobility plan on Every set starts each workout with holds.
+
+function headers(oid: string) {
+  return { "X-Test-Oid": oid, "X-Test-Name": "Test User", "Content-Type": "application/json" };
+}
+
+test.use({ viewport: { width: 390, height: 844 }, serviceWorkers: "block" });
+
+async function setup(page: Page): Promise<string> {
+  const oid = `e2e-plan-scratch-${Date.now()}-${test.info().project.name}`;
+  await page.goto("/");
+  await page.addInitScript((id) => {
+    sessionStorage.setItem("gymbro-e2e", "1");
+    sessionStorage.setItem("gymbro-e2e-oid", id);
+  }, oid);
+  const when = await page.evaluate(() => {
+    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+    const today = new Intl.DateTimeFormat("en-CA", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+    return { zone, today };
+  });
+  expect((await page.request.put(`/api/weigh-ins/${when.today}`, { headers: headers(oid), data: { kg: 83.6, timeZone: when.zone } })).ok()).toBeTruthy();
+  const profile = await page.request.put("/api/profile", {
+    headers: headers(oid),
+    data: {
+      sex: "male", birthYear: 1990, heightCm: 180, activity: "moderate", goal: "lose",
+      rateKgPerWeek: 0.5, goalWeightKg: 80, proteinSetting: "normal", proteinGramsPerKg: 2,
+      fatSetting: "normal", fatPercent: 25, timeZone: when.zone,
+    },
+  });
+  expect(profile.ok(), await profile.text()).toBeTruthy();
+  const made = await page.request.put("/api/plan", {
+    headers: headers(oid),
+    data: { goal: "muscle", weekdays: [0, 2, 4], minutes: 60, experience: "some", equipment: ["gym"], goEasy: [], split: "upper_lower", timeZone: when.zone },
+  });
+  expect(made.status(), await made.text()).toBe(201);
+  return oid;
+}
+
+/** Until a sheet has slid in, WebKit can drop a tap on it. */
+async function settled(sheet: Locator) {
+  await expect(sheet).toBeVisible();
+  await sheet.evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).map((animation) => animation.finished)));
+}
+
+test("a Cardio plan from scratch runs beside the gym plan, Up next counts its week, and Edit plan opens the setup", async ({ page }) => {
+  const oid = await setup(page);
+  await page.goto("/train");
+  const card = page.locator("[data-plan-card]");
+
+  // Add a plan: the kinds, each with a note; Cardio only starts from scratch.
+  await card.locator("[data-plan-add]").click();
+  const add = page.getByRole("dialog", { name: "Add a plan" });
+  await settled(add);
+  await add.getByRole("radio", { name: "Cardio" }).click();
+  await expect(add.locator("[data-plan-add-note]")).toContainText("It runs beside Upper / Lower, on the same week.");
+  await expect(add.locator("[data-plan-add-way]")).toHaveCount(1);
+  await add.getByRole("button", { name: "Close" }).click();
+  await expect(add).toBeHidden();
+
+  const sheet = await addPlan(page, card.locator("[data-plan-add]"), "Cardio");
+  // Two days Upper / Lower leaves free, a run and a long run, Just the session.
+  await expect(sheet.locator('[data-scratch-days] [aria-pressed="true"]')).toHaveCount(2);
+  await expect(sheet.locator('[data-scratch-days] button[aria-label$="Upper / Lower\'s day"]')).toHaveCount(3);
+  await expect.poll(() => sheet.locator("[data-scratch-workout-name]").evaluateAll((inputs) => inputs.map((input) => (input as HTMLInputElement).value))).toEqual(["Run", "Long run"]);
+  await expect(sheet.locator("[data-scratch-total]")).toHaveText("2 a week · ~120 min");
+  await expect(sheet.getByRole("radiogroup", { name: "What to log" }).getByRole("radio", { name: "Just the session" })).toHaveAttribute("aria-checked", "true");
+  // A chip names the workout; the chips stay on one line.
+  const first = sheet.locator("[data-scratch-workout]").first();
+  const gap = () => sheet.locator("[data-scratch-workout]").evaluateAll((cards) => cards[1].getBoundingClientRect().top - cards[0].getBoundingClientRect().top);
+  const before = await gap();
+  await first.locator('[data-scratch-chip="Ride"]').click();
+  await expect(first.locator("[data-scratch-workout-name]")).toHaveValue("Ride");
+  await expect(first.locator('[data-scratch-chip="Ride"]')).toHaveAttribute("aria-pressed", "true");
+  expect(await gap()).toBe(before);
+  // An empty name stops Start.
+  await first.locator("[data-scratch-workout-name]").fill("");
+  await expect(sheet.locator("[data-scratch-save]")).toBeDisabled();
+  await expect(sheet.locator("[data-scratch-summary]")).toContainText("Give each workout a name.");
+  await first.locator("[data-scratch-workout-name]").fill("Easy run");
+  await sheet.locator("[data-scratch-name]").fill("Half marathon");
+  await sheet.locator("[data-scratch-save]").click();
+  await expect(sheet).toBeHidden();
+  await expect(page.getByText("Plan made", { exact: true })).toBeVisible();
+
+  let saved = await (await page.request.get("/api/plan", { headers: headers(oid) })).json();
+  expect(saved.plans).toHaveLength(2);
+  const cardio = saved.plans[1];
+  expect([cardio.kind, cardio.name, cardio.log, cardio.workouts.map((item: { name: string }) => item.name)]).toEqual(["cardio", "Half marathon", "session", ["Easy run", "Long run"]]);
+
+  // Your plans: its week and what's next, no blocks. Up next: this week's count and Log it.
+  await expect(card.locator('[data-plan-open="Half marathon"]')).toContainText("Cardio · 2 days · ~60 min");
+  await expect(card.locator('[data-plan-open="Half marathon"] [data-plan-where]')).toHaveText("Week 1 · Easy run next");
+  const row = page.locator('[data-up-next] [data-up-next-plan="Half marathon"]');
+  await expect(row).toContainText("Half marathon · 0 of 2 this week");
+  await expect(row.locator("[data-up-next-log]")).toBeVisible();
+
+  // Edit plan opens the same setup, with the plan's days, workouts and End plan.
+  await card.locator('[data-plan-open="Half marathon"]').click();
+  const view = page.getByRole("dialog", { name: "Half marathon" });
+  await settled(view);
+  await view.locator("[data-plan-edit]").click();
+  const edit = page.getByRole("dialog", { name: "Edit plan" });
+  await settled(edit);
+  await expect.poll(() => edit.locator("[data-scratch-workout-name]").evaluateAll((inputs) => inputs.map((input) => (input as HTMLInputElement).value))).toEqual(["Easy run", "Long run"]);
+  await expect(edit.locator("[data-scratch-save]")).toHaveText("Save plan");
+  await expect(edit.locator("[data-scratch-end]")).toBeVisible();
+  await edit.locator("[data-scratch-workout]").nth(1).locator("[data-scratch-workout-name]").fill("Tempo");
+  await edit.locator("[data-scratch-save]").click();
+  await expect(page.getByText("Plan saved", { exact: true })).toBeVisible();
+  saved = await (await page.request.get("/api/plan", { headers: headers(oid) })).json();
+  expect(saved.plans[1].workouts.map((item: { id: string; name: string }) => [item.id, item.name])).toEqual([
+    [cardio.workouts[0].id, "Easy run"],
+    [cardio.workouts[1].id, "Tempo"],
+  ]);
+});
+
+test("a Mobility plan on Every set starts each workout with holds for the whole body", async ({ page }) => {
+  const oid = await setup(page);
+  await page.goto("/train");
+  const card = page.locator("[data-plan-card]");
+
+  const sheet = await addPlan(page, card.locator("[data-plan-add]"), "Mobility");
+  await expect.poll(() => sheet.locator("[data-scratch-workout-name]").evaluateAll((inputs) => inputs.map((input) => (input as HTMLInputElement).value))).toEqual(["Full body", "Hips"]);
+  await sheet.getByRole("radiogroup", { name: "What to log" }).getByRole("radio", { name: "Every set" }).click();
+  await expect(sheet.locator("[data-scratch-log-note]")).toContainText("holds for the whole body");
+  await sheet.locator("[data-scratch-save]").click();
+  await expect(sheet).toBeHidden();
+
+  const saved = await (await page.request.get("/api/plan", { headers: headers(oid) })).json();
+  const mobility = saved.plans.find((item: { kind: string }) => item.kind === "mobility");
+  expect(mobility.log).toBe("sets");
+  // 20 minutes: 20 holds of 45 s, one set each.
+  expect(mobility.workouts.map((item: { exercises: unknown[] }) => item.exercises.length)).toEqual([20, 20]);
+  await expect(page.locator('[data-up-next] [data-up-next-plan="Mobility"]')).toContainText("Mobility · 0 of 2 this week");
+});

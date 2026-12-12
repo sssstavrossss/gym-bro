@@ -4,14 +4,14 @@ import BottomSheet from "./BottomSheet.vue";
 import Icon from "./Icon.vue";
 import Segmented from "./Segmented.vue";
 import { dayMonth, todayInZone } from "../lib/dates";
-import { mobilityLine, planLine, planName, upNext, workoutLine, type PlanWorkout } from "../lib/plan";
+import { mobilityLine, planLine, planName, planWeek, scratchKind, upNext, workoutLine, type PlanWorkout } from "../lib/plan";
 import { endLine, historyRows, historyStats, spanOf, type PlanHistory } from "../lib/planHistory";
 import { exercises, loadExercises } from "../state/exercises";
 import { logOf, logTag, planLog, planLogToast, PLAN_LOGS, sessionLine, type PlanLog } from "../lib/workoutLog";
 import { deletePast, loadPlanHistory, pastPlans, plan, planById, planOfKind, setPlanLog, useAgain } from "../state/plan";
 import { deviceTimeZone } from "../state/profile";
 import { workout } from "../state/workout";
-import { closeSheet, openPastPlans, openPlan, openPlanWorkout, toast, toastError, ui } from "../ui";
+import { closeSheet, openPastPlans, openPlan, openPlanScratch, openPlanWorkout, toast, toastError, ui } from "../ui";
 
 // A plan's own sheet (docs/training.md, Plan history): its workouts, and its history as a record, newest first. The
 // active plan's workouts open in the editor; a past plan's are read only, with Use again and Delete. A version opens
@@ -104,7 +104,11 @@ const stats = computed(() => (history.value ? historyStats(history.value, today.
 const rows = computed(() => {
   if (!history.value) return [];
   const now = next.value && active.value
-    ? { block: next.value.block, week: next.value.week, blockWeeks: active.value.blockWeeks, next: next.value.workout.name }
+    ? {
+      block: next.value.block, week: next.value.week, blockWeeks: active.value.blockWeeks, next: next.value.workout.name,
+      // A Cardio or Mobility plan has no blocks: the plan's own week.
+      ...(scratchKind(active.value.kind) ? { title: `Week ${planWeek(next.value.position, active.value.weekdays.length)}` } : {}),
+    }
     : null;
   return historyRows(history.value, { now, nameOf, replacedBy: past.value?.replacedBy });
 });
@@ -115,6 +119,14 @@ const back = computed(() => {
   if (pastId.value) return () => openPastPlans();
   return null;
 });
+
+/** Edit plan: a Cardio or Mobility plan's own setup, else New plan's questions. */
+function editPlan() {
+  const current = active.value;
+  if (!current) return;
+  if (scratchKind(current.kind)) openPlanScratch(current.kind, current.id, true);
+  else openPlan(null, true, current.id);
+}
 
 /** The line beside a workout's name: its sets and time, or for just the session its usual time. */
 const lineOf = (item: PlanWorkout) => (active.value && logOf(active.value, item) === "session" ? sessionLine(item) : workoutLine(item));
@@ -298,7 +310,7 @@ async function remove() {
         </div>
         <button v-else type="button" class="btn primary block t-bodys" :disabled="busy || !past" data-plan-again @click="again"><Icon name="refresh" :size="16" /> Use again</button>
       </template>
-      <button v-else type="button" class="btn secondary block t-bodys" data-plan-edit @click="openPlan(null, true, active?.id ?? null)">Edit plan</button>
+      <button v-else type="button" class="btn secondary block t-bodys" data-plan-edit @click="editPlan">Edit plan</button>
     </template>
   </BottomSheet>
 </template>

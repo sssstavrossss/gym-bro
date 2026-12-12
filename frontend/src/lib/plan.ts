@@ -60,6 +60,8 @@ export interface PlanAnswers {
   coolDown: boolean;
   /** Each block ends with a lighter week. Left out, the plan keeps its setting (on for a new plan). */
   lighterWeek?: boolean;
+  /** Your own's kind, Gym or Hybrid (Add a plan). Left out, the plan keeps its kind, or follows the split. */
+  kind?: "gym" | "hybrid";
 }
 
 /** How the plan's lifts are going (server `LiftTrends`): those with 3 days to judge, and those dropping. */
@@ -237,9 +239,9 @@ export function splitLabel(split: Split): string {
   return SPLITS.find((item) => item.id === split)?.label ?? split;
 }
 
-/** A plan's name: its own, or its split's ("Upper / Lower", "Your own"). */
-export function planName(plan: { name?: string | null; split: Split }): string {
-  return plan.name?.trim() || splitLabel(plan.split);
+/** A plan's name: its own, or its split's ("Upper / Lower", "Your own"); a Cardio or Mobility plan's kind's. */
+export function planName(plan: { name?: string | null; split: Split; kind?: string | null }): string {
+  return plan.name?.trim() || (scratchKind(plan.kind) ? KIND_NAMES[plan.kind] : splitLabel(plan.split));
 }
 
 export function goalLabel(goal: PlanGoal): string {
@@ -276,9 +278,10 @@ export function workoutLine(workout: PlanWorkout): string {
   return `${count} ${count === 1 ? "exercise" : "exercises"} · ${sets} ${sets === 1 ? "set" : "sets"}${tail} · ~${workout.minutes} min`;
 }
 
-/** "Muscle · Upper / Lower · 4 days · 60 min", "Hyrox · 4 days · 45 min" */
-export function planLine(plan: Pick<Plan, "goal" | "split" | "weekdays" | "minutes">): string {
+/** "Muscle · Upper / Lower · 4 days · 60 min", "Hyrox · 4 days · 45 min"; "Cardio · 2 days · ~60 min" */
+export function planLine(plan: Pick<Plan, "goal" | "split" | "weekdays" | "minutes"> & { kind?: string | null }): string {
   const days = plan.weekdays.length;
+  if (scratchKind(plan.kind)) return [KIND_NAMES[plan.kind], `${days} ${days === 1 ? "day" : "days"}`, `~${plan.minutes} min`].join(" · ");
   const split = plan.split === "hyrox" ? [] : [splitLabel(plan.split)];
   return [goalLabel(plan.goal), ...split, `${days} ${days === 1 ? "day" : "days"}`, `${plan.minutes} min`].join(" · ");
 }
@@ -513,11 +516,11 @@ export const DROPPING_SHARE = 1 / 3;
  * in a lighter week, or the week before the block's own. Null otherwise. Only an offer: Go lighter takes it.
  */
 export function lighterOffer(
-  plan: Pick<Plan, "blockWeeks"> & Partial<Pick<Plan, "lighterWeek" | "lifts">>,
+  plan: Pick<Plan, "blockWeeks"> & Partial<Pick<Plan, "lighterWeek" | "lifts" | "kind">>,
   next: Pick<UpNext, "week" | "lighter">,
 ): string[] | null {
   const lifts = plan.lifts;
-  if (!lifts || next.lighter || next.week <= 2) return null;
+  if (!lifts || next.lighter || next.week <= 2 || scratchKind(plan.kind)) return null;
   if ((plan.lighterWeek ?? true) && next.week >= plan.blockWeeks - 1) return null;
   const dropping = lifts.dropping.length;
   return dropping >= DROPPING_LIFTS && dropping >= lifts.tracked * DROPPING_SHARE ? lifts.dropping : null;
@@ -718,9 +721,13 @@ export const PLAN_KIND_ORDER = ["gym", "hybrid", "cardio", "mobility"] as const;
 export type PlanKindId = (typeof PLAN_KIND_ORDER)[number];
 const KIND_NAMES: Record<PlanKindId, string> = { gym: "Gym", hybrid: "Hybrid", cardio: "Cardio", mobility: "Mobility" };
 
-/** The kind a split's plan is, as the server keeps it: Hyrox's is hybrid, every other split's is gym. */
-export function planKindOf(split: Split): PlanKindId {
-  return split === "hyrox" ? "hybrid" : "gym";
+/**
+ * The kind a split's plan is, as the server keeps it: Hyrox's is hybrid, every other split's is gym. Your own is the
+ * kind asked for (Add a plan → Hybrid → Start from scratch), else the kind it is, else gym.
+ */
+export function planKindOf(split: Split, asked?: string | null): PlanKindId {
+  if (split === "hyrox") return "hybrid";
+  return split === "custom" && (asked === "gym" || asked === "hybrid") ? asked : "gym";
 }
 
 /** A plan's kind; from its split for a plan from an older server. */
@@ -751,8 +758,8 @@ export function withSaved<T extends Pick<Plan, "id" | "split"> & { kind?: string
  * the same week." or "A Gym plan. It takes over from Upper / Lower, which moves to Past plans with its history."
  * Empty with no other plan.
  */
-export function kindNote(split: Split, plans: readonly Plan[], editing: string | null): string {
-  const kind = planKindOf(split);
+export function kindNote(split: Split, plans: readonly Plan[], editing: string | null, asked?: string | null): string {
+  const kind = planKindOf(split, asked);
   const others = plans.filter((item) => item.id !== editing);
   if (!others.length) return "";
   const same = others.find((item) => kindOfPlan(item) === kind);
@@ -780,4 +787,110 @@ export function sharedDaysNote(picked: readonly number[], beside: readonly Plan[
 /** The badge a plan's days wear (TrainBadge): Gym's is strength's dumbbell; the others are their own kind. */
 export function planBadgeKind(kind: PlanKindId): "strength" | "hybrid" | "cardio" | "mobility" {
   return kind === "gym" ? "strength" : kind;
+}
+
+// Cardio and Mobility plans (docs/training.md → Cardio and Mobility plans): made from scratch, a name, days and a
+// workout a day with a usual time. No blocks, lighter weeks or easing in: Up next counts the week instead.
+
+export type ScratchKind = "cardio" | "mobility";
+
+/** Cardio or Mobility: a plan made from scratch, with no blocks. */
+export function scratchKind(kind: string | null | undefined): kind is ScratchKind {
+  return kind === "cardio" || kind === "mobility";
+}
+
+/** The plan runs in blocks (Gym, Hybrid): weeks of a block, reps in reserve, a lighter week. */
+export function hasBlocks(plan: { kind?: string | null }): boolean {
+  return !scratchKind(plan.kind);
+}
+
+/** The plan's week from its start, from 1: as many of its workouts as days a week make a week. */
+export function planWeek(position: number, daysAWeek: number): number {
+  return Math.floor(Math.max(0, position) / Math.max(1, daysAWeek)) + 1;
+}
+
+/** Workouts done from a plan this week, Monday to today: from the history and the ones waiting to send. Skips don't count. */
+export function doneThisWeek(
+  ids: ReadonlySet<string>,
+  done: readonly { date: string; planWorkoutId?: string | null; status?: string }[],
+  today: string,
+): number {
+  const monday = addDays(today, -weekdayOf(today));
+  return done.filter((row) => row.planWorkoutId != null && ids.has(row.planWorkoutId) && row.status !== "skipped" && row.date >= monday && row.date <= today).length;
+}
+
+/** "0 of 2 this week"; "3 of 2 this week" when there were extras. */
+export function weekCountLine(done: number, daysAWeek: number): string {
+  return `${done} of ${daysAWeek} this week`;
+}
+
+/** Up next's place line: "Week 2 of 6 · 3 reps in reserve" for a plan in blocks, "1 of 2 this week" for one without. */
+export function placeLine(plan: Pick<Plan, "blockWeeks" | "weekdays"> & { kind?: string | null }, next: UpNext, done: number): string {
+  return scratchKind(plan.kind) ? weekCountLine(done, plan.weekdays.length) : weekLine(next, plan.blockWeeks);
+}
+
+/** "Block 1 · week 2 of 6 · Upper B next" on Your plans; "Week 3 · Run next" for a plan without blocks. */
+export function whereLine(plan: Pick<Plan, "blockWeeks" | "weekdays"> & { kind?: string | null }, next: Pick<UpNext, "block" | "week" | "position" | "workout">): string {
+  if (scratchKind(plan.kind)) return `Week ${planWeek(next.position, plan.weekdays.length)} · ${next.workout.name} next`;
+  return `Block ${next.block} · week ${next.week} of ${plan.blockWeeks} · ${next.workout.name} next`;
+}
+
+/**
+ * Add a plan's note under What's it for: the kind's hint, then what a new plan of it does to the others, "It runs
+ * beside Upper / Lower and Hyrox, on the same week." or "It takes over from Cardio, which moves to Past plans."
+ */
+export function addKindNote(kind: PlanKindId, plans: readonly (Pick<Plan, "split" | "name"> & { kind?: string })[]): string {
+  const same = plans.find((item) => kindOfPlan(item) === kind);
+  const hint = KIND_HINTS[kind];
+  if (same) return `${hint} It takes over from ${planName(same)}, which moves to Past plans.`;
+  if (!plans.length) return hint;
+  return `${hint} It runs beside ${plans.map(planName).join(" and ")}, on the same week.`;
+}
+
+/** What each kind is for, in Add a plan. */
+export const KIND_HINTS: Record<PlanKindId, string> = {
+  gym: "Weights and machines.",
+  hybrid: "Hyrox: stations, runs and strength.",
+  cardio: "Running, cycling, swimming, rowing, sport: any mix in one plan.",
+  mobility: "Stretching, yoga and mobility work.",
+};
+
+/** Name suggestions for a Cardio or Mobility workout, one tap each. */
+export const SCRATCH_NAMES: Record<ScratchKind, string[]> = {
+  cardio: ["Run", "Long run", "Ride", "Swim", "Row", "Walk", "Sport"],
+  mobility: ["Stretch", "Yoga", "Hips", "Back", "Shoulders", "Full body"],
+};
+
+/** A new Cardio or Mobility workout's usual time. */
+export const SCRATCH_MINUTES: Record<ScratchKind, number> = { cardio: 45, mobility: 20 };
+
+/** The days a new Cardio or Mobility plan starts on: two the other plans leave free, if there are, else the first two. */
+export function scratchDays(kind: ScratchKind, taken: readonly number[]): number[] {
+  const order = kind === "cardio" ? [3, 6, 1, 5, 0, 2, 4] : [2, 6, 4, 0, 1, 3, 5];
+  const free = order.filter((day) => !taken.includes(day));
+  return (free.length >= 2 ? free : order).slice(0, 2).sort((a, b) => a - b);
+}
+
+/** A new Cardio or Mobility plan's first workouts, one a day: runs with a long run last, or full body then hips. */
+export function scratchWorkouts(kind: ScratchKind, days: readonly number[]): { day: number; name: string; minutes: number }[] {
+  return days.map((day, at) => {
+    const last = at === days.length - 1 && days.length > 1;
+    if (kind === "cardio") return { day, name: last ? "Long run" : "Run", minutes: last ? 75 : SCRATCH_MINUTES.cardio };
+    return { day, name: at === 0 ? "Full body" : "Hips", minutes: SCRATCH_MINUTES.mobility };
+  });
+}
+
+/** The well under the setup: "~120 min a week", from each workout's usual time. */
+export function scratchTotal(workouts: readonly { minutes: number }[]): number {
+  return workouts.reduce((sum, item) => sum + (Number.isFinite(item.minutes) ? item.minutes : 0), 0);
+}
+
+/** A Cardio or Mobility workout with no exercises, on Every set: Start opens it empty, to log as you go. */
+export function emptyScratch(kind: string | null | undefined, workout: Pick<PlanWorkout, "exercises">): boolean {
+  return scratchKind(kind) && !workout.exercises.length;
+}
+
+/** Such a workout's line: its usual time, "~45 min". */
+export function usualLine(workout: Pick<PlanWorkout, "minutes" | "sessionMinutes">): string {
+  return `~${workout.sessionMinutes ?? workout.minutes} min`;
 }

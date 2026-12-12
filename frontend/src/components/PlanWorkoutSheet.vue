@@ -7,7 +7,7 @@ import NumberField from "./NumberField.vue";
 import Segmented from "./Segmented.vue";
 import SwapList from "./SwapList.vue";
 import type { PlanExercise } from "../lib/plan";
-import { clockLabel, planName, prescription } from "../lib/plan";
+import { clockLabel, planName, prescription, scratchKind } from "../lib/plan";
 import { logNote, logOf, planLog, PLAN_LOGS, sessionMinutes, type PlanLog } from "../lib/workoutLog";
 import {
   defaultPrescription,
@@ -39,6 +39,10 @@ import { closePlanChild, closeSheet, toast, toastError, ui } from "../ui";
 const open = computed(() => ui.sheet === "plan-workout");
 // The plan holding this workout (one of several, docs/training.md → Several plans).
 const owner = computed(() => planOfWorkout(ui.planWorkoutId));
+/** A Cardio or Mobility plan's workout: it can be just a name and a usual time, with no exercises. */
+const scratch = computed(() => scratchKind(owner.value?.kind));
+/** The usual time shows for just the session, and always for a Cardio or Mobility workout. */
+const timed = computed(() => log.value === "session" || scratch.value);
 const source = computed(() => owner.value?.workouts.find((item) => item.id === ui.planWorkoutId) ?? null);
 const list = ref<PlanExercise[]>([]);
 /** The exercise showing its steppers and actions; one at a time. */
@@ -83,10 +87,10 @@ const typedMinutes = computed(() => {
   return minutesText.value.trim() && value >= 5 && value <= 600 ? value : null;
 });
 const logChanged = computed(() => !!owner.value && !!source.value && log.value !== logOf(owner.value, source.value));
-const minutesChanged = computed(() => log.value === "session" && !!source.value && typedMinutes.value !== null && typedMinutes.value !== sessionMinutes(source.value));
+const minutesChanged = computed(() => timed.value && !!source.value && typedMinutes.value !== null && typedMinutes.value !== sessionMinutes(source.value));
 const changed = computed(() => !!source.value && (renamed.value || logChanged.value || minutesChanged.value || !sameExercises(list.value, source.value.exercises)));
 const canSave = computed(() =>
-  changed.value && list.value.length > 0 && cleanName.value.length > 0 && (log.value === "sets" || typedMinutes.value !== null) && !plan.saving,
+  changed.value && (list.value.length > 0 || scratch.value) && cleanName.value.length > 0 && (!timed.value || typedMinutes.value !== null) && !plan.saving,
 );
 const title = computed(() => {
   if (view.value === "add") return "Add exercise";
@@ -203,12 +207,13 @@ function back() {
         <Segmented v-model="log" label="What to log" :options="PLAN_LOGS" />
         <span class="t-capn c2 note2" data-plan-workout-log-note>{{ logLine }}</span>
       </section>
-      <div v-if="log === 'session'" class="row frow" data-plan-workout-minutes>
+      <div v-if="timed" class="row frow" data-plan-workout-minutes>
         <span class="t-body c2 grow">Usual time</span>
         <span class="field t-body mfield"><NumberField v-model="minutesText" class="bare grow t-body" dial="session.minutes" label="Usual time in minutes" :min="5" :max="600" /><span class="c2">min</span></span>
       </div>
       <p v-if="log === 'session'" class="t-capn c2 m0">The exercises stay here as a guide. Log it asks only for the time and how it felt.</p>
-      <p v-if="!list.length" class="t-label c2 m0" data-plan-workout-empty>No exercises yet. Add the first one, then set its sets, reps and rest.</p>
+      <p v-if="!list.length && scratch" class="t-label c2 m0" data-plan-workout-empty>No exercises needed. Add some if you want a guide.</p>
+      <p v-else-if="!list.length" class="t-label c2 m0" data-plan-workout-empty>No exercises yet. Add the first one, then set its sets, reps and rest.</p>
       <p v-else-if="log === 'sets'" class="t-capn c2 m0">Changes apply from the next time you start this workout.<template v-if="owner?.split !== 'custom'"> Remaking the plan from its answers puts back the suggested exercises.</template></p>
       <ol class="col list" aria-label="Exercises">
         <li v-for="(item, index) in list" :key="item.exerciseId" class="card inset pe" :data-plan-exercise="item.exerciseId" :data-open="openIndex === index ? '' : undefined">
@@ -268,7 +273,7 @@ function back() {
               <button type="button" class="cbtn" :aria-label="`Move ${nameOf(item.exerciseId)} down`" :disabled="index === list.length - 1" @click="move(index, 1)"><Icon name="down" :size="18" /></button>
               <span class="row ends">
                 <button type="button" class="cbtn" :aria-label="`Swap ${nameOf(item.exerciseId)}`" data-plan-swap @click="startSwap(index)"><Icon name="swap" :size="18" /></button>
-                <button type="button" class="cbtn" :aria-label="`Remove ${nameOf(item.exerciseId)}`" :disabled="list.length <= 1" @click="remove(index)"><Icon name="trash" :size="18" /></button>
+                <button type="button" class="cbtn" :aria-label="`Remove ${nameOf(item.exerciseId)}`" :disabled="list.length <= 1 && !scratch" @click="remove(index)"><Icon name="trash" :size="18" /></button>
               </span>
             </div>
           </div>

@@ -175,7 +175,7 @@ Workout plans step A: a plan is a record over time, so later steps can ask "did 
 
 Step A, PR 3: one active plan of each kind at once. Mocked first (`/mock-plans-3`) and approved.
 
-- **Kinds now.** Gym and Hybrid: a plan's kind comes from its split (`hyrox` is Hybrid, the rest Gym). Cardio and Mobility plans come with the Add a plan sheet (PR 5).
+- **Kinds now.** Gym and Hybrid: a plan's kind comes from its split (`hyrox` is Hybrid, the rest Gym). Cardio and Mobility plans come with the Add a plan sheet (PR 5, below).
 - **Beside or instead.** A plan of another kind runs beside the others on the same week. A plan made, changed or used again into a kind ends that kind's plan as replaced, and it moves to Past plans with its history. The plan sheet says which under the goal before saving, and Explore says it above Use this plan. The Hyrox plan's own strength days beside a Gym plan are left to step B (priorities).
 - **Days.** The day picker marks the other plans' days with their badge. A day two plans share is allowed: "Fri would have both: fine, if you have the time." Nothing is locked to a day, as before.
 - **Up next.** One week strip for all plans, with each day's badges under it, then a row per plan, soonest first, each with its own Start, Skip and Go lighter. One workout runs at a time; the other rows say "End the workout in progress to start this one". Workout done's "Next" comes from that workout's plan.
@@ -194,6 +194,18 @@ Step A, PR 4: just the session, how it felt, and counting a free workout for a p
 - **Effort.** `effort` on the workout, 1, 5 or 10, from Log it or Workout done; it shows in History and on Home's Today card. The export's workouts file has an `effort` column.
 - **Links.** `planLink` on a workout done outside the plans. `instead` makes it the plan's next workout (it gets the plan workout and place, and its stamp); `extra` gives it the plan and that plan's latest version, with no block or week, so it counts in the plan's totals without moving the sequence; `none` is just a workout. Unanswered (null) is fine forever and never drops it from stats or later decisions. Which plans are offered by the workout's kind is a setting (`LINK_KINDS` in `lib/workoutLog.ts`): Gym takes strength, Hybrid takes hybrid and cardio, Cardio takes cardio and sport, Mobility takes mobility. Only a plan that had started by the workout's day is offered.
 - **Migration.** `20261217090000_AddWorkoutEffort` adds `effort` and `plan_link` to workouts. The plan's `log` came with PR 1; a workout's `log` and `sessionMinutes` live in the plan's workouts JSON, so they need none.
+
+## Cardio and Mobility plans (PR 5, built 2026-12-12)
+
+Step A, PR 5: the Add a plan sheet, and Cardio and Mobility plans made from scratch. Mocked first (`/mock-plans-5`) and approved with these recommendations:
+
+- **Add a plan.** + Add and Make one open it: What's it for? (Gym, Hybrid, Cardio, Mobility, opening on the first kind with no plan running), a note on what the kind is for and what it does to the plans running, then how. Gym and Hybrid keep New plan as it was, built for you or Your own, with the goals filtered by kind (Gym has no Hyrox; Hybrid builds a Hyrox plan, so it asks no goal). Your own picked as Hybrid is a Hybrid plan (`PlanKinds.Of` takes the asked kind for `custom`).
+- **From scratch, no answers.** A Cardio or Mobility plan is a name, its days, one workout a day with a name and a usual time, and what to log. No goal, split, blocks, lighter weeks, easing in, warm-ups or break question: Up next counts the week ("1 of 2 this week") and Your plans says "Week 3 · Run next". Workouts can stay empty; exercises are an optional guide added in the workout's editor.
+- **Mobility on Every set** starts each empty workout with whole-body holds fitted to its time (`Mobility.Session`), so Start has something to tick off. On Just the session nothing is added.
+- **Names** are chips on one sideways-scrolling line under each workout, so a tap never moves the layout.
+- **Edit plan** on a Cardio or Mobility plan opens the same setup sheet; workouts keep their ids, exercises and own log, so the sequence carries on.
+- **API.** `PUT /api/plan` with `kind` `cardio` or `mobility`, `name`, `weekdays`, `log` and `workouts` (`id`, `name`, `minutes`). Every save is a version (reason `answers`). No migration: `kind`, `name` and `log` came with PR 1, and the workouts' `sessionMinutes` with PR 4.
+- **Left for later.** A cardio workout's own targets (distance, pace, zones) and Hybrid's own builder beyond Hyrox are step B and after.
 
 ## Workout numbers (agreed 2026-12-03)
 

@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { addPlan } from "./planView";
 
 // Several plans at once, one of each kind (docs/training.md → Several plans): a Hyrox plan runs beside a gym plan,
 // each with its own row in Up next; a second gym plan takes over from the first; ending one keeps the other.
@@ -63,11 +64,18 @@ test("a Hyrox plan runs beside Upper / Lower, a second gym plan takes over, and 
   const card = page.locator("[data-plan-card]");
   await expect(card.locator("[data-plan-open]")).toHaveCount(1);
 
-  // + Add: a New plan; Hyrox is another kind, so it runs beside, and Upper / Lower's days are marked.
+  // + Add: Add a plan opens on Hybrid, the first kind with no plan running, and says it runs beside Upper / Lower.
   await card.locator("[data-plan-add]").click();
-  const sheet = page.getByRole("dialog", { name: "New plan" });
-  await settled(sheet);
-  await sheet.getByRole("radiogroup", { name: "Goal" }).getByRole("radio", { name: "Hyrox" }).click();
+  const add = page.getByRole("dialog", { name: "Add a plan" });
+  await settled(add);
+  await expect(add.getByRole("radio", { name: "Hybrid" })).toHaveAttribute("aria-checked", "true");
+  await expect(add.locator("[data-plan-add-note]")).toContainText("Upper / Lower");
+  await add.getByRole("radio", { name: "Gym" }).click();
+  await expect(add.locator("[data-plan-add-note]")).toContainText("Upper / Lower");
+  await add.getByRole("button", { name: "Close" }).click();
+  await expect(add).toBeHidden();
+  // Hybrid: Hyrox is another kind, so it runs beside, and Upper / Lower's days are marked.
+  const sheet = await addPlan(page, card.locator("[data-plan-add]"), "Hybrid");
   await expect(sheet.locator("[data-plan-kind-note]")).toHaveText("A Hybrid plan. It runs beside Upper / Lower, on the same week.");
   await expect(sheet.locator('[data-plan-days] button[aria-label$="Upper / Lower\'s day"]')).toHaveCount(3);
   await pickDays(sheet, [1, 4]);
@@ -88,8 +96,8 @@ test("a Hyrox plan runs beside Upper / Lower, a second gym plan takes over, and 
   expect(saved.plans.map((item: { split: string }) => item.split)).toEqual(["upper_lower", "hyrox"]);
 
   // Another gym plan takes over from Upper / Lower, which moves to Past plans; Hyrox stays.
-  await card.locator("[data-plan-add]").click();
-  await settled(sheet);
+  await addPlan(page, card.locator("[data-plan-add]"), "Gym");
+  await expect(sheet.getByRole("radiogroup", { name: "Goal" }).getByRole("radio", { name: "Hyrox" })).toHaveCount(0);
   await sheet.getByRole("radiogroup", { name: "Goal" }).getByRole("radio", { name: "Strength" }).click();
   await expect(sheet.locator("[data-plan-kind-note]")).toHaveText("A Gym plan. It takes over from Upper / Lower, which moves to Past plans with its history.");
   // Hyrox's days are marked now, not the plan it takes over from.

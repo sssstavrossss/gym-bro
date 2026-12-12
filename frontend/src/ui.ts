@@ -7,7 +7,7 @@ import type { PageCard } from "./lib/cardPages";
 import type { DialSpec } from "./lib/dial";
 import type { ExerciseArea } from "./lib/exercises";
 import type { FoodPage } from "./lib/foodPages";
-import type { Split } from "./lib/plan";
+import type { ScratchKind, Split } from "./lib/plan";
 import type { SheetName } from "./lib/layout";
 import { emptySelection, type Selection } from "./lib/selection";
 import { TOAST_LIFE, TOAST_SHORT, enqueue, frontTimer, toastLife, type QueuedToast, type ToastAction, type ToastMerge } from "./lib/toastQueue";
@@ -89,6 +89,13 @@ export const ui = reactive({
   workoutView: null as null | "describe",
   /** The split a new plan opens on: Your own from Build your own, or a kind from Explore → Plans. Null follows the days. */
   planSplit: null as Split | null,
+  /**
+   * New plan opened from Add a plan, for Gym (its goals only) or Hybrid (Hyrox, no goal row); Back goes to Add a plan.
+   * Null otherwise.
+   */
+  planKind: null as "gym" | "hybrid" | null,
+  /** The Cardio or Mobility setup (components/PlanScratchSheet.vue): which, new or Edit plan for `planEditId`. */
+  scratchKind: "cardio" as ScratchKind,
   /** The plan sheet opens on Update plan: what Your training's changes would do to it, to confirm. */
   planUpdate: false,
   /** The plan sheet makes a new plan from the current one (`openPlanAfresh`). */
@@ -282,13 +289,37 @@ export function openWorkout(view: "describe" | null = null): void {
  * New plan, beside the others (components/PlanSheet.vue), starting on `split` when given; or with `planId`, Edit plan
  * for that one. From the plan's sheet (`fromView`), Back and saving go back to it.
  */
-export function openPlan(split: Split | null = null, fromView = false, planId: string | null = null): void {
+export function openPlan(split: Split | null = null, fromView = false, planId: string | null = null, kind: "gym" | "hybrid" | null = null): void {
   ui.planEditId = planId;
   ui.planSplit = split;
+  ui.planKind = kind;
   ui.planUpdate = false;
   ui.planAfresh = false;
   ui.planReturn = fromView;
   ui.sheet = "plan";
+}
+
+/**
+ * Add a plan (components/PlanAddSheet.vue): what it's for, Gym, Hybrid, Cardio or Mobility, then how: built for you
+ * or from scratch. From Your plans → Add and Make a plan.
+ */
+export function openPlanAdd(): void {
+  ui.planKind = null;
+  ui.planEditId = null;
+  ui.planReturn = false;
+  ui.sheet = "plan-add";
+}
+
+/**
+ * A Cardio or Mobility plan's setup (components/PlanScratchSheet.vue): new from Add a plan, or with `planId` its Edit
+ * plan. From the plan's sheet (`fromView`), Back and saving go back to it.
+ */
+export function openPlanScratch(kind: ScratchKind, planId: string | null = null, fromView = false): void {
+  ui.scratchKind = kind;
+  ui.planEditId = planId;
+  ui.planKind = null;
+  ui.planReturn = fromView;
+  ui.sheet = "plan-scratch";
 }
 
 /** A plan's own sheet: its workouts and its history, active or past (null: the first active plan). */
@@ -320,6 +351,7 @@ export function closePlanChild(): void {
  */
 export function openPlanAfresh(planId: string): void {
   ui.planEditId = planId;
+  ui.planKind = null;
   ui.planReturn = false;
   ui.planSplit = null;
   ui.planUpdate = false;
@@ -330,6 +362,7 @@ export function openPlanAfresh(planId: string): void {
 /** Update plan: the plan sheet showing what Your training's changes do to the plan `planId`, to confirm or edit. */
 export function openPlanUpdate(planId: string): void {
   ui.planEditId = planId;
+  ui.planKind = null;
   ui.planReturn = false;
   ui.planSplit = null;
   ui.planUpdate = true;
