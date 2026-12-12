@@ -150,7 +150,10 @@ const sheetStyle = computed(() => {
   overscroll-behavior: contain;
   touch-action: pan-y;
   display: flex; flex-direction: column; gap: var(--space-m);
+  /* No scroll bar: the content moving under the finger shows it scrolls (DESIGN.md, Repeated patterns). */
+  scrollbar-width: none;
 }
+.sheet-body::-webkit-scrollbar { display: none; }
 .sheet-foot {
   flex: none; display: flex; flex-direction: column; gap: var(--space-m);
   padding-top: var(--space-m); border-top: 1px solid var(--color-border);
