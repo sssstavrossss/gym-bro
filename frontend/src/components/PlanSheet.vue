@@ -5,16 +5,24 @@ import Icon from "./Icon.vue";
 import PlanWeek from "./PlanWeek.vue";
 import Segmented from "./Segmented.vue";
 import SwitchRow from "./SwitchRow.vue";
+import TrainBadge from "./TrainBadge.vue";
 import { previewPlan } from "../api";
 import {
   answersOf,
+  besidePlans,
   defaultAnswers,
   droppedOwn,
   easeInFor,
   GOALS,
+  kindNote,
+  kindOfPlan,
   lighterCaption,
+  planBadgeKind,
+  planKindOf,
+  planName,
   previewSummary,
   remakes,
+  sharedDaysNote,
   splitFor,
   splitsFor,
   toggled,
@@ -25,18 +33,21 @@ import {
   type PlanPreview,
   type Split,
 } from "../lib/plan";
+import { kindIcon } from "../lib/planHistory";
 import { trainingChanges, trainingFrom, usingLine, withTraining } from "../lib/training";
 import { exercises, loadExercises } from "../state/exercises";
-import { endPlan, plan, planDraft, savePlan } from "../state/plan";
+import { endPlan, plan, planById, planDraft, savePlan } from "../state/plan";
 import { training } from "../state/training";
 import { closePlanChild, closeSheet, openTraining, toast, toastError, ui } from "../ui";
 
 // New plan / Edit plan (docs/training.md, decision 3 and 8). The server makes the workouts; the preview shows
 // what the answers make before anything is saved.
 const open = computed(() => ui.sheet === "plan");
-// Make a new plan after a break (`openPlanAfresh`) is New plan, filled in from the current one.
-const afresh = computed(() => plan.current != null && ui.planAfresh);
-const editing = computed(() => plan.current != null && !ui.planAfresh);
+// The plan it changes (Edit plan, Update plan); none makes a new one beside the others (Your plans → Add).
+const target = computed(() => planById(ui.planEditId));
+// Make a new plan after a break (`openPlanAfresh`) is New plan, filled in from the plan it replaces.
+const afresh = computed(() => target.value != null && ui.planAfresh);
+const editing = computed(() => target.value != null && !ui.planAfresh);
 const answers = ref<PlanAnswers>(defaultAnswers());
 const choosingSplit = ref(false);
 const confirmingEnd = ref(false);
@@ -52,8 +63,8 @@ watch(open, (shown) => {
   if (!shown) return;
   // Goal, days, Ease in and the split are the plan's own; the rest is Your training, and saving brings the plan up to it.
   // Back after a break, a new plan eases in to start with.
-  answers.value = plan.current
-    ? { ...withTraining(answersOf(plan.current), training.value), ...(ui.planAfresh ? { easeIn: true } : {}) }
+  answers.value = target.value
+    ? { ...withTraining(answersOf(target.value), training.value), ...(ui.planAfresh ? { easeIn: true } : {}) }
     : newAnswers(ui.planSplit);
   choosingSplit.value = false;
   confirmingEnd.value = false;
@@ -69,17 +80,17 @@ watch(() => [answers.value.goal, answers.value.weekdays] as const, ([goal, weekd
 // Your training opens over the sheet from its line; the plan follows what changes there.
 watch(training, () => {
   if (!open.value) return;
-  answers.value = plan.current ? withTraining(answers.value, training.value) : newAnswers(answers.value.split);
+  answers.value = target.value ? withTraining(answers.value, training.value) : newAnswers(answers.value.split);
 });
 /** Your training changed after the plan was made: saving brings the plan up to it. */
-const changes = computed(() => (plan.current ? trainingChanges(trainingFrom(answersOf(plan.current)), training.value) : []));
+const changes = computed(() => (target.value ? trainingChanges(trainingFrom(answersOf(target.value)), training.value) : []));
 const trainingChanged = computed(() => changes.value.length > 0);
 
 /** Update plan: what the changes do, side by side, before saving; Edit plan goes to the full setup. */
 const reviewing = ref(false);
 const nameOf = (id: string) => exercises.items.find((item) => item.id === id)?.name ?? id;
 const workoutDiffs = computed(() =>
-  plan.current && preview.value ? workoutChanges(plan.current.workouts, preview.value.workouts).map((change) => ({ ...change, lines: workoutChangeLines(change, nameOf) })) : []);
+  target.value && preview.value ? workoutChanges(target.value.workouts, preview.value.workouts).map((change) => ({ ...change, lines: workoutChangeLines(change, nameOf) })) : []);
 
 // The preview follows the answers, a moment after the last change.
 let previewTimer: number | undefined;
@@ -120,9 +131,18 @@ const summary = computed(() => (preview.value ? previewSummary(preview.value, li
 const easeIn = computed(() => easeInFor(answers.value));
 /** Saving remakes every workout from the answers, so hand edits go (not when only the warm-up or cool-down changes). */
 const editedNames = computed(() =>
-  remakes(plan.current, split.value, answers.value) ? (plan.current?.workouts ?? []).filter((item) => item.edited).map((item) => item.name) : []);
+  remakes(target.value, split.value, answers.value) ? (target.value?.workouts ?? []).filter((item) => item.edited).map((item) => item.name) : []);
 /** Your own plan with fewer days: the last workouts go. */
-const dropped = computed(() => droppedOwn(plan.current, split.value, answers.value.weekdays.length));
+const dropped = computed(() => droppedOwn(target.value, split.value, answers.value.weekdays.length));
+
+// Several plans (docs/training.md → Several plans): what this one does to the others, and their days on the picker.
+const kind = computed(() => planKindOf(split.value));
+const kindLine = computed(() => kindNote(split.value, plan.plans, target.value?.id ?? null));
+const beside = computed(() => besidePlans(kind.value, plan.plans, target.value?.id ?? null));
+const besideOn = (day: number) => beside.value.find((item) => item.weekdays.includes(day)) ?? null;
+const daysLine = computed(() => sharedDaysNote(answers.value.weekdays, beside.value));
+/** The plan of its kind it takes over from, if any. */
+const replacing = computed(() => plan.plans.find((item) => item.id !== target.value?.id && kindOfPlan(item) === kind.value) ?? null);
 const missing = computed(() =>
   !answers.value.weekdays.length ? "Pick at least one day." : !answers.value.equipment.length ? "Pick the equipment you have." : "");
 
@@ -139,18 +159,21 @@ function pickSplit(id: Split) {
 async function save() {
   if (missing.value || plan.saving) return;
   const wasEditing = editing.value;
-  const error = await savePlan(answers.value, afresh.value);
+  const over = replacing.value ? planName(replacing.value) : null;
+  const error = await savePlan(answers.value, target.value?.id ?? null, afresh.value);
   if (error) {
     toastError(error);
     return;
   }
   const updated = reviewing.value;
   closePlanChild();
-  toast(updated ? "Plan updated" : wasEditing ? "Plan saved" : "Plan made");
+  const said = updated ? "Plan updated" : wasEditing ? "Plan saved" : "Plan made";
+  toast(over ? `${said} · ${over} is under Past plans` : said);
 }
 
 async function end() {
-  const error = await endPlan();
+  if (!target.value) return;
+  const error = await endPlan(target.value.id);
   if (error) {
     toastError(error);
     return;
@@ -178,12 +201,22 @@ async function end() {
 
     <!-- A new plan: goal and days, then what they make before it starts. The rest comes from Your training. -->
     <div v-if="!editing" class="col setup" data-plan-new>
-      <Segmented v-model="answers.goal" size="compact" class="full" label="Goal" :options="GOALS" />
-      <div class="dpick" role="group" aria-label="Days you train" data-plan-days>
-        <button
-          v-for="(day, index) in WEEKDAYS" :key="day" type="button" class="dbtn" :aria-pressed="answers.weekdays.includes(index)"
-          :aria-label="day" @click="toggleDay(index)"
-        ><span class="t-label">{{ day[0] }}</span></button>
+      <div class="col g8">
+        <Segmented v-model="answers.goal" size="compact" class="full" label="Goal" :options="GOALS" />
+        <!-- With other plans: what this one does to them. Two lines kept, so changing the goal moves nothing. -->
+        <p v-if="kindLine" class="row t-capn c2 m0 knote" data-plan-kind-note>
+          <Icon :name="kindIcon(kind)" :size="14" class="c2 kicon" />
+          <span class="note2">{{ kindLine }}</span>
+        </p>
+      </div>
+      <div class="col g8">
+        <div class="dpick" role="group" aria-label="Days you train" data-plan-days>
+          <button
+            v-for="(day, index) in WEEKDAYS" :key="day" type="button" class="dbtn" :aria-pressed="answers.weekdays.includes(index)"
+            :aria-label="besideOn(index) ? `${day}, ${planName(besideOn(index)!)}'s day` : day" @click="toggleDay(index)"
+          ><span class="t-label">{{ day[0] }}</span><TrainBadge v-if="besideOn(index)" class="taken" :kind="planBadgeKind(kindOfPlan(besideOn(index)!))" state="planned" /></button>
+        </div>
+        <span v-if="daysLine" class="t-capn c3 note2" data-plan-days-note>{{ daysLine }}</span>
       </div>
       <div class="col g16" data-plan-preview aria-live="polite">
         <PlanWeek v-if="preview && previewState === 'ready'" :preview="preview" :weekdays="answers.weekdays" :minutes="answers.minutes" :strip="false" :lighter-week="lighterWeek" />
@@ -261,12 +294,22 @@ async function end() {
 
     <!-- Edit plan: what the plan has of its own. The rest is Your training, from its line. -->
     <div v-else class="col setup" data-plan-setup>
-      <Segmented v-model="answers.goal" size="compact" class="full" label="Goal" :options="GOALS" />
-      <div class="dpick" role="group" aria-label="Days you train" data-plan-days>
-        <button
-          v-for="(day, index) in WEEKDAYS" :key="day" type="button" class="dbtn" :aria-pressed="answers.weekdays.includes(index)"
-          :aria-label="day" @click="toggleDay(index)"
-        ><span class="t-label">{{ day[0] }}</span></button>
+      <div class="col g8">
+        <Segmented v-model="answers.goal" size="compact" class="full" label="Goal" :options="GOALS" />
+        <!-- With other plans: what this one does to them. Two lines kept, so changing the goal moves nothing. -->
+        <p v-if="kindLine" class="row t-capn c2 m0 knote" data-plan-kind-note>
+          <Icon :name="kindIcon(kind)" :size="14" class="c2 kicon" />
+          <span class="note2">{{ kindLine }}</span>
+        </p>
+      </div>
+      <div class="col g8">
+        <div class="dpick" role="group" aria-label="Days you train" data-plan-days>
+          <button
+            v-for="(day, index) in WEEKDAYS" :key="day" type="button" class="dbtn" :aria-pressed="answers.weekdays.includes(index)"
+            :aria-label="besideOn(index) ? `${day}, ${planName(besideOn(index)!)}'s day` : day" @click="toggleDay(index)"
+          ><span class="t-label">{{ day[0] }}</span><TrainBadge v-if="besideOn(index)" class="taken" :kind="planBadgeKind(kindOfPlan(besideOn(index)!))" state="planned" /></button>
+        </div>
+        <span v-if="daysLine" class="t-capn c3 note2" data-plan-days-note>{{ daysLine }}</span>
       </div>
 
       <div class="col g4">
@@ -279,7 +322,7 @@ async function end() {
       </div>
 
       <SwitchRow title="Ease in" caption="The first 2 weeks stop further from failure, with smaller load steps." :on="easeIn" data-plan-ease-in @toggle="answers.easeIn = !easeIn" />
-      <SwitchRow title="Lighter week" :caption="lighterCaption(plan.current?.blockWeeks ?? 6)" :on="lighterWeek" data-plan-lighter-week @toggle="answers.lighterWeek = !lighterWeek" />
+      <SwitchRow title="Lighter week" :caption="lighterCaption(target?.blockWeeks ?? 6)" :on="lighterWeek" data-plan-lighter-week @toggle="answers.lighterWeek = !lighterWeek" />
 
       <div class="well col g4" data-plan-preview aria-live="polite">
         <template v-if="missing">
@@ -354,6 +397,11 @@ async function end() {
 .dt-xl .using { flex-wrap: nowrap; }
 .hdr { gap: var(--space-s); flex-wrap: nowrap; }
 .commit { flex: none; white-space: nowrap; }
+/* Another plan's day: its badge on the day's top right, as on Home's strip. */
+.dbtn > .taken { position: absolute; top: 0; right: 0; box-shadow: 0 0 0 2px var(--color-surface); pointer-events: none; }
+.knote { gap: var(--space-xs); flex-wrap: nowrap; align-items: flex-start; }
+.kicon { flex: none; margin-top: 2px; }
+.note2 { min-height: calc(2 * 1.35em); }
 .setup { gap: var(--space-l); }
 .wrap { flex-wrap: wrap; column-gap: var(--space-s); row-gap: 0; }
 .splitbtn, .endbtn { align-self: flex-start; }

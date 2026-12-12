@@ -26,6 +26,37 @@ describe("savedLine", () => {
   });
 });
 
+describe("trainingByDay with several plans", () => {
+  const owners = { ua: "gym", lb: "gym", sa: "hyrox" };
+  const kinds = { ua: "strength", lb: "strength", sa: "hybrid" };
+  const coming = [
+    { date: "2026-12-12", workout: { id: "ua", name: "Upper A", minutes: 55 }, planId: "gym" },
+    { date: "2026-12-12", workout: { id: "sa", name: "Stations A", minutes: 45 }, planId: "hyrox" },
+    { date: "2026-12-14", workout: { id: "lb", name: "Lower B", minutes: 55 }, planId: "gym" },
+  ];
+
+  it("plans each plan's day, both on a day they share", () => {
+    const days = trainingByDay([], [], coming, kinds, owners);
+    expect(days["2026-12-12"].map((item) => [item.kind, item.state])).toEqual([["strength", "planned"], ["hybrid", "planned"]]);
+    expect(days["2026-12-14"]).toHaveLength(1);
+  });
+
+  it("a plan's workout done hides only its own planned day", () => {
+    const days = trainingByDay([row({ id: "w9", date: "2026-12-12", name: "Upper A", planWorkoutId: "ua" })], [], coming, kinds, owners);
+    expect(days["2026-12-12"].map((item) => [item.name, item.state])).toEqual([["Upper A", "done"], ["Stations A", "planned"]]);
+    // Waiting to send counts the same.
+    const waiting = trainingByDay([], [{ id: "d1", date: "2026-12-12", name: "Stations A", plan: { workoutId: "sa" } }], coming, kinds, owners);
+    expect(waiting["2026-12-12"].map((item) => [item.kind, item.state])).toEqual([["hybrid", "done"], ["strength", "planned"]]);
+  });
+
+  it("a workout from no plan takes the place of one planned day, the first plan's first", () => {
+    const one = trainingByDay([row({ id: "w9", date: "2026-12-12", name: "Run", kind: "cardio" })], [], coming, kinds, owners);
+    expect(one["2026-12-12"].map((item) => [item.name, item.state])).toEqual([["Run", "done"], ["Stations A", "planned"]]);
+    const two = trainingByDay([row({ id: "w8", date: "2026-12-12", name: "Run" }), row({ id: "w9", date: "2026-12-12", name: "Swim" })], [], coming, kinds, owners);
+    expect(two["2026-12-12"].every((item) => item.state === "done")).toBe(true);
+  });
+});
+
 describe("trainingByDay", () => {
   const coming = [
     { date: "2026-11-27", workout: { id: "pa", name: "Upper A", minutes: 55 } },

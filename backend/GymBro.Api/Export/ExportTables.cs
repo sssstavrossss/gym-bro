@@ -51,7 +51,7 @@ public static class ExportTables
             .Where(row => row.UserId == userId)
             .OrderBy(row => row.LocalDate).ThenBy(row => row.StartedAt ?? row.CreatedAt)
             .ToListAsync(cancellationToken);
-        var plan = await db.TrainingPlans.AsNoTracking().Active().FirstOrDefaultAsync(row => row.UserId == userId, cancellationToken);
+        var plans = await db.TrainingPlans.AsNoTracking().Active().Where(row => row.UserId == userId).OrderBy(row => row.CreatedAt).ToListAsync(cancellationToken);
 
         // A serving can be on a catalogue food, so its name is read by id. Only the ids this person used.
         var servingFoodIds = servings.Select(row => row.FoodId).Distinct().ToList();
@@ -72,7 +72,7 @@ public static class ExportTables
             Groups(groups, items),
             Descriptions(described),
             Workouts(workouts),
-            Plan(plan),
+            Plan(plans),
         ];
     }
 
@@ -201,13 +201,13 @@ public static class ExportTables
                 : sets.Select(row => (object?[])[.. head, row.Position + 1, row.ExerciseId, row.Type, row.Reps, row.Kg, row.Rir, row.Seconds, row.Metres, row.Calories, row.DoneAt?.ToString("O")]);
         })]);
 
-    /// <summary>The training plan, one row per exercise in each plan workout, with the plan's answers repeated.</summary>
-    private static ExportTable Plan(TrainingPlan? plan) => new(
+    /// <summary>The active training plans, one row per exercise in each plan workout, with its plan's answers repeated.</summary>
+    private static ExportTable Plan(IReadOnlyList<TrainingPlan> plans) => new(
         "training_plan",
         ["goal", "split", "weekdays", "minutes", "experience", "equipment", "go_easy", "ease_in", "lighter_week", "start_date", "workout", "exercise", "sets", "rep_min", "rep_max", "seconds", "rest_seconds"],
-        plan is null ? [] : [.. PlanWorkouts.Parse(plan.Workouts).SelectMany(workout => workout.Exercises.Select(item => new object?[]
+        [.. plans.SelectMany(plan => PlanWorkouts.Parse(plan.Workouts).SelectMany(workout => workout.Exercises.Select(item => new object?[]
         {
             plan.Goal, plan.Split, string.Join(' ', plan.Weekdays), plan.Minutes, plan.Experience, string.Join(' ', plan.Equipment), string.Join(' ', plan.GoEasy),
             plan.EaseIn, plan.LighterWeek, plan.StartDate, workout.Name, item.ExerciseId, item.Sets, item.RepMin, item.RepMax, item.Seconds, item.RestSeconds,
-        }))]);
+        })))]);
 }

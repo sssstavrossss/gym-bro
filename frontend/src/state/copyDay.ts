@@ -1,10 +1,10 @@
 import { computed, ref } from "vue";
 import { copiedLine, copiedName, doneDays, planDays, type CopyDayRow } from "../lib/copyDay";
 import { shortDay } from "../lib/workout";
-import { upNext } from "../lib/plan";
+import { planName, upNext, type Plan } from "../lib/plan";
 import type { RepeatSource } from "../lib/train";
 import type { MenuSection } from "../components/PopMenu.vue";
-import { plan } from "./plan";
+import { plan, planOfWorkout } from "./plan";
 import { copyDay, copyPlanDay, loadHistory, workout, workoutHistory, type Copied } from "./workout";
 import { toast, toastError } from "../ui";
 
@@ -30,9 +30,11 @@ export const doneCopyDays = computed(() => doneDays([
   ...workoutHistory.rows,
 ], shortDay));
 
-const next = computed(() => (plan.current ? upNext(plan.current, workout.pending.flatMap((draft) => (draft.plan ? [draft.plan] : []))) : null));
-/** The plan's days, the next one first. */
-export const planCopyDays = computed(() => (plan.current ? planDays(plan.current.workouts, next.value?.workout.id ?? null) : []));
+const nextOf = (each: Plan) => upNext(each, workout.pending.flatMap((draft) => (draft.plan ? [draft.plan] : [])));
+/** Each plan's days, its next one first (one plan per kind, Gym first). */
+const byPlan = computed(() => plan.plans.map((each) => ({ name: planName(each), days: planDays(each.workouts, nextOf(each)?.workout.id ?? null) })).filter((each) => each.days.length));
+/** Every plan's days: each plan's next one first, then the rest of each in turn. */
+export const planCopyDays = computed(() => [...byPlan.value.map((each) => each.days[0]), ...byPlan.value.flatMap((each) => each.days.slice(1))]);
 export const copyDaysLoading = computed(() => !doneCopyDays.value.length && workoutHistory.state === "loading");
 
 export function loadCopyDays(): void {
@@ -47,8 +49,10 @@ export async function copyDayIn(day: CopyDayRow): Promise<void> {
   try {
     let copied: Copied | null = null;
     if (day.kind === "plan") {
-      const picked = plan.current?.workouts.find((each) => each.id === day.id);
-      if (next.value && picked) copied = copyPlanDay({ ...next.value, workout: picked });
+      const from = planOfWorkout(day.id);
+      const picked = from?.workouts.find((each) => each.id === day.id);
+      const next = from ? nextOf(from) : null;
+      if (next && picked) copied = copyPlanDay({ ...next, workout: picked });
     } else {
       const source = sources.value.get(day.id);
       if (source) copied = await copyDay(source);
@@ -70,6 +74,7 @@ export function copyDaySections(from = 0): MenuSection[] {
   });
   const out: MenuSection[] = [];
   if (doneCopyDays.value.length > from) out.push({ title: "Done before", items: doneCopyDays.value.slice(from).map(row) });
-  if (planCopyDays.value.length && from === 0) out.push({ title: "Your plan", items: planCopyDays.value.map(row) });
+  // A section per plan, named once there are several.
+  if (from === 0) for (const each of byPlan.value) out.push({ title: byPlan.value.length > 1 ? each.name : "Your plan", items: each.days.map(row) });
   return out;
 }

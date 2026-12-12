@@ -8,6 +8,7 @@ import type { MenuSection } from "./PopMenu.vue";
 import { exercises as library } from "../state/exercises";
 import { exerciseItem } from "../state/workout";
 import { copyDayIn, copyDaySections, copyDaysLoading, copying, doneCopyDays, loadCopyDays, planCopyDays } from "../state/copyDay";
+import { plan } from "../state/plan";
 
 // Copy a day (README, *Logging a workout*), in an empty live workout: the last days done and the plan's days, a tap
 // each, so a workout done before (or the plan's) needn't be built again exercise by exercise (state/copyDay.ts).
@@ -18,7 +19,8 @@ onMounted(loadCopyDays);
 const nameOf = (id: string) => exerciseItem(id)?.name ?? id;
 type Tab = "done" | "plan";
 const tab = ref<Tab>(doneCopyDays.value.length || !planCopyDays.value.length ? "done" : "plan");
-const tabs = [{ value: "done" as Tab, label: "Done before" }, { value: "plan" as Tab, label: "Your plan" }];
+const planLabel = computed(() => (plan.plans.length > 1 ? "Your plans" : "Your plan"));
+const tabs = computed(() => [{ value: "done" as Tab, label: "Done before" }, { value: "plan" as Tab, label: planLabel.value }]);
 const both = computed(() => doneCopyDays.value.length > 0 && planCopyDays.value.length > 0);
 const showing = computed<Tab>(() => (both.value ? tab.value : planCopyDays.value.length && !doneCopyDays.value.length ? "plan" : "done"));
 const list = computed(() => (showing.value === "plan" ? planCopyDays.value : doneCopyDays.value).slice(0, COPY_DAY.shown));
@@ -33,7 +35,7 @@ const faces = (day: CopyDayRow) => day.exercises.slice(0, COPY_DAY.faces).map((i
       <Icon name="copy" :size="16" class="c2" />
       <h3 id="copy-day-h" class="t-label m0 grow">Copy a day</h3>
       <Segmented v-if="both" v-model="tab" size="compact" label="Copy from" :options="tabs" />
-      <span v-else-if="showing === 'plan'" class="t-capn c2">Your plan</span>
+      <span v-else-if="showing === 'plan'" class="t-capn c2">{{ planLabel }}</span>
     </div>
     <p class="t-capn c2 m0">Its exercises and sets come in, with numbers from your last time.</p>
     <ul class="days">

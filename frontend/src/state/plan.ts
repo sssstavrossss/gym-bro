@@ -1,16 +1,39 @@
 import { markRaw, reactive } from "vue";
-import { ApiError, deletePastPlan, deletePlan, deletePlanLighter, deletePlanReturn, getPastPlans, getPlan, getPlanHistory, postPlanAgain, putPlan, putPlanLighter, putPlanReturn, putPlanWorkout } from "../api";
+import { ApiError, deletePastPlan, deletePlan, deletePlanLighter, deletePlanReturn, getPastPlans, getPlanHistory, getPlans, postPlanAgain, putPlan, putPlanLighter, putPlanReturn, putPlanWorkout } from "../api";
 import type { PastPlan, PlanHistory } from "../lib/planHistory";
-import { defaultAnswers, type Plan, type PlanAnswers, type PlanExercise, type PlanGoal, type PlanReturn } from "../lib/plan";
+import { defaultAnswers, kindOfPlan, sortPlans, withSaved, type Plan, type PlanAnswers, type PlanExercise, type PlanGoal, type PlanReturn } from "../lib/plan";
 import { trainingFrom } from "../lib/training";
 import { deviceTimeZone, profile } from "./profile";
 
-/** The training plan (README → Training plans). Offline, the last copy shows; making or changing one needs a connection. */
+/**
+ * The training plans (README → Training plans): every active one, one per kind, Gym first. Offline, the last copy
+ * shows; making or changing one needs a connection.
+ */
 export const plan = reactive({
   state: "idle" as "idle" | "loading" | "ready" | "failed",
-  current: null as Plan | null,
+  plans: [] as Plan[],
   saving: false,
 });
+
+/** An active plan by its id. */
+export function planById(id: string | null | undefined): Plan | null {
+  return plan.plans.find((item) => item.id === id) ?? null;
+}
+
+/** The active plan a plan workout belongs to. */
+export function planOfWorkout(workoutId: string | null | undefined): Plan | null {
+  return workoutId ? plan.plans.find((item) => item.workouts.some((each) => each.id === workoutId)) ?? null : null;
+}
+
+/** The active plan of a kind (gym, hybrid …). */
+export function planOfKind(kind: string): Plan | null {
+  return plan.plans.find((item) => kindOfPlan(item) === kind) ?? null;
+}
+
+/** Puts a plan the server sent back in its place. */
+function put(saved: Plan): void {
+  plan.plans = plan.plans.map((item) => (item.id === saved.id ? markRaw(saved) : item));
+}
 
 /** A new plan's goal and days, picked on Train's Make a plan card. The rest comes from Your training. */
 export const planDraft = reactive({ goal: defaultAnswers().goal as PlanGoal, weekdays: defaultAnswers().weekdays });
@@ -20,22 +43,27 @@ export const PLAN_OFFLINE = "You're offline. Making or changing a plan needs a c
 export async function loadPlan(): Promise<void> {
   if (plan.state === "idle" || plan.state === "failed") plan.state = "loading";
   try {
-    const found = await getPlan();
-    plan.current = found ? markRaw(found) : null;
+    plan.plans = sortPlans(await getPlans()).map((item) => markRaw(item));
     plan.state = "ready";
   } catch {
     if (plan.state !== "ready") plan.state = "failed";
   }
 }
 
-/** Makes or remakes the plan. Returns null when saved, else what went wrong. */
-export async function savePlan(answers: PlanAnswers, startOver = false): Promise<string | null> {
+/**
+ * Makes a new plan (`planId` null), or remakes the plan `planId` (`startOver`: a new one from today in its place).
+ * One of its kind it takes over from moves to Past plans. Returns null when saved, else what went wrong.
+ */
+export async function savePlan(answers: PlanAnswers, planId: string | null, startOver = false): Promise<string | null> {
   if (plan.saving) return null;
   plan.saving = true;
   try {
-    plan.current = markRaw(await putPlan(answers, deviceTimeZone(), startOver));
+    const before = plan.plans.length;
+    const saved = markRaw(await putPlan(answers, deviceTimeZone(), planId, startOver));
+    plan.plans = withSaved(plan.plans, saved, startOver ? planId : null);
     plan.state = "ready";
-    if (startOver) void loadPastPlans();
+    // One ended (started over, or taken over from): Past plans has it now.
+    if (startOver || plan.plans.length < before + (planId ? 0 : 1)) void loadPastPlans();
     // The server keeps the answers as Your training, for the next plan.
     if (profile.saved) profile.saved = { ...profile.saved, training: trainingFrom(answers) };
     return null;
@@ -51,7 +79,7 @@ export async function savePlanWorkout(id: string, exercises: PlanExercise[], nam
   if (plan.saving) return null;
   plan.saving = true;
   try {
-    plan.current = markRaw(await putPlanWorkout(id, exercises, name));
+    put(await putPlanWorkout(id, exercises, name));
     return null;
   } catch (error) {
     return error instanceof ApiError ? error.message : PLAN_OFFLINE;
@@ -61,14 +89,14 @@ export async function savePlanWorkout(id: string, exercises: PlanExercise[], nam
 }
 
 /**
- * Go lighter from `position` (the next workout's), or undo it with null. Returns null when saved, else what went
- * wrong (docs/training.md, Rules → A lighter week early).
+ * Go lighter on the plan `planId` from `position` (the next workout's), or undo it with null. Returns null when
+ * saved, else what went wrong (docs/training.md, Rules → A lighter week early).
  */
-export async function setLighter(position: number | null): Promise<string | null> {
+export async function setLighter(planId: string, position: number | null): Promise<string | null> {
   if (plan.saving) return null;
   plan.saving = true;
   try {
-    plan.current = markRaw(await (position === null ? deletePlanLighter() : putPlanLighter(position)));
+    put(await (position === null ? deletePlanLighter(planId) : putPlanLighter(planId, position)));
     return null;
   } catch (error) {
     return error instanceof ApiError ? error.message : PLAN_OFFLINE;
@@ -81,11 +109,11 @@ export async function setLighter(position: number | null): Promise<string | null
  * Back after a break (docs/training.md → Long breaks): start the block again or pick up where you left, or with null
  * (Change) ask again. Returns null when saved, else what went wrong.
  */
-export async function answerReturn(choice: PlanReturn | null): Promise<string | null> {
+export async function answerReturn(planId: string, choice: PlanReturn | null): Promise<string | null> {
   if (plan.saving) return null;
   plan.saving = true;
   try {
-    plan.current = markRaw(await (choice === null ? deletePlanReturn() : putPlanReturn(choice)));
+    put(await (choice === null ? deletePlanReturn(planId) : putPlanReturn(planId, choice)));
     return null;
   } catch (error) {
     return error instanceof ApiError ? error.message : PLAN_OFFLINE;
@@ -94,14 +122,14 @@ export async function answerReturn(choice: PlanReturn | null): Promise<string | 
   }
 }
 
-/** Ends the plan, after the sheet asked: it moves to Past plans. Returns null when ended, else what went wrong. */
-export async function endPlan(): Promise<string | null> {
+/** Ends a plan, after the sheet asked: it moves to Past plans; the others carry on. Returns null when ended, else what went wrong. */
+export async function endPlan(planId: string): Promise<string | null> {
   try {
-    await deletePlan();
+    await deletePlan(planId);
   } catch (error) {
     return error instanceof ApiError ? error.message : PLAN_OFFLINE;
   }
-  plan.current = null;
+  plan.plans = plan.plans.filter((item) => item.id !== planId);
   void loadPastPlans();
   return null;
 }
@@ -131,12 +159,12 @@ export async function loadPlanHistory(id: string): Promise<PlanHistory | null> {
   }
 }
 
-/** Use again: the past plan starts again from today, and the plan running now moves to Past plans. */
+/** Use again: the past plan starts again from today, and the plan of its kind running now moves to Past plans. */
 export async function useAgain(id: string): Promise<string | null> {
   if (plan.saving) return null;
   plan.saving = true;
   try {
-    plan.current = markRaw(await postPlanAgain(id));
+    plan.plans = withSaved(plan.plans, markRaw(await postPlanAgain(id)));
     plan.state = "ready";
     await loadPastPlans();
     return null;

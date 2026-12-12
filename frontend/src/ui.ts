@@ -93,9 +93,11 @@ export const ui = reactive({
   planUpdate: false,
   /** The plan sheet makes a new plan from the current one (`openPlanAfresh`). */
   planAfresh: false,
+  /** The active plan the plan sheet changes (Edit plan, Update plan, Make a new plan); null makes a new one beside the others. */
+  planEditId: null as string | null,
   /** The plan workout open in the editor (components/PlanWorkoutSheet.vue). */
   planWorkoutId: null as string | null,
-  /** The plan open in its sheet (components/PlanViewSheet.vue): a past plan's id, or null for the active plan. */
+  /** The plan open in its sheet (components/PlanViewSheet.vue): an active or past plan's id (null: the first active plan). */
   planViewId: null as string | null,
   /** Edit plan or a workout's editor opened from the plan's sheet: Back and saving go back to it. */
   planReturn: false,
@@ -275,10 +277,11 @@ export function openWorkout(view: "describe" | null = null): void {
 }
 
 /**
- * New plan, or Edit plan when there is one (components/PlanSheet.vue). A new one starts on `split` when given. From
- * the plan's sheet (`fromView`), Back and saving go back to it.
+ * New plan, beside the others (components/PlanSheet.vue), starting on `split` when given; or with `planId`, Edit plan
+ * for that one. From the plan's sheet (`fromView`), Back and saving go back to it.
  */
-export function openPlan(split: Split | null = null, fromView = false): void {
+export function openPlan(split: Split | null = null, fromView = false, planId: string | null = null): void {
+  ui.planEditId = planId;
   ui.planSplit = split;
   ui.planUpdate = false;
   ui.planAfresh = false;
@@ -286,7 +289,7 @@ export function openPlan(split: Split | null = null, fromView = false): void {
   ui.sheet = "plan";
 }
 
-/** A plan's own sheet: its workouts and its history. Null opens the active plan; an id, a past one. */
+/** A plan's own sheet: its workouts and its history, active or past (null: the first active plan). */
 export function openPlanView(id: string | null = null): void {
   ui.planViewId = id;
   ui.planReturn = false;
@@ -306,7 +309,6 @@ export function closePlanChild(): void {
     return;
   }
   ui.planReturn = false;
-  ui.planViewId = null;
   ui.sheet = "plan-view";
 }
 
@@ -314,7 +316,8 @@ export function closePlanChild(): void {
  * Make a new plan, back after a break: the New plan pages, filled in from the current plan, and saving starts the
  * sequence over from today (docs/training.md → Long breaks).
  */
-export function openPlanAfresh(): void {
+export function openPlanAfresh(planId: string): void {
+  ui.planEditId = planId;
   ui.planReturn = false;
   ui.planSplit = null;
   ui.planUpdate = false;
@@ -322,8 +325,9 @@ export function openPlanAfresh(): void {
   ui.sheet = "plan";
 }
 
-/** Update plan: the plan sheet showing what Your training's changes do to the plan, to confirm or edit. */
-export function openPlanUpdate(): void {
+/** Update plan: the plan sheet showing what Your training's changes do to the plan `planId`, to confirm or edit. */
+export function openPlanUpdate(planId: string): void {
+  ui.planEditId = planId;
   ui.planReturn = false;
   ui.planSplit = null;
   ui.planUpdate = true;

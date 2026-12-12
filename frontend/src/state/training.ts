@@ -5,7 +5,7 @@ import { loadPlan, plan } from "./plan";
 import { profile } from "./profile";
 
 /** Your training (README → Your training): the account's, else the plan's, else the defaults. */
-export const training = computed<TrainingSettings>(() => trainingOf(profile.saved?.training, plan.current));
+export const training = computed<TrainingSettings>(() => trainingOf(profile.saved?.training, plan.plans[0] ?? null));
 
 /** What was saved before the changes waiting to be sent (undefined: nothing waiting). */
 let before: TrainingSettings | null | undefined;
@@ -36,9 +36,9 @@ async function send(): Promise<void> {
     const saved = await putSettings({ training: training.value });
     // A change made while this was sending goes next; until then the screen keeps it.
     if (before === undefined && profile.saved && saved.training) profile.saved = { ...profile.saved, training: saved.training };
-    // The plan takes the warm-up and cool-down switches on the server: fetch it again to show them.
-    const current = plan.current;
-    if (current && saved.training && (current.warmUp !== saved.training.warmUp || current.coolDown !== saved.training.coolDown)) void loadPlan();
+    // Every plan takes the warm-up and cool-down switches on the server: fetch them again to show them.
+    const switched = saved.training;
+    if (switched && plan.plans.some((each) => each.warmUp !== switched.warmUp || each.coolDown !== switched.coolDown)) void loadPlan();
   } catch (failure) {
     if (profile.saved) profile.saved = { ...profile.saved, training: was ?? null };
     error = failure instanceof ServerUnreachable ? "You're offline, so Your training wasn't changed."

@@ -45,7 +45,7 @@ const reduceMotion = ref(false);
 const intake = ref<Record<string, { logged: boolean; kcal: number | null; targetKcal: number | null }>>({});
 /** Weigh-ins by date (kg), from the same load as the shades. */
 const weighIns = ref<Record<string, number>>({});
-/** Each day's workouts (lib/trainingDays.ts): the strip and the calendar show the first as a badge. */
+/** Each day's workouts (lib/trainingDays.ts): the strip and the calendar show the first two as badges. */
 const training = computed(() => trainingDays(props.today));
 /** A strip day's name with its workouts, for screen readers. */
 const said = (day: { date: string; label: string }) => `${day.label}${trainingSaid(training.value[day.date])}`;
@@ -351,6 +351,7 @@ onBeforeUnmount(() => {
       <span class="circle t-bodys" :class="{ on: day.date === selected, off: day.disabled }">
         {{ day.number }}
         <TrainBadge v-if="training[day.date]?.length" class="on-circle" :kind="training[day.date][0].kind" :state="training[day.date][0].state" />
+            <TrainBadge v-if="training[day.date]?.[1]" class="on-circle second" :kind="training[day.date][1].kind" :state="training[day.date][1].state" />
       </span>
       <span class="dotrow" aria-hidden="true"><span class="dot" :class="{ on: day.logged }" /></span>
     </button>
@@ -382,6 +383,7 @@ onBeforeUnmount(() => {
           <span class="circle t-bodys" :class="{ on: day.date === selected, off: day.disabled }">
             {{ day.number }}
             <TrainBadge v-if="training[day.date]?.length" class="on-circle" :kind="training[day.date][0].kind" :state="training[day.date][0].state" />
+            <TrainBadge v-if="training[day.date]?.[1]" class="on-circle second" :kind="training[day.date][1].kind" :state="training[day.date][1].state" />
           </span>
           <span class="dotrow" aria-hidden="true"><span class="dot" :class="{ on: day.logged }" /></span>
         </button>
@@ -409,7 +411,7 @@ onBeforeUnmount(() => {
           <Icon v-if="day.date < today && day.shade === 'on' && !day.over" name="check" :size="10" :sw="3.4" class="mark" />
           <span v-else-if="day.date < today && day.over" class="corner" aria-hidden="true" />
           <span v-if="day.workouts.length || day.kg != null" class="feet" aria-hidden="true">
-            <TrainBadge v-if="day.workouts.length" :kind="day.workouts[0].kind" :state="day.workouts[0].state" />
+            <TrainBadge v-for="(item, at) in day.workouts.slice(0, 2)" :key="at" :kind="item.kind" :state="item.state" />
             <span v-if="day.kg != null" class="weigh" data-weighed><Icon name="scale" :size="10" :sw="2.4" /></span>
           </span>
         </button>
@@ -484,8 +486,10 @@ onBeforeUnmount(() => {
 .circle { position: relative; width: 36px; height: 36px; border-radius: var(--radius-pill); display: flex; align-items: center; justify-content: center; font-size: min(0.8824rem, 20px); line-height: 1; color: var(--text-primary); flex: none; }
 .circle.on { background: var(--color-action); color: var(--color-on-action); box-shadow: var(--d-action); }
 .circle.off { color: var(--text-tertiary); opacity: 0.72; }
-/* A workout's badge sits on the date's top-right, ringed in the strip's colour so it reads as its own disc. */
+/* A workout's badge sits on the date's top-right, ringed in the strip's colour so it reads as its own disc; a second
+   workout that day (another plan's, docs/training.md → Several plans) sits top-left. */
 .circle > .tb.on-circle { position: absolute; top: calc(-1 * var(--space-xs)); right: calc(-1 * var(--space-xs)); box-shadow: 0 0 0 2px var(--color-surface); }
+.circle > .tb.on-circle.second { right: auto; left: calc(-1 * var(--space-xs)); }
 .circle > .tb.on-circle.planned { box-shadow: 0 0 0 2px var(--color-surface), inset 0 0 0 1px var(--text-tertiary); }
 /* On the accent (the picked date, an on-target tile) a done badge turns over so it still shows. */
 .circle.on > .tb.done, .tile.s-on .tb.done { background: var(--color-on-action); color: var(--color-action); }

@@ -758,7 +758,7 @@ export function exerciseItem(exerciseId: string) {
 
 /** The plan's range for an exercise, for a free workout that has it (lib/progression.ts `loadTargetOf`). */
 function plannedRange(exerciseId: string): PlanExercise | null {
-  for (const each of plan.current?.workouts ?? []) {
+  for (const each of plan.plans.flatMap((item) => item.workouts)) {
     const found = each.exercises.find((exercise) => exercise.exerciseId === exerciseId && exercise.repMin != null);
     if (found) return found;
   }

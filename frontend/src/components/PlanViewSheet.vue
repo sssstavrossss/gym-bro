@@ -7,7 +7,7 @@ import { dayMonth, todayInZone } from "../lib/dates";
 import { mobilityLine, planLine, planName, upNext, workoutLine, type PlanWorkout } from "../lib/plan";
 import { endLine, historyRows, historyStats, spanOf, type PlanHistory } from "../lib/planHistory";
 import { exercises, loadExercises } from "../state/exercises";
-import { deletePast, loadPlanHistory, pastPlans, plan, useAgain } from "../state/plan";
+import { deletePast, loadPlanHistory, pastPlans, plan, planById, planOfKind, useAgain } from "../state/plan";
 import { deviceTimeZone } from "../state/profile";
 import { workout } from "../state/workout";
 import { closeSheet, openPastPlans, openPlan, openPlanWorkout, toast, toastError, ui } from "../ui";
@@ -16,9 +16,13 @@ import { closeSheet, openPastPlans, openPlan, openPlanWorkout, toast, toastError
 // active plan's workouts open in the editor; a past plan's are read only, with Use again and Delete. A version opens
 // as it was.
 const open = computed(() => ui.sheet === "plan-view");
-const pastId = computed(() => ui.planViewId);
+// An active plan (none named: the first), or a past one by its id.
+const active = computed(() => planById(ui.planViewId) ?? (ui.planViewId ? null : plan.plans[0] ?? null));
+const pastId = computed(() => (active.value ? null : ui.planViewId));
 const past = computed(() => (pastId.value ? pastPlans.rows.find((row) => row.id === pastId.value) ?? null : null));
-const planId = computed(() => pastId.value ?? plan.current?.id ?? null);
+const planId = computed(() => pastId.value ?? active.value?.id ?? null);
+// Use again ends only the active plan of the past one's kind (docs/training.md → Several plans).
+const ending = computed(() => (past.value ? planOfKind(past.value.kind) : null));
 
 const tab = ref<"workouts" | "history">("workouts");
 const versionNo = ref<number | null>(null);
@@ -47,8 +51,8 @@ async function load() {
   }
 }
 
-// A different plan starts on its workouts; coming back from Edit plan or the editor keeps the tab.
-watch(planId, () => {
+// A different plan, or one just ended, starts on its workouts; coming back from Edit plan or the editor keeps the tab.
+watch([planId, pastId], () => {
   tab.value = "workouts";
 });
 watch(open, (shown) => {
@@ -60,7 +64,7 @@ watch(open, (shown) => {
   void load();
 }, { immediate: true });
 // A change to the active plan is a new version: History follows it.
-watch(() => plan.current?.version, () => {
+watch(() => active.value?.version, () => {
   if (open.value && !pastId.value) void load();
 });
 
@@ -69,28 +73,28 @@ const names = (item: PlanWorkout) => item.exercises.map((exercise) => nameOf(exe
 
 // Up next, as Train has it: where the plan is now.
 const next = computed(() => {
-  if (pastId.value || !plan.current) return null;
+  if (pastId.value || !active.value) return null;
   const waiting = workout.pending.flatMap((draft) => (draft.plan ? [draft.plan] : []));
-  return upNext(plan.current, waiting);
+  return upNext(active.value, waiting);
 });
 
 const version = computed(() => (versionNo.value != null ? history.value?.versions.find((item) => item.number === versionNo.value) ?? null : null));
 const title = computed(() => {
   if (past.value) return planName(past.value);
-  if (plan.current) return planName(plan.current);
+  if (active.value) return planName(active.value);
   return history.value ? planName(history.value) : "Plan";
 });
 const sub = computed(() => {
   if (version.value) return `Version ${version.value.number} · from ${dayMonth(version.value.fromDate)}`;
   if (past.value) return `${spanOf(past.value.startDate, past.value.endedOn)} · ${endLine(past.value.endReason, past.value.replacedBy)}`;
-  if (plan.current) return `${planLine(plan.current)} · since ${dayMonth(plan.current.startDate)}`;
+  if (active.value) return `${planLine(active.value)} · since ${dayMonth(active.value.startDate)}`;
   return "";
 });
 
 /** The active plan's workouts as they are; a past plan's as its last version had them; a version's as it was. */
 const workouts = computed<PlanWorkout[]>(() => {
   if (version.value) return version.value.content?.workouts ?? [];
-  if (!pastId.value) return plan.current?.workouts ?? [];
+  if (!pastId.value) return active.value?.workouts ?? [];
   return history.value?.versions.at(-1)?.content?.workouts ?? [];
 });
 
@@ -98,8 +102,8 @@ const today = computed(() => todayInZone(deviceTimeZone()));
 const stats = computed(() => (history.value ? historyStats(history.value, today.value) : []));
 const rows = computed(() => {
   if (!history.value) return [];
-  const now = next.value && plan.current
-    ? { block: next.value.block, week: next.value.week, blockWeeks: plan.current.blockWeeks, next: next.value.workout.name }
+  const now = next.value && active.value
+    ? { block: next.value.block, week: next.value.week, blockWeeks: active.value.blockWeeks, next: next.value.workout.name }
     : null;
   return historyRows(history.value, { now, nameOf, replacedBy: past.value?.replacedBy });
 });
@@ -114,7 +118,7 @@ const back = computed(() => {
 async function again() {
   const id = pastId.value;
   if (!id || busy.value) return;
-  if (plan.current && !confirmingAgain.value) {
+  if (ending.value && !confirmingAgain.value) {
     confirmingAgain.value = true;
     return;
   }
@@ -255,16 +259,16 @@ async function remove() {
     <!-- What you do stays by the thumb: Edit plan, or Use again for a past one. A version has nothing to do. -->
     <template v-if="!version" #footer>
       <template v-if="pastId">
-        <div v-if="confirmingAgain && plan.current" class="col g8 again" role="alertdialog" aria-labelledby="pa-d" data-plan-again-confirm>
-          <span id="pa-d" class="t-label">This ends {{ planName(plan.current) }}. It moves to Past plans with its history.</span>
+        <div v-if="confirmingAgain && ending" class="col g8 again" role="alertdialog" aria-labelledby="pa-d" data-plan-again-confirm>
+          <span id="pa-d" class="t-label">This ends {{ planName(ending) }}. It moves to Past plans with its history.</span>
           <div class="row g8 abtns">
-            <button type="button" class="btn secondary t-bodys" @click="confirmingAgain = false">Keep {{ planName(plan.current) }}</button>
+            <button type="button" class="btn secondary t-bodys" @click="confirmingAgain = false">Keep {{ planName(ending) }}</button>
             <button type="button" class="btn primary t-bodys" :disabled="busy" data-plan-again-yes @click="again">Use again</button>
           </div>
         </div>
         <button v-else type="button" class="btn primary block t-bodys" :disabled="busy || !past" data-plan-again @click="again"><Icon name="refresh" :size="16" /> Use again</button>
       </template>
-      <button v-else type="button" class="btn secondary block t-bodys" data-plan-edit @click="openPlan(null, true)">Edit plan</button>
+      <button v-else type="button" class="btn secondary block t-bodys" data-plan-edit @click="openPlan(null, true, active?.id ?? null)">Edit plan</button>
     </template>
   </BottomSheet>
 </template>

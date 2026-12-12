@@ -44,11 +44,13 @@ async function setup(page: Page) {
   await page.route("**/api/plan", async (route) => {
     if (route.request().method() !== "GET") return route.fallback();
     const response = await route.fetch();
-    const json = await response.json() as { plan: unknown };
-    await route.fulfill({ response, json: { ...json, plan: json.plan && state.back ? await withBack(json.plan) : json.plan } });
+    const json = await response.json() as { plan: unknown; plans: unknown[] };
+    const plans = state.back ? await Promise.all(json.plans.map(withBack)) : json.plans;
+    await route.fulfill({ response, json: { ...json, plan: plans[0] ?? null, plans } });
   });
-  // The server would say there's no break to answer for; it answers here as it would after one.
-  await page.route("**/api/plan/return", async (route) => {
+  // The server would say there's no break to answer for; it answers here as it would after one. The plan it's about
+  // comes as ?planId=.
+  await page.route("**/api/plan/return?*", async (route) => {
     const plan = (await (await page.request.get("/api/plan", { headers: headers(oid) })).json()).plan;
     state.back = state.back && { ...state.back, choice: route.request().method() === "PUT" ? route.request().postDataJSON().choice : null };
     await route.fulfill({ json: await withBack(plan) });
