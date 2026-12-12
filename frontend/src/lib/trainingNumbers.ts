@@ -165,6 +165,24 @@ export interface TrainingNumbers {
     offerDays: number;
     /** The tips, in the order tried; the first that applies is the one. */
     tips: string[];
+    /** A Hybrid block's main lifts: the heaviest this many, judged with its circuits and runs. */
+    hybridLifts: number;
+    /** A Cardio or Mobility plan is reviewed every this many weeks. */
+    periodWeeks: number;
+    /** Without a pace to compare, this share of the workouts done or more is kept it up (minDone is on and off). */
+    keptUp: number;
+    /** A run this share further at about the same pace is up. */
+    further: number;
+    /** A run felt this much easier on the 1–10 effort scale at about the same pace is up. */
+    easierBy: number;
+    /** An area stretched in under this share of the sessions gets the rare-area tip. */
+    rareShare: number;
+    /** The shorter tip suggests this share of the usual time. */
+    shorterShare: number;
+    /** The more-time tip suggests this share more. */
+    moreShare: number;
+    /** A period's tips, in the order tried. */
+    periodTips: string[];
   };
 }
 

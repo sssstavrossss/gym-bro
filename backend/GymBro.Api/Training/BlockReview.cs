@@ -102,8 +102,35 @@ public sealed record ReviewBody(
 /// <summary>The block after this one, and its first day when it has begun.</summary>
 public sealed record ReviewNext(int Block, DateOnly? Starts);
 
-/// <summary>The one tip, by <see cref="Kind"/> (<see cref="ReviewTips"/>), with what the app needs to word it.</summary>
-public sealed record ReviewTip(string Kind, string? ExerciseId = null, string? Muscle = null, decimal? Value = null, int? Count = null);
+/// <summary>
+/// The one tip, by <see cref="Kind"/> (<see cref="ReviewTips"/>, <see cref="PeriodTips"/>), with what the app needs
+/// to word it: an exercise, a muscle, a plan workout's name, a number and a count.
+/// </summary>
+public sealed record ReviewTip(string Kind, string? ExerciseId = null, string? Muscle = null, decimal? Value = null, int? Count = null, string? Workout = null);
+
+/// <summary>Hybrid's conditioning workouts: a circuit done for time, or runs (every exercise a distance).</summary>
+public static class ConditioningKinds
+{
+    public const string Circuit = "circuit";
+    public const string Runs = "runs";
+
+    /// <summary>The kind a plan workout is, or null for a strength day. Mirrors isConditioning in the app (lib/plan.ts).</summary>
+    public static string? Of(PlanWorkout workout) =>
+        workout.Exercises.Count == 0 ? null
+        : workout.Exercises.Any(item => item.Format == BlockFormats.ForTime) ? Circuit
+        : workout.Exercises.All(item => item.Metres is not null) ? Runs
+        : null;
+}
+
+/// <summary>A circuit's score on a done workout: how long it took and how many rounds.</summary>
+public sealed record CircuitScore(int Seconds, int Rounds);
+
+/// <summary>
+/// A Hybrid block's circuit or runs over the block, first weeks against the last working ones: a circuit's time a
+/// round (seconds) and its rounds, runs' pace (seconds a km, <see cref="ExerciseId"/> the one that went furthest, for
+/// its pace unit). <see cref="Change"/> is faster as more.
+/// </summary>
+public sealed record ReviewConditioning(Guid WorkoutId, string Name, string Kind, string? ExerciseId, int? FromRounds, int? ToRounds, decimal? From, decimal? To, decimal? Change, string Tone, int Days);
 
 /// <summary>
 /// A block's review (docs/training.md → Block review): the verdict and what it rests on, what was done against the
@@ -138,7 +165,9 @@ public sealed record BlockReviewView(
     ReviewNext? Next,
     ReviewTip? Tip,
     int? Answer,
-    int LastWorking);
+    int LastWorking,
+    string Kind,
+    IReadOnlyList<ReviewConditioning> Conditioning);
 
 /// <summary>A day of food: kcal and protein logged, and the target's on that day.</summary>
 public sealed record ReviewFoodDay(DateOnly Date, decimal Kcal, decimal Protein, int? TargetKcal, int? TargetProtein);
@@ -157,7 +186,9 @@ public sealed record ReviewInput(
     IReadOnlyList<ReviewFoodDay> Food,
     decimal? AimRateKg,
     ReviewNext? Next,
-    int? Answer);
+    int? Answer,
+    string Kind = PlanKinds.Gym,
+    IReadOnlyDictionary<Guid, CircuitScore>? Circuits = null);
 
 /// <summary>
 /// "Did the plan work": a block judged against its plan, with fixed rules and the thresholds in
@@ -250,11 +281,19 @@ public static class BlockReview
         var sets = input.Sets.Where(row => weekOf.ContainsKey(row.Set.WorkoutId)).ToList();
         var working = sets.Where(row => Working(weekOf[row.Set.WorkoutId])).ToList();
 
+        // A Hybrid block's circuits and runs are judged as they are, so their sets aren't lifts.
+        var hybrid = input.Kind == PlanKinds.Hybrid;
+        var conditioningOf = hybrid
+            ? input.Workouts.Values.Select(workout => (workout.Id, Kind: ConditioningKinds.Of(workout))).Where(item => item.Kind is not null).ToDictionary(item => item.Id, item => item.Kind!)
+            : new Dictionary<Guid, string>();
+        var conditioningSessions = doneSessions.Where(row => row.PlanWorkoutId is { } id && conditioningOf.ContainsKey(id)).Select(row => row.Id).ToHashSet();
+        var liftSets = sets.Where(row => !conditioningSessions.Contains(row.Set.WorkoutId)).ToList();
+
         // Lifts: the best est. max in the first weeks against the last working weeks.
         var window = Math.Min(settings.WindowWeeks, facts.LastWorking / 2);
-        var all = TrainingCard.Lifts(sets, measureOf, input.WeightOn, numbers);
+        var all = TrainingCard.Lifts(liftSets, measureOf, input.WeightOn, numbers);
         IReadOnlyList<CardLift> In(Func<int, bool> weeks) =>
-            TrainingCard.Lifts(sets.Where(row => weeks(weekOf[row.Set.WorkoutId])), measureOf, input.WeightOn, numbers);
+            TrainingCard.Lifts(liftSets.Where(row => weeks(weekOf[row.Set.WorkoutId])), measureOf, input.WeightOn, numbers);
         var first = window > 0 ? In(week => week <= window) : [];
         var lastFrom = facts.LastWorking - window + 1;
         var end = window > 0 ? In(week => week >= lastFrom && week <= facts.LastWorking) : [];
@@ -276,20 +315,23 @@ public static class BlockReview
             // The heaviest are the main lifts: the big compound lifts carry the most weight.
             .OrderByDescending(item => item.Best)
             .ThenBy(item => item.Lift.ExerciseId, StringComparer.Ordinal)
-            .Select((item, index) => item.Lift with { Main = index < settings.MainLifts })
+            .Select((item, index) => item.Lift with { Main = index < (hybrid ? settings.HybridLifts : settings.MainLifts) })
             .ToList();
         var judged = lifts.Where(lift => lift.Main && lift.Tone != ReviewTones.Few).ToList();
-        var ups = judged.Count(lift => lift.Tone == ReviewTones.Up);
-        var held = judged.Count(lift => lift.Tone == ReviewTones.Held);
-        var downs = judged.Count(lift => lift.Tone == ReviewTones.Down);
+        IReadOnlyList<ReviewConditioning> conditioning = hybrid
+            ? Conditioning(input, doneSessions, weekOf, conditioningOf, sets, window, facts.LastWorking - window + 1, facts.LastWorking, settings)
+            : [];
+        var tones = judged.Select(lift => lift.Tone).Concat(conditioning.Where(item => item.Tone != ReviewTones.Few).Select(item => item.Tone)).ToList();
+        var ups = tones.Count(tone => tone == ReviewTones.Up);
+        var held = tones.Count(tone => tone == ReviewTones.Held);
+        var downs = tones.Count(tone => tone == ReviewTones.Down);
 
         // Body and food.
-        var days = facts.To.DayNumber - facts.From.DayNumber + 1;
         var phase = MostOf(input.Phases, facts.From, facts.To);
         var onCut = phase.Kind == DietPhases.Cut;
-        var body = Body(input, facts, phase, days, settings);
+        var body = Body(input.WeightOn, input.Food, input.AimRateKg, facts.From, facts.To, phase, settings);
 
-        var verdict = Verdict(facts, judged.Count, ups, held, downs, onCut, settings);
+        var verdict = Verdict(facts, tones.Count, ups, held, downs, onCut, settings);
         var average = judged.Count > 0 ? Math.Round(judged.Average(lift => lift.Change!.Value), 3, MidpointRounding.AwayFromZero) : (decimal?)null;
 
         // What was done against the plan: working sets of the plan's, and reps in reserve against the week's.
@@ -312,12 +354,82 @@ public static class BlockReview
             .Select(item => new ReviewMuscle(item.Muscle, Round1(item.Sets / weeks), item.Sets / weeks < aim.Low))
             .ToList();
 
-        var tip = Tip(input, facts, verdict, lifts, muscles, aim, rir, planRir, body, library, settings);
+        var tip = Tip(input, facts, verdict, lifts, conditioning, muscles, aim, rir, planRir, body, library, settings);
         return new BlockReviewView(
             planId, name, split, input.Block, facts.From, facts.To, facts.Weeks, verdict,
             facts.Done, facts.Planned, facts.Skipped, setShare, rir, planRir,
-            judged.Count, ups, held, downs, average,
-            lifts, muscles, aim, body, input.Next, tip, input.Answer, facts.LastWorking);
+            tones.Count, ups, held, downs, average,
+            lifts, muscles, aim, body, input.Next, tip, input.Answer, facts.LastWorking, input.Kind, conditioning);
+    }
+
+    /// <summary>
+    /// A Hybrid block's circuits and runs, in the plan's order: a circuit's time a round (from its score) and runs'
+    /// pace (working sets with a distance and a time), in the first weeks against the last working ones. Faster by
+    /// <see cref="ReviewSettings.Up"/> is up and slower by <see cref="ReviewSettings.Down"/> down, as a lift's est.
+    /// max is; too few without both. A circuit done with more or fewer rounds is compared a round at a time.
+    /// </summary>
+    private static IReadOnlyList<ReviewConditioning> Conditioning(
+        ReviewInput input,
+        IReadOnlyList<ReviewSession> done,
+        IReadOnlyDictionary<Guid, int> weekOf,
+        IReadOnlyDictionary<Guid, string> conditioningOf,
+        IReadOnlyList<CardSet> sets,
+        int window,
+        int lastFrom,
+        int lastWorking,
+        ReviewSettings settings)
+    {
+        bool First(int week) => window > 0 && week <= window;
+        bool Last(int week) => window > 0 && week >= lastFrom && week <= lastWorking;
+        var order = input.Sessions.Where(row => row.Block == input.Block && row.PlanWorkoutId is not null)
+            .GroupBy(row => row.PlanWorkoutId!.Value)
+            .Select(group => (Id: group.Key, At: group.Min(row => row.Position ?? int.MaxValue)))
+            .ToDictionary(item => item.Id, item => item.At);
+        var list = new List<ReviewConditioning>();
+        foreach (var (id, kind) in conditioningOf.Where(pair => order.ContainsKey(pair.Key)).OrderBy(pair => order[pair.Key]))
+        {
+            var mine = done.Where(row => row.PlanWorkoutId == id).ToList();
+            var name = input.Workouts[id].Name;
+            string? exercise = null;
+            (decimal Value, int? Rounds)? In(Func<int, bool> weeks)
+            {
+                var when = mine.Where(row => weeks(weekOf[row.Id])).ToList();
+                if (kind == ConditioningKinds.Circuit)
+                {
+                    var scores = when.Select(row => input.Circuits?.GetValueOrDefault(row.Id)).OfType<CircuitScore>().Where(score => score.Seconds > 0 && score.Rounds > 0).ToList();
+                    return scores.Count > 0
+                        ? (Math.Round((decimal)scores.Average(score => (decimal)score.Seconds / score.Rounds), 1, MidpointRounding.AwayFromZero), (int)Math.Round(scores.Average(score => score.Rounds), MidpointRounding.AwayFromZero))
+                        : null;
+                }
+
+                var ids = when.Select(row => row.Id).ToHashSet();
+                var rows = sets.Where(row => ids.Contains(row.Set.WorkoutId) && row.Set.Done && row.Set.Type != SetTypes.Warmup && row.Set.Metres is > 0 && row.Set.Seconds is > 0).ToList();
+                var metres = rows.Sum(row => row.Set.Metres!.Value);
+                return metres > 0 ? (Math.Round(rows.Sum(row => row.Set.Seconds!.Value) * 1000m / metres, 1, MidpointRounding.AwayFromZero), null) : null;
+            }
+
+            if (kind == ConditioningKinds.Runs)
+            {
+                var ids = mine.Select(row => row.Id).ToHashSet();
+                exercise = sets.Where(row => ids.Contains(row.Set.WorkoutId) && row.Set.Metres is > 0)
+                    .GroupBy(row => row.ExerciseId)
+                    .OrderByDescending(group => group.Sum(row => row.Set.Metres!.Value))
+                    .Select(group => group.Key)
+                    .FirstOrDefault();
+            }
+
+            if (In(First) is not { } a || In(Last) is not { } b || a.Value <= 0)
+            {
+                list.Add(new ReviewConditioning(id, name, kind, exercise, null, null, null, null, null, ReviewTones.Few, mine.Count));
+                continue;
+            }
+
+            var change = Math.Round((a.Value - b.Value) / a.Value, 3, MidpointRounding.AwayFromZero);
+            var tone = change >= settings.Up ? ReviewTones.Up : change <= -settings.Down ? ReviewTones.Down : ReviewTones.Held;
+            list.Add(new ReviewConditioning(id, name, kind, exercise, a.Rounds, b.Rounds, a.Value, b.Value, change, tone, mine.Count));
+        }
+
+        return list;
     }
 
     /// <summary>
@@ -355,13 +467,22 @@ public static class BlockReview
         return byKind.Count == 0 ? (null, false) : (byKind[0].Kind, byKind[0].Days >= total);
     }
 
-    private static ReviewBody Body(ReviewInput input, BlockFacts facts, (string? Kind, bool All) phase, int days, ReviewSettings settings)
+    /// <summary>Body and food from <paramref name="from"/> to <paramref name="to"/>: a block's or six weeks'.</summary>
+    public static ReviewBody Body(
+        Func<DateOnly, BodyWeight?> weightOn,
+        IReadOnlyList<ReviewFoodDay> foodDays,
+        decimal? aimRateKg,
+        DateOnly from,
+        DateOnly to,
+        (string? Kind, bool All) phase,
+        ReviewSettings settings)
     {
+        var days = to.DayNumber - from.DayNumber + 1;
         BodyWeight? FirstFrom(DateOnly day, int step, DateOnly limit)
         {
             for (var date = day; step > 0 ? date <= limit : date >= limit; date = date.AddDays(step))
             {
-                if (input.WeightOn(date) is { } weight)
+                if (weightOn(date) is { } weight)
                 {
                     return weight;
                 }
@@ -370,18 +491,18 @@ public static class BlockReview
             return null;
         }
 
-        var start = FirstFrom(facts.From, 1, facts.To);
-        var finish = FirstFrom(facts.To, -1, facts.From);
+        var start = FirstFrom(from, 1, to);
+        var finish = FirstFrom(to, -1, from);
         decimal? rate = start is not null && finish is not null && days >= TrendWeight.RateMinSpanDays
             ? Math.Round((finish.Kg - start.Kg) * 7 / days, 2, MidpointRounding.AwayFromZero)
             : null;
-        var food = input.Food.Where(day => day.Date >= facts.From && day.Date <= facts.To).ToList();
+        var food = foodDays.Where(day => day.Date >= from && day.Date <= to).ToList();
         var withTarget = food.Where(day => day.TargetKcal is not null).ToList();
         return new ReviewBody(
             start is null ? null : Round1(start.Kg),
             finish is null ? null : Round1(finish.Kg),
             rate,
-            input.AimRateKg,
+            aimRateKg,
             phase.Kind,
             phase.All,
             food.Count > 0 ? (int)Math.Round(food.Average(day => day.Kcal), MidpointRounding.AwayFromZero) : null,
@@ -397,6 +518,7 @@ public static class BlockReview
         BlockFacts facts,
         string verdict,
         IReadOnlyList<ReviewLift> lifts,
+        IReadOnlyList<ReviewConditioning> conditioning,
         IReadOnlyList<ReviewMuscle> muscles,
         VolumeTarget aim,
         decimal? rir,
@@ -429,8 +551,18 @@ public static class BlockReview
                 case ReviewTips.CloserToFailure when dropped.Count > 0 && rir is { } done && planRir is { } plan && plan - done >= settings.RirGap:
                     return new ReviewTip(kind, ExerciseId: dropped[0].ExerciseId, Value: Round1(plan - done));
 
-                case ReviewTips.DropMissed when dropped.Count > 0:
+                case ReviewTips.DropMissed when dropped.Count > 0 || conditioning.Any(item => item.Tone == ReviewTones.Down):
                 {
+                    // A circuit or runs that slowed, with its own days skipped, first: it's what a Hybrid plan is for.
+                    foreach (var item in conditioning.Where(item => item.Tone == ReviewTones.Down))
+                    {
+                        var skipped = mine.Count(row => row.Status == WorkoutStatuses.Skipped && row.PlanWorkoutId == item.WorkoutId);
+                        if (skipped > 0)
+                        {
+                            return new ReviewTip(kind, Workout: item.Name, Count: skipped);
+                        }
+                    }
+
                     foreach (var lift in dropped)
                     {
                         var missed = mine.Count(row => row.Status == WorkoutStatuses.Skipped && row.PlanWorkoutId is { } id

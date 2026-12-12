@@ -74,6 +74,15 @@ public sealed record PhaseSettings(decimal CutBelow, decimal BulkAbove);
 /// on under <see cref="ProteinShare"/> of the days logged. A muscle <see cref="UnderBy"/> sets a week under its aim
 /// is a tip. Up next offers the review for <see cref="OfferDays"/> after the block ends. <see cref="Tips"/> is the
 /// order tips are tried in; the first that applies is the one shown.
+/// <para>
+/// A Hybrid block judges its <see cref="HybridLifts"/> main lifts with its circuits and runs. A Cardio or Mobility
+/// plan is reviewed every <see cref="PeriodWeeks"/> weeks (<see cref="PeriodReview"/>): a run is up when it went
+/// <see cref="Further"/> further at about the same pace, or felt <see cref="EasierBy"/> easier on the 1–10 effort
+/// scale; without a pace to compare, <see cref="KeptUp"/> of the workouts done is kept it up and <see cref="MinDone"/>
+/// on and off. An area stretched in under <see cref="RareShare"/> of the sessions is a tip; Shorter suggests
+/// <see cref="ShorterShare"/> of the usual time, and More time <see cref="MoreShare"/> more. <see cref="PeriodTips"/>
+/// orders the period's tips.
+/// </para>
 /// </summary>
 public sealed record ReviewSettings(
     decimal Up,
@@ -88,7 +97,16 @@ public sealed record ReviewSettings(
     decimal ProteinShare,
     decimal UnderBy,
     int OfferDays,
-    IReadOnlyList<string> Tips);
+    IReadOnlyList<string> Tips,
+    int HybridLifts,
+    int PeriodWeeks,
+    decimal KeptUp,
+    decimal Further,
+    int EasierBy,
+    decimal RareShare,
+    decimal ShorterShare,
+    decimal MoreShare,
+    IReadOnlyList<string> PeriodTips);
 
 /// <summary>
 /// Every threshold the workout numbers use, from <c>shared/training-numbers.json</c>, which the app reads too, so the

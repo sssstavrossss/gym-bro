@@ -68,7 +68,16 @@
     "proteinShare": 0.6,
     "underBy": 2,
     "offerDays": 14,
-    "tips": ["fewerDays", "furtherFromFailure", "closerToFailure", "dropMissed", "underAim", "protein"]
+    "tips": ["fewerDays", "furtherFromFailure", "closerToFailure", "dropMissed", "underAim", "protein"],
+    "hybridLifts": 3,
+    "periodWeeks": 6,
+    "keptUp": 0.8,
+    "further": 0.1,
+    "easierBy": 3,
+    "rareShare": 0.34,
+    "shorterShare": 0.67,
+    "moreShare": 0.1,
+    "periodTips": ["fewerDays", "shorter", "hardSlowed", "rareArea", "moreTime", "logDistance"]
   },
   "card": {
     "bigThree": ["barbell-squat", "barbell-bench-press-medium-grip", "barbell-deadlift"],
