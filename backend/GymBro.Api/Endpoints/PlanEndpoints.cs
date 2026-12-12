@@ -33,7 +33,8 @@ public sealed record PlanView(
     string Source,
     string? Name,
     int Version,
-    PlanBack? Back = null);
+    PlanBack? Back = null,
+    PlanReviewDue? Review = null);
 
 /// <summary>
 /// An ended plan under Past plans: what it was, how long it ran, how much was done and skipped from it, and for one
@@ -66,8 +67,14 @@ public sealed record PlanEventView(string Kind, DateOnly On, int? Position, stri
 /// <summary>A workout done or skipped from a plan, with its stamp.</summary>
 public sealed record PlanSessionView(Guid Id, DateOnly Date, string? Name, string Status, Guid? PlanWorkoutId, int? Position, int? Version, int? Block, int? Week);
 
-/// <summary>A block of a plan as it went: its first and last day, and how many were done and skipped.</summary>
-public sealed record PlanBlockView(int Block, DateOnly From, DateOnly To, int Done, int Skipped);
+/// <summary>
+/// A block of a plan as it went: its first and last day, and how many were done and skipped. Once it's over, its
+/// review's verdict (<see cref="BlockReview"/>) and whether the review was opened.
+/// </summary>
+public sealed record PlanBlockView(int Block, DateOnly From, DateOnly To, int Done, int Skipped, string? Verdict = null, bool Seen = false);
+
+/// <summary>"How was this block?": 1 too easy, 5 about right, 10 too much; none just marks the review opened.</summary>
+public sealed record BlockReviewRequest(int? Answer);
 
 /// <summary>A plan as a record over time (docs/training.md, Plan history).</summary>
 public sealed record PlanHistoryView(
@@ -123,6 +130,8 @@ public static class PlanEndpoints
         api.MapDelete("/plan", Delete);
         api.MapGet("/plans/past", Past);
         api.MapGet("/plans/{id:guid}/history", History);
+        api.MapGet("/plans/{id:guid}/blocks/{block:int}/review", Review);
+        api.MapPut("/plans/{id:guid}/blocks/{block:int}/review", PutReview);
         api.MapPost("/plans/{id:guid}/again", Again);
         api.MapDelete("/plans/{id:guid}", DeletePast);
         return api;
@@ -781,7 +790,7 @@ public static class PlanEndpoints
     /// A plan as a record (docs/training.md, Plan history): its versions with what each held, its events, its blocks
     /// as they went, and the workouts done or skipped from it with their stamps. Active or ended. 404 if not theirs.
     /// </summary>
-    private static async Task<IResult> History(Guid id, ClaimsPrincipal principal, AppDbContext db, CancellationToken cancellationToken)
+    private static async Task<IResult> History(Guid id, ClaimsPrincipal principal, AppDbContext db, TimeProvider clock, CancellationToken cancellationToken)
     {
         if (Caller.MissingOid(principal) is { } denied)
         {
@@ -809,6 +818,20 @@ public static class PlanEndpoints
             .OrderBy(row => row.LocalDate).ThenBy(row => row.SequencePosition)
             .Select(row => new PlanSessionView(row.Id, row.LocalDate, row.Name, row.Status, row.PlanWorkoutId, row.SequencePosition, row.PlanVersion, row.PlanBlock, row.PlanWeek))
             .ToListAsync(cancellationToken);
+        // A Cardio or Mobility plan has no blocks. A block that's over carries its review's verdict.
+        IReadOnlyList<PlanBlockView> blocks = [];
+        if (!PlanKinds.Scratch(plan.Kind))
+        {
+            blocks = PlanRecord.Blocks(sessions.Select(row => (row.Block, row.Date, row.Status)));
+            var today = await ProgressEndpoints.TodayAsync(userId, db, clock, cancellationToken);
+            var data = await BlockReviews.ReadAsync(db, plan, cancellationToken);
+            var over = BlockReviews.AllFacts(plan, data, today).Where(facts => facts.Over).ToList();
+            var verdicts = (await BlockReviews.ReviewsAsync(db, plan, data, over, today, cancellationToken)).ToDictionary(review => review.Block, review => review.Verdict);
+            blocks = [.. blocks.Select(block => verdicts.TryGetValue(block.Block, out var verdict)
+                ? block with { Verdict = verdict, Seen = data.Answers.ContainsKey(block.Block) }
+                : block)];
+        }
+
         return Results.Ok(new PlanHistoryView(
             plan.Id,
             plan.Name,
@@ -821,9 +844,92 @@ public static class PlanEndpoints
             plan.EndReason,
             [.. versions.Select(row => new PlanVersionView(row.Number, row.FromDate, row.FromPosition, row.Reason, row.WorkoutId, PlanRecord.Parse(row.Content)))],
             events,
-            // A Cardio or Mobility plan has no blocks.
-            PlanKinds.Scratch(plan.Kind) ? [] : PlanRecord.Blocks(sessions.Select(row => (row.Block, row.Date, row.Status))),
+            blocks,
             sessions));
+    }
+
+    /// <summary>
+    /// A block's review (docs/training.md → Block review): did it work, against its plan, with body and food. 404 if
+    /// the plan isn't theirs or the block has no workouts; 409 for a Cardio or Mobility plan, or a block not over yet.
+    /// Reading it changes nothing; PUT marks it opened.
+    /// </summary>
+    private static async Task<IResult> Review(Guid id, int block, ClaimsPrincipal principal, AppDbContext db, TimeProvider clock, CancellationToken cancellationToken)
+    {
+        if (Caller.MissingOid(principal) is { } denied)
+        {
+            return denied;
+        }
+
+        var userId = Caller.Id(principal);
+        var plan = await db.TrainingPlans.AsNoTracking().FirstOrDefaultAsync(row => row.Id == id && row.UserId == userId, cancellationToken);
+        if (plan is null)
+        {
+            return Results.NotFound();
+        }
+
+        if (PlanKinds.Scratch(plan.Kind))
+        {
+            return Results.Json(new { error = BlockReviews.NoBlocks }, statusCode: StatusCodes.Status409Conflict);
+        }
+
+        var today = await ProgressEndpoints.TodayAsync(userId, db, clock, cancellationToken);
+        var data = await BlockReviews.ReadAsync(db, plan, cancellationToken);
+        if (BlockReviews.FactsOf(plan, data, block, today) is not { } facts)
+        {
+            return Results.NotFound();
+        }
+
+        if (!facts.Over)
+        {
+            return Results.Json(new { error = BlockReviews.NotOver }, statusCode: StatusCodes.Status409Conflict);
+        }
+
+        return Results.Ok((await BlockReviews.ReviewsAsync(db, plan, data, [facts], today, cancellationToken))[0]);
+    }
+
+    /// <summary>
+    /// Marks a block's review opened, so Up next stops offering it, with "How was this block?"'s answer when given
+    /// (1, 5 or 10; kept for later steps to read). Same 404 and 409 as reading it; 400 for another answer.
+    /// </summary>
+    private static async Task<IResult> PutReview(Guid id, int block, BlockReviewRequest body, ClaimsPrincipal principal, AppDbContext db, TimeProvider clock, CancellationToken cancellationToken)
+    {
+        if (Caller.MissingOid(principal) is { } denied)
+        {
+            return denied;
+        }
+
+        if (!ReviewAnswers.Valid(body.Answer))
+        {
+            return ApiResults.Error(BlockReviews.BadAnswer);
+        }
+
+        var userId = Caller.Id(principal);
+        var plan = await db.TrainingPlans.AsNoTracking().FirstOrDefaultAsync(row => row.Id == id && row.UserId == userId, cancellationToken);
+        if (plan is null)
+        {
+            return Results.NotFound();
+        }
+
+        if (PlanKinds.Scratch(plan.Kind))
+        {
+            return Results.Json(new { error = BlockReviews.NoBlocks }, statusCode: StatusCodes.Status409Conflict);
+        }
+
+        var today = await ProgressEndpoints.TodayAsync(userId, db, clock, cancellationToken);
+        var data = await BlockReviews.ReadAsync(db, plan, cancellationToken);
+        if (BlockReviews.FactsOf(plan, data, block, today) is not { } facts)
+        {
+            return Results.NotFound();
+        }
+
+        if (!facts.Over)
+        {
+            return Results.Json(new { error = BlockReviews.NotOver }, statusCode: StatusCodes.Status409Conflict);
+        }
+
+        await BlockReviews.MarkAsync(db, plan, block, body.Answer, today, clock.GetUtcNow(), cancellationToken);
+        await db.SaveChangesAsync(cancellationToken);
+        return Results.Ok(new { block, answer = body.Answer ?? data.Answers.GetValueOrDefault(block) });
     }
 
     public const string NotPast = "Only a past plan can be used again.";
@@ -933,7 +1039,9 @@ public static class PlanEndpoints
         var last = await LastPositionAsync(db, plan, cancellationToken);
         var (back, _) = await BackAsync(db, plan, clock, cancellationToken);
         var version = await db.TrainingPlanVersions.Where(row => row.PlanId == plan.Id).MaxAsync(row => (int?)row.Number, cancellationToken) ?? 0;
-        return ToView(plan, workouts, last, await TrendAsync(db, plan, workouts, clock, cancellationToken), version) with { Back = back };
+        var today = await ProgressEndpoints.TodayAsync(plan.UserId, db, clock, cancellationToken);
+        var review = await BlockReviews.DueAsync(db, plan, today, cancellationToken);
+        return ToView(plan, workouts, last, await TrendAsync(db, plan, workouts, clock, cancellationToken), version) with { Back = back, Review = review };
     }
 
     private static Task<int> NextPositionAsync(AppDbContext db, TrainingPlan plan, CancellationToken cancellationToken) =>

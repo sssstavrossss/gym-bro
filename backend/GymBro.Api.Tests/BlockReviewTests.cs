@@ -1,0 +1,351 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using GymBro.Api.Training;
+
+namespace GymBro.Api.Tests;
+
+public sealed class BlockReviewRulesTests
+{
+    private static readonly TrainingNumbers Numbers = TrainingNumbers.Current;
+    private static readonly ReviewSettings Settings = Numbers.Review;
+    private static readonly DateOnly Monday = new(2026, 11, 2);
+    private static readonly BlockShape FourDays = new(4, 6, true, false);
+    private static readonly Guid Upper = Guid.NewGuid();
+    private static readonly Guid Lower = Guid.NewGuid();
+
+    // Mirrors weekRir in the app (lib/plan.ts).
+    [Theory]
+    [InlineData(1, 6, false, true, 3)]
+    [InlineData(2, 6, false, true, 3)]
+    [InlineData(3, 6, false, true, 2)]
+    [InlineData(4, 6, false, true, 2)]
+    [InlineData(5, 6, false, true, 1)]
+    [InlineData(6, 6, false, true, 4)]
+    [InlineData(1, 6, true, true, 4)]
+    [InlineData(2, 6, true, true, 3)]
+    [InlineData(6, 6, false, false, 1)]
+    public void Reps_in_reserve_follow_the_app(int week, int blockWeeks, bool easing, bool lighterWeek, int rir) =>
+        Assert.Equal(rir, BlockReview.WeekRir(week, blockWeeks, easing, lighterWeek));
+
+    /// <summary>A block of Upper / Lower four days a week from <see cref="Monday"/>, places from <paramref name="first"/>.</summary>
+    private static List<ReviewSession> Block(int block, int weeks, int first = 0, Func<int, string>? status = null, int perWeek = 4)
+    {
+        var sessions = new List<ReviewSession>();
+        for (var place = 0; place < weeks * perWeek; place++)
+        {
+            var week = place / perWeek + 1;
+            var day = Monday.AddDays((block - 1) * 42 + (week - 1) * 7 + place % perWeek);
+            sessions.Add(new ReviewSession(Guid.NewGuid(), day, status?.Invoke(place) ?? WorkoutStatuses.Done, first + place, block, week, 1, place % 2 == 0 ? Upper : Lower));
+        }
+
+        return sessions;
+    }
+
+    [Fact]
+    public void A_block_is_over_once_every_place_is_used_or_the_next_began()
+    {
+        var running = Block(1, 6).Take(23).ToList();
+        var facts = BlockReview.Facts(1, running, FourDays, [], false, Monday.AddDays(60), Numbers)!;
+        Assert.False(facts.Over);
+        Assert.Equal(24, facts.Planned);
+        Assert.Equal(6, facts.LighterWeek);
+        Assert.Equal(5, facts.LastWorking);
+
+        var all = Block(1, 6);
+        Assert.True(BlockReview.Facts(1, all, FourDays, [], false, Monday.AddDays(60), Numbers)!.Over);
+        var withSkip = Block(1, 6, status: place => place == 3 ? WorkoutStatuses.Skipped : WorkoutStatuses.Done);
+        var skipped = BlockReview.Facts(1, withSkip, FourDays, [], false, Monday.AddDays(60), Numbers)!;
+        Assert.True(skipped.Over);
+        Assert.Equal((23, 1), (skipped.Done, skipped.Skipped));
+        // It runs to the end of its last week (Sunday 13 Dec), not into the next block.
+        Assert.Equal(new DateOnly(2026, 12, 13), skipped.To);
+        Assert.Null(BlockReview.Facts(2, all, FourDays, [], false, Monday.AddDays(60), Numbers));
+    }
+
+    [Fact]
+    public void Go_lighter_makes_that_week_the_last_and_an_ended_plan_cuts_the_block_short()
+    {
+        // Go lighter at place 12 (week 4): week 4 is the lighter week, and the block ends there.
+        var sessions = Block(1, 4);
+        var facts = BlockReview.Facts(1, sessions, FourDays, [12], false, Monday.AddDays(60), Numbers)!;
+        Assert.Equal((4, 4, 3, 16), (facts.Weeks, facts.LighterWeek!.Value, facts.LastWorking, facts.Planned));
+        Assert.True(facts.Over);
+
+        // Ended in week 3 of 6: over, judged on the working weeks reached.
+        var ended = BlockReview.Facts(1, Block(1, 3), FourDays, [], true, Monday.AddDays(60), Numbers)!;
+        Assert.True(ended.Over);
+        Assert.Equal((24, 3), (ended.Planned, ended.LastWorking));
+
+        // With the lighter week off, all six weeks work.
+        var allWork = BlockReview.Facts(1, Block(1, 6), FourDays with { LighterWeek = false }, [], false, Monday.AddDays(60), Numbers)!;
+        Assert.Null(allWork.LighterWeek);
+        Assert.Equal(6, allWork.LastWorking);
+    }
+
+    private static BlockFacts Facts(int done, int planned = 24) => new(1, 6, 6, 5, planned, done, planned - done, Monday, Monday.AddDays(41), true);
+
+    [Theory]
+    // Half or more of the main lifts up, at most one down: it worked.
+    [InlineData(23, 5, 4, 1, 0, false, ReviewVerdicts.Worked)]
+    [InlineData(23, 5, 3, 0, 2, false, ReviewVerdicts.Mixed)]
+    [InlineData(23, 5, 2, 2, 1, false, ReviewVerdicts.Mixed)]
+    // On a cut, holding counts as up.
+    [InlineData(23, 5, 1, 4, 0, true, ReviewVerdicts.Worked)]
+    [InlineData(23, 5, 1, 4, 0, false, ReviewVerdicts.Mixed)]
+    // None up: it didn't move.
+    [InlineData(23, 5, 0, 3, 2, false, ReviewVerdicts.Flat)]
+    // Under half the workouts done, or no lift to judge: too little to tell.
+    [InlineData(11, 5, 5, 0, 0, false, ReviewVerdicts.Little)]
+    [InlineData(12, 5, 5, 0, 0, false, ReviewVerdicts.Worked)]
+    [InlineData(23, 0, 0, 0, 0, false, ReviewVerdicts.Little)]
+    public void The_verdict_follows_its_rules(int done, int judged, int ups, int held, int downs, bool onCut, string verdict) =>
+        Assert.Equal(verdict, BlockReview.Verdict(Facts(done), judged, ups, held, downs, onCut, Settings));
+
+    [Fact]
+    public void The_diet_phase_is_the_one_over_most_of_the_block()
+    {
+        var phases = new[]
+        {
+            new DietPhase(DietPhases.Maintain, Monday.AddDays(-30), Monday.AddDays(9)),
+            new DietPhase(DietPhases.Cut, Monday.AddDays(10), Monday.AddDays(60)),
+        };
+        Assert.Equal((DietPhases.Cut, false), BlockReview.MostOf(phases, Monday, Monday.AddDays(41)));
+        Assert.Equal((DietPhases.Cut, true), BlockReview.MostOf(phases, Monday.AddDays(10), Monday.AddDays(41)));
+        Assert.Equal(((string?)null, false), BlockReview.MostOf([], Monday, Monday.AddDays(41)));
+    }
+
+    private const string Squat = "barbell-squat";
+    private const string Bench = "barbell-bench-press-medium-grip";
+    private const string Deadlift = "barbell-deadlift";
+
+    private static readonly PlanWorkout UpperWorkout = new(Upper, "Upper", 60, [new PlanExercise(Bench, 3, 6, 10, null, 120)]);
+    private static readonly PlanWorkout LowerWorkout = new(Lower, "Lower", 60, [new PlanExercise(Squat, 3, 6, 10, null, 120), new PlanExercise(Deadlift, 2, 6, 10, null, 120)]);
+
+    /// <summary>
+    /// Sets for each done workout: the bench on upper days and squat and deadlift on lower, each lift's kg from
+    /// <paramref name="kg"/> by lift and week, at the week's planned reps in reserve plus <paramref name="rirOff"/>.
+    /// </summary>
+    private static List<CardSet> Sets(IEnumerable<ReviewSession> sessions, Func<string, int, decimal> kg, int rirOff = 0, int benchSets = 3)
+    {
+        var sets = new List<CardSet>();
+        foreach (var session in sessions.Where(row => row.Status == WorkoutStatuses.Done))
+        {
+            var week = session.Week!.Value;
+            var rir = BlockReview.WeekRir(week, 6, false, true) + rirOff;
+            var lifts = session.PlanWorkoutId == Upper ? new[] { (Bench, benchSets) } : [(Squat, 3), (Deadlift, 2)];
+            foreach (var (lift, count) in lifts)
+            {
+                for (var set = 0; set < count; set++)
+                {
+                    sets.Add(new CardSet(lift, new RecordSet(session.Id, session.Date, SetTypes.Working, true, kg(lift, week), 8, rir, null, null)));
+                }
+            }
+        }
+
+        return sets;
+    }
+
+    private static ReviewInput Input(List<ReviewSession> sessions, List<CardSet> sets, IReadOnlyList<DietPhase>? phases = null, IReadOnlyList<int>? lighterFrom = null)
+    {
+        var facts = BlockReview.Facts(1, sessions, FourDays, lighterFrom ?? [], false, Monday.AddDays(60), Numbers)!;
+        return new ReviewInput(
+            1,
+            facts,
+            FourDays,
+            Experience.Some,
+            sessions,
+            sets,
+            new Dictionary<Guid, PlanWorkout> { [Upper] = UpperWorkout, [Lower] = LowerWorkout },
+            _ => null,
+            phases ?? [],
+            [],
+            null,
+            new ReviewNext(2, null),
+            null);
+    }
+
+    private static BlockReviewView Review(ReviewInput input) =>
+        BlockReview.Review(input, Guid.NewGuid(), null, Splits.UpperLower, Numbers, ExerciseCatalog.Current, _ => ExerciseMeasure.WeightReps);
+
+    [Fact]
+    public void Lifts_compare_the_first_two_weeks_with_the_last_two_working_weeks()
+    {
+        var sessions = Block(1, 6);
+        // Squat and deadlift climb 5 kg a week; the bench holds; the lighter week (6) drops and doesn't count. (The
+        // planned reps in reserve fall from 3 to 1, so a smaller climb at the same reps is about the same est. max.)
+        var sets = Sets(sessions, (lift, week) => week == 6 ? 50 : lift == Bench ? 80 : 100 + (week - 1) * 5m);
+        var review = Review(Input(sessions, sets));
+
+        Assert.Equal(ReviewVerdicts.Worked, review.Verdict);
+        Assert.Equal((3, 2, 1, 0), (review.Judged, review.Up, review.Held, review.Down));
+        var squat = review.Lifts.Single(lift => lift.ExerciseId == Squat);
+        Assert.Equal(ReviewTones.Up, squat.Tone);
+        Assert.True(squat.Main);
+        // Best of weeks 1–2 against best of weeks 4–5, as est. max at 8 reps and the week's reps in reserve.
+        Assert.True(squat.To > squat.From);
+        Assert.Equal(ReviewTones.Held, review.Lifts.Single(lift => lift.ExerciseId == Bench).Tone);
+        Assert.Equal(new ReviewNext(2, null), review.Next);
+        // Every planned working set was done, at the planned reps in reserve.
+        Assert.Equal(1m, review.SetShare);
+        Assert.Equal(review.PlanRir, review.Rir);
+        Assert.Equal((24, 24, 0), (review.Done, review.Planned, review.Skipped));
+    }
+
+    [Fact]
+    public void Holding_on_a_cut_counts_as_up_and_further_from_failure_is_a_tip_when_nothing_moved()
+    {
+        var sessions = Block(1, 6);
+        var held = Sets(sessions, (_, week) => week == 6 ? 50 : 100);
+        var cut = new[] { new DietPhase(DietPhases.Cut, Monday.AddDays(-7), Monday.AddDays(60)) };
+        var onCut = Review(Input(sessions, held, cut));
+        Assert.Equal(ReviewVerdicts.Worked, onCut.Verdict);
+        Assert.Equal(DietPhases.Cut, onCut.Body.Phase);
+        Assert.True(onCut.Body.PhaseAll);
+
+        // Not on a cut, the same lifts didn't move; stopping 2 reps further from failure than planned is the tip.
+        var easy = Sets(sessions, (_, week) => week == 6 ? 50 : 100, rirOff: 2);
+        var flat = Review(Input(sessions, easy));
+        Assert.Equal(ReviewVerdicts.Flat, flat.Verdict);
+        Assert.Equal(ReviewTips.FurtherFromFailure, flat.Tip?.Kind);
+        Assert.Equal(2m, flat.Tip?.Value);
+    }
+
+    [Fact]
+    public void Under_half_done_is_too_little_to_tell_with_fewer_days_as_the_tip()
+    {
+        // Two of the four days a week happened, and none in the last week: 10 of 24.
+        var sessions = Block(1, 6, status: place => place % 4 < 2 && place < 20 ? WorkoutStatuses.Done : WorkoutStatuses.Skipped);
+        var sets = Sets(sessions, (_, week) => 100 + week * 2.5m);
+        var review = Review(Input(sessions, sets));
+        Assert.Equal(ReviewVerdicts.Little, review.Verdict);
+        Assert.Equal((10, 24, 14), (review.Done, review.Planned, review.Skipped));
+        // About 2 days a week happened, of 4.
+        Assert.Equal(new ReviewTip(ReviewTips.FewerDays, Value: 2, Count: 4), review.Tip);
+    }
+
+    [Fact]
+    public void A_muscle_under_its_aim_is_a_tip_with_an_exercise_that_works_it()
+    {
+        var sessions = Block(1, 6);
+        // One bench set a day: chest gets 2 sets a week against an aim of 10–14.
+        var sets = Sets(sessions, (lift, week) => week == 6 ? 50 : 100 + (week - 1) * 5m, benchSets: 1);
+        var review = Review(Input(sessions, sets));
+        Assert.Equal(new VolumeTarget(10, 14), review.Aim);
+        var chest = review.Muscles.Single(muscle => muscle.Muscle == "chest");
+        Assert.True(chest.Under);
+        Assert.Equal(2m, chest.Sets);
+        Assert.True(review.SetShare < 1m);
+        Assert.Equal(ReviewTips.UnderAim, review.Tip?.Kind);
+        Assert.Equal(Bench, review.Tip?.ExerciseId);
+    }
+}
+
+[Collection(ApiCollection.Name)]
+public sealed class BlockReviewEndpointTests(ApiFactory factory)
+{
+    private static readonly DateOnly Monday = new(2026, 11, 2);
+
+    private static object Answers(string goal = "muscle") => new
+    {
+        goal,
+        weekdays = new[] { 0, 1, 3, 4 },
+        minutes = 60,
+        experience = "some",
+        equipment = new[] { "gym" },
+        goEasy = Array.Empty<string>(),
+        timeZone = "UTC",
+    };
+
+    /// <summary>A plan workout done at its place, each of its exercises 3 sets of 8 at <paramref name="kg"/>.</summary>
+    private static async Task Do(HttpClient client, JsonElement workout, int position, DateOnly day, decimal kg, string status = "done")
+    {
+        var sets = status == "done"
+            ? workout.GetProperty("exercises").EnumerateArray()
+                .SelectMany(exercise => Enumerable.Range(0, 3).Select(_ => (object)new
+                {
+                    exerciseId = exercise.GetProperty("exerciseId").GetString(),
+                    block = 0,
+                    type = "working",
+                    kg,
+                    reps = 8,
+                    rir = 2,
+                    doneAt = DateTimeOffset.UtcNow,
+                }))
+                .ToArray()
+            : [];
+        var response = await client.PutAsJsonAsync($"/api/workouts/{Guid.NewGuid()}", new
+        {
+            date = day,
+            timeZone = "UTC",
+            status,
+            planWorkoutId = workout.GetProperty("id").GetGuid(),
+            sequencePosition = position,
+            sets,
+        });
+        Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync());
+    }
+
+    private static JsonElement GymPlan(JsonElement plans) =>
+        plans.GetProperty("plans").EnumerateArray().First(plan => plan.GetProperty("kind").GetString() == "gym");
+
+    [Fact]
+    public async Task A_block_once_over_has_a_review_Up_next_offers_until_it_is_opened()
+    {
+        factory.Clock.UtcNow = new DateTimeOffset(Monday.ToDateTime(new TimeOnly(8, 0)), TimeSpan.Zero);
+        var client = factory.AsUser(TestData.NewUser("block-review"));
+        var made = await (await client.PutAsJsonAsync("/api/plan", Answers())).Content.ReadFromJsonAsync<JsonElement>();
+        var id = made.GetProperty("id").GetGuid();
+        var workouts = made.GetProperty("workouts").EnumerateArray().ToList();
+        var perWeek = 4;
+        var blockWeeks = made.GetProperty("blockWeeks").GetInt32();
+
+        // The whole first block but its last workout, logged by Friday of week 6: lifts climb each week, one skipped.
+        factory.Clock.UtcNow = new DateTimeOffset(Monday.AddDays(39).ToDateTime(new TimeOnly(8, 0)), TimeSpan.Zero);
+        var places = perWeek * blockWeeks;
+        for (var place = 0; place < places - 1; place++)
+        {
+            var week = place / perWeek;
+            var day = Monday.AddDays(week * 7 + new[] { 0, 1, 3, 4 }[place % perWeek]);
+            await Do(client, workouts[place % workouts.Count], place, day, 60 + week * 2.5m, place == 5 ? "skipped" : "done");
+        }
+
+        var running = await client.GetAsync($"/api/plans/{id}/blocks/1/review");
+        Assert.Equal(HttpStatusCode.Conflict, running.StatusCode);
+        Assert.Equal(JsonValueKind.Null, GymPlan(await client.GetFromJsonAsync<JsonElement>("/api/plan")).GetProperty("review").ValueKind);
+
+        // The block's last workout: it's over, and Up next offers its review.
+        await Do(client, workouts[(places - 1) % workouts.Count], places - 1, Monday.AddDays(39), 60 + (blockWeeks - 1) * 2.5m);
+        var due = GymPlan(await client.GetFromJsonAsync<JsonElement>("/api/plan")).GetProperty("review");
+        Assert.Equal(1, due.GetProperty("block").GetInt32());
+
+        var review = await client.GetFromJsonAsync<JsonElement>($"/api/plans/{id}/blocks/1/review");
+        Assert.Equal(due.GetProperty("verdict").GetString(), review.GetProperty("verdict").GetString());
+        Assert.Equal(ReviewVerdicts.Worked, review.GetProperty("verdict").GetString());
+        Assert.Equal(places - 1, review.GetProperty("done").GetInt32());
+        Assert.Equal(1, review.GetProperty("skipped").GetInt32());
+        Assert.Equal(places, review.GetProperty("planned").GetInt32());
+        Assert.Equal(2, review.GetProperty("next").GetProperty("block").GetInt32());
+        Assert.True(review.GetProperty("lifts").GetArrayLength() > 0);
+        Assert.Equal(JsonValueKind.Null, review.GetProperty("answer").ValueKind);
+
+        // History's block has the verdict, not seen yet.
+        var block = (await client.GetFromJsonAsync<JsonElement>($"/api/plans/{id}/history")).GetProperty("blocks")[0];
+        Assert.Equal(ReviewVerdicts.Worked, block.GetProperty("verdict").GetString());
+        Assert.False(block.GetProperty("seen").GetBoolean());
+
+        // Opening it marks it seen: Up next stops offering it. Then the answer is kept.
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PutAsJsonAsync($"/api/plans/{id}/blocks/1/review", new { answer = 3 })).StatusCode);
+        Assert.True((await client.PutAsJsonAsync($"/api/plans/{id}/blocks/1/review", new { answer = (int?)null })).IsSuccessStatusCode);
+        Assert.Equal(JsonValueKind.Null, GymPlan(await client.GetFromJsonAsync<JsonElement>("/api/plan")).GetProperty("review").ValueKind);
+        Assert.True((await client.PutAsJsonAsync($"/api/plans/{id}/blocks/1/review", new { answer = 5 })).IsSuccessStatusCode);
+        Assert.Equal(5, (await client.GetFromJsonAsync<JsonElement>($"/api/plans/{id}/blocks/1/review")).GetProperty("answer").GetInt32());
+        Assert.True((await client.GetFromJsonAsync<JsonElement>($"/api/plans/{id}/history")).GetProperty("blocks")[0].GetProperty("seen").GetBoolean());
+
+        // Someone else's plan isn't there; a block with no workouts isn't either.
+        var other = factory.AsUser(TestData.NewUser("block-review-other"));
+        Assert.Equal(HttpStatusCode.NotFound, (await other.GetAsync($"/api/plans/{id}/blocks/1/review")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await other.PutAsJsonAsync($"/api/plans/{id}/blocks/1/review", new { answer = 5 })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/api/plans/{id}/blocks/2/review")).StatusCode);
+    }
+}
