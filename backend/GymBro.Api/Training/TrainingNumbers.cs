@@ -65,6 +65,32 @@ public sealed record CardSettings(
 public sealed record PhaseSettings(decimal CutBelow, decimal BulkAbove);
 
 /// <summary>
+/// A block's review (docs/training.md → Block review): a lift is up at <see cref="Up"/> or more and down at
+/// <see cref="Down"/> or more the other way, first <see cref="WindowWeeks"/> weeks against the last working ones. It
+/// worked when at least <see cref="UpShare"/> of the <see cref="MainLifts"/> main lifts went up and at most
+/// <see cref="MaxDown"/> dropped (on a cut, holding counts as up); it didn't move when none went up; under
+/// <see cref="MinDone"/> of the workouts done is too little to tell. <see cref="RirGap"/>: reps in reserve this far
+/// from the plan's is worth a tip. Protein is hit at <see cref="ProteinHit"/> of its target, and is a tip when hit
+/// on under <see cref="ProteinShare"/> of the days logged. A muscle <see cref="UnderBy"/> sets a week under its aim
+/// is a tip. Up next offers the review for <see cref="OfferDays"/> after the block ends. <see cref="Tips"/> is the
+/// order tips are tried in; the first that applies is the one shown.
+/// </summary>
+public sealed record ReviewSettings(
+    decimal Up,
+    decimal Down,
+    decimal MinDone,
+    decimal UpShare,
+    int MaxDown,
+    int WindowWeeks,
+    int MainLifts,
+    decimal RirGap,
+    decimal ProteinHit,
+    decimal ProteinShare,
+    decimal UnderBy,
+    int OfferDays,
+    IReadOnlyList<string> Tips);
+
+/// <summary>
 /// Every threshold the workout numbers use, from <c>shared/training-numbers.json</c>, which the app reads too, so the
 /// phone and the API can't disagree and a value changes without a change to the rules. Pass another instance in tests.
 /// </summary>
@@ -79,7 +105,8 @@ public sealed record TrainingNumbers(
     WeeksOnSettings WeeksOn,
     EaseBackSettings EaseBack,
     IReadOnlyDictionary<string, decimal> BodyWeightShares,
-    CardSettings Card)
+    CardSettings Card,
+    ReviewSettings Review)
 {
     public const string File = "training-numbers.json";
 

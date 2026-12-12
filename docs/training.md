@@ -207,6 +207,18 @@ Step A, PR 5: the Add a plan sheet, and Cardio and Mobility plans made from scra
 - **API.** `PUT /api/plan` with `kind` `cardio` or `mobility`, `name`, `weekdays`, `log` and `workouts` (`id`, `name`, `minutes`). Every save is a version (reason `answers`). No migration: `kind`, `name` and `log` came with PR 1, and the workouts' `sessionMinutes` with PR 4.
 - **Left for later.** A cardio workout's own targets (distance, pace, zones) and Hybrid's own builder beyond Hyrox are step B and after.
 
+## Block review (step F, agreed 2026-12-12)
+
+"Did the plan work", a block at a time. Researched first: other apps recap by the calendar (Boostcamp's weekly report, Hevy's monthly and yearly) or explain a week's changes (JEFIT's adaptive mesocycle, RP's deloads); none judges a block against its plan alongside body weight and food. Mocked (`/mock-block-review`) with these recommendations, approved 2026-12-12:
+
+- **A verdict from clear rules.** A lift is up at +2.5% est. max or more and down at −2.5% or less, its best in the first two weeks against the last two working weeks. It worked when at least half the main lifts went up and at most one dropped; on a cut, holding counts as up. It didn't move when none went up. Too little to tell under half the workouts done. Every number is in `shared/training-numbers.json` → `review` (`ReviewSettings`), so a setting changes values, not logic.
+- **One optional question**, "How was this block?" (Too easy, About right, Too much: 1, 5, 10 as effort), kept with the block for step B (priorities) to read.
+- **One tip at most**, from a rule (`review.tips` orders them), never changing the plan by itself.
+- **Three PRs.** F1 the server: the rules, the review endpoint and the answer (built 2026-12-12). F2 the review sheet and its ways in: a card on Workout done after a block's last workout, a line in Up next until it's opened, and each block in the plan's History. F3 Cardio and Mobility plans reviewed every 6 weeks, and Hybrid's station and run times (mocked first).
+- **Later, not F:** plan and block bands on the charts, and planned against done in This week (idea issues).
+- **Main lifts** are the five heaviest done in the block: the big compound lifts carry the most weight, and a plan's own order differs by split. Body-weight moves count as Home's chart does (a share of the trend weight).
+- **Over** is read from the stamps, so it needs no new table: a later block has a workout, the plan ended (judged on the working weeks reached), or every place was done or skipped. Opening the review is a `review` event; Up next offers it for 14 days after the block's last week.
+
 ## Workout numbers (agreed 2026-12-03)
 
 The numbers behind #257 (strength, 1RM, totals), #260 (a richer Workout done) and a new Home card. They are built in steps, each on the last: (1) the numbers, (2) an exercise page, (3) Workout done, (4) the Home card. Step 1 has no screens of its own.

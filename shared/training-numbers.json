@@ -55,6 +55,21 @@
     "push-up-wide": 0.64,
     "push-ups-close-triceps-position": 0.64
   },
+  "review": {
+    "up": 0.025,
+    "down": 0.025,
+    "minDone": 0.5,
+    "upShare": 0.5,
+    "maxDown": 1,
+    "windowWeeks": 2,
+    "mainLifts": 5,
+    "rirGap": 1,
+    "proteinHit": 0.9,
+    "proteinShare": 0.6,
+    "underBy": 2,
+    "offerDays": 14,
+    "tips": ["fewerDays", "furtherFromFailure", "closerToFailure", "dropMissed", "underAim", "protein"]
+  },
   "card": {
     "bigThree": ["barbell-squat", "barbell-bench-press-medium-grip", "barbell-deadlift"],
     "lines": 3,
