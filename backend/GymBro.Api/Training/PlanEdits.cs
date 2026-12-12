@@ -88,10 +88,16 @@ public static class PlanEdits
         return trimmed.Length is 0 or > MaxName ? (null, BadName) : (trimmed, null);
     }
 
-    /// <summary>The exercises to store, or what's wrong with them.</summary>
-    public static (IReadOnlyList<PlanExercise>? Exercises, string? Error) Check(PlanWorkoutRequest request, ExerciseLibrary library)
+    /// <summary>The exercises to store, or what's wrong with them. <paramref name="mayBeEmpty"/>: none is fine.</summary>
+    public static (IReadOnlyList<PlanExercise>? Exercises, string? Error) Check(PlanWorkoutRequest request, ExerciseLibrary library, bool mayBeEmpty = false)
     {
         var items = request.Exercises ?? [];
+        // A Cardio or Mobility workout can be just its name and usual time.
+        if (items.Count == 0 && mayBeEmpty)
+        {
+            return ([], null);
+        }
+
         if (items.Count == 0)
         {
             return (null, NoExercises);

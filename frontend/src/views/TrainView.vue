@@ -7,7 +7,7 @@ import TrainBadge from "../components/TrainBadge.vue";
 import UpNextPlan from "../components/UpNextPlan.vue";
 import { todayInZone } from "../lib/dates";
 import { EXERCISE_AREAS } from "../lib/exercises";
-import { PLAN_KINDS, planLine, planName, projectDays, upNext } from "../lib/plan";
+import { doneThisWeek, PLAN_KINDS, planLine, planName, projectDays, upNext, whereLine } from "../lib/plan";
 import { kindIcon, pastNames } from "../lib/planHistory";
 import { behindNames, planBehindLine, plansBehind, usingLine } from "../lib/training";
 import { DONE_ALREADY, lastWorkout, repeatName, startText, trainCards, weekDiscs } from "../lib/train";
@@ -20,7 +20,7 @@ import { training } from "../state/training";
 import { deviceTimeZone } from "../state/profile";
 import { trainingDays } from "../state/trainingDays";
 import { loadHistory, newPast, openPast, quickStart, readyQuickAdd, repeatWorkout, workout, workoutHistory } from "../state/workout";
-import { openExercises, openImport, openPastPlans, openPlan, openPlans, openPlanUpdate, openPlanView, openTraining, openWorkout, toastError } from "../ui";
+import { openExercises, openImport, openPastPlans, openPlanAdd, openPlans, openPlanUpdate, openPlanView, openTraining, openWorkout, toastError } from "../ui";
 
 // Training (docs/training.md): start or resume a workout, the plan and the history. The exercise library is its own
 // sheet behind the search button; the list still loads here, for the names on the plan and in history.
@@ -93,7 +93,12 @@ const upNexts = computed(() => {
     const doneToday = workoutHistory.rows.some((row) => row.planWorkoutId != null && ids.has(row.planWorkoutId) && row.date === today.value)
       || workout.pending.some((draft) => draft.plan && ids.has(draft.plan.workoutId) && draft.date === today.value);
     const coming = projectDays(current, next, today.value, doneToday, current.weekdays.length);
-    return [{ plan: current, next, coming, day: coming[0]?.date ?? null }];
+    // A plan without blocks (Cardio, Mobility) counts its week instead: done from the history and waiting to send.
+    const weekDone = doneThisWeek(ids, [
+      ...workoutHistory.rows,
+      ...workout.pending.flatMap((draft) => (draft.plan ? [{ date: draft.date, planWorkoutId: draft.plan.workoutId }] : [])),
+    ], today.value);
+    return [{ plan: current, next, coming, day: coming[0]?.date ?? null, weekDone }];
   });
   return rows.sort((a, b) => (a.day ?? "9999") < (b.day ?? "9999") ? -1 : (a.day ?? "9999") > (b.day ?? "9999") ? 1 : 0);
 });
@@ -124,10 +129,10 @@ const weekSpan = computed(() => {
   const end = SPAN_DAY.format(new Date(`${last.date}T12:00:00`));
   return first.date.slice(0, 7) === last.date.slice(0, 7) ? `${first.number} – ${end}` : `${SPAN_DAY.format(new Date(`${first.date}T12:00:00`))} – ${end}`;
 });
-/** "Block 1 · week 2 of 6 · Upper B next" on Your plans. */
+/** "Block 1 · week 2 of 6 · Upper B next" on Your plans; "Week 3 · Run next" for a plan without blocks. */
 const whereOf = (id: string) => {
   const row = upNexts.value.find((item) => item.plan.id === id);
-  return row ? `Block ${row.next.block} · week ${row.next.week} of ${row.plan.blockWeeks} · ${row.next.workout.name} next` : "";
+  return row ? whereLine(row.plan, row.next) : "";
 };
 
 // History: the last year, five rows and the rest scrolling in the card. Finished workouts still waiting to send show first.
@@ -220,7 +225,7 @@ function logPast() {
       <ul class="list nrows">
         <UpNextPlan
           v-for="row in upNexts" :key="row.plan.id"
-          :plan="row.plan" :next="row.next" :day="row.day" :today="today" :several="several"
+          :plan="row.plan" :next="row.next" :day="row.day" :today="today" :several="several" :week-done="row.weekDone"
           :asking="asker?.plan.id === row.plan.id" :waiting-on="waitingOn(row.plan.id)"
         />
       </ul>
@@ -230,7 +235,7 @@ function logPast() {
     <section v-if="plan.plans.length" class="card" aria-labelledby="plans-title" data-plan-card>
       <div class="chead">
         <h2 id="plans-title" class="section-title c2 grow">Your plans</h2>
-        <button type="button" class="btn sm secondary t-label" aria-label="Add a plan" data-plan-add @click="openPlan()"><Icon name="plus" :size="14" /> Add</button>
+        <button type="button" class="btn sm secondary t-label" aria-label="Add a plan" data-plan-add @click="openPlanAdd()"><Icon name="plus" :size="14" /> Add</button>
       </div>
       <ul class="list prows">
         <li v-for="item in plan.plans" :key="item.id">
@@ -260,11 +265,11 @@ function logPast() {
     <div v-else-if="cards.makePlan" class="card prompt startcard" data-plan-card>
       <div class="row startrow">
         <span class="tdisc" aria-hidden="true"><Icon name="layers" :size="18" /></span>
-        <button type="button" class="ptext col grow" @click="openPlan()">
+        <button type="button" class="ptext col grow" @click="openPlanAdd()">
           <span class="t-bodys">Make a plan</span>
           <span class="t-capn c2">Workouts for your week that get harder week by week</span>
         </button>
-        <button type="button" class="btn sm primary t-label" data-see-plan @click="openPlan()">Make one</button>
+        <button type="button" class="btn sm primary t-label" data-see-plan @click="openPlanAdd()">Make one</button>
       </div>
       <button v-if="pastPlans.rows.length" type="button" class="row startrow donerow prow" data-past-plans @click="openPastPlans">
         <span class="tdisc" aria-hidden="true"><Icon name="clock" :size="18" /></span>

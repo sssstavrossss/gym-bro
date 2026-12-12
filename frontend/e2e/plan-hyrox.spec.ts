@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { openPlanView } from "./planView";
+import { addPlan, openPlanView } from "./planView";
 import { setRow } from "./dial";
 import { closeMenu, dragMode, exerciseMenu } from "./timeline";
 
@@ -46,10 +46,9 @@ test("a Hyrox plan: strength days between station circuits and runs, and Station
   const oid = await setup(page);
   await page.goto("/train");
 
-  await page.locator("[data-see-plan]").click();
-  const sheet = page.getByRole("dialog", { name: "New plan" });
-  await settled(sheet);
-  await sheet.getByRole("radiogroup", { name: "Goal" }).getByRole("radio", { name: "Hyrox" }).click();
+  // Add a plan: Hybrid builds a Hyrox plan, with no goal to pick.
+  const sheet = await addPlan(page, page.locator("[data-see-plan]"), "Hybrid");
+  await expect(sheet.getByRole("radiogroup", { name: "Goal" })).toHaveCount(0);
   await expect(sheet.locator("[data-plan-new-workout]")).toHaveText([/^Strength A/, /^Stations A/, /^Runs A/, /^Strength B/, /^Stations B/, /^Runs B/]);
   // Three days take the first three; the rest come the week after.
   await expect(sheet.locator('[data-plan-new-workout="Strength B"]')).toContainText("From week 2");

@@ -1,5 +1,5 @@
 import { markRaw, reactive } from "vue";
-import { ApiError, deletePastPlan, deletePlan, deletePlanLighter, deletePlanReturn, getPastPlans, getPlanHistory, getPlans, postPlanAgain, putPlan, putPlanLighter, putPlanLog, putPlanReturn, putPlanWorkout } from "../api";
+import { ApiError, deletePastPlan, deletePlan, deletePlanLighter, deletePlanReturn, getPastPlans, getPlanHistory, getPlans, postPlanAgain, putPlan, putPlanLighter, putPlanLog, putPlanReturn, putPlanWorkout, putScratchPlan, type ScratchPlanBody } from "../api";
 import type { PastPlan, PlanHistory } from "../lib/planHistory";
 import { defaultAnswers, kindOfPlan, sortPlans, withSaved, type Plan, type PlanAnswers, type PlanExercise, type PlanGoal, type PlanReturn } from "../lib/plan";
 import { trainingFrom } from "../lib/training";
@@ -67,6 +67,27 @@ export async function savePlan(answers: PlanAnswers, planId: string | null, star
     if (startOver || plan.plans.length < before + (planId ? 0 : 1)) void loadPastPlans();
     // The server keeps the answers as Your training, for the next plan.
     if (profile.saved) profile.saved = { ...profile.saved, training: trainingFrom(answers) };
+    return null;
+  } catch (error) {
+    return error instanceof ApiError ? error.message : PLAN_OFFLINE;
+  } finally {
+    plan.saving = false;
+  }
+}
+
+/**
+ * Makes a Cardio or Mobility plan (`planId` null) or changes that one (docs/training.md → Cardio and Mobility plans).
+ * One of its kind it takes over from moves to Past plans. Returns null when saved, else what went wrong.
+ */
+export async function saveScratchPlan(body: ScratchPlanBody, planId: string | null): Promise<string | null> {
+  if (plan.saving) return null;
+  plan.saving = true;
+  try {
+    const before = plan.plans.length;
+    const saved = markRaw(await putScratchPlan(body, deviceTimeZone(), planId));
+    plan.plans = withSaved(plan.plans, saved);
+    plan.state = "ready";
+    if (plan.plans.length < before + (planId ? 0 : 1)) void loadPastPlans();
     return null;
   } catch (error) {
     return error instanceof ApiError ? error.message : PLAN_OFFLINE;

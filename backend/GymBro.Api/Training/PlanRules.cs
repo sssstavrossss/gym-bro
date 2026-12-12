@@ -147,6 +147,22 @@ public sealed class PlanRequest
 
     /// <summary>The person's time zone, so a new plan starts on their today.</summary>
     public string? TimeZone { get; set; }
+
+    /// <summary>
+    /// What it's for (<see cref="PlanKinds"/>). Cardio or Mobility makes the plan from scratch with <see cref="Name"/>,
+    /// <see cref="Log"/> and <see cref="Workouts"/> (<see cref="ScratchPlans"/>), and the other answers aren't asked.
+    /// Gym or Hybrid picks Your own's kind; null keeps the plan's, or follows the split.
+    /// </summary>
+    public string? Kind { get; set; }
+
+    /// <summary>A Cardio or Mobility plan's own name; empty takes the kind's ("Cardio").</summary>
+    public string? Name { get; set; }
+
+    /// <summary>What a Cardio or Mobility plan logs (<see cref="PlanLogs"/>). Null is just the session.</summary>
+    public string? Log { get; set; }
+
+    /// <summary>A Cardio or Mobility plan's workouts, one a day in order.</summary>
+    public List<ScratchWorkoutRequest>? Workouts { get; set; }
 }
 
 /// <summary>Checked answers, ready for the generator.</summary>

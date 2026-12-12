@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { openPlanView, editPlan } from "./planView";
+import { addPlan, openPlanView, editPlan } from "./planView";
 
 function headers(oid: string) {
   return { "X-Test-Oid": oid, "X-Test-Name": "Test User", "Content-Type": "application/json" };
@@ -59,9 +59,8 @@ test("A plan: answer the questions, see the preview, create it, edit it and end 
 
   // Make one: goal and days in the sheet, then the plan before it starts, with its week and each workout's days.
   // Three days make a full-body plan, a fourth makes it Upper / Lower.
-  await make.getByRole("button", { name: "Make one" }).click();
-  const sheet = page.getByRole("dialog", { name: "New plan" });
-  await settled(sheet);
+  // Make one opens Add a plan: Gym, Build it for me.
+  const sheet = await addPlan(page, make.getByRole("button", { name: "Make one" }));
   const preview = sheet.locator("[data-plan-preview]");
   await expect(preview).toContainText("Full body");
   await sheet.getByRole("button", { name: "Thursday" }).click();

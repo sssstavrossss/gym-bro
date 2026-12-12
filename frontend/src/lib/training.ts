@@ -1,6 +1,6 @@
 // Your training (README → Your training): the answers every new plan starts from, saved on the account.
 // The goal and the days stay with each plan.
-import { answersOf, defaultAnswers, EQUIPMENT, EXPERIENCES, JOINTS, type EquipmentPreset, type Experience, type Joint, type Plan, type PlanAnswers } from "./plan";
+import { answersOf, defaultAnswers, EQUIPMENT, EXPERIENCES, JOINTS, scratchKind, type EquipmentPreset, type Experience, type Joint, type Plan, type PlanAnswers } from "./plan";
 
 export interface TrainingSettings {
   minutes: number;
@@ -88,6 +88,8 @@ export function planBehindLine(changes: readonly TrainingChange[], name: string 
 /** The plans made from older answers than Your training's now, in their order, each with what changed. */
 export function plansBehind<T extends Plan>(plans: readonly T[], now: TrainingSettings): { plan: T; changes: TrainingChange[] }[] {
   return plans.flatMap((plan) => {
+    // A Cardio or Mobility plan isn't made from Your training.
+    if (scratchKind(plan.kind)) return [];
     const changes = trainingChanges(trainingFrom(answersOf(plan)), now);
     return changes.length ? [{ plan, changes }] : [];
   });

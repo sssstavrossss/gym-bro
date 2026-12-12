@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { openPlanView, editPlan } from "./planView";
+import { addPlan, openPlanView, editPlan } from "./planView";
 
 function headers(oid: string) {
   return { "X-Test-Oid": oid, "X-Test-Name": "Test User", "Content-Type": "application/json" };
@@ -42,10 +42,8 @@ test("Build your own: empty workouts in turn, fill and rename one, and fewer day
   await setup(page);
   await page.goto("/train");
 
-  await page.locator("[data-see-plan]").click();
-  const setupSheet = page.getByRole("dialog", { name: "New plan" });
-  await settled(setupSheet);
-  await setupSheet.locator("[data-build-own]").click();
+  // Add a plan: Gym, Start from scratch.
+  const setupSheet = await addPlan(page, page.locator("[data-see-plan]"), "Gym", "own");
   await expect(setupSheet.locator("[data-build-own]")).toHaveCount(0);
   await expect(setupSheet.locator("[data-plan-preview]")).toContainText("Your own");
   await expect(setupSheet.locator("[data-plan-new-workout]")).toHaveCount(3);

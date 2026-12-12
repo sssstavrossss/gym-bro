@@ -95,7 +95,8 @@ public static class Mobility
     /// </summary>
     public static bool Follow(Data.TrainingPlan plan, TrainingSettings training, ExerciseLibrary library)
     {
-        if (plan.WarmUp == training.WarmUp && plan.CoolDown == training.CoolDown)
+        // A Cardio or Mobility plan isn't made from Your training.
+        if (PlanKinds.Scratch(plan.Kind) || (plan.WarmUp == training.WarmUp && plan.CoolDown == training.CoolDown))
         {
             return false;
         }
@@ -106,6 +107,43 @@ public static class Mobility
         plan.Workouts = PlanWorkouts.Serialize([.. PlanWorkouts.Parse(plan.Workouts).Select(item => Attach(item, answers, library))]);
         return true;
     }
+
+    /// <summary>
+    /// A Mobility plan's workout on Every set (docs/training.md, Cardio and Mobility plans): held stretches for the whole
+    /// body, fitted to its usual time. Lower and upper body take turns; a long workout holds each one more than once.
+    /// </summary>
+    public static IReadOnlyList<PlanExercise> Session(int minutes, string experience, IReadOnlyList<string> goEasy, ExerciseLibrary library)
+    {
+        var answers = new PlanAnswers(PlanGoals.Fitness, [0], PlanRules.MinMinutes, experience, [], goEasy, false, Splits.Custom);
+        var holds = FullBody
+            .Select(id => Stretches.First(move => move.Id == id))
+            .Where(move => Fits(move, answers, library))
+            .ToList();
+        if (holds.Count == 0)
+        {
+            return [];
+        }
+
+        var hold = HoldSeconds(experience);
+        var count = Math.Max(1, minutes * 60 / (hold + Transition));
+        if (count <= holds.Count)
+        {
+            return [.. holds.Take(count).Select(move => new PlanExercise(move.Id, 1, null, null, hold, 0))];
+        }
+
+        var sets = Math.Min(PlanEdits.MaxSets, (int)Math.Round(count / (double)holds.Count));
+        return [.. holds.Select(move => new PlanExercise(move.Id, sets, null, null, hold, Transition))];
+    }
+
+    /// <summary>A whole-body order for <see cref="Session"/>: lower and upper body in turn, one muscle at a time.</summary>
+    private static readonly string[] FullBody =
+    [
+        "standing-hip-flexors", "chest-and-front-of-shoulder-stretch", "hamstring-stretch", "upper-back-stretch",
+        "knee-across-the-body", "one-arm-against-wall", "standing-gastrocnemius-calf-stretch", "triceps-stretch",
+        "on-your-side-quad-stretch", "shoulder-stretch", "side-lying-groin-stretch", "standing-lateral-stretch",
+        "childs-pose", "standing-biceps-stretch", "seated-floor-hamstring-stretch", "kneeling-forearm-stretch",
+        "hug-knees-to-chest", "elbows-back", "calf-stretch-hands-against-wall", "side-lying-floor-stretch", "one-knee-to-chest",
+    ];
 
     /// <summary>
     /// The warm-up: moves for the parts the workout trains. Mostly upper body takes the upper-body moves, mostly lower

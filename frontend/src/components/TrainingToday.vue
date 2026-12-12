@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import Icon from "./Icon.vue";
 import { todayInZone } from "../lib/dates";
 import { setsLabel } from "../lib/format";
-import { dayLabel, kindOfPlan, planBadgeKind, planName, projectDays, upNext, weekLine, workoutLine, type PlanKindId, type UpNext } from "../lib/plan";
+import { dayLabel, doneThisWeek, emptyScratch, kindOfPlan, placeLine, planBadgeKind, planName, projectDays, upNext, usualLine, workoutLine, type PlanKindId, type UpNext } from "../lib/plan";
 import { KIND_ICONS } from "../lib/trainingDays";
 import { workoutStatus } from "../lib/workout";
 import { effortName, logsSession, sessionLine, sessionMinutes } from "../lib/workoutLog";
@@ -31,6 +31,8 @@ interface PlanToday {
   name: string;
   kind: PlanKindId;
   blockWeeks: number;
+  /** "Week 2 of 6 · 3 reps in reserve", or for a plan without blocks "1 of 2 this week". */
+  place: string;
   next: UpNext;
   /** The next workout logs just the session (docs/training.md → Logging and links): Log it, not Start. */
   session: boolean;
@@ -51,7 +53,12 @@ const plans = computed<PlanToday[]>(() => {
     const coming = projectDays(current, next, today.value, !!done, 1)[0] ?? null;
     const state = done ? "done" : coming?.date === today.value ? "today" : "rest";
     const session = logsSession(current, next);
-    return [{ id: current.id, name: planName(current), kind: kindOfPlan(current), blockWeeks: current.blockWeeks, next, session, done, coming, state } satisfies PlanToday];
+    const weekDone = doneThisWeek(ids, [
+      ...workoutHistory.rows,
+      ...workout.pending.flatMap((draft) => (draft.plan ? [{ date: draft.date, planWorkoutId: draft.plan.workoutId }] : [])),
+    ], today.value);
+    const place = placeLine(current, next, weekDone);
+    return [{ id: current.id, name: planName(current), kind: kindOfPlan(current), blockWeeks: current.blockWeeks, place, next, session, done, coming, state } satisfies PlanToday];
   });
 });
 
@@ -116,11 +123,11 @@ function start(item: PlanToday) {
         <span class="tdisc" aria-hidden="true"><Icon :name="KIND_ICONS[planBadgeKind(item.kind)]" :size="18" :sw="2.2" /></span>
         <span class="col grow ttext">
           <span class="t-bodys">{{ item.next.workout.name }}</span>
-          <span class="t-capn c2">{{ item.session ? sessionLine(item.next.workout) : workoutLine(item.next.workout) }}</span>
-          <span class="t-capn c2">{{ several ? `${item.name} · ` : "" }}{{ weekLine(item.next, item.blockWeeks) }}</span>
+          <span class="t-capn c2">{{ item.session ? sessionLine(item.next.workout) : emptyScratch(item.kind, item.next.workout) ? usualLine(item.next.workout) : workoutLine(item.next.workout) }}</span>
+          <span class="t-capn c2">{{ several ? `${item.name} · ` : "" }}{{ item.place }}</span>
         </span>
         <button v-if="item.session" type="button" class="btn sm primary t-label" :aria-label="`Log ${item.next.workout.name}`" data-today-log @click="start(item)"><Icon name="check" :size="14" /> Log it</button>
-        <button v-else-if="!item.next.workout.exercises.length" type="button" class="btn sm primary t-label" :aria-label="`Add exercises to ${item.next.workout.name}`" @click="openPlanWorkout(item.next.workout.id)"><Icon name="plus" :size="14" /> Add</button>
+        <button v-else-if="!item.next.workout.exercises.length && !emptyScratch(item.kind, item.next.workout)" type="button" class="btn sm primary t-label" :aria-label="`Add exercises to ${item.next.workout.name}`" @click="openPlanWorkout(item.next.workout.id)"><Icon name="plus" :size="14" /> Add</button>
         <button v-else type="button" class="btn sm primary t-label" :aria-label="`Start ${item.next.workout.name}`" @click="start(item)"><Icon name="play" :size="14" /> Start</button>
       </template>
     </div>

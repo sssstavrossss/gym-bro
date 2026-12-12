@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { editPlan } from "./planView";
+import { addPlan, editPlan } from "./planView";
 
 function headers(oid: string) {
   return { "X-Test-Oid": oid, "X-Test-Name": "Test User", "Content-Type": "application/json" };
@@ -80,9 +80,7 @@ test("Your training: set in Settings, kept on the account, and a new plan starts
   // A new plan starts from it.
   await page.goto("/train");
   await expect(page.locator("[data-training-card]")).toContainText("Dumbbells · 45 min · New to training");
-  await page.locator("[data-see-plan]").click();
-  const planSheet = page.getByRole("dialog", { name: "New plan" });
-  await settled(planSheet);
+  const planSheet = await addPlan(page, page.locator("[data-see-plan]"));
   await expect(planSheet.locator('[data-plan-new-workout="Full body A"]')).toContainText("+ 3 min warm-up");
   await planSheet.locator("[data-plan-save]").click();
   await expect(planSheet).toBeHidden();
