@@ -6,10 +6,11 @@ import { setsLabel } from "../lib/format";
 import { dayLabel, kindOfPlan, planBadgeKind, planName, projectDays, upNext, weekLine, workoutLine, type PlanKindId, type UpNext } from "../lib/plan";
 import { KIND_ICONS } from "../lib/trainingDays";
 import { workoutStatus } from "../lib/workout";
+import { effortName, logsSession, sessionLine, sessionMinutes } from "../lib/workoutLog";
 import { loadPlan, plan } from "../state/plan";
 import { deviceTimeZone } from "../state/profile";
 import { loadHistory, startPlanWorkout, workout, workoutHistory } from "../state/workout";
-import { openPlanWorkout, openWorkout } from "../ui";
+import { openPlanWorkout, openSessionLog, openWorkout } from "../ui";
 
 // Today's training card (docs/training.md, phase 3; Settings → Home sections → Training). It shows the
 // workout in progress, or a row per plan with a workout today (to start, or done or skipped) and a line for each
@@ -31,6 +32,8 @@ interface PlanToday {
   kind: PlanKindId;
   blockWeeks: number;
   next: UpNext;
+  /** The next workout logs just the session (docs/training.md → Logging and links): Log it, not Start. */
+  session: boolean;
   /** The plan workout done or skipped today, newest first: from the history, or waiting to send. */
   done: { name: string; skipped: boolean; line: string } | null;
   coming: { date: string; workout: { name: string } } | null;
@@ -47,7 +50,8 @@ const plans = computed<PlanToday[]>(() => {
     const done = doneOf(ids);
     const coming = projectDays(current, next, today.value, !!done, 1)[0] ?? null;
     const state = done ? "done" : coming?.date === today.value ? "today" : "rest";
-    return [{ id: current.id, name: planName(current), kind: kindOfPlan(current), blockWeeks: current.blockWeeks, next, done, coming, state } satisfies PlanToday];
+    const session = logsSession(current, next);
+    return [{ id: current.id, name: planName(current), kind: kindOfPlan(current), blockWeeks: current.blockWeeks, next, session, done, coming, state } satisfies PlanToday];
   });
 });
 
@@ -57,7 +61,7 @@ function doneOf(ids: ReadonlySet<string>): PlanToday["done"] {
   const row = workoutHistory.rows.find((item) => item.planWorkoutId != null && ids.has(item.planWorkoutId) && item.date === today.value);
   if (!row) return null;
   const minutes = row.startedAt && row.endedAt ? Math.round((Date.parse(row.endedAt) - Date.parse(row.startedAt)) / 60_000) : null;
-  const line = [minutes != null ? `${minutes} min` : "", setsLabel(row.sets)].filter(Boolean).join(" · ");
+  const line = [minutes != null ? `${minutes} min` : "", row.sets ? setsLabel(row.sets) : "just the session", effortName(row.effort)].filter(Boolean).join(" · ");
   return { name: row.name ?? "Workout", skipped: row.status === "skipped", line };
 }
 
@@ -78,8 +82,12 @@ const state = computed(() => {
   return soonest.value ? "rest" : "none";
 });
 
-function start(next: UpNext) {
-  if (!workout.active) startPlanWorkout(next);
+function start(item: PlanToday) {
+  if (item.session) {
+    openSessionLog(item.id);
+    return;
+  }
+  if (!workout.active) startPlanWorkout(item.next);
   openWorkout();
 }
 </script>
@@ -108,11 +116,12 @@ function start(next: UpNext) {
         <span class="tdisc" aria-hidden="true"><Icon :name="KIND_ICONS[planBadgeKind(item.kind)]" :size="18" :sw="2.2" /></span>
         <span class="col grow ttext">
           <span class="t-bodys">{{ item.next.workout.name }}</span>
-          <span class="t-capn c2">{{ workoutLine(item.next.workout) }}</span>
+          <span class="t-capn c2">{{ item.session ? sessionLine(item.next.workout) : workoutLine(item.next.workout) }}</span>
           <span class="t-capn c2">{{ several ? `${item.name} · ` : "" }}{{ weekLine(item.next, item.blockWeeks) }}</span>
         </span>
-        <button v-if="!item.next.workout.exercises.length" type="button" class="btn sm primary t-label" :aria-label="`Add exercises to ${item.next.workout.name}`" @click="openPlanWorkout(item.next.workout.id)"><Icon name="plus" :size="14" /> Add</button>
-        <button v-else type="button" class="btn sm primary t-label" :aria-label="`Start ${item.next.workout.name}`" @click="start(item.next)"><Icon name="play" :size="14" /> Start</button>
+        <button v-if="item.session" type="button" class="btn sm primary t-label" :aria-label="`Log ${item.next.workout.name}`" data-today-log @click="start(item)"><Icon name="check" :size="14" /> Log it</button>
+        <button v-else-if="!item.next.workout.exercises.length" type="button" class="btn sm primary t-label" :aria-label="`Add exercises to ${item.next.workout.name}`" @click="openPlanWorkout(item.next.workout.id)"><Icon name="plus" :size="14" /> Add</button>
+        <button v-else type="button" class="btn sm primary t-label" :aria-label="`Start ${item.next.workout.name}`" @click="start(item)"><Icon name="play" :size="14" /> Start</button>
       </template>
     </div>
     <span v-for="item in resting" :key="item.id" class="t-capn c3 restl" data-today-rest>{{ restLine(item) }}</span>
@@ -122,9 +131,9 @@ function start(next: UpNext) {
     <span class="tdisc rest" aria-hidden="true"><Icon :name="KIND_ICONS[planBadgeKind(soonest.kind)]" :size="18" :sw="2.2" /></span>
     <span class="col grow ttext">
       <span class="t-bodys">Rest day</span>
-      <span class="t-capn c2">{{ several ? restLine(soonest) : nextText(soonest) }} · ~{{ soonest.next.workout.minutes }} min</span>
+      <span class="t-capn c2">{{ several ? restLine(soonest) : nextText(soonest) }} · ~{{ soonest.session ? sessionMinutes(soonest.next.workout) : soonest.next.workout.minutes }} min</span>
     </span>
-    <button type="button" class="btn sm secondary t-label" :aria-label="`Train anyway: start ${soonest.next.workout.name}`" @click="start(soonest.next)">Train anyway</button>
+    <button type="button" class="btn sm secondary t-label" :aria-label="`Train anyway: start ${soonest.next.workout.name}`" @click="start(soonest)">Train anyway</button>
   </section>
 </template>
 

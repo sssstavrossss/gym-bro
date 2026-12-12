@@ -95,6 +95,8 @@ export const ui = reactive({
   planAfresh: false,
   /** The active plan the plan sheet changes (Edit plan, Update plan, Make a new plan); null makes a new one beside the others. */
   planEditId: null as string | null,
+  /** The plan whose next workout Log it is logging (components/SessionLogSheet.vue). */
+  sessionLogPlanId: null as string | null,
   /** The plan workout open in the editor (components/PlanWorkoutSheet.vue). */
   planWorkoutId: null as string | null,
   /** The plan open in its sheet (components/PlanViewSheet.vue): an active or past plan's id (null: the first active plan). */
@@ -355,6 +357,12 @@ export function openImport(): void {
 export function closeImport(): void {
   if (ui.importOver) ui.importOver = false;
   else closeSheet();
+}
+
+/** Log it: the plan's next workout, just the session (docs/training.md, Logging and links). */
+export function openSessionLog(planId: string): void {
+  ui.sessionLogPlanId = planId;
+  ui.sheet = "session-log";
 }
 
 /** Edit one of the plan's workouts by hand. From the plan's sheet (`fromView`), Back and saving go back to it. */

@@ -28,6 +28,16 @@ public sealed class WorkoutSession
 
     public string? Notes { get; set; }
 
+    /// <summary>How it felt (<see cref="Training.WorkoutEfforts"/>): 1 easy, 5 steady, 10 hard, or null for not said.</summary>
+    public short? Effort { get; set; }
+
+    /// <summary>
+    /// The answer to "Count it for a plan?" for a workout done outside every plan (<see cref="Training.PlanLinks"/>):
+    /// "instead" (counted as the plan's next workout, so it's a plan workout now), "extra" (counted in
+    /// <see cref="PlanId"/>'s totals) or "none". Null when not answered, and for a workout started from a plan.
+    /// </summary>
+    public string? PlanLink { get; set; }
+
     /// <summary>The plan workout it came from. Plans arrive in phase 3, so this is null until then.</summary>
     public Guid? PlanWorkoutId { get; set; }
 

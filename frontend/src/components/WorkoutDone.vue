@@ -2,6 +2,8 @@
 import { computed, onMounted, ref } from "vue";
 import Bar from "./Bar.vue";
 import Icon from "./Icon.vue";
+import PlanOffer from "./PlanOffer.vue";
+import WorkoutFeel from "./WorkoutFeel.vue";
 import { getMuscles, getTrainingWeeks, type MusclesResponse, type TrainingWeeksResponse } from "../api";
 import { todayInZone } from "../lib/dates";
 import { muscleLabel } from "../lib/exercises";
@@ -125,6 +127,10 @@ const food = computed(() => {
     <p v-for="item in scores" :key="item.key" class="t-label m0" data-summary-score>{{ item.line }}</p>
     <p v-if="waiting" class="t-label c2 m0" role="status">Saved on this phone. It goes to your account when you're back online.</p>
 
+    <!-- How it felt and a note, and for a workout off the plans, Count it for a plan (docs/training.md, Logging and links). -->
+    <WorkoutFeel :draft="draft" />
+    <PlanOffer :draft="draft" />
+
     <!-- The one record the workout announces; the others under it. -->
     <button v-if="card" type="button" class="col reccard" data-record-card @click="openExercise(card.exerciseId, 'numbers')">
       <span class="row g8 rhead">
@@ -138,7 +144,7 @@ const food = computed(() => {
       <span v-for="line in card.also" :key="line" class="t-capn c2 more">Also: {{ line }}</span>
     </button>
 
-    <section class="col" aria-labelledby="done-exercises">
+    <section v-if="rows.length" class="col" aria-labelledby="done-exercises">
       <h3 id="done-exercises" class="t-label c2 m0 sect">Exercises</h3>
       <ul class="col done">
         <li v-for="row in rows" :key="row.key" :data-done-exercise="row.exerciseId">

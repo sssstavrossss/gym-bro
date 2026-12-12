@@ -1,8 +1,9 @@
 import { markRaw, reactive } from "vue";
-import { ApiError, deletePastPlan, deletePlan, deletePlanLighter, deletePlanReturn, getPastPlans, getPlanHistory, getPlans, postPlanAgain, putPlan, putPlanLighter, putPlanReturn, putPlanWorkout } from "../api";
+import { ApiError, deletePastPlan, deletePlan, deletePlanLighter, deletePlanReturn, getPastPlans, getPlanHistory, getPlans, postPlanAgain, putPlan, putPlanLighter, putPlanLog, putPlanReturn, putPlanWorkout } from "../api";
 import type { PastPlan, PlanHistory } from "../lib/planHistory";
 import { defaultAnswers, kindOfPlan, sortPlans, withSaved, type Plan, type PlanAnswers, type PlanExercise, type PlanGoal, type PlanReturn } from "../lib/plan";
 import { trainingFrom } from "../lib/training";
+import type { PlanLog } from "../lib/workoutLog";
 import { deviceTimeZone, profile } from "./profile";
 
 /**
@@ -75,11 +76,33 @@ export async function savePlan(answers: PlanAnswers, planId: string | null, star
 }
 
 /** Saves one workout's exercises as edited by hand. Returns null when saved, else what went wrong. */
-export async function savePlanWorkout(id: string, exercises: PlanExercise[], name?: string): Promise<string | null> {
+export async function savePlanWorkout(
+  id: string,
+  exercises: PlanExercise[],
+  name?: string,
+  log?: { log: PlanLog; sessionMinutes?: number | null },
+): Promise<string | null> {
   if (plan.saving) return null;
   plan.saving = true;
   try {
-    put(await putPlanWorkout(id, exercises, name));
+    put(await putPlanWorkout(id, exercises, name, log));
+    return null;
+  } catch (error) {
+    return error instanceof ApiError ? error.message : PLAN_OFFLINE;
+  } finally {
+    plan.saving = false;
+  }
+}
+
+/**
+ * What a plan's workouts log unless one logs its own way (docs/training.md → Logging and links). A new version.
+ * Returns null when saved, else what went wrong.
+ */
+export async function setPlanLog(planId: string, log: PlanLog): Promise<string | null> {
+  if (plan.saving) return null;
+  plan.saving = true;
+  try {
+    put(await putPlanLog(planId, log));
     return null;
   } catch (error) {
     return error instanceof ApiError ? error.message : PLAN_OFFLINE;

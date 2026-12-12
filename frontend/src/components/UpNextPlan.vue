@@ -3,10 +3,11 @@ import { computed, ref } from "vue";
 import Icon from "./Icon.vue";
 import { dayLabel, droppingLine, kindOfPlan, lighterOffer, nextLine, planBadgeKind, planName, returnChoices, returnLine, weekLine, type Plan, type ReturnChoice, type UpNext } from "../lib/plan";
 import { KIND_ICONS } from "../lib/trainingDays";
+import { logsSession, sessionLine } from "../lib/workoutLog";
 import { exercises } from "../state/exercises";
 import { answerReturn, endPlan, plan as plans, setLighter } from "../state/plan";
 import { skipPlanWorkout, startPlanWorkout, unskipPlanWorkout, workout } from "../state/workout";
-import { openPlanAfresh, openPlanWorkout, openWorkout, toast, toastError } from "../ui";
+import { openPlanAfresh, openPlanWorkout, openSessionLog, openWorkout, toast, toastError } from "../ui";
 
 /**
  * One plan's row in Train's Up next (docs/training.md → Several plans): its next workout with Start, Go lighter and
@@ -30,6 +31,8 @@ const name = computed(() => planName(props.plan));
 const icon = computed(() => KIND_ICONS[planBadgeKind(kindOfPlan(props.plan))]);
 const nameOf = (id: string) => exercises.items.find((item) => item.id === id)?.name ?? id;
 const nextDay = computed(() => (props.day ? dayLabel(props.day, props.today) : ""));
+/** Just the session (docs/training.md, Logging and links): Log it instead of Start, its time instead of its sets. */
+const session = computed(() => logsSession(props.plan, props.next));
 
 /** The live workout is this one: In progress instead of Start, and no Skip. */
 const running = computed(() => workout.active?.plan?.position === props.next.position && workout.active.plan.workoutId === props.next.workout.id);
@@ -147,9 +150,9 @@ async function skip() {
             <span class="t-bodys grow">{{ next.workout.name }}</span>
             <span v-if="nextDay" class="t-capn c3" data-next-day>{{ nextDay }}</span>
           </span>
-          <span class="t-capn c2">{{ nextLine(next) }}</span>
+          <span class="t-capn c2" data-next-line>{{ session ? sessionLine(next.workout) : nextLine(next) }}</span>
           <span class="t-capn c2">{{ several ? `${name} · ` : "" }}{{ weekLine(next, plan.blockWeeks) }}</span>
-          <span v-if="next.workout.exercises.length" class="t-capn c3 names">{{ next.workout.exercises.map((exercise) => nameOf(exercise.exerciseId)).join(" · ") }}</span>
+          <span v-if="next.workout.exercises.length && !session" class="t-capn c3 names">{{ next.workout.exercises.map((exercise) => nameOf(exercise.exerciseId)).join(" · ") }}</span>
           <span v-if="offer || next.early" class="swap">
             <span v-if="offer" class="row t-capn c2 drop" data-lighter-offer><Icon name="alert" :size="14" class="c2" /> {{ offer }}</span>
             <span v-else class="t-capn c3" data-lighter-after>{{ AFTER_LIGHTER }}</span>
@@ -157,9 +160,10 @@ async function skip() {
           </span>
         </span>
       </div>
-      <p v-if="workout.active && !running" class="t-capn c2 m0 indent">End the workout in progress to start this one.</p>
+      <p v-if="workout.active && !running && !session" class="t-capn c2 m0 indent">End the workout in progress to start this one.</p>
       <div class="row g8 nbtns indent">
         <span v-if="running" class="t-label c2" data-up-next-running>In progress</span>
+        <button v-else-if="session" type="button" class="btn sm primary t-label" :aria-label="`Log ${next.workout.name}`" data-up-next-log @click="openSessionLog(plan.id)"><Icon name="check" :size="14" /> Log it</button>
         <button v-else-if="!next.workout.exercises.length" type="button" class="btn sm primary t-label" :aria-label="`Add exercises to ${next.workout.name}`" data-up-next-fill @click="openPlanWorkout(next.workout.id)"><Icon name="plus" :size="14" /> Add exercises</button>
         <button v-else-if="!workout.active" type="button" class="btn sm primary t-label" :aria-label="`Start ${next.workout.name}`" @click="start"><Icon name="play" :size="14" /> Start</button>
         <button v-if="offer && !running" type="button" class="btn sm secondary t-label" :disabled="plans.saving" data-go-lighter @click="goLighter(next.position)"><Icon name="feather" :size="14" /> Go lighter</button>

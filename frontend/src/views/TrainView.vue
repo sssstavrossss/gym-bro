@@ -12,6 +12,7 @@ import { kindIcon, pastNames } from "../lib/planHistory";
 import { behindNames, planBehindLine, plansBehind, usingLine } from "../lib/training";
 import { DONE_ALREADY, lastWorkout, repeatName, startText, trainCards, weekDiscs } from "../lib/train";
 import { historyLine, shortDay, workoutStatus, workoutTotals } from "../lib/workout";
+import { asksLink, historyRowLine } from "../lib/workoutLog";
 import { describe, loadDescribe } from "../state/describe";
 import { exercises, loadExercises } from "../state/exercises";
 import { loadPastPlans, loadPlan, pastPlans, plan } from "../state/plan";
@@ -141,6 +142,12 @@ function totalsOf(draft: (typeof workout.pending)[number]) {
   return { sets: totals.sets, volumeKg: totals.volumeKg, metres: totals.metres };
 }
 const rows = computed(() => workoutHistory.rows);
+/** How it felt joins the line; a workout off the plans that a plan could count, not answered yet, says Link?. */
+const rowLine = (row: (typeof workoutHistory.rows)[number]) => historyRowLine(row, historyLine(row, nameOf));
+const asks = (row: (typeof workoutHistory.rows)[number]) => asksLink({
+  kind: row.kind, date: row.date, status: row.status, planWorkoutId: row.planWorkoutId,
+  planLink: row.planLink === "instead" || row.planLink === "extra" || row.planLink === "none" ? row.planLink : null, planId: row.plan?.id ?? null,
+}, plan.plans);
 
 async function openRow(id: string) {
   if (await openPast(id, true)) openWorkout();
@@ -288,8 +295,9 @@ function logPast() {
           <button type="button" class="row hrow" :data-workout-row="row.id" @click="openRow(row.id)">
             <span class="col grow text">
               <span class="t-body">{{ row.name ?? shortDay(row.date) }}<span v-if="row.name" class="t-label c2"> · {{ shortDay(row.date) }}</span></span>
-              <span class="t-label c2 line">{{ historyLine(row, nameOf) }}</span>
+              <span class="t-label c2 line">{{ rowLine(row) }}</span>
             </span>
+            <span v-if="asks(row)" class="tag t-label" data-link-ask>Link?</span>
             <Icon name="right" :size="16" class="c3" />
           </button>
         </li>

@@ -322,10 +322,25 @@ public static class PlanRecord
     /// Stamps a workout with where it sat in its plan: the plan holding its plan workout (the active one first, then
     /// any of the person's, by their versions), the latest version holding that workout, and its block and week. A
     /// stamp is set once and kept, so a later change to the plan can't rewrite the past; it's set again only when the
-    /// workout's plan workout or place changes. No plan workout clears it.
+    /// workout's plan workout or place changes. No plan workout clears it. A free workout counted as an extra keeps
+    /// its plan (set by the caller) and the plan's latest version, with no block or week: it had no place in the sequence.
     /// </summary>
     public static async Task StampAsync(AppDbContext db, WorkoutSession session, bool changed, CancellationToken cancellationToken)
     {
+        if (session.PlanLink == PlanLinks.Extra && session.PlanId is { } extraFor)
+        {
+            if (changed || session.PlanVersion is null)
+            {
+                session.PlanVersion = await db.TrainingPlanVersions.AsNoTracking()
+                    .Where(row => row.PlanId == extraFor && row.UserId == session.UserId)
+                    .MaxAsync(row => (int?)row.Number, cancellationToken);
+            }
+
+            session.PlanBlock = null;
+            session.PlanWeek = null;
+            return;
+        }
+
         if (session.PlanWorkoutId is not { } workoutId || session.SequencePosition is not { } position)
         {
             session.PlanId = null;

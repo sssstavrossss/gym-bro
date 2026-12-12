@@ -7,7 +7,8 @@ import { dayMonth, todayInZone } from "../lib/dates";
 import { mobilityLine, planLine, planName, upNext, workoutLine, type PlanWorkout } from "../lib/plan";
 import { endLine, historyRows, historyStats, spanOf, type PlanHistory } from "../lib/planHistory";
 import { exercises, loadExercises } from "../state/exercises";
-import { deletePast, loadPlanHistory, pastPlans, plan, planById, planOfKind, useAgain } from "../state/plan";
+import { logOf, logTag, planLog, planLogToast, PLAN_LOGS, sessionLine, type PlanLog } from "../lib/workoutLog";
+import { deletePast, loadPlanHistory, pastPlans, plan, planById, planOfKind, setPlanLog, useAgain } from "../state/plan";
 import { deviceTimeZone } from "../state/profile";
 import { workout } from "../state/workout";
 import { closeSheet, openPastPlans, openPlan, openPlanWorkout, toast, toastError, ui } from "../ui";
@@ -115,6 +116,30 @@ const back = computed(() => {
   return null;
 });
 
+/** The line beside a workout's name: its sets and time, or for just the session its usual time. */
+const lineOf = (item: PlanWorkout) => (active.value && logOf(active.value, item) === "session" ? sessionLine(item) : workoutLine(item));
+
+/** What the plan's workouts log (docs/training.md → Logging and links): a new version, with Undo. */
+async function changeLog(log: PlanLog) {
+  const current = active.value;
+  if (!current || log === planLog(current)) return;
+  const was = planLog(current);
+  const name = planName(current);
+  const error = await setPlanLog(current.id, log);
+  if (error) {
+    toastError(error);
+    return;
+  }
+  const saved = planById(current.id);
+  toast(`${planLogToast(name, log)}${saved?.version ? ` · v${saved.version}` : ""}`, {
+    label: "Undo",
+    run: async () => {
+      const undoError = await setPlanLog(current.id, was);
+      if (undoError) toastError(undoError);
+    },
+  });
+}
+
 async function again() {
   const id = pastId.value;
   if (!id || busy.value) return;
@@ -187,16 +212,21 @@ async function remove() {
 
         <!-- Workouts: the active plan's open in the editor; a past plan's are read only. -->
         <template v-if="tab === 'workouts'">
+          <section v-if="active && !pastId" class="col g8" data-plan-log>
+            <h3 class="t-label c2 m0">What to log</h3>
+            <Segmented :model-value="planLog(active)" label="What to log" :options="PLAN_LOGS" @update:model-value="changeLog" />
+            <span class="t-capn c2">For every {{ planName(active) }} workout, unless the workout logs its own way.</span>
+          </section>
           <p v-if="pastId && !workouts.length" class="t-capn c2 m0">{{ historyState === "failed" ? "Couldn't load its workouts. Looking back needs a connection." : "Loading its workouts…" }}</p>
           <ol class="list" aria-label="Workouts" data-plan-workouts>
             <li v-for="item in workouts" :key="item.id" :data-plan-workout="item.name" :aria-current="next?.workout.id === item.id ? 'step' : undefined">
-              <button v-if="!pastId" type="button" class="row prow" :aria-label="`Edit ${item.name}, ${workoutLine(item)}${item.edited ? ', edited by you' : ''}`" @click="openPlanWorkout(item.id, true)">
+              <button v-if="!pastId" type="button" class="row prow" :aria-label="`Edit ${item.name}, ${lineOf(item)}${item.edited ? ', edited by you' : ''}`" @click="openPlanWorkout(item.id, true)">
                 <span class="col grow g2">
-                  <span class="row nhead"><span class="t-bodys grow">{{ item.name }}</span><span class="t-label c2">{{ workoutLine(item) }}</span></span>
+                  <span class="row nhead"><span class="t-bodys grow">{{ item.name }}</span><span class="t-label c2">{{ lineOf(item) }}</span></span>
                   <span class="t-capn c2 names">{{ names(item) }}</span>
                   <span v-if="mobilityLine(item)" class="t-capn c2" data-plan-mobility>{{ mobilityLine(item) }}</span>
-                  <span v-if="next?.workout.id === item.id || item.edited" class="t-capn c3">
-                    <template v-if="next?.workout.id === item.id">Next</template><template v-if="next?.workout.id === item.id && item.edited"> · </template><span v-if="item.edited" data-plan-edited>Edited by you</span>
+                  <span class="t-capn" :class="item.log ? 'c1' : 'c3'">
+                    <span data-plan-log-tag>{{ active ? logTag(active, item) : "" }}</span><template v-if="next?.workout.id === item.id"> · Next</template><template v-if="item.edited"> · <span data-plan-edited>Edited by you</span></template>
                   </span>
                 </span>
                 <Icon name="right" :size="16" class="c3" />

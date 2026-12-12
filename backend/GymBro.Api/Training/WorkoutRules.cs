@@ -68,6 +68,15 @@ public sealed class WorkoutRequest
 
     public string? Notes { get; set; }
 
+    /// <summary>How it felt: 1, 5 or 10 (<see cref="WorkoutEfforts"/>), or null.</summary>
+    public int? Effort { get; set; }
+
+    /// <summary>For a free workout: "extra" with <see cref="PlanId"/>, "none", or null (<see cref="PlanLinks"/>).</summary>
+    public string? PlanLink { get; set; }
+
+    /// <summary>The plan an extra counts for.</summary>
+    public Guid? PlanId { get; set; }
+
     /// <summary>The plan workout it was done (or skipped) from, with its place in the sequence. Null for a free workout.</summary>
     public Guid? PlanWorkoutId { get; set; }
 
@@ -114,7 +123,33 @@ public sealed record WorkoutDraft(
     Guid? PlanWorkoutId,
     int? SequencePosition,
     IReadOnlyList<SetDraft> Sets,
-    IReadOnlyList<TimedBlock> Blocks);
+    IReadOnlyList<TimedBlock> Blocks,
+    short? Effort = null,
+    string? PlanLink = null,
+    Guid? LinkPlanId = null);
+
+/// <summary>How a workout felt (docs/training.md, Plan history → Effort): three words kept as numbers, so finer steps fit later.</summary>
+public static class WorkoutEfforts
+{
+    public const short Easy = 1;
+    public const short Steady = 5;
+    public const short Hard = 10;
+
+    public static readonly IReadOnlySet<int> All = new HashSet<int> { Easy, Steady, Hard };
+}
+
+/// <summary>What a free workout counts for (docs/training.md, Logging and links).</summary>
+public static class PlanLinks
+{
+    /// <summary>Counted as the plan's next workout after it was done: a plan workout, so the plan moves on.</summary>
+    public const string Instead = "instead";
+
+    /// <summary>Counted in a plan's totals; the plan's next workout stays next.</summary>
+    public const string Extra = "extra";
+
+    /// <summary>Not part of a plan; not offered again.</summary>
+    public const string None = "none";
+}
 
 public sealed record SetDraft(
     string ExerciseId,
@@ -162,6 +197,8 @@ public static class WorkoutRules
     public const string BadBlock = "A set's block is a number from 0 to 99.";
     public const string OutOfRange = "A set has a number outside what the app accepts.";
     public const string BadSequence = "A plan workout needs its place in the sequence, from 0.";
+    public const string UnknownEffort = "How it felt is 1 (easy), 5 (steady) or 10 (hard).";
+    public const string BadLink = "A free workout counts as a plan's workout, an extra for a plan, or for none.";
 
     public static string UnknownExercise(string? id) => $"\"{id}\" is not an exercise the app knows.";
 
@@ -226,6 +263,26 @@ public static class WorkoutRules
             return (null, BadSequence);
         }
 
+        if (request.Effort is { } effort && !WorkoutEfforts.All.Contains(effort))
+        {
+            return (null, UnknownEffort);
+        }
+
+        // "instead" is a plan workout counted after it was done; an extra names its plan; "none" names nothing.
+        var link = string.IsNullOrWhiteSpace(request.PlanLink) ? null : request.PlanLink.Trim();
+        var fits = link switch
+        {
+            null => request.PlanId is null,
+            PlanLinks.Instead => request.PlanWorkoutId is not null && request.PlanId is null,
+            PlanLinks.Extra => request.PlanWorkoutId is null && request.PlanId is not null,
+            PlanLinks.None => request.PlanWorkoutId is null && request.PlanId is null,
+            _ => false,
+        };
+        if (!fits)
+        {
+            return (null, BadLink);
+        }
+
         var requested = request.Sets ?? [];
         if (requested.Count > MaxSets)
         {
@@ -277,7 +334,7 @@ public static class WorkoutRules
         }
 
         kind ??= WorkoutKinds.Of(sets.Select(set => set.ExerciseId), library);
-        return (new WorkoutDraft(kind, date, name, status, request.StartedAt, request.EndedAt, notes, request.PlanWorkoutId, request.SequencePosition, sets, blocks), null);
+        return (new WorkoutDraft(kind, date, name, status, request.StartedAt, request.EndedAt, notes, request.PlanWorkoutId, request.SequencePosition, sets, blocks, (short?)request.Effort, link, request.PlanId), null);
     }
 
     /// <summary>

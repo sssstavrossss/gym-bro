@@ -168,7 +168,7 @@ Workout plans step A: a plan is a record over time, so later steps can ask "did 
 - **Stamps.** A workout done from a plan keeps the plan, the version, the block and the week, stamped by the server when saved and kept after, so a change to the plan never rewrites what was done. The block and week mirror the app's `blockAt` (`PlanRecord.BlockAt`).
 - **Events.** A lighter week taken early, the answer after a break, the end. Blocks aren't events: they're read from the stamps. Undoing a lighter week or a break's answer before it begins removes its event; the versions stay.
 - **Ending.** Ending keeps the plan under Past plans with its versions, events and workouts. Use again starts a new plan from its last version; delete removes a past plan and its history, and its workouts stay without the plan.
-- **Not part of a plan.** A workout done outside a plan will be offered a link (as the planned workout, as an extra, or none). Not linking never drops it from stats or later decisions.
+- **Not part of a plan.** A workout done outside a plan is offered a link (as the planned workout, as an extra, or none; built in PR 4, below). Not linking never drops it from stats or later decisions.
 - **Where it shows (PR 2, 2026-12-12).** Train lists plans, not workouts: **Your plans** has a row per plan with where it is ("Block 2 · week 3 of 6 · Upper B next"), then **Past plans**. A plan's sheet has **Workouts | History**. History is the record on a rail, newest first: now, each version with what it changed and how many workouts were done with it (See it opens it as it was), each block as it began with the one before summed up, lighter weeks, breaks and the end. Past plans list dates, done and skipped, and how each ended; one opens read only with **Use again** (asking first when a plan is running) and **Delete**. Plans from before history began show only "Started". Mocked first (`/mock-plan-sheet`) and approved.
 
 ## Several plans (PR 3, built 2026-12-12)
@@ -184,6 +184,16 @@ Step A, PR 3: one active plan of each kind at once. Mocked first (`/mock-plans-3
 - **Home.** The strip shows up to two badges a day (first top right, second top left), the calendar tiles two under the number, and the Today card a row per plan due or done today, with "Next for Upper / Lower: Lower B · Mon" for a plan resting today. A plan's day is planned until a workout from that plan is done or skipped that day; a free workout takes the place of one planned day.
 - **Numbers.** Weekly numbers count every plan's days. Copy a day lists each plan's workouts, its next one first.
 - **API.** `GET /api/plan` returns `plans` (and `plan`, the first, for an older app). `PUT /api/plan` takes `planId` (the plan to change) or `add: true`; the plan's own calls take `?planId=`. No migration: the active-per-kind index came with PR 1.
+
+## Logging and links (PR 4, built 2026-12-12)
+
+Step A, PR 4: just the session, how it felt, and counting a free workout for a plan. Mocked first (`/mock-plans-4`) and approved; notes never focus by themselves.
+
+- **What to log.** A plan has `log` (`sets` or `session`, none meaning every set), and each plan workout `log` too, kept only when it differs from the plan's. `PUT /api/plan/log` changes the plan's (a version, reason `Answers`) and clears workouts that now match. A just-the-session workout can have a usual time (`sessionMinutes`); otherwise its estimate is used.
+- **Log it.** A just-the-session workout is saved with no sets, a `kind` from the plan's, times from the day and minutes, and optional effort and notes. It's stamped like any plan workout and moves the plan on. **Log every set instead** starts it as usual.
+- **Effort.** `effort` on the workout, 1, 5 or 10, from Log it or Workout done; it shows in History and on Home's Today card. The export's workouts file has an `effort` column.
+- **Links.** `planLink` on a workout done outside the plans. `instead` makes it the plan's next workout (it gets the plan workout and place, and its stamp); `extra` gives it the plan and that plan's latest version, with no block or week, so it counts in the plan's totals without moving the sequence; `none` is just a workout. Unanswered (null) is fine forever and never drops it from stats or later decisions. Which plans are offered by the workout's kind is a setting (`LINK_KINDS` in `lib/workoutLog.ts`): Gym takes strength, Hybrid takes hybrid and cardio, Cardio takes cardio and sport, Mobility takes mobility. Only a plan that had started by the workout's day is offered.
+- **Migration.** `20261217090000_AddWorkoutEffort` adds `effort` and `plan_link` to workouts. The plan's `log` came with PR 1; a workout's `log` and `sessionMinutes` live in the plan's workouts JSON, so they need none.
 
 ## Workout numbers (agreed 2026-12-03)
 

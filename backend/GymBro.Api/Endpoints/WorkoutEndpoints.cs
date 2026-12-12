@@ -35,7 +35,9 @@ public sealed record WorkoutView(
     DateTimeOffset UpdatedAt,
     IReadOnlyList<WorkoutSetView> Sets,
     IReadOnlyList<TimedBlock> Blocks,
-    PlanStamp? Plan = null);
+    PlanStamp? Plan = null,
+    int? Effort = null,
+    string? PlanLink = null);
 
 /// <summary>Where a workout sat in its plan when it was saved (docs/training.md, Plan history).</summary>
 public sealed record PlanStamp(Guid Id, int? Version, int? Block, int? Week)
@@ -60,7 +62,9 @@ public sealed record WorkoutSummary(
     decimal Sets,
     decimal VolumeKg,
     decimal Metres,
-    PlanStamp? Plan = null);
+    PlanStamp? Plan = null,
+    int? Effort = null,
+    string? PlanLink = null);
 
 /// <summary>The last workout that had an exercise, and that exercise's sets in it.</summary>
 /// <summary>An exercise's sets in one earlier workout.</summary>
@@ -84,6 +88,7 @@ public sealed record PreviousSets(Guid WorkoutId, DateOnly Date, IReadOnlyList<W
 public static class WorkoutEndpoints
 {
     public const string UnknownWorkout = "That workout is not known.";
+    public const string UnknownPlan = "That plan is not known.";
     public const string RangeMessage = "Ask for a range of up to 366 days, from on or before to.";
     public const int MaxRangeDays = 366;
     public const int MaxPreviousExercises = 30;
@@ -151,7 +156,15 @@ public static class WorkoutEndpoints
             session.Sets.Clear();
         }
 
-        var planChanged = created || session.PlanWorkoutId != draft.PlanWorkoutId || session.SequencePosition != draft.SequencePosition;
+        // An extra counts for one of the caller's own plans.
+        if (draft.PlanLink == PlanLinks.Extra
+            && !await db.TrainingPlans.AnyAsync(row => row.Id == draft.LinkPlanId && row.UserId == userId, cancellationToken))
+        {
+            return ApiResults.Error(UnknownPlan);
+        }
+
+        var planChanged = created || session.PlanWorkoutId != draft.PlanWorkoutId || session.SequencePosition != draft.SequencePosition
+            || session.PlanLink != draft.PlanLink || (draft.PlanLink == PlanLinks.Extra && session.PlanId != draft.LinkPlanId);
         Fill(session, draft, userId, now, db);
         await PlanRecord.StampAsync(db, session, planChanged, cancellationToken);
         await db.SaveChangesAsync(cancellationToken);
@@ -168,6 +181,12 @@ public static class WorkoutEndpoints
         session.StartedAt = draft.StartedAt;
         session.EndedAt = draft.EndedAt;
         session.Notes = draft.Notes;
+        session.Effort = draft.Effort;
+        session.PlanLink = draft.PlanLink;
+        if (draft.PlanLink == PlanLinks.Extra)
+        {
+            session.PlanId = draft.LinkPlanId;
+        }
         session.PlanWorkoutId = draft.PlanWorkoutId;
         session.SequencePosition = draft.SequencePosition;
         session.Blocks = TimedBlocks.Serialize(draft.Blocks);
@@ -826,7 +845,9 @@ public static class WorkoutEndpoints
         session.UpdatedAt,
         session.Sets.OrderBy(set => set.Position).Select(ToView).ToList(),
         TimedBlocks.Deserialize(session.Blocks),
-        PlanStamp.Of(session));
+        PlanStamp.Of(session),
+        session.Effort,
+        session.PlanLink);
 
     private static WorkoutSetView ToView(WorkoutSet set) => new(
         set.ExerciseId, set.Block, set.Type, set.Reps, set.Kg, set.Rir, set.Seconds, set.Metres, set.Calories, set.DoneAt);
@@ -849,6 +870,8 @@ public static class WorkoutEndpoints
             WorkoutRules.SetCount(ordered),
             WorkoutRules.Volume(ordered),
             WorkoutRules.Distance(ordered),
-            PlanStamp.Of(session));
+            PlanStamp.Of(session),
+            session.Effort,
+            session.PlanLink);
     }
 }
