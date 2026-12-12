@@ -1,0 +1,368 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using GymBro.Api.Training;
+
+namespace GymBro.Api.Tests;
+
+/// <summary>Cardio and Mobility plans reviewed every six weeks, and a Hybrid block's circuits and runs (step F3).</summary>
+public sealed class PeriodReviewRulesTests
+{
+    private static readonly TrainingNumbers Numbers = TrainingNumbers.Current;
+    private static readonly ReviewSettings Settings = Numbers.Review;
+    private static readonly DateOnly Monday = new(2026, 11, 2);
+
+    // Running: Tue Thu Sat, Easy run 40, Intervals 35, Long run 60.
+    private static readonly int[] RunDays = [1, 3, 5];
+    private static readonly PlanWorkout Easy = new(Guid.NewGuid(), "Easy run", 40, [], SessionMinutes: 40);
+    private static readonly PlanWorkout Intervals = new(Guid.NewGuid(), "Intervals", 35, [], SessionMinutes: 35);
+    private static readonly PlanWorkout Long = new(Guid.NewGuid(), "Long run", 60, [], SessionMinutes: 60);
+    private static readonly PlanWorkout[] Runs = [Easy, Intervals, Long];
+
+    /// <summary>
+    /// Six weeks of Running from <see cref="Monday"/>: each planned day a workout done (or as <paramref name="status"/>
+    /// says, by week and slot), with its effort and minutes.
+    /// </summary>
+    private static List<PeriodSession> Weeks(Func<int, int, string>? status = null, Func<int, int, int?>? effort = null, int weeks = 6)
+    {
+        var sessions = new List<PeriodSession>();
+        for (var week = 1; week <= weeks; week++)
+        {
+            for (var slot = 0; slot < RunDays.Length; slot++)
+            {
+                var state = status?.Invoke(week, slot) ?? WorkoutStatuses.Done;
+                if (state == "")
+                {
+                    continue;
+                }
+
+                var day = Monday.AddDays((week - 1) * 7 + RunDays[slot]);
+                sessions.Add(new PeriodSession(Guid.NewGuid(), day, state, Runs[slot].Id, 1, effort?.Invoke(week, slot) ?? 5, Runs[slot].Minutes));
+            }
+        }
+
+        return sessions;
+    }
+
+    /// <summary>A run set for each done session: its distance and time from <paramref name="run"/> by week and slot.</summary>
+    private static List<CardSet> RunSets(IEnumerable<PeriodSession> sessions, Func<int, int, (decimal Metres, int Seconds)> run)
+    {
+        var sets = new List<CardSet>();
+        foreach (var session in sessions.Where(row => row.Status == WorkoutStatuses.Done))
+        {
+            var week = (session.Date.DayNumber - Monday.DayNumber) / 7 + 1;
+            var slot = Array.FindIndex(Runs, item => item.Id == session.PlanWorkoutId);
+            var (metres, seconds) = run(week, slot);
+            sets.Add(new CardSet("run", new RecordSet(session.Id, session.Date, SetTypes.Working, true, null, null, null, seconds, metres)));
+        }
+
+        return sets;
+    }
+
+    private static PeriodFacts PeriodFacts(List<PeriodSession> sessions, DateOnly? ended = null) =>
+        PeriodReview.Facts(1, Monday, ended, RunDays, sessions, Monday.AddDays(60), Numbers)!;
+
+    private static PeriodReviewView Review(List<PeriodSession> sessions, List<CardSet> sets, string kind = PlanKinds.Cardio, string log = PlanLogs.Sets, IReadOnlyList<PlanWorkout>? workouts = null, int[]? days = null)
+    {
+        var facts = PeriodReview.Facts(1, Monday, null, days ?? RunDays, sessions, Monday.AddDays(60), Numbers)!;
+        var input = new PeriodInput(facts, kind, log, days ?? RunDays, workouts ?? Runs, sessions, sets, _ => null, [], [], null, new ReviewNext(2, Monday.AddDays(42)), null);
+        return PeriodReview.Review(input, Guid.NewGuid(), "Running", Numbers, ExerciseCatalog.Current);
+    }
+
+    [Fact]
+    public void Six_weeks_by_the_calendar_from_the_week_the_plan_started()
+    {
+        // Started on a Thursday: period 1 runs from that day to Sunday of week 6; Tuesday of week 1 isn't planned.
+        var thursday = Monday.AddDays(3);
+        var first = PeriodReview.Facts(1, thursday, null, RunDays, [], Monday.AddDays(60), Numbers)!;
+        Assert.Equal((thursday, Monday.AddDays(41), 6, 17), (first.From, first.To, first.Weeks, first.Planned));
+        Assert.True(first.Over);
+
+        // Period 2 starts the Monday after; on its last Sunday it isn't over yet.
+        var second = PeriodReview.Facts(2, thursday, null, RunDays, [], Monday.AddDays(83), Numbers)!;
+        Assert.Equal((Monday.AddDays(42), Monday.AddDays(83)), (second.From, second.To));
+        Assert.False(second.Over);
+        Assert.Null(PeriodReview.Facts(3, thursday, null, RunDays, [], Monday.AddDays(83), Numbers));
+        Assert.Equal(2, PeriodReview.All(thursday, null, RunDays, [], Monday.AddDays(83), Numbers).Count);
+        Assert.Equal(2, PeriodReview.PeriodOf(Monday.AddDays(42), thursday, Numbers));
+
+        // A plan ended in week 3: the period stops there, over.
+        var ended = PeriodFacts(Weeks(weeks: 3), Monday.AddDays(18));
+        Assert.Equal((Monday.AddDays(18), 3, 8, 8), (ended.To, ended.Weeks, ended.Planned, ended.Done));
+        Assert.True(ended.Over);
+    }
+
+    [Theory]
+    [InlineData(18, 0, 0, 0, PeriodVerdicts.Kept)]
+    [InlineData(15, 0, 0, 0, PeriodVerdicts.Kept)]
+    [InlineData(14, 0, 0, 0, PeriodVerdicts.OnOff)]
+    [InlineData(9, 0, 0, 0, PeriodVerdicts.OnOff)]
+    [InlineData(8, 0, 0, 0, PeriodVerdicts.Missed)]
+    // With runs to judge, a block's rules: under half done is too little to tell.
+    [InlineData(18, 3, 3, 0, ReviewVerdicts.Worked)]
+    [InlineData(18, 3, 1, 1, ReviewVerdicts.Mixed)]
+    [InlineData(18, 3, 0, 1, ReviewVerdicts.Flat)]
+    [InlineData(8, 3, 3, 0, ReviewVerdicts.Little)]
+    public void The_verdict_is_pace_when_there_is_one_else_how_much_was_done(int done, int judged, int ups, int downs, string verdict) =>
+        Assert.Equal(verdict, PeriodReview.Verdict(new PeriodFacts(1, Monday, Monday.AddDays(41), 6, 18, done, 0, true), judged, ups, downs, Settings));
+
+    [Fact]
+    public void Runs_go_up_faster_further_or_easier_at_the_same_pace()
+    {
+        // Easy run: 5 km, 6:12 /km in weeks 1–2, 5:58 in weeks 5–6. Intervals: same pace, Steady → Easy. Long run: 8 → 11 km.
+        var sessions = Weeks(effort: (week, slot) => slot == 1 && week >= 5 ? 1 : 5);
+        var sets = RunSets(sessions, (week, slot) => slot switch
+        {
+            0 => (5000, week <= 2 ? 1860 : week >= 5 ? 1790 : 1830),
+            1 => (6000, 1770),
+            _ => (week <= 2 ? 8000 : week >= 5 ? 11000 : 9500, week <= 2 ? 2800 : week >= 5 ? 3850 : 3325),
+        });
+        var review = Review(sessions, sets);
+
+        Assert.Equal(ReviewVerdicts.Worked, review.Verdict);
+        Assert.Equal((3, 3, 0, 0), (review.Judged, review.Up, review.Held, review.Down));
+        var easy = review.Workouts.Single(item => item.Name == "Easy run");
+        Assert.Equal((ReviewTones.Up, PeriodReasons.Faster), (easy.Tone, easy.Reason));
+        Assert.Equal((372m, 358m), (easy.FromPace, easy.ToPace));
+        Assert.Equal("run", easy.ExerciseId);
+        Assert.Equal(PeriodReasons.Easier, review.Workouts.Single(item => item.Name == "Intervals").Reason);
+        var longRun = review.Workouts.Single(item => item.Name == "Long run");
+        Assert.Equal((PeriodReasons.Further, 8000m, 11000m), (longRun.Reason, longRun.FromMetres, longRun.ToMetres));
+        Assert.Equal((18, 18, 6, 6), (review.Done, review.Planned, longRun.Done, longRun.Planned));
+        Assert.Equal(135, review.PlanMinutes);
+        Assert.Equal(135, review.Minutes);
+        Assert.Equal(6, review.WeekMinutes.Count);
+
+        // Every run felt Steady or easier at the end, and it worked: more time on the longest, 10% to the nearest 5.
+        Assert.Equal(new ReviewTip(PeriodTips.MoreTime, Value: 5, Workout: "Long run"), review.Tip);
+    }
+
+    [Fact]
+    public void A_run_that_slowed_and_felt_hard_is_the_tip()
+    {
+        // Long run slows 4% and feels Hard on most days; the others hold.
+        var sessions = Weeks(effort: (week, slot) => slot == 2 && week >= 2 ? 10 : 5);
+        var sets = RunSets(sessions, (week, slot) => slot == 2 ? (10000, week >= 5 ? 3640 : 3500) : (5000, 1800));
+        var review = Review(sessions, sets);
+
+        Assert.Equal(ReviewVerdicts.Flat, review.Verdict);
+        var longRun = review.Workouts.Single(item => item.Name == "Long run");
+        Assert.Equal(ReviewTones.Down, longRun.Tone);
+        Assert.Equal(5, longRun.Hard);
+        Assert.Equal(new ReviewTip(PeriodTips.HardSlowed, Value: 6, Count: 5, Workout: "Long run"), review.Tip);
+    }
+
+    [Fact]
+    public void Just_the_session_is_judged_on_how_much_was_done()
+    {
+        // No sets: every workout done but two, Steady to Easy. Kept it up, and logging distance is the tip.
+        var kept = Review(Weeks(status: (week, slot) => week == 3 && slot > 0 ? "" : WorkoutStatuses.Done, effort: (week, _) => week >= 5 ? 1 : 5), [], log: PlanLogs.Session);
+        Assert.Equal(PeriodVerdicts.Kept, kept.Verdict);
+        Assert.Equal((16, 18, 0), (kept.Done, kept.Planned, kept.Judged));
+        Assert.Equal((5m, 1m), (kept.EffortFrom, kept.EffortTo));
+        Assert.Equal(new ReviewTip(PeriodTips.LogDistance), kept.Tip);
+
+        // Two days most weeks of three: on and off, and a 2-day plan is the tip.
+        var onOff = Review(Weeks(status: (_, slot) => slot == 1 ? "" : WorkoutStatuses.Done), [], log: PlanLogs.Session);
+        Assert.Equal(PeriodVerdicts.OnOff, onOff.Verdict);
+        Assert.Equal(new ReviewTip(PeriodTips.FewerDays, Value: 2, Count: 3), onOff.Tip);
+    }
+
+    // Morning mobility: Mon–Fri, 15 minutes.
+    private static readonly int[] Weekdays = [0, 1, 2, 3, 4];
+    private static readonly PlanWorkout Flow = new(Guid.NewGuid(), "Morning flow", 15, [], SessionMinutes: 15);
+
+    [Fact]
+    public void Mobility_counts_the_areas_stretched_and_a_rare_one_is_the_tip()
+    {
+        // Every weekday for six weeks: hamstrings each time, calves one day in five.
+        var sessions = Enumerable.Range(0, 30)
+            .Select(index => new PeriodSession(Guid.NewGuid(), Monday.AddDays(index / 5 * 7 + index % 5), WorkoutStatuses.Done, Flow.Id, 1, 1, 15))
+            .ToList();
+        var sets = sessions.SelectMany((session, index) => new[] { "hamstring-stretch", index % 5 == 0 ? "calf-stretch-hands-against-wall" : "hamstring-stretch" }
+            .Select(id => new CardSet(id, new RecordSet(session.Id, session.Date, SetTypes.Working, true, null, null, null, 45, null))))
+            .ToList();
+        var review = Review(sessions, sets, PlanKinds.Mobility, workouts: [Flow, Flow, Flow, Flow, Flow], days: Weekdays);
+
+        Assert.Equal(PeriodVerdicts.Kept, review.Verdict);
+        Assert.All(review.Workouts, item => Assert.Equal(ReviewTones.Few, item.Tone));
+        var library = ExerciseCatalog.Current;
+        var hamstrings = library.Find("hamstring-stretch")!.PrimaryMuscles[0];
+        var calves = library.Find("calf-stretch-hands-against-wall")!.PrimaryMuscles[0];
+        Assert.Equal(new PeriodArea(hamstrings, 30), review.Areas[0]);
+        Assert.Equal(new PeriodArea(calves, 6), review.Areas.Single(area => area.Muscle == calves));
+        Assert.Equal(new ReviewTip(PeriodTips.RareArea, Muscle: calves, Value: 30, Count: 6, Workout: "Morning flow"), review.Tip);
+    }
+
+    [Fact]
+    public void Mostly_missed_with_one_a_week_suggests_a_shorter_time()
+    {
+        // One morning a week of five: fewer days would be 1, which is a plan too; under half, shorter isn't reached.
+        var once = Enumerable.Range(0, 6)
+            .Select(week => new PeriodSession(Guid.NewGuid(), Monday.AddDays(week * 7), WorkoutStatuses.Done, Flow.Id, 1, 5, 15))
+            .ToList();
+        var review = Review(once, [], PlanKinds.Mobility, PlanLogs.Session, [Flow, Flow, Flow, Flow, Flow], Weekdays);
+        Assert.Equal(PeriodVerdicts.Missed, review.Verdict);
+        Assert.Equal(new ReviewTip(PeriodTips.FewerDays, Value: 1, Count: 5), review.Tip);
+
+        // Under one a week: fewer days can't fit, so a shorter usual time does (two thirds of 15, to the nearest 5).
+        var review2 = Review(once.Take(2).ToList(), [], PlanKinds.Mobility, PlanLogs.Session, [Flow, Flow, Flow, Flow, Flow], Weekdays);
+        Assert.Equal(new ReviewTip(PeriodTips.Shorter, Value: 10, Count: 15), review2.Tip);
+    }
+
+    // A Hybrid block: Strength (squat), Stations (a circuit for time) and Runs (1 km repeats), in turn over 4 days.
+    private static readonly PlanWorkout Strength = new(Guid.NewGuid(), "Strength A", 50, [new PlanExercise("barbell-squat", 3, 6, 10, null, 120)]);
+    private static readonly PlanWorkout Stations = new(Guid.NewGuid(), "Stations A", 40,
+        [new PlanExercise("run", 3, null, null, null, 0, Metres: 1000, Format: BlockFormats.ForTime), new PlanExercise("skierg", 3, null, null, null, 0, Metres: 500, Superset: true)]);
+    private static readonly PlanWorkout Repeats = new(Guid.NewGuid(), "Runs A", 35, [new PlanExercise("run", 5, null, null, null, 90, Metres: 1000)]);
+
+    [Fact]
+    public void A_hybrid_block_judges_its_circuits_and_runs_with_its_lifts()
+    {
+        PlanWorkout[] order = [Strength, Stations, Repeats, Strength];
+        var shape = new BlockShape(4, 6, true, false);
+        var sessions = new List<ReviewSession>();
+        var sets = new List<CardSet>();
+        var circuits = new Dictionary<Guid, CircuitScore>();
+        for (var place = 0; place < 24; place++)
+        {
+            var week = place / 4 + 1;
+            var day = Monday.AddDays((week - 1) * 7 + place % 4);
+            var workout = order[place % 4];
+            // Week 3's Runs A is skipped.
+            var skipped = workout == Repeats && week == 3;
+            var session = new ReviewSession(Guid.NewGuid(), day, skipped ? WorkoutStatuses.Skipped : WorkoutStatuses.Done, place, 1, week, 1, workout.Id);
+            sessions.Add(session);
+            if (skipped)
+            {
+                continue;
+            }
+
+            if (workout == Strength)
+            {
+                for (var set = 0; set < 3; set++)
+                {
+                    sets.Add(new CardSet("barbell-squat", new RecordSet(session.Id, day, SetTypes.Working, true, 100 + week * 2.5m, 8, 2, null, null)));
+                }
+            }
+            else if (workout == Stations)
+            {
+                // Three rounds in weeks 1–2, then four: compared a round at a time, faster each week.
+                var rounds = week <= 2 ? 3 : 4;
+                circuits[session.Id] = new CircuitScore(rounds * (500 - week * 10), rounds);
+            }
+            else
+            {
+                // 1 km repeats slowing 4% in the last working weeks.
+                for (var set = 0; set < 5; set++)
+                {
+                    sets.Add(new CardSet("run", new RecordSet(session.Id, day, SetTypes.Working, true, null, null, null, week >= 4 ? 312 : 300, 1000)));
+                }
+            }
+        }
+
+        var facts = BlockReview.Facts(1, sessions, shape, [], false, Monday.AddDays(60), Numbers)!;
+        var input = new ReviewInput(
+            1, facts, shape, Experience.Some, sessions, sets,
+            new Dictionary<Guid, PlanWorkout> { [Strength.Id] = Strength, [Stations.Id] = Stations, [Repeats.Id] = Repeats },
+            _ => null, [], [], null, new ReviewNext(2, null), null, PlanKinds.Hybrid, circuits);
+        var review = BlockReview.Review(input, Guid.NewGuid(), null, Splits.Hyrox, Numbers, ExerciseCatalog.Current, _ => ExerciseMeasure.WeightReps);
+
+        Assert.Equal(PlanKinds.Hybrid, review.Kind);
+        Assert.Equal(["Stations A", "Runs A"], review.Conditioning.Select(item => item.Name));
+        var circuit = review.Conditioning[0];
+        Assert.Equal((ConditioningKinds.Circuit, 3, 4, 485m, 455m, ReviewTones.Up), (circuit.Kind, circuit.FromRounds, circuit.ToRounds, circuit.From, circuit.To, circuit.Tone));
+        var runs = review.Conditioning[1];
+        Assert.Equal((ConditioningKinds.Runs, "run", 300m, 312m, ReviewTones.Down), (runs.Kind, runs.ExerciseId, runs.From, runs.To, runs.Tone));
+        // The run sets aren't lifts; the squat is the one main lift. Squat up, circuit up, runs down: it worked.
+        Assert.Equal(["barbell-squat"], review.Lifts.Select(lift => lift.ExerciseId));
+        Assert.Equal((3, 2, 0, 1), (review.Judged, review.Up, review.Held, review.Down));
+        Assert.Equal(ReviewVerdicts.Worked, review.Verdict);
+        // The runs slowed with one of their days skipped.
+        Assert.Equal(new ReviewTip(ReviewTips.DropMissed, Count: 1, Workout: "Runs A"), review.Tip);
+    }
+}
+
+[Collection(ApiCollection.Name)]
+public sealed class PeriodReviewEndpointTests(ApiFactory factory)
+{
+    private static readonly DateOnly Monday = new(2026, 11, 2);
+
+    private static JsonElement CardioPlan(JsonElement plans) =>
+        plans.GetProperty("plans").EnumerateArray().First(plan => plan.GetProperty("kind").GetString() == "cardio");
+
+    [Fact]
+    public async Task A_cardio_plan_has_a_review_every_six_weeks()
+    {
+        factory.Clock.UtcNow = new DateTimeOffset(Monday.ToDateTime(new TimeOnly(8, 0)), TimeSpan.Zero);
+        var client = factory.AsUser(TestData.NewUser("period-review"));
+        var response = await client.PutAsJsonAsync("/api/plan", new
+        {
+            kind = "cardio",
+            name = "Running",
+            weekdays = new[] { 1, 3, 5 },
+            log = "sets",
+            workouts = new[] { new { name = "Easy run", minutes = 40 }, new { name = "Intervals", minutes = 35 }, new { name = "Long run", minutes = 60 } },
+            add = true,
+            timeZone = "UTC",
+        });
+        Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync());
+        var made = await response.Content.ReadFromJsonAsync<JsonElement>();
+        var id = made.GetProperty("id").GetGuid();
+        var workouts = made.GetProperty("workouts").EnumerateArray().ToList();
+
+        // Six weeks of runs, each a bit faster, logged as they happen.
+        var position = 0;
+        for (var week = 0; week < 6; week++)
+        {
+            foreach (var (day, slot) in new[] { (1, 0), (3, 1), (5, 2) })
+            {
+                var date = Monday.AddDays(week * 7 + day);
+                factory.Clock.UtcNow = new DateTimeOffset(date.ToDateTime(new TimeOnly(19, 0)), TimeSpan.Zero);
+                var started = new DateTimeOffset(date.ToDateTime(new TimeOnly(18, 0)), TimeSpan.Zero);
+                var saved = await client.PutAsJsonAsync($"/api/workouts/{Guid.NewGuid()}", new
+                {
+                    date,
+                    timeZone = "UTC",
+                    status = "done",
+                    startedAt = started,
+                    endedAt = started.AddMinutes(40),
+                    effort = 5,
+                    planWorkoutId = workouts[slot].GetProperty("id").GetGuid(),
+                    sequencePosition = position++,
+                    sets = new[] { new { exerciseId = "run", block = 0, type = "working", metres = 5000m, seconds = 1800 - week * 15, doneAt = started.AddMinutes(30) } },
+                });
+                Assert.True(saved.IsSuccessStatusCode, await saved.Content.ReadAsStringAsync());
+            }
+        }
+
+        // Saturday of week 6: not over until Sunday has passed.
+        Assert.Equal(HttpStatusCode.Conflict, (await client.GetAsync($"/api/plans/{id}/blocks/1/review")).StatusCode);
+        Assert.Equal(JsonValueKind.Null, CardioPlan(await client.GetFromJsonAsync<JsonElement>("/api/plan")).GetProperty("review").ValueKind);
+
+        // The Monday after: Up next offers it.
+        factory.Clock.UtcNow = new DateTimeOffset(Monday.AddDays(42).ToDateTime(new TimeOnly(8, 0)), TimeSpan.Zero);
+        var due = CardioPlan(await client.GetFromJsonAsync<JsonElement>("/api/plan")).GetProperty("review");
+        Assert.Equal((1, 6), (due.GetProperty("block").GetInt32(), due.GetProperty("weeks").GetInt32()));
+        Assert.Equal(ReviewVerdicts.Worked, due.GetProperty("verdict").GetString());
+
+        var review = await client.GetFromJsonAsync<JsonElement>($"/api/plans/{id}/blocks/1/review");
+        Assert.Equal("cardio", review.GetProperty("kind").GetString());
+        Assert.Equal((18, 18), (review.GetProperty("done").GetInt32(), review.GetProperty("planned").GetInt32()));
+        Assert.Equal((120, 135), (review.GetProperty("minutes").GetInt32(), review.GetProperty("planMinutes").GetInt32()));
+        Assert.Equal(3, review.GetProperty("workouts").GetArrayLength());
+        Assert.Equal(Monday.AddDays(42).ToString("yyyy-MM-dd"), review.GetProperty("next").GetProperty("starts").GetString());
+
+        // History has the six weeks with the verdict; opening it marks it seen and Up next stops offering it.
+        var block = (await client.GetFromJsonAsync<JsonElement>($"/api/plans/{id}/history")).GetProperty("blocks")[0];
+        Assert.Equal((1, ReviewVerdicts.Worked, false), (block.GetProperty("block").GetInt32(), block.GetProperty("verdict").GetString(), block.GetProperty("seen").GetBoolean()));
+        Assert.True((await client.PutAsJsonAsync($"/api/plans/{id}/blocks/1/review", new { answer = 5 })).IsSuccessStatusCode);
+        Assert.Equal(JsonValueKind.Null, CardioPlan(await client.GetFromJsonAsync<JsonElement>("/api/plan")).GetProperty("review").ValueKind);
+        Assert.Equal(5, (await client.GetFromJsonAsync<JsonElement>($"/api/plans/{id}/blocks/1/review")).GetProperty("answer").GetInt32());
+
+        // The second six weeks have begun with nothing done: nothing to review, and it isn't over.
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/api/plans/{id}/blocks/2/review")).StatusCode);
+        var other = factory.AsUser(TestData.NewUser("period-review-other"));
+        Assert.Equal(HttpStatusCode.NotFound, (await other.GetAsync($"/api/plans/{id}/blocks/1/review")).StatusCode);
+    }
+}

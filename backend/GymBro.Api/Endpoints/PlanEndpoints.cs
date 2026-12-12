@@ -818,9 +818,22 @@ public static class PlanEndpoints
             .OrderBy(row => row.LocalDate).ThenBy(row => row.SequencePosition)
             .Select(row => new PlanSessionView(row.Id, row.LocalDate, row.Name, row.Status, row.PlanWorkoutId, row.SequencePosition, row.PlanVersion, row.PlanBlock, row.PlanWeek))
             .ToListAsync(cancellationToken);
-        // A Cardio or Mobility plan has no blocks. A block that's over carries its review's verdict.
+        // A block that's over carries its review's verdict. A Cardio or Mobility plan's blocks are its six weeks at a
+        // time by the calendar, each with a verdict once it's over with a workout done.
         IReadOnlyList<PlanBlockView> blocks = [];
-        if (!PlanKinds.Scratch(plan.Kind))
+        if (PlanKinds.Scratch(plan.Kind))
+        {
+            var today = await ProgressEndpoints.TodayAsync(userId, db, clock, cancellationToken);
+            var answers = (await BlockReviews.ReadAsync(db, plan, cancellationToken)).Answers;
+            var periodSessions = await BlockReviews.ReadPeriodSessionsAsync(db, plan, cancellationToken);
+            var periods = BlockReviews.Periods(plan, periodSessions, today);
+            var verdicts = (await BlockReviews.PeriodReviewsAsync(db, plan, periodSessions, answers, [.. periods.Where(BlockReviews.Reviewable)], today, cancellationToken))
+                .ToDictionary(review => review.Block, review => review.Verdict);
+            blocks = [.. periods.Select(period => new PlanBlockView(
+                period.Period, period.From, period.To, period.Done, period.Skipped,
+                verdicts.GetValueOrDefault(period.Period), answers.ContainsKey(period.Period)))];
+        }
+        else
         {
             blocks = PlanRecord.Blocks(sessions.Select(row => (row.Block, row.Date, row.Status)));
             var today = await ProgressEndpoints.TodayAsync(userId, db, clock, cancellationToken);
@@ -849,9 +862,10 @@ public static class PlanEndpoints
     }
 
     /// <summary>
-    /// A block's review (docs/training.md → Block review): did it work, against its plan, with body and food. 404 if
-    /// the plan isn't theirs or the block has no workouts; 409 for a Cardio or Mobility plan, or a block not over yet.
-    /// Reading it changes nothing; PUT marks it opened.
+    /// A block's review (docs/training.md → Block review): did it work, against its plan, with body and food. For a
+    /// Cardio or Mobility plan the block is its six weeks (<see cref="PeriodReviewView"/>). 404 if the plan isn't
+    /// theirs or the block has no workouts done; 409 for a block not over yet. Reading it changes nothing; PUT marks it
+    /// opened.
     /// </summary>
     private static async Task<IResult> Review(Guid id, int block, ClaimsPrincipal principal, AppDbContext db, TimeProvider clock, CancellationToken cancellationToken)
     {
@@ -867,13 +881,25 @@ public static class PlanEndpoints
             return Results.NotFound();
         }
 
-        if (PlanKinds.Scratch(plan.Kind))
-        {
-            return Results.Json(new { error = BlockReviews.NoBlocks }, statusCode: StatusCodes.Status409Conflict);
-        }
-
         var today = await ProgressEndpoints.TodayAsync(userId, db, clock, cancellationToken);
         var data = await BlockReviews.ReadAsync(db, plan, cancellationToken);
+        if (PlanKinds.Scratch(plan.Kind))
+        {
+            var sessions = await BlockReviews.ReadPeriodSessionsAsync(db, plan, cancellationToken);
+            var period = BlockReviews.Periods(plan, sessions, today).FirstOrDefault(item => item.Period == block);
+            if (period is null || period.Done == 0)
+            {
+                return Results.NotFound();
+            }
+
+            if (!period.Over)
+            {
+                return Results.Json(new { error = BlockReviews.NotOver }, statusCode: StatusCodes.Status409Conflict);
+            }
+
+            return Results.Ok((await BlockReviews.PeriodReviewsAsync(db, plan, sessions, data.Answers, [period], today, cancellationToken))[0]);
+        }
+
         if (BlockReviews.FactsOf(plan, data, block, today) is not { } facts)
         {
             return Results.NotFound();
@@ -910,19 +936,26 @@ public static class PlanEndpoints
             return Results.NotFound();
         }
 
-        if (PlanKinds.Scratch(plan.Kind))
-        {
-            return Results.Json(new { error = BlockReviews.NoBlocks }, statusCode: StatusCodes.Status409Conflict);
-        }
-
         var today = await ProgressEndpoints.TodayAsync(userId, db, clock, cancellationToken);
         var data = await BlockReviews.ReadAsync(db, plan, cancellationToken);
-        if (BlockReviews.FactsOf(plan, data, block, today) is not { } facts)
+        var (exists, over) = (false, false);
+        if (PlanKinds.Scratch(plan.Kind))
+        {
+            var sessions = await BlockReviews.ReadPeriodSessionsAsync(db, plan, cancellationToken);
+            var period = BlockReviews.Periods(plan, sessions, today).FirstOrDefault(item => item.Period == block);
+            (exists, over) = (period is { Done: > 0 }, period?.Over == true);
+        }
+        else if (BlockReviews.FactsOf(plan, data, block, today) is { } facts)
+        {
+            (exists, over) = (true, facts.Over);
+        }
+
+        if (!exists)
         {
             return Results.NotFound();
         }
 
-        if (!facts.Over)
+        if (!over)
         {
             return Results.Json(new { error = BlockReviews.NotOver }, statusCode: StatusCodes.Status409Conflict);
         }

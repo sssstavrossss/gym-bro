@@ -22,16 +22,22 @@ public sealed record PlanBlocks(
     IReadOnlyList<int> LighterFrom,
     IReadOnlyDictionary<int, int?> Answers);
 
-/// <summary>A block whose review Up next offers: over, not opened yet, and ended lately; its verdict and weeks.</summary>
+/// <summary>
+/// A block (or a Cardio or Mobility plan's six weeks) whose review Up next offers: over, not opened yet, and ended
+/// lately; its verdict and weeks.
+/// </summary>
 public sealed record PlanReviewDue(int Block, string Verdict, int Weeks);
+
+/// <summary>Body weight and food for reviews: the trend weight by day, food by day, diet phases and the goal's rate.</summary>
+public sealed record ReviewBodyData(Func<DateOnly, BodyWeight?> WeightOn, IReadOnlyList<ReviewFoodDay> Food, IReadOnlyList<DietPhase> Phases, decimal? AimRateKg);
 
 /// <summary>
 /// Reads what a block's review needs (docs/training.md → Block review), every query scoped by the plan's owner, and
-/// hands it to <see cref="BlockReview"/>. A Cardio or Mobility plan has no blocks, so no reviews.
+/// hands it to <see cref="BlockReview"/>. A Cardio or Mobility plan has no blocks: its reviews are of six weeks at a
+/// time (<see cref="PeriodReview"/>), numbered as blocks are, so the same endpoints and events serve both.
 /// </summary>
 public static class BlockReviews
 {
-    public const string NoBlocks = "A Cardio or Mobility plan has no blocks to review.";
     public const string NotOver = "This block isn't over yet.";
     public const string BadAnswer = "How was this block? is 1 (too easy), 5 (about right) or 10 (too much).";
 
@@ -109,6 +115,7 @@ public static class BlockReviews
                 Started = row.StartedAt ?? row.CreatedAt,
                 set.ExerciseId,
                 set.Position,
+                set.Block,
                 set.Type,
                 Done = set.DoneAt != null,
                 set.Kg,
@@ -123,6 +130,86 @@ public static class BlockReviews
             .Select(row => new CardSet(row.ExerciseId, new RecordSet(row.Id, row.LocalDate, row.Type, row.Done, row.Kg, row.Reps, row.Rir, row.Seconds, row.Metres)))
             .ToList();
 
+        var bodyData = await BodyAsync(db, userId, from, to, today, cancellationToken);
+
+        // A Hybrid circuit's score: its time, and the rounds of its busiest exercise.
+        var circuits = new Dictionary<Guid, CircuitScore>();
+        if (plan.Kind == PlanKinds.Hybrid)
+        {
+            var timed = await db.WorkoutSessions.AsNoTracking()
+                .Where(row => row.UserId == userId && ids.Contains(row.Id))
+                .Select(row => new { row.Id, row.Blocks })
+                .ToListAsync(cancellationToken);
+            foreach (var session in timed)
+            {
+                var forTime = TimedBlocks.Deserialize(session.Blocks).FirstOrDefault(block => block.Format == BlockFormats.ForTime && block.Seconds is > 0);
+                if (forTime is null)
+                {
+                    continue;
+                }
+
+                var rounds = rows.Where(row => row.Id == session.Id && row.Block == forTime.Block && row.Done)
+                    .GroupBy(row => row.ExerciseId)
+                    .Select(group => group.Count())
+                    .DefaultIfEmpty(0)
+                    .Max();
+                if (rounds > 0)
+                {
+                    circuits[session.Id] = new CircuitScore(forTime.Seconds!.Value, rounds);
+                }
+            }
+        }
+
+        // Each plan workout as it was: the versions' (older first, so a later version's wins), then the plan's own.
+        var workouts = new Dictionary<Guid, PlanWorkout>();
+        foreach (var content in data.Versions.OrderBy(pair => pair.Key).Select(pair => pair.Value))
+        {
+            foreach (var workout in content.Workouts)
+            {
+                workouts[workout.Id] = workout;
+            }
+        }
+
+        foreach (var workout in PlanWorkouts.Parse(plan.Workouts))
+        {
+            workouts[workout.Id] = workout;
+        }
+
+        var lastBlock = data.Sessions.Max(row => row.Block) ?? 0;
+        return
+        [
+            .. blocks.Select(facts =>
+            {
+                var nextStarts = data.Sessions.Where(row => row.Block == facts.Block + 1).Select(row => (DateOnly?)row.Date).Min();
+                // The next block: begun, or still to come while the plan runs.
+                var next = nextStarts is not null || (plan.Status == PlanStatuses.Active && facts.Block >= lastBlock)
+                    ? new ReviewNext(facts.Block + 1, nextStarts)
+                    : null;
+                var input = new ReviewInput(
+                    facts.Block,
+                    facts,
+                    ShapeOf(plan, data, facts.Block),
+                    plan.Experience,
+                    data.Sessions,
+                    sets,
+                    workouts,
+                    bodyData.WeightOn,
+                    bodyData.Phases,
+                    bodyData.Food,
+                    bodyData.AimRateKg,
+                    next,
+                    data.Answers.GetValueOrDefault(facts.Block),
+                    plan.Kind,
+                    circuits);
+                return BlockReview.Review(input, plan.Id, plan.Name, plan.Split, numbers, library, MeasureOf);
+            }),
+        ];
+    }
+
+    /// <summary>The trend weight, food and diet phases from <paramref name="from"/> to <paramref name="to"/>, and the goal's rate.</summary>
+    public static async Task<ReviewBodyData> BodyAsync(AppDbContext db, string userId, DateOnly from, DateOnly to, DateOnly today, CancellationToken cancellationToken)
+    {
+        var numbers = TrainingNumbers.Current;
         var weighIns = await db.WeighIns.AsNoTracking()
             .Where(row => row.UserId == userId && row.LocalDate <= today)
             .OrderBy(row => row.LocalDate)
@@ -162,60 +249,101 @@ public static class BlockReviews
             Goals.Maintain => 0,
             _ => null,
         };
+        return new ReviewBodyData(day => trend.GetValueOrDefault(day), food, phases, aimRate);
+    }
 
-        // Each plan workout as it was: the versions' (older first, so a later version's wins), then the plan's own.
-        var workouts = new Dictionary<Guid, PlanWorkout>();
-        foreach (var content in data.Versions.OrderBy(pair => pair.Key).Select(pair => pair.Value))
-        {
-            foreach (var workout in content.Workouts)
-            {
-                workouts[workout.Id] = workout;
-            }
-        }
-
-        foreach (var workout in PlanWorkouts.Parse(plan.Workouts))
-        {
-            workouts[workout.Id] = workout;
-        }
-
-        var lastBlock = data.Sessions.Max(row => row.Block) ?? 0;
+    /// <summary>A Cardio or Mobility plan's workouts: each one's day, status, plan workout, how it felt and its minutes.</summary>
+    public static async Task<IReadOnlyList<PeriodSession>> ReadPeriodSessionsAsync(AppDbContext db, TrainingPlan plan, CancellationToken cancellationToken)
+    {
+        var rows = await db.WorkoutSessions.AsNoTracking()
+            .Where(row => row.UserId == plan.UserId && row.PlanId == plan.Id)
+            .OrderBy(row => row.LocalDate).ThenBy(row => row.SequencePosition)
+            .Select(row => new { row.Id, row.LocalDate, row.Status, row.PlanWorkoutId, row.PlanVersion, row.Effort, row.StartedAt, row.EndedAt })
+            .ToListAsync(cancellationToken);
         return
         [
-            .. blocks.Select(facts =>
-            {
-                var nextStarts = data.Sessions.Where(row => row.Block == facts.Block + 1).Select(row => (DateOnly?)row.Date).Min();
-                // The next block: begun, or still to come while the plan runs.
-                var next = nextStarts is not null || (plan.Status == PlanStatuses.Active && facts.Block >= lastBlock)
-                    ? new ReviewNext(facts.Block + 1, nextStarts)
-                    : null;
-                var input = new ReviewInput(
-                    facts.Block,
+            .. rows.Select(row => new PeriodSession(
+                row.Id, row.LocalDate, row.Status, row.PlanWorkoutId, row.PlanVersion, row.Effort,
+                row.StartedAt is { } started && row.EndedAt is { } ended && ended > started && ended - started < TimeSpan.FromDays(1)
+                    ? (int)Math.Round((ended - started).TotalMinutes, MidpointRounding.AwayFromZero)
+                    : null)),
+        ];
+    }
+
+    /// <summary>A Cardio or Mobility plan's periods that have begun. Planned days are the plan's days as they are now.</summary>
+    public static IReadOnlyList<PeriodFacts> Periods(TrainingPlan plan, IReadOnlyList<PeriodSession> sessions, DateOnly today) =>
+        PeriodReview.All(plan.StartDate, plan.EndedOn, plan.Weekdays, sessions, today, TrainingNumbers.Current);
+
+    /// <summary>A period has a review once it's over with a workout done in it: six weeks of nothing has nothing to show.</summary>
+    public static bool Reviewable(PeriodFacts facts) => facts.Over && facts.Done > 0;
+
+    /// <summary>The reviews of the periods asked for, reading sets, weigh-ins and food once for all of them.</summary>
+    public static async Task<IReadOnlyList<PeriodReviewView>> PeriodReviewsAsync(
+        AppDbContext db, TrainingPlan plan, IReadOnlyList<PeriodSession> sessions, IReadOnlyDictionary<int, int?> answers, IReadOnlyList<PeriodFacts> periods, DateOnly today, CancellationToken cancellationToken)
+    {
+        if (periods.Count == 0)
+        {
+            return [];
+        }
+
+        var userId = plan.UserId;
+        var from = periods.Min(period => period.From);
+        var to = periods.Max(period => period.To);
+        var ids = sessions.Where(row => row.Date >= from && row.Date <= to && row.Status == WorkoutStatuses.Done).Select(row => row.Id).ToList();
+        var rows = await db.WorkoutSets.AsNoTracking()
+            .Where(set => set.UserId == userId && ids.Contains(set.SessionId))
+            .OrderBy(set => set.SessionId).ThenBy(set => set.Position)
+            .Select(set => new { set.SessionId, set.ExerciseId, set.Type, Done = set.DoneAt != null, set.Kg, set.Reps, set.Rir, set.Seconds, set.Metres })
+            .ToListAsync(cancellationToken);
+        var dates = sessions.ToDictionary(row => row.Id, row => row.Date);
+        var sets = rows
+            .Select(row => new CardSet(row.ExerciseId, new RecordSet(row.SessionId, dates[row.SessionId], row.Type, row.Done, row.Kg, row.Reps, row.Rir, row.Seconds, row.Metres)))
+            .ToList();
+        var bodyData = await BodyAsync(db, userId, from, to, today, cancellationToken);
+        var workouts = PlanWorkouts.Parse(plan.Workouts);
+        var active = plan.Status == PlanStatuses.Active;
+        return
+        [
+            .. periods.Select(facts => PeriodReview.Review(
+                new PeriodInput(
                     facts,
-                    ShapeOf(plan, data, facts.Block),
-                    plan.Experience,
-                    data.Sessions,
-                    sets,
+                    plan.Kind,
+                    plan.Log,
+                    plan.Weekdays,
                     workouts,
-                    day => trend.GetValueOrDefault(day),
-                    phases,
-                    food,
-                    aimRate,
-                    next,
-                    data.Answers.GetValueOrDefault(facts.Block));
-                return BlockReview.Review(input, plan.Id, plan.Name, plan.Split, numbers, library, MeasureOf);
-            }),
+                    sessions,
+                    sets,
+                    bodyData.WeightOn,
+                    bodyData.Phases,
+                    bodyData.Food,
+                    bodyData.AimRateKg,
+                    active ? new ReviewNext(facts.Period + 1, facts.To.AddDays(1)) : null,
+                    answers.GetValueOrDefault(facts.Period)),
+                plan.Id,
+                plan.Name,
+                TrainingNumbers.Current,
+                ExerciseCatalog.Current)),
         ];
     }
 
     /// <summary>
     /// The block Up next offers to review: the latest that's over, not opened, and ended within
-    /// <see cref="ReviewSettings.OfferDays"/>, with its verdict. None for a Cardio or Mobility plan.
+    /// <see cref="ReviewSettings.OfferDays"/>, with its verdict. For a Cardio or Mobility plan, the latest six weeks.
     /// </summary>
     public static async Task<PlanReviewDue?> DueAsync(AppDbContext db, TrainingPlan plan, DateOnly today, CancellationToken cancellationToken)
     {
         if (PlanKinds.Scratch(plan.Kind))
         {
-            return null;
+            var answered = (await ReadAsync(db, plan, cancellationToken)).Answers;
+            var sessions = await ReadPeriodSessionsAsync(db, plan, cancellationToken);
+            var period = Periods(plan, sessions, today).LastOrDefault(Reviewable);
+            if (period is null || answered.ContainsKey(period.Period) || period.To.AddDays(TrainingNumbers.Current.Review.OfferDays) < today)
+            {
+                return null;
+            }
+
+            var judged = (await PeriodReviewsAsync(db, plan, sessions, answered, [period], today, cancellationToken))[0];
+            return new PlanReviewDue(period.Period, judged.Verdict, period.Weeks);
         }
 
         var data = await ReadAsync(db, plan, cancellationToken);
