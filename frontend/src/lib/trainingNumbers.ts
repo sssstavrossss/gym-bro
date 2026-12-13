@@ -161,6 +161,8 @@ export interface TrainingNumbers {
     /** The fewest sets one gives up to, and the sets a week a muscle that isn't a priority keeps. */
     minSets: number;
     keepSets: number;
+    /** How far over its time a workout may go for a priority: 0.1 is 60 min to 66. */
+    overTime: number;
   };
   review: {
     /** A lift up by this share or more, first weeks to last. */

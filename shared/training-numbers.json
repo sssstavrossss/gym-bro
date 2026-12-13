@@ -94,7 +94,8 @@
     "baseMax": 4,
     "peakMax": 6,
     "minSets": 2,
-    "keepSets": 6
+    "keepSets": 6,
+    "overTime": 0.1
   },
   "review": {
     "up": 0.025,
