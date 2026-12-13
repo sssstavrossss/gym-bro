@@ -179,7 +179,7 @@ export function effectLine(values: readonly string[], kind: PriorityKind, experi
   if (!picks.length) {
     return kind === "area"
       ? `An area leans the plan toward it: its muscles go up toward ${aim.high} sets a week, the rest down toward ${aim.low}. Nothing is added.`
-      : `A ${kind} goes up toward ${aim.high} sets a week, as your time allows, and steps up in ${steps}. Others give up sets first, and a workout runs at most ${Math.round(numbers.priorities.overTime * 100)}% over.`;
+      : `A ${kind} goes up toward ${aim.high} sets a week, as your time allows, and steps up in ${steps}. Others give up sets first, then rests go ${numbers.priorities.restCut} s shorter, and a workout runs at most ${Math.round(numbers.priorities.overTime * 100)}% over.`;
   }
   const area = picks.find((pick) => pick.kind === "area");
   const small = picks.filter((pick) => pick.kind !== "area").map((pick) => pickLabel(pick).toLowerCase());

@@ -216,6 +216,35 @@ public sealed class GrowthRulesTests
     }
 
     [Fact]
+    public void Rests_go_15_seconds_shorter_for_room_before_a_workout_runs_over()
+    {
+        var plain = PlanGenerator.Generate(Answers(null, [0, 1, 3, 4], 45, "new"), Library);
+        var grown = PlanGenerator.Generate(Answers(["group:chest"], [0, 1, 3, 4], 45, "new"), Library);
+        var cut = grown.Where(workout => workout.Exercises.Any(item => item.RestCut > 0)).ToList();
+        Assert.NotEmpty(cut);
+        foreach (var workout in cut)
+        {
+            var before = plain.First(item => item.Id == workout.Id || item.Name == workout.Name);
+            // Every rest in the workout that can, by the same 15 seconds, never under a minute, and the rest as made
+            // is kept beside it.
+            Assert.All(workout.Exercises.Where(item => item.RestCut > 0), item =>
+            {
+                Assert.Equal(Settings.RestCut, item.RestCut);
+                Assert.True(item.RestSeconds >= Settings.RestFloor);
+                Assert.Equal(before.Exercises.First(made => made.ExerciseId == item.ExerciseId).RestSeconds, item.RestSeconds + item.RestCut);
+            });
+        }
+
+        // A workout with time to spare keeps its rests; the Lower days aren't touched.
+        Assert.All(grown.Where(workout => workout.Name.StartsWith("Lower", StringComparison.Ordinal)), workout =>
+            Assert.All(workout.Exercises, item => Assert.Equal(0, item.RestCut)));
+        Assert.All(grown, workout => Assert.True(Peak(workout, 45) <= Stretch(45), workout.Name));
+        // Stored only when cut.
+        Assert.DoesNotContain("restCut", PlanWorkouts.Serialize(plain));
+        Assert.Contains("restCut", PlanWorkouts.Serialize(grown));
+    }
+
+    [Fact]
     public void A_priority_doesnt_grow_past_a_little_over_the_time()
     {
         // At 45 minutes, chest on a full body plan grows only as far as 49.5 minutes allows.
@@ -235,10 +264,10 @@ public sealed class GrowthRulesTests
     {
         var grown = PlanGenerator.Generate(Answers(["group:chest", "muscle:biceps"]), Library);
         var stripped = Growth.Strip(grown, 60);
-        Assert.All(stripped.SelectMany(item => item.Exercises), item => Assert.Equal((0, 0, false), (item.Lean, item.Grow, item.Added)));
+        Assert.All(stripped.SelectMany(item => item.Exercises), item => Assert.Equal((0, 0, false, 0), (item.Lean, item.Grow, item.Added, item.RestCut)));
         Assert.Equal(
-            PlanGenerator.Generate(Answers(), Library).SelectMany(item => item.Exercises).Select(item => (item.ExerciseId, item.Sets)).Order(),
-            stripped.SelectMany(item => item.Exercises).Select(item => (item.ExerciseId, item.Sets)).Order());
+            PlanGenerator.Generate(Answers(), Library).SelectMany(item => item.Exercises).Select(item => (item.ExerciseId, item.Sets, item.RestSeconds)).Order(),
+            stripped.SelectMany(item => item.Exercises).Select(item => (item.ExerciseId, item.Sets, item.RestSeconds)).Order());
         // Applying the same priorities again gives the same plan.
         Assert.Equal(Shape(grown), Shape(PlanGenerator.Grown(grown, Answers(["group:chest", "muscle:biceps"]), Library)));
     }

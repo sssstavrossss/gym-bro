@@ -14,6 +14,8 @@ namespace GymBro.Api.Training;
 /// <paramref name="Lean"/> sets added (or given up, below 0) to <paramref name="Sets"/> in every week,
 /// <paramref name="Grow"/> sets added at each of the block's steps, and <paramref name="Added"/> on an exercise a
 /// priority brought in. A hand edit changes <paramref name="Sets"/>; the three are worked out again after it.
+/// <paramref name="RestCut"/> is the seconds already taken off <paramref name="RestSeconds"/> to make room for one
+/// (the rest as made is the two added together).
 /// </para>
 public sealed record PlanExercise(
     string ExerciseId,
@@ -28,7 +30,8 @@ public sealed record PlanExercise(
     int? Minutes = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int Lean = 0,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int Grow = 0,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Added = false)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Added = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int RestCut = 0)
 {
     /// <summary>The working sets of an ordinary week, before the block's steps: <see cref="Sets"/> and the lean.</summary>
     [JsonIgnore]

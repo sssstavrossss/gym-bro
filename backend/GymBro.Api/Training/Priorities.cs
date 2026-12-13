@@ -172,12 +172,13 @@ public static class Growth
     public static IReadOnlyList<PlanWorkout> Strip(IReadOnlyList<PlanWorkout> workouts, int planMinutes) =>
         [.. workouts.Select(workout =>
         {
-            if (!workout.Exercises.Any(item => item.Lean != 0 || item.Grow != 0 || item.Added))
+            if (!workout.Exercises.Any(item => item.Lean != 0 || item.Grow != 0 || item.Added || item.RestCut != 0))
             {
                 return workout;
             }
 
-            List<PlanExercise> exercises = [.. workout.Exercises.Where(item => !item.Added).Select(item => item with { Lean = 0, Grow = 0 })];
+            List<PlanExercise> exercises = [.. workout.Exercises.Where(item => !item.Added)
+                .Select(item => item with { Lean = 0, Grow = 0, RestSeconds = item.RestSeconds + item.RestCut, RestCut = 0 })];
             return workout with { Exercises = exercises, Minutes = PlanGenerator.Minutes(exercises, planMinutes) };
         })];
 
@@ -383,9 +384,10 @@ public static class Growth
         ];
 
         /// <summary>
-        /// Makes <paramref name="seconds"/> more fit in a workout at its peak: free, or by others giving up sets, and
-        /// what's still short up to <see cref="PrioritySettings.OverTime"/> over the time. False, with nothing given
-        /// up, when even that isn't enough.
+        /// Makes <paramref name="seconds"/> more fit in a workout at its peak: free, or by others giving up sets, then
+        /// by every rest in it going <see cref="PrioritySettings.RestCut"/> shorter, and what's still short up to
+        /// <see cref="PrioritySettings.OverTime"/> over the time. False, with nothing given up, when even that isn't
+        /// enough.
         /// </summary>
         private bool Room(int workout, int seconds)
         {
@@ -395,7 +397,7 @@ public static class Growth
             }
 
             var spare = Givers(workout).Sum(index => (exercises[workout][index].Base - settings.MinSets) * SetSeconds(exercises[workout][index]));
-            if (Peak(workout) + seconds - spare > stretch)
+            if (Peak(workout) + seconds - spare - RestSaving(workout) > stretch)
             {
                 return false;
             }
@@ -406,7 +408,42 @@ public static class Growth
                 Set(workout, index, giver with { Lean = giver.Lean - 1 });
             }
 
+            if (Peak(workout) + seconds > budget)
+            {
+                CutRests(workout);
+            }
+
             return true;
+        }
+
+        /// <summary>The rests a workout can go shorter: strength work resting past the floor, not cut yet.</summary>
+        private IEnumerable<int> Cuttable(int workout) => Enumerable.Range(0, exercises[workout].Count)
+            .Where(index => Counts(exercises[workout][index]) && exercises[workout][index].RestCut == 0
+                && exercises[workout][index].RestSeconds - settings.RestCut >= settings.RestFloor);
+
+        /// <summary>The time a workout's peak saves with its rests shorter.</summary>
+        private int RestSaving(int workout)
+        {
+            var before = exercises[workout].ToList();
+            var peak = Peak(workout);
+            foreach (var index in Cuttable(workout).ToList())
+            {
+                var exercise = exercises[workout][index];
+                exercises[workout][index] = exercise with { RestSeconds = exercise.RestSeconds - settings.RestCut, RestCut = settings.RestCut };
+            }
+
+            var saved = peak - Peak(workout);
+            exercises[workout] = before;
+            return saved;
+        }
+
+        private void CutRests(int workout)
+        {
+            foreach (var index in Cuttable(workout).ToList())
+            {
+                var exercise = exercises[workout][index];
+                Set(workout, index, exercise with { RestSeconds = exercise.RestSeconds - settings.RestCut, RestCut = settings.RestCut });
+            }
         }
 
         /// <summary>A group's or muscle's muscle that no exercise trains as a main one brings one in, if one fits.</summary>
@@ -686,6 +723,12 @@ public static class Growth
                         continue;
                     }
 
+                    if (Cuttable(workout).Any())
+                    {
+                        CutRests(workout);
+                        continue;
+                    }
+
                     if (Peak(workout) <= stretch)
                     {
                         break;
@@ -708,11 +751,27 @@ public static class Growth
         }
 
         /// <summary>
-        /// Time a workout still has at its peak goes back to what gave sets up for it, a set at a time, main lifts and
-        /// earlier exercises first: nothing gives up sets that nothing used. An area's lean stays: it's meant.
+        /// Time a workout still has at its peak goes back: the rests first, when the whole workout then fits its time,
+        /// then the sets to what gave them up, a set at a time, main lifts and earlier exercises first: nothing gives up
+        /// sets that nothing used. An area's lean stays: it's meant.
         /// </summary>
         public void Refill()
         {
+            foreach (var workout in changed.ToList())
+            {
+                var cut = exercises[workout].ToList();
+                for (var index = 0; index < exercises[workout].Count; index++)
+                {
+                    var exercise = exercises[workout][index];
+                    exercises[workout][index] = exercise with { RestSeconds = exercise.RestSeconds + exercise.RestCut, RestCut = 0 };
+                }
+
+                if (Peak(workout) > budget)
+                {
+                    exercises[workout] = cut;
+                }
+            }
+
             if (area.Count > 0)
             {
                 return;
