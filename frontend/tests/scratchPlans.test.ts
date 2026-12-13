@@ -115,12 +115,14 @@ describe("Up next without blocks", () => {
   });
 
   it("says the plan's own week on Your plans", () => {
-    expect(whereLine(cardio, upNext(cardio)!)).toBe("Week 1 · Run next");
-    expect(whereLine(cardio, upNext({ ...cardio, lastPosition: 4 })!)).toBe("Week 3 · Long run next");
-    expect(planWeek(0, 2)).toBe(1);
-    expect(planWeek(1, 2)).toBe(1);
-    expect(planWeek(2, 2)).toBe(2);
-    expect(planWeek(5, 0)).toBe(6);
+    // Started Tue 1 Dec: week 1 is Mon 30 Nov – Sun 6 Dec, whatever was done.
+    expect(whereLine(cardio, upNext(cardio)!, "2026-12-01")).toBe("Week 1 · Run next");
+    expect(whereLine(cardio, upNext(cardio)!, "2026-12-14")).toBe("Week 3 · Run next");
+    expect(whereLine(cardio, upNext({ ...cardio, lastPosition: 4 })!, "2026-12-03")).toBe("Week 1 · Long run next");
+    expect(planWeek("2026-12-01", "2026-12-06")).toBe(1);
+    expect(planWeek("2026-12-01", "2026-12-07")).toBe(2);
+    expect(planWeek("2026-12-01", "2027-01-11")).toBe(7);
+    expect(planWeek("2026-12-01", "2026-11-30")).toBe(1);
   });
 
   it("counts this week's done workouts from Monday, not skips or other plans' or last week's", () => {

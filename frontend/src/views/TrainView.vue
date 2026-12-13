@@ -132,7 +132,7 @@ const weekSpan = computed(() => {
 /** "Block 1 · week 2 of 6 · Upper B next" on Your plans; "Week 3 · Run next" for a plan without blocks. */
 const whereOf = (id: string) => {
   const row = upNexts.value.find((item) => item.plan.id === id);
-  return row ? whereLine(row.plan, row.next) : "";
+  return row ? whereLine(row.plan, row.next, today.value) : "";
 };
 
 // History: the last year, five rows and the rest scrolling in the card. Finished workouts still waiting to send show first.

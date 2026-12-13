@@ -2,7 +2,7 @@
 // this file holds the setup's choices, their labels and the lines the app shows.
 import type { ReviewDue } from "./blockReview";
 import { distanceText } from "./cardio";
-import { addDays, parse } from "./dates";
+import { addDays, diffDays, parse, weekStart } from "./dates";
 import { awayText } from "./progression";
 
 export type PlanGoal = "muscle" | "strength" | "fitness" | "hyrox";
@@ -807,9 +807,12 @@ export function hasBlocks(plan: { kind?: string | null }): boolean {
   return !scratchKind(plan.kind);
 }
 
-/** The plan's week from its start, from 1: as many of its workouts as days a week make a week. */
-export function planWeek(position: number, daysAWeek: number): number {
-  return Math.floor(Math.max(0, position) / Math.max(1, daysAWeek)) + 1;
+/**
+ * The plan's week by the calendar, from 1: Monday to Sunday, the week it started being week 1. Missed days don't hold
+ * it back, so it matches the 6-week reviews ("Weeks 7–12 began").
+ */
+export function planWeek(startDate: string, today: string): number {
+  return Math.floor(Math.max(0, diffDays(today, weekStart(startDate))) / 7) + 1;
 }
 
 /** Workouts done from a plan this week, Monday to today: from the history and the ones waiting to send. Skips don't count. */
@@ -833,8 +836,12 @@ export function placeLine(plan: Pick<Plan, "blockWeeks" | "weekdays"> & { kind?:
 }
 
 /** "Block 1 · week 2 of 6 · Upper B next" on Your plans; "Week 3 · Run next" for a plan without blocks. */
-export function whereLine(plan: Pick<Plan, "blockWeeks" | "weekdays"> & { kind?: string | null }, next: Pick<UpNext, "block" | "week" | "position" | "workout">): string {
-  if (scratchKind(plan.kind)) return `Week ${planWeek(next.position, plan.weekdays.length)} · ${next.workout.name} next`;
+export function whereLine(
+  plan: Pick<Plan, "blockWeeks" | "weekdays" | "startDate"> & { kind?: string | null },
+  next: Pick<UpNext, "block" | "week" | "position" | "workout">,
+  today: string,
+): string {
+  if (scratchKind(plan.kind)) return `Week ${planWeek(plan.startDate, today)} · ${next.workout.name} next`;
   return `Block ${next.block} · week ${next.week} of ${plan.blockWeeks} · ${next.workout.name} next`;
 }
 
