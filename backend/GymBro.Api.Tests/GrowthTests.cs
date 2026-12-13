@@ -282,6 +282,12 @@ public sealed class GrowthApiTests(ApiFactory factory)
         var state = await client.GetFromJsonAsync<JsonElement>("/api/profile");
         Assert.Equal(["muscle:biceps", "group:chest"], state.GetProperty("profile").GetProperty("training").GetProperty("priorities").EnumerateArray().Select(item => item.GetString()));
 
+        // An app from before priorities saves Your training without them: they stay.
+        var older = await client.PutAsJsonAsync("/api/profile/settings", new { training = new { minutes = 60, experience = "some", equipment = new[] { "gym" } } });
+        Assert.Equal(HttpStatusCode.OK, older.StatusCode);
+        state = await client.GetFromJsonAsync<JsonElement>("/api/profile");
+        Assert.Equal(["muscle:biceps", "group:chest"], state.GetProperty("profile").GetProperty("training").GetProperty("priorities").EnumerateArray().Select(item => item.GetString()));
+
         // A hand edit keeps its sets, and the priorities are worked out again around it.
         var upperB = grown.GetProperty("workouts")[2];
         var edit = new

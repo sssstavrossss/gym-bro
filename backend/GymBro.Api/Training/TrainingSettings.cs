@@ -27,10 +27,11 @@ public sealed record TrainingSettings(int Minutes, string Experience, IReadOnlyL
             return (null, error);
         }
 
-        var (priorities, prioritiesError) = Training.Priorities.Check(request.Priorities);
+        // Left out, the saved priorities stay as they were (an app from before them doesn't send them).
+        var (priorities, prioritiesError) = request.Priorities is null ? ([], null) : Training.Priorities.Check(request.Priorities);
         return priorities is null
             ? (null, prioritiesError)
-            : (new(checkedKit.Minutes, checkedKit.Experience, checkedKit.Equipment, checkedKit.GoEasy, request.WarmUp ?? false, request.CoolDown ?? false, priorities), null);
+            : (new(checkedKit.Minutes, checkedKit.Experience, checkedKit.Equipment, checkedKit.GoEasy, request.WarmUp ?? false, request.CoolDown ?? false, request.Priorities is null ? null : priorities), null);
     }
 
     public void SaveTo(Profile profile)
@@ -41,7 +42,10 @@ public sealed record TrainingSettings(int Minutes, string Experience, IReadOnlyL
         profile.TrainingGoEasy = [.. GoEasy];
         profile.TrainingWarmUp = WarmUp;
         profile.TrainingCoolDown = CoolDown;
-        profile.TrainingPriorities = [.. Priorities ?? []];
+        if (Priorities is not null)
+        {
+            profile.TrainingPriorities = [.. Priorities];
+        }
     }
 }
 

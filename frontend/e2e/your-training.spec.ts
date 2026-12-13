@@ -69,7 +69,7 @@ test("Your training: set in Settings, kept on the account, and a new plan starts
   await expect.poll(async () => {
     const body = await (await page.request.get("/api/profile", { headers: headers(oid) })).json();
     return body.profile.training;
-  }).toEqual({ minutes: 45, experience: "new", equipment: ["dumbbells"], goEasy: ["knees"], warmUp: true, coolDown: false });
+  }).toEqual({ minutes: 45, experience: "new", equipment: ["dumbbells"], goEasy: ["knees"], warmUp: true, coolDown: false, priorities: [] });
 
   await sheet.getByRole("button", { name: "Close" }).click();
   await expect(sheet).toBeHidden();
