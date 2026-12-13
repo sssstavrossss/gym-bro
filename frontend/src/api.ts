@@ -10,7 +10,7 @@ import type { ExerciseItem, ExerciseMeasure } from "./lib/exercises";
 import type { Estimate, ExerciseRecords } from "./lib/records";
 import type { RecordKind } from "./lib/trainingNumbers";
 import type { Plan, PlanAnswers, PlanExercise, PlanPreview, PlanReturn } from "./lib/plan";
-import type { BlockReview } from "./lib/blockReview";
+import type { AnyReview } from "./lib/periodReview";
 import type { PastPlan, PlanHistory } from "./lib/planHistory";
 import type { TrainingSettings } from "./lib/training";
 import type { LiftProgress } from "./lib/strength";
@@ -2052,8 +2052,8 @@ export async function getPlanHistory(id: string): Promise<PlanHistory> {
   return cachedJson<PlanHistory>(`/api/plans/${encodeURIComponent(id)}/history`);
 }
 
-/** A block's review (docs/training.md → Block review): did it work, against its plan, with body and food. */
-export async function getBlockReview(planId: string, block: number): Promise<BlockReview> {
+/** A block's review (docs/training.md → Block review): did it work, against its plan, with body and food; a Cardio or Mobility plan's 6 weeks. */
+export async function getBlockReview(planId: string, block: number): Promise<AnyReview> {
   return jsonOrThrow(await request(`/api/plans/${encodeURIComponent(planId)}/blocks/${block}/review`));
 }
 

@@ -86,6 +86,14 @@ public sealed class PeriodReviewRulesTests
         Assert.Equal(2, PeriodReview.All(thursday, null, RunDays, [], Monday.AddDays(83), Numbers).Count);
         Assert.Equal(2, PeriodReview.PeriodOf(Monday.AddDays(42), thursday, Numbers));
 
+        // Saturday of week 6 is the last planned day: a run then (or skipped) makes it over before Sunday is out.
+        var saturday = Monday.AddDays(40);
+        var beforeIt = Weeks().Where(row => row.Date < saturday).ToList();
+        Assert.False(PeriodReview.Facts(1, Monday, null, RunDays, beforeIt, saturday, Numbers)!.Over);
+        Assert.True(PeriodReview.Facts(1, Monday, null, RunDays, Weeks(), saturday, Numbers)!.Over);
+        Assert.True(PeriodReview.Facts(1, Monday, null, RunDays, Weeks(status: (week, slot) => week == 6 && slot == 2 ? WorkoutStatuses.Skipped : WorkoutStatuses.Done), saturday, Numbers)!.Over);
+        Assert.Equal(saturday, PeriodReview.LastPlanned(Monday, Monday.AddDays(41), RunDays));
+
         // A plan ended in week 3: the period stops there, over.
         var ended = PeriodFacts(Weeks(weeks: 3), Monday.AddDays(18));
         Assert.Equal((Monday.AddDays(18), 3, 8, 8), (ended.To, ended.Weeks, ended.Planned, ended.Done));
@@ -318,6 +326,14 @@ public sealed class PeriodReviewEndpointTests(ApiFactory factory)
             foreach (var (day, slot) in new[] { (1, 0), (3, 1), (5, 2) })
             {
                 var date = Monday.AddDays(week * 7 + day);
+                if (week == 5 && slot == 2)
+                {
+                    // Saturday of week 6, before its run: not over yet.
+                    factory.Clock.UtcNow = new DateTimeOffset(date.ToDateTime(new TimeOnly(8, 0)), TimeSpan.Zero);
+                    Assert.Equal(HttpStatusCode.Conflict, (await client.GetAsync($"/api/plans/{id}/blocks/1/review")).StatusCode);
+                    Assert.Equal(JsonValueKind.Null, CardioPlan(await client.GetFromJsonAsync<JsonElement>("/api/plan")).GetProperty("review").ValueKind);
+                }
+
                 factory.Clock.UtcNow = new DateTimeOffset(date.ToDateTime(new TimeOnly(19, 0)), TimeSpan.Zero);
                 var started = new DateTimeOffset(date.ToDateTime(new TimeOnly(18, 0)), TimeSpan.Zero);
                 var saved = await client.PutAsJsonAsync($"/api/workouts/{Guid.NewGuid()}", new
@@ -336,11 +352,8 @@ public sealed class PeriodReviewEndpointTests(ApiFactory factory)
             }
         }
 
-        // Saturday of week 6: not over until Sunday has passed.
-        Assert.Equal(HttpStatusCode.Conflict, (await client.GetAsync($"/api/plans/{id}/blocks/1/review")).StatusCode);
-        Assert.Equal(JsonValueKind.Null, CardioPlan(await client.GetFromJsonAsync<JsonElement>("/api/plan")).GetProperty("review").ValueKind);
-
-        // The Monday after: Up next offers it.
+        // Its last planned day's run is in: it's over, so Workout done and Up next can offer it now, and still on Monday.
+        Assert.Equal(1, CardioPlan(await client.GetFromJsonAsync<JsonElement>("/api/plan")).GetProperty("review").GetProperty("block").GetInt32());
         factory.Clock.UtcNow = new DateTimeOffset(Monday.AddDays(42).ToDateTime(new TimeOnly(8, 0)), TimeSpan.Zero);
         var due = CardioPlan(await client.GetFromJsonAsync<JsonElement>("/api/plan")).GetProperty("review");
         Assert.Equal((1, 6), (due.GetProperty("block").GetInt32(), due.GetProperty("weeks").GetInt32()));

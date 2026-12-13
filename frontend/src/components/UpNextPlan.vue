@@ -39,8 +39,8 @@ const session = computed(() => logsSession(props.plan, props.next));
 /** A Cardio or Mobility workout with nothing in it, on Every set: its usual time, and Start opens it empty. */
 const bare = computed(() => emptyScratch(props.plan.kind, props.next.workout));
 
-/** A block just over (docs/training.md → Block review): a line to its review until it's opened. */
-const due = computed(() => (props.plan.review ? dueLine(props.plan.review) : null));
+/** A block just over, or a Cardio or Mobility plan's 6 weeks (docs/training.md → Block review): a line to its review until it's opened. */
+const due = computed(() => (props.plan.review ? dueLine(props.plan.review, props.plan.kind) : null));
 
 /** The live workout is this one: In progress instead of Start, and no Skip. */
 const running = computed(() => workout.active?.plan?.position === props.next.position && workout.active.plan.workoutId === props.next.workout.id);

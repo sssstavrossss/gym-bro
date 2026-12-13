@@ -1,6 +1,6 @@
 import { markRaw, reactive } from "vue";
 import { ApiError, deletePastPlan, deletePlan, deletePlanLighter, deletePlanReturn, getBlockReview, getPastPlans, getPlanHistory, getPlans, postPlanAgain, putPlan, putBlockReview, putPlanLighter, putPlanLog, putPlanReturn, putPlanWorkout, putScratchPlan, type ScratchPlanBody } from "../api";
-import type { BlockReview } from "../lib/blockReview";
+import type { AnyReview } from "../lib/periodReview";
 import type { PastPlan, PlanHistory } from "../lib/planHistory";
 import { defaultAnswers, kindOfPlan, sortPlans, withSaved, type Plan, type PlanAnswers, type PlanExercise, type PlanGoal, type PlanReturn } from "../lib/plan";
 import { trainingFrom } from "../lib/training";
@@ -232,7 +232,7 @@ export async function deletePast(id: string): Promise<string | null> {
 }
 
 /** A block's review (docs/training.md → Block review), or what went wrong: it needs a connection. */
-export async function loadBlockReview(planId: string, block: number): Promise<BlockReview | string> {
+export async function loadBlockReview(planId: string, block: number): Promise<AnyReview | string> {
   try {
     return markRaw(await getBlockReview(planId, block));
   } catch (error) {

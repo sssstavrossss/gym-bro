@@ -1,7 +1,7 @@
 // A plan as a record over time (docs/training.md, Plan history): what the server keeps (versions, events, blocks and
 // the workouts done from it), and the lines the plan sheet's History and Past plans show from it.
 import { dayMonth, diffDays, spanLabel } from "./dates";
-import { historyWell } from "./blockReview";
+import { blockTitle, historyWell, isPeriodKind } from "./blockReview";
 import { blockAt, goalLabel, planName, scratchKind, splitLabel, workoutChangeLines, workoutChanges, type PlanGoal, type PlanWorkout, type Split } from "./plan";
 
 /** A version's whole plan, as saved (server `PlanContent`). */
@@ -229,10 +229,10 @@ export interface HistoryNow {
   title?: string;
 }
 
-const blockSummary = (block: PlanBlock) => `Block ${block.block} · ${dateSpan(block.from, block.to)} · ${block.done} done, ${block.skipped} skipped`;
-/** A block summed up: its review to open once it has a verdict, else its summary. */
-const summed = (block: PlanBlock): Pick<HistoryRow, "well" | "review"> =>
-  block.verdict ? { review: { block: block.block, ...historyWell({ ...block, verdict: block.verdict }) } } : { well: blockSummary(block) };
+const blockSummary = (block: PlanBlock, kind?: string | null) => `${blockTitle(block.block, kind)} · ${dateSpan(block.from, block.to)} · ${block.done} done, ${block.skipped} skipped`;
+/** A block (a Cardio or Mobility plan's 6 weeks) summed up: its review to open once it has a verdict, else its summary. */
+const summed = (block: PlanBlock, kind?: string | null): Pick<HistoryRow, "well" | "review"> =>
+  block.verdict ? { review: { block: block.block, ...historyWell({ ...block, verdict: block.verdict }, kind) } } : { well: blockSummary(block, kind) };
 
 /**
  * History's rows, newest first: where the plan is now, each version with what it changed, each block as it began
@@ -296,15 +296,17 @@ export function historyRows(
       });
     } else if (event.kind === "ended") {
       const last = history.blocks.at(-1);
-      rows.push({ ...base, icon: "flag", title: endLine(event.detail, options.replacedBy), line: "", ...(last ? summed(last) : {}), rank: 0 });
+      rows.push({ ...base, icon: "flag", title: endLine(event.detail, options.replacedBy), line: "", ...(last ? summed(last, history.kind) : {}), rank: 0 });
     }
   });
 
-  // A block began: the one before it summed up. The first block began with the plan.
+  // A block began (a Cardio or Mobility plan's next 6 weeks): the one before it summed up. The first began with the plan.
+  const period = isPeriodKind(history.kind);
   history.blocks.forEach((block, index) => {
     const before = history.blocks[index - 1];
     if (!before) return;
-    rows.push({ key: `b${block.block}`, icon: "layers", date: dayMonth(block.from), on: block.from, title: `Block ${block.block} began`, line: "", ...summed(before), rank: 3, order: block.block });
+    const line = period ? (history.kind === "mobility" ? "Same days" : "Same days and workouts") : "";
+    rows.push({ key: `b${block.block}`, icon: "layers", date: dayMonth(block.from), on: block.from, title: `${blockTitle(block.block, history.kind)} began`, line, ...summed(before, history.kind), rank: 3, order: block.block });
   });
 
   rows.sort((a, b) => (a.on !== b.on ? (a.on < b.on ? 1 : -1) : a.rank !== b.rank ? a.rank - b.rank : b.order - a.order));
@@ -313,7 +315,8 @@ export function historyRows(
   if (now && history.status === "active") {
     // The block just over, before the next one has a workout: its review sits under Now until then.
     const last = history.blocks.at(-1);
-    const over = last?.verdict && !now.title && now.block > last.block ? { review: summed(last).review } : {};
+    // A Cardio or Mobility plan's 6 weeks are last until the next begin by the calendar, so a verdict means it's over.
+    const over = last?.verdict && (period || (!now.title && now.block > last.block)) ? { review: summed(last, history.kind).review } : {};
     out.unshift({ key: "now", icon: "flag", date: "Now", title: now.title ?? `Block ${now.block} · week ${now.week} of ${now.blockWeeks}`, line: `${now.next} next`, now: true, ...over });
   }
   return out;

@@ -49,7 +49,7 @@ public sealed record PeriodSession(Guid Id, DateOnly Date, string Status, Guid? 
 /// <summary>
 /// Six weeks of a plan without blocks, by the calendar from the week it started: its number, first and last day (the
 /// plan's start and end cut them), its weeks, the workouts planned on those days, done and skipped, and whether
-/// it's over (its last day is past, or the plan ended).
+/// it's over (its last day is past, the plan ended, or a workout was logged on or after its last planned day).
 /// </summary>
 public sealed record PeriodFacts(int Period, DateOnly From, DateOnly To, int Weeks, int Planned, int Done, int Skipped, bool Over);
 
@@ -172,12 +172,30 @@ public static class PeriodReview
 
         var mine = sessions.Where(row => row.Date >= from && row.Date <= to).ToList();
         var weeks = (numbers.WeekStart(to).DayNumber - numbers.WeekStart(from).DayNumber) / 7 + 1;
-        var over = today > sunday || ended is not null;
+        // Over once its last Sunday is past, the plan ended, or a workout was done or skipped on or after its last
+        // planned day: Workout done can say so straight away (endsPeriod in lib/periodReview.ts).
+        var last = LastPlanned(from, to, weekdays);
+        var over = today > sunday || ended is not null
+            || (last is { } lastDay && mine.Any(row => row.Date >= lastDay && row.Status is WorkoutStatuses.Done or WorkoutStatuses.Skipped));
         return new PeriodFacts(
             period, from, to, weeks, planned,
             mine.Count(row => row.Status == WorkoutStatuses.Done),
             mine.Count(row => row.Status == WorkoutStatuses.Skipped),
             over);
+    }
+
+    /// <summary>The last day from <paramref name="from"/> to <paramref name="to"/> on one of the plan's days, or null.</summary>
+    public static DateOnly? LastPlanned(DateOnly from, DateOnly to, IReadOnlyList<int> weekdays)
+    {
+        for (var day = to; day >= from; day = day.AddDays(-1))
+        {
+            if (weekdays.Contains(((int)day.DayOfWeek + 6) % 7))
+            {
+                return day;
+            }
+        }
+
+        return null;
     }
 
     /// <summary>Every period that has begun, first first.</summary>
