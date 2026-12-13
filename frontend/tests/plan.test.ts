@@ -93,7 +93,7 @@ describe("plan setup", () => {
       easeIn: true, split: "full_body", warmUp: false, coolDown: true, blockWeeks: 6, startDate: "2026-11-25", updatedAt: "", workouts: [], lastPosition: null,
     };
     const answers = answersOf(plan);
-    expect(answers).toEqual({ goal: "strength", weekdays: [1, 3], minutes: 45, experience: "new", equipment: ["dumbbells"], goEasy: ["wrists"], easeIn: true, split: "full_body", warmUp: false, coolDown: true, lighterWeek: true });
+    expect(answers).toEqual({ goal: "strength", weekdays: [1, 3], minutes: 45, experience: "new", equipment: ["dumbbells"], goEasy: ["wrists"], easeIn: true, split: "full_body", warmUp: false, coolDown: true, lighterWeek: true, priorities: [] });
     answers.weekdays.push(5);
     expect(plan.weekdays).toEqual([1, 3]);
   });

@@ -2,6 +2,7 @@
 import { computed, ref } from "vue";
 import Icon from "./Icon.vue";
 import { dueLine } from "../lib/blockReview";
+import { stepLine } from "../lib/growth";
 import { dayLabel, droppingLine, emptyScratch, kindOfPlan, lighterOffer, nextLine, placeLine, planBadgeKind, planName, returnChoices, returnLine, usualLine, type Plan, type ReturnChoice, type UpNext } from "../lib/plan";
 import { KIND_ICONS } from "../lib/trainingDays";
 import { logsSession, sessionLine } from "../lib/workoutLog";
@@ -52,6 +53,8 @@ const offerFor = (lighter: boolean) => {
   return dropping ? droppingLine(dropping.map(nameOf)) : null;
 };
 const offer = computed(() => offerFor(props.next.lighter));
+/** A week that steps up: "+1 set on chest and biceps" (docs/training.md → Plans that grow). */
+const step = computed(() => stepLine(props.plan, props.next));
 const undoable = computed(() => !!props.next.early && props.plan.lighterFrom === props.next.position);
 const AFTER_LIGHTER = "After it, a new block starts at week 1";
 // Go lighter and Undo swap the offer and the line after it in one slot, as tall as the taller, so the buttons stay put.
@@ -164,7 +167,7 @@ async function skip() {
             <span v-if="nextDay" class="t-capn c3" data-next-day>{{ nextDay }}</span>
           </span>
           <span class="t-capn c2" data-next-line>{{ session ? sessionLine(next.workout) : bare ? usualLine(next.workout) : nextLine(next) }}</span>
-          <span class="t-capn c2">{{ several ? `${name} · ` : "" }}{{ placeLine(plan, next, weekDone ?? 0) }}</span>
+          <span class="t-capn c2">{{ several ? `${name} · ` : "" }}{{ placeLine(plan, next, weekDone ?? 0) }}<template v-if="step"> · <span class="c1" data-next-step>{{ step }}</span></template></span>
           <span v-if="next.workout.exercises.length && !session" class="t-capn c3 names">{{ next.workout.exercises.map((exercise) => nameOf(exercise.exerciseId)).join(" · ") }}</span>
           <span v-if="offer || next.early" class="swap">
             <span v-if="offer" class="row t-capn c2 drop" data-lighter-offer><Icon name="alert" :size="14" class="c2" /> {{ offer }}</span>
@@ -189,6 +192,7 @@ async function skip() {
 </template>
 
 <style scoped>
+.c1 { color: var(--text-primary); }
 .m0 { margin: 0; }
 .g2 { gap: var(--space-2xs); min-width: 0; }
 .g8 { gap: var(--space-s); }

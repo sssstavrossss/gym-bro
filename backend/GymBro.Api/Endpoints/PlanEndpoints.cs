@@ -170,7 +170,11 @@ public static class PlanEndpoints
     }
 
     /// <summary>The plan the answers would make, not saved, so the setup can show it before Create.</summary>
-    private static IResult Preview(ClaimsPrincipal principal, PlanRequest body)
+    /// <summary>
+    /// What the answers would make. With a plan's id (Edit plan, Update plan), what saving them would give that plan:
+    /// a change of priorities, warm-up or cool-down keeps its workouts and their edits, so the preview does too.
+    /// </summary>
+    private static async Task<IResult> Preview(ClaimsPrincipal principal, PlanRequest body, AppDbContext db, CancellationToken cancellationToken)
     {
         if (Caller.MissingOid(principal) is { } denied)
         {
@@ -183,7 +187,14 @@ public static class PlanEndpoints
             return ApiResults.Error(error!);
         }
 
-        return Results.Ok(new PlanPreview(answers.Split, answers.EaseIn, answers.WarmUp, answers.CoolDown, PlanRules.BlockWeeks, PlanGenerator.Generate(answers, ExerciseCatalog.Current)));
+        var userId = Caller.Id(principal);
+        var before = body.PlanId is { } planId
+            ? await db.TrainingPlans.AsNoTracking().Active().FirstOrDefaultAsync(row => row.Id == planId && row.UserId == userId, cancellationToken)
+            : null;
+        var workouts = before is not null && !PlanKinds.Scratch(before.Kind)
+            ? WorkoutsFor(before, answers, body.LighterWeek, startOver: false).Workouts
+            : PlanGenerator.Generate(answers, ExerciseCatalog.Current);
+        return Results.Ok(new PlanPreview(answers.Split, answers.EaseIn, answers.WarmUp, answers.CoolDown, PlanRules.BlockWeeks, workouts));
     }
 
     private static async Task<IResult> Put(
@@ -273,22 +284,7 @@ public static class PlanEndpoints
             db.TrainingPlans.Add(plan);
         }
 
-        // The same split keeps its workout ids, so the sequence and the block carry on after a change.
-        // Your own plan keeps the workouts you made; a generated one is made again from the answers.
-        var current = PlanWorkouts.Parse(before?.Workouts);
-        var keep = before is not null && before.Split == answers.Split && !startOver ? current.Select(item => item.Id).ToList() : null;
-        // Turning the lighter week on or off is a setting: the workouts stay as they are.
-        var lighterOnly = before is not null && body.LighterWeek is { } lighter && lighter != before.LighterWeek && PlanRules.Unchanged(PlanRules.AnswersOf(before), answers);
-        // Kept workouts get their warm-up and cool-down made again, as the answers now ask. Switching only those
-        // keeps the workouts as they are, edits and all.
-        // Priorities change only the sets and order (Update plan): a workout never edited is made again from the
-        // answers, so Balanced gives it back as it was, and an edited one keeps its edits.
-        var library = ExerciseCatalog.Current;
-        IReadOnlyList<PlanWorkout> workouts = lighterOnly ? current : answers.Split == Splits.Custom && before?.Split == Splits.Custom
-            ? PlanGenerator.Grown([.. PlanGenerator.KeepCustom(current, answers.Weekdays.Count).Select(item => Mobility.Attach(item, answers, library))], answers, library)
-            : before is not null && PlanRules.OnlyKeptChanged(PlanRules.AnswersOf(before), answers)
-                ? PlanGenerator.Grown(Kept(current, answers, keep, !PlanRules.SamePriorities(PlanRules.AnswersOf(before), answers)), answers, library)
-                : PlanGenerator.Generate(answers, library, keep);
+        var (workouts, keep) = WorkoutsFor(before, answers, body.LighterWeek, startOver);
         plan.Kind = kind;
         plan.Goal = answers.Goal;
         plan.Weekdays = [.. answers.Weekdays];
@@ -309,9 +305,6 @@ public static class PlanEndpoints
             plan.LighterFrom = null;
         }
 
-        // A kept workout keeps its own way to log and its usual time.
-        var logs = current.ToDictionary(item => item.Id);
-        workouts = [.. workouts.Select(item => logs.TryGetValue(item.Id, out var was) ? item with { Log = was.Log, SessionMinutes = was.SessionMinutes } : item)];
         if (startOver)
         {
             workouts = PlanReturns.Renewed(workouts);
@@ -329,6 +322,35 @@ public static class PlanEndpoints
         await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return Results.Json(await ViewAsync(db, plan, clock, cancellationToken), statusCode: created ? StatusCodes.Status201Created : StatusCodes.Status200OK);
+    }
+
+    /// <summary>
+    /// The workouts a save of these answers gives the plan: <paramref name="before"/>'s, kept through a change that
+    /// keeps them, or made again (new ones with none, or starting over). Also the ids a same-split change keeps, null
+    /// when the sequence starts again. The preview of a change shows these too, so Update plan shows what saving does.
+    /// </summary>
+    private static (IReadOnlyList<PlanWorkout> Workouts, List<Guid>? Keep) WorkoutsFor(TrainingPlan? before, PlanAnswers answers, bool? lighterWeek, bool startOver)
+    {
+        // The same split keeps its workout ids, so the sequence and the block carry on after a change.
+        // Your own plan keeps the workouts you made; a generated one is made again from the answers.
+        var current = PlanWorkouts.Parse(before?.Workouts);
+        var keep = before is not null && before.Split == answers.Split && !startOver ? current.Select(item => item.Id).ToList() : null;
+        // Turning the lighter week on or off is a setting: the workouts stay as they are.
+        var lighterOnly = before is not null && lighterWeek is { } lighter && lighter != before.LighterWeek && PlanRules.Unchanged(PlanRules.AnswersOf(before), answers);
+        // Kept workouts get their warm-up and cool-down made again, as the answers now ask. Switching only those
+        // keeps the workouts as they are, edits and all.
+        // Priorities change only the sets and order (Update plan): a workout never edited is made again from the
+        // answers, so Balanced gives it back as it was, and an edited one keeps its edits.
+        var library = ExerciseCatalog.Current;
+        IReadOnlyList<PlanWorkout> workouts = lighterOnly ? current : answers.Split == Splits.Custom && before?.Split == Splits.Custom
+            ? PlanGenerator.Grown([.. PlanGenerator.KeepCustom(current, answers.Weekdays.Count).Select(item => Mobility.Attach(item, answers, library))], answers, library)
+            : before is not null && PlanRules.OnlyKeptChanged(PlanRules.AnswersOf(before), answers)
+                ? PlanGenerator.Grown(Kept(current, answers, keep, !PlanRules.SamePriorities(PlanRules.AnswersOf(before), answers)), answers, library)
+                : PlanGenerator.Generate(answers, library, keep);
+
+        // A kept workout keeps its own way to log and its usual time.
+        var logs = current.ToDictionary(item => item.Id);
+        return ([.. workouts.Select(item => logs.TryGetValue(item.Id, out var was) ? item with { Log = was.Log, SessionMinutes = was.SessionMinutes } : item)], keep);
     }
 
     /// <summary>

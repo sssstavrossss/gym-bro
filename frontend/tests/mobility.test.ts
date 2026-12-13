@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { answersOf, defaultAnswers, mobilityLine, targetLine, onlyMobilityChanged, remakes, type Plan, type PlanAnswers } from "../src/lib/plan";
+import { answersOf, defaultAnswers, mobilityLine, targetLine, onlyKeptChanged, remakes, type Plan, type PlanAnswers } from "../src/lib/plan";
 import { addIndex, partHeading, samePart, swapExercise, toggleSuperset, type DraftExercise } from "../src/lib/workout";
 
 const move = { exerciseId: "arm-circles", sets: 1, repMin: null, repMax: null, seconds: 30, restSeconds: 0 };
@@ -21,19 +21,19 @@ describe("a warm-up move's target", () => {
   });
 });
 
-describe("onlyMobilityChanged", () => {
+describe("onlyKeptChanged", () => {
   const base: PlanAnswers = defaultAnswers();
 
   it("is true when only the warm-up or cool-down differs", () => {
-    expect(onlyMobilityChanged(base, { ...base, warmUp: true })).toBe(true);
-    expect(onlyMobilityChanged(base, { ...base, coolDown: true, weekdays: [4, 2, 0] })).toBe(true);
+    expect(onlyKeptChanged(base, { ...base, warmUp: true })).toBe(true);
+    expect(onlyKeptChanged(base, { ...base, coolDown: true, weekdays: [4, 2, 0] })).toBe(true);
   });
 
   it("is false with no change, or with any other change", () => {
-    expect(onlyMobilityChanged(base, { ...base })).toBe(false);
-    expect(onlyMobilityChanged(base, { ...base, warmUp: true, minutes: 45 })).toBe(false);
-    expect(onlyMobilityChanged(base, { ...base, coolDown: true, goEasy: ["knees"] })).toBe(false);
-    expect(onlyMobilityChanged(base, { ...base, warmUp: true, split: "upper_lower" })).toBe(false);
+    expect(onlyKeptChanged(base, { ...base })).toBe(false);
+    expect(onlyKeptChanged(base, { ...base, warmUp: true, minutes: 45 })).toBe(false);
+    expect(onlyKeptChanged(base, { ...base, coolDown: true, goEasy: ["knees"] })).toBe(false);
+    expect(onlyKeptChanged(base, { ...base, warmUp: true, split: "upper_lower" })).toBe(false);
   });
 
   it("keeps hand edits when saving only changes the warm-up or cool-down", () => {

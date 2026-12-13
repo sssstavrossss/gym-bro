@@ -3,7 +3,9 @@
 import type { ReviewDue } from "./blockReview";
 import { distanceText } from "./cardio";
 import { addDays, diffDays, parse, weekStart } from "./dates";
+import { samePriorities } from "./priorities";
 import { awayText } from "./progression";
+import { NUMBERS, type TrainingNumbers } from "./trainingNumbers";
 
 export type PlanGoal = "muscle" | "strength" | "fitness" | "hyrox";
 export type Experience = "new" | "some" | "experienced";
@@ -26,6 +28,15 @@ export interface PlanExercise {
   /** On a circuit's first exercise: done on the clock (lib/timed.ts): for time, or an EMOM or AMRAP of `minutes`. */
   format?: "for_time" | "emom" | "amrap" | null;
   minutes?: number | null;
+  /**
+   * Priorities (docs/training.md → Plans that grow): sets added in every week, or given up below 0. The server keeps
+   * them apart from `sets`; the app shows the two together in `sets` (lib/growth.ts `asShown`).
+   */
+  lean?: number;
+  /** Sets added at each of the block's step weeks (`weekSets`). */
+  grow?: number;
+  /** Brought in by a priority: Balanced takes it out again. */
+  added?: boolean;
 }
 
 export interface PlanWorkout {
@@ -63,6 +74,8 @@ export interface PlanAnswers {
   lighterWeek?: boolean;
   /** Your own's kind, Gym or Hybrid (Add a plan). Left out, the plan keeps its kind, or follows the split. */
   kind?: "gym" | "hybrid";
+  /** What the plan grows first ("group:chest", lib/priorities.ts); empty is Balanced. Left out, the plan keeps its own. */
+  priorities?: string[];
 }
 
 /** How the plan's lifts are going (server `LiftTrends`): those with 3 days to judge, and those dropping. */
@@ -111,6 +124,12 @@ export interface Plan {
   log?: "sets" | "session";
   /** A block just over whose review isn't opened yet (docs/training.md → Block review): Up next offers it. */
   review?: ReviewDue | null;
+  /** What it grows first (lib/priorities.ts); empty or absent is Balanced. */
+  priorities?: string[];
+  /** The weeks of this block that step up (3 and 5; after How was this block? Too easy 3, 4, 5, Too much none). */
+  stepWeeks?: number[];
+  /** Priority muscles nothing in the plan trains: no exercise fits the kit, the go-easy areas or the time. */
+  unmet?: string[];
 }
 
 /** How to go on after a break, as the server keeps it. */
@@ -221,6 +240,7 @@ export function answersOf(plan: Plan): PlanAnswers {
     warmUp: plan.warmUp ?? false,
     coolDown: plan.coolDown ?? false,
     lighterWeek: plan.lighterWeek ?? true,
+    priorities: [...(plan.priorities ?? [])],
   };
 }
 
@@ -364,18 +384,23 @@ export function remakes(current: (Pick<Plan, "split"> & Partial<Plan>) | null, s
   if (!current || (current.split === "custom" && split === "custom")) return false;
   if (!answers || !current.workouts) return true;
   const was = answersOf(current as Plan);
-  return !onlyMobilityChanged(was, answers) && !onlyLighterChanged(was, answers);
+  return !onlyKeptChanged(was, answers) && !onlyLighterChanged(was, answers);
 }
 
-/** Only the warm-up or cool-down differs: the server keeps the workouts and makes just those again. */
-export function onlyMobilityChanged(current: PlanAnswers, next: PlanAnswers): boolean {
-  return (current.warmUp !== next.warmUp || current.coolDown !== next.coolDown) && sameWorkouts(current, next);
+/**
+ * Only the warm-up, cool-down or priorities differ: the server keeps the workouts, edits and all, makes just the
+ * warm-ups again and works out the priorities' sets and order (`PlanRules.OnlyKeptChanged`).
+ */
+export function onlyKeptChanged(current: PlanAnswers, next: PlanAnswers): boolean {
+  return (current.warmUp !== next.warmUp || current.coolDown !== next.coolDown || !samePriorities(current.priorities, next.priorities))
+    && sameWorkouts(current, next);
 }
 
 /** Only the lighter week switch differs: the server keeps the workouts as they are (`PlanRules.Unchanged`). */
 export function onlyLighterChanged(current: PlanAnswers, next: PlanAnswers): boolean {
   return (current.lighterWeek ?? true) !== (next.lighterWeek ?? true)
-    && current.warmUp === next.warmUp && current.coolDown === next.coolDown && sameWorkouts(current, next);
+    && current.warmUp === next.warmUp && current.coolDown === next.coolDown && samePriorities(current.priorities, next.priorities)
+    && sameWorkouts(current, next);
 }
 
 function sameWorkouts(current: PlanAnswers, next: PlanAnswers): boolean {
@@ -445,6 +470,8 @@ export interface UpNext {
   early: boolean;
   /** Ease in's first two weeks of the first block: further from failure, half load steps. */
   easing: boolean;
+  /** The block's step weeks, when the plan grows (`weekSets`). */
+  stepWeeks?: number[];
 }
 
 /**
@@ -486,7 +513,7 @@ export function blockAt(
  * With the lighter week off, the block's last week works like the others; Go lighter puts one in early.
  */
 export function upNext(
-  plan: Pick<Plan, "workouts" | "weekdays" | "blockWeeks" | "easeIn" | "lastPosition"> & Partial<Pick<Plan, "lighterWeek" | "lighterFrom">>,
+  plan: Pick<Plan, "workouts" | "weekdays" | "blockWeeks" | "easeIn" | "lastPosition"> & Partial<Pick<Plan, "lighterWeek" | "lighterFrom" | "stepWeeks">>,
   waiting: readonly { workoutId: string; position: number }[] = [],
 ): UpNext | null {
   if (!plan.workouts.length) return null;
@@ -506,6 +533,7 @@ export function upNext(
     lighter,
     early,
     easing: !lighter && plan.easeIn && block === 1 && week <= 2 && week < blockWeeks,
+    ...(plan.stepWeeks ? { stepWeeks: [...plan.stepWeeks] } : {}),
   };
 }
 
@@ -536,9 +564,16 @@ export function droppingLine(names: readonly string[]): string {
   return `${list} dropped two sessions running`;
 }
 
-/** A lighter week does half the working sets, at least one. */
-export function weekSets(exercise: PlanExercise, lighter: boolean): number {
-  return lighter ? Math.max(1, Math.ceil(exercise.sets / 2)) : exercise.sets;
+/**
+ * An exercise's working sets in a week of the block (server `Growth.SetsFor`): half in a lighter week, at least one;
+ * else its sets and, when it grows, `grow` more at each step week reached, never past the peak (or its sets, if more).
+ */
+export function weekSets(exercise: PlanExercise, lighter: boolean, week = 1, stepWeeks: readonly number[] = [], numbers: TrainingNumbers = NUMBERS): number {
+  if (lighter) return Math.max(1, Math.ceil(exercise.sets / 2));
+  const grow = exercise.grow ?? 0;
+  if (grow <= 0) return exercise.sets;
+  const steps = stepWeeks.filter((step) => week >= step).length;
+  return Math.min(Math.max(exercise.sets, numbers.priorities.peakMax), exercise.sets + grow * steps);
 }
 
 /** "Week 2 of 6 · 3 reps in reserve", "Week 6 of 6 · lighter week". */
@@ -569,8 +604,15 @@ export function finisherOf(workout: PlanWorkout): { at: number; label: string } 
   return at > 0 ? { at, label: clockLabel(workout.exercises[at]) } : null;
 }
 
-/** "5 exercises · 8 sets · ~30 min" for the week: a lighter week counts its halved sets and not its time. */
+/**
+ * "5 exercises · 8 sets · ~30 min" for the week: a lighter week counts its halved sets and not its time; a week after
+ * a step counts the sets it grew to.
+ */
 export function nextLine(next: UpNext): string {
+  const steps = next.stepWeeks ?? [];
+  if (!next.lighter && next.workout.exercises.some((item) => (item.grow ?? 0) > 0) && steps.some((step) => next.week >= step)) {
+    return workoutLine({ ...next.workout, exercises: next.workout.exercises.map((item) => ({ ...item, sets: weekSets(item, false, next.week, steps) })) });
+  }
   if (!next.lighter || !next.workout.exercises.length) return workoutLine(next.workout);
   const count = next.workout.exercises.length;
   const sets = next.workout.exercises.reduce((sum, exercise) => sum + weekSets(exercise, true), 0);

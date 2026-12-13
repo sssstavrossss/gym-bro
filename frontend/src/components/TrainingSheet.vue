@@ -1,15 +1,16 @@
 <script setup lang="ts">
-import { computed, watch } from "vue";
+import { computed, ref, watch } from "vue";
 import BottomSheet from "./BottomSheet.vue";
 import Icon from "./Icon.vue";
 import Segmented from "./Segmented.vue";
 import SwitchRow from "./SwitchRow.vue";
 import { EQUIPMENT, EXPERIENCES, JOINTS, MAX_MINUTES, MIN_MINUTES, MINUTE_STEP, stepMinutes, toggled, type Experience } from "../lib/plan";
 import { MOBILITY_MINUTES, planName } from "../lib/plan";
+import { AREA_HINT, canSave, choicesOf, countLine, coveredBy, effectLine, headLine, isPicked, pickLabel, picksOf, prioritiesSummary, PRIORITY_KINDS, togglePick, type PriorityKind, type PriorityPick } from "../lib/priorities";
 import { planBehindLine, plansBehind, type TrainingSettings } from "../lib/training";
 import { loadPlan, plan } from "../state/plan";
 import { saveTraining, training } from "../state/training";
-import { closeTraining, openPlanUpdate, toastError, ui } from "../ui";
+import { closeTraining, openPlanUpdate, toast, toastError, ui } from "../ui";
 
 /**
  * Your training (README → Your training): time, experience, equipment, areas to go easy on, warm-up and
@@ -20,7 +21,10 @@ const open = computed(() => ui.sheet === "training" || (ui.trainingOver && ui.sh
 // The sheet under it closed or changed, so this goes with it.
 watch(() => ui.sheet, () => { ui.trainingOver = false; });
 // Opened away from Train, the plan may not have loaded yet: its answers stand in until these are saved.
-watch(open, (shown) => { if (shown && plan.state === "idle") void loadPlan(); });
+watch(open, (shown) => {
+  if (shown && plan.state === "idle") void loadPlan();
+  view.value = "main";
+});
 
 const answers = computed(() => training.value);
 /** The time is the workout's own; the warm-up and cool-down add theirs. */
@@ -49,18 +53,84 @@ function toggleEquipment(id: (typeof EQUIPMENT)[number]["id"]) {
 function toggleJoint(id: (typeof JOINTS)[number]["id"]) {
   void change({ goEasy: toggled(answers.value.goEasy, id, JOINTS.map((item) => item.id)) });
 }
+
+/**
+ * Priorities (docs/training.md → Plans that grow): its own screen in the sheet, Balanced or picks from areas, groups
+ * or muscles. Picks are a draft until Done, ‹ or ×; Pick priorities with none picked can't be kept, so Done waits and
+ * leaving goes back to what was saved.
+ */
+const view = ref<"main" | "priorities">("main");
+const mode = ref<"balanced" | "pick">("balanced");
+const draft = ref<string[]>([]);
+const kind = ref<PriorityKind>("group");
+const MODES = [{ value: "balanced", label: "Balanced" }, { value: "pick", label: "Pick priorities" }];
+const chips = computed(() => choicesOf(kind.value));
+const savable = computed(() => canSave(mode.value, draft.value));
+
+function openPriorities() {
+  draft.value = [...answers.value.priorities];
+  mode.value = draft.value.length ? "pick" : "balanced";
+  kind.value = picksOf(draft.value)[0]?.kind ?? "group";
+  view.value = "priorities";
+}
+
+/** Keeps the draft when it can be kept, then goes back to Your training or closes. */
+function leavePriorities(close = false) {
+  const next = mode.value === "balanced" ? [] : draft.value;
+  if (savable.value && next.join() !== answers.value.priorities.join()) void change({ priorities: next });
+  view.value = "main";
+  if (close) closeTraining();
+}
+
+function tapChip(pick: PriorityPick) {
+  const result = togglePick(draft.value, pick);
+  if ("error" in result) toast(result.error);
+  else draft.value = result.values;
+}
+
+const covering = (pick: PriorityPick) => (isPicked(draft.value, pick) ? null : coveredBy(draft.value, pick));
 </script>
 
 <template>
-  <BottomSheet :open="open" label="Your training" @close="closeTraining">
+  <BottomSheet :open="open" :label="view === 'priorities' ? 'Priorities' : 'Your training'" :back="view === 'priorities' ? () => leavePriorities() : null" @close="view === 'priorities' ? leavePriorities(true) : closeTraining()">
     <template #header>
-      <div class="row hdr">
+      <div v-if="view === 'priorities'" class="row hdr">
+        <button type="button" class="cbtn" aria-label="Back to Your training" data-priorities-back @click="leavePriorities()"><Icon name="left" :size="18" /></button>
+        <h2 class="t-head m0 grow">Priorities</h2>
+        <button type="button" class="cbtn" aria-label="Close" @click="leavePriorities(true)"><Icon name="x" :size="18" /></button>
+      </div>
+      <div v-else class="row hdr">
         <h2 class="t-head m0 grow">Your training</h2>
         <button type="button" class="cbtn" aria-label="Close" @click="closeTraining"><Icon name="x" :size="18" /></button>
       </div>
     </template>
 
-    <div class="col setup" data-training-sheet>
+    <!-- Priorities: Balanced, or picks. The box keeps its height either way, so switching moves nothing. -->
+    <div v-if="view === 'priorities'" class="col setup" data-priorities>
+      <Segmented :model-value="mode" label="Priorities" :options="MODES" data-priorities-mode @update:model-value="mode = $event as 'balanced' | 'pick'" />
+      <div class="col g8 pbox">
+        <template v-if="mode === 'balanced'">
+          <span class="t-bodys">Every muscle the same</span>
+          <span class="t-capn c2">Every muscle gets an even share of the sets, the same all block. Best when nothing lags, or to keep it simple.</span>
+          <span class="t-capn c3">Pick priorities to grow an area, a group or a muscle first. You can come back to Balanced any time.</span>
+        </template>
+        <template v-else>
+          <Segmented :model-value="kind" label="Pick from" :options="PRIORITY_KINDS" data-priorities-kind @update:model-value="kind = $event as PriorityKind" />
+          <div class="row wrap chipbox" role="group" :aria-label="`Priorities: ${kind}s`">
+            <button
+              v-for="chip in chips" :key="chip.id" type="button" class="chip t-label"
+              :class="{ on: isPicked(draft, chip) || covering(chip), dim: covering(chip) }"
+              :aria-pressed="isPicked(draft, chip)" :data-priority="`${chip.kind}:${chip.id}`" @click="tapChip(chip)"
+            ><span>{{ pickLabel(chip) }}</span></button>
+          </div>
+          <span class="t-capn c3 note1">{{ kind === "area" ? AREA_HINT : "" }}</span>
+          <span class="row g8 headrow"><span class="t-label clip" data-priorities-head>{{ headLine(draft, kind) }}</span><span class="t-capn c3 tnum">{{ countLine(draft, kind) }}</span></span>
+          <span class="t-capn c2 note3" data-priorities-effect>{{ effectLine(draft, kind, answers.experience) }}</span>
+        </template>
+      </div>
+    </div>
+
+    <div v-else class="col setup" data-training-sheet>
       <p class="t-label c2 m0">Every plan you make starts from these. Change them here or in Settings → Training.</p>
 
       <div class="col g2">
@@ -100,6 +170,15 @@ function toggleJoint(id: (typeof JOINTS)[number]["id"]) {
         </div>
       </div>
 
+      <!-- Priorities: a row like the others, opening its own screen, so choosing moves nothing here. -->
+      <button type="button" class="row prow" data-priorities-row @click="openPriorities">
+        <span class="col grow g2">
+          <span class="t-label c2">Priorities</span>
+          <span class="t-bodys" data-priorities-summary>{{ prioritiesSummary(answers.priorities) }}</span>
+        </span>
+        <Icon name="right" :size="16" class="c3" />
+      </button>
+
       <div class="col">
         <SwitchRow title="Mobility warm-up" caption="Moves for the muscles you'll train. 3 min, before the workout's time." :on="answers.warmUp" data-training-warm-up @toggle="change({ warmUp: !answers.warmUp })" />
         <SwitchRow title="Cool-down" caption="Stretches for the muscles you trained. 3 min, after the workout's time." :on="answers.coolDown" data-training-cool-down @toggle="change({ coolDown: !answers.coolDown })" />
@@ -112,6 +191,10 @@ function toggleJoint(id: (typeof JOINTS)[number]["id"]) {
       <p v-else-if="plan.plans.length" class="t-capn c2 m0" data-training-plan-note>{{ several ? "Your plans use these." : "Your plan uses these." }} The warm-up and cool-down switch on {{ several ? "them" : "it" }} at once.</p>
       <span class="t-capn c3">Training suggestions, not medical advice.</span>
     </div>
+
+    <template v-if="view === 'priorities'" #footer>
+      <button type="button" class="btn primary block t-bodys" :disabled="!savable" data-priorities-done @click="leavePriorities()">Done</button>
+    </template>
   </BottomSheet>
 </template>
 
@@ -128,4 +211,15 @@ function toggleJoint(id: (typeof JOINTS)[number]["id"]) {
 .stepper { gap: var(--space-s); flex-wrap: wrap; }
 .steps { gap: var(--space-s); flex-wrap: nowrap; flex: none; margin-inline-start: auto; }
 .val { min-width: var(--control-hit); text-align: center; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.prow { width: 100%; min-height: 56px; gap: var(--space-m); padding: var(--space-s) 0; flex-wrap: nowrap; background: none; border: 0; color: inherit; text-align: left; font: inherit; }
+/* The box holds the tallest content (13 muscles in four rows), so Balanced and the lists move nothing. */
+.pbox { min-height: 330px; }
+.chipbox { min-height: calc(4 * var(--control-hit)); align-content: flex-start; }
+.chip.dim { opacity: 0.55; }
+.note1 { min-height: 1.35em; }
+/* Three lines kept, so picking moves nothing under it. */
+.note3 { min-height: calc(1.35em * 3); }
+.headrow { justify-content: space-between; align-items: baseline; flex-wrap: nowrap; }
+.clip { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.headrow > .tnum { flex: none; font-variant-numeric: tabular-nums; }
 </style>
