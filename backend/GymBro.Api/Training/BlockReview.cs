@@ -136,7 +136,8 @@ public sealed record ReviewConditioning(Guid WorkoutId, string Name, string Kind
 /// A block's review (docs/training.md → Block review): the verdict and what it rests on, what was done against the
 /// plan, the lifts, sets a week per muscle against the aim, body and food, the next block, one tip at most, and the
 /// answer to "How was this block?", and its last working week (the lifts and sets a week count to it). Names come
-/// from the library in the app.
+/// from the library in the app. <see cref="Swaps"/> are the accessory swaps offered for the next block
+/// (<see cref="AccessorySwaps"/>), null when there are none to offer or answer.
 /// </summary>
 public sealed record BlockReviewView(
     Guid PlanId,
@@ -167,7 +168,8 @@ public sealed record BlockReviewView(
     int? Answer,
     int LastWorking,
     string Kind,
-    IReadOnlyList<ReviewConditioning> Conditioning);
+    IReadOnlyList<ReviewConditioning> Conditioning,
+    ReviewSwaps? Swaps = null);
 
 /// <summary>A day of food: kcal and protein logged, and the target's on that day.</summary>
 public sealed record ReviewFoodDay(DateOnly Date, decimal Kcal, decimal Protein, int? TargetKcal, int? TargetProtein);

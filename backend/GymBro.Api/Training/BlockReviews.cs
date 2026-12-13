@@ -378,5 +378,112 @@ public static class BlockReviews
         }
     }
 
+    /// <summary>
+    /// The accessory swaps block <paramref name="block"/>'s review offers for the next block (<see cref="AccessorySwaps"/>):
+    /// open until the next block's first workout, then only the answer. Null for a plan they don't apply to, an ended
+    /// one, or nothing to offer or answer.
+    /// </summary>
+    public static async Task<ReviewSwaps?> SwapsAsync(AppDbContext db, TrainingPlan plan, PlanBlocks data, int block, CancellationToken cancellationToken)
+    {
+        if (!AccessorySwaps.Applies(plan) || plan.Status != PlanStatuses.Active)
+        {
+            return null;
+        }
+
+        var answer = await SwapEventAsync(db, plan, block, tracked: false, cancellationToken);
+        var (state, count) = AccessorySwaps.Parse(answer?.Detail);
+        var answers = PlanRules.AnswersOf(plan);
+        if (!SwapsOpen(data, block))
+        {
+            return state is null ? null : new ReviewSwaps(block + 1, state, count, false, [], [], answers.GoEasy);
+        }
+
+        var library = ExerciseCatalog.Current;
+        var workouts = PlanWorkouts.Parse(plan.Workouts);
+        var before = state is null ? workouts : AccessorySwaps.Revert(workouts, answers, library);
+        var offer = AccessorySwaps.Offer(before, answers, library, block + 1);
+        if (offer.Count == 0 && state is null)
+        {
+            return null;
+        }
+
+        var mains = AccessorySwaps.MainLifts(before, answers, library);
+        IReadOnlyList<string> kept = [.. before.SelectMany(workout => workout.Exercises.Select(item => item.ExerciseId).Where(mains[workout.Id].Contains)).Distinct()];
+        return new ReviewSwaps(
+            block + 1,
+            state,
+            count,
+            true,
+            [.. offer.Select(item => item with { Swapped = workouts.Any(workout => workout.Id == item.WorkoutId && workout.Exercises.Any(exercise => exercise.ExerciseId == item.To && exercise.SwappedFrom == item.From)) })],
+            kept,
+            answers.GoEasy);
+    }
+
+    /// <summary>The next block hasn't begun: no workout done or skipped in a later block.</summary>
+    public static bool SwapsOpen(PlanBlocks data, int block) => !data.Sessions.Any(row => row.Block > block);
+
+    /// <summary>
+    /// Answers block <paramref name="block"/>'s swaps: the picked ones made (none keeps every exercise), replacing an
+    /// earlier answer. The last block's swaps are settled first, so this can't undo them. With <paramref name="picks"/>
+    /// null, undoes the answer. The picks must be ones offered (else the error). Call SaveChanges after.
+    /// </summary>
+    public static async Task<string?> AnswerSwapsAsync(AppDbContext db, TrainingPlan plan, int block, IReadOnlyList<SwapPick>? picks, DateOnly today, DateTimeOffset now, int fromPosition, CancellationToken cancellationToken)
+    {
+        var answer = await SwapEventAsync(db, plan, block, tracked: true, cancellationToken);
+        var answers = PlanRules.AnswersOf(plan);
+        var library = ExerciseCatalog.Current;
+        var workouts = PlanWorkouts.Parse(plan.Workouts);
+        var before = answer is null ? AccessorySwaps.Settle(workouts) : AccessorySwaps.Revert(workouts, answers, library);
+        var result = before;
+        if (picks is not null)
+        {
+            var offer = AccessorySwaps.Offer(before, answers, library, block + 1);
+            var picked = new List<SwapItem>();
+            foreach (var pick in picks)
+            {
+                if (offer.FirstOrDefault(item => item.WorkoutId == pick.WorkoutId && item.From == pick.ExerciseId) is not { } item)
+                {
+                    return AccessorySwaps.NotOffered;
+                }
+
+                if (!picked.Contains(item))
+                {
+                    picked.Add(item);
+                }
+            }
+
+            result = picked.Count > 0 ? AccessorySwaps.Apply(before, picked, answers, library) : before;
+            if (answer is null)
+            {
+                db.TrainingPlanEvents.Add(PlanRecord.Event(plan, AccessorySwaps.Event, today, now, block, AccessorySwaps.Detail(picked.Count)));
+            }
+            else
+            {
+                answer.Detail = AccessorySwaps.Detail(picked.Count);
+                answer.On = today;
+            }
+        }
+        else if (answer is not null)
+        {
+            db.TrainingPlanEvents.Remove(answer);
+        }
+
+        var serialized = PlanWorkouts.Serialize(result);
+        if (serialized != plan.Workouts)
+        {
+            plan.Workouts = serialized;
+            plan.UpdatedAt = now;
+            await PlanRecord.SnapshotAsync(db, plan, PlanVersionReasons.Swaps, today, fromPosition, now, cancellationToken);
+        }
+
+        return null;
+    }
+
+    private static Task<TrainingPlanEvent?> SwapEventAsync(AppDbContext db, TrainingPlan plan, int block, bool tracked, CancellationToken cancellationToken)
+    {
+        var events = tracked ? db.TrainingPlanEvents : db.TrainingPlanEvents.AsNoTracking();
+        return events.FirstOrDefaultAsync(row => row.UserId == plan.UserId && row.PlanId == plan.Id && row.Kind == AccessorySwaps.Event && row.Position == block, cancellationToken);
+    }
+
     private static string MeasureOf(string exerciseId) => ExerciseCatalog.Current.Find(exerciseId)?.Measure ?? ExerciseMeasure.WeightReps;
 }

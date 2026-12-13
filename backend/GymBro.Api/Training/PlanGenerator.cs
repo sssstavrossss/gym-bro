@@ -17,6 +17,11 @@ namespace GymBro.Api.Training;
 /// <paramref name="RestCut"/> is the seconds already taken off <paramref name="RestSeconds"/> to make room for one
 /// (the rest as made is the two added together).
 /// </para>
+/// <para>
+/// An accessory swapped between blocks (<see cref="AccessorySwaps"/>) keeps <paramref name="Origin"/>, the exercise
+/// the plan was made with, so remaking the workout swaps it in again, and <paramref name="SwappedFrom"/>, the one it
+/// replaced, while the swap can still be changed or undone.
+/// </para>
 public sealed record PlanExercise(
     string ExerciseId,
     int Sets,
@@ -31,7 +36,9 @@ public sealed record PlanExercise(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int Lean = 0,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int Grow = 0,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Added = false,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int RestCut = 0)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int RestCut = 0,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] string? Origin = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] string? SwappedFrom = null)
 {
     /// <summary>The working sets of an ordinary week, before the block's steps: <see cref="Sets"/> and the lean.</summary>
     [JsonIgnore]

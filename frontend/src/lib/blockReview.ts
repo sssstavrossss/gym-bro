@@ -4,6 +4,7 @@ import { paceText, paceUnit } from "./cardio";
 import { addDays, dayMonth, spanLabel } from "./dates";
 import { muscleLabel } from "./exercises";
 import { blockAt, type Plan } from "./plan";
+import type { ReviewSwaps } from "./swaps";
 import { NUMBERS } from "./trainingNumbers";
 import { clock, shortDay } from "./workout";
 
@@ -109,6 +110,8 @@ export interface BlockReview {
   kind?: string;
   /** A Hybrid block's circuits and runs, in the plan's order; empty otherwise. */
   conditioning?: ReviewConditioning[];
+  /** Accessory swaps offered for the next block (lib/swaps.ts); null or absent with none to offer or answer. */
+  swaps?: ReviewSwaps | null;
 }
 
 /** A block whose review Up next offers (the plan's `review`): over, not opened yet, and ended lately. */

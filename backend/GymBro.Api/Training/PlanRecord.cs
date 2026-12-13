@@ -94,6 +94,9 @@ public static class PlanVersionReasons
 
     /// <summary>The answer after a break changed back before a workout: what it replaced is back.</summary>
     public const string Undo = "undo";
+
+    /// <summary>Accessories swapped for the next block, or the swaps changed or undone (<see cref="AccessorySwaps"/>).</summary>
+    public const string Swaps = "swaps";
 }
 
 /// <summary>Things that happen to a plan besides its versions (<see cref="TrainingPlanEvent.Kind"/>).</summary>
