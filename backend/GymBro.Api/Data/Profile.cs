@@ -135,6 +135,12 @@ public sealed class Profile
 
     public bool? TrainingCoolDown { get; set; }
 
+    /// <summary>
+    /// Your training's priorities (<see cref="Training.Priorities"/>), like "group:chest" and "muscle:biceps"; empty or
+    /// null is Balanced.
+    /// </summary>
+    public string[]? TrainingPriorities { get; set; }
+
     /// <summary>Training numbers card pages switched off, like <see cref="ProgressHidden"/>.</summary>
     public string[]? TrainingNumbersHidden { get; set; }
 

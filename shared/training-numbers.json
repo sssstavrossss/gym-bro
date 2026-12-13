@@ -55,6 +55,47 @@
     "push-up-wide": 0.64,
     "push-ups-close-triceps-position": 0.64
   },
+  "priorities": {
+    "limits": { "area": 1, "group": 2, "muscle": 4 },
+    "muscles": [
+      { "id": "chest", "muscles": ["chest"] },
+      { "id": "back", "muscles": ["lats", "middle-back"] },
+      { "id": "traps", "muscles": ["traps"] },
+      { "id": "shoulders", "muscles": ["shoulders"] },
+      { "id": "biceps", "muscles": ["biceps"] },
+      { "id": "triceps", "muscles": ["triceps"] },
+      { "id": "forearms", "muscles": ["forearms"] },
+      { "id": "abs", "muscles": ["abdominals"] },
+      { "id": "quads", "muscles": ["quadriceps"] },
+      { "id": "hamstrings", "muscles": ["hamstrings"] },
+      { "id": "glutes", "muscles": ["glutes"] },
+      { "id": "calves", "muscles": ["calves"] },
+      { "id": "lower-back", "muscles": ["lower-back"] }
+    ],
+    "groups": [
+      { "id": "chest", "muscles": ["chest"] },
+      { "id": "back", "muscles": ["back", "traps", "lower-back"] },
+      { "id": "shoulders", "muscles": ["shoulders"] },
+      { "id": "arms", "muscles": ["biceps", "triceps", "forearms"] },
+      { "id": "legs", "muscles": ["quads", "hamstrings", "glutes", "calves"] },
+      { "id": "core", "muscles": ["abs", "lower-back"] }
+    ],
+    "areas": [
+      { "id": "upper", "muscles": ["chest", "back", "traps", "shoulders", "biceps", "triceps", "forearms"] },
+      { "id": "lower", "muscles": ["quads", "hamstrings", "glutes", "calves"] },
+      { "id": "front", "muscles": ["chest", "shoulders", "biceps", "abs", "quads"] },
+      { "id": "rear", "muscles": ["back", "traps", "triceps", "lower-back", "hamstrings", "glutes", "calves"] }
+    ],
+    "areaBrings": ["chest", "back", "shoulders", "biceps", "triceps", "quads", "hamstrings", "glutes", "calves"],
+    "stepWeeks": [3, 5],
+    "easyStepWeeks": [3, 4, 5],
+    "hardStepWeeks": [],
+    "stepPerWeek": 2,
+    "baseMax": 4,
+    "peakMax": 6,
+    "minSets": 2,
+    "keepSets": 6
+  },
   "review": {
     "up": 0.025,
     "down": 0.025,

@@ -200,7 +200,8 @@ public static class BlockReviews
                     next,
                     data.Answers.GetValueOrDefault(facts.Block),
                     plan.Kind,
-                    circuits);
+                    circuits,
+                    Growth.StepWeeks(data.Answers.GetValueOrDefault(facts.Block - 1), numbers.Priorities));
                 return BlockReview.Review(input, plan.Id, plan.Name, plan.Split, numbers, library, MeasureOf);
             }),
         ];

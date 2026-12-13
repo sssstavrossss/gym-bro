@@ -188,7 +188,8 @@ public sealed record ReviewInput(
     ReviewNext? Next,
     int? Answer,
     string Kind = PlanKinds.Gym,
-    IReadOnlyDictionary<Guid, CircuitScore>? Circuits = null);
+    IReadOnlyDictionary<Guid, CircuitScore>? Circuits = null,
+    IReadOnlyList<int>? StepWeeks = null);
 
 /// <summary>
 /// "Did the plan work": a block judged against its plan, with fixed rules and the thresholds in
@@ -337,7 +338,8 @@ public static class BlockReview
         // What was done against the plan: working sets of the plan's, and reps in reserve against the week's.
         var planned = doneSessions
             .Where(row => Working(row.Week ?? 1) && row.PlanWorkoutId is { } id && input.Workouts.ContainsKey(id))
-            .Sum(row => input.Workouts[row.PlanWorkoutId!.Value].Exercises.Sum(exercise => exercise.Sets));
+            .Sum(row => input.Workouts[row.PlanWorkoutId!.Value].Exercises.Sum(exercise =>
+                Growth.SetsFor(exercise, row.Week ?? 1, input.StepWeeks ?? numbers.Priorities.StepWeeks, false, numbers.Priorities)));
         var workingDone = working.Count(row => row.Set.Done && row.Set.Type == SetTypes.Working);
         decimal? setShare = planned > 0 ? Math.Round((decimal)workingDone / planned, 2, MidpointRounding.AwayFromZero) : null;
         var withRir = working.Where(row => row.Set.Scores && row.Set.Rir is not null).ToList();

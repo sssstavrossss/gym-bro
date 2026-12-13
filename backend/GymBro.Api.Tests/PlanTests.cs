@@ -395,11 +395,11 @@ public sealed class PlanRulesTests
     public void Only_a_change_to_the_warm_up_or_cool_down_keeps_the_workouts()
     {
         var current = Answers(Request());
-        Assert.True(PlanRules.OnlyMobilityChanged(current, Answers(Request(warmUp: true))));
-        Assert.True(PlanRules.OnlyMobilityChanged(current, Answers(Request(coolDown: true, equipment: ["gym"]))));
-        Assert.False(PlanRules.OnlyMobilityChanged(current, Answers(Request())));
-        Assert.False(PlanRules.OnlyMobilityChanged(current, Answers(Request(warmUp: true, minutes: 45))));
-        Assert.False(PlanRules.OnlyMobilityChanged(current, Answers(Request(warmUp: true, goEasy: ["knees"]))));
+        Assert.True(PlanRules.OnlyKeptChanged(current, Answers(Request(warmUp: true))));
+        Assert.True(PlanRules.OnlyKeptChanged(current, Answers(Request(coolDown: true, equipment: ["gym"]))));
+        Assert.False(PlanRules.OnlyKeptChanged(current, Answers(Request())));
+        Assert.False(PlanRules.OnlyKeptChanged(current, Answers(Request(warmUp: true, minutes: 45))));
+        Assert.False(PlanRules.OnlyKeptChanged(current, Answers(Request(warmUp: true, goEasy: ["knees"]))));
     }
 
     [Fact]

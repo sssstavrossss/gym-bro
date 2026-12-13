@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using GymBro.Api.Data;
 using Microsoft.EntityFrameworkCore;
 
@@ -128,7 +129,8 @@ public sealed record PlanContent(
     bool CoolDown,
     int BlockWeeks,
     bool LighterWeek,
-    IReadOnlyList<PlanWorkout> Workouts)
+    IReadOnlyList<PlanWorkout> Workouts,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<string>? Priorities = null)
 {
     public const int CurrentFormat = 1;
 }
@@ -162,7 +164,9 @@ public static class PlanRecord
         plan.CoolDown,
         plan.BlockWeeks,
         plan.LighterWeek,
-        PlanWorkouts.Parse(plan.Workouts));
+        PlanWorkouts.Parse(plan.Workouts),
+        // Balanced writes nothing, so a version from before priorities reads the same.
+        plan.Priorities is { Length: > 0 } ? plan.Priorities : null);
 
     public static string Serialize(PlanContent content) => JsonSerializer.Serialize(content, Options);
 

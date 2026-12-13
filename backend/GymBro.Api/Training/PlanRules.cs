@@ -142,6 +142,9 @@ public sealed class PlanRequest
     /// <summary>A cool-down of held stretches after each workout (<see cref="Mobility"/>). Null is off.</summary>
     public bool? CoolDown { get; set; }
 
+    /// <summary>What the plan grows first (<see cref="Training.Priorities"/>), "group:chest"; empty is Balanced.</summary>
+    public List<string>? Priorities { get; set; }
+
     /// <summary>Each block ends with a lighter week. Null keeps the plan's setting (on for a new plan).</summary>
     public bool? LighterWeek { get; set; }
 
@@ -176,7 +179,8 @@ public sealed record PlanAnswers(
     bool EaseIn,
     string Split,
     bool WarmUp = false,
-    bool CoolDown = false);
+    bool CoolDown = false,
+    IReadOnlyList<string>? Priorities = null);
 
 public static class PlanRules
 {
@@ -199,21 +203,25 @@ public static class PlanRules
 
     /// <summary>A saved plan's answers.</summary>
     public static PlanAnswers AnswersOf(Data.TrainingPlan plan) => new(
-        plan.Goal, plan.Weekdays, plan.Minutes, plan.Experience, plan.Equipment, plan.GoEasy, plan.EaseIn, plan.Split, plan.WarmUp, plan.CoolDown);
+        plan.Goal, plan.Weekdays, plan.Minutes, plan.Experience, plan.Equipment, plan.GoEasy, plan.EaseIn, plan.Split, plan.WarmUp, plan.CoolDown, plan.Priorities);
 
     /// <summary>
-    /// Only the warm-up or cool-down changed. Then the plan keeps its workouts, hand edits and all, and only their
-    /// warm-ups and cool-downs are made again; any other change remakes the workouts.
+    /// Only the warm-up, the cool-down or the priorities changed. Then the plan keeps its workouts, hand edits and
+    /// all: their warm-ups and cool-downs are made again and the priorities change only their sets and order (Update
+    /// plan, docs/training.md → Plans that grow). Any other change remakes the workouts.
     /// </summary>
-    public static bool OnlyMobilityChanged(PlanAnswers current, PlanAnswers next) =>
-        (current.WarmUp != next.WarmUp || current.CoolDown != next.CoolDown) && SameWorkouts(current, next);
+    public static bool OnlyKeptChanged(PlanAnswers current, PlanAnswers next) =>
+        (current.WarmUp != next.WarmUp || current.CoolDown != next.CoolDown || !SamePriorities(current, next)) && SameWorkouts(current, next);
 
     /// <summary>
     /// Nothing that makes the workouts changed: the same answers, or only a setting like the lighter week. Then the
     /// plan keeps its workouts as they are.
     /// </summary>
     public static bool Unchanged(PlanAnswers current, PlanAnswers next) =>
-        current.WarmUp == next.WarmUp && current.CoolDown == next.CoolDown && SameWorkouts(current, next);
+        current.WarmUp == next.WarmUp && current.CoolDown == next.CoolDown && SamePriorities(current, next) && SameWorkouts(current, next);
+
+    public static bool SamePriorities(PlanAnswers current, PlanAnswers next) =>
+        (current.Priorities ?? []).SequenceEqual(next.Priorities ?? []);
 
     private static bool SameWorkouts(PlanAnswers current, PlanAnswers next) =>
         current.Goal == next.Goal && current.Weekdays.SequenceEqual(next.Weekdays) && current.Minutes == next.Minutes
@@ -294,7 +302,13 @@ public static class PlanRules
             return (null, UnknownSplit);
         }
 
+        var (priorities, prioritiesError) = Training.Priorities.Check(request.Priorities);
+        if (priorities is null)
+        {
+            return (null, prioritiesError);
+        }
+
         var easeIn = request.EaseIn ?? (experience == Training.Experience.New || goEasy.Count > 0);
-        return (new PlanAnswers(goal, days, minutes, experience, equipment, goEasy, easeIn, split, request.WarmUp ?? false, request.CoolDown ?? false), null);
+        return (new PlanAnswers(goal, days, minutes, experience, equipment, goEasy, easeIn, split, request.WarmUp ?? false, request.CoolDown ?? false, priorities), null);
     }
 }

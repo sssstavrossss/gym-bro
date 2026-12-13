@@ -1445,6 +1445,10 @@ namespace GymBro.Api.Data.Migrations
                         .HasColumnType("text[]")
                         .HasColumnName("training_numbers_order");
 
+                    b.PrimitiveCollection<string[]>("TrainingPriorities")
+                        .HasColumnType("text[]")
+                        .HasColumnName("training_priorities");
+
                     b.Property<bool?>("TrainingWarmUp")
                         .HasColumnType("boolean")
                         .HasColumnName("training_warm_up");
@@ -2263,6 +2267,11 @@ namespace GymBro.Api.Data.Migrations
                         .HasMaxLength(80)
                         .HasColumnType("character varying(80)")
                         .HasColumnName("name");
+
+                    b.PrimitiveCollection<string[]>("Priorities")
+                        .IsRequired()
+                        .HasColumnType("text[]")
+                        .HasColumnName("priorities");
 
                     b.Property<string>("ReturnChoice")
                         .HasMaxLength(16)
