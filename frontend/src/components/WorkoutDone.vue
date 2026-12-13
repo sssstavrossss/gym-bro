@@ -7,7 +7,8 @@ import WorkoutFeel from "./WorkoutFeel.vue";
 import { getMuscles, getTrainingWeeks, type MusclesResponse, type TrainingWeeksResponse } from "../api";
 import { todayInZone } from "../lib/dates";
 import { muscleLabel } from "../lib/exercises";
-import { doneCard, endsBlock } from "../lib/blockReview";
+import { doneCard, endsBlock, endsPeriod, periodAfter } from "../lib/blockReview";
+import { NUMBERS } from "../lib/trainingNumbers";
 import { dayLabel, planName, projectDays, scratchKind, upNext } from "../lib/plan";
 import { scoreLine } from "../lib/timed";
 import { exerciseGroups, type DraftSet, type DraftWorkout } from "../lib/workout";
@@ -99,14 +100,18 @@ const nextDay = computed(() => {
 
 // The block's last workout (docs/training.md → Block review): its review is the moment's news, under the tiles. The
 // card is there from the start; the verdict comes with the plan, reloaded once the workout is saved.
+// A Cardio or Mobility plan's 6 weeks end with a workout on or after their last planned day (endsPeriod).
 const blockDone = computed(() => {
   const own = ownPlan.value;
   const position = props.draft.plan?.position;
-  if (!showWeek.value || !own || position == null || scratchKind(own.kind) || !endsBlock(position, own)) return null;
-  const block = endsBlock(position, own)!;
+  if (!showWeek.value || !own || position == null) return null;
+  const period = scratchKind(own.kind);
+  const block = period ? endsPeriod(props.draft.date, own) : endsBlock(position, own);
+  if (!block) return null;
   const due = own.review?.block === block ? own.review : null;
-  const next = coming.value.find((item) => item.planId === own.id)?.date ?? null;
-  return { planId: own.id, block, ...doneCard({ block, verdict: due?.verdict ?? "", weeks: due?.weeks ?? own.blockWeeks }, planName(own), next ? dayLabel(next, today) : null), known: !!due };
+  const next = period ? periodAfter(block, own.startDate) : coming.value.find((item) => item.planId === own.id)?.date ?? null;
+  const weeks = due?.weeks ?? (period ? NUMBERS.review.periodWeeks : own.blockWeeks);
+  return { planId: own.id, block, ...doneCard({ block, verdict: due?.verdict ?? "", weeks }, planName(own), next ? dayLabel(next, today) : null, own.kind), known: !!due };
 });
 /** The workout's main muscles: their rows show from the start, their numbers once the week is in. */
 const worked = computed(() => muscleRows(
