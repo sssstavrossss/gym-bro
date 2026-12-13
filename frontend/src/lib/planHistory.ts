@@ -280,7 +280,10 @@ export function historyRows(
     const answers = before && content ? answerChanges(before, content) : [];
     const workouts = before && content ? workoutsLine(before.workouts, content.workouts) : "";
     const line = [...answers, ...(workouts ? [workouts] : [])].join(" · ");
-    if (version.reason === "return") rows.push({ ...base, icon: "undo", title: "Back after a break", line: line || "The block started again", rank: 1 });
+    if (version.reason === "swaps") {
+      const swapped = (content?.workouts ?? []).flatMap((workout) => workout.exercises.filter((item) => item.swappedFrom).map((item) => `${nameOf(item.swappedFrom!)} → ${nameOf(item.exerciseId)}`));
+      rows.push({ ...base, icon: "swap", title: swapped.length ? "Accessories swapped" : "Swaps undone", line: swapped.join(" · ") || "Back to how it was", rank: 1 });
+    } else if (version.reason === "return") rows.push({ ...base, icon: "undo", title: "Back after a break", line: line || "The block started again", rank: 1 });
     else if (version.reason === "undo") rows.push({ ...base, icon: "undo", title: "Change undone", line: line || "Back to how it was", rank: 1 });
     else rows.push({ ...base, icon: "user", title: "You changed the plan", line: line || "Its workouts were made again", rank: 1 });
   });

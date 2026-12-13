@@ -1,7 +1,8 @@
 import { markRaw, reactive } from "vue";
-import { ApiError, deletePastPlan, deletePlan, deletePlanLighter, deletePlanReturn, getBlockReview, getPastPlans, getPlanHistory, getPlans, postPlanAgain, putPlan, putBlockReview, putPlanLighter, putPlanLog, putPlanReturn, putPlanWorkout, putScratchPlan, type ScratchPlanBody } from "../api";
+import { ApiError, deletePastPlan, deletePlan, deletePlanLighter, deletePlanReturn, getBlockReview, getPastPlans, getPlanHistory, getPlans, postPlanAgain, putPlan, putBlockReview, putBlockSwaps, putPlanLighter, putPlanLog, putPlanReturn, putPlanWorkout, putScratchPlan, type ScratchPlanBody } from "../api";
 import type { AnyReview } from "../lib/periodReview";
 import type { PastPlan, PlanHistory } from "../lib/planHistory";
+import type { ReviewSwaps, SwapPick } from "../lib/swaps";
 import { defaultAnswers, kindOfPlan, sortPlans, withSaved, type Plan, type PlanAnswers, type PlanExercise, type PlanGoal, type PlanReturn } from "../lib/plan";
 import { trainingFrom } from "../lib/training";
 import type { PlanLog } from "../lib/workoutLog";
@@ -241,6 +242,26 @@ export async function loadBlockReview(planId: string, block: number): Promise<An
 }
 
 export const REVIEW_OFFLINE = "You're offline. A block's review needs a connection.";
+
+/**
+ * Answers a block's accessory swaps for the next block (`swap` empty keeps every exercise; null undoes the answer).
+ * The plan changes with it. Returns the swaps as they are now, else what went wrong.
+ */
+export async function answerSwaps(planId: string, block: number, swap: SwapPick[] | null): Promise<{ swaps: ReviewSwaps | null } | string> {
+  if (plan.saving) return PLAN_BUSY;
+  plan.saving = true;
+  try {
+    const saved = await putBlockSwaps(planId, block, swap);
+    put(saved.plan);
+    return { swaps: saved.swaps };
+  } catch (error) {
+    return error instanceof ApiError ? error.message : PLAN_OFFLINE;
+  } finally {
+    plan.saving = false;
+  }
+}
+
+export const PLAN_BUSY = "The plan is still saving. Try again in a moment.";
 
 /**
  * Marks a block's review opened, with How was this block?'s answer when given (null keeps the one there). Up next's

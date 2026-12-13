@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, nextTick, ref, watch } from "vue";
 import Bar from "./Bar.vue";
 import BottomSheet from "./BottomSheet.vue";
 import Icon from "./Icon.vue";
@@ -14,18 +14,25 @@ import {
   areaBars, isPeriod, minuteBars, periodNext, periodReason, periodRule, periodSub, periodTiles, periodTip, periodTitle, workoutSection,
   type AnyReview, type PeriodReview,
 } from "../lib/periodReview";
-import { kindOfPlan, planName, scratchKind, type Split } from "../lib/plan";
+import { answersOf, kindOfPlan, planName, scratchKind, type Split } from "../lib/plan";
+import { picksText, type PriorityPick } from "../lib/priorities";
+import {
+  growAsk, growDone, growPick, keptLine, picksFor, startingPicks, swapKey, swapsIntro, swapsSub, swapsTitle, swapsToast, swapWhy,
+  type ReviewSwaps, type SwapItem, type SwapPick,
+} from "../lib/swaps";
 import { exercises, loadExercises } from "../state/exercises";
-import { loadBlockReview, markReview, planById } from "../state/plan";
+import { answerSwaps, loadBlockReview, markReview, planById, savePlan } from "../state/plan";
 import { deviceTimeZone } from "../state/profile";
 import { NUMBERS } from "../lib/trainingNumbers";
-import { closeSheet, openPlan, openPlanScratch, openPlanView, openWorkout, toastError, ui } from "../ui";
+import { closeSheet, openPlan, openPlanScratch, openPlanView, openWorkout, toast, toastError, ui } from "../ui";
 
 // A block's review (docs/training.md → Block review; README → Training plans): the verdict and why, what was done,
 // the lifts first weeks against last, sets a week per muscle against the aim, body and food, what the next block
 // does with one tip at most, and How was this block?. Opening it marks it seen, so Up next stops offering it.
 // A Hybrid block adds its stations and runs; a Cardio or Mobility plan's 6 weeks have their own middle (F3): its
 // workouts' pace or how they felt, minutes a week, a Mobility plan's areas, and body and food for Cardio.
+// Plans that grow (B3): a muscle under its aim gets Apply (grow it first next block), and the next block's accessory
+// swaps open a second screen in this sheet, "Swaps for block N"; ← comes back to the review where it was left.
 const open = computed(() => ui.sheet === "block-review");
 const target = computed(() => ui.review);
 
@@ -37,13 +44,26 @@ const failed = ref("");
 const showMore = ref(false);
 const answer = ref<AnswerValue>("");
 let seq = 0;
+const sheet = ref<InstanceType<typeof BottomSheet> | null>(null);
+/** The review, or the next block's swaps over it. */
+const screen = ref<"review" | "swaps">("review");
+const swaps = ref<ReviewSwaps | null>(null);
+/** The swaps sheet's rows set to Swap, by `swapKey`. */
+const picked = ref<Set<string>>(new Set());
+/** What Apply did on the tip, so its line says so. */
+const grown = ref<{ pick: PriorityPick; replaced: PriorityPick | null } | null>(null);
+let reviewScroll = 0;
 
 async function load() {
   const at = target.value;
   if (!at) return;
   const mine = ++seq;
   failed.value = "";
-  if (review.value?.planId !== at.planId || review.value.block !== at.block) review.value = null;
+  if (review.value?.planId !== at.planId || review.value.block !== at.block) {
+    review.value = null;
+    swaps.value = null;
+    grown.value = null;
+  }
   const got = await loadBlockReview(at.planId, at.block);
   if (mine !== seq) return;
   if (typeof got === "string") {
@@ -51,6 +71,7 @@ async function load() {
     return;
   }
   review.value = got;
+  swaps.value = isPeriod(got) ? null : got.swaps ?? null;
   answer.value = answerValue(got.answer);
   // Opened: Up next's line goes. The answer, if there is one, stays as it was.
   const error = await markReview(at.planId, at.block, null);
@@ -60,6 +81,7 @@ async function load() {
 watch(open, (shown) => {
   if (!shown) return;
   showMore.value = false;
+  screen.value = "review";
   void loadExercises();
   void load();
 }, { immediate: true });
@@ -98,6 +120,7 @@ const ask = computed(() => (periodPlan.value ? `How were these ${NUMBERS.review.
 const canEdit = computed(() => !!active.value);
 
 const back = computed(() => {
+  if (screen.value === "swaps") return backToReview;
   const from = target.value?.from;
   if (from === "history") return () => openPlanView(target.value!.planId);
   if (from === "done") return () => openWorkout();
@@ -111,6 +134,105 @@ function editPlan() {
   const kind = scratchKind(active.value.kind) ? kindOfPlan(active.value) : null;
   if (kind === "cardio" || kind === "mobility") openPlanScratch(kind, at.planId, at.from === "history");
   else openPlan(null, at.from === "history", at.planId);
+}
+
+// Apply on a muscle under its aim: it grows first next block, while that block hasn't begun. A Gym plan from a split.
+const grow = computed(() => {
+  const current = block.value;
+  const plan = active.value;
+  if (!current?.next || current.next.starts != null || current.tip?.kind !== "underAim" || !current.tip.muscle) return null;
+  if (!plan || scratchKind(plan.kind) || plan.kind === "hybrid" || plan.split === "hyrox") return null;
+  return growPick(current.tip.muscle, plan.priorities ?? []);
+});
+const tipText = computed(() => {
+  const line = tip.value?.line ?? "";
+  const nextBlock = block.value?.next?.block ?? 0;
+  if (grown.value) return growDone(grown.value.pick, nextBlock, grown.value.replaced);
+  return grow.value ? growAsk(line, grow.value.pick, nextBlock) : line;
+});
+
+/** The swaps as they are now, after Apply changed the plan (what's offered follows its exercises). */
+async function refreshSwaps() {
+  const at = target.value;
+  if (!at) return;
+  const got = await loadBlockReview(at.planId, at.block);
+  if (typeof got !== "string" && !isPeriod(got) && target.value?.planId === at.planId && target.value.block === at.block) swaps.value = got.swaps ?? null;
+}
+
+async function applyGrow() {
+  const offer = grow.value;
+  const plan = active.value;
+  const nextBlock = block.value?.next?.block;
+  if (!offer || !plan || !nextBlock) return;
+  const before = [...(plan.priorities ?? [])];
+  const error = await savePlan({ ...answersOf(plan), priorities: offer.values }, plan.id);
+  if (error) {
+    toastError(error);
+    return;
+  }
+  grown.value = { pick: offer.pick, replaced: offer.replaced };
+  void refreshSwaps();
+  toast(`Block ${nextBlock} grows ${picksText(offer.values)}`, {
+    label: "Undo",
+    run: async () => {
+      const now = planById(plan.id);
+      if (!now) return;
+      const undone = await savePlan({ ...answersOf(now), priorities: before }, plan.id);
+      if (undone) toastError(undone);
+      else {
+        grown.value = null;
+        void refreshSwaps();
+      }
+    },
+  });
+}
+
+function openSwaps() {
+  if (!swaps.value?.open) return;
+  reviewScroll = sheet.value?.body?.scrollTop ?? 0;
+  picked.value = startingPicks(swaps.value);
+  screen.value = "swaps";
+  void nextTick(() => sheet.value?.body?.scrollTo({ top: 0 }));
+}
+
+function backToReview() {
+  screen.value = "review";
+  void nextTick(() => sheet.value?.body?.scrollTo({ top: reviewScroll }));
+}
+
+const swapping = computed(() => swaps.value?.items.filter((item) => picked.value.has(swapKey(item))).length ?? 0);
+const isSwapped = (item: SwapItem) => picked.value.has(swapKey(item));
+
+function toggleSwap(item: SwapItem) {
+  const next = new Set(picked.value);
+  const key = swapKey(item);
+  if (next.has(key)) next.delete(key);
+  else next.add(key);
+  picked.value = next;
+}
+
+/** Swap the rows set to Swap, or Keep all with none. The answer before comes back with Undo. */
+async function answerSwapsWith(keys: Set<string>) {
+  const at = target.value;
+  const current = swaps.value;
+  if (!at || !current) return;
+  const chosen = picksFor(current, keys);
+  const before: SwapPick[] | null = current.state ? picksFor(current, new Set(current.items.filter((item) => item.swapped).map(swapKey))) : null;
+  const result = await answerSwaps(at.planId, at.block, chosen);
+  if (typeof result === "string") {
+    toastError(result);
+    return;
+  }
+  swaps.value = result.swaps;
+  backToReview();
+  toast(swapsToast(chosen.length, current.block), {
+    label: "Undo",
+    run: async () => {
+      const undone = await answerSwaps(at.planId, at.block, before);
+      if (typeof undone === "string") toastError(undone);
+      else if (target.value?.planId === at.planId && target.value.block === at.block) swaps.value = undone.swaps;
+    },
+  });
 }
 
 async function answerWith(value: AnswerValue) {
@@ -127,9 +249,17 @@ async function answerWith(value: AnswerValue) {
 </script>
 
 <template>
-  <BottomSheet :open="open" :label="`${title} review`" full :back="back" @close="closeSheet">
+  <BottomSheet ref="sheet" :open="open" :label="screen === 'swaps' ? `Swaps for block ${swaps?.block ?? ''}` : `${title} review`" full :back="back" @close="closeSheet">
     <template #header>
-      <div class="row hdr">
+      <div v-if="screen === 'swaps' && swaps" class="row hdr">
+        <button type="button" class="cbtn" aria-label="Back to the review" data-swaps-back @click="backToReview"><Icon name="left" :size="18" /></button>
+        <span class="col grow g2">
+          <h2 class="t-head m0" data-swaps-title>Swaps for block {{ swaps.block }}</h2>
+          <span class="t-capn c2">Starts with your next workout</span>
+        </span>
+        <button type="button" class="cbtn" aria-label="Close" @click="closeSheet"><Icon name="x" :size="18" /></button>
+      </div>
+      <div v-else class="row hdr">
         <button v-if="back" type="button" class="cbtn" :aria-label="target?.from === 'history' ? 'Back to the plan' : 'Back to Workout done'" data-review-back @click="back()"><Icon name="left" :size="18" /></button>
         <span class="col grow g2">
           <h2 class="t-head m0" data-review-title>{{ title }}</h2>
@@ -139,7 +269,26 @@ async function answerWith(value: AnswerValue) {
       </div>
     </template>
 
-    <div v-if="review" class="col body" data-block-review :data-verdict="review.verdict">
+    <!-- The next block's swaps, like Update plan's list: each row can stay as it is. -->
+    <div v-if="screen === 'swaps' && swaps" class="col body" data-swaps>
+      <p class="t-label c2 m0">{{ swapsIntro(swaps.goEasy) }}</p>
+      <ul class="list">
+        <li v-for="item in swaps.items" :key="swapKey(item)" class="row swrow" :data-swap="item.from">
+          <span class="col grow g2">
+            <span class="t-capn c3">{{ item.workout }}</span>
+            <!-- Both texts take the cell, one hidden, so Keep and Swap change the words and not the row's height. -->
+            <span class="t-body stack">
+              <span :class="{ hide: !isSwapped(item) }" :aria-hidden="!isSwapped(item)">{{ nameOf(item.from) }} → {{ nameOf(item.to) }}</span>
+              <span class="c2" :class="{ hide: isSwapped(item) }" :aria-hidden="isSwapped(item)">{{ nameOf(item.from) }}</span>
+            </span>
+            <span class="t-capn c2 ell">{{ isSwapped(item) ? swapWhy(item) : "stays" }}</span>
+          </span>
+          <button type="button" class="btn sm secondary t-label kbtn" :aria-pressed="!isSwapped(item)" :aria-label="`${isSwapped(item) ? 'Keep' : 'Swap'} ${nameOf(item.from)}`" @click="toggleSwap(item)">{{ isSwapped(item) ? "Keep" : "Swap" }}</button>
+        </li>
+      </ul>
+      <p class="t-capn c3 m0">{{ keptLine(swaps.kept, nameOf) }}</p>
+    </div>
+    <div v-else-if="review" class="col body" data-block-review :data-verdict="review.verdict">
       <!-- The verdict and its reason, with the rule behind it a tap away. -->
       <div class="row verdict">
         <span class="disc" aria-hidden="true"><Icon :name="verdictIcon(review.verdict)" :size="18" /></span>
@@ -244,9 +393,19 @@ async function answerWith(value: AnswerValue) {
         <p class="t-capn c2 m0" data-review-next>{{ next }}</p>
         <div v-if="tip" class="row well tip" :data-review-tip="review.tip?.kind">
           <Icon name="info" :size="16" class="c2" />
-          <span class="t-capn grow">{{ tip.line }}</span>
-          <button v-if="tip.edit && canEdit" type="button" class="btn sm secondary t-label" data-review-edit @click="editPlan">Edit plan</button>
+          <span class="t-capn grow" data-review-tip-line>{{ tipText }}</span>
+          <button v-if="grow && !grown" type="button" class="btn sm secondary t-label" data-review-apply @click="applyGrow">Apply</button>
+          <button v-else-if="tip.edit && canEdit && !grown" type="button" class="btn sm secondary t-label" data-review-edit @click="editPlan">Edit plan</button>
         </div>
+        <!-- The next block's accessory swaps: opt in, a row each, main lifts stay. -->
+        <button v-if="swaps" type="button" class="row well swaprow" :disabled="!swaps.open" data-review-swaps :data-state="swaps.state ?? 'ask'" @click="openSwaps">
+          <Icon name="swap" :size="16" class="c2" />
+          <span class="col grow g2">
+            <span class="t-label">{{ swapsTitle(swaps) }}</span>
+            <span class="t-capn c2 sub2">{{ swapsSub(swaps) }}</span>
+          </span>
+          <Icon v-if="swaps.open" name="right" :size="16" class="c3" />
+        </button>
       </section>
 
       <!-- One optional question, kept with the block, by the thumb. -->
@@ -261,6 +420,13 @@ async function answerWith(value: AnswerValue) {
       <button type="button" class="btn sm secondary t-label retry" @click="load">Try again</button>
     </div>
     <p v-else class="t-capn c2 m0 body" role="status">Loading the review…</p>
+
+    <template v-if="screen === 'swaps' && swaps" #footer>
+      <div class="row g8 foot">
+        <button type="button" class="btn secondary t-bodys grow" data-swaps-keep @click="answerSwapsWith(new Set())">Keep all</button>
+        <button type="button" class="btn primary t-bodys grow" data-swaps-swap :disabled="!swapping" @click="answerSwapsWith(picked)">Swap {{ swapping }}</button>
+      </div>
+    </template>
   </BottomSheet>
 </template>
 
@@ -305,7 +471,19 @@ html.dt-xl .row.wline { flex-wrap: wrap; }
 .aimband { position: absolute; top: calc(-1 * var(--space-2xs)); bottom: calc(-1 * var(--space-2xs)); border-left: 1px solid var(--text-tertiary); border-right: 1px solid var(--text-tertiary); pointer-events: none; }
 .brow { min-height: var(--control-hit); gap: var(--space-s); flex-wrap: nowrap; align-items: center; }
 .bk { flex: none; width: 4.6em; }
-.tip { gap: var(--space-s); flex-wrap: nowrap; align-items: center; padding: var(--space-s) var(--space-m); }
+.tip, .swaprow { gap: var(--space-s); flex-wrap: nowrap; align-items: center; padding: var(--space-s) var(--space-m); }
+.swaprow { width: 100%; min-height: var(--control-hit); border: 0; color: inherit; text-align: left; font: inherit; cursor: pointer; }
+.swaprow:disabled { cursor: default; }
+.swrow { min-height: var(--control-hit); gap: var(--space-s); flex-wrap: nowrap; align-items: center; padding-block: var(--space-xs); }
+.ell { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Two lines kept for the row's second line, so answering (a shorter line) moves nothing under it. */
+.sub2 { min-height: 2lh; }
+.stack { display: grid; }
+.stack > * { grid-area: 1 / 1; }
+.stack > .hide { visibility: hidden; }
+/* Keep and Swap take one width, so a tap changes the word and moves nothing. */
+.kbtn { flex: none; min-width: 5.2em; justify-content: center; }
+.foot { flex-wrap: nowrap; }
 .ask { padding-top: var(--space-s); }
 /* One line, whichever note shows, so answering moves nothing. */
 .note1 { min-height: 1.35em; }

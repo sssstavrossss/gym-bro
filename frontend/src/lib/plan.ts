@@ -39,6 +39,10 @@ export interface PlanExercise {
   added?: boolean;
   /** Seconds already taken off restSeconds to make room for a priority; the rest as made is the two added. */
   restCut?: number;
+  /** An accessory swapped between blocks (lib/swaps.ts): the exercise the plan was made with… */
+  origin?: string;
+  /** …and the one it replaced, while the swap can still change. */
+  swappedFrom?: string;
 }
 
 export interface PlanWorkout {

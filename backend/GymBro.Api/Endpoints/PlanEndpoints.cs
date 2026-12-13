@@ -135,6 +135,8 @@ public static class PlanEndpoints
         api.MapGet("/plans/{id:guid}/history", History);
         api.MapGet("/plans/{id:guid}/blocks/{block:int}/review", Review);
         api.MapPut("/plans/{id:guid}/blocks/{block:int}/review", PutReview);
+        api.MapPut("/plans/{id:guid}/blocks/{block:int}/swaps", PutSwaps);
+        api.MapDelete("/plans/{id:guid}/blocks/{block:int}/swaps", DeleteSwaps);
         api.MapPost("/plans/{id:guid}/again", Again);
         api.MapDelete("/plans/{id:guid}", DeletePast);
         return api;
@@ -347,6 +349,11 @@ public static class PlanEndpoints
             : before is not null && PlanRules.OnlyKeptChanged(PlanRules.AnswersOf(before), answers)
                 ? PlanGenerator.Grown(Kept(current, answers, keep, !PlanRules.SamePriorities(PlanRules.AnswersOf(before), answers)), answers, library)
                 : PlanGenerator.Generate(answers, library, keep);
+        // Workouts made again keep the accessories swapped between blocks, while they still fit the answers.
+        if (!lighterOnly && keep is not null && answers.Split is not (Splits.Custom or Splits.Hyrox))
+        {
+            workouts = AccessorySwaps.Carry(current, workouts, answers, library);
+        }
 
         // A kept workout keeps its own way to log and its usual time.
         var logs = current.ToDictionary(item => item.Id);
@@ -952,7 +959,67 @@ public static class PlanEndpoints
             return Results.Json(new { error = BlockReviews.NotOver }, statusCode: StatusCodes.Status409Conflict);
         }
 
-        return Results.Ok((await BlockReviews.ReviewsAsync(db, plan, data, [facts], today, cancellationToken))[0]);
+        var review = (await BlockReviews.ReviewsAsync(db, plan, data, [facts], today, cancellationToken))[0];
+        return Results.Ok(review with { Swaps = await BlockReviews.SwapsAsync(db, plan, data, block, cancellationToken) });
+    }
+
+    /// <summary>
+    /// Answers a block's accessory swaps for the next block (docs/training.md → Plans that grow, Swaps): the ones
+    /// listed are made, none keeps every exercise, and a second answer replaces the first. A new plan version when the
+    /// workouts change. 404 if the plan isn't theirs, active and a Gym plan from a split, or the block has no workouts
+    /// done; 409 for a block not over, or once the next block has begun; 400 for a swap not offered.
+    /// </summary>
+    private static Task<IResult> PutSwaps(Guid id, int block, SwapsRequest body, ClaimsPrincipal principal, AppDbContext db, TimeProvider clock, CancellationToken cancellationToken) =>
+        AnswerSwapsAsync(id, block, body.Swap ?? [], principal, db, clock, cancellationToken);
+
+    /// <summary>Undo: the block's swaps undone and its answer gone, so the review asks again. Same errors as PUT.</summary>
+    private static Task<IResult> DeleteSwaps(Guid id, int block, ClaimsPrincipal principal, AppDbContext db, TimeProvider clock, CancellationToken cancellationToken) =>
+        AnswerSwapsAsync(id, block, null, principal, db, clock, cancellationToken);
+
+    private static async Task<IResult> AnswerSwapsAsync(Guid id, int block, IReadOnlyList<SwapPick>? picks, ClaimsPrincipal principal, AppDbContext db, TimeProvider clock, CancellationToken cancellationToken)
+    {
+        if (Caller.MissingOid(principal) is { } denied)
+        {
+            return denied;
+        }
+
+        var userId = Caller.Id(principal);
+        var plan = await db.TrainingPlans.Active().FirstOrDefaultAsync(row => row.Id == id && row.UserId == userId, cancellationToken);
+        if (plan is null || !AccessorySwaps.Applies(plan))
+        {
+            return Results.NotFound();
+        }
+
+        var today = await ProgressEndpoints.TodayAsync(userId, db, clock, cancellationToken);
+        var data = await BlockReviews.ReadAsync(db, plan, cancellationToken);
+        if (BlockReviews.FactsOf(plan, data, block, today) is not { } facts)
+        {
+            return Results.NotFound();
+        }
+
+        if (!facts.Over)
+        {
+            return Results.Json(new { error = BlockReviews.NotOver }, statusCode: StatusCodes.Status409Conflict);
+        }
+
+        if (!BlockReviews.SwapsOpen(data, block))
+        {
+            return Results.Json(new { error = AccessorySwaps.Started(block + 1) }, statusCode: StatusCodes.Status409Conflict);
+        }
+
+        var now = clock.GetUtcNow();
+        var error = await BlockReviews.AnswerSwapsAsync(db, plan, block, picks, today, now, await NextPositionAsync(db, plan, cancellationToken), cancellationToken);
+        if (error is not null)
+        {
+            return ApiResults.Error(error);
+        }
+
+        await db.SaveChangesAsync(cancellationToken);
+        return Results.Ok(new
+        {
+            swaps = await BlockReviews.SwapsAsync(db, plan, data, block, cancellationToken),
+            plan = await ViewAsync(db, plan, clock, cancellationToken),
+        });
     }
 
     /// <summary>

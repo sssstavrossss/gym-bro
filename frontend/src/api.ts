@@ -13,6 +13,7 @@ import type { RecordKind } from "./lib/trainingNumbers";
 import type { Plan, PlanAnswers, PlanExercise, PlanPreview, PlanReturn } from "./lib/plan";
 import type { AnyReview } from "./lib/periodReview";
 import type { PastPlan, PlanHistory } from "./lib/planHistory";
+import type { ReviewSwaps, SwapPick } from "./lib/swaps";
 import type { TrainingSettings } from "./lib/training";
 import type { LiftProgress } from "./lib/strength";
 import type { TimedBlockBody } from "./lib/timed";
@@ -2071,6 +2072,18 @@ export async function putBlockReview(planId: string, block: number, answer: numb
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ answer }),
   }));
+}
+
+/**
+ * Answers a block's accessory swaps for the next block (lib/swaps.ts): the ones listed are made, none keeps every
+ * exercise; a second answer replaces the first. With `swap` null, undoes the answer. The plan as it is now comes back.
+ */
+export async function putBlockSwaps(planId: string, block: number, swap: SwapPick[] | null): Promise<{ swaps: ReviewSwaps | null; plan: Plan }> {
+  const path = `/api/plans/${encodeURIComponent(planId)}/blocks/${block}/swaps`;
+  const body = await jsonOrThrow<{ swaps: ReviewSwaps | null; plan: Plan }>(await request(path, swap
+    ? { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ swap }) }
+    : { method: "DELETE" }));
+  return { swaps: body.swaps, plan: asShown(body.plan) };
 }
 
 /** Use again: a past plan's last version starts again from today, ending the plan running now. */
