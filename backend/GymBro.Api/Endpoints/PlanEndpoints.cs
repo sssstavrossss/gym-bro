@@ -34,7 +34,10 @@ public sealed record PlanView(
     string? Name,
     int Version,
     PlanBack? Back = null,
-    PlanReviewDue? Review = null);
+    PlanReviewDue? Review = null,
+    IReadOnlyList<string>? Priorities = null,
+    IReadOnlyList<int>? StepWeeks = null,
+    IReadOnlyList<string>? Unmet = null);
 
 /// <summary>
 /// An ended plan under Past plans: what it was, how long it ran, how much was done and skipped from it, and for one
@@ -278,11 +281,14 @@ public static class PlanEndpoints
         var lighterOnly = before is not null && body.LighterWeek is { } lighter && lighter != before.LighterWeek && PlanRules.Unchanged(PlanRules.AnswersOf(before), answers);
         // Kept workouts get their warm-up and cool-down made again, as the answers now ask. Switching only those
         // keeps the workouts as they are, edits and all.
+        // Priorities change only the sets and order (Update plan): a workout never edited is made again from the
+        // answers, so Balanced gives it back as it was, and an edited one keeps its edits.
+        var library = ExerciseCatalog.Current;
         IReadOnlyList<PlanWorkout> workouts = lighterOnly ? current : answers.Split == Splits.Custom && before?.Split == Splits.Custom
-            ? [.. PlanGenerator.KeepCustom(current, answers.Weekdays.Count).Select(item => Mobility.Attach(item, answers, ExerciseCatalog.Current))]
-            : before is not null && PlanRules.OnlyMobilityChanged(PlanRules.AnswersOf(before), answers)
-                ? [.. current.Select(item => Mobility.Attach(item, answers, ExerciseCatalog.Current))]
-                : PlanGenerator.Generate(answers, ExerciseCatalog.Current, keep);
+            ? PlanGenerator.Grown([.. PlanGenerator.KeepCustom(current, answers.Weekdays.Count).Select(item => Mobility.Attach(item, answers, library))], answers, library)
+            : before is not null && PlanRules.OnlyKeptChanged(PlanRules.AnswersOf(before), answers)
+                ? PlanGenerator.Grown(Kept(current, answers, keep, !PlanRules.SamePriorities(PlanRules.AnswersOf(before), answers)), answers, library)
+                : PlanGenerator.Generate(answers, library, keep);
         plan.Kind = kind;
         plan.Goal = answers.Goal;
         plan.Weekdays = [.. answers.Weekdays];
@@ -294,6 +300,7 @@ public static class PlanEndpoints
         plan.Split = answers.Split;
         plan.WarmUp = answers.WarmUp;
         plan.CoolDown = answers.CoolDown;
+        plan.Priorities = [.. answers.Priorities ?? []];
         plan.BlockWeeks = PlanRules.BlockWeeks;
         plan.LighterWeek = body.LighterWeek ?? plan.LighterWeek;
         // A new split's workouts start the sequence again, and an early lighter week with it.
@@ -322,6 +329,17 @@ public static class PlanEndpoints
         await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return Results.Json(await ViewAsync(db, plan, clock, cancellationToken), statusCode: created ? StatusCodes.Status201Created : StatusCodes.Status200OK);
+    }
+
+    /// <summary>
+    /// The workouts kept through a change of warm-up, cool-down or priorities, their warm-ups made again. When the
+    /// priorities changed, one never edited comes from the answers again, in its first order.
+    /// </summary>
+    private static IReadOnlyList<PlanWorkout> Kept(IReadOnlyList<PlanWorkout> current, PlanAnswers answers, IReadOnlyList<Guid>? keep, bool remake)
+    {
+        var library = ExerciseCatalog.Current;
+        var made = remake ? PlanGenerator.Generate(answers, library, keep).ToDictionary(item => item.Id) : [];
+        return [.. current.Select(item => !item.Edited && made.TryGetValue(item.Id, out var fresh) ? fresh with { Name = item.Name } : Mobility.Attach(item, answers, library))];
     }
 
     public const string NotScratch = "A Cardio or Mobility plan changes from its own setup: its name, days and workouts.";
@@ -468,6 +486,7 @@ public static class PlanEndpoints
         }
 
         // Its warm-up and cool-down follow the new exercises.
+        var answers = PlanRules.AnswersOf(plan);
         workouts[index] = Mobility.Attach(
             workouts[index] with
             {
@@ -479,9 +498,10 @@ public static class PlanEndpoints
                 Log = log,
                 SessionMinutes = body.SessionMinutes ?? workouts[index].SessionMinutes,
             },
-            PlanRules.AnswersOf(plan),
+            answers,
             ExerciseCatalog.Current);
-        plan.Workouts = PlanWorkouts.Serialize(workouts);
+        // The priorities are worked out again with the edit, over the whole plan.
+        plan.Workouts = PlanWorkouts.Serialize(scratch ? workouts : PlanGenerator.Grown(workouts, answers, ExerciseCatalog.Current));
         plan.UpdatedAt = clock.GetUtcNow();
         var today = await ProgressEndpoints.TodayAsync(userId, db, clock, cancellationToken);
         await PlanRecord.SnapshotAsync(db, plan, PlanVersionReasons.Workout, today, await NextPositionAsync(db, plan, cancellationToken), plan.UpdatedAt, cancellationToken, id);
@@ -1019,6 +1039,7 @@ public static class PlanEndpoints
             EaseIn = past.EaseIn,
             WarmUp = past.WarmUp,
             CoolDown = past.CoolDown,
+            Priorities = past.Priorities,
             Split = past.Split,
             BlockWeeks = past.BlockWeeks,
             LighterWeek = past.LighterWeek,
@@ -1074,7 +1095,21 @@ public static class PlanEndpoints
         var version = await db.TrainingPlanVersions.Where(row => row.PlanId == plan.Id).MaxAsync(row => (int?)row.Number, cancellationToken) ?? 0;
         var today = await ProgressEndpoints.TodayAsync(plan.UserId, db, clock, cancellationToken);
         var review = await BlockReviews.DueAsync(db, plan, today, cancellationToken);
-        return ToView(plan, workouts, last, await TrendAsync(db, plan, workouts, clock, cancellationToken), version) with { Back = back, Review = review };
+        // The steps of the block the next workout is in follow how the block before was answered (Plans that grow).
+        var block = PlanRecord.BlockAt((last ?? -1) + 1, plan.Weekdays.Length, plan.BlockWeeks, plan.LighterFrom).Block;
+        var answered = block <= 1 ? null : await db.TrainingPlanEvents.AsNoTracking()
+            .Where(row => row.UserId == plan.UserId && row.PlanId == plan.Id && row.Kind == ReviewEvents.Review && row.Position == block - 1)
+            .Select(row => row.Detail)
+            .FirstOrDefaultAsync(cancellationToken);
+        var stepWeeks = Growth.StepWeeks(int.TryParse(answered, out var answer) ? answer : null);
+        return ToView(plan, workouts, last, await TrendAsync(db, plan, workouts, clock, cancellationToken), version) with
+        {
+            Back = back,
+            Review = review,
+            Priorities = plan.Priorities,
+            StepWeeks = stepWeeks,
+            Unmet = Growth.Unmet(workouts, plan.Priorities, ExerciseCatalog.Current),
+        };
     }
 
     private static Task<int> NextPositionAsync(AppDbContext db, TrainingPlan plan, CancellationToken cancellationToken) =>

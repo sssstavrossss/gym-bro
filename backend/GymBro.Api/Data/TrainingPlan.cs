@@ -58,6 +58,9 @@ public sealed class TrainingPlan
     /// <summary>A cool-down of stretches after each workout (<see cref="Training.Mobility"/>).</summary>
     public bool CoolDown { get; set; }
 
+    /// <summary>What the plan grows first (<see cref="Training.Priorities"/>): empty is Balanced.</summary>
+    public string[] Priorities { get; set; } = [];
+
     /// <summary>One of <see cref="Training.Splits"/>.</summary>
     public string Split { get; set; } = Training.Splits.FullBody;
 

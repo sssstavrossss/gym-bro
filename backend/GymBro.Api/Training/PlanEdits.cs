@@ -18,7 +18,8 @@ public sealed record PlanExerciseRequest(
     int? Metres = null,
     bool Superset = false,
     string? Format = null,
-    int? Minutes = null);
+    int? Minutes = null,
+    bool Added = false);
 
 /// <summary>
 /// Editing one workout of a plan by hand: its exercises, in order, with their sets, reps or hold, and rest. The rules
@@ -167,7 +168,7 @@ public static class PlanEdits
                 return (null, BadClock);
             }
 
-            exercises.Add(new PlanExercise(exercise.Id, item.Sets, item.RepMin, item.RepMax, item.Seconds, item.RestSeconds, item.Metres, item.Superset, item.Format, item.Minutes));
+            exercises.Add(new PlanExercise(exercise.Id, item.Sets, item.RepMin, item.RepMax, item.Seconds, item.RestSeconds, item.Metres, item.Superset, item.Format, item.Minutes, Added: item.Added));
         }
 
         return (exercises, null);

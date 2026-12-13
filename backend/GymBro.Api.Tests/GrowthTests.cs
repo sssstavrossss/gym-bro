@@ -1,0 +1,351 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using GymBro.Api.Training;
+
+namespace GymBro.Api.Tests;
+
+/// <summary>Plans that grow (docs/training.md → Plans that grow): priorities, their steps and the time kept.</summary>
+public sealed class GrowthRulesTests
+{
+    private static readonly ExerciseLibrary Library = ExerciseCatalog.Current;
+    private static readonly PrioritySettings Settings = TrainingNumbers.Current.Priorities;
+
+    private static PlanAnswers Answers(string[]? priorities = null, int[]? days = null, int minutes = 60, string experience = "some", string[]? equipment = null, string goal = "muscle")
+    {
+        var (answers, error) = PlanRules.Check(new PlanRequest
+        {
+            Goal = goal,
+            Weekdays = [.. days ?? [0, 1, 3, 4]],
+            Minutes = minutes,
+            Experience = experience,
+            Equipment = [.. equipment ?? ["gym"]],
+            GoEasy = [],
+            Priorities = priorities is null ? null : [.. priorities],
+        });
+        Assert.Null(error);
+        return answers!;
+    }
+
+    /// <summary>A priority muscle's sets a week, as <see cref="Growth"/> and This week count them.</summary>
+    private static decimal Volume(IReadOnlyList<PlanWorkout> workouts, int days, string muscle, int week = 1, IReadOnlyList<int>? steps = null)
+    {
+        var perWeek = (decimal)days / workouts.Count;
+        return Priorities.LibraryMuscles(muscle).Select(name => workouts.Sum(workout => workout.Exercises.Sum(exercise =>
+        {
+            var sets = Growth.SetsFor(exercise, week, steps ?? Settings.StepWeeks, false);
+            var found = Library.Find(exercise.ExerciseId)!;
+            return found.PrimaryMuscles.Contains(name) ? sets : found.SecondaryMuscles.Contains(name) ? sets / 2m : 0m;
+        })) * perWeek).Max();
+    }
+
+    /// <summary>A workout's time at its peak week, its warm-up included, in seconds.</summary>
+    private static int Peak(PlanWorkout workout, int minutes) => PlanGenerator.WarmUpFor(minutes)
+        + PlanGenerator.Seconds([.. workout.Exercises.Select(item => item with { Lean = item.Lean + Growth.SetsFor(item, 6, Settings.StepWeeks, false) - item.Base })]);
+
+    [Fact]
+    public void Picks_are_tidied_and_the_limits_kept()
+    {
+        Assert.Equal([], Priorities.Check(null).Picks);
+        // A pick inside a bigger one is left out, as the app shows it.
+        Assert.Equal(["area:upper"], Priorities.Check(["muscle:chest", "area:upper", "group:arms"]).Picks);
+        Assert.Equal(["group:arms", "muscle:quads"], Priorities.Check(["group:arms", "muscle:biceps", "muscle:quads", "muscle:quads"]).Picks);
+
+        Assert.Equal(Priorities.BadPick, Priorities.Check(["muscle:neck"]).Error);
+        Assert.Equal(Priorities.BadPick, Priorities.Check(["chest"]).Error);
+        Assert.Equal(Priorities.BadPick, Priorities.Check(["area:chest"]).Error);
+        Assert.Equal("Priorities are up to 1 area, 2 groups and 4 muscles.", Priorities.Check(["area:front", "area:upper"]).Error);
+        Assert.Equal(Priorities.TooMany(Settings), Priorities.Check(["group:chest", "group:arms", "group:core"]).Error);
+        Assert.Equal(Priorities.TooMany(Settings), Priorities.Check(["muscle:chest", "muscle:biceps", "muscle:quads", "muscle:calves", "muscle:abs"]).Error);
+        Assert.Null(Priorities.Check(["area:upper", "group:legs", "muscle:abs", "muscle:calves"]).Error);
+        // Picks that cover every muscle are Balanced.
+        Assert.Equal(Priorities.Everything, Priorities.Check(["area:upper", "group:legs", "group:core"]).Error);
+    }
+
+    /// <summary>The workouts as JSON without their ids, which are new each time.</summary>
+    private static string Shape(IReadOnlyList<PlanWorkout> workouts) => PlanWorkouts.Serialize([.. workouts.Select(item => item with { Id = Guid.Empty })]);
+
+    [Fact]
+    public void Balanced_is_the_plan_as_built()
+    {
+        var plain = PlanGenerator.Generate(Answers(), Library);
+        var balanced = PlanGenerator.Generate(Answers([]), Library);
+        Assert.Equal(Shape(plain), Shape(balanced));
+        Assert.All(balanced.SelectMany(item => item.Exercises), item => Assert.Equal((0, 0, false), (item.Lean, item.Grow, item.Added)));
+        // Nothing new is stored for a Balanced plan.
+        Assert.DoesNotContain("lean", PlanWorkouts.Serialize(balanced));
+        Assert.DoesNotContain("\"base\"", PlanWorkouts.Serialize(balanced));
+    }
+
+    [Fact]
+    public void A_group_and_a_muscle_grow_step_by_step_within_the_time()
+    {
+        var plain = PlanGenerator.Generate(Answers(), Library);
+        var grown = PlanGenerator.Generate(Answers(["group:chest", "muscle:biceps"]), Library);
+
+        foreach (var muscle in new[] { "chest", "biceps" })
+        {
+            var before = Volume(plain, 4, muscle);
+            var start = Volume(grown, 4, muscle);
+            var week3 = Volume(grown, 4, muscle, 3);
+            var week5 = Volume(grown, 4, muscle, 5);
+            Assert.True(start > before, $"{muscle} starts higher: {before} → {start}");
+            Assert.True(week3 > start && week5 > week3, $"{muscle} steps up: {start} → {week3} → {week5}");
+            // About 2 sets a week at each step.
+            Assert.InRange(week5 - start, 2, 6);
+        }
+
+        // Every workout fits its time at its peak week; others gave up sets for it.
+        Assert.All(grown, workout => Assert.True(Peak(workout, 60) <= 60 * 60, $"{workout.Name}: {Peak(workout, 60)} s"));
+        Assert.Contains(grown.SelectMany(item => item.Exercises), item => item.Lean < 0);
+        // But no other muscle drops under what keeps it.
+        foreach (var muscle in Settings.Muscles.Select(item => item.Id).Except(Growth.MusclesOf(["group:chest", "muscle:biceps"]).Steps))
+        {
+            Assert.True(Volume(grown, 4, muscle) >= Math.Min(Settings.KeepSets, Volume(plain, 4, muscle)), muscle);
+        }
+        // A curl came in for the biceps, which no exercise trained as a main muscle.
+        Assert.Contains(grown.SelectMany(item => item.Exercises), item => item.Added && Library.Find(item.ExerciseId)!.PrimaryMuscles.Contains("biceps"));
+        // The first exercise of each workout stays first, and a growing exercise comes straight after it.
+        Assert.Equal(plain.Select(item => item.Exercises[0].ExerciseId), grown.Select(item => item.Exercises[0].ExerciseId));
+        var upperB = grown[2];
+        Assert.Contains("biceps", Library.Find(upperB.Exercises.Skip(1).First(item => !Library.Find(item.ExerciseId)!.PrimaryMuscles.Contains("chest")).ExerciseId)!.PrimaryMuscles);
+        // No sets below the fewest, and none past the peak.
+        Assert.All(grown.SelectMany(item => item.Exercises), item =>
+        {
+            Assert.InRange(item.Base, Settings.MinSets, Settings.BaseMax);
+            Assert.InRange(Growth.SetsFor(item, 5, Settings.StepWeeks, false), item.Base, Math.Max(item.Base, Settings.PeakMax));
+        });
+    }
+
+    [Fact]
+    public void Sets_by_week_follow_the_steps_and_the_lighter_week_halves_them()
+    {
+        var exercise = new PlanExercise("barbell-curl", 3, 10, 15, null, 105, Lean: 1, Grow: 1);
+        Assert.Equal([4, 4, 5, 5, 6, 6], Enumerable.Range(1, 6).Select(week => Growth.SetsFor(exercise, week, [3, 5], false)));
+        Assert.Equal(2, Growth.SetsFor(exercise, 6, [3, 5], true));
+        // Too easy adds a step in week 4; Too much holds.
+        Assert.Equal([3, 4, 5], Growth.StepWeeks(1));
+        Assert.Equal([], Growth.StepWeeks(10));
+        Assert.Equal([3, 5], Growth.StepWeeks(5));
+        Assert.Equal([3, 5], Growth.StepWeeks(null));
+        Assert.Equal([4, 4, 5, 6, 6, 6], Enumerable.Range(1, 6).Select(week => Growth.SetsFor(exercise, week, Growth.StepWeeks(1), false)));
+        Assert.Equal([4, 4, 4, 4, 4, 4], Enumerable.Range(1, 6).Select(week => Growth.SetsFor(exercise, week, Growth.StepWeeks(10), false)));
+        // An exercise with no steps is its base, and never under one set.
+        Assert.Equal(1, Growth.SetsFor(exercise with { Sets = 1, Lean = -1, Grow = 0 }, 3, [3, 5], false));
+    }
+
+    [Fact]
+    public void An_area_leans_the_plan_and_grows_nothing_step_by_step()
+    {
+        var plain = PlanGenerator.Generate(Answers(), Library);
+        var leaning = PlanGenerator.Generate(Answers(["area:upper"]), Library);
+        Assert.All(leaning.SelectMany(item => item.Exercises), item => Assert.Equal(0, item.Grow));
+        var upper = Settings.Areas.First(item => item.Id == "upper").Muscles;
+        foreach (var muscle in Settings.Muscles.Select(item => item.Id))
+        {
+            var before = Volume(plain, 4, muscle);
+            var after = Volume(leaning, 4, muscle);
+            if (upper.Contains(muscle))
+            {
+                Assert.True(after >= before, $"{muscle} keeps its sets: {before} → {after}");
+            }
+            else
+            {
+                // Toward the bottom of the range; for time, no lower than enough to keep it.
+                Assert.True(after <= before && after >= Math.Min(Settings.KeepSets, before), $"{muscle} gives up sets, but keeps enough: {before} → {after}");
+            }
+        }
+
+        // The time the lower days free goes to the upper body.
+        Assert.True(Volume(leaning, 4, "biceps") > Volume(plain, 4, "biceps"));
+        Assert.True(Settings.Muscles.Where(item => !upper.Contains(item.Id)).Sum(item => Volume(leaning, 4, item.Id)) < Settings.Muscles.Where(item => !upper.Contains(item.Id)).Sum(item => Volume(plain, 4, item.Id)));
+        Assert.All(leaning, workout => Assert.True(Peak(workout, 60) <= 60 * 60, workout.Name));
+        // Each workout's main lift keeps its sets.
+        Assert.All(leaning.Zip(plain), pair => Assert.Equal(pair.Second.Exercises[0], pair.First.Exercises[0]));
+        // An area brings in only big muscles' exercises: no shrugs or wrist curls.
+        Assert.DoesNotContain(leaning.SelectMany(item => item.Exercises), item => item.Added && Library.Find(item.ExerciseId)!.PrimaryMuscles.Intersect(["traps", "forearms"]).Any());
+    }
+
+    [Theory]
+    [InlineData("some", new[] { 0, 2, 4 }, 45, new[] { "group:legs", "muscle:traps" })]
+    [InlineData("experienced", new[] { 0, 1, 2, 3, 4, 5 }, 75, new[] { "group:arms", "muscle:calves" })]
+    [InlineData("new", new[] { 0, 3 }, 30, new[] { "area:front", "muscle:hamstrings" })]
+    [InlineData("some", new[] { 0, 1, 2, 3, 4 }, 90, new[] { "area:rear", "group:chest", "muscle:abs", "muscle:forearms" })]
+    public void Every_plan_keeps_its_time_with_priorities(string experience, int[] days, int minutes, string[] priorities)
+    {
+        var grown = PlanGenerator.Generate(Answers(priorities, days, minutes, experience), Library);
+        var plain = PlanGenerator.Generate(Answers(null, days, minutes, experience), Library);
+        foreach (var (workout, before) in grown.Zip(plain))
+        {
+            // At its peak, a workout takes no longer than the time, or than it did before if that was already over.
+            Assert.True(Peak(workout, minutes) <= Math.Max(minutes * 60, Peak(before, minutes)), $"{workout.Name}: {Peak(workout, minutes)} s");
+        }
+    }
+
+    [Fact]
+    public void Balanced_again_takes_out_what_priorities_brought()
+    {
+        var grown = PlanGenerator.Generate(Answers(["group:chest", "muscle:biceps"]), Library);
+        var stripped = Growth.Strip(grown, 60);
+        Assert.All(stripped.SelectMany(item => item.Exercises), item => Assert.Equal((0, 0, false), (item.Lean, item.Grow, item.Added)));
+        Assert.Equal(
+            PlanGenerator.Generate(Answers(), Library).SelectMany(item => item.Exercises).Select(item => (item.ExerciseId, item.Sets)).Order(),
+            stripped.SelectMany(item => item.Exercises).Select(item => (item.ExerciseId, item.Sets)).Order());
+        // Applying the same priorities again gives the same plan.
+        Assert.Equal(Shape(grown), Shape(PlanGenerator.Grown(grown, Answers(["group:chest", "muscle:biceps"]), Library)));
+    }
+
+    [Fact]
+    public void A_muscle_the_kit_cant_train_is_unmet_and_a_hyrox_plan_waits()
+    {
+        var answers = Answers(["muscle:traps"], equipment: ["bodyweight"]);
+        var workouts = PlanGenerator.Generate(answers, Library);
+        Assert.Equal(["traps"], Growth.Unmet(workouts, answers.Priorities, Library));
+        var dumbbells = Answers(["muscle:traps"], equipment: ["dumbbells"]);
+        var shrugged = PlanGenerator.Generate(dumbbells, Library);
+        Assert.Contains(shrugged.SelectMany(item => item.Exercises), item => item.Added && item.ExerciseId == "dumbbell-shrug");
+        Assert.Empty(Growth.Unmet(shrugged, dumbbells.Priorities, Library));
+        // An area's muscles aren't unmet: an area only leans.
+        Assert.Empty(Growth.Unmet(workouts, ["area:upper"], Library));
+
+        var hyrox = Answers(["group:chest"], days: [0, 2, 4], goal: "hyrox");
+        Assert.Equal(Shape(PlanGenerator.Generate(Answers(null, [0, 2, 4], goal: "hyrox"), Library)), Shape(PlanGenerator.Generate(hyrox, Library)));
+    }
+
+    [Fact]
+    public void Only_the_kept_answers_changing_keeps_the_workouts()
+    {
+        var current = Answers(["group:chest"]);
+        Assert.True(PlanRules.OnlyKeptChanged(current, Answers()));
+        Assert.True(PlanRules.OnlyKeptChanged(current, Answers(["group:chest", "muscle:biceps"])));
+        Assert.False(PlanRules.OnlyKeptChanged(current, Answers(["group:chest"])));
+        Assert.False(PlanRules.OnlyKeptChanged(current, Answers([], minutes: 45)));
+        Assert.False(PlanRules.Unchanged(current, Answers()));
+    }
+}
+
+/// <summary>Priorities through the API: Your training keeps them, a plan grows, and Balanced gives it back.</summary>
+[Collection(ApiCollection.Name)]
+public sealed class GrowthApiTests(ApiFactory factory)
+{
+    private static object Answers(string[]? priorities = null, Guid? planId = null) => new
+    {
+        goal = "muscle",
+        weekdays = new[] { 0, 1, 3, 4 },
+        minutes = 60,
+        experience = "some",
+        equipment = new[] { "gym" },
+        goEasy = Array.Empty<string>(),
+        timeZone = "UTC",
+        planId,
+        priorities,
+    };
+
+    private static async Task<JsonElement> Put(HttpClient client, object answers, HttpStatusCode expected)
+    {
+        var response = await client.PutAsJsonAsync("/api/plan", answers);
+        Assert.Equal(expected, response.StatusCode);
+        return await response.Content.ReadFromJsonAsync<JsonElement>();
+    }
+
+    private static string Workouts(JsonElement plan) =>
+        string.Join("|", plan.GetProperty("workouts").EnumerateArray().Select(workout => string.Join(",", workout.GetProperty("exercises").EnumerateArray()
+            .Select(item => $"{item.GetProperty("exerciseId").GetString()}:{item.GetProperty("sets").GetInt32()}:{(item.TryGetProperty("lean", out var lean) ? lean.GetInt32() : 0)}"))));
+
+    [Fact]
+    public async Task A_plan_grows_its_priorities_and_balanced_gives_it_back()
+    {
+        factory.Clock.UtcNow = new DateTimeOffset(2026, 12, 14, 9, 0, 0, TimeSpan.Zero);
+        var user = TestData.NewUser("plan-growth");
+        using var client = factory.AsUser(user);
+        await TestData.PutWeighIn(client, "2026-12-14", """{"kg":83.6,"timeZone":"UTC"}""");
+        await TestData.PutProfile(client, TestData.Profile());
+
+        var balanced = await Put(client, Answers(), HttpStatusCode.Created);
+        Assert.Empty(balanced.GetProperty("priorities").EnumerateArray());
+        Assert.Equal([3, 5], balanced.GetProperty("stepWeeks").EnumerateArray().Select(item => item.GetInt32()));
+        var id = balanced.GetProperty("id").GetGuid();
+
+        // Update plan: the same answers with priorities keep the workouts' ids and change their sets and order.
+        var grown = await Put(client, Answers(["muscle:biceps", "group:chest"], id), HttpStatusCode.OK);
+        Assert.Equal(["muscle:biceps", "group:chest"], grown.GetProperty("priorities").EnumerateArray().Select(item => item.GetString()));
+        Assert.Equal(
+            balanced.GetProperty("workouts").EnumerateArray().Select(item => item.GetProperty("id").GetGuid()),
+            grown.GetProperty("workouts").EnumerateArray().Select(item => item.GetProperty("id").GetGuid()));
+        Assert.NotEqual(Workouts(balanced), Workouts(grown));
+        Assert.Contains(grown.GetProperty("workouts").EnumerateArray().SelectMany(item => item.GetProperty("exercises").EnumerateArray()),
+            item => item.TryGetProperty("grow", out var grow) && grow.GetInt32() > 0);
+        Assert.Empty(grown.GetProperty("unmet").EnumerateArray());
+        Assert.Equal(2, grown.GetProperty("version").GetInt32());
+
+        // Your training keeps them for the next plan.
+        var state = await client.GetFromJsonAsync<JsonElement>("/api/profile");
+        Assert.Equal(["muscle:biceps", "group:chest"], state.GetProperty("profile").GetProperty("training").GetProperty("priorities").EnumerateArray().Select(item => item.GetString()));
+
+        // A hand edit keeps its sets, and the priorities are worked out again around it.
+        var upperB = grown.GetProperty("workouts")[2];
+        var edit = new
+        {
+            exercises = upperB.GetProperty("exercises").EnumerateArray().Select(item => new
+            {
+                exerciseId = item.GetProperty("exerciseId").GetString(),
+                sets = item.GetProperty("sets").GetInt32(),
+                repMin = item.GetProperty("repMin").GetInt32(),
+                repMax = item.GetProperty("repMax").GetInt32(),
+                seconds = (int?)null,
+                restSeconds = item.GetProperty("restSeconds").GetInt32(),
+                added = item.TryGetProperty("added", out var added) && added.GetBoolean(),
+            }).Reverse().ToArray(),
+        };
+        var edited = await (await client.PutAsJsonAsync($"/api/plan/workouts/{upperB.GetProperty("id").GetGuid()}", edit)).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.True(edited.GetProperty("workouts")[2].GetProperty("edited").GetBoolean());
+
+        // Balanced again: the never-edited workouts are as they were made, and what priorities brought in goes.
+        var back = await Put(client, Answers([], id), HttpStatusCode.OK);
+        var before = Workouts(balanced).Split('|');
+        var after = Workouts(back).Split('|');
+        Assert.Equal([before[0], before[1], before[3]], [after[0], after[1], after[3]]);
+        Assert.DoesNotContain("added", back.GetProperty("workouts").GetRawText());
+        Assert.DoesNotContain("lean", back.GetProperty("workouts").GetRawText());
+
+        // Picks outside the lists, or too many, are refused with the reason.
+        var refused = await client.PutAsJsonAsync("/api/plan", Answers(["group:chest", "group:arms", "group:legs"], id));
+        Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
+        Assert.Contains("up to 1 area, 2 groups and 4 muscles", await refused.Content.ReadAsStringAsync());
+        var badSettings = await client.PutAsJsonAsync("/api/profile/settings", new { training = new { minutes = 45, experience = "new", equipment = new[] { "gym" }, priorities = new[] { "muscle:neck" } } });
+        Assert.Equal(HttpStatusCode.BadRequest, badSettings.StatusCode);
+    }
+
+    [Fact]
+    public async Task The_next_blocks_steps_follow_how_the_last_was_answered()
+    {
+        factory.Clock.UtcNow = new DateTimeOffset(2026, 12, 14, 9, 0, 0, TimeSpan.Zero);
+        var user = TestData.NewUser("plan-growth-steps");
+        using var client = factory.AsUser(user);
+        await TestData.PutWeighIn(client, "2026-12-14", """{"kg":83.6,"timeZone":"UTC"}""");
+        await TestData.PutProfile(client, TestData.Profile());
+        var plan = await Put(client, Answers(["group:chest"]), HttpStatusCode.Created);
+        var planId = plan.GetProperty("id").GetGuid();
+
+        // Skip a whole block (6 weeks of 4 workouts), so block 2 is next, then answer block 1 Too easy.
+        var ids = plan.GetProperty("workouts").EnumerateArray().Select(item => item.GetProperty("id").GetGuid()).ToList();
+        for (var position = 0; position < 24; position++)
+        {
+            var skipped = await client.PutAsJsonAsync($"/api/workouts/{Guid.NewGuid()}", new
+            {
+                date = "2026-12-14",
+                timeZone = "UTC",
+                status = "skipped",
+                planWorkoutId = ids[position % 4],
+                sequencePosition = position,
+                sets = Array.Empty<object>(),
+            });
+            Assert.True(skipped.IsSuccessStatusCode, await skipped.Content.ReadAsStringAsync());
+        }
+
+        var answered = await client.PutAsJsonAsync($"/api/plans/{planId}/blocks/1/review", new { answer = 1 });
+        Assert.True(answered.IsSuccessStatusCode, await answered.Content.ReadAsStringAsync());
+        var view = (await client.GetFromJsonAsync<JsonElement>("/api/plan")).GetProperty("plans")[0];
+        Assert.Equal([3, 4, 5], view.GetProperty("stepWeeks").EnumerateArray().Select(item => item.GetInt32()));
+    }
+}

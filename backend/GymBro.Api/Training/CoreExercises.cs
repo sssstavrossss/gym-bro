@@ -20,6 +20,12 @@ public enum Slot
     Biceps,
     Triceps,
     Core,
+
+    // Only for priorities (docs/training.md → Plans that grow): no split's template has them, so they come into a
+    // plan when one of these muscles is a priority and no exercise in it trains the muscle as a main one.
+    Traps,
+    Forearms,
+    LowerBack,
 }
 
 /// <summary>
@@ -128,6 +134,18 @@ public static class CoreExercises
         new("dead-bug", Slot.Core, [Kit.Bodyweight], None),
         new("pallof-press", Slot.Core, [Kit.Cable], None),
         new("hanging-leg-raise", Slot.Core, [Kit.Bar], [Joints.Shoulders], Hard: true),
+
+        new("dumbbell-shrug", Slot.Traps, [Kit.Dumbbell], None),
+        new("barbell-shrug", Slot.Traps, [Kit.Barbell], None),
+        new("cable-shrugs", Slot.Traps, [Kit.Cable], None),
+        new("leverage-shrug", Slot.Traps, [Kit.Machine], None),
+
+        new("seated-dumbbell-palms-up-wrist-curl", Slot.Forearms, [Kit.Dumbbell], [Joints.Wrists]),
+        new("palms-up-barbell-wrist-curl-over-a-bench", Slot.Forearms, [Kit.Barbell], [Joints.Wrists]),
+        new("cable-wrist-curl", Slot.Forearms, [Kit.Cable], [Joints.Wrists]),
+
+        new("hyperextensions-back-extensions", Slot.LowerBack, [Kit.Machine], [Joints.LowerBack]),
+        new("hyperextensions-with-no-hyperextension-bench", Slot.LowerBack, [Kit.Bodyweight], [Joints.LowerBack], Hard: true),
     ];
 
     /// <summary>The ones that fit: the kit is there, nothing loads a go-easy area, and the level and goal allow it.</summary>

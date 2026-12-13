@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace GymBro.Api.Training;
 
 /// <summary>
@@ -7,6 +9,12 @@ namespace GymBro.Api.Training;
 /// superset or circuit; the first of a circuit can carry a clock, <paramref name="Format"/> (a <see cref="BlockFormats"/> value),
 /// and an EMOM's or AMRAP's <paramref name="Minutes"/>.
 /// </summary>
+/// <para>
+/// Priorities (<see cref="Growth"/>) change three things, kept apart so Balanced gives the plan back as it was:
+/// <paramref name="Lean"/> sets added (or given up, below 0) to <paramref name="Sets"/> in every week,
+/// <paramref name="Grow"/> sets added at each of the block's steps, and <paramref name="Added"/> on an exercise a
+/// priority brought in. A hand edit changes <paramref name="Sets"/>; the three are worked out again after it.
+/// </para>
 public sealed record PlanExercise(
     string ExerciseId,
     int Sets,
@@ -17,7 +25,15 @@ public sealed record PlanExercise(
     int? Metres = null,
     bool Superset = false,
     string? Format = null,
-    int? Minutes = null);
+    int? Minutes = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int Lean = 0,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int Grow = 0,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Added = false)
+{
+    /// <summary>The working sets of an ordinary week, before the block's steps: <see cref="Sets"/> and the lean.</summary>
+    [JsonIgnore]
+    public int Base => Math.Max(1, Sets + Lean);
+}
 
 /// <summary>
 /// A workout in the plan's sequence, like Upper A. Its id is what a session done from it points at.
@@ -128,7 +144,8 @@ public static class PlanGenerator
             workouts.Add(Mobility.Attach(new PlanWorkout(id, name, Minutes(exercises, answers.Minutes), exercises), answers, library));
         }
 
-        return workouts;
+        // Priorities change the sets and order last; their warm-ups follow the exercises, so they're made again.
+        return Grown(workouts, answers, library);
     }
 
     private static (List<PlanExercise> Exercises, int Seconds) Fill(Slot[] slots, int variant, IReadOnlySet<string> kit, PlanAnswers answers, ExerciseLibrary library, int reserve = 0)
@@ -250,7 +267,10 @@ public static class PlanGenerator
         : RestIsolation;
 
     /// <summary>An exercise's time in the workout: each set's work and rest, and the changeover to it.</summary>
-    public static int Duration(PlanExercise exercise) => exercise.Sets * (Work(exercise) + exercise.RestSeconds) + Changeover;
+    public static int Duration(PlanExercise exercise) => Duration(exercise, exercise.Base);
+
+    /// <summary><see cref="Duration(PlanExercise)"/> at <paramref name="sets"/> sets, as at a step's peak.</summary>
+    public static int Duration(PlanExercise exercise, int sets) => sets * (Work(exercise) + exercise.RestSeconds) + Changeover;
 
     /// <summary>
     /// One set's work, in seconds: a hold's time; a distance at about 5:00 a km (a run, a row) or, under 300 m, a slow
@@ -259,7 +279,19 @@ public static class PlanGenerator
     public static int Work(PlanExercise exercise) => exercise.Seconds
         ?? (exercise.Metres is { } metres ? (metres >= 300 ? metres * 3 / 10 : 45 + metres / 2) : SetWork);
 
-    private static int WarmUpFor(int minutes) => minutes <= ShortMinutes ? ShortWarmUp : WarmUp;
+    public static int WarmUpFor(int minutes) => minutes <= ShortMinutes ? ShortWarmUp : WarmUp;
+
+    /// <summary>
+    /// The workouts as the answers' priorities make them (<see cref="Growth"/>), with warm-ups and cool-downs made
+    /// again for any workout whose exercises changed.
+    /// </summary>
+    public static IReadOnlyList<PlanWorkout> Grown(IReadOnlyList<PlanWorkout> workouts, PlanAnswers answers, ExerciseLibrary library)
+    {
+        var grown = Growth.Apply(workouts, answers, library);
+        return [.. grown.Select((workout, index) => ReferenceEquals(workout, workouts[index]) || !(answers.WarmUp || answers.CoolDown)
+            ? workout
+            : Mobility.Attach(workout, answers, library))];
+    }
 
     /// <summary>"Workout A" to "Workout G": your own plan's workouts until you name them.</summary>
     public static string CustomName(int index) => $"Workout {(char)('A' + index)}";

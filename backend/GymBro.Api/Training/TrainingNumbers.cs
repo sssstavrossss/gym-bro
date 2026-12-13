@@ -108,6 +108,33 @@ public sealed record ReviewSettings(
     decimal MoreShare,
     IReadOnlyList<string> PeriodTips);
 
+/// <summary>A priority you can pick and the grid's muscles it stands for, or for a group or an area, its priority muscles.</summary>
+public sealed record PriorityPick(string Id, IReadOnlyList<string> Muscles);
+
+/// <summary>
+/// Plans that grow (docs/training.md → Plans that grow): what can be picked, at most <see cref="Limits"/> of each kind
+/// (area, group, muscle). A group or muscle starts at the top of its range and gains <see cref="StepPerWeek"/> sets a
+/// week at each of <see cref="StepWeeks"/>, or <see cref="EasyStepWeeks"/> after a block answered Too easy and
+/// <see cref="HardStepWeeks"/> after Too much. An exercise has at most <see cref="BaseMax"/> sets before the steps and
+/// <see cref="PeakMax"/> after them; one gives up sets down to <see cref="MinSets"/>, and a muscle that isn't a
+/// priority keeps <see cref="KeepSets"/> a week (or what it had, if fewer), enough to hold on to it. An area brings an exercise in only
+/// for <see cref="AreaBrings"/>, the big muscles, so the time it frees isn't spent on shrugs and wrist curls.
+/// </summary>
+public sealed record PrioritySettings(
+    IReadOnlyDictionary<string, int> Limits,
+    IReadOnlyList<PriorityPick> Muscles,
+    IReadOnlyList<PriorityPick> Groups,
+    IReadOnlyList<PriorityPick> Areas,
+    IReadOnlyList<string> AreaBrings,
+    IReadOnlyList<int> StepWeeks,
+    IReadOnlyList<int> EasyStepWeeks,
+    IReadOnlyList<int> HardStepWeeks,
+    int StepPerWeek,
+    int BaseMax,
+    int PeakMax,
+    int MinSets,
+    int KeepSets);
+
 /// <summary>
 /// Every threshold the workout numbers use, from <c>shared/training-numbers.json</c>, which the app reads too, so the
 /// phone and the API can't disagree and a value changes without a change to the rules. Pass another instance in tests.
@@ -124,7 +151,8 @@ public sealed record TrainingNumbers(
     EaseBackSettings EaseBack,
     IReadOnlyDictionary<string, decimal> BodyWeightShares,
     CardSettings Card,
-    ReviewSettings Review)
+    ReviewSettings Review,
+    PrioritySettings Priorities)
 {
     public const string File = "training-numbers.json";
 

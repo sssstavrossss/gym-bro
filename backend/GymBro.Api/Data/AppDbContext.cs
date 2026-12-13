@@ -112,6 +112,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
         profile.Property(p => p.TrainingGoEasy).HasColumnName("training_go_easy").HasColumnType("text[]");
         profile.Property(p => p.TrainingWarmUp).HasColumnName("training_warm_up");
         profile.Property(p => p.TrainingCoolDown).HasColumnName("training_cool_down");
+        profile.Property(p => p.TrainingPriorities).HasColumnName("training_priorities").HasColumnType("text[]");
         profile.Property(p => p.TrainingNumbersHidden).HasColumnName("training_numbers_hidden").HasColumnType("text[]");
         profile.Property(p => p.TrainingNumbersOrder).HasColumnName("training_numbers_order").HasColumnType("text[]");
         profile.Property(p => p.BigThree).HasColumnName("big_three").HasColumnType("text[]");
@@ -756,6 +757,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
         plan.Property(p => p.EaseIn).HasColumnName("ease_in");
         plan.Property(p => p.WarmUp).HasColumnName("warm_up");
         plan.Property(p => p.CoolDown).HasColumnName("cool_down");
+        plan.Property(p => p.Priorities).HasColumnName("priorities").HasColumnType("text[]");
         plan.Property(p => p.Split).HasColumnName("split").HasMaxLength(24);
         plan.Property(p => p.BlockWeeks).HasColumnName("block_weeks");
         plan.Property(p => p.LighterWeek).HasColumnName("lighter_week");
