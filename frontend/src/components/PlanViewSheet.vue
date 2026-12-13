@@ -107,7 +107,7 @@ const rows = computed(() => {
     ? {
       block: next.value.block, week: next.value.week, blockWeeks: active.value.blockWeeks, next: next.value.workout.name,
       // A Cardio or Mobility plan has no blocks: the plan's own week.
-      ...(scratchKind(active.value.kind) ? { title: `Week ${planWeek(next.value.position, active.value.weekdays.length)}` } : {}),
+      ...(scratchKind(active.value.kind) ? { title: `Week ${planWeek(active.value.startDate, today.value)}` } : {}),
     }
     : null;
   return historyRows(history.value, { now, nameOf, replacedBy: past.value?.replacedBy });
