@@ -43,6 +43,9 @@ public sealed class GrowthRulesTests
     private static int Peak(PlanWorkout workout, int minutes) => PlanGenerator.WarmUpFor(minutes)
         + PlanGenerator.Seconds([.. workout.Exercises.Select(item => item with { Lean = item.Lean + Growth.SetsFor(item, 6, Settings.StepWeeks, false) - item.Base })]);
 
+    /// <summary>The most a workout may take at its peak for a priority: its time and a little over (60 minutes to 66).</summary>
+    private static int Stretch(int minutes) => (int)Math.Round(minutes * 60 * (1 + Settings.OverTime));
+
     [Fact]
     public void Picks_are_tidied_and_the_limits_kept()
     {
@@ -83,20 +86,20 @@ public sealed class GrowthRulesTests
         var plain = PlanGenerator.Generate(Answers(), Library);
         var grown = PlanGenerator.Generate(Answers(["group:chest", "muscle:biceps"]), Library);
 
+        // Both grow; the two share the upper days' time, chest step by step and biceps from the start.
         foreach (var muscle in new[] { "chest", "biceps" })
         {
-            var before = Volume(plain, 4, muscle);
-            var start = Volume(grown, 4, muscle);
-            var week3 = Volume(grown, 4, muscle, 3);
-            var week5 = Volume(grown, 4, muscle, 5);
-            Assert.True(start > before, $"{muscle} starts higher: {before} → {start}");
-            Assert.True(week3 > start && week5 > week3, $"{muscle} steps up: {start} → {week3} → {week5}");
-            // About 2 sets a week at each step.
-            Assert.InRange(week5 - start, 2, 6);
+            Assert.True(Volume(grown, 4, muscle, 5) > Volume(plain, 4, muscle), muscle);
         }
 
-        // Every workout fits its time at its peak week; others gave up sets for it.
-        Assert.All(grown, workout => Assert.True(Peak(workout, 60) <= 60 * 60, $"{workout.Name}: {Peak(workout, 60)} s"));
+        var (start, week3, week5) = (Volume(grown, 4, "chest"), Volume(grown, 4, "chest", 3), Volume(grown, 4, "chest", 5));
+        Assert.True(week3 > start && week5 > week3, $"chest steps up: {start} → {week3} → {week5}");
+        // About 2 sets a week at each step.
+        Assert.InRange(week5 - start, 2, 6);
+        Assert.True(Volume(grown, 4, "biceps") > Volume(plain, 4, "biceps"));
+
+        // Every workout fits its time at its peak week, or a little over; others gave up sets for it.
+        Assert.All(grown, workout => Assert.True(Peak(workout, 60) <= Stretch(60), $"{workout.Name}: {Peak(workout, 60)} s"));
         Assert.Contains(grown.SelectMany(item => item.Exercises), item => item.Lean < 0);
         // But no other muscle drops under what keeps it.
         foreach (var muscle in Settings.Muscles.Select(item => item.Id).Except(Growth.MusclesOf(["group:chest", "muscle:biceps"]).Steps))
@@ -159,9 +162,13 @@ public sealed class GrowthRulesTests
         // The time the lower days free goes to the upper body.
         Assert.True(Volume(leaning, 4, "biceps") > Volume(plain, 4, "biceps"));
         Assert.True(Settings.Muscles.Where(item => !upper.Contains(item.Id)).Sum(item => Volume(leaning, 4, item.Id)) < Settings.Muscles.Where(item => !upper.Contains(item.Id)).Sum(item => Volume(plain, 4, item.Id)));
-        Assert.All(leaning, workout => Assert.True(Peak(workout, 60) <= 60 * 60, workout.Name));
-        // Each workout's main lift keeps its sets.
-        Assert.All(leaning.Zip(plain), pair => Assert.Equal(pair.Second.Exercises[0], pair.First.Exercises[0]));
+        Assert.All(leaning, workout => Assert.True(Peak(workout, 60) <= Stretch(60), workout.Name));
+        // Each workout's main lift stays first and gives up no sets.
+        Assert.All(leaning.Zip(plain), pair =>
+        {
+            Assert.Equal(pair.Second.Exercises[0].ExerciseId, pair.First.Exercises[0].ExerciseId);
+            Assert.True(pair.First.Exercises[0].Base >= pair.Second.Exercises[0].Base, pair.First.Name);
+        });
         // An area brings in only big muscles' exercises: no shrugs or wrist curls.
         Assert.DoesNotContain(leaning.SelectMany(item => item.Exercises), item => item.Added && Library.Find(item.ExerciseId)!.PrimaryMuscles.Intersect(["traps", "forearms"]).Any());
     }
@@ -177,9 +184,50 @@ public sealed class GrowthRulesTests
         var plain = PlanGenerator.Generate(Answers(null, days, minutes, experience), Library);
         foreach (var (workout, before) in grown.Zip(plain))
         {
-            // At its peak, a workout takes no longer than the time, or than it did before if that was already over.
-            Assert.True(Peak(workout, minutes) <= Math.Max(minutes * 60, Peak(before, minutes)), $"{workout.Name}: {Peak(workout, minutes)} s");
+            // At its peak, a workout takes no longer than the time and a little over, or than it did before if that was
+            // already more.
+            Assert.True(Peak(workout, minutes) <= Math.Max(Stretch(minutes), Peak(before, minutes)), $"{workout.Name}: {Peak(workout, minutes)} s");
         }
+    }
+
+    [Theory]
+    [InlineData(new[] { 0, 1, 3, 4 }, 60, "some", new[] { "group:chest", "muscle:biceps" })]
+    [InlineData(new[] { 0, 1, 2, 3, 4, 5 }, 60, "experienced", new[] { "group:arms" })]
+    [InlineData(new[] { 0, 1, 3, 4 }, 60, "some", new[] { "group:back" })]
+    [InlineData(new[] { 0, 1, 3, 4 }, 60, "some", new[] { "area:upper" })]
+    public void An_exercise_comes_in_only_on_a_day_for_its_half_of_the_body(int[] days, int minutes, string experience, string[] priorities)
+    {
+        var grown = PlanGenerator.Generate(Answers(priorities, days, minutes, experience), Library);
+        var plain = PlanGenerator.Generate(Answers(null, days, minutes, experience), Library);
+        var upper = Settings.Areas.First(item => item.Id == "upper").Muscles;
+        bool Upper(PlanExercise exercise) => Library.Find(exercise.ExerciseId)!.PrimaryMuscles
+            .Select(muscle => Priorities.MuscleOf(muscle)).OfType<string>().Any(upper.Contains);
+        foreach (var (workout, before) in grown.Zip(plain))
+        {
+            var upperDay = before.Exercises.Count(Upper) * 2 > before.Exercises.Count;
+            // No chest work on a leg day, and no leg work on an upper day.
+            Assert.All(workout.Exercises.Where(item => item.Added), item => Assert.Equal(upperDay, Upper(item)));
+            // One brought in for a muscle is enough in a workout.
+            Assert.Equal(workout.Exercises.Count, workout.Exercises.Select(item => item.ExerciseId).Distinct().Count());
+        }
+
+        // Something came in, on the right days.
+        Assert.Contains(grown.SelectMany(item => item.Exercises), item => item.Added);
+    }
+
+    [Fact]
+    public void A_priority_doesnt_grow_past_a_little_over_the_time()
+    {
+        // At 45 minutes, chest on a full body plan grows only as far as 49.5 minutes allows.
+        var grown = PlanGenerator.Generate(Answers(["group:chest"], [0, 2, 4], 45), Library);
+        var plain = PlanGenerator.Generate(Answers(null, [0, 2, 4], 45), Library);
+        Assert.True(Volume(grown, 3, "chest", 5) > Volume(plain, 3, "chest"));
+        Assert.All(grown, workout => Assert.True(Peak(workout, 45) <= Stretch(45), $"{workout.Name}: {Peak(workout, 45)} s"));
+        Assert.Contains(grown, workout => Peak(workout, 45) > 45 * 60);
+        // With no room even then, nothing grows: the plan stays as made.
+        var none = Settings with { OverTime = 0m, MinSets = 4 };
+        var held = Growth.Apply(plain, Answers(["group:chest"], [0, 2, 4], 45), Library, none);
+        Assert.All(held, workout => Assert.True(Peak(workout, 45) <= 45 * 60, workout.Name));
     }
 
     [Fact]

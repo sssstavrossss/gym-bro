@@ -274,6 +274,7 @@ public static class Growth
         private readonly HashSet<string> upper;
         private readonly decimal perWeek;
         private readonly int budget;
+        private readonly int stretch;
         private readonly int stepCount;
         private readonly int floor;
         private readonly Dictionary<string, decimal> start;
@@ -291,6 +292,9 @@ public static class Growth
             // How often each workout comes round in a week: four days of Upper A, Lower A, Upper B, Lower B is once.
             perWeek = workouts.Count == 0 ? 0 : (decimal)answers.Weekdays.Count / workouts.Count;
             budget = answers.Minutes * 60;
+            // A priority may take a workout a little over its time (60 minutes to 66) once the others gave up what they
+            // can; past that it doesn't grow.
+            stretch = (int)Math.Round(budget * (1 + settings.OverTime));
             stepCount = settings.StepWeeks.Count;
             this.floor = floor;
             start = settings.Muscles.ToDictionary(item => item.Id, item => Volume(item.Id));
@@ -324,10 +328,12 @@ public static class Growth
         /// A priority muscle's sets a week: a set counts in full where it's a main muscle and half where it helps, as
         /// This week counts them; "back" is the most of the lats and the middle back, as the grid shows it.
         /// </summary>
-        public decimal Volume(string muscle) => Priorities.LibraryMuscles(muscle, settings)
+        public decimal Volume(string muscle) => Volume(muscle, exercise => exercise.Base);
+
+        private decimal Volume(string muscle, Func<PlanExercise, int> sets) => Priorities.LibraryMuscles(muscle, settings)
             .Select(name => exercises.Sum(list => list.Sum(exercise =>
-                Primary(exercise).Contains(name) ? exercise.Base
-                : Secondary(exercise).Contains(name) ? exercise.Base / 2m : 0m)) * perWeek)
+                Primary(exercise).Contains(name) ? sets(exercise)
+                : Secondary(exercise).Contains(name) ? sets(exercise) / 2m : 0m)) * perWeek)
             .DefaultIfEmpty(0m)
             .Max();
 
@@ -377,8 +383,9 @@ public static class Growth
         ];
 
         /// <summary>
-        /// Makes <paramref name="seconds"/> more fit in a workout at its peak: free, or by others giving up sets. False,
-        /// with nothing given up, when even that isn't enough.
+        /// Makes <paramref name="seconds"/> more fit in a workout at its peak: free, or by others giving up sets, and
+        /// what's still short up to <see cref="PrioritySettings.OverTime"/> over the time. False, with nothing given
+        /// up, when even that isn't enough.
         /// </summary>
         private bool Room(int workout, int seconds)
         {
@@ -388,7 +395,7 @@ public static class Growth
             }
 
             var spare = Givers(workout).Sum(index => (exercises[workout][index].Base - settings.MinSets) * SetSeconds(exercises[workout][index]));
-            if (Peak(workout) + seconds - spare > budget)
+            if (Peak(workout) + seconds - spare > stretch)
             {
                 return false;
             }
@@ -412,15 +419,16 @@ public static class Growth
         }
 
         /// <summary>
-        /// Tops the muscles up toward <paramref name="target"/> sets a week a set at a time, the one furthest short
-        /// first, so two priorities share the time.
+        /// Tops the muscles up toward <paramref name="target"/> sets a week a set or a step at a time, the one with
+        /// the fewest at the last step first, so two priorities share the time.
         /// </summary>
         public void Raise(IReadOnlyList<string> muscles, int target)
         {
             var open = muscles.ToList();
             while (open.Count > 0)
             {
-                var muscle = open.OrderBy(Volume).First();
+                // By the sets at the last step, so a muscle's steps count as its share.
+                var muscle = open.OrderBy(item => Volume(item, PeakSets)).ThenBy(Volume).First();
                 if (Volume(muscle) >= target || !RaiseOnce(muscle))
                 {
                     open.Remove(muscle);
@@ -434,6 +442,19 @@ public static class Growth
         /// </summary>
         private bool RaiseOnce(string muscle)
         {
+            // A step first, where one fits: growing through the block is the point.
+            if (steps.Contains(muscle) && Spots(muscle) is { Count: > 0 } spots)
+            {
+                var each = Each(spots);
+                foreach (var (workout, index) in spots.Where(spot => exercises[spot.Workout][spot.Index].Grow < each))
+                {
+                    if (StepTo(workout, index, exercises[workout][index].Grow + 1, Math.Max(1, stepCount)))
+                    {
+                        return true;
+                    }
+                }
+            }
+
             foreach (var (workout, index) in Candidates(muscle).OrderBy(spot => exercises[spot.Workout][spot.Index].Base).ToList())
             {
                 var exercise = exercises[workout][index];
@@ -454,9 +475,12 @@ public static class Growth
                 .Select(item => (item.workout, item.index));
 
         /// <summary>
-        /// Brings in an exercise for a priority muscle: the first of its slot that fits the kit and the go-easy areas,
-        /// into a workout without one that has the time. Workouts training the same half of the body (the upper body,
-        /// or the legs and trunk) come first, the most alike first; then the others, as a leg day can end with curls.
+        /// Brings in an exercise for a priority muscle: the first of its slot that fits the kit and the go-easy areas
+        /// and isn't in the workout yet, into a workout for the same half of the body (the upper body, or the legs and
+        /// trunk: at least a third of its exercises train it) that has the time. One that doesn't train the muscle yet
+        /// comes first, then the most alike, then the shortest; a fly can follow the bench press, but one brought in
+        /// for a muscle is enough in a workout. Never the other half's days: no chest work on a leg day. Where its sets
+        /// don't fit, it can come in with the fewest.
         /// </summary>
         private bool Bring(string muscle)
         {
@@ -472,9 +496,12 @@ public static class Growth
                 .ToList();
             var half = upper.Contains(muscle);
             int Alike(int workout) => exercises[workout].Count(item => Mains(item).Any(main => upper.Contains(main) == half));
+            int Trained(int workout) => exercises[workout].Count(item => Mains(item).Any());
             foreach (var workout in Enumerable.Range(0, exercises.Count)
-                .Where(index => exercises[index].Count > 0 && exercises[index].All(Counts) && !exercises[index].Any(item => Trains(item, muscle)))
-                .OrderByDescending(Alike)
+                .Where(index => exercises[index].Count > 0 && exercises[index].All(Counts) && Alike(index) * 3 >= Trained(index)
+                    && !exercises[index].Any(item => item.Added && Trains(item, muscle)))
+                .OrderBy(index => exercises[index].Any(item => Trains(item, muscle)))
+                .ThenByDescending(Alike)
                 .ThenBy(Peak))
             {
                 // The plan's other workouts' choice first, so a muscle brought in twice gets the same exercise.
@@ -485,11 +512,15 @@ public static class Growth
                 }
 
                 var prescribed = PlanGenerator.Prescribe(library.Find(choice.Id)!, PlanGenerator.Compound(slot), false, answers) with { Added = true };
-                if (Room(workout, PlanGenerator.Duration(prescribed)))
+                // Where its sets don't fit, it can come in with the fewest.
+                foreach (var brought in new[] { prescribed, prescribed with { Lean = Math.Min(0, settings.MinSets - prescribed.Sets) } }.Distinct())
                 {
-                    exercises[workout].Add(prescribed);
-                    changed.Add(workout);
-                    return true;
+                    if (Room(workout, PlanGenerator.Duration(brought)))
+                    {
+                        exercises[workout].Add(brought);
+                        changed.Add(workout);
+                        return true;
+                    }
                 }
             }
 
@@ -562,65 +593,86 @@ public static class Growth
         /// A group's or muscle's steps: its first exercise in each workout that trains it gains sets at each step, so
         /// the muscle gains about <see cref="PrioritySettings.StepPerWeek"/> a week, never past the peak. Where the
         /// peak leaves no room, the exercise starts a set lower so it can grow; where the time doesn't, others give up
-        /// sets first.
+        /// sets first. A set a step at a time, each muscle in turn, so two priorities share the time.
         /// </summary>
         public void Steps()
         {
             var count = Math.Max(1, stepCount);
-            foreach (var muscle in settings.Muscles.Select(item => item.Id).Where(steps.Contains))
+            var plans = settings.Muscles.Select(item => item.Id).Where(steps.Contains)
+                .Select(Spots)
+                .Where(spots => spots.Count > 0)
+                .Select(spots => (Spots: spots, Each: Each(spots)))
+                .ToList();
+            for (var level = 1; level <= plans.Select(item => item.Each).DefaultIfEmpty(0).Max(); level++)
             {
-                var spots = Enumerable.Range(0, exercises.Count)
-                    .Select(workout => (Workout: workout, Index: Enumerable.Range(0, exercises[workout].Count)
-                        .Where(index => Shapeable(workout, index) && Trains(exercises[workout][index], muscle))
-                        .Select(index => (int?)index).FirstOrDefault()))
-                    .Where(spot => spot.Index is not null)
-                    .Select(spot => (spot.Workout, Index: spot.Index!.Value))
-                    .ToList();
-                if (spots.Count == 0)
+                foreach (var (spots, each) in plans.Where(item => item.Each >= level))
                 {
-                    continue;
-                }
-
-                var each = Math.Max(1, (int)Math.Round(settings.StepPerWeek / (spots.Count * perWeek), MidpointRounding.AwayFromZero));
-                foreach (var (workout, index) in spots)
-                {
-                    var exercise = exercises[workout][index];
-                    if (exercise.Grow >= each)
+                    foreach (var (workout, index) in spots)
                     {
-                        continue;
-                    }
-
-                    while ((settings.PeakMax - exercise.Base) / count < each && exercise.Lean > 0)
-                    {
-                        exercise = exercise with { Lean = exercise.Lean - 1 };
-                    }
-
-                    var grow = Math.Min(each, Math.Max(0, (settings.PeakMax - exercise.Base) / count));
-                    Set(workout, index, exercise);
-                    while (grow > exercise.Grow && !Room(workout, (grow - exercise.Grow) * count * SetSeconds(exercise)))
-                    {
-                        // A set the top-up added at the start trades for a step: growing is the point.
-                        if (exercise.Lean > 0 && exercise.Grow == 0)
-                        {
-                            exercise = exercise with { Lean = exercise.Lean - 1 };
-                            Set(workout, index, exercise);
-                            continue;
-                        }
-
-                        grow--;
-                    }
-
-                    if (grow > exercise.Grow)
-                    {
-                        Set(workout, index, exercise with { Grow = grow });
+                        StepTo(workout, index, level, count);
                     }
                 }
             }
         }
 
+        /// <summary>Where a muscle steps up: its first exercise in each workout that trains it.</summary>
+        private List<(int Workout, int Index)> Spots(string muscle) =>
+        [
+            .. Enumerable.Range(0, exercises.Count)
+                .Select(workout => (Workout: workout, Index: Enumerable.Range(0, exercises[workout].Count)
+                    .Where(index => Shapeable(workout, index) && Trains(exercises[workout][index], muscle))
+                    .Select(index => (int?)index).FirstOrDefault()))
+                .Where(spot => spot.Index is not null)
+                .Select(spot => (spot.Workout, spot.Index!.Value)),
+        ];
+
+        /// <summary>Sets a step each spot takes, so the muscle gains about <see cref="PrioritySettings.StepPerWeek"/> a week.</summary>
+        private int Each(List<(int Workout, int Index)> spots) =>
+            Math.Max(1, (int)Math.Round(settings.StepPerWeek / (spots.Count * perWeek), MidpointRounding.AwayFromZero));
+
+        /// <summary>One exercise's step up to <paramref name="grow"/> sets, if the peak and the time leave room.</summary>
+        private bool StepTo(int workout, int index, int grow, int count)
+        {
+            var exercise = exercises[workout][index];
+            if (exercise.Grow >= grow)
+            {
+                return false;
+            }
+
+            while ((settings.PeakMax - exercise.Base) / count < grow && exercise.Lean > 0)
+            {
+                exercise = exercise with { Lean = exercise.Lean - 1 };
+            }
+
+            if ((settings.PeakMax - exercise.Base) / count < grow)
+            {
+                return false;
+            }
+
+            var before = exercises[workout][index];
+            Set(workout, index, exercise);
+            while (!Room(workout, (grow - exercise.Grow) * count * SetSeconds(exercise)))
+            {
+                // A set the top-up added at the start trades for a step: growing is the point.
+                if (exercise.Lean > 0 && exercise.Grow == 0)
+                {
+                    exercise = exercise with { Lean = exercise.Lean - 1 };
+                    Set(workout, index, exercise);
+                    continue;
+                }
+
+                // No room for this step: the exercise stays as it was.
+                Set(workout, index, before);
+                return false;
+            }
+
+            Set(workout, index, exercise with { Grow = grow });
+            return true;
+        }
+
         /// <summary>
-        /// Last, each changed workout back within the time at its peak: others give up sets, then a priority's added
-        /// sets go, the area's first.
+        /// Last, each changed workout back within the time at its peak: others give up sets, then, past the little
+        /// over a priority may take, a priority's added sets go, the area's first.
         /// </summary>
         public void Fit()
         {
@@ -632,6 +684,11 @@ public static class Growth
                     {
                         Set(workout, giver, exercises[workout][giver] with { Lean = exercises[workout][giver].Lean - 1 });
                         continue;
+                    }
+
+                    if (Peak(workout) <= stretch)
+                    {
+                        break;
                     }
 
                     var raised = Enumerable.Range(0, exercises[workout].Count)

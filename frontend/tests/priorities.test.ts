@@ -105,7 +105,7 @@ describe("priority words", () => {
 
   it("says what the picks do, with the range for the experience", () => {
     expect(effectLine([], "area", "some")).toBe("An area leans the plan toward it: its muscles go up toward 14 sets a week, the rest down toward 10. Nothing is added.");
-    expect(effectLine([], "group", "new")).toBe("A group goes up toward 10 sets a week, as your time allows, and steps up in weeks 3 and 5. Others give up sets to keep your time.");
+    expect(effectLine([], "group", "new")).toBe("A group goes up toward 10 sets a week, as your time allows, and steps up in weeks 3 and 5. Others give up sets first, and a workout runs at most 10% over.");
     expect(effectLine(["group:chest", "muscle:biceps"], "muscle", "some")).toBe("Chest and biceps up toward 14, a step more in weeks 3 and 5, their exercises earlier.");
     expect(effectLine(["area:upper", "muscle:calves"], "area", "experienced"))
       .toBe("Upper body up toward 18 sets a week, the rest down toward 14; calves up toward 18, a step more in weeks 3 and 5, their exercises earlier.");
