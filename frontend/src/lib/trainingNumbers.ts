@@ -163,6 +163,10 @@ export interface TrainingNumbers {
     keepSets: number;
     /** How far over its time a workout may go for a priority: 0.1 is 60 min to 66. */
     overTime: number;
+    /** Seconds every rest in a workout goes shorter to make room for a priority, before it runs over. */
+    restCut: number;
+    /** No rest goes under this for it. */
+    restFloor: number;
   };
   review: {
     /** A lift up by this share or more, first weeks to last. */

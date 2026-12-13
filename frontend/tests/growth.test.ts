@@ -41,6 +41,10 @@ describe("sets the app shows", () => {
     expect(asSent(shown.workouts[0].exercises[0])).toEqual(ex("bench", 3));
     expect(asSent({ ...shown.workouts[0].exercises[1], sets: 4 })).toEqual(ex("pushdown", 5));
     expect(asSent(ex("curl", 3, { added: true }))).toEqual(ex("curl", 3, { added: true }));
+    // A rest cut for room goes back to the rest as made.
+    const cut = asSent({ ...ex("row", 3), restSeconds: 135, restCut: 15 });
+    expect(cut.restSeconds).toBe(150);
+    expect(cut).not.toHaveProperty("restCut");
   });
 
   it("a workout without priorities is the same object", () => {

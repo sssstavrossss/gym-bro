@@ -95,7 +95,9 @@
     "peakMax": 6,
     "minSets": 2,
     "keepSets": 6,
-    "overTime": 0.1
+    "overTime": 0.1,
+    "restCut": 15,
+    "restFloor": 60
   },
   "review": {
     "up": 0.025,

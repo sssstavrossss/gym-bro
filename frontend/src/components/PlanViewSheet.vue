@@ -245,7 +245,8 @@ async function remove() {
             <InfoTip label="How priorities grow a plan">
               A group or muscle you pick goes up toward the top of your range of sets a week, as your time allows, and its
               exercises move earlier, after the main lift. In each step week its exercises gain a set, up to 6. To make
-              room, other muscles give up sets first, never below 6 a week, and a workout runs at most 10% over its time.
+              room, other muscles give up sets first, never below 6 a week, then the workout's rests go 15 seconds shorter
+              (never under a minute), and it runs at most 10% over its time.
               An exercise brought in goes only on a day for the same half of the body. An area leans the plan toward
               it without steps. The lighter week halves everything. How was this block? sets the next block's steps:
               Too much holds them, Too easy adds one.

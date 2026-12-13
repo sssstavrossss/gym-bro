@@ -23,8 +23,9 @@ function shownWorkout(workout: PlanWorkout): PlanWorkout {
 
 /** An exercise as the editor sends it: its sets as made, without the lean the server works out again. */
 export function asSent(exercise: PlanExercise): PlanExercise {
-  const { lean, grow: _grow, ...rest } = exercise;
-  return lean ? { ...rest, sets: Math.max(1, exercise.sets - lean) } : rest;
+  const { lean, grow: _grow, restCut, ...rest } = exercise;
+  const made = restCut ? { ...rest, restSeconds: exercise.restSeconds + restCut } : rest;
+  return lean ? { ...made, sets: Math.max(1, exercise.sets - lean) } : made;
 }
 
 /** The step weeks of the plan's block: the server's, else the usual (weeks 3 and 5). */

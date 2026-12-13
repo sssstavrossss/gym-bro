@@ -37,6 +37,8 @@ export interface PlanExercise {
   grow?: number;
   /** Brought in by a priority: Balanced takes it out again. */
   added?: boolean;
+  /** Seconds already taken off restSeconds to make room for a priority; the rest as made is the two added. */
+  restCut?: number;
 }
 
 export interface PlanWorkout {

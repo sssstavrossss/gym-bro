@@ -117,7 +117,7 @@ public sealed record PriorityPick(string Id, IReadOnlyList<string> Muscles);
 /// week at each of <see cref="StepWeeks"/>, or <see cref="EasyStepWeeks"/> after a block answered Too easy and
 /// <see cref="HardStepWeeks"/> after Too much. An exercise has at most <see cref="BaseMax"/> sets before the steps and
 /// <see cref="PeakMax"/> after them; one gives up sets down to <see cref="MinSets"/>, and a muscle that isn't a
-/// priority keeps <see cref="KeepSets"/> a week (or what it had, if fewer), enough to hold on to it. A priority may take a workout up to <see cref="OverTime"/> over its time (0.1: 60 minutes to 66) once the others gave up what they can. An area brings an exercise in only
+/// priority keeps <see cref="KeepSets"/> a week (or what it had, if fewer), enough to hold on to it. A priority may take a workout up to <see cref="OverTime"/> over its time (0.1: 60 minutes to 66) once the others gave up what they can and every rest in it went <see cref="RestCut"/> seconds shorter (not under <see cref="RestFloor"/>). An area brings an exercise in only
 /// for <see cref="AreaBrings"/>, the big muscles, so the time it frees isn't spent on shrugs and wrist curls.
 /// </summary>
 public sealed record PrioritySettings(
@@ -134,7 +134,9 @@ public sealed record PrioritySettings(
     int PeakMax,
     int MinSets,
     int KeepSets,
-    decimal OverTime);
+    decimal OverTime,
+    int RestCut,
+    int RestFloor);
 
 /// <summary>
 /// Every threshold the workout numbers use, from <c>shared/training-numbers.json</c>, which the app reads too, so the
