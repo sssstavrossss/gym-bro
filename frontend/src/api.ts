@@ -5,6 +5,7 @@ import type { LabelFill } from "./lib/customFood";
 import type { ImportSource, RecipeImportResult } from "./lib/recipeImport";
 import { kg as formatKg } from "./lib/format";
 import { dispositionName } from "./lib/download";
+import { asSent, asShown } from "./lib/growth";
 import type { LookupStatus } from "./lib/barcode";
 import type { ExerciseItem, ExerciseMeasure } from "./lib/exercises";
 import type { Estimate, ExerciseRecords } from "./lib/records";
@@ -1942,19 +1943,24 @@ export async function deleteWorkout(id: string): Promise<void> {
 /** Every active plan, one per kind, Gym first (an older server sends only `plan`). */
 export async function getPlans(): Promise<Plan[]> {
   const body = await cachedJson<{ plan: Plan | null; plans?: Plan[] }>("/api/plan");
-  return body.plans ?? (body.plan ? [body.plan] : []);
+  return (body.plans ?? (body.plan ? [body.plan] : [])).map(asShown);
+}
+
+/** A plan's sets as the app shows them, the priorities' lean in (lib/growth.ts). */
+async function shownPlan(response: Response): Promise<Plan> {
+  return asShown(await jsonOrThrow<Plan>(response));
 }
 
 /** Which plan a call is about. */
 const planQuery = (planId: string) => `?planId=${encodeURIComponent(planId)}`;
 
-/** What the answers would make, not saved. */
-export async function previewPlan(answers: PlanAnswers): Promise<PlanPreview> {
-  return jsonOrThrow(await request("/api/plan/preview", {
+/** What the answers would make, not saved; with a plan's id, what saving them would give that plan (its edits kept). */
+export async function previewPlan(answers: PlanAnswers, planId: string | null = null): Promise<PlanPreview> {
+  return asShown(await jsonOrThrow<PlanPreview>(await request("/api/plan/preview", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(answers),
-  }));
+    body: JSON.stringify({ ...answers, ...(planId ? { planId } : {}) }),
+  })));
 }
 
 /**
@@ -1962,7 +1968,7 @@ export async function previewPlan(answers: PlanAnswers): Promise<PlanPreview> {
  * plan `planId`; `startOver` ends that one and starts a new one from today.
  */
 export async function putPlan(answers: PlanAnswers, timeZone: string, planId: string | null, startOver = false): Promise<Plan> {
-  return jsonOrThrow(await request("/api/plan", {
+  return shownPlan(await request("/api/plan", {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ ...answers, timeZone, ...(planId ? { planId } : { add: true }), ...(startOver ? { startOver: true } : {}) }),
@@ -1982,7 +1988,7 @@ export interface ScratchPlanBody {
 
 /** Makes a Cardio or Mobility plan beside the others (`planId` null) or changes that one. The plan comes back. */
 export async function putScratchPlan(body: ScratchPlanBody, timeZone: string, planId: string | null): Promise<Plan> {
-  return jsonOrThrow(await request("/api/plan", {
+  return shownPlan(await request("/api/plan", {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ ...body, timeZone, ...(planId ? { planId } : { add: true }) }),
@@ -1991,7 +1997,7 @@ export async function putScratchPlan(body: ScratchPlanBody, timeZone: string, pl
 
 /** Back after a break: start the block again, or pick up where you left. The plan comes back. */
 export async function putPlanReturn(planId: string, choice: PlanReturn): Promise<Plan> {
-  return jsonOrThrow(await request(`/api/plan/return${planQuery(planId)}`, {
+  return shownPlan(await request(`/api/plan/return${planQuery(planId)}`, {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ choice }),
@@ -2000,21 +2006,21 @@ export async function putPlanReturn(planId: string, choice: PlanReturn): Promise
 
 /** Change, before the first workout back: the answer is undone and Up next asks again. The plan comes back. */
 export async function deletePlanReturn(planId: string): Promise<Plan> {
-  return jsonOrThrow(await request(`/api/plan/return${planQuery(planId)}`, { method: "DELETE" }));
+  return shownPlan(await request(`/api/plan/return${planQuery(planId)}`, { method: "DELETE" }));
 }
 
 /** Saves one plan workout as edited by hand; the whole plan comes back. */
 export async function putPlanWorkout(id: string, exercises: PlanExercise[], name?: string, log?: { log: "sets" | "session"; sessionMinutes?: number | null }): Promise<Plan> {
-  return jsonOrThrow(await request(`/api/plan/workouts/${encodeURIComponent(id)}`, {
+  return shownPlan(await request(`/api/plan/workouts/${encodeURIComponent(id)}`, {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ exercises, name, log: log?.log, sessionMinutes: log?.sessionMinutes ?? undefined }),
+    body: JSON.stringify({ exercises: exercises.map(asSent), name, log: log?.log, sessionMinutes: log?.sessionMinutes ?? undefined }),
   }));
 }
 
 /** What the plan's workouts log unless one says otherwise (a new version). The plan comes back. */
 export async function putPlanLog(planId: string, log: "sets" | "session"): Promise<Plan> {
-  return jsonOrThrow(await request(`/api/plan/log${planQuery(planId)}`, {
+  return shownPlan(await request(`/api/plan/log${planQuery(planId)}`, {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ log }),
@@ -2023,7 +2029,7 @@ export async function putPlanLog(planId: string, log: "sets" | "session"): Promi
 
 /** Go lighter: the lighter week starts at this place in the sequence, the next workout's. The plan comes back. */
 export async function putPlanLighter(planId: string, position: number): Promise<Plan> {
-  return jsonOrThrow(await request(`/api/plan/lighter${planQuery(planId)}`, {
+  return shownPlan(await request(`/api/plan/lighter${planQuery(planId)}`, {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ position }),
@@ -2032,7 +2038,7 @@ export async function putPlanLighter(planId: string, position: number): Promise<
 
 /** Undo Go lighter, until a workout of that week is done or skipped (409 then). The plan comes back. */
 export async function deletePlanLighter(planId: string): Promise<Plan> {
-  return jsonOrThrow(await request(`/api/plan/lighter${planQuery(planId)}`, { method: "DELETE" }));
+  return shownPlan(await request(`/api/plan/lighter${planQuery(planId)}`, { method: "DELETE" }));
 }
 
 /** Ends a plan; the others carry on. Workouts done from it stay. */
@@ -2049,7 +2055,8 @@ export async function getPastPlans(): Promise<PastPlan[]> {
 
 /** A plan as a record: its versions, events, blocks and the workouts done from it. Kept for offline use. */
 export async function getPlanHistory(id: string): Promise<PlanHistory> {
-  return cachedJson<PlanHistory>(`/api/plans/${encodeURIComponent(id)}/history`);
+  const history = await cachedJson<PlanHistory>(`/api/plans/${encodeURIComponent(id)}/history`);
+  return { ...history, versions: history.versions.map((version) => (version.content ? { ...version, content: asShown(version.content) } : version)) };
 }
 
 /** A block's review (docs/training.md → Block review): did it work, against its plan, with body and food; a Cardio or Mobility plan's 6 weeks. */
@@ -2068,7 +2075,7 @@ export async function putBlockReview(planId: string, block: number, answer: numb
 
 /** Use again: a past plan's last version starts again from today, ending the plan running now. */
 export async function postPlanAgain(id: string): Promise<Plan> {
-  return jsonOrThrow(await request(`/api/plans/${encodeURIComponent(id)}/again`, { method: "POST" }));
+  return shownPlan(await request(`/api/plans/${encodeURIComponent(id)}/again`, { method: "POST" }));
 }
 
 /** Deletes a past plan and its history. Workouts done from it stay. */

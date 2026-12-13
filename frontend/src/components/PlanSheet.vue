@@ -17,6 +17,7 @@ import {
   kindNote,
   kindOfPlan,
   lighterCaption,
+  onlyKeptChanged,
   planBadgeKind,
   planKindOf,
   planName,
@@ -33,6 +34,7 @@ import {
   type PlanPreview,
   type Split,
 } from "../lib/plan";
+import { aimLine, setChangesLine, stepWeeksOf, volumeRows, workoutGrowLine } from "../lib/growth";
 import { kindIcon } from "../lib/planHistory";
 import { trainingChanges, trainingFrom, usingLine, withTraining } from "../lib/training";
 import { exercises, loadExercises } from "../state/exercises";
@@ -97,14 +99,43 @@ watch(training, () => {
   answers.value = target.value ? withTraining(answers.value, training.value) : newAnswers(answers.value.split);
 });
 /** Your training changed after the plan was made: saving brings the plan up to it. */
-const changes = computed(() => (target.value ? trainingChanges(trainingFrom(answersOf(target.value)), training.value) : []));
+const changes = computed(() => (target.value ? trainingChanges(trainingFrom(answersOf(target.value)), training.value, target.value.split !== "hyrox") : []));
 const trainingChanged = computed(() => changes.value.length > 0);
 
 /** Update plan: what the changes do, side by side, before saving; Edit plan goes to the full setup. */
 const reviewing = ref(false);
 const nameOf = (id: string) => exercises.items.find((item) => item.id === id)?.name ?? id;
-const workoutDiffs = computed(() =>
-  target.value && preview.value ? workoutChanges(target.value.workouts, preview.value.workouts).map((change) => ({ ...change, lines: workoutChangeLines(change, nameOf) })) : []);
+const findExercise = (id: string) => exercises.items.find((item) => item.id === id);
+/** Each workout now and once updated: its size and swaps, the sets that change, and how its priorities step up. */
+const workoutDiffs = computed(() => {
+  const current = target.value;
+  if (!current || !preview.value) return [];
+  const steps = stepWeeksOf(current);
+  return workoutChanges(current.workouts, preview.value.workouts).map((change, index) => {
+    const now = preview.value!.workouts[index];
+    const was = current.workouts.find((item) => item.name === now.name) ?? current.workouts[index];
+    const grows = workoutGrowLine(now, steps, nameOf);
+    const extra = [setChangesLine(was, now, nameOf), grows ? `Steps up: ${grows}` : ""].filter(Boolean);
+    const lines = workoutChangeLines(change, nameOf).filter((line) => !(extra.length && line === "No change"));
+    return { ...change, lines: [...lines, ...extra] };
+  });
+});
+/** Only the warm-up, cool-down or priorities change: the workouts stay, with their edits. */
+const keepsWorkouts = computed(() => (target.value ? onlyKeptChanged(answersOf(target.value), answers.value) : false));
+/** Priorities changed: each grown muscle's sets a week, now and once updated (week 1 to the last step). */
+const priorityChange = computed(() => changes.value.some((item) => item.label === "Priorities"));
+const volume = computed(() => {
+  const current = target.value;
+  if (!current || !preview.value || !priorityChange.value) return [];
+  const picks = training.value.priorities.length ? training.value.priorities : current.priorities ?? [];
+  const steps = stepWeeksOf(current);
+  return volumeRows(
+    { workouts: current.workouts, days: current.weekdays.length, stepWeeks: (current.priorities ?? []).length ? steps : [] },
+    { workouts: preview.value.workouts, days: answers.value.weekdays.length, stepWeeks: steps },
+    picks,
+    findExercise,
+  );
+});
 
 // The preview follows the answers, a moment after the last change.
 let previewTimer: number | undefined;
@@ -124,7 +155,8 @@ async function refreshPreview() {
   }
   if (!preview.value) previewState.value = "loading";
   try {
-    const made = await previewPlan(answers.value);
+    // An existing plan's preview is what saving would give it: a change of priorities keeps its workouts and edits.
+    const made = await previewPlan(answers.value, target.value && !afresh.value ? target.value.id : null);
     if (seq !== previewSeq) return;
     preview.value = made;
     previewState.value = "ready";
@@ -272,7 +304,7 @@ async function end() {
 
     <!-- Update plan: Your training's changes, and what they do to each workout, to confirm. -->
     <div v-else-if="reviewing" class="col setup" data-plan-update>
-      <p class="t-label c2 m0">{{ trainingChanged ? "Your training has changed since this plan was made. Updating makes its workouts again from it." : "Your plan is up to date with Your training." }}</p>
+      <p class="t-label c2 m0">{{ !trainingChanged ? "Your plan is up to date with Your training." : keepsWorkouts ? "Priorities change only sets and order. The workouts stay, with your edits." : "Your training has changed since this plan was made. Updating makes its workouts again from it." }}</p>
       <div v-if="trainingChanged" class="compare" data-plan-update-answers>
         <span class="t-capn c2"></span>
         <span class="t-capn c2">Now</span>
@@ -282,8 +314,17 @@ async function end() {
           <span class="t-label">{{ item.now }}</span>
           <span class="t-label">{{ item.next }}</span>
         </template>
+        <!-- Priorities: each grown muscle's sets a week, worked out from the workouts now and as they'd be. -->
+        <template v-if="volume.length">
+          <span class="t-capn c2 wide" data-plan-update-volume>Sets a week</span>
+          <template v-for="row in volume" :key="row.label">
+            <span class="t-label c2">{{ row.label }}</span>
+            <span class="t-label tnum">{{ row.now }}</span>
+            <span class="t-label tnum" :data-plan-volume="row.label">{{ row.next }}</span>
+          </template>
+          <span class="t-capn c3 wide">{{ aimLine(answers.experience) }}</span>
+        </template>
       </div>
-
       <div class="col g4" data-plan-update-workouts aria-live="polite">
         <template v-if="missing">
           <span class="t-bodys">{{ missing }}</span>
@@ -428,6 +469,8 @@ async function end() {
 /* Update plan: Now and New side by side, as Recalculate shows a new target. */
 .compare { display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-s) var(--space-m); align-items: baseline; }
 .compare > * { overflow-wrap: anywhere; }
+.tnum { font-variant-numeric: tabular-nums; }
+.compare > .wide { grid-column: 1 / -1; }
 .diffs { display: flex; flex-direction: column; }
 .diffs > li { padding-block: var(--space-s); }
 .diffs > li + li { border-top: 1px solid var(--color-border); }

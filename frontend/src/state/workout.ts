@@ -204,7 +204,7 @@ function planExercises(next: UpNext): DraftExercise[] {
   const main: DraftExercise[] = next.workout.exercises.map((exercise, index) => ({
     key: `e${++keySeq}`,
     exerciseId: exercise.exerciseId,
-    sets: Array.from({ length: weekSets(exercise, next.lighter) }, () => emptySet()),
+    sets: Array.from({ length: weekSets(exercise, next.lighter, next.week, next.stepWeeks ?? []) }, () => emptySet()),
     target: targetOf(exercise, next),
     superset: index > 0 && !!exercise.superset,
     timed: exercise.format && !exercise.superset

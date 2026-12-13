@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { workoutChangeLines, workoutChanges, type PlanWorkout } from "../src/lib/plan";
 import { planBehindLine, trainingChanges, type TrainingSettings } from "../src/lib/training";
 
-const base: TrainingSettings = { minutes: 40, experience: "some", equipment: ["gym"], goEasy: [], warmUp: false, coolDown: false };
+const base: TrainingSettings = { minutes: 40, experience: "some", equipment: ["gym"], goEasy: [], warmUp: false, coolDown: false, priorities: [] };
 
 describe("trainingChanges", () => {
   it("lists time, experience, equipment and go easy on, but not the warm-up or cool-down", () => {

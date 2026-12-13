@@ -2,9 +2,11 @@
 import { computed, ref, watch } from "vue";
 import BottomSheet from "./BottomSheet.vue";
 import Icon from "./Icon.vue";
+import InfoTip from "./InfoTip.vue";
 import Segmented from "./Segmented.vue";
 import { dayMonth, todayInZone } from "../lib/dates";
 import { mobilityLine, planLine, planName, planWeek, scratchKind, upNext, workoutLine, type PlanWorkout } from "../lib/plan";
+import { growLine, stepWeeksOf, unmetLine, workoutGrowLine } from "../lib/growth";
 import { endLine, historyRows, historyStats, spanOf, type PlanHistory } from "../lib/planHistory";
 import { exercises, loadExercises } from "../state/exercises";
 import { logOf, logTag, planLog, planLogToast, PLAN_LOGS, sessionLine, type PlanLog } from "../lib/workoutLog";
@@ -71,6 +73,11 @@ watch(() => active.value?.version, () => {
 
 const nameOf = (id: string) => exercises.items.find((item) => item.id === id)?.name ?? id;
 const names = (item: PlanWorkout) => item.exercises.map((exercise) => nameOf(exercise.exerciseId)).join(" · ");
+
+/** What the active plan grows first, and its exercises' sets by week (docs/training.md → Plans that grow). */
+const grows = computed(() => (active.value && !pastId.value ? growLine(active.value) : ""));
+const unmet = computed(() => (active.value && !pastId.value ? unmetLine(active.value) : ""));
+const growsOf = (item: PlanWorkout) => (active.value && !pastId.value ? workoutGrowLine(item, stepWeeksOf(active.value), nameOf) : "");
 
 // Up next, as Train has it: where the plan is now.
 const next = computed(() => {
@@ -229,6 +236,20 @@ async function remove() {
             <Segmented :model-value="planLog(active)" label="What to log" :options="PLAN_LOGS" @update:model-value="changeLog" />
             <span class="t-capn c2">For every {{ planName(active) }} workout, unless the workout logs its own way.</span>
           </section>
+          <div v-if="grows" class="row well growrow" data-plan-grows>
+            <Icon name="climb" :size="16" class="c2 gicon" />
+            <span class="col grow g2">
+              <span class="t-capn">{{ grows }}</span>
+              <span v-if="unmet" class="t-capn c2" data-plan-unmet>{{ unmet }}</span>
+            </span>
+            <InfoTip label="How priorities grow a plan">
+              A group or muscle you pick goes up toward the top of your range of sets a week, as your time allows, and its
+              exercises move earlier, after the main lift. In each step week its exercises gain a set, up to 6. To keep
+              each workout in its time, other muscles give up sets, never below 6 a week. An area leans the plan toward
+              it without steps. The lighter week halves everything. How was this block? sets the next block's steps:
+              Too much holds them, Too easy adds one.
+            </InfoTip>
+          </div>
           <p v-if="pastId && !workouts.length" class="t-capn c2 m0">{{ historyState === "failed" ? "Couldn't load its workouts. Looking back needs a connection." : "Loading its workouts…" }}</p>
           <ol class="list" aria-label="Workouts" data-plan-workouts>
             <li v-for="item in workouts" :key="item.id" :data-plan-workout="item.name" :aria-current="next?.workout.id === item.id ? 'step' : undefined">
@@ -236,6 +257,7 @@ async function remove() {
                 <span class="col grow g2">
                   <span class="row nhead"><span class="t-bodys grow">{{ item.name }}</span><span class="t-label c2">{{ lineOf(item) }}</span></span>
                   <span class="t-capn c2 names">{{ names(item) }}</span>
+                  <span v-if="growsOf(item)" class="t-capn c1" data-plan-steps>{{ growsOf(item) }}</span>
                   <span v-if="mobilityLine(item)" class="t-capn c2" data-plan-mobility>{{ mobilityLine(item) }}</span>
                   <span class="t-capn" :class="item.log ? 'c1' : 'c3'">
                     <span data-plan-log-tag>{{ active ? logTag(active, item) : "" }}</span><template v-if="next?.workout.id === item.id"> · Next</template><template v-if="item.edited"> · <span data-plan-edited>Edited by you</span></template>
@@ -334,6 +356,11 @@ async function remove() {
 .names { overflow-wrap: anywhere; }
 .stats { justify-content: space-between; gap: var(--space-m); flex-wrap: nowrap; }
 .vnote { gap: var(--space-s); align-items: flex-start; flex-wrap: nowrap; padding: var(--space-s) var(--space-m); }
+/* What the plan grows first: a line and its i, like a note. The i's hit area reaches into the padding. */
+.growrow { gap: var(--space-s); flex-wrap: nowrap; align-items: center; padding: var(--space-s) var(--space-m); }
+.growrow :deep(.itip) { margin: calc((var(--control-hit) - 18px) / -2); margin-left: 0; }
+.gicon { flex: none; }
+.c1 { color: var(--text-primary); }
 /* History: the workout timeline's rail, newest first. The past in the accent; now as a ring on a dashed line. */
 .hist { list-style: none; margin: 0; padding: 0; }
 .hev { position: relative; display: flex; gap: var(--space-m); padding-bottom: var(--space-l); }

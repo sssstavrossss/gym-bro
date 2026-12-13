@@ -1,6 +1,7 @@
 // Your training (README → Your training): the answers every new plan starts from, saved on the account.
 // The goal and the days stay with each plan.
 import { answersOf, defaultAnswers, EQUIPMENT, EXPERIENCES, JOINTS, scratchKind, type EquipmentPreset, type Experience, type Joint, type Plan, type PlanAnswers } from "./plan";
+import { listed, picksOf, picksText, prioritiesSummary, samePriorities, valueOf } from "./priorities";
 
 export interface TrainingSettings {
   minutes: number;
@@ -9,10 +10,12 @@ export interface TrainingSettings {
   goEasy: Joint[];
   warmUp: boolean;
   coolDown: boolean;
+  /** What plans grow first (lib/priorities.ts): "group:chest"; empty is Balanced. */
+  priorities: string[];
 }
 
 /** A plan's answers, as they're kept for the next plan. */
-export function trainingFrom(answers: Pick<PlanAnswers, keyof TrainingSettings>): TrainingSettings {
+export function trainingFrom(answers: Pick<PlanAnswers, Exclude<keyof TrainingSettings, "priorities">> & { priorities?: readonly string[] | null }): TrainingSettings {
   return {
     minutes: answers.minutes,
     experience: answers.experience,
@@ -20,6 +23,7 @@ export function trainingFrom(answers: Pick<PlanAnswers, keyof TrainingSettings>)
     goEasy: JOINTS.map((item) => item.id).filter((id) => answers.goEasy.includes(id)),
     warmUp: answers.warmUp ?? false,
     coolDown: answers.coolDown ?? false,
+    priorities: picksOf(answers.priorities).map(valueOf),
   };
 }
 
@@ -40,10 +44,11 @@ export function withTraining(answers: PlanAnswers, training: TrainingSettings): 
 
 const EXPERIENCE_TEXT: Record<Experience, string> = { new: "New to training", some: "Some experience", experienced: "Experienced" };
 
-/** "Full gym · 60 min · Some experience": what a plan will use, in a line. */
+/** "Full gym · 60 min · Some experience", and "Grow chest and biceps" with priorities: what a plan will use, in a line. */
 export function usingLine(training: TrainingSettings): string {
   const kit = EQUIPMENT.filter((item) => training.equipment.includes(item.id)).map((item) => item.label).join(", ");
-  return [kit, `${training.minutes} min`, EXPERIENCE_TEXT[training.experience]].filter(Boolean).join(" · ");
+  const grow = picksText(training.priorities);
+  return [kit, `${training.minutes} min`, EXPERIENCE_TEXT[training.experience], grow ? `Grow ${grow}` : ""].filter(Boolean).join(" · ");
 }
 
 /** One answer that differs between the plan and Your training, as Update plan shows it. */
@@ -57,10 +62,11 @@ const listText = <T extends string>(items: readonly { id: T; label: string }[], 
   items.filter((item) => picked.includes(item.id)).map((item) => item.label).join(", ") || none;
 
 /**
- * What Your training has that the plan doesn't yet: time, experience, equipment and areas to go easy on. The warm-up
- * and cool-down aren't here; the plan follows those at once.
+ * What Your training has that the plan doesn't yet: time, experience, equipment, areas to go easy on and priorities
+ * (not for a plan that doesn't grow, `grows` false: Hyrox). The warm-up and cool-down aren't here; the plan follows
+ * those at once.
  */
-export function trainingChanges(plan: TrainingSettings, training: TrainingSettings): TrainingChange[] {
+export function trainingChanges(plan: TrainingSettings, training: TrainingSettings, grows = true): TrainingChange[] {
   const a = trainingFrom(plan);
   const b = trainingFrom(training);
   const changes: TrainingChange[] = [];
@@ -71,12 +77,22 @@ export function trainingChanges(plan: TrainingSettings, training: TrainingSettin
   }
   if (a.equipment.join() !== b.equipment.join()) changes.push({ label: "Equipment", now: listText(EQUIPMENT, a.equipment, "None"), next: listText(EQUIPMENT, b.equipment, "None") });
   if (a.goEasy.join() !== b.goEasy.join()) changes.push({ label: "Go easy on", now: listText(JOINTS, a.goEasy, "Nothing"), next: listText(JOINTS, b.goEasy, "Nothing") });
+  if (grows && !samePriorities(a.priorities, b.priorities)) changes.push({ label: "Priorities", now: prioritiesSummary(a.priorities), next: prioritiesSummary(b.priorities) });
   return changes;
 }
 
-/** "Your plan was made with 40 min and Some experience.": the answers it hasn't taken yet, as they were. */
+/**
+ * "Your plan was made with 40 min and Some experience.": the answers it hasn't taken yet, as they were. Only the
+ * priorities: "Upper / Lower doesn't grow chest and biceps yet.", or "… still grows chest." going back to Balanced.
+ */
 export function planBehindLine(changes: readonly TrainingChange[], name: string | null = null): string {
+  if (changes.length === 1 && changes[0].label === "Priorities") {
+    const { now, next } = changes[0];
+    const words = (text: string) => listed(text.toLowerCase().split(", "));
+    return next === "Balanced" ? `${name ?? "Your plan"} still grows ${words(now)}.` : `${name ?? "Your plan"} doesn't grow ${words(next)} yet.`;
+  }
   const parts = changes.map((item) => {
+    if (item.label === "Priorities") return item.now === "Balanced" ? "no priorities" : `${item.now.toLowerCase()} first`;
     if (item.label === "Experience") return EXPERIENCE_TEXT[EXPERIENCES.find((option) => option.label === item.now)?.value ?? "some"];
     if (item.label === "Go easy on") return item.now === "Nothing" ? "nothing to go easy on" : `${item.now} to go easy on`;
     return item.now;
@@ -90,7 +106,7 @@ export function plansBehind<T extends Plan>(plans: readonly T[], now: TrainingSe
   return plans.flatMap((plan) => {
     // A Cardio or Mobility plan isn't made from Your training.
     if (scratchKind(plan.kind)) return [];
-    const changes = trainingChanges(trainingFrom(answersOf(plan)), now);
+    const changes = trainingChanges(trainingFrom(answersOf(plan)), now, plan.split !== "hyrox");
     return changes.length ? [{ plan, changes }] : [];
   });
 }

@@ -7,6 +7,7 @@ import TrainBadge from "../components/TrainBadge.vue";
 import UpNextPlan from "../components/UpNextPlan.vue";
 import { todayInZone } from "../lib/dates";
 import { EXERCISE_AREAS } from "../lib/exercises";
+import { growsTag } from "../lib/growth";
 import { doneThisWeek, PLAN_KINDS, planLine, planName, projectDays, upNext, whereLine } from "../lib/plan";
 import { kindIcon, pastNames } from "../lib/planHistory";
 import { behindNames, planBehindLine, plansBehind, usingLine } from "../lib/training";
@@ -244,7 +245,7 @@ function logPast() {
             <span class="col grow g2">
               <span class="t-bodys">{{ planName(item) }}</span>
               <span v-if="whereOf(item.id)" class="t-capn c2" data-plan-where>{{ whereOf(item.id) }}</span>
-              <span class="t-capn c3">{{ planLine(item) }}</span>
+              <span class="t-capn c3">{{ planLine(item) }}{{ growsTag(item.priorities) }}</span>
             </span>
             <Icon name="right" :size="16" class="c3" />
           </button>

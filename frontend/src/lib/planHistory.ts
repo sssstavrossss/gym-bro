@@ -1,5 +1,6 @@
 // A plan as a record over time (docs/training.md, Plan history): what the server keeps (versions, events, blocks and
 // the workouts done from it), and the lines the plan sheet's History and Past plans show from it.
+import { prioritiesSummary, samePriorities } from "./priorities";
 import { dayMonth, diffDays, spanLabel } from "./dates";
 import { blockTitle, historyWell, isPeriodKind } from "./blockReview";
 import { blockAt, goalLabel, planName, scratchKind, splitLabel, workoutChangeLines, workoutChanges, type PlanGoal, type PlanWorkout, type Split } from "./plan";
@@ -22,6 +23,8 @@ export interface PlanContent {
   blockWeeks: number;
   lighterWeek: boolean;
   workouts: PlanWorkout[];
+  /** What it grew first (lib/priorities.ts); absent is Balanced. */
+  priorities?: string[];
 }
 
 /** Why a version was saved: made, Edit plan or Your training, one workout edited, back after a break, or that undone. */
@@ -189,6 +192,7 @@ export function answerChanges(was: PlanContent, now: PlanContent): string[] {
   if (was.coolDown !== now.coolDown) lines.push(onOff("cool-down", now.coolDown));
   if (was.easeIn !== now.easeIn) lines.push(onOff("ease in", now.easeIn));
   if (was.lighterWeek !== now.lighterWeek) lines.push(onOff("lighter week", now.lighterWeek));
+  if (!samePriorities(was.priorities, now.priorities)) lines.push(`${prioritiesSummary(was.priorities)} → ${prioritiesSummary(now.priorities)}`);
   return lines;
 }
 

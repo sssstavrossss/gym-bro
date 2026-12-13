@@ -138,6 +138,30 @@ export interface TrainingNumbers {
     };
   };
   /** A block's review (lib/blockReview.ts; docs/training.md → Block review). The server judges with the same. */
+  /** Plans that grow (docs/training.md → Plans that grow; lib/priorities.ts, lib/growth.ts). */
+  priorities: {
+    /** At most this many of each kind: area, group, muscle. */
+    limits: Record<string, number>;
+    /** The muscles you can pick, each with the library's muscles it stands for ("back" is the lats and the middle back). */
+    muscles: { id: string; muscles: string[] }[];
+    /** Groups and areas, each with its muscles (the ids above). */
+    groups: { id: string; muscles: string[] }[];
+    areas: { id: string; muscles: string[] }[];
+    /** The muscles an area brings an exercise in for. */
+    areaBrings: string[];
+    /** The weeks of a block a group or muscle steps up: as set, after Too easy, after Too much. */
+    stepWeeks: number[];
+    easyStepWeeks: number[];
+    hardStepWeeks: number[];
+    /** About this many sets a week more at each step. */
+    stepPerWeek: number;
+    /** An exercise's sets before the steps, and after them. */
+    baseMax: number;
+    peakMax: number;
+    /** The fewest sets one gives up to, and the sets a week a muscle that isn't a priority keeps. */
+    minSets: number;
+    keepSets: number;
+  };
   review: {
     /** A lift up by this share or more, first weeks to last. */
     up: number;

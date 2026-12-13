@@ -306,8 +306,16 @@ public sealed class GrowthApiTests(ApiFactory factory)
         var edited = await (await client.PutAsJsonAsync($"/api/plan/workouts/{upperB.GetProperty("id").GetGuid()}", edit)).Content.ReadFromJsonAsync<JsonElement>();
         Assert.True(edited.GetProperty("workouts")[2].GetProperty("edited").GetBoolean());
 
+        // Update plan's preview of Balanced again, for this plan: what saving gives it, the edited workout kept. Without
+        // the plan, the preview is a plan made afresh.
+        var preview = await (await client.PostAsJsonAsync("/api/plan/preview", Answers([], id))).Content.ReadFromJsonAsync<JsonElement>();
+        var fresh = await (await client.PostAsJsonAsync("/api/plan/preview", Answers([]))).Content.ReadFromJsonAsync<JsonElement>();
+
         // Balanced again: the never-edited workouts are as they were made, and what priorities brought in goes.
         var back = await Put(client, Answers([], id), HttpStatusCode.OK);
+        Assert.Equal(Workouts(back), Workouts(preview));
+        Assert.True(preview.GetProperty("workouts")[2].GetProperty("edited").GetBoolean());
+        Assert.NotEqual(Workouts(back).Split('|')[2], Workouts(fresh).Split('|')[2]);
         var before = Workouts(balanced).Split('|');
         var after = Workouts(back).Split('|');
         Assert.Equal([before[0], before[1], before[3]], [after[0], after[1], after[3]]);
