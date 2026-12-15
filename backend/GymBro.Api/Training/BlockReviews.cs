@@ -176,6 +176,7 @@ public static class BlockReviews
         }
 
         var lastBlock = data.Sessions.Max(row => row.Block) ?? 0;
+        var followDiet = await FollowsDietAsync(db, userId, cancellationToken);
         return
         [
             .. blocks.Select(facts =>
@@ -201,10 +202,46 @@ public static class BlockReviews
                     data.Answers.GetValueOrDefault(facts.Block),
                     plan.Kind,
                     circuits,
-                    Growth.StepWeeks(data.Answers.GetValueOrDefault(facts.Block - 1), numbers.Priorities));
+                    Growth.DietSteps(
+                        Growth.StepWeeks(data.Answers.GetValueOrDefault(facts.Block - 1), numbers.Priorities),
+                        followDiet ? Growth.DietOf(bodyData.Phases, BlockRows(data.Sessions, facts.Block), facts.To) : null,
+                        numbers.Priorities).Steps);
                 return BlockReview.Review(input, plan.Id, plan.Name, plan.Split, numbers, library, MeasureOf);
             }),
         ];
+    }
+
+    /// <summary>Growth follows your diet, a Your training switch: on until switched off.</summary>
+    public static async Task<bool> FollowsDietAsync(AppDbContext db, string userId, CancellationToken cancellationToken) =>
+        await db.Profiles.AsNoTracking().Where(row => row.UserId == userId).Select(row => row.TrainingFollowDiet).FirstOrDefaultAsync(cancellationToken) != false;
+
+    /// <summary>A block's workouts done or skipped: each one's day and week.</summary>
+    public static IReadOnlyList<(DateOnly Date, int Week)> BlockRows(IEnumerable<ReviewSession> sessions, int block) =>
+        [.. sessions.Where(row => row.Block == block && row.Status is WorkoutStatuses.Done or WorkoutStatuses.Skipped).Select(row => (row.Date, row.Week ?? 1))];
+
+    /// <summary>
+    /// The diet as the plan's <paramref name="block"/> goes, for its steps (<see cref="Growth.DietSteps"/>): null when
+    /// Growth follows your diet is off. The phases come from the targets' history, up to today.
+    /// </summary>
+    public static async Task<BlockDiet?> DietAsync(AppDbContext db, TrainingPlan plan, int block, DateOnly today, CancellationToken cancellationToken)
+    {
+        if (!await FollowsDietAsync(db, plan.UserId, cancellationToken))
+        {
+            return null;
+        }
+
+        var targets = await db.TargetHistories.AsNoTracking()
+            .Where(row => row.UserId == plan.UserId && row.EffectiveDate <= today)
+            .OrderBy(row => row.EffectiveDate).ThenBy(row => row.CreatedAt).ThenBy(row => row.Id)
+            .Select(row => new { row.EffectiveDate, row.Kcal, row.Tdee })
+            .ToListAsync(cancellationToken);
+        var phases = TrainingCard.Phases([.. targets.Select(row => (row.EffectiveDate, row.Kcal, row.Tdee))], today, TrainingNumbers.Current.Card.Phases);
+        var rows = await db.WorkoutSessions.AsNoTracking()
+            .Where(row => row.UserId == plan.UserId && row.PlanId == plan.Id && row.PlanBlock == block
+                && (row.Status == WorkoutStatuses.Done || row.Status == WorkoutStatuses.Skipped) && row.LocalDate <= today)
+            .Select(row => new { row.LocalDate, row.PlanWeek })
+            .ToListAsync(cancellationToken);
+        return Growth.DietOf(phases, [.. rows.Select(row => (row.LocalDate, row.PlanWeek ?? 1))], today);
     }
 
     /// <summary>The trend weight, food and diet phases from <paramref name="from"/> to <paramref name="to"/>, and the goal's rate.</summary>
@@ -271,9 +308,12 @@ public static class BlockReviews
         ];
     }
 
-    /// <summary>A Cardio or Mobility plan's periods that have begun. Planned days are the plan's days as they are now.</summary>
-    public static IReadOnlyList<PeriodFacts> Periods(TrainingPlan plan, IReadOnlyList<PeriodSession> sessions, DateOnly today) =>
-        PeriodReview.All(plan.StartDate, plan.EndedOn, plan.Weekdays, sessions, today, TrainingNumbers.Current);
+    /// <summary>
+    /// A Cardio or Mobility plan's periods that have begun. Planned days are the plan's days as they are now, less the
+    /// days life made the plans wait (Life events).
+    /// </summary>
+    public static async Task<IReadOnlyList<PeriodFacts>> PeriodsAsync(AppDbContext db, TrainingPlan plan, IReadOnlyList<PeriodSession> sessions, DateOnly today, CancellationToken cancellationToken) =>
+        PeriodReview.All(plan.StartDate, plan.EndedOn, plan.Weekdays, sessions, today, TrainingNumbers.Current, await LifeCalendar.ReadAsync(db, plan.UserId, cancellationToken), plan.Id);
 
     /// <summary>A period has a review once it's over with a workout done in it: six weeks of nothing has nothing to show.</summary>
     public static bool Reviewable(PeriodFacts facts) => facts.Over && facts.Done > 0;
@@ -303,6 +343,7 @@ public static class BlockReviews
         var bodyData = await BodyAsync(db, userId, from, to, today, cancellationToken);
         var workouts = PlanWorkouts.Parse(plan.Workouts);
         var active = plan.Status == PlanStatuses.Active;
+        var life = await LifeCalendar.ReadAsync(db, userId, cancellationToken);
         return
         [
             .. periods.Select(facts => PeriodReview.Review(
@@ -319,7 +360,8 @@ public static class BlockReviews
                     bodyData.Food,
                     bodyData.AimRateKg,
                     active ? new ReviewNext(facts.Period + 1, facts.To.AddDays(1)) : null,
-                    answers.GetValueOrDefault(facts.Period)),
+                    answers.GetValueOrDefault(facts.Period),
+                    life),
                 plan.Id,
                 plan.Name,
                 TrainingNumbers.Current,
@@ -337,7 +379,7 @@ public static class BlockReviews
         {
             var answered = (await ReadAsync(db, plan, cancellationToken)).Answers;
             var sessions = await ReadPeriodSessionsAsync(db, plan, cancellationToken);
-            var period = Periods(plan, sessions, today).LastOrDefault(Reviewable);
+            var period = (await PeriodsAsync(db, plan, sessions, today, cancellationToken)).LastOrDefault(Reviewable);
             if (period is null || answered.ContainsKey(period.Period) || period.To.AddDays(TrainingNumbers.Current.Review.OfferDays) < today)
             {
                 return null;

@@ -30,7 +30,7 @@ public static class DataReset
         return new ResetSummary(workouts, plan?.Goal, plan?.Split, entries, days, foods, recipes, groups);
     }
 
-    /// <summary>Every workout (its sets go with it) and every plan, past ones too, with their versions and events. Workout descriptions stay: they count toward Describe's limit.</summary>
+    /// <summary>Every workout (its sets go with it), every plan, past ones too, with their versions and events, and every life event. Workout descriptions stay: they count toward Describe's limit.</summary>
     public static async Task<ResetDone> TrainingAsync(AppDbContext db, string userId, CancellationToken cancellationToken)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
@@ -38,6 +38,7 @@ public static class DataReset
         await db.WorkoutSets.Where(row => row.UserId == userId).ExecuteDeleteAsync(cancellationToken);
         await db.WorkoutSessions.Where(row => row.UserId == userId).ExecuteDeleteAsync(cancellationToken);
         var plans = await db.TrainingPlans.Where(row => row.UserId == userId).ExecuteDeleteAsync(cancellationToken);
+        await db.LifeEvents.Where(row => row.UserId == userId).ExecuteDeleteAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return new ResetDone(workouts, plans > 0, 0, 0, 0, 0);
     }

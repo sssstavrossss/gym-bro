@@ -110,6 +110,12 @@ public static class Priorities
 }
 
 /// <summary>
+/// The diet as a block goes (<see cref="Growth.DietOf"/>): the phase on its first day (<see cref="DietPhases"/>, null
+/// without targets), and the week the steps hold at when a cut began in the block.
+/// </summary>
+public sealed record BlockDiet(string? AtStart, int? HeldAt);
+
+/// <summary>
 /// Plans that grow (docs/training.md → Plans that grow), with fixed rules. An area leans the plan toward it: its
 /// muscles get at least the top of the range of sets a week and the others give up sets down to the bottom, so
 /// nothing is added. A group or muscle starts at the top of the range too, comes earlier in its workouts, and gains
@@ -135,6 +141,58 @@ public static class Growth
             10 => settings.HardStepWeeks,
             _ => settings.StepWeeks,
         };
+    }
+
+    /// <summary>
+    /// Growth follows your diet (docs/training.md → Life events). A block that begins on a cut holds its steps; a cut
+    /// that begins in the block holds them where they are (the steps up to the week of the last workout before it); a
+    /// block that begins on a gain takes a step more (the first of <see cref="PrioritySettings.GainStepWeeks"/> it
+    /// doesn't have), but never after Too much (no steps). <see cref="BlockDiet.Effect"/> says what changed.
+    /// </summary>
+    public static (IReadOnlyList<int> Steps, string? Effect) DietSteps(IReadOnlyList<int> steps, BlockDiet? diet, PrioritySettings? settings = null)
+    {
+        settings ??= TrainingNumbers.Current.Priorities;
+        if (diet is null || steps.Count == 0)
+        {
+            return (steps, null);
+        }
+
+        if (diet.AtStart == DietPhases.Cut)
+        {
+            return ([], DietPhases.Cut);
+        }
+
+        if (diet.HeldAt is { } week)
+        {
+            var held = steps.Where(step => step <= week).ToList();
+            return (held, held.Count < steps.Count ? DietPhases.Cut : null);
+        }
+
+        if (diet.AtStart == DietPhases.Bulk && settings.GainStepWeeks.Where(step => !steps.Contains(step)).Select(step => (int?)step).FirstOrDefault() is { } extra)
+        {
+            return ([.. steps.Append(extra).Order()], DietPhases.Bulk);
+        }
+
+        return (steps, null);
+    }
+
+    /// <summary>
+    /// The diet as a block goes: the phase on its first workout's day (today before it has one), and with a cut that
+    /// began after that, the week of the block's last workout before the cut.
+    /// </summary>
+    public static BlockDiet DietOf(IReadOnlyList<DietPhase> phases, IReadOnlyList<(DateOnly Date, int Week)> block, DateOnly today)
+    {
+        var start = block.Count > 0 ? block.Min(row => row.Date) : today;
+        var atStart = phases.FirstOrDefault(phase => phase.From <= start && start <= phase.To)?.Kind;
+        if (atStart == DietPhases.Cut)
+        {
+            return new BlockDiet(atStart, null);
+        }
+
+        var cut = phases.Where(phase => phase.Kind == DietPhases.Cut && phase.From > start && phase.From <= today).Select(phase => (DateOnly?)phase.From).Min();
+        return cut is { } from
+            ? new BlockDiet(atStart, block.Where(row => row.Date < from).Select(row => (int?)row.Week).Max() ?? 1)
+            : new BlockDiet(atStart, null);
     }
 
     /// <summary>

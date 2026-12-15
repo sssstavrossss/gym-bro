@@ -49,6 +49,7 @@ public static class GymBroEndpoints
         api.MapExercises();
         api.MapWorkouts();
         api.MapPlans();
+        api.MapLife();
         api.MapFallback(() => Results.Json(new { error = "Not found" }, statusCode: StatusCodes.Status404NotFound));
 
         // The fallback serves the page for every app route, with the same revalidation as /index.html.

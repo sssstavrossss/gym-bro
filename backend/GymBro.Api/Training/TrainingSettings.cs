@@ -5,13 +5,14 @@ namespace GymBro.Api.Training;
 /// <summary>
 /// Your training: the answers every new plan starts from, saved on the account (README, Your training). The goal and
 /// the days stay with each plan. Making or editing a plan saves its answers here too, so the two agree.
+/// <see cref="FollowDiet"/> is Growth follows your diet (Life events); null when sent means keep what's saved.
 /// </summary>
-public sealed record TrainingSettings(int Minutes, string Experience, IReadOnlyList<string> Equipment, IReadOnlyList<string> GoEasy, bool WarmUp, bool CoolDown, IReadOnlyList<string>? Priorities = null)
+public sealed record TrainingSettings(int Minutes, string Experience, IReadOnlyList<string> Equipment, IReadOnlyList<string> GoEasy, bool WarmUp, bool CoolDown, IReadOnlyList<string>? Priorities = null, bool? FollowDiet = null)
 {
     /// <summary>The profile's, or null until first saved.</summary>
     public static TrainingSettings? Of(Profile profile) =>
         profile.TrainingMinutes is { } minutes && profile.TrainingExperience is { } experience
-            ? new(minutes, experience, profile.TrainingEquipment ?? [], profile.TrainingGoEasy ?? [], profile.TrainingWarmUp ?? false, profile.TrainingCoolDown ?? false, profile.TrainingPriorities ?? [])
+            ? new(minutes, experience, profile.TrainingEquipment ?? [], profile.TrainingGoEasy ?? [], profile.TrainingWarmUp ?? false, profile.TrainingCoolDown ?? false, profile.TrainingPriorities ?? [], profile.TrainingFollowDiet ?? true)
             : null;
 
     /// <summary>A plan's answers, as they're kept for the next plan.</summary>
@@ -31,7 +32,7 @@ public sealed record TrainingSettings(int Minutes, string Experience, IReadOnlyL
         var (priorities, prioritiesError) = request.Priorities is null ? ([], null) : Training.Priorities.Check(request.Priorities);
         return priorities is null
             ? (null, prioritiesError)
-            : (new(checkedKit.Minutes, checkedKit.Experience, checkedKit.Equipment, checkedKit.GoEasy, request.WarmUp ?? false, request.CoolDown ?? false, request.Priorities is null ? null : priorities), null);
+            : (new(checkedKit.Minutes, checkedKit.Experience, checkedKit.Equipment, checkedKit.GoEasy, request.WarmUp ?? false, request.CoolDown ?? false, request.Priorities is null ? null : priorities, request.FollowDiet), null);
     }
 
     public void SaveTo(Profile profile)
@@ -45,6 +46,11 @@ public sealed record TrainingSettings(int Minutes, string Experience, IReadOnlyL
         if (Priorities is not null)
         {
             profile.TrainingPriorities = [.. Priorities];
+        }
+
+        if (FollowDiet is { } follow)
+        {
+            profile.TrainingFollowDiet = follow;
         }
     }
 }
@@ -66,4 +72,7 @@ public sealed class TrainingSettingsRequest
 
     /// <summary>Priorities, "group:chest"; null or empty is Balanced.</summary>
     public List<string>? Priorities { get; set; }
+
+    /// <summary>Growth follows your diet; left out, what's saved stays (on until switched off).</summary>
+    public bool? FollowDiet { get; set; }
 }

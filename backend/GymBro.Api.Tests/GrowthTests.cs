@@ -414,7 +414,8 @@ public sealed class GrowthApiTests(ApiFactory factory)
         var user = TestData.NewUser("plan-growth-steps");
         using var client = factory.AsUser(user);
         await TestData.PutWeighIn(client, "2026-12-14", """{"kg":83.6,"timeZone":"UTC"}""");
-        await TestData.PutProfile(client, TestData.Profile());
+        // At maintenance, so the diet leaves the steps as answered (Life events).
+        await TestData.PutProfile(client, TestData.Profile(goal: "maintain", rateKgPerWeek: null, goalWeightKg: 83.6m));
         var plan = await Put(client, Answers(["group:chest"]), HttpStatusCode.Created);
         var planId = plan.GetProperty("id").GetGuid();
 

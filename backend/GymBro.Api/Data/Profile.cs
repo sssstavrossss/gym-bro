@@ -141,6 +141,12 @@ public sealed class Profile
     /// </summary>
     public string[]? TrainingPriorities { get; set; }
 
+    /// <summary>
+    /// Growth follows your diet (docs/training.md → Life events): on a cut priority steps hold, on a gain they take a
+    /// step more. Null until changed, which is on.
+    /// </summary>
+    public bool? TrainingFollowDiet { get; set; }
+
     /// <summary>Training numbers card pages switched off, like <see cref="ProgressHidden"/>.</summary>
     public string[]? TrainingNumbersHidden { get; set; }
 

@@ -37,7 +37,8 @@ public sealed record PlanView(
     PlanReviewDue? Review = null,
     IReadOnlyList<string>? Priorities = null,
     IReadOnlyList<int>? StepWeeks = null,
-    IReadOnlyList<string>? Unmet = null);
+    IReadOnlyList<string>? Unmet = null,
+    string? Diet = null);
 
 /// <summary>
 /// An ended plan under Past plans: what it was, how long it ran, how much was done and skipped from it, and for one
@@ -97,9 +98,10 @@ public sealed record PlanHistoryView(
 
 /// <summary>
 /// Back after a break (<see cref="PlanReturns"/>): the days since the last workout, its day, and the answer given for
-/// this break, null while Up next asks.
+/// this break, null while Up next asks. <see cref="Told"/>: life events (Away, Not 100%) explain the break, so Up next
+/// doesn't ask; the plan picks up where it was and lifts ease back in.
 /// </summary>
-public sealed record PlanBack(int Days, DateOnly LastWorkout, string? Choice);
+public sealed record PlanBack(int Days, DateOnly LastWorkout, string? Choice, bool Told = false);
 
 /// <summary>How to go on after a break: <see cref="PlanReturns.Again"/> or <see cref="PlanReturns.PickUp"/>.</summary>
 public sealed record PlanReturnRequest(string? Choice);
@@ -771,7 +773,9 @@ public static class PlanEndpoints
             return (null, today);
         }
 
-        return (new PlanBack(days, last!.Value, PlanReturns.ChoiceFor(plan.ReturnOn, plan.ReturnChoice, last.Value)), today);
+        var life = await LifeCalendar.ReadAsync(db, plan.UserId, cancellationToken);
+        var told = PlanReturns.Told(days, life.Told(last!.Value.AddDays(1), today.AddDays(-1)), TrainingNumbers.Current.EaseBack);
+        return (new PlanBack(days, last.Value, PlanReturns.ChoiceFor(plan.ReturnOn, plan.ReturnChoice, last.Value), told), today);
     }
 
     public const string LighterDone = "That workout is already done or skipped.";
@@ -875,7 +879,7 @@ public static class PlanEndpoints
             var today = await ProgressEndpoints.TodayAsync(userId, db, clock, cancellationToken);
             var answers = (await BlockReviews.ReadAsync(db, plan, cancellationToken)).Answers;
             var periodSessions = await BlockReviews.ReadPeriodSessionsAsync(db, plan, cancellationToken);
-            var periods = BlockReviews.Periods(plan, periodSessions, today);
+            var periods = await BlockReviews.PeriodsAsync(db, plan, periodSessions, today, cancellationToken);
             var verdicts = (await BlockReviews.PeriodReviewsAsync(db, plan, periodSessions, answers, [.. periods.Where(BlockReviews.Reviewable)], today, cancellationToken))
                 .ToDictionary(review => review.Block, review => review.Verdict);
             blocks = [.. periods.Select(period => new PlanBlockView(
@@ -935,7 +939,7 @@ public static class PlanEndpoints
         if (PlanKinds.Scratch(plan.Kind))
         {
             var sessions = await BlockReviews.ReadPeriodSessionsAsync(db, plan, cancellationToken);
-            var period = BlockReviews.Periods(plan, sessions, today).FirstOrDefault(item => item.Period == block);
+            var period = (await BlockReviews.PeriodsAsync(db, plan, sessions, today, cancellationToken)).FirstOrDefault(item => item.Period == block);
             if (period is null || period.Done == 0)
             {
                 return Results.NotFound();
@@ -1051,7 +1055,7 @@ public static class PlanEndpoints
         if (PlanKinds.Scratch(plan.Kind))
         {
             var sessions = await BlockReviews.ReadPeriodSessionsAsync(db, plan, cancellationToken);
-            var period = BlockReviews.Periods(plan, sessions, today).FirstOrDefault(item => item.Period == block);
+            var period = (await BlockReviews.PeriodsAsync(db, plan, sessions, today, cancellationToken)).FirstOrDefault(item => item.Period == block);
             (exists, over) = (period is { Done: > 0 }, period?.Over == true);
         }
         else if (BlockReviews.FactsOf(plan, data, block, today) is { } facts)
@@ -1190,13 +1194,16 @@ public static class PlanEndpoints
             .Where(row => row.UserId == plan.UserId && row.PlanId == plan.Id && row.Kind == ReviewEvents.Review && row.Position == block - 1)
             .Select(row => row.Detail)
             .FirstOrDefaultAsync(cancellationToken);
-        var stepWeeks = Growth.StepWeeks(int.TryParse(answered, out var answer) ? answer : null);
+        // …and the diet: steps hold on a cut and take one more on a gain (Life events), when Growth follows your diet.
+        var diet = plan.Priorities.Length == 0 ? null : await BlockReviews.DietAsync(db, plan, block, today, cancellationToken);
+        var (stepWeeks, dietEffect) = Growth.DietSteps(Growth.StepWeeks(int.TryParse(answered, out var answer) ? answer : null), diet);
         return ToView(plan, workouts, last, await TrendAsync(db, plan, workouts, clock, cancellationToken), version) with
         {
             Back = back,
             Review = review,
             Priorities = plan.Priorities,
             StepWeeks = stepWeeks,
+            Diet = dietEffect,
             Unmet = Growth.Unmet(workouts, plan.Priorities, ExerciseCatalog.Current),
         };
     }

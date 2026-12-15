@@ -3,8 +3,11 @@ namespace GymBro.Api.Training;
 /// <summary>A done workout as the week totals read it. <see cref="Seconds"/> is start to end, null without both.</summary>
 public sealed record WeekWorkout(DateOnly Date, int? Seconds, decimal Sets, int Reps, decimal VolumeKg, decimal Metres);
 
-/// <summary>A plan's training days (0 = Monday) and the day it began. Several plans run at once, one per kind.</summary>
-public sealed record PlanDays(IReadOnlyList<int> Weekdays, DateOnly StartDate);
+/// <summary>
+/// A plan's training days (0 = Monday), the day it began, and the plan (for a Busy week's fewer days). Several plans
+/// run at once, one per kind.
+/// </summary>
+public sealed record PlanDays(IReadOnlyList<int> Weekdays, DateOnly StartDate, Guid? Id = null);
 
 /// <summary>
 /// One week, from <see cref="Start"/>: workouts done, the plan's days in it (null before a plan or with none), the
@@ -21,7 +24,9 @@ public sealed record WeeksRun(string Kind, int Weeks, int Pauses, int ThisWeekDo
 /// <summary>
 /// Training by the week (docs/training.md → Workout numbers). Weeks start on <see cref="TrainingNumbers.WeekStartsOn"/>.
 /// A plan week counts when <see cref="WeeksOnSettings.PlanShare"/> of its days are done; any workout done counts
-/// toward them, a skip doesn't. With no plan a week counts at <see cref="WeeksOnSettings.FreeWorkouts"/>.
+/// toward them, a skip doesn't. With no plan a week counts at <see cref="WeeksOnSettings.FreeWorkouts"/>. A day life
+/// makes the plans wait (Away with no training, Not 100% resting) isn't one of the plan's days, and a Busy week with
+/// fewer days needs only those (docs/training.md → Life events).
 /// </summary>
 public static class TrainingWeeks
 {
@@ -29,14 +34,14 @@ public static class TrainingWeeks
     public const string FreeRun = "free";
 
     /// <summary>Every week from <paramref name="from"/>'s to today's, oldest first, empty weeks included.</summary>
-    public static IReadOnlyList<TrainingWeek> Of(IEnumerable<WeekWorkout> workouts, DateOnly from, DateOnly today, IReadOnlyList<PlanDays> plans, TrainingNumbers numbers)
+    public static IReadOnlyList<TrainingWeek> Of(IEnumerable<WeekWorkout> workouts, DateOnly from, DateOnly today, IReadOnlyList<PlanDays> plans, TrainingNumbers numbers, LifeCalendar? life = null)
     {
         var byWeek = workouts.GroupBy(workout => numbers.WeekStart(workout.Date)).ToDictionary(week => week.Key, week => week.ToList());
         var weeks = new List<TrainingWeek>();
         for (var start = numbers.WeekStart(from); start <= today; start = start.AddDays(7))
         {
             var done = byWeek.GetValueOrDefault(start) ?? [];
-            var planned = Planned(start, plans, numbers);
+            var planned = Planned(start, plans, numbers, life);
             var needed = Needed(planned, numbers);
             weeks.Add(new TrainingWeek(
                 start,
@@ -56,24 +61,24 @@ public static class TrainingWeeks
 
     /// <summary>
     /// The run up to today. With plans it counts back to the first plan's first week; a week of the plan's start with
-    /// none of its days left neither counts nor ends it. A missed week ends the run unless it can carry another
-    /// pause. This week adds once it counts, and never ends the run.
+    /// none of its days left, or one life took every day of, neither counts nor ends it. A missed week ends the run
+    /// unless it can carry another pause. This week adds once it counts, and never ends the run.
     /// </summary>
-    public static WeeksRun Run(IEnumerable<DateOnly> done, DateOnly today, IReadOnlyList<PlanDays> plans, TrainingNumbers numbers)
+    public static WeeksRun Run(IEnumerable<DateOnly> done, DateOnly today, IReadOnlyList<PlanDays> plans, TrainingNumbers numbers, LifeCalendar? life = null)
     {
         var perWeek = done.Where(day => day <= today).GroupBy(numbers.WeekStart).ToDictionary(week => week.Key, week => week.Count());
         var thisWeek = numbers.WeekStart(today);
         var first = plans.Count > 0 ? numbers.WeekStart(plans.Min(plan => plan.StartDate)) : perWeek.Count > 0 ? perWeek.Keys.Min() : thisWeek;
         int Done(DateOnly start) => perWeek.GetValueOrDefault(start);
 
-        var thisPlanned = Planned(thisWeek, plans, numbers);
+        var thisPlanned = Planned(thisWeek, plans, numbers, life);
         var thisNeeded = Needed(thisPlanned, numbers);
         var weeks = Done(thisWeek) >= thisNeeded && thisPlanned != 0 ? 1 : 0;
         var pauses = 0;
         var carried = 0;
         for (var start = thisWeek.AddDays(-7); start >= first; start = start.AddDays(-7))
         {
-            var planned = Planned(start, plans, numbers);
+            var planned = Planned(start, plans, numbers, life);
             if (plans.Count > 0 && planned == 0)
             {
                 continue;
@@ -97,21 +102,27 @@ public static class TrainingWeeks
         return new WeeksRun(plans.Count == 0 ? FreeRun : PlanRun, weeks, weeks > 0 ? carried : 0, Done(thisWeek), thisNeeded);
     }
 
-    /// <summary>The plan's days in the week from <paramref name="start"/> on or after the plan began; null with no plan or before it.</summary>
-    public static int? Planned(DateOnly start, PlanDays? plan, TrainingNumbers numbers)
+    /// <summary>
+    /// The plan's days in the week from <paramref name="start"/> on or after the plan began, leaving out the days life
+    /// makes it wait, and no more than a Busy week keeps; null with no plan or before it.
+    /// </summary>
+    public static int? Planned(DateOnly start, PlanDays? plan, TrainingNumbers numbers, LifeCalendar? life = null)
     {
         if (plan is null || start.AddDays(6) < plan.StartDate)
         {
             return null;
         }
 
-        return plan.Weekdays.Distinct().Count(weekday => start.AddDays((weekday - numbers.WeekStartsOn + 7) % 7) >= plan.StartDate);
+        var days = plan.Weekdays.Distinct()
+            .Select(weekday => start.AddDays((weekday - numbers.WeekStartsOn + 7) % 7))
+            .Count(day => day >= plan.StartDate && life?.Waits(day) != true);
+        return life?.BusyDays(plan.Id, start) is { } busy ? Math.Min(days, busy) : days;
     }
 
     /// <summary>Every active plan's days in the week, added up; null with no plan, or before any of them began.</summary>
-    public static int? Planned(DateOnly start, IReadOnlyList<PlanDays> plans, TrainingNumbers numbers)
+    public static int? Planned(DateOnly start, IReadOnlyList<PlanDays> plans, TrainingNumbers numbers, LifeCalendar? life = null)
     {
-        var each = plans.Select(plan => Planned(start, plan, numbers)).OfType<int>().ToList();
+        var each = plans.Select(plan => Planned(start, plan, numbers, life)).OfType<int>().ToList();
         return each.Count > 0 ? each.Sum() : null;
     }
 

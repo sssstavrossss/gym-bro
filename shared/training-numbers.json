@@ -90,6 +90,7 @@
     "stepWeeks": [3, 5],
     "easyStepWeeks": [3, 4, 5],
     "hardStepWeeks": [],
+    "gainStepWeeks": [4, 2],
     "stepPerWeek": 2,
     "baseMax": 4,
     "peakMax": 6,
@@ -98,6 +99,14 @@
     "overTime": 0.1,
     "restCut": 15,
     "restFloor": 60
+  },
+  "life": {
+    "maxDays": { "away": 365, "sick": 7, "sore": 28, "busy": 7 },
+    "pastDays": 60,
+    "aheadDays": 365,
+    "noteMax": 280,
+    "minMinutes": 10,
+    "maxMinutes": 120
   },
   "review": {
     "up": 0.025,
