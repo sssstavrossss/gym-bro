@@ -74,7 +74,7 @@ const told = computed(() => (props.plan.back?.told && props.plan.back.choice == 
 /** "6 exercises · 12 sets · ~40 min · lighter, not 100%"; while the plans wait, that it waits. */
 const line = computed(() => {
   if (props.backDay) return "Waits until you're back";
-  if (session.value) return sessionLine(props.next.workout);
+  if (session.value) return `${sessionLine(props.next.workout)}${lifeTag(props.next)}`;
   if (bare.value) return usualLine(props.next.workout);
   return `${nextLine(props.next)}${lifeTag(props.next)}`;
 });

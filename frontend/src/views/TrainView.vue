@@ -9,7 +9,7 @@ import UpNextPlan from "../components/UpNextPlan.vue";
 import { addDays, todayInZone, weekStart } from "../lib/dates";
 import { EXERCISE_AREAS } from "../lib/exercises";
 import { growsTag } from "../lib/growth";
-import { backOn, busyDays, lifeNext, lifeToday, skipDay, waitWords } from "../lib/life";
+import { backOn, busyDays, jointWords, lifeNext, lifeToday, skipDay, waitWords } from "../lib/life";
 import { doneThisWeek, PLAN_KINDS, planLine, planName, projectDays, upNext, whereLine } from "../lib/plan";
 import { kindIcon, pastNames } from "../lib/planHistory";
 import { behindNames, planBehindLine, plansBehind, usingLine } from "../lib/training";
@@ -47,7 +47,11 @@ const behind = computed(() => plansBehind(plan.plans, training.value));
 const several = computed(() => plan.plans.length > 1);
 const behindText = computed(() => {
   if (!behind.value.length) return "";
-  return several.value ? behindNames(behind.value.map((item) => planName(item.plan))) : planBehindLine(behind.value[0].changes);
+  const line = several.value ? behindNames(behind.value.map((item) => planName(item.plan))) : planBehindLine(behind.value[0].changes);
+  // Go easy for good (docs/training.md → Life events): the Sore or hurt swaps stay until the plan is updated.
+  const kept = [...new Set(life.events.filter((event) => event.kind === "sore" && event.answer === "keep").flatMap((event) => event.joints))]
+    .filter((joint) => behind.value.some((item) => !item.plan.goEasy.includes(joint as never)));
+  return kept.length ? `${line}${several.value ? "." : ""} Until you update ${behind.value.length > 1 ? "them" : "it"}, the swaps for your ${jointWords(kept)} stay.` : line;
 });
 
 /** Quick start: the workout starts now and opens on its timeline, empty, ready for + Exercise. */

@@ -4,20 +4,22 @@ import BottomSheet from "./BottomSheet.vue";
 import Icon from "./Icon.vue";
 import PickChip from "./PickChip.vue";
 import Segmented from "./Segmented.vue";
+import { previewLife } from "../api";
 import { addDays, diffDays, shortDate, spanLabel, todayInZone, weekStart } from "../lib/dates";
-import { bodyOf, clash, LIFE_KINDS, savedToast, sickWords, trimmed, type LifeBody } from "../lib/life";
-import { planName, scratchKind } from "../lib/plan";
+import { bodyOf, clash, jointWords, LIFE_KINDS, savedToast, sickWords, swapLine, trimmed, type LifeBody } from "../lib/life";
+import { EQUIPMENT, JOINTS, planName, scratchKind, toggled, type EquipmentPreset, type Joint, type LifeWorkout } from "../lib/plan";
 import { NUMBERS } from "../lib/trainingNumbers";
 import { exercises } from "../state/exercises";
 import { deleteLifeEvent, life, saveLife } from "../state/life";
 import { plan as plans } from "../state/plan";
 import { deviceTimeZone } from "../state/profile";
-import { closeSheet, pickLife, toast, toastError, ui } from "../ui";
+import { closeSheet, pickLife, toast, toastError, ui, type LifeView } from "../ui";
 
 /**
  * Life happens (docs/training.md → Life events): its kinds, then each kind's screen, for a new event or a change to one.
- * Away (with no training: Away with what's there comes with D3), Not 100% (lighter or rest) and Busy (shorter workouts
- * or fewer days). Each takes an optional note, never focused by itself. Every plan running follows what's saved.
+ * Away (no training, or with what's there), Not 100% (lighter or rest), Sore or hurt (joints, for 1, 2 or 4 weeks) and
+ * Busy (shorter workouts or fewer days). Each takes an optional note, never focused by itself. Every plan running
+ * follows what's saved. Away with what's there and Sore or hurt list what changes, as the server remakes it.
  */
 const cfg = NUMBERS.life;
 const open = computed(() => ui.sheet === "life");
@@ -43,6 +45,27 @@ function setFrom(day: string) {
   awayFrom.value = day;
   if (awayTo.value < day) awayTo.value = day;
 }
+// Away with what's there: Your training's kit chips, Body weight to start, and minutes as Busy's.
+const awayMode = ref<"none" | "kit">("none");
+const AWAY_MODES = [{ value: "none", label: "No training" }, { value: "kit", label: "Train with what's there" }];
+const kit = ref<EquipmentPreset[]>([]);
+const awayMinutes = ref(cfg.busyMinutes);
+/** At least one stays on, as in Your training. */
+function toggleKit(id: EquipmentPreset) {
+  const next = toggled(kit.value, id, EQUIPMENT.map((item) => item.id));
+  if (next.length) kit.value = next;
+}
+function stepAway(by: number) {
+  awayMinutes.value = Math.min(cfg.maxMinutes, Math.max(cfg.minMinutes, awayMinutes.value + by));
+}
+
+// Sore or hurt: where, for 1, 2 or 4 weeks from today.
+const joints = ref<Joint[]>([]);
+const SORE_WEEKS = [{ value: "1", label: "1 week" }, { value: "2", label: "2 weeks" }, { value: "4", label: "4 weeks" }];
+const soreWeeks = ref("2");
+const soreFrom = computed(() => (editing.value?.kind === "sore" ? editing.value.from : today.value));
+const soreTo = computed(() => addDays(soreFrom.value, Number(soreWeeks.value) * 7 - 1));
+const toggleJoint = (id: Joint) => { joints.value = toggled(joints.value, id, JOINTS.map((item) => item.id)); };
 
 // Not 100%: lighter or rest, for today, 3 days or a week.
 const feel = ref<"lighter" | "rest">("lighter");
@@ -88,6 +111,12 @@ function fill() {
   note.value = event?.note ?? "";
   awayFrom.value = event?.kind === "away" ? event.from : today.value;
   awayTo.value = event?.kind === "away" ? event.to : addDays(today.value, 6);
+  awayMode.value = event?.kind === "away" && event.mode === "kit" ? "kit" : "none";
+  kit.value = (event?.kind === "away" && event.equipment.length ? event.equipment : cfg.awayKit) as EquipmentPreset[];
+  awayMinutes.value = event?.kind === "away" && event.minutes ? event.minutes : cfg.busyMinutes;
+  joints.value = event?.kind === "sore" ? [...event.joints] as Joint[] : [];
+  const soreDays = event?.kind === "sore" ? diffDays(event.to, event.from) + 1 : 14;
+  soreWeeks.value = SORE_WEEKS.reduce((best, item) => (Math.abs(Number(item.value) * 7 - soreDays) < Math.abs(Number(best.value) * 7 - soreDays) ? item : best)).value;
   feel.value = event?.kind === "sick" && event.mode === "rest" ? "rest" : "lighter";
   if (event?.kind === "sick") {
     const days = diffDays(event.to, event.from) + 1;
@@ -127,28 +156,91 @@ async function save(body: LifeBody) {
   });
 }
 
-const saveAway = () => save({ kind: "away", from: awayFrom.value, to: awayTo.value, mode: "none" });
+const saveAway = () => save({
+  kind: "away", from: awayFrom.value, to: awayTo.value, mode: awayMode.value,
+  ...(awayMode.value === "kit" ? { equipment: [...kit.value], minutes: awayMinutes.value } : {}),
+});
+const saveSore = () => save({ kind: "sore", from: soreFrom.value, to: soreTo.value, mode: null, joints: [...joints.value] });
+
+// What changes (Away with what's there, Sore or hurt): the server remakes each plan's workouts; the minutes are fitted
+// here, as Busy's are, so changing them doesn't ask again.
+const preview = ref<{ planId: string; workouts: LifeWorkout[] }[] | null>(null);
+const previewState = ref<"idle" | "loading" | "ready" | "failed">("idle");
+const previewBody = computed<LifeBody | null>(() => {
+  if (!open.value) return null;
+  if (view.value === "away" && awayMode.value === "kit") return { kind: "away", from: awayFrom.value, to: awayTo.value, mode: "kit", equipment: [...kit.value], minutes: awayMinutes.value };
+  if (view.value === "sore" && joints.value.length) return { kind: "sore", from: soreFrom.value, to: soreTo.value, mode: null, joints: [...joints.value] };
+  return null;
+});
+const previewKey = computed(() => {
+  const body = previewBody.value;
+  return body ? `${body.kind}|${(body.equipment ?? []).join(",")}|${(body.joints ?? []).join(",")}` : "";
+});
+let previewSeq = 0;
+let previewTimer = 0;
+let previewKind = "";
+watch(previewKey, (key) => {
+  window.clearTimeout(previewTimer);
+  const body = previewBody.value;
+  const seq = ++previewSeq;
+  // Another kind's rows go; the same kind's stay until the new ones come.
+  if (!key || !body || body.kind !== previewKind) preview.value = null;
+  previewKind = body?.kind ?? "";
+  if (!key || !body) {
+    previewState.value = "idle";
+    return;
+  }
+  if (!preview.value) previewState.value = "loading";
+  previewTimer = window.setTimeout(() => {
+    previewLife(body).then(
+      (plans) => { if (seq === previewSeq) { preview.value = plans; previewState.value = "ready"; } },
+      () => { if (seq === previewSeq) previewState.value = "failed"; },
+    );
+  }, 200);
+}, { immediate: true });
+/** Each workout's line: its swaps, what the minutes drop and the time; Cardio and Mobility stay as planned away. */
+const changeRows = computed(() => {
+  const body = previewBody.value;
+  if (!body || !preview.value) return [];
+  const away = body.kind === "away";
+  const several = plans.plans.length > 1;
+  const rows = plans.plans.flatMap((item) => {
+    const name = planName(item);
+    if (away && scratchKind(item.kind)) return [{ key: item.id, name, line: "As planned" }];
+    const remade = new Map((preview.value?.find((each) => each.planId === item.id)?.workouts ?? []).map((each) => [each.id, each]));
+    return item.workouts.filter((workout) => workout.exercises.length || remade.has(workout.id)).map((workout) => ({
+      key: workout.id, name: several ? `${name} · ${workout.name}` : workout.name,
+      line: swapLine(workout, remade.get(workout.id) ?? null, away ? awayMinutes.value : null, item.minutes, nameOf),
+    }));
+  });
+  if (away) return rows;
+  const changed = rows.filter((row) => row.line !== "No change");
+  return changed.length && changed.length < rows.length ? [...changed, { key: "rest", name: "The rest", line: "No change" }] : changed;
+});
 const saveSick = () => save({ kind: "sick", from: sickFrom.value, to: addDays(sickFrom.value, Number(sickDays.value) - 1), mode: feel.value });
 const saveBusy = () => save({
   kind: "busy", from: busyFrom.value, to: addDays(busyFrom.value, 6), mode: busyMode.value,
   ...(busyMode.value === "short" ? { minutes: busyMinutes.value } : { planDays: Object.fromEntries(fewerPlans.value.map((item) => [item.id, keep.value[item.id] ?? 1])) }),
 });
 const busyReady = computed(() => busyMode.value === "short" || fewerPlans.value.length > 0);
+const soreLength = computed(() => SORE_WEEKS.find((item) => item.value === soreWeeks.value)?.label ?? "");
 const saveText = computed(() => {
   if (view.value === "away") return `${editing.value ? "Save · " : ""}Away ${spanLabel(awayFrom.value, awayTo.value)}`;
+  if (view.value === "sore") return joints.value.length ? `${editing.value ? "Save · " : ""}Easy on ${jointWords(joints.value)}, ${soreLength.value}` : "Pick where";
   if (view.value === "sick") return `${feel.value === "lighter" ? "Lighter" : "Rest"} ${sickWords(Number(sickDays.value))}`;
   return busyWeek.value === "this" ? "Busy this week" : "Busy next week";
 });
 const SUBS: Record<string, string> = {
   away: "A holiday, a work trip, a new baby, a move",
   sick: "You know best how you feel",
+  sore: "The plans work around it, then ease it back in",
   busy: "Main lifts keep their sets; the rest give way",
 };
 const titleOf = (id: string) => KIND_TITLES[id] ?? "Life happens";
 </script>
 
 <template>
-  <BottomSheet :open="open" :label="view === 'pick' ? 'Life happens' : titleOf(view)" :full="view === 'away' || view === 'busy'" :back="view === 'pick' ? null : back" @close="closeSheet">
+  <BottomSheet :open="open" :label="view === 'pick' ? 'Life happens' : titleOf(view)" :full="view !== 'pick' && view !== 'sick'" :back="view === 'pick' ? null : back" @close="closeSheet">
     <template #header>
       <div class="row hdr">
         <button v-if="view !== 'pick' && ui.life.fromPick" type="button" class="cbtn" aria-label="Back to Life happens" data-life-back @click="back?.()"><Icon name="left" :size="18" /></button>
@@ -163,7 +255,7 @@ const titleOf = (id: string) => KIND_TITLES[id] ?? "Life happens";
       <p class="t-label c2 m0">Tell the plans and they work around it. Every plan you run follows it, and none of it counts as missed.</p>
       <ul class="list">
         <li v-for="kind in LIFE_KINDS" :key="kind.id">
-          <button type="button" class="row prow" :data-life-kind="kind.id" @click="pickLife(kind.id as 'away' | 'sick' | 'busy')">
+          <button type="button" class="row prow" :data-life-kind="kind.id" @click="pickLife(kind.id as LifeView)">
             <span class="disc" aria-hidden="true"><Icon :name="kind.icon" :size="16" /></span>
             <span class="col grow g2"><span class="t-body">{{ kind.title }}</span><span class="t-capn c2">{{ kind.sub }}</span></span>
             <Icon name="right" :size="16" class="c3" />
@@ -173,7 +265,7 @@ const titleOf = (id: string) => KIND_TITLES[id] ?? "Life happens";
       <span class="t-capn c3">Training suggestions, not medical advice.</span>
     </div>
 
-    <!-- Away: its dates; every plan waits. -->
+    <!-- Away: its dates, then no training (every plan waits) or training with what's there. -->
     <div v-else-if="view === 'away'" class="col setup" data-life-away>
       <div class="row dates">
         <span class="col g2"><span class="t-capn c2">From</span><PickChip type="date" icon="cal" :value="awayFrom" :label="shortDate(awayFrom)" :min="addDays(today, -cfg.pastDays)" :max="addDays(today, cfg.aheadDays)" aria-label="First day away" data-life-from @change="setFrom" /></span>
@@ -184,13 +276,43 @@ const titleOf = (id: string) => KIND_TITLES[id] ?? "Life happens";
         <span class="t-label c2">Note · optional</span>
         <input v-model="note" class="field t-body" type="text" :maxlength="cfg.noteMax" autocomplete="off" enterkeyhint="done" data-no-autofocus placeholder="Christmas at my parents'" data-life-note />
       </label>
-      <ul class="col g8 bullets t-capn c2">
-        <li>{{ everyPlan }}</li>
-        <li>These days don't count as missed. Your weeks on plan skip them, This week leaves them out of your usual, and reviews count only the days you were there.</li>
-        <li v-if="!longAway">Back on {{ shortDate(addDays(awayTo, 1)) }}, where you left off.</li>
-        <li v-else>Back after {{ awayDays }} days: where you left off, with lifts easing back in over a few workouts. No question when you're back.</li>
-        <li>Train anyway on any day: it counts, and the event stays.</li>
-      </ul>
+      <Segmented v-model="awayMode" label="Training while away" :options="AWAY_MODES" data-life-away-mode />
+      <div v-if="awayMode === 'none'" class="col abox">
+        <ul class="col g8 bullets t-capn c2">
+          <li>{{ everyPlan }}</li>
+          <li>These days don't count as missed. Your weeks on plan skip them, This week leaves them out of your usual, and reviews count only the days you were there.</li>
+          <li v-if="!longAway">Back on {{ shortDate(addDays(awayTo, 1)) }}, where you left off.</li>
+          <li v-else>Back after {{ awayDays }} days: where you left off, with lifts easing back in over a few workouts. No question when you're back.</li>
+          <li>Train anyway on any day: it counts, and the event stays.</li>
+        </ul>
+      </div>
+      <div v-else class="col g12 abox" data-life-kit-box>
+        <div class="col g8">
+          <div class="row lrow"><span class="t-label c2 grow">What's there</span><span class="t-capn c3">pick all</span></div>
+          <div class="row wrap" role="group" aria-label="What's there">
+            <button
+              v-for="item in EQUIPMENT" :key="item.id" type="button" class="chip t-label" :class="{ on: kit.includes(item.id) }"
+              :aria-pressed="kit.includes(item.id)" :data-life-kit="item.id" @click="toggleKit(item.id)"
+            ><span>{{ item.label }}</span></button>
+          </div>
+        </div>
+        <div class="row stepper">
+          <span class="t-label c2 grow">Time per workout</span>
+          <span class="row steps">
+            <button type="button" class="cbtn" :aria-label="`${cfg.minuteStep} minutes less`" :disabled="awayMinutes <= cfg.minMinutes" @click="stepAway(-cfg.minuteStep)"><Icon name="minus" :size="16" /></button>
+            <span class="t-ns val" aria-live="polite" data-life-away-minutes>{{ awayMinutes }} min</span>
+            <button type="button" class="cbtn" :aria-label="`${cfg.minuteStep} minutes more`" :disabled="awayMinutes >= cfg.maxMinutes" @click="stepAway(cfg.minuteStep)"><Icon name="plus" :size="16" /></button>
+          </span>
+        </div>
+        <div class="col g8">
+          <span class="t-label c2">While away</span>
+          <ul v-if="changeRows.length" class="list diffs" data-life-changes>
+            <li v-for="row in changeRows" :key="row.key" class="col g2"><span class="t-bodys">{{ row.name }}</span><span class="t-capn c2">{{ row.line }}</span></li>
+          </ul>
+          <span v-else class="t-capn c2" data-life-changes-state>{{ previewState === "failed" ? "What changes shows when you're online." : "Working it out…" }}</span>
+          <span class="t-capn c3">Same days and order. Each lift keeps its own numbers: a swapped one starts from its own history, and your usual lifts pick up where they were when you're back. You kept training, so nothing eases back in.</span>
+        </div>
+      </div>
     </div>
 
     <!-- Not 100%: lighter or rest, the person decides. The neck check is a hint only. -->
@@ -215,8 +337,39 @@ const titleOf = (id: string) => KIND_TITLES[id] ?? "Life happens";
       <span class="t-capn c3">Training suggestions, not medical advice.</span>
     </div>
 
+    <!-- Sore or hurt: where, for how long, and what changes; then Train asks if it's better. -->
+    <div v-else-if="view === 'sore'" class="col setup" data-life-sore>
+      <div class="col g8">
+        <span class="t-label c2">Where</span>
+        <div class="row wrap" role="group" aria-label="Where">
+          <button
+            v-for="item in JOINTS" :key="item.id" type="button" class="chip t-label" :class="{ on: joints.includes(item.id) }"
+            :aria-pressed="joints.includes(item.id)" :data-life-joint="item.id" @click="toggleJoint(item.id)"
+          ><span>{{ item.label }}</span></button>
+        </div>
+      </div>
+      <div class="col g8">
+        <span class="t-label c2">For how long</span>
+        <Segmented v-model="soreWeeks" label="For how long" :options="SORE_WEEKS" data-life-sore-length />
+        <span class="t-capn c3">On its last day Train asks: better, a week more, or go easy for good.</span>
+      </div>
+      <label class="col g4">
+        <span class="t-label c2">Note · optional</span>
+        <input v-model="note" class="field t-body" type="text" :maxlength="cfg.noteMax" autocomplete="off" enterkeyhint="done" data-no-autofocus placeholder="Tweaked it on the stairs" data-life-note />
+      </label>
+      <div class="col g8 sbox">
+        <span class="t-label c2">What changes</span>
+        <ul v-if="changeRows.length" class="list diffs" data-life-changes>
+          <li v-for="row in changeRows" :key="row.key" class="col g2"><span class="t-bodys">{{ row.name }}</span><span class="t-capn c2">{{ row.line }}</span></li>
+        </ul>
+        <span v-else class="t-capn c2" data-life-changes-state>{{ !joints.length ? "Pick where it's sore." : previewState === "failed" ? "What changes shows when you're online." : previewState === "ready" ? "Nothing in your plans loads it." : "Working it out…" }}</span>
+        <span class="t-capn c3">Swapped as Go easy on does, for a while only: the same movement first, else a glute or hinge lift, else left out. After, they come back lighter for a week: a third fewer sets and 2 more reps in reserve.</span>
+      </div>
+      <span class="t-capn c3">If it gets worse, or isn't better in 4 weeks, see a doctor or physio. Training suggestions, not medical advice.</span>
+    </div>
+
     <!-- Busy: this week or next, shorter or fewer. -->
-    <div v-else class="col setup" data-life-busy>
+    <div v-else-if="view === 'busy'" class="col setup" data-life-busy>
       <div class="col g4">
         <Segmented v-model="busyWeek" label="Which week" :options="BUSY_WEEKS" data-life-week />
         <span class="t-capn c3">{{ spanLabel(busyFrom, addDays(busyFrom, 6)) }}</span>
@@ -256,8 +409,8 @@ const titleOf = (id: string) => KIND_TITLES[id] ?? "Life happens";
 
     <template v-if="view !== 'pick'" #footer>
       <button
-        type="button" class="btn primary block t-bodys" :disabled="life.saving || (view === 'busy' && !busyReady)" data-life-save
-        @click="view === 'away' ? saveAway() : view === 'sick' ? saveSick() : saveBusy()"
+        type="button" class="btn primary block t-bodys" :disabled="life.saving || (view === 'busy' && !busyReady) || (view === 'sore' && !joints.length)" data-life-save
+        @click="view === 'away' ? saveAway() : view === 'sick' ? saveSick() : view === 'sore' ? saveSore() : saveBusy()"
       >{{ saveText }}</button>
     </template>
   </BottomSheet>
@@ -287,6 +440,10 @@ const titleOf = (id: string) => KIND_TITLES[id] ?? "Life happens";
 .diffs > li { padding-block: var(--space-s); }
 /* The box under a switch holds the taller side's height, and the line over it four lines, so switching moves nothing. */
 .abox { min-height: 300px; }
+/* What changes keeps room for a few workouts, so picking a joint moves nothing under it. */
+.sbox { min-height: 240px; }
+.lrow { gap: var(--space-s); }
+.wrap { flex-wrap: wrap; column-gap: var(--space-s); row-gap: 0; }
 .note4 { min-height: calc(1.35em * 4); }
 .tip { gap: var(--space-s); flex-wrap: nowrap; align-items: center; padding: var(--space-s) var(--space-m); }
 </style>

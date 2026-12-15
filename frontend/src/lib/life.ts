@@ -2,7 +2,7 @@
 // the plans, and every running plan follows them. The server keeps them and does the counting (Training/LifeEvents.cs);
 // this file says what they do to Up next, This week and History, and how they read.
 import { addDays, dayMonth, diffDays, shortDate, spanLabel, weekStart } from "./dates";
-import { scratchKind, weekSets, type Plan, type PlannedDay, type PlanExercise, type UpNext } from "./plan";
+import { EQUIPMENT, JOINTS, scratchKind, weekSets, type LifeSwap, type LifeWorkout, type Plan, type PlannedDay, type PlanExercise, type PlanWorkout, type UpNext } from "./plan";
 import { estimateMinutes } from "./planEdit";
 import { NUMBERS, type TrainingNumbers } from "./trainingNumbers";
 
@@ -37,14 +37,36 @@ export interface LifeBody {
   note?: string | null;
 }
 
-/** The kinds Life happens offers, in its order. Sore or hurt and Away with what's there come with step D3. */
+/** The kinds Life happens offers, in its order. */
 export const LIFE_KINDS: { id: LifeKind; title: string; sub: string; icon: string }[] = [
   { id: "away", title: "Away", sub: "Time off or away from your gym: a holiday, a work trip, a new baby, a move", icon: "plane" },
   { id: "sick", title: "Not 100%", sub: "A cold, a bad night, run down", icon: "thermo" },
+  { id: "sore", title: "Sore or hurt", sub: "Go easy on a joint for a while", icon: "bandage" },
   { id: "busy", title: "Busy", sub: "Less time this week or next", icon: "clock" },
 ];
 
+/** Sore or hurt's answers: Yes, back in; A week more; Go easy for good. */
+export type SoreAnswer = "yes" | "more" | "keep";
+
+const listed = (items: readonly string[]) => (items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`);
+const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+
+/** "knees", "lower back", "knees and ankles". */
+export function jointWords(joints: readonly string[]): string {
+  return listed(JOINTS.filter((item) => joints.includes(item.id)).map((item) => item.label.toLowerCase()));
+}
+
+/** "dumbbells and body weight". */
+export function kitWords(equipment: readonly string[]): string {
+  return listed(EQUIPMENT.filter((item) => equipment.includes(item.id)).map((item) => item.label.toLowerCase()));
+}
+
+/** Knees are "they", a lower back is "it". */
+const many = (joints: readonly string[]) => joints.length !== 1 || joints[0] !== "lower-back";
+
 const ICONS: Record<string, string> = { away: "plane", sick: "thermo", sore: "bandage", busy: "clock" };
+/** Sore knees, hips or ankles put runs on the bike (server `life.bikeFor`). */
+const BIKE_FOR: readonly string[] = NUMBERS.life.bikeFor;
 export const lifeIcon = (kind: string): string => ICONS[kind] ?? "cal";
 
 export const isLive = (event: Pick<LifeEntry, "from" | "to">, today: string): boolean => event.from <= today && today <= event.to;
@@ -53,10 +75,10 @@ export const isLive = (event: Pick<LifeEntry, "from" | "to">, today: string): bo
 export const waits = (event: Pick<LifeEntry, "kind" | "mode">): boolean =>
   (event.kind === "away" && event.mode === "none") || (event.kind === "sick" && event.mode === "rest");
 
-/** The card's events: those on now or coming, live first, then by when they start. */
+/** The card's events: those on now or coming, and a Sore or hurt that asks, live first, then by when they start. */
 export function shownEvents(events: readonly LifeEntry[], today: string): LifeEntry[] {
   return events
-    .filter((event) => event.to >= today)
+    .filter((event) => event.to >= today || soreDue(event, today))
     .sort((a, b) => Number(isLive(b, today)) - Number(isLive(a, today)) || (a.from < b.from ? -1 : a.from > b.from ? 1 : a.kind < b.kind ? -1 : 1));
 }
 
@@ -97,6 +119,8 @@ export interface LifeToday {
   rested: boolean;
   /** Busy with shorter workouts: its minutes. */
   busyMinutes: number | null;
+  /** The day, for each plan's spans (Away with what's there, Sore or hurt) and the week after one. */
+  date?: string;
 }
 
 export function lifeToday(events: readonly LifeEntry[], today: string, lastDone: string | null, numbers: TrainingNumbers = NUMBERS): LifeToday {
@@ -104,6 +128,7 @@ export function lifeToday(events: readonly LifeEntry[], today: string, lastDone:
     lighter: !!liveOf(events, today, "sick", "lighter"),
     rested: restedBack(events, today, lastDone, numbers),
     busyMinutes: liveOf(events, today, "busy", "short")?.minutes ?? null,
+    date: today,
   };
 }
 
@@ -125,44 +150,123 @@ export function trimmed(
 }
 
 /**
- * The plan's next workout as life makes it today (docs/training.md → Life events). Not 100% lighter, and the first
- * workout back after resting: a third fewer sets and 2 more reps in reserve, weights kept (not in a lighter week, which
- * is lighter already). Busy with shorter workouts: accessories dropped to fit and this week's priority step waits. A
- * Cardio or Mobility plan keeps its workouts on a busy week. Unchanged, the same object comes back.
+ * The plan's next workout as life makes it today (docs/training.md → Life events). Away with what's there and Sore or
+ * hurt: the workout as the server remade it (the plan's `life`), a run logged as a session on the bike. Not 100%
+ * lighter, and the first workout back after resting: a third fewer sets and 2 more reps in reserve, weights kept (not
+ * in a lighter week, which is lighter already); back in after a Sore or hurt, just what it swapped (the plan's
+ * `lifeEase`). Busy with shorter workouts, and Away's minutes: accessories dropped to fit; a busy week's priority step
+ * waits. A Cardio or Mobility plan keeps its workouts' length. Unchanged, the same object comes back.
  */
 export function lifeNext(
   next: UpNext,
-  plan: Pick<Plan, "minutes"> & { kind?: string | null },
+  plan: Pick<Plan, "minutes"> & Partial<Pick<Plan, "life" | "lifeEase">> & { kind?: string | null },
   today: LifeToday,
   numbers: TrainingNumbers = NUMBERS,
 ): UpNext {
+  const on = today.date;
+  const span = on ? plan.life?.find((item) => item.from <= on && on <= item.to) ?? null : null;
+  const remade = span?.workouts.find((item) => item.id === next.workout.id) ?? null;
+  const scratch = scratchKind(plan.kind);
   const ease = !next.lighter && (today.lighter || today.rested);
-  const busy = today.busyMinutes != null && !scratchKind(plan.kind);
-  if (!ease && !busy) return next;
+  const busy = today.busyMinutes != null && !scratch;
+  const kit = !!span?.equipment.length && !scratch;
+  const fits = [busy ? today.busyMinutes : null, kit ? span!.minutes : null].filter((value): value is number => value != null);
+  const base = remade && !remade.bike ? remade.exercises : next.workout.exercises;
+  const backIn = on && !ease && !next.lighter ? (plan.lifeEase ?? []).filter((item) => item.from <= on && on <= item.to).flatMap((item) => item.exercises) : [];
+  const eased = [...new Set(backIn)].filter((id) => base.some((item) => item.exerciseId === id));
+  if (!ease && !fits.length && !remade && !kit && !eased.length) return next;
   // The week's sets made plain (a lighter week's are halved when it starts, so those stay as made).
   const steps = (next.stepWeeks ?? []).filter((week) => !busy || week !== next.week);
-  let exercises = next.lighter
-    ? next.workout.exercises
-    : next.workout.exercises.map((item) => ({ ...item, sets: weekSets(item, false, next.week, steps, numbers), grow: 0 }));
-  if (ease) exercises = exercises.map((item) => ({ ...item, sets: Math.max(1, Math.round(item.sets * numbers.life.lighterSets)) }));
+  let exercises = next.lighter ? base : base.map((item) => ({ ...item, sets: weekSets(item, false, next.week, steps, numbers), grow: 0 }));
+  const fewer = (item: PlanExercise) => ({ ...item, sets: Math.max(1, Math.round(item.sets * numbers.life.lighterSets)) });
+  if (ease) exercises = exercises.map(fewer);
+  else if (eased.length) exercises = exercises.map((item) => (eased.includes(item.exerciseId) ? fewer(item) : item));
   const setsOf = (item: PlanExercise) => (next.lighter ? weekSets(item, true) : item.sets);
-  const kept = busy ? trimmed(exercises, today.busyMinutes!, plan.minutes, setsOf, numbers) : exercises;
+  const minutes = fits.length ? Math.min(...fits) : null;
+  const kept = minutes != null ? trimmed(exercises, minutes, plan.minutes, setsOf, numbers) : exercises;
   const dropped = exercises.slice(kept.length).map((item) => item.exerciseId);
-  const minutes = estimateMinutes(kept.map((item) => ({ ...item, sets: setsOf(item) })), plan.minutes);
+  const retime = (minutes != null || ease || eased.length > 0 || (remade != null && !remade.bike)) && kept.length > 0;
   return {
     ...next,
-    workout: { ...next.workout, exercises: kept, minutes: busy || ease ? minutes : next.workout.minutes },
+    workout: { ...next.workout, exercises: kept, minutes: retime ? estimateMinutes(kept.map((item) => ({ ...item, sets: setsOf(item) })), plan.minutes) : next.workout.minutes },
     rir: ease ? next.rir + numbers.life.lighterRir : next.rir,
-    life: { lighter: ease ? (today.lighter ? "sick" : "rested") : null, busy, dropped },
+    life: {
+      lighter: ease ? (today.lighter ? "sick" : "rested") : null, busy, dropped,
+      kit, joints: remade ? span!.joints : [], bike: !!remade?.bike, eased,
+    },
   };
 }
 
-/** " · lighter, not 100%", " · lighter, first back", " · busy week", both, for Up next's line; "" otherwise. */
+/** " · lighter, not 100%", " · busy week", " · with what's there", " · on the bike · easy on knees", together; "" otherwise. */
 export function lifeTag(next: Pick<UpNext, "life">): string {
   const life = next.life;
   if (!life) return "";
-  const lighter = life.lighter === "sick" ? " · lighter, not 100%" : life.lighter === "rested" ? " · lighter, first back" : "";
-  return `${lighter}${life.busy ? " · busy week" : ""}`;
+  const parts = [
+    life.lighter === "sick" ? "lighter, not 100%" : life.lighter === "rested" ? "lighter, first back" : "",
+    life.eased?.length ? "lighter, back in" : "",
+    life.busy ? "busy week" : "",
+    life.kit ? "with what's there" : "",
+    life.bike ? "on the bike" : "",
+    life.joints?.length ? `easy on ${jointWords(life.joints)}` : "",
+  ];
+  return parts.filter(Boolean).map((part) => ` · ${part}`).join("");
+}
+
+/**
+ * What an event does to one workout, for the sheet's lists: "Barbell Bench Press → Dumbbell Bench Press · − Face Pull
+ * · ~58 → ~40 min". The swaps (− when left out), then what the minutes drop, then the time when it changes.
+ */
+export function swapLine(
+  workout: PlanWorkout,
+  remade: LifeWorkout | null,
+  minutes: number | null,
+  planMinutes: number,
+  nameOf: (id: string) => string,
+  numbers: TrainingNumbers = NUMBERS,
+): string {
+  if (remade?.bike) return "On the bike, the same minutes";
+  const exercises = remade ? remade.exercises : workout.exercises;
+  const kept = minutes != null ? trimmed(exercises, minutes, planMinutes, undefined, numbers) : exercises;
+  // A swap the minutes drop again reads as left out, not as a swap and a drop.
+  const gone = new Set(exercises.slice(kept.length).map((item) => item.exerciseId));
+  const swaps = (remade?.swaps ?? []).map((swap: LifeSwap) => (swap.to && !gone.has(swap.to) ? `${nameOf(swap.from)} → ${nameOf(swap.to)}` : `− ${nameOf(swap.from)}`));
+  const swappedIn = new Set((remade?.swaps ?? []).flatMap((swap) => (swap.to ? [swap.to] : [])));
+  const dropped = [...gone].filter((id) => !swappedIn.has(id)).map((id) => `− ${nameOf(id)}`);
+  const before = estimateMinutes(workout.exercises, planMinutes);
+  const after = estimateMinutes(kept, planMinutes);
+  const parts = [...swaps, ...dropped, ...(after !== before && workout.exercises.length ? [`~${before} → ~${after} min`] : [])];
+  return parts.length ? parts.join(" · ") : "No change";
+}
+
+/** Sore or hurt asks "Knees better?" from its last day until answered, for `askDays`. */
+export function soreDue(event: LifeEntry, today: string, numbers: TrainingNumbers = NUMBERS): boolean {
+  return event.kind === "sore" && event.answer == null && event.from <= today && event.to <= today && diffDays(today, event.to) <= numbers.life.askDays;
+}
+
+/** "Knees better?" */
+export const dueTitle = (event: Pick<LifeEntry, "joints">): string => `${capital(jointWords(event.joints))} better?`;
+
+const WEEK_WORDS = ["A week", "A week", "Two weeks", "Three weeks", "Four weeks", "Five weeks", "Six weeks", "Seven weeks", "Eight weeks"];
+
+/**
+ * "Two weeks of going easy end today. If they're fine, what was swapped comes back, lighter for a week." From
+ * `seeDays` on it adds "If it isn't better, see a doctor or physio."
+ */
+export function dueLine(event: Pick<LifeEntry, "from" | "to" | "joints">, today: string, numbers: TrainingNumbers = NUMBERS): string {
+  const days = diffDays(event.to, event.from) + 1;
+  const weeks = Math.max(1, Math.round(days / 7));
+  const span = WEEK_WORDS[weeks] ?? `${weeks} weeks`;
+  const ends = event.to >= today ? (weeks === 1 ? "ends today" : "end today") : `ended ${shortDate(event.to)}`;
+  const line = `${span} of going easy ${ends}. If ${many(event.joints) ? "they're" : "it's"} fine, what was swapped comes back, lighter for a week.`;
+  // As many weeks as it says: four, rounded, is four.
+  return weeks * 7 >= numbers.life.seeDays ? `${line} If it isn't better, see a doctor or physio.` : line;
+}
+
+/** What answering says, with Undo: "Knees back in, lighter for a week", "A week more, until Mon 4 Jan", "Knees added to Go easy on". */
+export function answeredToast(event: Pick<LifeEntry, "joints">, answer: SoreAnswer, to: string): string {
+  const joints = capital(jointWords(event.joints));
+  if (answer === "more") return `A week more, until ${shortDate(to)}`;
+  return answer === "yes" ? `${joints} back in, lighter for a week` : `${joints} added to Go easy on`;
 }
 
 /** Busy with fewer days covering `date`: the days this plan keeps that week, or null. */
@@ -241,7 +345,7 @@ export function lifeCard(event: LifeEntry, today: string, plans: readonly { id: 
   if (event.kind === "away") {
     return {
       title: `Away · ${spanLabel(event.from, event.to)}`,
-      sub: event.mode === "kit" ? `Training with what's there · ${event.minutes ?? 0} min` : "No training · every plan waits",
+      sub: event.mode === "kit" ? `Training with ${kitWords(event.equipment) || "what's there"} · ${event.minutes ?? 0} min` : "No training · every plan waits",
       when, end: live ? "I'm back" : "Cancel",
     };
   }
@@ -253,7 +357,14 @@ export function lifeCard(event: LifeEntry, today: string, plans: readonly { id: 
       when, end: live ? "I'm better" : "Cancel",
     };
   }
-  if (event.kind === "sore") return { title: "Sore or hurt", sub: `Until ${shortDate(event.to)}`, when, end: live ? "End early" : "Cancel" };
+  if (event.kind === "sore") {
+    const bike = event.joints.some((joint) => BIKE_FOR.includes(joint));
+    return {
+      title: `Easy on ${jointWords(event.joints)} · ${live || event.to < today ? `until ${shortDate(event.to)}` : `${dayMonth(event.from)} – ${dayMonth(event.to)}`}`,
+      sub: `What loads ${many(event.joints) ? "them" : "it"} is swapped${bike ? "; runs go on the bike" : ""}`,
+      when, end: live ? "Better now" : "Cancel",
+    };
+  }
   return {
     title: busyTitle(event.from, today),
     sub: event.mode === "short" ? `${event.minutes ?? 0}-min workouts: main lifts keep their sets` : `Fewer days: ${fewerLine(event.planDays, plans)}`,
@@ -275,11 +386,11 @@ export function followLine(count: number, names: readonly string[]): string {
 }
 
 /** What saving says, with Undo: "Away 20 – 27 Dec", "Lighter for 3 days", "Busy next week". */
-export function savedToast(body: Pick<LifeBody, "kind" | "from" | "to" | "mode">, today: string): string {
+export function savedToast(body: Pick<LifeBody, "kind" | "from" | "to" | "mode" | "joints">, today: string): string {
   if (body.kind === "away") return `Away ${spanLabel(body.from, body.to)}`;
   if (body.kind === "sick") return `${body.mode === "rest" ? "Resting" : "Lighter"} ${sickWords(diffDays(body.to, body.from) + 1)}`;
   if (body.kind === "busy") return busyTitle(body.from, today);
-  return "Saved";
+  return `Going easy on ${jointWords(body.joints ?? [])}`;
 }
 
 /** "today", "for 3 days", "for a week". */
@@ -324,14 +435,23 @@ function historyTitle(event: LifeEntry): string {
   const span = event.from === event.to ? dayMonth(event.from) : spanLabel(event.from, event.to);
   if (event.kind === "away") return `Away · ${span}`;
   if (event.kind === "sick") return `Not 100% · ${span}`;
-  if (event.kind === "sore") return `Sore or hurt · ${span}`;
+  if (event.kind === "sore") return `Easy on ${jointWords(event.joints)} · ${span}`;
   return `Busy week · ${span}`;
 }
 
 function historyLine(event: LifeEntry, today: string): string {
   const going = event.to >= today;
-  if (event.kind === "away") return event.mode === "kit" ? "Trained with what was there" : going ? "No training: every plan waits" : "No training: every plan waited, then picked up where it was";
+  if (event.kind === "away") {
+    const kit = kitWords(event.equipment) || "what was there";
+    if (event.mode === "kit") return going ? `Training with ${kit}` : `Trained with ${kit}`;
+    return going ? "No training: every plan waits" : "No training: every plan waited, then picked up where it was";
+  }
   if (event.kind === "sick") return event.mode === "rest" ? (going ? "Resting: every plan waits" : "Rested: every plan waited") : "Lighter: a third fewer sets";
-  if (event.kind === "sore") return "Exercises that load it swapped";
+  if (event.kind === "sore") {
+    const them = many(event.joints) ? "them" : "it";
+    if (going) return `What loads ${them} is swapped`;
+    const said = event.answer === "yes" ? " · better: back in, lighter for a week" : event.answer === "keep" ? " · going easy for good" : "";
+    return `What loaded ${them} was swapped${said}`;
+  }
   return event.mode === "short" ? `${event.minutes ?? 0}-min workouts` : "Fewer days, nothing skipped";
 }

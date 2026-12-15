@@ -454,6 +454,12 @@ public sealed class LifeEventsApiTests(ApiFactory factory)
         Assert.Equal(("2027-01-08", "2027-01-14"), (ease.GetProperty("from").GetString(), ease.GetProperty("to").GetString()));
         Assert.NotEmpty(ease.GetProperty("exercises").EnumerateArray());
 
+        // Undone (saved again as it was), it asks again on its last day.
+        var undone = Events(await (await client.PutAsJsonAsync($"/api/life/{shoulders}", new { kind = "sore", from = "2027-01-04", to = "2027-01-17", joints = new[] { "shoulders" } })).Content.ReadFromJsonAsync<JsonElement>())
+            .Single(item => item.GetProperty("id").GetGuid() == shoulders);
+        Assert.Equal(("2027-01-17", JsonValueKind.Null), (undone.GetProperty("to").GetString(), undone.GetProperty("answer").ValueKind));
+        Assert.Empty((await Plan()).GetProperty("lifeEase").EnumerateArray());
+
         // Someone else can't answer it.
         using var other = factory.AsUser(TestData.NewUser("life-sore-other"));
         Assert.Equal(HttpStatusCode.NotFound, (await other.PostAsJsonAsync($"/api/life/{id}/answer", new { answer = "yes" })).StatusCode);
