@@ -88,6 +88,9 @@ public sealed record LifeEntry(
     public bool Covers(DateOnly day) => From <= day && day <= To;
 }
 
+/// <summary>Sore or hurt once answered: its last day, the answer (null for a week more, asked again) and its joints.</summary>
+public sealed record LifeAnswered(DateOnly To, string? Answer, IReadOnlyList<string> Joints);
+
 /// <summary>A life event as the app sends it: every field, each time.</summary>
 public sealed class LifeRequest
 {
@@ -128,6 +131,7 @@ public static class LifeEvents
     public const string BadPlanDays = "Fewer days: give each running plan from 1 day to one fewer than it has.";
     public const string BadAnswer = "Answer yes, more or keep.";
     public const string NotSore = "Only Sore or hurt is asked how it went.";
+    public const string NotBegun = "It hasn't begun: change it or cancel it instead.";
 
     public static string TooLong(string kind, int days) => $"{LifeKinds.Label(kind)} runs {days} days at most.";
 
@@ -258,6 +262,39 @@ public static class LifeEvents
 
         var yesterday = today.AddDays(-1);
         return yesterday < entry.From ? null : yesterday;
+    }
+
+    /// <summary>
+    /// Sore or hurt's answer (docs/training.md → Life events). Yes and Go easy for good end it yesterday at the latest,
+    /// so today is back to normal, but never before it began. A week more runs <see cref="LifeSettings.MoreDays"/>
+    /// past its last day, or past yesterday when asked late, and is asked again then.
+    /// </summary>
+    public static (LifeAnswered? Answered, string? Error) Answered(LifeEntry entry, string? answer, DateOnly today, LifeSettings settings)
+    {
+        if (entry.Kind != LifeKinds.Sore)
+        {
+            return (null, NotSore);
+        }
+
+        var given = answer?.Trim();
+        if (given is null || !LifeAnswers.All.Contains(given))
+        {
+            return (null, BadAnswer);
+        }
+
+        if (today < entry.From)
+        {
+            return (null, NotBegun);
+        }
+
+        var yesterday = today.AddDays(-1);
+        if (given == LifeAnswers.More)
+        {
+            return (new LifeAnswered((entry.To > yesterday ? entry.To : yesterday).AddDays(settings.MoreDays), null, entry.Joints), null);
+        }
+
+        var to = entry.To < today ? entry.To : yesterday < entry.From ? entry.From : yesterday;
+        return (new LifeAnswered(to, given, entry.Joints), null);
     }
 
     public static void Apply(LifeEntry entry, LifeEvent row)

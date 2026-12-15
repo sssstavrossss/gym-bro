@@ -380,4 +380,82 @@ public sealed class LifeEventsApiTests(ApiFactory factory)
         training = (await client.GetFromJsonAsync<JsonElement>("/api/profile")).GetProperty("profile").GetProperty("training");
         Assert.False(training.GetProperty("followDiet").GetBoolean());
     }
+
+    [Fact]
+    public async Task Sore_or_hurt_swaps_the_plans_workouts_and_its_answer_ends_extends_or_keeps_it()
+    {
+        factory.Clock.UtcNow = new DateTimeOffset(2026, 12, 15, 9, 0, 0, TimeSpan.Zero);
+        using var client = factory.AsUser(TestData.NewUser("life-sore"));
+        await TestData.PutWeighIn(client, "2026-12-15", """{"kg":83.6,"timeZone":"UTC"}""");
+        await TestData.PutProfile(client, TestData.Profile());
+        await client.PutAsJsonAsync("/api/plan", new
+        {
+            goal = "muscle", weekdays = new[] { 0, 1, 3, 4 }, minutes = 60, experience = "some", equipment = new[] { "gym" },
+            goEasy = Array.Empty<string>(), easeIn = false, timeZone = "UTC",
+        });
+        async Task<JsonElement> Plan() => (await client.GetFromJsonAsync<JsonElement>("/api/plan")).GetProperty("plan");
+        async Task<JsonElement[]> Answer(Guid id, string answer)
+        {
+            var response = await client.PostAsJsonAsync($"/api/life/{id}/answer", new { answer });
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            return Events(await response.Content.ReadFromJsonAsync<JsonElement>());
+        }
+
+        Assert.Empty((await Plan()).GetProperty("life").EnumerateArray());
+
+        // Before it's saved, the sheet shows what changes: the lower days for knees, every day with dumbbells.
+        var sore = new { kind = "sore", from = "2026-12-15", to = "2026-12-28", joints = new[] { "knees" }, note = "Twisted it at football" };
+        var preview = await (await client.PostAsJsonAsync("/api/life/preview", sore)).Content.ReadFromJsonAsync<JsonElement>();
+        var changed = preview.GetProperty("plans").EnumerateArray().Single().GetProperty("workouts").EnumerateArray().ToArray();
+        Assert.Equal(2, changed.Length);
+        Assert.All(changed, workout => Assert.NotEmpty(workout.GetProperty("swaps").EnumerateArray()));
+        var kit = await (await client.PostAsJsonAsync("/api/life/preview", new { kind = "away", from = "2026-12-20", to = "2026-12-27", mode = "kit", equipment = new[] { "dumbbells" }, minutes = 40 })).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(4, kit.GetProperty("plans")[0].GetProperty("workouts").GetArrayLength());
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/api/life/preview", new { kind = "sore", from = "2026-12-15", to = "2026-12-28", joints = new[] { "ears" } })).StatusCode);
+
+        // Saved, the plan carries the swapped workouts until its last day.
+        var id = Events(await (await client.PostAsJsonAsync("/api/life", sore)).Content.ReadFromJsonAsync<JsonElement>()).Single().GetProperty("id").GetGuid();
+        var span = (await Plan()).GetProperty("life").EnumerateArray().Single();
+        Assert.Equal(("2026-12-15", "2026-12-28"), (span.GetProperty("from").GetString(), span.GetProperty("to").GetString()));
+        Assert.Equal(["knees"], span.GetProperty("joints").EnumerateArray().Select(item => item.GetString()));
+        Assert.Equal(2, span.GetProperty("workouts").GetArrayLength());
+
+        // Its question takes three answers, for a Sore or hurt only.
+        var bad = await client.PostAsJsonAsync($"/api/life/{id}/answer", new { answer = "maybe" });
+        Assert.Equal(HttpStatusCode.BadRequest, bad.StatusCode);
+        Assert.Equal(LifeEvents.BadAnswer, (await bad.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("error").GetString());
+        var away = Events(await (await client.PostAsJsonAsync("/api/life", Away("2027-02-01", "2027-02-07"))).Content.ReadFromJsonAsync<JsonElement>())
+            .Single(item => item.GetProperty("kind").GetString() == "away").GetProperty("id").GetGuid();
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync($"/api/life/{away}/answer", new { answer = "yes" })).StatusCode);
+
+        // On its last day, a week more; a week on, Go easy for good: it ends, Your training goes easy on knees, and
+        // the swaps stay until the plan does too.
+        factory.Clock.UtcNow = new DateTimeOffset(2026, 12, 28, 9, 0, 0, TimeSpan.Zero);
+        var more = (await Answer(id, "more")).Single(item => item.GetProperty("id").GetGuid() == id);
+        Assert.Equal("2027-01-04", more.GetProperty("to").GetString());
+        Assert.Equal(JsonValueKind.Null, more.GetProperty("answer").ValueKind);
+        factory.Clock.UtcNow = new DateTimeOffset(2027, 1, 4, 9, 0, 0, TimeSpan.Zero);
+        var kept = (await Answer(id, "keep")).Single(item => item.GetProperty("id").GetGuid() == id);
+        Assert.Equal(("2027-01-03", "keep"), (kept.GetProperty("to").GetString(), kept.GetProperty("answer").GetString()));
+        var training = (await client.GetFromJsonAsync<JsonElement>("/api/profile")).GetProperty("profile").GetProperty("training");
+        Assert.Equal(["knees"], training.GetProperty("goEasy").EnumerateArray().Select(item => item.GetString()));
+        var plan = await Plan();
+        Assert.Equal("2027-01-04", plan.GetProperty("life").EnumerateArray().Single().GetProperty("from").GetString());
+        Assert.Empty(plan.GetProperty("lifeEase").EnumerateArray());
+
+        // Better now ends a live one early as a yes: what it swapped comes back lighter for a week.
+        var shoulders = Events(await (await client.PostAsJsonAsync("/api/life", new { kind = "sore", from = "2027-01-04", to = "2027-01-17", joints = new[] { "shoulders" } })).Content.ReadFromJsonAsync<JsonElement>())
+            .Single(item => item.GetProperty("joints").EnumerateArray().Any(joint => joint.GetString() == "shoulders")).GetProperty("id").GetGuid();
+        factory.Clock.UtcNow = new DateTimeOffset(2027, 1, 8, 9, 0, 0, TimeSpan.Zero);
+        var better = Events(await (await client.PostAsync($"/api/life/{shoulders}/end", null)).Content.ReadFromJsonAsync<JsonElement>())
+            .Single(item => item.GetProperty("id").GetGuid() == shoulders);
+        Assert.Equal(("2027-01-07", "yes"), (better.GetProperty("to").GetString(), better.GetProperty("answer").GetString()));
+        var ease = (await Plan()).GetProperty("lifeEase").EnumerateArray().Single();
+        Assert.Equal(("2027-01-08", "2027-01-14"), (ease.GetProperty("from").GetString(), ease.GetProperty("to").GetString()));
+        Assert.NotEmpty(ease.GetProperty("exercises").EnumerateArray());
+
+        // Someone else can't answer it.
+        using var other = factory.AsUser(TestData.NewUser("life-sore-other"));
+        Assert.Equal(HttpStatusCode.NotFound, (await other.PostAsJsonAsync($"/api/life/{id}/answer", new { answer = "yes" })).StatusCode);
+    }
 }

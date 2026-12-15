@@ -113,7 +113,18 @@
     "sickDays": [1, 3, 7],
     "busyMinutes": 40,
     "minuteStep": 5,
-    "restBackDays": 14
+    "restBackDays": 14,
+    "awayKit": ["bodyweight"],
+    "askDays": 14,
+    "easeDays": 7,
+    "moreDays": 7,
+    "seeDays": 28,
+    "standIns": { "squat": ["glutes", "hinge"], "lunge": ["glutes", "hinge"] },
+    "bikeFor": ["knees", "hips", "ankles"],
+    "runs": ["run", "running-treadmill", "jogging-treadmill", "trail-running-walking"],
+    "runWords": ["run", "runs", "running", "jog"],
+    "bike": "bicycling-stationary",
+    "barWords": ["pullup", "pull-up", "chin-up", "chinup", "muscle-up", "hanging"]
   },
   "review": {
     "up": 0.025,
