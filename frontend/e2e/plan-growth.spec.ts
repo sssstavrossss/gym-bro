@@ -7,7 +7,7 @@ function headers(oid: string) {
 
 test.use({ viewport: { width: 390, height: 844 } });
 
-/** A user with a 4-day Upper / Lower plan, Balanced. */
+/** A user with a 4-day Upper / Lower plan, Balanced, at maintenance (on a cut the steps would hold). */
 async function setup(page: Page): Promise<string> {
   const oid = `e2e-plan-growth-${Date.now()}-${test.info().project.name}`;
   const when = await page.evaluate(() => {
@@ -19,8 +19,8 @@ async function setup(page: Page): Promise<string> {
   const profile = await page.request.put("/api/profile", {
     headers: headers(oid),
     data: {
-      sex: "male", birthYear: 1990, heightCm: 180, activity: "moderate", goal: "lose",
-      rateKgPerWeek: 0.5, goalWeightKg: 80, proteinSetting: "normal", proteinGramsPerKg: 2,
+      sex: "male", birthYear: 1990, heightCm: 180, activity: "moderate", goal: "maintain",
+      rateKgPerWeek: null, goalWeightKg: 83.6, proteinSetting: "normal", proteinGramsPerKg: 2,
       fatSetting: "normal", fatPercent: 25, timeZone: when.zone,
     },
   });
