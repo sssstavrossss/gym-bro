@@ -94,7 +94,7 @@ function unique(ids: readonly string[]): string[] {
   return [...new Set(ids)];
 }
 
-export type DiscState = "done" | "skipped" | "today" | "planned" | "rest";
+export type DiscState = "done" | "skipped" | "today" | "planned" | "rest" | "away";
 
 export interface WeekDisc {
   date: string;
@@ -114,13 +114,15 @@ const DAY_FORMAT = new Intl.DateTimeFormat("en-GB", { weekday: "short", day: "nu
 
 /**
  * This week, Monday to Sunday, for Up next: a day with a workout done is done, one with only a skip is skipped,
- * today is today, and a coming day with a plan workout on it (lib/plan.ts `projectDays`) is planned. The rest are rest.
+ * today is today, and a coming day with a plan workout on it (lib/plan.ts `projectDays`) is planned. A day the plans
+ * wait (`waiting`, lib/life.ts `waitWords`: "away" or "resting") is away: a dash, not a miss. The rest are rest.
  */
 export function weekDiscs(
   today: string,
   coming: readonly { date: string; workout: { name: string } }[],
   done: readonly string[],
   skipped: readonly string[],
+  waiting: Readonly<Record<string, string>> = {},
 ): WeekDisc[] {
   const monday = addDays(today, -weekdayOf(today));
   return LETTERS.map((letter, index) => {
@@ -128,10 +130,12 @@ export function weekDiscs(
     const workout = date >= today ? coming.find((day) => day.date === date)?.workout.name ?? null : null;
     const state: DiscState = done.includes(date) ? "done"
       : skipped.includes(date) ? "skipped"
+      : waiting[date] ? "away"
       : date === today ? "today"
       : workout ? "planned" : "rest";
     const said = state === "done" ? "trained"
       : state === "skipped" ? "skipped"
+      : state === "away" ? (date === today ? `${waiting[date]}, today` : waiting[date])
       : state === "today" ? [workout, "today"].filter(Boolean).join(", ")
       : workout ?? (date > today ? "rest day" : "");
     const day = DAY_FORMAT.format(parse(date)).replace(",", "");

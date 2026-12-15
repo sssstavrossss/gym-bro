@@ -37,8 +37,10 @@ async function send(): Promise<void> {
     // A change made while this was sending goes next; until then the screen keeps it.
     if (before === undefined && profile.saved && saved.training) profile.saved = { ...profile.saved, training: saved.training };
     // Every plan takes the warm-up and cool-down switches on the server: fetch them again to show them.
+    // Growth follows your diet changes each plan's steps (docs/training.md → Life events): fetch them again too.
     const switched = saved.training;
-    if (switched && plan.plans.some((each) => each.warmUp !== switched.warmUp || each.coolDown !== switched.coolDown)) void loadPlan();
+    const dieted = (was?.followDiet ?? true) !== (switched?.followDiet ?? true);
+    if (switched && (dieted || plan.plans.some((each) => each.warmUp !== switched.warmUp || each.coolDown !== switched.coolDown))) void loadPlan();
   } catch (failure) {
     if (profile.saved) profile.saved = { ...profile.saved, training: was ?? null };
     error = failure instanceof ServerUnreachable ? "You're offline, so Your training wasn't changed."

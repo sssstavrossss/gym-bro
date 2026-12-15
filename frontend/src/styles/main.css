@@ -466,6 +466,10 @@ html.dt-xl .gstats { grid-template-columns: minmax(0, 1fr); }
 .wkday[data-state="today"] .wkdisc { box-shadow: inset 0 0 0 2px var(--color-action); color: var(--color-action); }
 .wkday[data-state="planned"] .wkdisc { background: var(--color-surface-2); box-shadow: var(--d-edge); color: var(--text-primary); }
 .wkday[data-state="skipped"] .wkdisc { text-decoration: line-through; }
+/* A day the plans wait (Life happens: away, resting): a dashed ring, not a miss. */
+.wkday[data-state="away"] .wkdisc { outline: 1.5px dashed var(--text-tertiary); outline-offset: -3px; color: var(--text-tertiary); }
+/* Today, away: the dashes in full ink, so today still stands out. */
+.wkday[data-state="away"][data-today] .wkdisc { outline: 2px dashed var(--text-primary); color: var(--text-primary); }
 
 /* Days you train, picked on the week strip's discs: a filled disc is a day on, in a 44px hit. */
 .dpick { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); justify-items: center; }

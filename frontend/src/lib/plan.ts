@@ -136,6 +136,8 @@ export interface Plan {
   stepWeeks?: number[];
   /** Priority muscles nothing in the plan trains: no exercise fits the kit, the go-easy areas or the time. */
   unmet?: string[];
+  /** What the diet did to this block's steps (docs/training.md → Life events): a cut held them, a gain added one. */
+  diet?: "cut" | "bulk" | null;
 }
 
 /** How to go on after a break, as the server keeps it. */
@@ -146,6 +148,8 @@ export interface PlanBack {
   days: number;
   lastWorkout: string;
   choice: PlanReturn | null;
+  /** Away or Not 100% explain the break (docs/training.md → Life events): no question, the plan picks up where it was. */
+  told?: boolean;
 }
 
 /** The question's choices: two the server keeps, and Make a new plan and End the plan, which are the plan's own. */
@@ -478,6 +482,11 @@ export interface UpNext {
   easing: boolean;
   /** The block's step weeks, when the plan grows (`weekSets`). */
   stepWeeks?: number[];
+  /**
+   * What a life event made of it (lib/life.ts `lifeNext`): lighter, weights kept, while Not 100% ("sick") or on the
+   * first workout back after resting ("rested"); shorter on a busy week, with the exercises it dropped.
+   */
+  life?: { lighter: "sick" | "rested" | null; busy: boolean; dropped: string[] };
 }
 
 /**
@@ -626,11 +635,11 @@ export function nextLine(next: UpNext): string {
 }
 
 /** An exercise's target for this session. */
-export function targetOf(exercise: PlanExercise, next: Pick<UpNext, "rir"> & Partial<Pick<UpNext, "easing" | "lighter">>): PlanTarget {
+export function targetOf(exercise: PlanExercise, next: Pick<UpNext, "rir"> & Partial<Pick<UpNext, "easing" | "lighter" | "life">>): PlanTarget {
   return {
     repMin: exercise.repMin, repMax: exercise.repMax, seconds: exercise.seconds, metres: exercise.metres ?? null,
     rir: next.rir, restSeconds: exercise.restSeconds, easing: next.easing ?? false,
-    ...(next.lighter ? { lighter: true } : {}),
+    ...(next.lighter || next.life?.lighter ? { lighter: true } : {}),
     ...(exercise.superset || exercise.format ? { circuit: true } : {}),
   };
 }
@@ -672,12 +681,15 @@ export function projectDays(
   today: string,
   doneToday: boolean,
   count: number,
+  skip: (date: string, taken: readonly PlannedDay[]) => boolean = () => false,
 ): PlannedDay[] {
   if (!plan.workouts.length || !plan.weekdays.length) return [];
   const days: PlannedDay[] = [];
   let date = doneToday ? addDays(today, 1) : today;
-  for (let guard = 0; days.length < count && guard < 7 * (count + 1); guard++, date = addDays(date, 1)) {
-    if (!plan.weekdays.includes(weekdayOf(date))) continue;
+  // Life events (lib/life.ts `skipDay`) can take days out: the plan waits, or a busy week has fewer. A long Away
+  // looks further ahead.
+  for (let guard = 0; days.length < count && guard < 7 * (count + 1) + 400; guard++, date = addDays(date, 1)) {
+    if (!plan.weekdays.includes(weekdayOf(date)) || skip(date, days)) continue;
     const position = next.position + days.length;
     days.push({ date, workout: plan.workouts[position % plan.workouts.length], position });
   }

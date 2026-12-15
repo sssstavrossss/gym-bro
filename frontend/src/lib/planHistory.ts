@@ -3,6 +3,7 @@
 import { prioritiesSummary, samePriorities } from "./priorities";
 import { dayMonth, diffDays, spanLabel } from "./dates";
 import { blockTitle, historyWell, isPeriodKind } from "./blockReview";
+import type { LifeHistoryRow } from "./life";
 import { blockAt, goalLabel, planName, scratchKind, splitLabel, workoutChangeLines, workoutChanges, type PlanGoal, type PlanWorkout, type Split } from "./plan";
 
 /** A version's whole plan, as saved (server `PlanContent`). */
@@ -221,6 +222,8 @@ export interface HistoryRow {
   /** "12 workouts with it". */
   used?: string;
   now?: boolean;
+  /** A life event's note (lib/life.ts `lifeHistory`). */
+  note?: string | null;
 }
 
 /** Where the active plan is, for History's first row. */
@@ -240,11 +243,11 @@ const summed = (block: PlanBlock, kind?: string | null): Pick<HistoryRow, "well"
 
 /**
  * History's rows, newest first: where the plan is now, each version with what it changed, each block as it began
- * (with the one before it summed up), lighter weeks taken early, breaks, and the end.
+ * (with the one before it summed up), lighter weeks taken early, breaks, life events in its time (`life`), and the end.
  */
 export function historyRows(
   history: PlanHistory,
-  options: { now?: HistoryNow | null; nameOf: (id: string) => string; replacedBy?: PlanNameOf | null },
+  options: { now?: HistoryNow | null; nameOf: (id: string) => string; replacedBy?: PlanNameOf | null; life?: readonly LifeHistoryRow[] },
 ): HistoryRow[] {
   type Dated = HistoryRow & { on: string; rank: number; order: number };
   const rows: Dated[] = [];
@@ -305,6 +308,11 @@ export function historyRows(
       const last = history.blocks.at(-1);
       rows.push({ ...base, icon: "flag", title: endLine(event.detail, options.replacedBy), line: "", ...(last ? summed(last, history.kind) : {}), rank: 0 });
     }
+  });
+
+  // Life events (docs/training.md → Life events): Away, Not 100%, Busy in the plan's time, each with its note.
+  (options.life ?? []).forEach((event, index) => {
+    rows.push({ key: event.key, icon: event.icon, date: dayMonth(event.on), on: event.on, title: event.title, line: event.line, note: event.note, rank: 4, order: index });
   });
 
   // A block began (a Cardio or Mobility plan's next 6 weeks): the one before it summed up. The first began with the plan.

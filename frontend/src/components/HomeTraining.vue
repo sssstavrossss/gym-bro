@@ -11,6 +11,7 @@ import { addDays, dayMonth, diffDays, weekdayShort } from "../lib/dates";
 import { muscleLabel } from "../lib/exercises";
 import { countLength, FOLD, foldForPlot, windowFolds } from "../lib/folds";
 import { formatDecimal } from "../lib/format";
+import { awaySpans } from "../lib/life";
 import type { Edges } from "../lib/linesChart";
 import { MUSCLE_SHAPES, type MuscleView } from "../lib/muscleMap";
 import type { StripShape } from "../lib/progressWindow";
@@ -28,6 +29,7 @@ import { useChartHold } from "../lib/useChartHold";
 import { useChartWindow } from "../lib/useChartWindow";
 import { cardPages, pageOrder } from "../state/cardPages";
 import { connection } from "../state/connection";
+import { life, loadLife } from "../state/life";
 import { profile } from "../state/profile";
 import { workoutHistory } from "../state/workout";
 import { openCardPages, openExercise, openOffline, toastError } from "../ui";
@@ -130,7 +132,10 @@ async function load() {
     if (error instanceof ApiError) toastError(error.message);
   }
 }
-onMounted(() => { void load(); });
+onMounted(() => {
+  void load();
+  if (life.state === "idle" || life.state === "failed") void loadLife();
+});
 // A workout saved, edited or deleted reloads the history; a weigh-in moves the trend weight body-weight moves use,
 // and a target change the diet phases.
 watch(() => workoutHistory.rows, () => { void load(); });
@@ -233,7 +238,8 @@ const shown = computed(() => (last.value ? shownWeek(last.value) : today.value ?
 const bars = computed(() => tileBars(data.value?.weeks ?? [], first.value, last.value, today.value));
 /** Your usual: the 8 counted weeks before the shown one, whatever the range (docs/training.md → Your usual). */
 const firstDay = computed(() => raw.value.find(trained)?.date ?? null);
-const usual = computed(() => (shown.value ? usualWeeks(shown.value, firstDay.value, folded.value.folds) : []));
+// Weeks the plans waited (Life happens: away, resting) step out of your usual too, but never start it afresh.
+const usual = computed(() => (shown.value ? usualWeeks(shown.value, firstDay.value, folded.value.folds, NUMBERS, awaySpans(life.events, today.value || shown.value)) : []));
 /** The weekday a week still going is held against your usual by; none on its last day, when it's whole. */
 const toDay = computed(() => (today.value && shown.value === weekStart(today.value) && today.value !== addDays(shown.value, 6) ? weekdayShort(today.value) : null));
 const tiles = computed(() => weekTiles(data.value?.weeks ?? [], shown.value, usual.value, toDay.value != null));

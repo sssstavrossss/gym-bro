@@ -170,6 +170,30 @@ export interface TrainingNumbers {
     /** No rest goes under this for it. */
     restFloor: number;
   };
+  /** Life events (lib/life.ts; docs/training.md → Life events). The server checks with the first six. */
+  life: {
+    /** The most days each kind runs. */
+    maxDays: Record<string, number>;
+    /** An event starts at most this many days back, or ahead. */
+    pastDays: number;
+    aheadDays: number;
+    noteMax: number;
+    /** Busy's shorter workouts, and Away's with what's there, run this many minutes, from and to. */
+    minMinutes: number;
+    maxMinutes: number;
+    /** Not 100% lighter (and the first workout back after resting): this share of the sets, and this many more reps in reserve. */
+    lighterSets: number;
+    lighterRir: number;
+    /** A workout's first this many exercises are its main lifts: a busy week keeps them and their sets. */
+    mainLifts: number;
+    /** Not 100%'s lengths: today, 3 days, a week. */
+    sickDays: number[];
+    /** Busy's shorter workouts start at this many minutes, a step at a time. */
+    busyMinutes: number;
+    minuteStep: number;
+    /** The first workout back after resting is lighter, if it comes within this many days of the rest's end. */
+    restBackDays: number;
+  };
   review: {
     /** A lift up by this share or more, first weeks to last. */
     up: number;

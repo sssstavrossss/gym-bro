@@ -7,8 +7,10 @@ import Segmented from "./Segmented.vue";
 import { dayMonth, todayInZone } from "../lib/dates";
 import { mobilityLine, planLine, planName, planWeek, scratchKind, upNext, workoutLine, type PlanWorkout } from "../lib/plan";
 import { growLine, stepWeeksOf, unmetLine, workoutGrowLine } from "../lib/growth";
+import { lifeHistory } from "../lib/life";
 import { endLine, historyRows, historyStats, spanOf, type PlanHistory } from "../lib/planHistory";
 import { exercises, loadExercises } from "../state/exercises";
+import { life as lifeEvents, loadLife } from "../state/life";
 import { logOf, logTag, planLog, planLogToast, PLAN_LOGS, sessionLine, type PlanLog } from "../lib/workoutLog";
 import { deletePast, loadPlanHistory, pastPlans, plan, planById, planOfKind, setPlanLog, useAgain } from "../state/plan";
 import { deviceTimeZone } from "../state/profile";
@@ -64,6 +66,7 @@ watch(open, (shown) => {
   confirmingAgain.value = false;
   confirmingDelete.value = false;
   void loadExercises();
+  if (lifeEvents.state === "idle" || lifeEvents.state === "failed") void loadLife();
   void load();
 }, { immediate: true });
 // A change to the active plan is a new version: History follows it.
@@ -117,7 +120,8 @@ const rows = computed(() => {
       ...(scratchKind(active.value.kind) ? { title: `Week ${planWeek(active.value.startDate, today.value)}` } : {}),
     }
     : null;
-  return historyRows(history.value, { now, nameOf, replacedBy: past.value?.replacedBy });
+  const life = lifeHistory(lifeEvents.events, history.value.startDate, history.value.endedOn ?? today.value, today.value);
+  return historyRows(history.value, { now, nameOf, replacedBy: past.value?.replacedBy, life });
 });
 const versionRow = computed(() => (versionNo.value != null ? rows.value.find((row) => row.version === versionNo.value) ?? null : null));
 
@@ -249,7 +253,9 @@ async function remove() {
               (never under a minute), and it runs at most 10% over its time.
               An exercise brought in goes only on a day for the same half of the body. An area leans the plan toward
               it without steps. The lighter week halves everything. How was this block? sets the next block's steps:
-              Too much holds them, Too easy adds one.
+              Too much holds them, Too easy adds one. Growth follows your diet: on a cut the steps hold, since a muscle
+              grows much less in a deficit while the sets you do keep it; when gaining, there's a step more. Switch it
+              off in Your training.
             </InfoTip>
           </div>
           <p v-if="pastId && !workouts.length" class="t-capn c2 m0">{{ historyState === "failed" ? "Couldn't load its workouts. Looking back needs a connection." : "Loading its workouts…" }}</p>
@@ -290,6 +296,7 @@ async function remove() {
                 <span class="col grow g2 htext">
                   <span class="row nhead"><span class="t-bodys grow">{{ row.title }}</span><span class="t-capn c3">{{ row.date }}</span></span>
                   <span v-if="row.line" class="t-capn c2">{{ row.line }}</span>
+                  <span v-if="row.note" class="t-capn c3 enote" data-plan-history-note>"{{ row.note }}"</span>
                   <button v-if="row.review && planId" type="button" class="well blk revrow" :data-plan-review="row.review.block" @click="openBlockReview(planId, row.review.block, 'history')">
                     <span class="col grow g2"><span class="t-label">{{ row.review.title }}</span><span class="t-capn c2">{{ row.review.sub }}</span></span>
                     <Icon name="right" :size="16" class="c3" />
@@ -382,6 +389,7 @@ async function remove() {
 .cbtns { gap: var(--space-s); justify-content: flex-end; }
 .endbtn { align-self: flex-start; }
 .again { width: 100%; }
+.enote { font-style: italic; overflow-wrap: anywhere; }
 .abtns { flex-wrap: nowrap; }
 .abtns > .btn { flex: 1 1 0; min-width: 0; }
 </style>

@@ -91,6 +91,11 @@ describe("Up next in a plan that grows", () => {
     expect(stepLine(PLAN, { workout: PLAN.workouts[1], week: 3, lighter: false })).toBe("");
     expect(stepLine({ ...PLAN, priorities: ["area:upper"] }, { workout: PLAN.workouts[0], week: 3, lighter: false })).toBe("");
     expect(stepLine({ ...PLAN, stepWeeks: [3, 4, 5] }, { workout: workout("X", [ex("bench", 4, { grow: 1 })]), week: 4, lighter: false })).toBe("+1 set on chest and biceps");
+    // On a cut, a week that would have stepped up says it holds; other weeks say nothing.
+    const cut = { ...PLAN, stepWeeks: [], diet: "cut" as const };
+    expect(stepLine(cut, { workout: PLAN.workouts[0], week: 3, lighter: false })).toBe("steps hold while you cut");
+    expect(stepLine(cut, { workout: PLAN.workouts[0], week: 4, lighter: false })).toBe("");
+    expect(stepLine(cut, { workout: PLAN.workouts[1], week: 3, lighter: false })).toBe("");
   });
 
   it("counts the week's sets in its line, and starts the workout with them", () => {
@@ -107,6 +112,10 @@ describe("the plan's line on what grows", () => {
   it("words the picks and the steps", () => {
     expect(growLine(PLAN)).toBe("Grows chest and biceps: sets step up in weeks 3 and 5.");
     expect(growLine({ ...PLAN, stepWeeks: [] })).toBe("Grows chest and biceps: sets hold this block, after Too much.");
+    // Growth follows the diet: a cut holds the steps (from the start, or where it began), a gain takes one more.
+    expect(growLine({ ...PLAN, stepWeeks: [], diet: "cut" })).toBe("Grows chest and biceps: sets hold while you cut, and step up again at maintenance or more.");
+    expect(growLine({ ...PLAN, stepWeeks: [3], diet: "cut" })).toBe("Grows chest and biceps: sets step up in week 3, then hold while you cut.");
+    expect(growLine({ ...PLAN, stepWeeks: [3, 4, 5], diet: "bulk" })).toBe("Grows chest and biceps: sets step up in weeks 3, 4 and 5, a step more while you gain.");
     expect(growLine({ priorities: ["area:upper", "group:legs"], stepWeeks: [3, 4, 5] })).toBe("Grows legs and leans toward upper body: sets step up in weeks 3, 4 and 5.");
     expect(growLine({ priorities: ["area:front"] })).toBe("Leans toward front of body: more sets there, fewer elsewhere.");
     expect(growLine({ priorities: [] })).toBe("");

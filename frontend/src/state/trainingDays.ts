@@ -1,13 +1,16 @@
 // Training on Home's week strip and calendar: the history, workouts waiting to send and the plan's coming days, as
 // lib/trainingDays.ts reads them. Reactive: call it inside a computed and it follows the stores.
-import { projectDays, upNext } from "../lib/plan";
+import { skipDay } from "../lib/life";
+import { doneThisWeek, projectDays, upNext } from "../lib/plan";
 import { trainingByDay, type ComingWorkout, type DayWorkout } from "../lib/trainingDays";
+import { life, loadLife } from "./life";
 import { loadPlan, plan } from "./plan";
 import { loadHistory, workout, workoutHistory } from "./workout";
 
 /** Loads the plan and the workout history if nothing has yet (Home's training card and Train load the same). */
 export function loadTrainingDays(): void {
   if (plan.state === "idle" || plan.state === "failed") void loadPlan();
+  if (life.state === "idle" || life.state === "failed") void loadLife();
   if (workoutHistory.state === "idle" || workoutHistory.state === "failed") void loadHistory();
 }
 
@@ -28,7 +31,13 @@ export function trainingDays(today: string): Record<string, DayWorkout[]> {
     const mine = (id: string | null | undefined) => id != null && owners[id] === current.id;
     const doneToday = workoutHistory.rows.some((row) => row.date === today && mine(row.planWorkoutId))
       || workout.pending.some((draft) => draft.date === today && mine(draft.plan?.workoutId));
-    const days = projectDays(current, next, today, doneToday, current.weekdays.length * WEEKS_AHEAD);
+    // Life happens (docs/training.md → Life events): days the plans wait, and a busy week's fewer days, are left out.
+    const ids = new Set(current.workouts.map((item) => item.id));
+    const weekDone = doneThisWeek(ids, [
+      ...workoutHistory.rows,
+      ...workout.pending.flatMap((draft) => (draft.plan ? [{ date: draft.date, planWorkoutId: draft.plan.workoutId }] : [])),
+    ], today);
+    const days = projectDays(current, next, today, doneToday, current.weekdays.length * WEEKS_AHEAD, skipDay(life.events, current.id, today, weekDone));
     coming.push(...days.map((day) => ({ ...day, planId: current.id })));
   }
   coming.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));

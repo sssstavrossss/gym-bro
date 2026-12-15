@@ -266,9 +266,10 @@ export interface Break { start: string; end: string; days: number }
  * break). It doesn't when it touches a break (14 or more days without a workout, a fold): one wholly inside, or the
  * half-week you left or came back in. Nor does a week from before `firstDay` (your first workout), which is part of
  * one. A break of `usual.freshStartWeeks` or longer starts your usual afresh: no week before it counts. Shorter ones
- * are stepped over, but never more than `usual.lookBackWeeks` back.
+ * are stepped over, but never more than `usual.lookBackWeeks` back. A week that touches days the plans waited (`away`,
+ * lib/life.ts `awaySpans`: Away, Not 100% resting) is stepped over too, however long: it never starts your usual afresh.
  */
-export function usualWeeks(shown: string, firstDay: string | null, breaks: readonly Break[], numbers: TrainingNumbers = NUMBERS): string[] {
+export function usualWeeks(shown: string, firstDay: string | null, breaks: readonly Break[], numbers: TrainingNumbers = NUMBERS, away: readonly Break[] = []): string[] {
   const cfg = numbers.card.week.usual;
   if (!firstDay) return [];
   const fresh = [...breaks].reverse().find((gap) => gap.end < shown && gap.days >= cfg.freshStartWeeks * 7);
@@ -277,7 +278,7 @@ export function usualWeeks(shown: string, firstDay: string | null, breaks: reado
     const start = addDays(shown, -7 * back);
     const end = addDays(start, 6);
     if (start < firstDay || (fresh && start <= fresh.end)) break;
-    if (breaks.some((gap) => start <= gap.end && end >= gap.start)) continue;
+    if ([...breaks, ...away].some((gap) => start <= gap.end && end >= gap.start)) continue;
     out.push(start);
   }
   return out;

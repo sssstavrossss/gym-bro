@@ -2,12 +2,14 @@
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import CappedList from "../components/CappedList.vue";
 import Icon from "../components/Icon.vue";
+import LifeCard from "../components/LifeCard.vue";
 import OfflineLine from "../components/OfflineLine.vue";
 import TrainBadge from "../components/TrainBadge.vue";
 import UpNextPlan from "../components/UpNextPlan.vue";
-import { todayInZone } from "../lib/dates";
+import { addDays, todayInZone, weekStart } from "../lib/dates";
 import { EXERCISE_AREAS } from "../lib/exercises";
 import { growsTag } from "../lib/growth";
+import { backOn, busyDays, lifeNext, lifeToday, skipDay, waitWords } from "../lib/life";
 import { doneThisWeek, PLAN_KINDS, planLine, planName, projectDays, upNext, whereLine } from "../lib/plan";
 import { kindIcon, pastNames } from "../lib/planHistory";
 import { behindNames, planBehindLine, plansBehind, usingLine } from "../lib/training";
@@ -16,12 +18,13 @@ import { historyLine, shortDay, workoutStatus, workoutTotals } from "../lib/work
 import { asksLink, historyRowLine } from "../lib/workoutLog";
 import { describe, loadDescribe } from "../state/describe";
 import { exercises, loadExercises } from "../state/exercises";
+import { life, loadLife } from "../state/life";
 import { loadPastPlans, loadPlan, pastPlans, plan } from "../state/plan";
 import { training } from "../state/training";
 import { deviceTimeZone } from "../state/profile";
 import { trainingDays } from "../state/trainingDays";
 import { loadHistory, newPast, openPast, quickStart, readyQuickAdd, repeatWorkout, workout, workoutHistory } from "../state/workout";
-import { openExercises, openImport, openPastPlans, openPlanAdd, openPlans, openPlanUpdate, openPlanView, openTraining, openWorkout, toastError } from "../ui";
+import { openExercises, openImport, openLife, openPastPlans, openPlanAdd, openPlans, openPlanUpdate, openPlanView, openTraining, openWorkout, toastError } from "../ui";
 
 // Training (docs/training.md): start or resume a workout, the plan and the history. The exercise library is its own
 // sheet behind the search button; the list still loads here, for the names on the plan and in history.
@@ -31,6 +34,7 @@ onMounted(() => {
   void loadExercises();
   void loadHistory();
   void loadPlan();
+  void loadLife();
   void loadPastPlans();
   void loadDescribe();
   timer = window.setInterval(() => (now.value = Date.now()), 1000);
@@ -83,33 +87,43 @@ const areas = EXERCISE_AREAS.filter((area) => area.id !== "all");
 const hasHistory = computed(() => workoutHistory.rows.length > 0 || workout.pending.length > 0);
 
 // Up next (docs/training.md → Several plans): each plan's next workout, counting finished ones still waiting to send,
-// with its coming days, a week's worth; the plan whose next day is soonest first.
+// with its coming days, a week's worth; the plan whose next day is soonest first. Life events shape it (docs/training.md
+// → Life events): days the plans wait and a busy week's fewer days are skipped, and the workout is lighter or shorter.
 const today = computed(() => todayInZone(deviceTimeZone(), new Date(now.value)));
+/** The latest workout done, counting those waiting to send: after resting, the first one back is lighter. */
+const lastDone = computed(() => [...workoutHistory.rows.filter((row) => row.status === "done").map((row) => row.date), ...workout.pending.map((draft) => draft.date)]
+  .sort().at(-1) ?? null);
+const shaped = computed(() => lifeToday(life.events, today.value, lastDone.value));
+/** The plans wait today (Away, Not 100% resting): the day they pick up again. */
+const backDay = computed(() => backOn(life.events, today.value));
 const upNexts = computed(() => {
   const waiting = workout.pending.flatMap((draft) => (draft.plan ? [draft.plan] : []));
   const rows = plan.plans.flatMap((current) => {
-    const next = upNext(current, waiting);
-    if (!next) return [];
+    const planned = upNext(current, waiting);
+    if (!planned) return [];
+    const next = lifeNext(planned, current, shaped.value);
     const ids = new Set(current.workouts.map((item) => item.id));
     const doneToday = workoutHistory.rows.some((row) => row.planWorkoutId != null && ids.has(row.planWorkoutId) && row.date === today.value)
       || workout.pending.some((draft) => draft.plan && ids.has(draft.plan.workoutId) && draft.date === today.value);
-    const coming = projectDays(current, next, today.value, doneToday, current.weekdays.length);
     // A plan without blocks (Cardio, Mobility) counts its week instead: done from the history and waiting to send.
     const weekDone = doneThisWeek(ids, [
       ...workoutHistory.rows,
       ...workout.pending.flatMap((draft) => (draft.plan ? [{ date: draft.date, planWorkoutId: draft.plan.workoutId }] : [])),
     ], today.value);
-    return [{ plan: current, next, coming, day: coming[0]?.date ?? null, weekDone }];
+    const coming = projectDays(current, next, today.value, doneToday, current.weekdays.length, skipDay(life.events, current.id, today.value, weekDone));
+    return [{ plan: current, next, coming, day: coming[0]?.date ?? null, weekDone, busyKeep: busyDays(life.events, current.id, today.value) }];
   });
   return rows.sort((a, b) => (a.day ?? "9999") < (b.day ?? "9999") ? -1 : (a.day ?? "9999") > (b.day ?? "9999") ? 1 : 0);
 });
 /** The workout running is one of a plan's: that plan doesn't ask its break question until it's done. */
 const runningIn = (id: string) => workout.active?.plan != null && plan.plans.find((item) => item.id === id)?.workouts.some((each) => each.id === workout.active?.plan?.workoutId);
 // Back after a break (docs/training.md → Long breaks): one plan asks at a time, the soonest first; the rest wait a line.
-const asker = computed(() => upNexts.value.find((row) => row.plan.back && row.plan.back.choice == null && !runningIn(row.plan.id)) ?? null);
+// A break told about (Away, Not 100%) isn't asked about: the plan picks up where it was.
+const asksBack = (back: (typeof plan.plans)[number]["back"]) => !!back && back.choice == null && !back.told;
+const asker = computed(() => upNexts.value.find((row) => asksBack(row.plan.back) && !runningIn(row.plan.id)) ?? null);
 const waitingOn = (id: string) => {
   const row = upNexts.value.find((item) => item.plan.id === id);
-  if (!asker.value || asker.value.plan.id === id || !row?.plan.back || row.plan.back.choice != null) return null;
+  if (!asker.value || asker.value.plan.id === id || !asksBack(row?.plan.back)) return null;
   return planName(asker.value.plan);
 };
 // This week over Up next: days trained, skipped, today and every plan's coming days; with several plans, the
@@ -118,7 +132,8 @@ const week = computed(() => {
   const done = [...workoutHistory.rows.filter((row) => row.status === "done").map((row) => row.date), ...workout.pending.map((draft) => draft.date)];
   const skipped = workoutHistory.rows.filter((row) => row.status === "skipped").map((row) => row.date);
   const coming = upNexts.value.flatMap((row) => row.coming).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
-  return weekDiscs(today.value, coming, done, skipped);
+  const monday = weekStart(today.value);
+  return weekDiscs(today.value, coming, done, skipped, waitWords(life.events, Array.from({ length: 7 }, (_, at) => addDays(monday, at))));
 });
 const badges = computed(() => (several.value ? trainingDays(today.value) : {}));
 const SPAN_DAY = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short" });
@@ -209,14 +224,18 @@ function logPast() {
       </div>
     </div>
 
+    <!-- Life happens: the events on now or coming, above the plans; every plan follows them. -->
+    <LifeCard :today="today" />
+
     <!-- Up next: this week for every plan, then each plan's next workout, soonest first. -->
     <section v-if="upNexts.length" class="card" aria-labelledby="next-title" data-up-next>
       <div class="row thead">
         <h2 id="next-title" class="section-title c2 grow m0">Up next</h2>
         <span v-if="several" class="t-capn c3" data-week-span>{{ weekSpan }}</span>
+        <button type="button" class="btn sm secondary t-label" data-life-open @click="openLife()"><Icon name="cal" :size="14" /> Life happens</button>
       </div>
       <ol v-if="!asker" class="wkstrip" aria-label="This week" data-week>
-        <li v-for="day in week" :key="day.date" class="wkday" :data-state="day.state" :data-date="day.date">
+        <li v-for="day in week" :key="day.date" class="wkday" :data-state="day.state" :data-date="day.date" :data-today="day.date === today || undefined">
           <span class="t-cap c3" aria-hidden="true">{{ day.letter }}</span>
           <span class="wkdisc t-bodys" aria-hidden="true"><Icon v-if="day.state === 'done'" name="check" :size="16" :sw="2.6" /><template v-else>{{ day.number }}</template></span>
           <span v-if="several" class="row wkbadges" aria-hidden="true"><TrainBadge v-for="(item, at) in (badges[day.date] ?? []).slice(0, 2)" :key="at" :kind="item.kind" :state="item.state" /></span>
@@ -227,7 +246,7 @@ function logPast() {
         <UpNextPlan
           v-for="row in upNexts" :key="row.plan.id"
           :plan="row.plan" :next="row.next" :day="row.day" :today="today" :several="several" :week-done="row.weekDone"
-          :asking="asker?.plan.id === row.plan.id" :waiting-on="waitingOn(row.plan.id)"
+          :asking="asker?.plan.id === row.plan.id" :waiting-on="waitingOn(row.plan.id)" :back-day="backDay" :busy-keep="row.busyKeep"
         />
       </ul>
     </section>
@@ -384,7 +403,8 @@ function logPast() {
 .prows > li + li { border-top: 1px solid var(--color-border); }
 .prow { width: 100%; min-height: 56px; gap: var(--space-m); padding: var(--space-s) 0; flex-wrap: nowrap; background: none; border: 0; color: inherit; text-align: left; }
 .startcard > .prow.donerow { border-top: 1px solid var(--color-border); padding: var(--space-s) 0 0; min-height: 0; }
-.thead { gap: var(--space-s); flex-wrap: nowrap; }
+.thead { gap: var(--space-s); flex-wrap: nowrap; align-items: center; }
+.dt-xl .thead { flex-wrap: wrap; }
 .list, :deep(.list) { list-style: none; margin: 0; padding: 0; }
 .hrow {
   width: 100%; min-height: 56px; gap: var(--space-m); padding: var(--space-s) 0; flex-wrap: nowrap;
