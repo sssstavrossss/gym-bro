@@ -129,7 +129,8 @@ public sealed record PeriodInput(
     IReadOnlyList<ReviewFoodDay> Food,
     decimal? AimRateKg,
     ReviewNext? Next,
-    int? Answer);
+    int? Answer,
+    LifeCalendar? Life = null);
 
 /// <summary>
 /// "Did the plan work" for a Cardio or Mobility plan, which has no blocks: every <see cref="ReviewSettings.PeriodWeeks"/>
@@ -148,8 +149,9 @@ public static class PeriodReview
     /// <summary>
     /// A period's facts: its days cut by the plan's start and end, the workouts planned on them (a day of the week
     /// in <paramref name="weekdays"/>, 0 = Monday), and the plan's workouts done or skipped then. Null before it begins.
+    /// Days life makes the plans wait aren't planned, and a Busy week plans only the days it keeps (Life events).
     /// </summary>
-    public static PeriodFacts? Facts(int period, DateOnly start, DateOnly? ended, IReadOnlyList<int> weekdays, IReadOnlyList<PeriodSession> sessions, DateOnly today, TrainingNumbers numbers)
+    public static PeriodFacts? Facts(int period, DateOnly start, DateOnly? ended, IReadOnlyList<int> weekdays, IReadOnlyList<PeriodSession> sessions, DateOnly today, TrainingNumbers numbers, LifeCalendar? life = null, Guid? planId = null)
     {
         var days = 7 * numbers.Review.PeriodWeeks;
         var monday = Origin(start, numbers).AddDays((period - 1) * days);
@@ -162,11 +164,18 @@ public static class PeriodReview
         }
 
         var planned = 0;
+        var weekDays = 0;
         for (var day = from; day <= to; day = day.AddDays(1))
         {
-            if (weekdays.Contains(((int)day.DayOfWeek + 6) % 7))
+            if (weekdays.Contains(((int)day.DayOfWeek + 6) % 7) && life?.Waits(day) != true)
             {
-                planned++;
+                weekDays++;
+            }
+
+            if (day == to || numbers.WeekStart(day.AddDays(1)) != numbers.WeekStart(day))
+            {
+                planned += life?.BusyDays(planId, numbers.WeekStart(day)) is { } busy ? Math.Min(weekDays, busy) : weekDays;
+                weekDays = 0;
             }
         }
 
@@ -199,10 +208,10 @@ public static class PeriodReview
     }
 
     /// <summary>Every period that has begun, first first.</summary>
-    public static IReadOnlyList<PeriodFacts> All(DateOnly start, DateOnly? ended, IReadOnlyList<int> weekdays, IReadOnlyList<PeriodSession> sessions, DateOnly today, TrainingNumbers numbers)
+    public static IReadOnlyList<PeriodFacts> All(DateOnly start, DateOnly? ended, IReadOnlyList<int> weekdays, IReadOnlyList<PeriodSession> sessions, DateOnly today, TrainingNumbers numbers, LifeCalendar? life = null, Guid? planId = null)
     {
         var list = new List<PeriodFacts>();
-        for (var period = 1; Facts(period, start, ended, weekdays, sessions, today, numbers) is { } facts; period++)
+        for (var period = 1; Facts(period, start, ended, weekdays, sessions, today, numbers, life, planId) is { } facts; period++)
         {
             list.Add(facts);
         }
@@ -234,7 +243,7 @@ public static class PeriodReview
                 var planned = 0;
                 for (var day = facts.From; day <= facts.To; day = day.AddDays(1))
                 {
-                    if (((int)day.DayOfWeek + 6) % 7 == weekday)
+                    if (((int)day.DayOfWeek + 6) % 7 == weekday && input.Life?.Waits(day) != true)
                     {
                         planned++;
                     }

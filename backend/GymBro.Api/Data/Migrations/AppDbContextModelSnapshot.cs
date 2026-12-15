@@ -837,6 +837,81 @@ namespace GymBro.Api.Data.Migrations
                     b.ToTable("food_source_credits", (string)null);
                 });
 
+            modelBuilder.Entity("GymBro.Api.Data.LifeEvent", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Answer")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("answer");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.PrimitiveCollection<string[]>("Equipment")
+                        .IsRequired()
+                        .HasColumnType("text[]")
+                        .HasColumnName("equipment");
+
+                    b.Property<DateOnly>("FromDate")
+                        .HasColumnType("date")
+                        .HasColumnName("from_date");
+
+                    b.PrimitiveCollection<string[]>("Joints")
+                        .IsRequired()
+                        .HasColumnType("text[]")
+                        .HasColumnName("joints");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("kind");
+
+                    b.Property<int?>("Minutes")
+                        .HasColumnType("integer")
+                        .HasColumnName("minutes");
+
+                    b.Property<string>("Mode")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("mode");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(280)
+                        .HasColumnType("character varying(280)")
+                        .HasColumnName("note");
+
+                    b.PrimitiveCollection<string[]>("PlanDays")
+                        .IsRequired()
+                        .HasColumnType("text[]")
+                        .HasColumnName("plan_days");
+
+                    b.Property<DateOnly>("ToDate")
+                        .HasColumnType("date")
+                        .HasColumnName("to_date");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<string>("UserId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId", "FromDate");
+
+                    b.ToTable("life_events", (string)null);
+                });
+
             modelBuilder.Entity("GymBro.Api.Data.LogEntry", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1428,6 +1503,10 @@ namespace GymBro.Api.Data.Migrations
                     b.Property<string>("TrainingExperience")
                         .HasColumnType("text")
                         .HasColumnName("training_experience");
+
+                    b.Property<bool?>("TrainingFollowDiet")
+                        .HasColumnType("boolean")
+                        .HasColumnName("training_follow_diet");
 
                     b.PrimitiveCollection<string[]>("TrainingGoEasy")
                         .HasColumnType("text[]")

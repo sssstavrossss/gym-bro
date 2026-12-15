@@ -57,6 +57,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
 
     public DbSet<TrainingPlanEvent> TrainingPlanEvents => Set<TrainingPlanEvent>();
 
+    public DbSet<LifeEvent> LifeEvents => Set<LifeEvent>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         var user = modelBuilder.Entity<AppUser>();
@@ -113,6 +115,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
         profile.Property(p => p.TrainingWarmUp).HasColumnName("training_warm_up");
         profile.Property(p => p.TrainingCoolDown).HasColumnName("training_cool_down");
         profile.Property(p => p.TrainingPriorities).HasColumnName("training_priorities").HasColumnType("text[]");
+        profile.Property(p => p.TrainingFollowDiet).HasColumnName("training_follow_diet");
         profile.Property(p => p.TrainingNumbersHidden).HasColumnName("training_numbers_hidden").HasColumnType("text[]");
         profile.Property(p => p.TrainingNumbersOrder).HasColumnName("training_numbers_order").HasColumnType("text[]");
         profile.Property(p => p.BigThree).HasColumnName("big_three").HasColumnType("text[]");
@@ -805,5 +808,24 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
         planEvent.HasIndex(e => new { e.PlanId, e.On });
         planEvent.HasIndex(e => e.UserId);
         planEvent.HasOne<TrainingPlan>().WithMany().HasForeignKey(e => e.PlanId).OnDelete(DeleteBehavior.Cascade);
+
+        var life = modelBuilder.Entity<LifeEvent>();
+        life.ToTable("life_events");
+        life.HasKey(e => e.Id);
+        life.Property(e => e.Id).HasColumnName("id").ValueGeneratedNever();
+        life.Property(e => e.UserId).HasColumnName("user_id").HasMaxLength(64);
+        life.Property(e => e.Kind).HasColumnName("kind").HasMaxLength(16);
+        life.Property(e => e.FromDate).HasColumnName("from_date");
+        life.Property(e => e.ToDate).HasColumnName("to_date");
+        life.Property(e => e.Mode).HasColumnName("mode").HasMaxLength(16);
+        life.Property(e => e.Equipment).HasColumnName("equipment").HasColumnType("text[]");
+        life.Property(e => e.Minutes).HasColumnName("minutes");
+        life.Property(e => e.Joints).HasColumnName("joints").HasColumnType("text[]");
+        life.Property(e => e.PlanDays).HasColumnName("plan_days").HasColumnType("text[]");
+        life.Property(e => e.Answer).HasColumnName("answer").HasMaxLength(16);
+        life.Property(e => e.Note).HasColumnName("note").HasMaxLength(280);
+        life.Property(e => e.CreatedAt).HasColumnName("created_at");
+        life.Property(e => e.UpdatedAt).HasColumnName("updated_at");
+        life.HasIndex(e => new { e.UserId, e.FromDate });
     }
 }

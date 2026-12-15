@@ -153,6 +153,8 @@ export interface TrainingNumbers {
     stepWeeks: number[];
     easyStepWeeks: number[];
     hardStepWeeks: number[];
+    /** A block that begins on a gain takes the first of these it doesn't have as a step more (Life events). */
+    gainStepWeeks: number[];
     /** About this many sets a week more at each step. */
     stepPerWeek: number;
     /** An exercise's sets before the steps, and after them. */

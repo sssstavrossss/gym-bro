@@ -1,0 +1,339 @@
+using System.Globalization;
+using GymBro.Api.Data;
+using Microsoft.EntityFrameworkCore;
+
+namespace GymBro.Api.Training;
+
+/// <summary>The kinds of life event. "sick" is Not 100% on screen.</summary>
+public static class LifeKinds
+{
+    public const string Away = "away";
+    public const string Sick = "sick";
+    public const string Sore = "sore";
+    public const string Busy = "busy";
+
+    public static readonly IReadOnlyList<string> All = [Away, Sick, Sore, Busy];
+
+    /// <summary>What the person reads for a kind, in messages.</summary>
+    public static string Label(string kind) => kind switch
+    {
+        Away => "Away",
+        Sick => "Not 100%",
+        Sore => "Sore or hurt",
+        _ => "Busy",
+    };
+}
+
+/// <summary>How an event goes: each kind has two ways, but Sore or hurt has none.</summary>
+public static class LifeModes
+{
+    /// <summary>Away with no training: every plan waits.</summary>
+    public const string None = "none";
+
+    /// <summary>Away, training with what's there.</summary>
+    public const string Kit = "kit";
+
+    /// <summary>Not 100%, training lighter.</summary>
+    public const string Lighter = "lighter";
+
+    /// <summary>Not 100%, resting: every plan waits.</summary>
+    public const string Rest = "rest";
+
+    /// <summary>Busy with shorter workouts.</summary>
+    public const string Short = "short";
+
+    /// <summary>Busy with fewer days.</summary>
+    public const string Fewer = "fewer";
+
+    public static IReadOnlyList<string> For(string kind) => kind switch
+    {
+        LifeKinds.Away => [None, Kit],
+        LifeKinds.Sick => [Lighter, Rest],
+        LifeKinds.Busy => [Short, Fewer],
+        _ => [],
+    };
+}
+
+/// <summary>Sore or hurt's answer on its last day.</summary>
+public static class LifeAnswers
+{
+    public const string Yes = "yes";
+    public const string More = "more";
+    public const string Keep = "keep";
+
+    public static readonly IReadOnlyList<string> All = [Yes, More, Keep];
+}
+
+/// <summary>A life event as the app reads it. <see cref="PlanDays"/> is Busy with fewer days: each plan's days that week.</summary>
+public sealed record LifeEntry(
+    Guid Id,
+    string Kind,
+    DateOnly From,
+    DateOnly To,
+    string? Mode,
+    IReadOnlyList<string> Equipment,
+    int? Minutes,
+    IReadOnlyList<string> Joints,
+    IReadOnlyDictionary<Guid, int> PlanDays,
+    string? Answer,
+    string? Note)
+{
+    public static LifeEntry Of(LifeEvent row) => new(
+        row.Id, row.Kind, row.FromDate, row.ToDate, row.Mode, row.Equipment, row.Minutes, row.Joints,
+        LifeEvents.ParseDays(row.PlanDays), row.Answer, row.Note);
+
+    /// <summary>The plans wait on its days: Away with no training, or Not 100% resting.</summary>
+    public bool Waits => (Kind == LifeKinds.Away && Mode == LifeModes.None) || (Kind == LifeKinds.Sick && Mode == LifeModes.Rest);
+
+    public bool Covers(DateOnly day) => From <= day && day <= To;
+}
+
+/// <summary>A life event as the app sends it: every field, each time.</summary>
+public sealed class LifeRequest
+{
+    public string? Kind { get; set; }
+
+    public DateOnly? From { get; set; }
+
+    public DateOnly? To { get; set; }
+
+    public string? Mode { get; set; }
+
+    public List<string>? Equipment { get; set; }
+
+    public int? Minutes { get; set; }
+
+    public List<string>? Joints { get; set; }
+
+    /// <summary>Busy with fewer days: each running plan's days that week.</summary>
+    public Dictionary<Guid, int>? PlanDays { get; set; }
+
+    public string? Note { get; set; }
+}
+
+/// <summary>
+/// Life happens (docs/training.md → Life events): Away, Not 100%, Sore or hurt and Busy sit above the plans, and every
+/// running plan follows them. One of each kind at a time; different kinds stack. On days an event makes the plans
+/// wait (<see cref="LifeEntry.Waits"/>) nothing counts as missed: weeks on plan, This week and the period reviews
+/// count only the days you were there, and a break they explain isn't asked about.
+/// </summary>
+public static class LifeEvents
+{
+    public const string BadKind = "Pick away, sick, sore or busy.";
+    public const string BadDates = "Give a first and a last day, the last on or after the first.";
+    public const string BadMode = "Pick how it goes.";
+    public const string NeedKit = "Pick what's there: at least one kind of kit.";
+    public const string NeedJoints = "Pick at least one joint.";
+    public const string BusyWeek = "Busy is one week: its days have to be inside the same week.";
+    public const string BadPlanDays = "Fewer days: give each running plan from 1 day to one fewer than it has.";
+    public const string BadAnswer = "Answer yes, more or keep.";
+    public const string NotSore = "Only Sore or hurt is asked how it went.";
+
+    public static string TooLong(string kind, int days) => $"{LifeKinds.Label(kind)} runs {days} days at most.";
+
+    public static string TooEarly(int days) => $"An event can start {days} days back at most.";
+
+    public static string TooFar(int days) => $"An event can start {days} days ahead at most.";
+
+    public static string BadMinutes(LifeSettings settings) => $"Minutes are {settings.MinMinutes} to {settings.MaxMinutes}.";
+
+    public static string NoteTooLong(LifeSettings settings) => $"Keep the note to {settings.NoteMax} characters.";
+
+    public static string Overlap(string kind) => $"You already have {LifeKinds.Label(kind)} on some of those days: change that one instead.";
+
+    /// <summary>
+    /// Checks what the app sends against <paramref name="today"/> and the running plans' days a week (for Busy with
+    /// fewer days), or returns the first thing wrong. Fields a kind doesn't use are dropped.
+    /// </summary>
+    public static (LifeEntry? Entry, string? Error) Check(LifeRequest request, DateOnly today, IReadOnlyDictionary<Guid, int> planDays, LifeSettings settings, Guid? id = null)
+    {
+        var kind = request.Kind?.Trim();
+        if (kind is null || !LifeKinds.All.Contains(kind))
+        {
+            return (null, BadKind);
+        }
+
+        if (request.From is not { } from || request.To is not { } to || to < from)
+        {
+            return (null, BadDates);
+        }
+
+        if (from < today.AddDays(-settings.PastDays))
+        {
+            return (null, TooEarly(settings.PastDays));
+        }
+
+        if (from > today.AddDays(settings.AheadDays))
+        {
+            return (null, TooFar(settings.AheadDays));
+        }
+
+        var max = settings.MaxDays.GetValueOrDefault(kind, settings.MaxDays.Values.Max());
+        if (to.DayNumber - from.DayNumber + 1 > max)
+        {
+            return (null, TooLong(kind, max));
+        }
+
+        var modes = LifeModes.For(kind);
+        var mode = modes.Count == 0 ? null : request.Mode?.Trim();
+        if (modes.Count > 0 && (mode is null || !modes.Contains(mode)))
+        {
+            return (null, BadMode);
+        }
+
+        IReadOnlyList<string> equipment = [];
+        int? minutes = null;
+        IReadOnlyList<string> joints = [];
+        IReadOnlyDictionary<Guid, int> days = new Dictionary<Guid, int>();
+        if (mode is LifeModes.Kit)
+        {
+            equipment = [.. (request.Equipment ?? []).Select(item => item.Trim()).Distinct()];
+            if (equipment.Count == 0 || equipment.Any(item => !EquipmentPresets.Holds.ContainsKey(item)))
+            {
+                return (null, NeedKit);
+            }
+        }
+
+        if (mode is LifeModes.Kit or LifeModes.Short)
+        {
+            if (request.Minutes is not { } given || given < settings.MinMinutes || given > settings.MaxMinutes)
+            {
+                return (null, BadMinutes(settings));
+            }
+
+            minutes = given;
+        }
+
+        if (kind == LifeKinds.Sore)
+        {
+            joints = [.. Joints.All.Where(joint => request.Joints?.Contains(joint) == true)];
+            if (joints.Count == 0)
+            {
+                return (null, NeedJoints);
+            }
+        }
+
+        if (kind == LifeKinds.Busy && TrainingNumbers.Current.WeekStart(from) != TrainingNumbers.Current.WeekStart(to))
+        {
+            return (null, BusyWeek);
+        }
+
+        if (mode is LifeModes.Fewer)
+        {
+            // Every running plan with more than one day says how many it keeps; nothing else is taken.
+            var asked = request.PlanDays ?? [];
+            var fewer = planDays.Where(plan => plan.Value > 1).ToList();
+            if (fewer.Count == 0 || asked.Keys.Any(plan => !planDays.ContainsKey(plan))
+                || fewer.Any(plan => !asked.TryGetValue(plan.Key, out var keep) || keep < 1 || keep >= plan.Value))
+            {
+                return (null, BadPlanDays);
+            }
+
+            days = fewer.ToDictionary(plan => plan.Key, plan => asked[plan.Key]);
+        }
+
+        var note = string.IsNullOrWhiteSpace(request.Note) ? null : request.Note.Trim();
+        if (note is not null && note.Length > settings.NoteMax)
+        {
+            return (null, NoteTooLong(settings));
+        }
+
+        return (new LifeEntry(id ?? Guid.NewGuid(), kind, from, to, mode, equipment, minutes, joints, days, null, note), null);
+    }
+
+    /// <summary>One of each kind at a time: true when <paramref name="entry"/> shares a day with another of its kind.</summary>
+    public static bool Overlaps(LifeEntry entry, IEnumerable<LifeEntry> others) =>
+        others.Any(other => other.Id != entry.Id && other.Kind == entry.Kind && other.From <= entry.To && entry.From <= other.To);
+
+    /// <summary>
+    /// Ending it today (End, I'm back, I'm better): its last day becomes yesterday. One that hasn't begun, or began
+    /// today, goes (null): Cancel, or nothing happened. One already over stays as it is.
+    /// </summary>
+    public static DateOnly? EndedTo(LifeEntry entry, DateOnly today)
+    {
+        if (entry.To < today)
+        {
+            return entry.To;
+        }
+
+        var yesterday = today.AddDays(-1);
+        return yesterday < entry.From ? null : yesterday;
+    }
+
+    public static void Apply(LifeEntry entry, LifeEvent row)
+    {
+        row.Kind = entry.Kind;
+        row.FromDate = entry.From;
+        row.ToDate = entry.To;
+        row.Mode = entry.Mode;
+        row.Equipment = [.. entry.Equipment];
+        row.Minutes = entry.Minutes;
+        row.Joints = [.. entry.Joints];
+        row.PlanDays = [.. entry.PlanDays.Select(pair => $"{pair.Key}={pair.Value.ToString(CultureInfo.InvariantCulture)}")];
+        row.Note = entry.Note;
+    }
+
+    /// <summary>"plan-id=2" pairs, as stored; a pair that doesn't read is left out.</summary>
+    public static IReadOnlyDictionary<Guid, int> ParseDays(IEnumerable<string>? pairs)
+    {
+        var days = new Dictionary<Guid, int>();
+        foreach (var pair in pairs ?? [])
+        {
+            var at = pair.IndexOf('=');
+            if (at > 0 && Guid.TryParse(pair[..at], out var plan) && int.TryParse(pair[(at + 1)..], NumberStyles.Integer, CultureInfo.InvariantCulture, out var count))
+            {
+                days[plan] = count;
+            }
+        }
+
+        return days;
+    }
+}
+
+/// <summary>
+/// The person's life events as the counting reads them: which days the plans wait, how many days a plan keeps in a
+/// Busy week, and how much of a break was told about. <see cref="None"/> changes nothing.
+/// </summary>
+public sealed class LifeCalendar(IEnumerable<LifeEntry> events)
+{
+    public static readonly LifeCalendar None = new([]);
+
+    /// <summary>The person's life events, every one: a few a year.</summary>
+    public static async Task<LifeCalendar> ReadAsync(AppDbContext db, string userId, CancellationToken cancellationToken) =>
+        new((await db.LifeEvents.AsNoTracking().Where(row => row.UserId == userId).ToListAsync(cancellationToken)).Select(LifeEntry.Of));
+
+    public IReadOnlyList<LifeEntry> Events { get; } = [.. events];
+
+    /// <summary>The plans wait on this day (<see cref="LifeEntry.Waits"/>): it isn't one of their days.</summary>
+    public bool Waits(DateOnly day) => Events.Any(entry => entry.Waits && entry.Covers(day));
+
+    /// <summary>The days <paramref name="planId"/> keeps in the week from <paramref name="weekStart"/>, when Busy with fewer days falls in it.</summary>
+    public int? BusyDays(Guid? planId, DateOnly weekStart)
+    {
+        if (planId is not { } id)
+        {
+            return null;
+        }
+
+        var weekEnd = weekStart.AddDays(6);
+        return Events
+            .Where(entry => entry.Kind == LifeKinds.Busy && entry.Mode == LifeModes.Fewer && entry.From <= weekEnd && weekStart <= entry.To)
+            .Select(entry => entry.PlanDays.TryGetValue(id, out var days) ? days : (int?)null)
+            .FirstOrDefault(days => days is not null);
+    }
+
+    /// <summary>The days from <paramref name="from"/> to <paramref name="to"/> an Away or a Not 100% covers: a break the person told about.</summary>
+    public int Told(DateOnly from, DateOnly to)
+    {
+        var told = 0;
+        for (var day = from; day <= to; day = day.AddDays(1))
+        {
+            if (Events.Any(entry => entry.Kind is LifeKinds.Away or LifeKinds.Sick && entry.Covers(day)))
+            {
+                told++;
+            }
+        }
+
+        return told;
+    }
+}

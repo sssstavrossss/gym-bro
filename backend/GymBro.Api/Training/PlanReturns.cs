@@ -34,6 +34,12 @@ public static class PlanReturns
         return days >= settings.AwayDays ? days : null;
     }
 
+    /// <summary>
+    /// A break the person told about (docs/training.md → Life events): with the days an Away or a Not 100% covered
+    /// left out, what's left is short of a break. Up next doesn't ask; the plan picks up where it was.
+    /// </summary>
+    public static bool Told(int days, int told, EaseBackSettings settings) => told > 0 && days - told < settings.AwayDays;
+
     /// <summary>The answer given for this break, or null when it was given for an earlier one (or never).</summary>
     public static string? ChoiceFor(DateOnly? answeredOn, string? choice, DateOnly lastWorkout) =>
         answeredOn > lastWorkout ? choice : null;
