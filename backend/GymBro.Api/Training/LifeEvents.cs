@@ -308,6 +308,8 @@ public static class LifeEvents
         row.Joints = [.. entry.Joints];
         row.PlanDays = [.. entry.PlanDays.Select(pair => $"{pair.Key}={pair.Value.ToString(CultureInfo.InvariantCulture)}")];
         row.Note = entry.Note;
+        // Saved again (Change, or Undo of Better now or an answer), a Sore or hurt asks again on its last day.
+        row.Answer = null;
     }
 
     /// <summary>"plan-id=2" pairs, as stored; a pair that doesn't read is left out.</summary>

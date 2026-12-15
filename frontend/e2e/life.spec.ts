@@ -51,10 +51,12 @@ async function settled(sheet: Locator) {
 }
 
 async function events(page: Page, oid: string) {
-  return (await (await page.request.get("/api/life", { headers: headers(oid) })).json()).events as { kind: string; from: string; to: string; mode: string; note: string | null; minutes: number | null }[];
+  return (await (await page.request.get("/api/life", { headers: headers(oid) })).json()).events as {
+    kind: string; from: string; to: string; mode: string; note: string | null; minutes: number | null; equipment: string[]; joints: string[]; answer: string | null;
+  }[];
 }
 
-async function openKind(page: Page, kind: "away" | "sick" | "busy", title: string): Promise<Locator> {
+async function openKind(page: Page, kind: "away" | "sick" | "sore" | "busy", title: string): Promise<Locator> {
   await page.locator("[data-life-open]").click();
   const pick = page.getByRole("dialog", { name: "Life happens" });
   await settled(pick);
@@ -189,4 +191,109 @@ test("Growth follows your diet: on by default, a switch in Your training", async
   await toggle.click();
   await expect(toggle).toHaveAttribute("aria-checked", "false");
   await expect.poll(async () => (await (await page.request.get("/api/profile", { headers: headers(oid) })).json()).profile.training.followDiet).toBe(false);
+});
+
+test("Away with what's there: the kit and minutes remake each workout, and Up next says so", async ({ page }) => {
+  await page.goto("/");
+  const { oid, today } = await setup(page);
+  await page.goto("/train");
+
+  const sheet = await openKind(page, "away", "Away");
+  await sheet.getByRole("radio", { name: "Train with what's there" }).click();
+  // Body weight to start; at least one stays on.
+  await expect(sheet.locator('[data-life-kit="bodyweight"]')).toHaveAttribute("aria-pressed", "true");
+  await sheet.locator('[data-life-kit="bodyweight"]').click();
+  await expect(sheet.locator('[data-life-kit="bodyweight"]')).toHaveAttribute("aria-pressed", "true");
+  await sheet.locator('[data-life-kit="dumbbells"]').click();
+  await expect(sheet.locator("[data-life-away-minutes]")).toHaveText("40 min");
+  await expect(sheet.locator("[data-life-changes]")).toContainText("→ Dumbbell Bench Press");
+  await expect(sheet.locator("[data-life-changes]")).toContainText(/~\d+ → ~(40|35|30) min/);
+  await sheet.locator("[data-life-save]").click();
+  await expect(sheet).toBeHidden();
+  await expect.poll(async () => (await events(page, oid)).map((event) => [event.kind, event.from, event.mode, event.equipment, event.minutes]))
+    .toEqual([["away", today, "kit", ["dumbbells", "bodyweight"], 40]]);
+
+  const card = page.locator("[data-life-card]");
+  await expect(card).toContainText("Training with dumbbells and body weight · 40 min");
+  // The plans don't wait: Up next is the workout remade for the kit.
+  await expect(page.locator("[data-up-next-start]").first()).toHaveText(/Start/);
+  await expect(page.locator("[data-next-line]").first()).toContainText("with what's there");
+});
+
+test("Sore or hurt: the swaps, Up next easy on it, and Change opens it again", async ({ page }) => {
+  await page.goto("/");
+  const { oid, today } = await setup(page);
+  await page.goto("/train");
+
+  const sheet = await openKind(page, "sore", "Sore or hurt");
+  await expect(sheet.locator("[data-life-save]")).toHaveText("Pick where");
+  await expect(sheet.locator("[data-life-save]")).toBeDisabled();
+  await expect(sheet.locator("[data-life-note]")).not.toBeFocused();
+  await sheet.locator('[data-life-joint="shoulders"]').click();
+  await expect(sheet.locator("[data-life-save]")).toHaveText("Easy on shoulders, 2 weeks");
+  await expect(sheet.locator("[data-life-changes]")).toContainText("Upper A");
+  await expect(sheet.locator("[data-life-changes]")).toContainText("− ");
+  await sheet.locator("[data-life-save]").click();
+  await expect(sheet).toBeHidden();
+  await expect(page.locator(".toast").filter({ hasText: "Going easy on shoulders" })).toBeVisible();
+  await expect.poll(async () => (await events(page, oid)).map((event) => [event.kind, event.from, event.to, event.joints]))
+    .toEqual([["sore", today, addDays(today, 13), ["shoulders"]]]);
+
+  const card = page.locator("[data-life-card]");
+  await expect(card.locator("[data-life-title]")).toContainText("Easy on shoulders · until ");
+  await expect(card.locator("[data-life-end]")).toHaveText("Better now");
+  await expect(page.locator("[data-next-line]").first()).toContainText("easy on shoulders");
+
+  await card.locator("[data-life-change]").click();
+  const again = page.getByRole("dialog", { name: "Sore or hurt" });
+  await settled(again);
+  await expect(again.locator('[data-life-joint="shoulders"]')).toHaveAttribute("aria-pressed", "true");
+  await expect(again.locator("[data-life-save]")).toHaveText("Save · Easy on shoulders, 2 weeks");
+});
+
+test("Shoulders better? A week more, then Better now: back in, lighter for a week, with Undo", async ({ page }) => {
+  await page.goto("/");
+  const { oid, today } = await setup(page);
+  const made = await page.request.post("/api/life", { headers: headers(oid), data: { kind: "sore", from: addDays(today, -13), to: today, joints: ["shoulders"], note: null } });
+  expect(made.ok(), await made.text()).toBeTruthy();
+  await page.goto("/train");
+
+  const card = page.locator("[data-life-card]");
+  await expect(card.locator("[data-life-title]")).toHaveText("Shoulders better?");
+  await expect(card).toContainText("Two weeks of going easy end today.");
+  await card.locator('[data-life-answer="more"]').click();
+  await expect(page.locator(".toast").filter({ hasText: "A week more, until" })).toBeVisible();
+  await expect.poll(async () => (await events(page, oid)).map((event) => [event.to, event.answer])).toEqual([[addDays(today, 7), null]]);
+  await expect(card.locator("[data-life-end]")).toHaveText("Better now");
+
+  await card.locator("[data-life-end]").click();
+  const toast = page.locator(".toast").filter({ hasText: "Shoulders back in, lighter for a week" });
+  await expect(toast).toBeVisible();
+  await expect.poll(async () => (await events(page, oid)).map((event) => [event.to, event.answer])).toEqual([[addDays(today, -1), "yes"]]);
+  await expect(card).toBeHidden();
+  await expect(page.locator("[data-next-line]").first()).toContainText("lighter, back in");
+
+  // Undo: as it was, and it asks again on its last day.
+  await toast.getByRole("button", { name: "Undo" }).click();
+  await expect.poll(async () => (await events(page, oid)).map((event) => [event.to, event.answer])).toEqual([[addDays(today, 7), null]]);
+  await expect(card.locator("[data-life-end]")).toHaveText("Better now");
+});
+
+test("Knees better? Go easy for good adds them to Your training, and the swaps stay until Update plan", async ({ page }) => {
+  await page.goto("/");
+  const { oid, today } = await setup(page);
+  const made = await page.request.post("/api/life", { headers: headers(oid), data: { kind: "sore", from: addDays(today, -27), to: addDays(today, -1), joints: ["knees"], note: null } });
+  expect(made.ok(), await made.text()).toBeTruthy();
+  await page.goto("/train");
+
+  const card = page.locator("[data-life-card]");
+  await expect(card.locator("[data-life-title]")).toHaveText("Knees better?");
+  await expect(card).toContainText("Four weeks of going easy ended");
+  await expect(card).toContainText("If it isn't better, see a doctor or physio.");
+  await card.locator('[data-life-answer="keep"]').click();
+  await expect(page.locator(".toast").filter({ hasText: "Knees added to Go easy on" })).toBeVisible();
+  await expect.poll(async () => (await (await page.request.get("/api/profile", { headers: headers(oid) })).json()).profile.training?.goEasy).toEqual(["knees"]);
+  await expect(card).toBeHidden();
+  await expect(page.locator("[data-training-behind]")).toContainText("Until you update it, the swaps for your knees stay.");
+  await expect(page.locator("[data-training-update]")).toHaveText("Update plan");
 });

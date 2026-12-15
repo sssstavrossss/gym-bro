@@ -193,6 +193,18 @@ export interface TrainingNumbers {
     minuteStep: number;
     /** The first workout back after resting is lighter, if it comes within this many days of the rest's end. */
     restBackDays: number;
+    /** Away with what's there starts with this kit (Your training's presets). */
+    awayKit: string[];
+    /** Sore or hurt asks "Better?" from its last day for this many days, until answered. */
+    askDays: number;
+    /** After it, what it swapped is lighter for this many days. */
+    easeDays: number;
+    /** A week more adds this many days. */
+    moreDays: number;
+    /** From this many days of going easy, the question says to see a doctor or physio. */
+    seeDays: number;
+    /** Sore joints that put runs on the bike. */
+    bikeFor: string[];
   };
   review: {
     /** A lift up by this share or more, first weeks to last. */

@@ -138,6 +138,42 @@ export interface Plan {
   unmet?: string[];
   /** What the diet did to this block's steps (docs/training.md → Life events): a cut held them, a gain added one. */
   diet?: "cut" | "bulk" | null;
+  /** Away with what's there and Sore or hurt (docs/training.md → Life events): its spans from today on. Absent from an older server. */
+  life?: LifeSpan[];
+  /** What a Sore or hurt swapped, lighter for the week after it ends. */
+  lifeEase?: LifeEase[];
+}
+
+/** One exercise a life event swapped: `to` null when it's left out. */
+export interface LifeSwap {
+  from: string;
+  to: string | null;
+}
+
+/** A workout as a life event remakes it (server `LifeWorkouts.Remake`); `bike` is a run logged as a session, on the bike. */
+export interface LifeWorkout {
+  id: string;
+  minutes: number;
+  exercises: PlanExercise[];
+  swaps: LifeSwap[];
+  bike?: boolean;
+}
+
+/** Days with the same Away with what's there (`equipment`, `minutes`) and the same sore `joints`, with the workouts that change. */
+export interface LifeSpan {
+  from: string;
+  to: string;
+  equipment: EquipmentPreset[];
+  minutes: number | null;
+  joints: Joint[];
+  workouts: LifeWorkout[];
+}
+
+/** The exercises a Sore or hurt swapped out, lighter from `from` to `to`. */
+export interface LifeEase {
+  from: string;
+  to: string;
+  exercises: string[];
 }
 
 /** How to go on after a break, as the server keeps it. */
@@ -486,7 +522,19 @@ export interface UpNext {
    * What a life event made of it (lib/life.ts `lifeNext`): lighter, weights kept, while Not 100% ("sick") or on the
    * first workout back after resting ("rested"); shorter on a busy week, with the exercises it dropped.
    */
-  life?: { lighter: "sick" | "rested" | null; busy: boolean; dropped: string[] };
+  life?: {
+    lighter: "sick" | "rested" | null;
+    busy: boolean;
+    dropped: string[];
+    /** Away with what's there: remade for the kit, and fitted to its minutes. */
+    kit?: boolean;
+    /** Sore or hurt: the joints it goes easy on. */
+    joints?: string[];
+    /** A run logged as a session, on the bike. */
+    bike?: boolean;
+    /** Back in after a Sore or hurt: these exercises are lighter (a third fewer sets, more reps in reserve). */
+    eased?: string[];
+  };
 }
 
 /**
@@ -636,10 +684,12 @@ export function nextLine(next: UpNext): string {
 
 /** An exercise's target for this session. */
 export function targetOf(exercise: PlanExercise, next: Pick<UpNext, "rir"> & Partial<Pick<UpNext, "easing" | "lighter" | "life">>): PlanTarget {
+  const eased = !!next.life?.eased?.includes(exercise.exerciseId);
   return {
     repMin: exercise.repMin, repMax: exercise.repMax, seconds: exercise.seconds, metres: exercise.metres ?? null,
-    rir: next.rir, restSeconds: exercise.restSeconds, easing: next.easing ?? false,
-    ...(next.lighter || next.life?.lighter ? { lighter: true } : {}),
+    // Back in after a Sore or hurt, the exercises it swapped are lighter, as Not 100% is.
+    rir: next.rir + (eased ? NUMBERS.life.lighterRir : 0), restSeconds: exercise.restSeconds, easing: next.easing ?? false,
+    ...(next.lighter || next.life?.lighter || eased ? { lighter: true } : {}),
     ...(exercise.superset || exercise.format ? { circuit: true } : {}),
   };
 }

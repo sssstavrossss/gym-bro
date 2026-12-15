@@ -10,8 +10,8 @@ import type { LookupStatus } from "./lib/barcode";
 import type { ExerciseItem, ExerciseMeasure } from "./lib/exercises";
 import type { Estimate, ExerciseRecords } from "./lib/records";
 import type { RecordKind } from "./lib/trainingNumbers";
-import type { Plan, PlanAnswers, PlanExercise, PlanPreview, PlanReturn } from "./lib/plan";
-import type { LifeBody, LifeEntry } from "./lib/life";
+import type { LifeWorkout, Plan, PlanAnswers, PlanExercise, PlanPreview, PlanReturn } from "./lib/plan";
+import type { LifeBody, LifeEntry, SoreAnswer } from "./lib/life";
 import type { AnyReview } from "./lib/periodReview";
 import type { PastPlan, PlanHistory } from "./lib/planHistory";
 import type { ReviewSwaps, SwapPick } from "./lib/swaps";
@@ -2126,4 +2126,23 @@ export async function endLife(id: string): Promise<LifeEntry[]> {
 
 export async function deleteLife(id: string): Promise<LifeEntry[]> {
   return lifeList(await request(`/api/life/${encodeURIComponent(id)}`, { method: "DELETE" }));
+}
+
+/** Sore or hurt's question: yes, back in; a week more; or Go easy for good (its joints join Your training's Go easy on). */
+export async function answerLife(id: string, answer: SoreAnswer): Promise<LifeEntry[]> {
+  return lifeList(await request(`/api/life/${encodeURIComponent(id)}/answer`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ answer }),
+  }));
+}
+
+/** What an event would change in each running plan, before it's saved: the workouts it remakes. */
+export async function previewLife(body: LifeBody): Promise<{ planId: string; workouts: LifeWorkout[] }[]> {
+  const response = await request("/api/life/preview", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  return (await jsonOrThrow<{ plans: { planId: string; workouts: LifeWorkout[] }[] }>(response)).plans;
 }

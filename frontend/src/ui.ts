@@ -13,6 +13,9 @@ import { emptySelection, type Selection } from "./lib/selection";
 import { TOAST_LIFE, TOAST_SHORT, enqueue, frontTimer, toastLife, type QueuedToast, type ToastAction, type ToastMerge } from "./lib/toastQueue";
 import { deviceTimeZone } from "./state/profile";
 
+/** Life happens' screens, one per kind. */
+export type LifeView = "away" | "sick" | "sore" | "busy";
+
 /** Add food tabs. Describe shows only when the server can describe meals. */
 export type FoodTab = "search" | "describe" | "quick";
 
@@ -108,7 +111,7 @@ export const ui = reactive({
    * Life happens (components/LifeSheet.vue): the screen open (the kinds to pick from, or one kind's), the event it
    * changes (null: a new one), and whether it came from the kinds, so ‹ goes back there.
    */
-  life: { view: "pick", id: null, fromPick: false } as { view: "pick" | "away" | "sick" | "busy"; id: string | null; fromPick: boolean },
+  life: { view: "pick", id: null, fromPick: false } as { view: "pick" | LifeView; id: string | null; fromPick: boolean },
   /** The plan workout open in the editor (components/PlanWorkoutSheet.vue). */
   planWorkoutId: null as string | null,
   /** The plan open in its sheet (components/PlanViewSheet.vue): an active or past plan's id (null: the first active plan). */
@@ -409,13 +412,13 @@ export function closeImport(): void {
 }
 
 /** Life happens: its kinds (no `view`), one kind's screen for a new event, or an event to change (`id`). */
-export function openLife(view: "pick" | "away" | "sick" | "busy" = "pick", id: string | null = null): void {
+export function openLife(view: "pick" | LifeView = "pick", id: string | null = null): void {
   ui.life = { view, id, fromPick: false };
   ui.sheet = "life";
 }
 
 /** From Life happens' kinds to one of them; ‹ comes back. */
-export function pickLife(view: "away" | "sick" | "busy"): void {
+export function pickLife(view: LifeView): void {
   ui.life = { view, id: null, fromPick: true };
 }
 

@@ -138,7 +138,7 @@ function start(item: PlanToday) {
         <span class="tdisc" aria-hidden="true"><Icon :name="KIND_ICONS[planBadgeKind(item.kind)]" :size="18" :sw="2.2" /></span>
         <span class="col grow ttext">
           <span class="t-bodys">{{ item.next.workout.name }}</span>
-          <span class="t-capn c2">{{ item.session ? sessionLine(item.next.workout) : emptyScratch(item.kind, item.next.workout) ? usualLine(item.next.workout) : `${workoutLine(item.next.workout)}${lifeTag(item.next)}` }}</span>
+          <span class="t-capn c2">{{ item.session ? `${sessionLine(item.next.workout)}${lifeTag(item.next)}` : emptyScratch(item.kind, item.next.workout) ? usualLine(item.next.workout) : `${workoutLine(item.next.workout)}${lifeTag(item.next)}` }}</span>
           <span class="t-capn c2">{{ several ? `${item.name} · ` : "" }}{{ item.place }}</span>
         </span>
         <button v-if="item.session" type="button" class="btn sm primary t-label" :aria-label="`Log ${item.next.workout.name}`" data-today-log @click="start(item)"><Icon name="check" :size="14" /> Log it</button>
