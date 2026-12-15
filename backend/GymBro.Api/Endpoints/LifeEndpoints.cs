@@ -18,6 +18,8 @@ public static class LifeEndpoints
         api.MapPost("/life", Post);
         api.MapPut("/life/{id:guid}", Put);
         api.MapPost("/life/{id:guid}/end", End);
+        api.MapPost("/life/{id:guid}/answer", Answer);
+        api.MapPost("/life/preview", Preview);
         api.MapDelete("/life/{id:guid}", Delete);
         return api;
     }
@@ -111,6 +113,12 @@ public static class LifeEndpoints
         var today = await ProgressEndpoints.TodayAsync(userId, db, clock, cancellationToken);
         if (LifeEvents.EndedTo(LifeEntry.Of(row), today) is { } to)
         {
+            // Sore or hurt ended early (Better now) is better: it isn't asked, and what it swapped comes back lighter.
+            if (row.Kind == LifeKinds.Sore && row.ToDate >= today)
+            {
+                row.Answer = LifeAnswers.Yes;
+            }
+
             row.ToDate = to;
             row.UpdatedAt = clock.GetUtcNow();
         }
@@ -121,6 +129,90 @@ public static class LifeEndpoints
 
         await db.SaveChangesAsync(cancellationToken);
         return Results.Ok(await ListAsync(db, userId, cancellationToken));
+    }
+
+    /// <summary>
+    /// Sore or hurt's question on its last day (<see cref="LifeEvents.Answered"/>): yes, back in (it ends, and what it
+    /// swapped comes back lighter), a week more, or Go easy for good (it ends, and the joints join Your training's Go
+    /// easy on; the swaps stay until the plan goes easy on them itself).
+    /// </summary>
+    private static async Task<IResult> Answer(ClaimsPrincipal principal, Guid id, LifeAnswerRequest request, AppDbContext db, TimeProvider clock, CancellationToken cancellationToken)
+    {
+        if (Caller.MissingOid(principal) is { } denied)
+        {
+            return denied;
+        }
+
+        var userId = Caller.Id(principal);
+        var row = await db.LifeEvents.FirstOrDefaultAsync(item => item.Id == id && item.UserId == userId, cancellationToken);
+        if (row is null)
+        {
+            return Results.NotFound();
+        }
+
+        var today = await ProgressEndpoints.TodayAsync(userId, db, clock, cancellationToken);
+        var (answered, error) = LifeEvents.Answered(LifeEntry.Of(row), request.Answer, today, TrainingNumbers.Current.Life);
+        if (answered is null)
+        {
+            return ApiResults.Error(error!);
+        }
+
+        row.ToDate = answered.To;
+        row.Answer = answered.Answer;
+        row.UpdatedAt = clock.GetUtcNow();
+        if (answered.Answer == LifeAnswers.Keep && await db.Profiles.FirstOrDefaultAsync(item => item.UserId == userId, cancellationToken) is { } profile)
+        {
+            // Your training as it is, or the first running plan's answers until it's saved, with the joints added.
+            var training = TrainingSettings.Of(profile);
+            if (training is null && await db.TrainingPlans.AsNoTracking().Active().Where(plan => plan.UserId == userId && plan.Kind != PlanKinds.Cardio && plan.Kind != PlanKinds.Mobility)
+                    .OrderBy(plan => plan.CreatedAt).FirstOrDefaultAsync(cancellationToken) is { } first)
+            {
+                training = TrainingSettings.From(PlanRules.AnswersOf(first));
+            }
+
+            if (training is not null)
+            {
+                var goEasy = Joints.All.Where(joint => training.GoEasy.Contains(joint) || answered.Joints.Contains(joint)).ToList();
+                (training with { GoEasy = goEasy }).SaveTo(profile);
+            }
+        }
+
+        await db.SaveChangesAsync(cancellationToken);
+        return Results.Ok(await ListAsync(db, userId, cancellationToken));
+    }
+
+    /// <summary>
+    /// What an Away with what's there or a Sore or hurt would do to each running plan before it's saved: the
+    /// workouts that change, as <see cref="LifeWorkouts.Remake"/> makes them.
+    /// </summary>
+    private static async Task<IResult> Preview(ClaimsPrincipal principal, LifeRequest request, AppDbContext db, TimeProvider clock, CancellationToken cancellationToken)
+    {
+        if (Caller.MissingOid(principal) is { } denied)
+        {
+            return denied;
+        }
+
+        var userId = Caller.Id(principal);
+        var today = await ProgressEndpoints.TodayAsync(userId, db, clock, cancellationToken);
+        var plans = await db.TrainingPlans.AsNoTracking().Active().Where(plan => plan.UserId == userId).OrderBy(plan => plan.CreatedAt).ToListAsync(cancellationToken);
+        var (entry, error) = LifeEvents.Check(request, today, plans.ToDictionary(plan => plan.Id, plan => plan.Weekdays.Distinct().Count()), TrainingNumbers.Current.Life);
+        if (entry is null)
+        {
+            return ApiResults.Error(error!);
+        }
+
+        var kit = entry.Mode == LifeModes.Kit ? EquipmentPresets.KitOf(entry.Equipment) : null;
+        var library = ExerciseCatalog.Current;
+        var previews = plans.Select(plan =>
+        {
+            var answers = PlanRules.AnswersOf(plan);
+            var joints = entry.Joints.Where(joint => !answers.GoEasy.Contains(joint)).ToList();
+            var workouts = kit is null && joints.Count == 0
+                ? []
+                : PlanWorkouts.Parse(plan.Workouts).Select(workout => LifeWorkouts.Remake(workout, plan.Kind, answers, kit, joints, library, TrainingNumbers.Current.Life)).OfType<LifeWorkout>().ToList();
+            return new LifePreview(plan.Id, workouts);
+        }).ToList();
+        return Results.Ok(new LifePreviews(previews));
     }
 
     private static async Task<IResult> Delete(ClaimsPrincipal principal, Guid id, AppDbContext db, CancellationToken cancellationToken)
@@ -141,3 +233,11 @@ public static class LifeEndpoints
 
 /// <summary>Every life event, oldest first.</summary>
 public sealed record LifeList(IReadOnlyList<LifeEntry> Events);
+
+/// <summary>Sore or hurt's answer: yes, more or keep.</summary>
+public sealed record LifeAnswerRequest(string? Answer);
+
+/// <summary>A running plan's workouts as an event would remake them: only the ones that change.</summary>
+public sealed record LifePreview(Guid PlanId, IReadOnlyList<LifeWorkout> Workouts);
+
+public sealed record LifePreviews(IReadOnlyList<LifePreview> Plans);

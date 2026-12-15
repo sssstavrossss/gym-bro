@@ -111,7 +111,12 @@ public sealed record ReviewSettings(
 /// <summary>
 /// Life events (docs/training.md → Life events): the most days each kind can run (<see cref="MaxDays"/>, by kind), how
 /// far back one can start (<see cref="PastDays"/>, to tell the plans about days already gone) and ahead (<see cref="AheadDays"/>),
-/// the note's length, and the minutes Away with kit or Busy with shorter workouts can have.
+/// the note's length, and the minutes Away with kit or Busy with shorter workouts can have. Sore or hurt: it's asked
+/// how it went for <see cref="AskDays"/> after its last day, the exercises it swapped come back lighter for
+/// <see cref="EaseDays"/>, and A week more adds <see cref="MoreDays"/>. A squat or lunge it can't swap for the same
+/// movement takes one of <see cref="StandIns"/> (by slot), and for <see cref="BikeFor"/> the <see cref="Runs"/> (a
+/// session-logged Cardio workout named with one of <see cref="RunWords"/>) go on <see cref="Bike"/>. Away with no bar
+/// to hang from, a library exercise named with one of <see cref="BarWords"/> (a V-bar pull-up) isn't there.
 /// </summary>
 public sealed record LifeSettings(
     IReadOnlyDictionary<string, int> MaxDays,
@@ -119,7 +124,16 @@ public sealed record LifeSettings(
     int AheadDays,
     int NoteMax,
     int MinMinutes,
-    int MaxMinutes);
+    int MaxMinutes,
+    int AskDays,
+    int EaseDays,
+    int MoreDays,
+    IReadOnlyDictionary<string, IReadOnlyList<string>> StandIns,
+    IReadOnlyList<string> BikeFor,
+    IReadOnlyList<string> Runs,
+    IReadOnlyList<string> RunWords,
+    string Bike,
+    IReadOnlyList<string> BarWords);
 
 /// <summary>A priority you can pick and the grid's muscles it stands for, or for a group or an area, its priority muscles.</summary>
 public sealed record PriorityPick(string Id, IReadOnlyList<string> Muscles);

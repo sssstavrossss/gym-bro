@@ -38,7 +38,9 @@ public sealed record PlanView(
     IReadOnlyList<string>? Priorities = null,
     IReadOnlyList<int>? StepWeeks = null,
     IReadOnlyList<string>? Unmet = null,
-    string? Diet = null);
+    string? Diet = null,
+    IReadOnlyList<LifeSpan>? Life = null,
+    IReadOnlyList<LifeEase>? LifeEase = null);
 
 /// <summary>
 /// An ended plan under Past plans: what it was, how long it ran, how much was done and skipped from it, and for one
@@ -1197,6 +1199,11 @@ public static class PlanEndpoints
         // …and the diet: steps hold on a cut and take one more on a gain (Life events), when Growth follows your diet.
         var diet = plan.Priorities.Length == 0 ? null : await BlockReviews.DietAsync(db, plan, block, today, cancellationToken);
         var (stepWeeks, dietEffect) = Growth.DietSteps(Growth.StepWeeks(int.TryParse(answered, out var answer) ? answer : null), diet);
+        // Away with what's there and Sore or hurt remake the workouts for a while (Life events); the plan stays as it is.
+        var events = (await LifeCalendar.ReadAsync(db, plan.UserId, cancellationToken)).Events;
+        var answers = PlanRules.AnswersOf(plan);
+        var life = LifeWorkouts.Spans(plan.Kind, answers, workouts, events, today, ExerciseCatalog.Current, TrainingNumbers.Current.Life);
+        var eases = LifeWorkouts.Eases(plan.Kind, answers, workouts, events, today, ExerciseCatalog.Current, TrainingNumbers.Current.Life);
         return ToView(plan, workouts, last, await TrendAsync(db, plan, workouts, clock, cancellationToken), version) with
         {
             Back = back,
@@ -1205,6 +1212,8 @@ public static class PlanEndpoints
             StepWeeks = stepWeeks,
             Diet = dietEffect,
             Unmet = Growth.Unmet(workouts, plan.Priorities, ExerciseCatalog.Current),
+            Life = life,
+            LifeEase = eases,
         };
     }
 
