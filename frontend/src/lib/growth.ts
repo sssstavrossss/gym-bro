@@ -62,15 +62,20 @@ export function workoutGrowLine(workout: PlanWorkout, stepWeeks: readonly number
 
 /**
  * Up next's step: "+1 set on chest and biceps" in a week that steps up (week 3 of the usual block), for the sets this
- * workout gains on last week; "" in other weeks, in a lighter week, or when nothing in it grows.
+ * workout gains on last week; "" in other weeks, in a lighter week, or when nothing in it grows. On a cut (the plan's
+ * `diet`, docs/training.md → Life events), a week that would have stepped up says "steps hold while you cut".
  */
 export function stepLine(
-  plan: Partial<Pick<Plan, "priorities" | "stepWeeks">>,
+  plan: Partial<Pick<Plan, "priorities" | "stepWeeks" | "diet">>,
   next: Pick<UpNext, "workout" | "week" | "lighter">,
   numbers: TrainingNumbers = NUMBERS,
 ): string {
   const steps = stepWeeksOf(plan, numbers);
-  if (next.lighter || !steps.includes(next.week)) return "";
+  if (next.lighter) return "";
+  if (!steps.includes(next.week)) {
+    const held = plan.diet === "cut" && numbers.priorities.stepWeeks.includes(next.week) && next.workout.exercises.some((item) => (item.grow ?? 0) > 0);
+    return held && picksText(plan.priorities, ["group", "muscle"]) ? "steps hold while you cut" : "";
+  }
   const gained = growing(next.workout, steps)
     .reduce((sum, item) => sum + weekSets(item, false, next.week, steps, numbers) - weekSets(item, false, next.week - 1, steps, numbers), 0);
   const what = picksText(plan.priorities, ["group", "muscle"]);
@@ -86,15 +91,18 @@ export function weekWorkout(workout: PlanWorkout, week: number, stepWeeks: reado
 
 /**
  * The plan sheet's line on what grows: "Grows chest and biceps: sets step up in weeks 3 and 5."; with an area,
- * "Leans toward upper body: more sets there, fewer elsewhere."; "" for Balanced.
+ * "Leans toward upper body: more sets there, fewer elsewhere."; "" for Balanced. Growth follows the diet
+ * (docs/training.md → Life events): on a cut the steps hold, when gaining there's a step more.
  */
-export function growLine(plan: Partial<Pick<Plan, "priorities" | "stepWeeks">>, numbers: TrainingNumbers = NUMBERS): string {
+export function growLine(plan: Partial<Pick<Plan, "priorities" | "stepWeeks" | "diet">>, numbers: TrainingNumbers = NUMBERS): string {
   const small = picksText(plan.priorities, ["group", "muscle"]);
   const area = picksText(plan.priorities, ["area"]);
   if (!small && !area) return "";
   const steps = weeksText(stepWeeksOf(plan, numbers));
   if (!small) return `Leans toward ${area}: more sets there, fewer elsewhere.`;
   const grows = area ? `Grows ${small} and leans toward ${area}` : `Grows ${small}`;
+  if (plan.diet === "cut") return steps ? `${grows}: sets step up in ${steps}, then hold while you cut.` : `${grows}: sets hold while you cut, and step up again at maintenance or more.`;
+  if (plan.diet === "bulk" && steps) return `${grows}: sets step up in ${steps}, a step more while you gain.`;
   return steps ? `${grows}: sets step up in ${steps}.` : `${grows}: sets hold this block, after Too much.`;
 }
 

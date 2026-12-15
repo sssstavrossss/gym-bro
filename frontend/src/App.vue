@@ -23,6 +23,7 @@ import ImportSheet from "./components/ImportSheet.vue";
 import TrainingSheet from "./components/TrainingSheet.vue";
 import PlanWorkoutSheet from "./components/PlanWorkoutSheet.vue";
 import SessionLogSheet from "./components/SessionLogSheet.vue";
+import LifeSheet from "./components/LifeSheet.vue";
 import PlanViewSheet from "./components/PlanViewSheet.vue";
 import PastPlansSheet from "./components/PastPlansSheet.vue";
 import BlockReviewSheet from "./components/BlockReviewSheet.vue";
@@ -213,6 +214,7 @@ function onKey(event: KeyboardEvent) {
     <PlanScratchSheet />
     <PlanWorkoutSheet />
     <SessionLogSheet />
+    <LifeSheet />
     <WorkoutSheet />
     <!-- After the workout: its how-to opens on top. -->
     <ExercisesSheet />

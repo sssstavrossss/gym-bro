@@ -182,6 +182,11 @@ const covering = (pick: PriorityPick) => (isPicked(draft.value, pick) ? null : c
       <div class="col">
         <SwitchRow title="Mobility warm-up" caption="Moves for the muscles you'll train. 3 min, before the workout's time." :on="answers.warmUp" data-training-warm-up @toggle="change({ warmUp: !answers.warmUp })" />
         <SwitchRow title="Cool-down" caption="Stretches for the muscles you trained. 3 min, after the workout's time." :on="answers.coolDown" data-training-cool-down @toggle="change({ coolDown: !answers.coolDown })" />
+        <SwitchRow
+          title="Growth follows your diet"
+          caption="On a cut, priority sets hold instead of stepping up. When gaining, they step up a week more. At maintenance, as planned."
+          :on="answers.followDiet ?? true" data-training-follow-diet @toggle="change({ followDiet: !(answers.followDiet ?? true) })"
+        />
       </div>
 
       <div v-if="first" class="well col g8" data-training-plan-note>

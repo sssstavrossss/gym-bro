@@ -3,6 +3,8 @@ import { computed, ref } from "vue";
 import Icon from "./Icon.vue";
 import { dueLine } from "../lib/blockReview";
 import { stepLine } from "../lib/growth";
+import { lifeTag } from "../lib/life";
+import { awayText } from "../lib/progression";
 import { dayLabel, droppingLine, emptyScratch, kindOfPlan, lighterOffer, nextLine, placeLine, planBadgeKind, planName, returnChoices, returnLine, usualLine, type Plan, type ReturnChoice, type UpNext } from "../lib/plan";
 import { KIND_ICONS } from "../lib/trainingDays";
 import { logsSession, sessionLine } from "../lib/workoutLog";
@@ -29,6 +31,10 @@ const props = defineProps<{
   waitingOn: string | null;
   /** Its workouts done this week, for a plan without blocks (Cardio, Mobility): "1 of 2 this week". */
   weekDone?: number;
+  /** The plans wait today (Life happens: Away, Not 100% resting): the day they pick up again. */
+  backDay?: string | null;
+  /** A busy week with fewer days: the days this plan keeps. */
+  busyKeep?: number | null;
 }>();
 
 const name = computed(() => planName(props.plan));
@@ -49,6 +55,8 @@ const running = computed(() => workout.active?.plan?.position === props.next.pos
 // A lighter week early (docs/training.md, Rules → A lighter week early): offered when several lifts dropped two
 // sessions running; Go lighter takes it now, and Undo gives it back until a workout of it is done or skipped.
 const offerFor = (lighter: boolean) => {
+  // Not 100% or just back from resting: a dip is expected, so no offer (docs/training.md → Life events).
+  if (props.next.life?.lighter || props.backDay) return null;
   const dropping = lighterOffer(props.plan, { week: props.next.week, lighter });
   return dropping ? droppingLine(dropping.map(nameOf)) : null;
 };
@@ -61,6 +69,16 @@ const AFTER_LIGHTER = "After it, a new block starts at week 1";
 const hiddenLine = computed(() => (offer.value ? AFTER_LIGHTER : undoable.value ? offerFor(false) : null));
 
 const choices = computed(() => returnChoices(props.next, props.plan.blockWeeks));
+/** Back after a break told about (Away, Not 100%): no question, a line until the first workout back. */
+const told = computed(() => (props.plan.back?.told && props.plan.back.choice == null ? props.plan.back : null));
+/** "6 exercises · 12 sets · ~40 min · lighter, not 100%"; while the plans wait, that it waits. */
+const line = computed(() => {
+  if (props.backDay) return "Waits until you're back";
+  if (session.value) return sessionLine(props.next.workout);
+  if (bare.value) return usualLine(props.next.workout);
+  return `${nextLine(props.next)}${lifeTag(props.next)}`;
+});
+const busyLine = computed(() => (props.busyKeep ? ` · busy week, ${props.busyKeep} ${props.busyKeep === 1 ? "day" : "days"}` : ""));
 const confirmingEnd = ref(false);
 const skipping = ref(false);
 
@@ -154,6 +172,10 @@ async function skip() {
     </div>
 
     <template v-else>
+      <div v-if="told" class="row well blkline" data-plan-told>
+        <Icon name="feather" :size="16" class="c2" />
+        <span class="col grow g2"><span class="t-label">Back after {{ awayText(told.days) }}</span><span class="t-capn c2">Where you left off, lifts easing back in. No question: you said you were away.</span></span>
+      </div>
       <button v-if="due && plan.review" type="button" class="row well blkline" :data-review-due="plan.review.block" @click="openBlockReview(plan.id, plan.review.block, 'train')">
         <Icon name="layers" :size="16" class="c2" />
         <span class="col grow g2"><span class="t-label">{{ due.title }}</span><span class="t-capn c2">{{ due.sub }}</span></span>
@@ -166,9 +188,9 @@ async function skip() {
             <span class="t-bodys grow">{{ next.workout.name }}</span>
             <span v-if="nextDay" class="t-capn c3" data-next-day>{{ nextDay }}</span>
           </span>
-          <span class="t-capn c2" data-next-line>{{ session ? sessionLine(next.workout) : bare ? usualLine(next.workout) : nextLine(next) }}</span>
-          <span class="t-capn c2">{{ several ? `${name} · ` : "" }}{{ placeLine(plan, next, weekDone ?? 0) }}<template v-if="step"> · <span class="c1" data-next-step>{{ step }}</span></template></span>
-          <span v-if="next.workout.exercises.length && !session" class="t-capn c3 names">{{ next.workout.exercises.map((exercise) => nameOf(exercise.exerciseId)).join(" · ") }}</span>
+          <span class="t-capn c2" data-next-line>{{ line }}</span>
+          <span class="t-capn c2">{{ several ? `${name} · ` : "" }}{{ placeLine(plan, next, weekDone ?? 0) }}{{ busyLine }}<template v-if="step && !backDay"> · <span class="c1" data-next-step>{{ step }}</span></template></span>
+          <span v-if="next.workout.exercises.length && !session && !backDay" class="t-capn c3 names">{{ next.workout.exercises.map((exercise) => nameOf(exercise.exerciseId)).join(" · ") }}</span>
           <span v-if="offer || next.early" class="swap">
             <span v-if="offer" class="row t-capn c2 drop" data-lighter-offer><Icon name="alert" :size="14" class="c2" /> {{ offer }}</span>
             <span v-else class="t-capn c3" data-lighter-after>{{ AFTER_LIGHTER }}</span>
@@ -179,13 +201,13 @@ async function skip() {
       <p v-if="workout.active && !running && !session" class="t-capn c2 m0 indent">End the workout in progress to start this one.</p>
       <div class="row g8 nbtns indent">
         <span v-if="running" class="t-label c2" data-up-next-running>In progress</span>
-        <button v-else-if="session" type="button" class="btn sm primary t-label" :aria-label="`Log ${next.workout.name}`" data-up-next-log @click="openSessionLog(plan.id)"><Icon name="check" :size="14" /> Log it</button>
+        <button v-else-if="session" type="button" class="btn sm t-label" :class="backDay ? 'secondary' : 'primary'" :aria-label="`Log ${next.workout.name}`" data-up-next-log @click="openSessionLog(plan.id)"><Icon name="check" :size="14" /> {{ backDay ? "Log anyway" : "Log it" }}</button>
         <button v-else-if="!next.workout.exercises.length && !bare" type="button" class="btn sm primary t-label" :aria-label="`Add exercises to ${next.workout.name}`" data-up-next-fill @click="openPlanWorkout(next.workout.id)"><Icon name="plus" :size="14" /> Add exercises</button>
-        <button v-else-if="!workout.active" type="button" class="btn sm primary t-label" :aria-label="`Start ${next.workout.name}`" @click="start"><Icon name="play" :size="14" /> Start</button>
+        <button v-else-if="!workout.active" type="button" class="btn sm t-label" :class="backDay ? 'secondary' : 'primary'" :aria-label="`${backDay ? 'Train anyway' : 'Start'} ${next.workout.name}`" data-up-next-start @click="start"><Icon name="play" :size="14" /> {{ backDay ? "Train anyway" : "Start" }}</button>
         <button v-if="offer && !running" type="button" class="btn sm secondary t-label" :disabled="plans.saving" data-go-lighter @click="goLighter(next.position)"><Icon name="feather" :size="14" /> Go lighter</button>
         <button v-else-if="undoable && !running" type="button" class="btn sm secondary t-label" aria-label="Undo the lighter week" :disabled="plans.saving" data-undo-lighter @click="goLighter(null)">Undo</button>
         <button v-if="plan.back?.choice && !running" type="button" class="btn sm secondary t-label" :aria-label="`Change how ${several ? name : 'the plan'} goes on`" :disabled="plans.saving" data-plan-return-change @click="changeReturn">Change</button>
-        <button v-if="!running" type="button" class="btn sm secondary t-label" :aria-label="`Skip ${next.workout.name}`" :disabled="skipping" @click="skip">Skip</button>
+        <button v-if="!running && !backDay" type="button" class="btn sm secondary t-label" :aria-label="`Skip ${next.workout.name}`" :disabled="skipping" @click="skip">Skip</button>
       </div>
     </template>
   </li>

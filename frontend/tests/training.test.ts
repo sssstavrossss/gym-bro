@@ -6,14 +6,15 @@ const mine: TrainingSettings = { minutes: 45, experience: "new", equipment: ["ke
 
 describe("Your training", () => {
   it("keeps the lists in the setup's order", () => {
-    expect(trainingFrom(mine)).toEqual({ ...mine, equipment: ["dumbbells", "kettlebells"], goEasy: ["shoulders", "knees"] });
+    expect(trainingFrom(mine)).toEqual({ ...mine, equipment: ["dumbbells", "kettlebells"], goEasy: ["shoulders", "knees"], followDiet: true });
+    expect(trainingFrom({ ...mine, followDiet: false }).followDiet).toBe(false);
   });
 
   it("comes from the account, then the plan, then the defaults", () => {
     const plan = { ...defaultAnswers(), minutes: 75, experience: "experienced", equipment: ["home"], goEasy: [], warmUp: undefined, coolDown: true } as unknown as Plan;
     expect(trainingOf(mine, plan).minutes).toBe(45);
-    expect(trainingOf(null, plan)).toEqual({ minutes: 75, experience: "experienced", equipment: ["home"], goEasy: [], warmUp: false, coolDown: true, priorities: [] });
-    expect(trainingOf(undefined, null)).toEqual({ minutes: 60, experience: "some", equipment: ["gym"], goEasy: [], warmUp: false, coolDown: false, priorities: [] });
+    expect(trainingOf(null, plan)).toEqual({ minutes: 75, experience: "experienced", equipment: ["home"], goEasy: [], warmUp: false, coolDown: true, priorities: [], followDiet: true });
+    expect(trainingOf(undefined, null)).toEqual({ minutes: 60, experience: "some", equipment: ["gym"], goEasy: [], warmUp: false, coolDown: false, priorities: [], followDiet: true });
     // Saved with no equipment: a plan needs some, so it falls back.
     expect(trainingOf({ ...mine, equipment: [] }, null).equipment).toEqual(["gym"]);
   });

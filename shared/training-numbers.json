@@ -106,7 +106,14 @@
     "aheadDays": 365,
     "noteMax": 280,
     "minMinutes": 10,
-    "maxMinutes": 120
+    "maxMinutes": 120,
+    "lighterSets": 0.67,
+    "lighterRir": 2,
+    "mainLifts": 2,
+    "sickDays": [1, 3, 7],
+    "busyMinutes": 40,
+    "minuteStep": 5,
+    "restBackDays": 14
   },
   "review": {
     "up": 0.025,

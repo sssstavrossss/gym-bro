@@ -12,11 +12,14 @@ export interface TrainingSettings {
   coolDown: boolean;
   /** What plans grow first (lib/priorities.ts): "group:chest"; empty is Balanced. */
   priorities: string[];
+  /** Growth follows your diet (docs/training.md → Life events): a cut holds the priority steps, a gain adds one. On unless off. */
+  followDiet?: boolean;
 }
 
 /** A plan's answers, as they're kept for the next plan. */
-export function trainingFrom(answers: Pick<PlanAnswers, Exclude<keyof TrainingSettings, "priorities">> & { priorities?: readonly string[] | null }): TrainingSettings {
+export function trainingFrom(answers: Pick<PlanAnswers, Exclude<keyof TrainingSettings, "priorities" | "followDiet">> & { priorities?: readonly string[] | null; followDiet?: boolean | null }): TrainingSettings {
   return {
+    followDiet: answers.followDiet ?? true,
     minutes: answers.minutes,
     experience: answers.experience,
     equipment: EQUIPMENT.map((item) => item.id).filter((id) => answers.equipment.includes(id)),

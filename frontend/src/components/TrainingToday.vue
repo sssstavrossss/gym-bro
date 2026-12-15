@@ -3,10 +3,12 @@ import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import Icon from "./Icon.vue";
 import { todayInZone } from "../lib/dates";
 import { setsLabel } from "../lib/format";
+import { lifeNext, lifeTag, lifeToday, skipDay, waitsOn } from "../lib/life";
 import { dayLabel, doneThisWeek, emptyScratch, kindOfPlan, placeLine, planBadgeKind, planName, projectDays, upNext, usualLine, workoutLine, type PlanKindId, type UpNext } from "../lib/plan";
 import { KIND_ICONS } from "../lib/trainingDays";
 import { workoutStatus } from "../lib/workout";
 import { effortName, logsSession, sessionLine, sessionMinutes } from "../lib/workoutLog";
+import { life, loadLife } from "../state/life";
 import { loadPlan, plan } from "../state/plan";
 import { deviceTimeZone } from "../state/profile";
 import { loadHistory, startPlanWorkout, workout, workoutHistory } from "../state/workout";
@@ -19,6 +21,7 @@ const now = ref(Date.now());
 let timer: number | undefined;
 onMounted(() => {
   if (plan.state === "idle" || plan.state === "failed") void loadPlan();
+  if (life.state === "idle" || life.state === "failed") void loadLife();
   if (workoutHistory.state === "idle" || workoutHistory.state === "failed") void loadHistory();
   timer = window.setInterval(() => (now.value = Date.now()), 1000);
 });
@@ -42,21 +45,26 @@ interface PlanToday {
   state: "today" | "done" | "rest";
 }
 
-// Each plan's day (docs/training.md → Several plans): due today, done today, or resting, with its next day.
+// Each plan's day (docs/training.md → Several plans): due today, done today, or resting, with its next day. Life
+// events shape it as on Train (docs/training.md → Life events): days the plans wait are rest, lighter or shorter.
+const lastDone = computed(() => [...workoutHistory.rows.filter((row) => row.status === "done").map((row) => row.date), ...workout.pending.map((draft) => draft.date)]
+  .sort().at(-1) ?? null);
 const plans = computed<PlanToday[]>(() => {
   const waiting = workout.pending.flatMap((draft) => (draft.plan ? [draft.plan] : []));
+  const shaped = lifeToday(life.events, today.value, lastDone.value);
   return plan.plans.flatMap((current) => {
-    const next = upNext(current, waiting);
-    if (!next) return [];
+    const planned = upNext(current, waiting);
+    if (!planned) return [];
+    const next = lifeNext(planned, current, shaped);
     const ids = new Set(current.workouts.map((item) => item.id));
     const done = doneOf(ids);
-    const coming = projectDays(current, next, today.value, !!done, 1)[0] ?? null;
-    const state = done ? "done" : coming?.date === today.value ? "today" : "rest";
-    const session = logsSession(current, next);
     const weekDone = doneThisWeek(ids, [
       ...workoutHistory.rows,
       ...workout.pending.flatMap((draft) => (draft.plan ? [{ date: draft.date, planWorkoutId: draft.plan.workoutId }] : [])),
     ], today.value);
+    const coming = projectDays(current, next, today.value, !!done, 1, skipDay(life.events, current.id, today.value, weekDone))[0] ?? null;
+    const state = done ? "done" : coming?.date === today.value ? "today" : "rest";
+    const session = logsSession(current, next);
     const place = placeLine(current, next, weekDone);
     return [{ id: current.id, name: planName(current), kind: kindOfPlan(current), blockWeeks: current.blockWeeks, place, next, session, done, coming, state } satisfies PlanToday];
   });
@@ -80,6 +88,13 @@ const resting = computed(() => plans.value.filter((item) => item.state === "rest
 const soonest = computed(() => [...resting.value].sort((a, b) => (a.coming!.date < b.coming!.date ? -1 : a.coming!.date > b.coming!.date ? 1 : 0))[0] ?? null);
 const nextText = (item: PlanToday) => (item.coming ? `Next: ${item.coming.workout.name} · ${dayLabel(item.coming.date, today.value)}` : "");
 const restLine = (item: PlanToday) => (item.coming ? `Next for ${item.name}: ${item.coming.workout.name} · ${dayLabel(item.coming.date, today.value)}` : "");
+
+/** Every plan waits today (Life happens): Away or Resting, not a rest day. */
+const waitTitle = computed(() => {
+  const event = waitsOn(life.events, today.value);
+  if (!event) return "Rest day";
+  return event.kind === "away" ? "Away" : "Resting";
+});
 
 const state = computed(() => {
   if (workout.active) return "running";
@@ -123,7 +138,7 @@ function start(item: PlanToday) {
         <span class="tdisc" aria-hidden="true"><Icon :name="KIND_ICONS[planBadgeKind(item.kind)]" :size="18" :sw="2.2" /></span>
         <span class="col grow ttext">
           <span class="t-bodys">{{ item.next.workout.name }}</span>
-          <span class="t-capn c2">{{ item.session ? sessionLine(item.next.workout) : emptyScratch(item.kind, item.next.workout) ? usualLine(item.next.workout) : workoutLine(item.next.workout) }}</span>
+          <span class="t-capn c2">{{ item.session ? sessionLine(item.next.workout) : emptyScratch(item.kind, item.next.workout) ? usualLine(item.next.workout) : `${workoutLine(item.next.workout)}${lifeTag(item.next)}` }}</span>
           <span class="t-capn c2">{{ several ? `${item.name} · ` : "" }}{{ item.place }}</span>
         </span>
         <button v-if="item.session" type="button" class="btn sm primary t-label" :aria-label="`Log ${item.next.workout.name}`" data-today-log @click="start(item)"><Icon name="check" :size="14" /> Log it</button>
@@ -137,7 +152,7 @@ function start(item: PlanToday) {
   <section v-else-if="state === 'rest' && soonest" class="card row tcard" aria-label="Today's workout" data-training-today="rest">
     <span class="tdisc rest" aria-hidden="true"><Icon :name="KIND_ICONS[planBadgeKind(soonest.kind)]" :size="18" :sw="2.2" /></span>
     <span class="col grow ttext">
-      <span class="t-bodys">Rest day</span>
+      <span class="t-bodys">{{ waitTitle }}</span>
       <span class="t-capn c2">{{ several ? restLine(soonest) : nextText(soonest) }} · ~{{ soonest.session ? sessionMinutes(soonest.next.workout) : soonest.next.workout.minutes }} min</span>
     </span>
     <button type="button" class="btn sm secondary t-label" :aria-label="`Train anyway: start ${soonest.next.workout.name}`" @click="start(soonest)">Train anyway</button>

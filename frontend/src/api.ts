@@ -11,6 +11,7 @@ import type { ExerciseItem, ExerciseMeasure } from "./lib/exercises";
 import type { Estimate, ExerciseRecords } from "./lib/records";
 import type { RecordKind } from "./lib/trainingNumbers";
 import type { Plan, PlanAnswers, PlanExercise, PlanPreview, PlanReturn } from "./lib/plan";
+import type { LifeBody, LifeEntry } from "./lib/life";
 import type { AnyReview } from "./lib/periodReview";
 import type { PastPlan, PlanHistory } from "./lib/planHistory";
 import type { ReviewSwaps, SwapPick } from "./lib/swaps";
@@ -2096,4 +2097,33 @@ export async function deletePastPlan(id: string): Promise<void> {
   const response = await request(`/api/plans/${encodeURIComponent(id)}`, { method: "DELETE" });
   if (response.status === 204) return;
   await jsonOrThrow(response);
+}
+
+// Life happens (docs/training.md → Life events): every call answers with every event, oldest first.
+
+/** Your life events. Kept for offline use. */
+export async function getLife(): Promise<LifeEntry[]> {
+  return (await cachedJson<{ events: LifeEntry[] }>("/api/life")).events;
+}
+
+async function lifeList(response: Response): Promise<LifeEntry[]> {
+  return (await jsonOrThrow<{ events: LifeEntry[] }>(response)).events;
+}
+
+/** A new event (`id` null) or a change to one; 409 when it shares a day with another of its kind. */
+export async function putLife(id: string | null, body: LifeBody): Promise<LifeEntry[]> {
+  return lifeList(await request(id ? `/api/life/${encodeURIComponent(id)}` : "/api/life", {
+    method: id ? "PUT" : "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  }));
+}
+
+/** I'm back, I'm better, End early, Cancel: it ends yesterday, or goes if it hadn't begun. */
+export async function endLife(id: string): Promise<LifeEntry[]> {
+  return lifeList(await request(`/api/life/${encodeURIComponent(id)}/end`, { method: "POST" }));
+}
+
+export async function deleteLife(id: string): Promise<LifeEntry[]> {
+  return lifeList(await request(`/api/life/${encodeURIComponent(id)}`, { method: "DELETE" }));
 }
