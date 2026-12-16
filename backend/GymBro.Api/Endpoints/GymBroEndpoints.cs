@@ -49,6 +49,7 @@ public static class GymBroEndpoints
         api.MapExercises();
         api.MapWorkouts();
         api.MapPlans();
+        api.MapPlanLibrary();
         api.MapLife();
         api.MapFallback(() => Results.Json(new { error = "Not found" }, statusCode: StatusCodes.Status404NotFound));
 

@@ -88,10 +88,26 @@ public static class LifeWorkouts
                 continue;
             }
 
+            // A Hyrox station needs its kit even when it's cardio (a SkiErg, a rower).
+            var station = HyroxPlan.IsStation(item.ExerciseId);
             var sore = Loads(item.ExerciseId).Any(joints.Contains);
-            var lacking = kit is not null && !NotLifting.Contains(exercise.Category) && !Fits(exercise, kit, settings);
+            var lacking = kit is not null && (station || !NotLifting.Contains(exercise.Category)) && !Fits(exercise, kit, settings);
             if (!sore && !lacking)
             {
+                continue;
+            }
+
+            if (station)
+            {
+                // A station is done another way as the plan setup does it, with its own distance, reps or time.
+                var standIn = HyroxPlan.StandIn(item, using_, goEasy, library, taken);
+                swaps.Add(new LifeSwap(item.ExerciseId, standIn?.ExerciseId));
+                made[index] = standIn;
+                if (standIn is not null)
+                {
+                    taken.Add(standIn.ExerciseId);
+                }
+
                 continue;
             }
 
@@ -240,18 +256,21 @@ public static class LifeWorkouts
         return eases;
     }
 
-    /// <summary>A Cardio session named as a run: "Easy run", "Long runs", "Jog".</summary>
-    public static bool IsRunName(string name, LifeSettings settings) =>
-        name.Split([' ', '-', '/', ',', '·'], StringSplitOptions.RemoveEmptyEntries)
-            .Any(word => settings.RunWords.Contains(word.ToLowerInvariant()));
+    /// <summary>A Cardio session named as a run: "Easy run", "Long runs", "Jog"; not one already on the bike ("Easy run on the bike").</summary>
+    public static bool IsRunName(string name, LifeSettings settings)
+    {
+        var words = name.Split([' ', '-', '/', ',', '·'], StringSplitOptions.RemoveEmptyEntries).Select(word => word.ToLowerInvariant()).ToList();
+        return words.Any(settings.RunWords.Contains) && !words.Contains("bike");
+    }
 
-    /// <summary>The areas an exercise loads hardest, from the core list; none for the rest of the library.</summary>
+    /// <summary>The areas an exercise loads hardest, from the core list and the Hyrox stations; none for the rest of the library.</summary>
     public static IReadOnlyList<string> Loads(string exerciseId) =>
-        CoreExercises.All.Where(item => item.Id == exerciseId).SelectMany(item => item.Loads).Distinct(StringComparer.Ordinal).ToList();
+        CoreExercises.All.Where(item => item.Id == exerciseId).SelectMany(item => item.Loads)
+            .Concat(HyroxPlan.LoadsOf(exerciseId)).Distinct(StringComparer.Ordinal).ToList();
 
     /// <summary>
-    /// The kit is there for it: a core exercise's own kit, else the library's equipment as the generator's kit. Kit
-    /// the plan setup doesn't ask about (a band, a ball) is taken as there.
+    /// The kit is there for it: a core exercise's own kit, else a Hyrox station's (a sled, a SkiErg), else the
+    /// library's equipment as the generator's kit. Kit the plan setup doesn't ask about (a band, a ball) is taken as there.
     /// </summary>
     public static bool Fits(Exercise exercise, IReadOnlySet<string> kit, LifeSettings settings)
     {
@@ -259,6 +278,11 @@ public static class LifeWorkouts
         if (core.Count > 0)
         {
             return core.Any(item => item.Kit.Any(kit.Contains));
+        }
+
+        if (HyroxPlan.KitOf(exercise.Id) is { Count: > 0 } stationKit)
+        {
+            return stationKit.Any(kit.Contains);
         }
 
         // The library calls a pull-up "body only": with no bar there, one named for a bar isn't.
@@ -348,7 +372,8 @@ public static class LifeWorkouts
             RepMin = made.RepMin,
             RepMax = made.RepMax,
             Seconds = made.Seconds,
-            RestSeconds = Math.Max(made.RestSeconds - was.RestCut, Math.Min(made.RestSeconds, TrainingNumbers.Current.Priorities.RestFloor)),
+            // No rest before a superset's next one stays none.
+            RestSeconds = was.RestSeconds == 0 ? 0 : Math.Max(made.RestSeconds - was.RestCut, Math.Min(made.RestSeconds, TrainingNumbers.Current.Priorities.RestFloor)),
             Origin = null,
             SwappedFrom = null,
         };

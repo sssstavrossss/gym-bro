@@ -3,29 +3,127 @@ import { computed, ref, watch } from "vue";
 import BottomSheet from "./BottomSheet.vue";
 import Icon from "./Icon.vue";
 import PlanWeek from "./PlanWeek.vue";
+import Segmented from "./Segmented.vue";
+import TrainBadge from "./TrainBadge.vue";
 import { previewPlan } from "../api";
-import { defaultAnswers, kindDays, kindGoal, kindNote, PLAN_KINDS, splitFor, splitLabel, type PlanAnswers, type PlanKind, type PlanPreview } from "../lib/plan";
+import { todayInZone } from "../lib/dates";
+import {
+  builtSplits, dayNote, defaultDays, fitLimit, fitTitle, fittedWords, levelNote, libraryName, replacedName, rowLine, startDay, startText, thirdStat, youLine,
+  type LibraryPlan,
+} from "../lib/library";
+import {
+  addKindNote, besidePlans, defaultAnswers, kindDays, kindGoal, kindName, kindNote, kindOfPlan, planBadgeKind, PLAN_KIND_ORDER, planName, splitFor, splitLabel,
+  WEEKDAYS, weekdayOf, type PlanAnswers, type PlanKind, type PlanKindId, type PlanPreview, type PlanWorkout,
+} from "../lib/plan";
 import { usingLine, withTraining } from "../lib/training";
-import { plan, planDraft } from "../state/plan";
-import { training } from "../state/training";
-import { closeSheet, openPlan, openTraining, ui } from "../ui";
+import { exercises, loadExercises } from "../state/exercises";
+import { library, loadLibrary } from "../state/library";
+import { plan, planDraft, startLibraryPlan, undoLibraryPlan } from "../state/plan";
+import { deviceTimeZone } from "../state/profile";
+import { training, trainingSaves } from "../state/training";
+import { closeSheet, openPlan, openPlanAdd, openTraining, toast, toastError, ui } from "../ui";
 
-// Explore → Plans: the kinds of plan, and a week of each made from your days and Your training.
+// The plan library (docs/training.md → The plan library): written plans of a kind, each fitted to Your training on
+// its screen, then (from Explore) the splits built from your answers, with a week of each. From Explore → Plans, or
+// Add a plan → Pick a plan, where ‹ goes back.
 const open = computed(() => ui.sheet === "plans");
-const kind = ref<PlanKind | null>(null);
+const KINDS = PLAN_KIND_ORDER.map((value) => ({ value, label: kindName(value) }));
+const kind = ref<PlanKindId>("gym");
+/** The written plan open, by id, so a fresh fit (Your training changed) shows at once. */
+const chosenId = ref<string | null>(null);
+const chosen = computed(() => library.plans.find((item) => item.id === chosenId.value) ?? null);
+/** A split built from your answers, open on a week of it. */
+const built = ref<PlanKind | null>(null);
+const picked = ref<number[]>([]);
+
+watch(open, (shown) => {
+  if (!shown) return;
+  kind.value = ui.plansKind;
+  chosenId.value = null;
+  built.value = null;
+  void loadLibrary();
+  void loadExercises();
+});
+watch(trainingSaves, () => { if (open.value) void loadLibrary(); });
+watch(kind, () => {
+  chosenId.value = null;
+  built.value = null;
+});
+
+const fromAdd = computed(() => ui.plansFrom === "add");
+const listed = computed(() => library.plans.filter((item) => item.kind === kind.value));
+const builtRows = computed(() => (fromAdd.value ? [] : builtSplits(kind.value)));
+
+function openWritten(item: LibraryPlan) {
+  chosenId.value = item.id;
+  picked.value = defaultDays(item, plan.plans);
+}
+
+/** ‹: from a plan to the list, from the list to Add a plan when it opened this. */
+function back() {
+  if (chosenId.value) chosenId.value = null;
+  else if (built.value) built.value = null;
+  else if (fromAdd.value) openPlanAdd();
+}
+const canBack = computed(() => !!chosenId.value || !!built.value || fromAdd.value);
+const title = computed(() => chosen.value?.name ?? (built.value ? splitLabel(built.value.split) : "Plans"));
+
+// ---------- One written plan, fitted to you ----------
+const nameOf = (id: string) => exercises.items.find((item) => item.id === id)?.name ?? id;
+const limit = computed(() => (chosen.value ? fitLimit(chosen.value, training.value) : 0));
+const words = computed(() => (chosen.value ? fittedWords(chosen.value, limit.value, nameOf) : null));
+const beside = computed(() => (chosen.value ? besidePlans(chosen.value.kind, plan.plans, null) : []));
+const besideOn = (day: number) => beside.value.find((item) => item.weekdays.includes(day)) ?? null;
+const daysNote = computed(() => (chosen.value ? dayNote(chosen.value, picked.value, beside.value) : ""));
+const level = computed(() => (chosen.value ? levelNote(chosen.value, training.value.experience) : ""));
+const third = computed(() => (chosen.value ? thirdStat(chosen.value) : null));
+
+function toggleDay(day: number) {
+  if (picked.value.includes(day)) {
+    if (picked.value.length > 1) picked.value = picked.value.filter((item) => item !== day);
+  } else picked.value = [...picked.value, day].sort((a, b) => a - b);
+}
+
+/** "5 exercises · 14 sets · ~50 min"; a Mobility workout's holds. */
+function workoutLine(item: PlanWorkout, mobility: boolean): string {
+  const count = item.exercises.length;
+  const sets = item.exercises.reduce((sum, exercise) => sum + exercise.sets, 0);
+  const what = mobility ? (count === 1 ? "hold" : "holds") : count === 1 ? "exercise" : "exercises";
+  return count ? `${count} ${what} · ${sets} sets · ~${item.minutes} min` : `~${item.minutes} min`;
+}
+const namesLine = (item: PlanWorkout) => item.exercises.map((exercise) => libraryName(nameOf(exercise.exerciseId))).join(" · ");
+
+async function useWritten() {
+  const item = chosen.value;
+  if (!item || !picked.value.length) return;
+  const days = [...picked.value];
+  const replaced = replacedName(item.kind, plan.plans);
+  const result = await startLibraryPlan(item.id, days);
+  if (typeof result === "string") {
+    toastError(result);
+    return;
+  }
+  closeSheet();
+  const today = weekdayOf(todayInZone(deviceTimeZone()));
+  toast(startText(item.name, startDay(days, today), replaced), {
+    label: "Undo",
+    run: async () => {
+      const error = await undoLibraryPlan(result.id);
+      if (error) toastError(error);
+    },
+  });
+}
+
+// ---------- A split built from your answers: a week of it ----------
 const preview = ref<PlanPreview | null>(null);
 const previewState = ref<"loading" | "ready" | "failed">("loading");
 
-watch(open, (shown) => {
-  if (shown) kind.value = null;
-});
-
-/** The plan a kind makes: your days when they fit it, its goal, and Your training. */
+/** The plan a split makes: your days when they fit it, its goal, and Your training. */
 const answers = computed<PlanAnswers | null>(() => {
-  if (!kind.value) return null;
-  const goal = kindGoal(kind.value, planDraft.goal);
-  const weekdays = kindDays(kind.value, planDraft.weekdays);
-  const split = kind.value.split === splitFor(weekdays.length, goal) ? null : kind.value.split;
+  if (!built.value) return null;
+  const goal = kindGoal(built.value, planDraft.goal);
+  const weekdays = kindDays(built.value, planDraft.weekdays);
+  const split = built.value.split === splitFor(weekdays.length, goal) ? null : built.value.split;
   return { ...withTraining(defaultAnswers(), training.value), goal, weekdays, split };
 });
 
@@ -46,9 +144,9 @@ watch(answers, async (next) => {
 }, { deep: true });
 
 /** With other plans: whether this one runs beside them or takes over from one (docs/training.md → Several plans). */
-const note = computed(() => (kind.value ? kindNote(kind.value.split, plan.plans, null) : ""));
+const builtNote = computed(() => (built.value ? kindNote(built.value.split, plan.plans, null) : ""));
 
-function use() {
+function useBuilt() {
   if (!answers.value) return;
   planDraft.goal = answers.value.goal;
   planDraft.weekdays = [...answers.value.weekdays];
@@ -57,33 +155,123 @@ function use() {
 </script>
 
 <template>
-  <BottomSheet :open="open" :label="kind ? splitLabel(kind.split) : 'Plans'" full :back="kind ? () => (kind = null) : null" @close="closeSheet">
+  <BottomSheet :open="open" :label="title" full :back="canBack ? back : null" @close="closeSheet">
     <template #header>
       <div class="row hdr">
-        <button v-if="kind" type="button" class="cbtn" aria-label="Back to Plans" @click="kind = null"><Icon name="left" :size="18" /></button>
-        <h2 class="t-head m0 grow">{{ kind ? splitLabel(kind.split) : "Plans" }}</h2>
+        <button v-if="canBack" type="button" class="cbtn" :aria-label="chosenId || built ? 'Back to Plans' : 'Back to Add a plan'" @click="back"><Icon name="left" :size="18" /></button>
+        <span class="col grow g2">
+          <h2 class="t-head m0">{{ title }}</h2>
+          <span v-if="chosen" class="t-capn c2">{{ kindName(chosen.kind) }} · written plan</span>
+        </span>
         <button type="button" class="cbtn" aria-label="Close" @click="closeSheet"><Icon name="x" :size="18" /></button>
       </div>
     </template>
 
-    <div v-if="!kind" class="col body" data-plans>
-      <p class="t-label c2 m0">Your days pick the split. Tap one to see a week of it.</p>
-      <ul class="list col">
-        <li v-for="item in PLAN_KINDS" :key="item.split">
-          <button type="button" class="row krow" :data-plan-kind="item.split" @click="kind = item">
+    <!-- The list: written plans of a kind, then (from Explore) the splits built from your answers. -->
+    <div v-if="!chosen && !built" class="col body" data-plans>
+      <Segmented v-model="kind" label="Kind of plan" :options="KINDS" data-plans-kind />
+      <p class="t-label c2 m0">Written by us, then fitted to you: your days, kit, time and what you go easy on.</p>
+      <ul v-if="listed.length" class="list col">
+        <li v-for="item in listed" :key="item.id">
+          <button type="button" class="row krow" :data-library-plan="item.id" @click="openWritten(item)">
             <span class="col grow g2">
-              <span class="row khead"><span class="t-bodys">{{ splitLabel(item.split) }}</span><span class="tag t-capn">{{ item.days }}</span></span>
-              <span class="t-capn c2">{{ item.line }}</span>
-              <span class="t-capn c3">{{ item.goals }}</span>
+              <span class="row khead"><span class="t-bodys">{{ item.name }}</span><span class="tag t-capn">{{ item.days }} {{ item.days === 1 ? "day" : "days" }}</span></span>
+              <span class="t-capn c2">{{ item.for }}</span>
+              <span class="t-capn c3">{{ rowLine(item) }}</span>
             </span>
             <Icon name="right" :size="16" class="c3" />
           </button>
         </li>
       </ul>
+      <div v-else class="well col g4" aria-live="polite">
+        <span class="t-bodys">{{ library.state === "failed" ? "Couldn't show the plans" : "Getting the plans…" }}</span>
+        <span class="t-capn c2">{{ library.state === "failed" ? "The library needs a connection the first time." : " " }}</span>
+      </div>
+      <template v-if="builtRows.length">
+        <div class="col g4">
+          <h3 class="t-label c2 m0">Built from your answers</h3>
+          <p class="t-capn c3 m0">Your days pick the split; Your training picks the exercises.</p>
+        </div>
+        <ul class="list col">
+          <li v-for="item in builtRows" :key="item.split">
+            <button type="button" class="row krow" :data-plan-kind="item.split" @click="built = item">
+              <span class="col grow g2">
+                <span class="row khead"><span class="t-bodys">{{ splitLabel(item.split) }}</span><span class="tag t-capn">{{ item.days }}</span></span>
+                <span class="t-capn c2">{{ item.line }}</span>
+                <span class="t-capn c3">{{ item.goals }}</span>
+              </span>
+              <Icon name="right" :size="16" class="c3" />
+            </button>
+          </li>
+        </ul>
+      </template>
     </div>
 
-    <div v-else class="col body" :data-plan-kind-week="kind.split">
-      <p class="t-label c2 m0">{{ kind.line }}.</p>
+    <!-- One written plan, fitted to you: your days, then its workouts as you'd do them, and what changed. -->
+    <div v-else-if="chosen && words" class="col body" :data-library-detail="chosen.id">
+      <div class="col g4">
+        <p class="t-bodys m0">{{ chosen.for }}</p>
+        <p v-if="level" class="t-capn c2 m0" data-library-level>{{ level }}</p>
+      </div>
+      <dl class="gstats">
+        <div><dt class="t-capn c2">Days</dt><dd class="t-bodys">{{ chosen.days }} a week</dd></div>
+        <div><dt class="t-capn c2">Each</dt><dd class="t-bodys">~{{ chosen.fit.minutes }} min</dd></div>
+        <div v-if="third"><dt class="t-capn c2">{{ third.label }}</dt><dd class="t-bodys">{{ third.value }}</dd></div>
+      </dl>
+      <section class="col g4">
+        <h3 class="t-label c2 m0">How it works</h3>
+        <p class="t-capn c2 m0">{{ chosen.how }}</p>
+      </section>
+
+      <section class="col g8">
+        <h3 class="t-label c2 m0">Days</h3>
+        <div class="dpick" role="group" aria-label="Days" data-library-days>
+          <button
+            v-for="(day, index) in WEEKDAYS" :key="day" type="button" class="dbtn" :aria-pressed="picked.includes(index)"
+            :aria-label="besideOn(index) ? `${day}, ${planName(besideOn(index)!)}'s day` : day" @click="toggleDay(index)"
+          ><span class="t-label">{{ day[0] }}</span><TrainBadge v-if="besideOn(index)" class="taken" :kind="planBadgeKind(kindOfPlan(besideOn(index)!))" state="planned" /></button>
+        </div>
+        <span class="t-capn c3 note2" data-library-days-note>{{ daysNote }}</span>
+      </section>
+
+      <section v-if="chosen.weeks?.length" class="col g8">
+        <h3 class="t-label c2 m0">Week by week</h3>
+        <ol class="list nws">
+          <li v-for="(week, at) in chosen.weeks" :key="at" class="row wkrow">
+            <span class="t-label c3 wkn">Week {{ at + 1 }}</span>
+            <span class="t-capn c2 grow">{{ week }}</span>
+          </li>
+        </ol>
+      </section>
+      <section v-else class="col g8">
+        <h3 class="t-label c2 m0">Workouts, fitted to you</h3>
+        <ol class="list nws">
+          <li v-for="item in chosen.fit.workouts" :key="item.name" class="col nw" data-library-workout>
+            <span class="row pwhead"><span class="t-bodys grow">{{ item.name }}</span><span class="t-label c2">{{ workoutLine(item, chosen.kind === "mobility") }}</span></span>
+            <span v-if="item.exercises.length" class="t-capn c3 names">{{ namesLine(item) }}</span>
+          </li>
+        </ol>
+      </section>
+
+      <div class="well col g4" data-library-fit>
+        <span class="t-bodys">{{ fitTitle(chosen) }}</span>
+        <span v-if="chosen.fit.poor.length" class="t-capn c2">Most of {{ chosen.fit.poor.join(" and ") }} needs kit you don't have. Build it for me makes a {{ kindName(chosen.kind) }} plan from what you have.</span>
+        <span v-for="line in words.lines" :key="line" class="t-capn c2">{{ line }}</span>
+        <span v-if="words.dropped" class="t-capn c2">{{ words.dropped }}</span>
+        <span v-if="!chosen.fit.changes.length" class="t-capn c2">{{ chosen.kind === "mobility" ? "It needs no kit, and its time is its own." : chosen.kind === "cardio" ? "Nothing in it loads what you go easy on." : "You have what it needs, and it fits your time." }}</span>
+        <span class="t-capn c3">After it starts it's your plan: edit any workout, and it grows and gets reviewed as every plan does.</span>
+      </div>
+
+      <button type="button" class="row using" :aria-label="`Your training: ${youLine(training)}. Change`" data-plan-using @click="openTraining">
+        <Icon name="user" :size="16" class="c2" />
+        <span class="t-label c2 grow">{{ youLine(training) }}</span>
+        <Icon name="edit" :size="14" class="c3" />
+      </button>
+    </div>
+
+    <!-- A split built from your answers: a week of it, made from your days and Your training. -->
+    <div v-else-if="built" class="col body" :data-plan-kind-week="built.split">
+      <p class="t-label c2 m0">{{ built.line }}.</p>
       <div aria-live="polite">
         <PlanWeek v-if="preview && previewState === 'ready' && answers" :preview="preview" :weekdays="answers.weekdays" :minutes="answers.minutes" />
         <div v-else class="well col g4">
@@ -104,10 +292,16 @@ function use() {
       </button>
     </div>
 
-    <template v-if="kind" #footer>
+    <template v-if="chosen" #footer>
       <div class="col use">
-        <p v-if="note" class="t-capn c2 m0" data-plan-kind-note>{{ note }}</p>
-        <button type="button" class="btn primary block t-bodys" :disabled="previewState !== 'ready'" data-plan-kind-use @click="use">Use this plan</button>
+        <p class="t-capn c2 m0" data-library-note>{{ addKindNote(chosen.kind, plan.plans) }}</p>
+        <button type="button" class="btn primary block t-bodys" :disabled="plan.saving || !picked.length" data-library-use @click="useWritten">Use this plan</button>
+      </div>
+    </template>
+    <template v-else-if="built" #footer>
+      <div class="col use">
+        <p v-if="builtNote" class="t-capn c2 m0" data-plan-kind-note>{{ builtNote }}</p>
+        <button type="button" class="btn primary block t-bodys" :disabled="previewState !== 'ready'" data-plan-kind-use @click="useBuilt">Use this plan</button>
       </div>
     </template>
   </BottomSheet>
@@ -116,15 +310,26 @@ function use() {
 <style scoped>
 .use { gap: var(--space-s); }
 .m0 { margin: 0; }
-.g2 { gap: 2px; }
+.g2 { gap: var(--space-2xs); min-width: 0; }
 .g4 { gap: var(--space-xs); }
+.g8 { gap: var(--space-s); }
 .hdr { gap: var(--space-s); flex-wrap: nowrap; }
-.body { gap: var(--space-l); }
+.body { gap: var(--space-l); padding-bottom: var(--space-m); }
 .list { list-style: none; margin: 0; padding: 0; }
 .list > li + li { border-top: 1px solid var(--color-border); }
 .krow { width: 100%; min-height: 56px; gap: var(--space-m); padding: var(--space-s) 0; background: none; border: 0; color: inherit; text-align: left; flex-wrap: nowrap; }
 .krow .grow { min-width: 0; }
 .row.khead { gap: var(--space-xs) var(--space-s); flex-wrap: wrap; }
+.note2 { min-height: calc(2 * 1.35em); }
+.dbtn { position: relative; }
+.dbtn > .taken { position: absolute; top: 0; right: 0; box-shadow: 0 0 0 2px var(--color-surface); pointer-events: none; }
+.nws { display: flex; flex-direction: column; }
+.nw { gap: var(--space-2xs); padding: var(--space-s) 0; min-width: 0; }
+.row.pwhead { gap: 0 var(--space-s); flex-wrap: wrap; }
+.pwhead > .grow { flex-shrink: 0; }
+.names { overflow-wrap: anywhere; }
+.wkrow { gap: var(--space-s); flex-wrap: nowrap; align-items: baseline; padding: var(--space-xs) 0; }
+.wkn { width: 4.6em; flex: none; }
 /* Your training, in a line you can tap to change it; at XL the icons stay beside the words. */
 .using { width: 100%; min-height: var(--control-hit); gap: var(--space-s); padding: 0; background: none; border: 0; color: inherit; text-align: left; flex-wrap: nowrap; }
 .using .grow { min-width: 0; overflow-wrap: anywhere; }

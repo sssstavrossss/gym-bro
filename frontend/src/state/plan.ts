@@ -1,5 +1,5 @@
 import { markRaw, reactive } from "vue";
-import { ApiError, deletePastPlan, deletePlan, deletePlanLighter, deletePlanReturn, getBlockReview, getPastPlans, getPlanHistory, getPlans, postPlanAgain, putPlan, putBlockReview, putBlockSwaps, putPlanLighter, putPlanLog, putPlanReturn, putPlanWorkout, putScratchPlan, type ScratchPlanBody } from "../api";
+import { ApiError, deletePastPlan, deletePlan, deletePlanLighter, deletePlanReturn, getBlockReview, getPastPlans, getPlanHistory, getPlans, postLibraryPlan, postPlanAgain, postPlanUndo, putPlan, putBlockReview, putBlockSwaps, putPlanLighter, putPlanLog, putPlanReturn, putPlanWorkout, putScratchPlan, type ScratchPlanBody } from "../api";
 import type { AnyReview } from "../lib/periodReview";
 import type { PastPlan, PlanHistory } from "../lib/planHistory";
 import type { ReviewSwaps, SwapPick } from "../lib/swaps";
@@ -219,6 +219,39 @@ export async function useAgain(id: string): Promise<string | null> {
   } finally {
     plan.saving = false;
   }
+}
+
+/**
+ * Use this plan (docs/training.md → The plan library): a written plan starts on these days, fitted to Your training,
+ * and the plan of its kind running now moves to Past plans. Returns the new plan's id, or what went wrong.
+ */
+export async function startLibraryPlan(id: string, weekdays: number[]): Promise<{ id: string } | string> {
+  if (plan.saving) return PLAN_BUSY;
+  plan.saving = true;
+  try {
+    const before = plan.plans.length;
+    const saved = markRaw(await postLibraryPlan(id, weekdays));
+    plan.plans = withSaved(plan.plans, saved);
+    plan.state = "ready";
+    if (plan.plans.length < before + 1) void loadPastPlans();
+    return { id: saved.id };
+  } catch (error) {
+    return error instanceof ApiError ? error.message : PLAN_OFFLINE;
+  } finally {
+    plan.saving = false;
+  }
+}
+
+/** Undo, from Use this plan's toast: the new plan goes, and the one it replaced is back. Returns null, or what went wrong. */
+export async function undoLibraryPlan(id: string): Promise<string | null> {
+  try {
+    await postPlanUndo(id);
+  } catch (error) {
+    return error instanceof ApiError ? error.message : PLAN_OFFLINE;
+  }
+  await loadPlan();
+  void loadPastPlans();
+  return null;
 }
 
 /** Deletes a past plan and its history; its workouts stay. Returns null when deleted, else what went wrong. */

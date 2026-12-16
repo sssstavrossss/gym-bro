@@ -25,6 +25,9 @@ public sealed class TrainingPlan
 
     public Guid? SourcePlanId { get; set; }
 
+    /// <summary>The library plan it was picked from (<see cref="Training.PlanLibrary"/>), or null.</summary>
+    public string? LibraryId { get; set; }
+
     /// <summary><see cref="Training.PlanStatuses.Active"/> or <see cref="Training.PlanStatuses.Ended"/>.</summary>
     public string Status { get; set; } = Training.PlanStatuses.Active;
 

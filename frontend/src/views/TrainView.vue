@@ -10,7 +10,7 @@ import { addDays, todayInZone, weekStart } from "../lib/dates";
 import { EXERCISE_AREAS } from "../lib/exercises";
 import { growsTag } from "../lib/growth";
 import { backOn, busyDays, jointWords, lifeNext, lifeToday, skipDay, waitWords } from "../lib/life";
-import { doneThisWeek, PLAN_KINDS, planLine, planName, projectDays, upNext, whereLine } from "../lib/plan";
+import { doneThisWeek, planLine, planName, projectDays, upNext, whereLine } from "../lib/plan";
 import { kindIcon, pastNames } from "../lib/planHistory";
 import { behindNames, planBehindLine, plansBehind, usingLine } from "../lib/training";
 import { DONE_ALREADY, lastWorkout, repeatName, startText, trainCards, weekDiscs } from "../lib/train";
@@ -363,11 +363,11 @@ function logPast() {
     <!-- The library: plans and exercises to look at. -->
     <section class="card" aria-labelledby="explore-title" data-explore>
       <h2 id="explore-title" class="section-title c2 m0">Explore</h2>
-      <button type="button" class="row xrow" data-explore-plans @click="openPlans">
+      <button type="button" class="row xrow" data-explore-plans @click="openPlans()">
         <span class="tdisc" aria-hidden="true"><Icon name="layers" :size="18" /></span>
         <span class="col grow g2">
           <span class="t-bodys">Plans</span>
-          <span class="t-capn c2">{{ PLAN_KINDS.length }} kinds, with a week of each to look at</span>
+          <span class="t-capn c2">Written plans and the ones built for you, each fitted to you</span>
         </span>
         <Icon name="right" :size="16" class="c3" />
       </button>

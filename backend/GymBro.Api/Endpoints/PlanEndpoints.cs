@@ -40,7 +40,8 @@ public sealed record PlanView(
     IReadOnlyList<string>? Unmet = null,
     string? Diet = null,
     IReadOnlyList<LifeSpan>? Life = null,
-    IReadOnlyList<LifeEase>? LifeEase = null);
+    IReadOnlyList<LifeEase>? LifeEase = null,
+    string? Library = null);
 
 /// <summary>
 /// An ended plan under Past plans: what it was, how long it ran, how much was done and skipped from it, and for one
@@ -348,8 +349,9 @@ public static class PlanEndpoints
         // Priorities change only the sets and order (Update plan): a workout never edited is made again from the
         // answers, so Balanced gives it back as it was, and an edited one keeps its edits.
         var library = ExerciseCatalog.Current;
+        // A plan from the library keeps all its workouts whatever the days: they take turns, as written.
         IReadOnlyList<PlanWorkout> workouts = lighterOnly ? current : answers.Split == Splits.Custom && before?.Split == Splits.Custom
-            ? PlanGenerator.Grown([.. PlanGenerator.KeepCustom(current, answers.Weekdays.Count).Select(item => Mobility.Attach(item, answers, library))], answers, library)
+            ? PlanGenerator.Grown([.. (before.Source == PlanSources.Library ? current : PlanGenerator.KeepCustom(current, answers.Weekdays.Count)).Select(item => Mobility.Attach(item, answers, library))], answers, library)
             : before is not null && PlanRules.OnlyKeptChanged(PlanRules.AnswersOf(before), answers)
                 ? PlanGenerator.Grown(Kept(current, answers, keep, !PlanRules.SamePriorities(PlanRules.AnswersOf(before), answers)), answers, library)
                 : PlanGenerator.Generate(answers, library, keep);
@@ -1182,7 +1184,7 @@ public static class PlanEndpoints
     /// The plan with how far its sequence has got: the highest place done or skipped from one of its workouts.
     /// A new split has new workout ids, so it starts again at the first workout.
     /// </summary>
-    private static async Task<PlanView> ViewAsync(AppDbContext db, TrainingPlan plan, TimeProvider clock, CancellationToken cancellationToken)
+    internal static async Task<PlanView> ViewAsync(AppDbContext db, TrainingPlan plan, TimeProvider clock, CancellationToken cancellationToken)
     {
         var workouts = PlanWorkouts.Parse(plan.Workouts);
         var last = await LastPositionAsync(db, plan, cancellationToken);
@@ -1214,6 +1216,7 @@ public static class PlanEndpoints
             Unmet = Growth.Unmet(workouts, plan.Priorities, ExerciseCatalog.Current),
             Life = life,
             LifeEase = eases,
+            Library = plan.LibraryId,
         };
     }
 

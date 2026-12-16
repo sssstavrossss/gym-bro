@@ -143,4 +143,48 @@ public static class HyroxPlan
 
     private static bool Usable(Option option, IReadOnlySet<string> kit, PlanAnswers answers, ExerciseLibrary library) =>
         option.Kit.Any(kit.Contains) && !option.Loads.Any(answers.GoEasy.Contains) && library.Find(option.Id) is not null;
+
+    /// <summary>
+    /// The race's own way to do each station, by its exercise (a sled push, a wall ball): the station's options. Run
+    /// intervals aren't a station; a run is the "run" station's.
+    /// </summary>
+    private static readonly IReadOnlyDictionary<string, Option[]> Race = Stations
+        .Where(pair => pair.Key != "intervals")
+        .GroupBy(pair => pair.Value[0].Id, StringComparer.Ordinal)
+        .ToDictionary(group => group.Key, group => group.First().Value, StringComparer.Ordinal);
+
+    /// <summary>The kit a station's own exercise needs (a sled, a SkiErg), any one of them; empty when it isn't one.</summary>
+    public static IReadOnlyList<string> KitOf(string exerciseId) => Race.TryGetValue(exerciseId, out var options) ? options[0].Kit : [];
+
+    /// <summary>What a station's own exercise loads hardest (a sled push, the knees); empty when it isn't one.</summary>
+    public static IReadOnlyList<string> LoadsOf(string exerciseId) => Race.TryGetValue(exerciseId, out var options) ? options[0].Loads : [];
+
+    public static bool IsStation(string exerciseId) => Race.ContainsKey(exerciseId);
+
+    /// <summary>
+    /// A station done another way, as the plan setup picks one: the station's next option the kit allows that loads
+    /// nothing in <paramref name="goEasy"/>, with its own distance, reps or time, in the place of <paramref name="was"/>
+    /// (its sets, rest and place in the circuit). Null when none fits, or <paramref name="was"/> isn't a station.
+    /// </summary>
+    public static PlanExercise? StandIn(PlanExercise was, IReadOnlySet<string> kit, IReadOnlyCollection<string> goEasy, ExerciseLibrary library, IReadOnlySet<string> taken)
+    {
+        if (!Race.TryGetValue(was.ExerciseId, out var options))
+        {
+            return null;
+        }
+
+        var option = options.Skip(1).FirstOrDefault(item => item.Kit.Any(kit.Contains) && !item.Loads.Any(goEasy.Contains)
+            && library.Find(item.Id) is not null && !taken.Contains(item.Id));
+        return option is null ? null : was with
+        {
+            ExerciseId = option.Id,
+            RepMin = option.Reps,
+            RepMax = option.Reps,
+            Seconds = option.Seconds,
+            // A bike goes twice as far as a run in the same time.
+            Metres = option.Metres is { } metres && was.Metres is { } before ? before * metres / options[0].Metres!.Value : option.Metres,
+            Origin = null,
+            SwappedFrom = null,
+        };
+    }
 }

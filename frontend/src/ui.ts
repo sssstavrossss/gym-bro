@@ -7,7 +7,7 @@ import type { PageCard } from "./lib/cardPages";
 import type { DialSpec } from "./lib/dial";
 import type { ExerciseArea } from "./lib/exercises";
 import type { FoodPage } from "./lib/foodPages";
-import type { ScratchKind, Split } from "./lib/plan";
+import type { PlanKindId, ScratchKind, Split } from "./lib/plan";
 import type { SheetName } from "./lib/layout";
 import { emptySelection, type Selection } from "./lib/selection";
 import { TOAST_LIFE, TOAST_SHORT, enqueue, frontTimer, toastLife, type QueuedToast, type ToastAction, type ToastMerge } from "./lib/toastQueue";
@@ -97,6 +97,9 @@ export const ui = reactive({
    * Null otherwise.
    */
   planKind: null as "gym" | "hybrid" | null,
+  /** The plan library (components/PlansSheet.vue): the kind it opens on, and whether Add a plan opened it, so ‹ goes back there. */
+  plansKind: "gym" as PlanKindId,
+  plansFrom: "explore" as "add" | "explore",
   /** The Cardio or Mobility setup (components/PlanScratchSheet.vue): which, new or Edit plan for `planEditId`. */
   scratchKind: "cardio" as ScratchKind,
   /** The plan sheet opens on Update plan: what Your training's changes would do to it, to confirm. */
@@ -390,8 +393,13 @@ export function openPlanUpdate(planId: string): void {
   ui.sheet = "plan";
 }
 
-/** Explore → Plans: the kinds of plan, with a week of each (components/PlansSheet.vue). */
-export function openPlans(): void {
+/**
+ * The plan library (components/PlansSheet.vue): written plans of a kind, fitted to you, and in Explore the splits
+ * built from your answers. From Explore → Plans, or Add a plan → Pick a plan (Back goes back there).
+ */
+export function openPlans(kind: PlanKindId = "gym", from: "add" | "explore" = "explore"): void {
+  ui.plansKind = kind;
+  ui.plansFrom = from;
   ui.trainingOver = false;
   ui.sheet = "plans";
 }

@@ -80,7 +80,7 @@ export interface PlanHistory {
   name: string | null;
   kind: string;
   split: Split;
-  /** built, own, or again (Use again). */
+  /** built, own, again (Use again) or library (Pick a plan). */
   source: string;
   status: "active" | "ended" | string;
   startDate: string;
@@ -268,7 +268,8 @@ export function historyRows(
     const content = version.content;
     const base = { key: `v${version.number}`, date: dayMonth(version.fromDate), on: version.fromDate, version: version.number, used: usedBy(version.number), order: version.number };
     if (index === 0 || version.reason === "started") {
-      rows.push({ ...base, icon: "play", title: history.source === "again" ? "Started again" : "Started", line: content ? planLine(content) : "", rank: 9 });
+      const title = history.source === "again" ? "Started again" : history.source === "library" ? "Started from the library" : "Started";
+      rows.push({ ...base, icon: "play", title, line: content ? planLine(content, history.source === "library") : "", rank: 9 });
       return;
     }
     if (version.reason === "return" && history.events.some((event) => event.kind === "return" && event.on === version.fromDate)) return;
@@ -348,9 +349,9 @@ function workoutsLine(was: readonly PlanWorkout[], now: readonly PlanWorkout[]):
   return `${changed.map((item) => item.name).join(", ")} changed`;
 }
 
-/** "Muscle · Upper / Lower · 4 days · 45 min", as a version had it. */
-function planLine(content: PlanContent): string {
+/** "Muscle · Upper / Lower · 4 days · 45 min", as a version had it; a plan from the library has no split to show. */
+function planLine(content: PlanContent, library = false): string {
   const days = content.weekdays.length;
-  const split = content.split === "hyrox" ? [] : [splitLabel(content.split)];
+  const split = content.split === "hyrox" || library ? [] : [splitLabel(content.split)];
   return [goalLabel(content.goal), ...split, dayCount(days), `${content.minutes} min`].join(" · ");
 }

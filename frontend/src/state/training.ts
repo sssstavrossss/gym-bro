@@ -1,4 +1,4 @@
-import { computed } from "vue";
+import { computed, ref } from "vue";
 import { ApiError, putSettings, ServerUnreachable } from "../api";
 import { trainingFrom, trainingOf, type TrainingSettings } from "../lib/training";
 import { loadPlan, plan } from "./plan";
@@ -6,6 +6,9 @@ import { profile } from "./profile";
 
 /** Your training (README → Your training): the account's, else the plan's, else the defaults. */
 export const training = computed<TrainingSettings>(() => trainingOf(profile.saved?.training, plan.plans[0] ?? null));
+
+/** Counts Your training's saves, for what's fitted to it on the server (the plan library) to fetch again. */
+export const trainingSaves = ref(0);
 
 /** What was saved before the changes waiting to be sent (undefined: nothing waiting). */
 let before: TrainingSettings | null | undefined;
@@ -36,6 +39,7 @@ async function send(): Promise<void> {
     const saved = await putSettings({ training: training.value });
     // A change made while this was sending goes next; until then the screen keeps it.
     if (before === undefined && profile.saved && saved.training) profile.saved = { ...profile.saved, training: saved.training };
+    trainingSaves.value++;
     // Every plan takes the warm-up and cool-down switches on the server: fetch them again to show them.
     // Growth follows your diet changes each plan's steps (docs/training.md → Life events): fetch them again too.
     const switched = saved.training;

@@ -120,8 +120,10 @@ export interface Plan {
   back?: PlanBack | null;
   /** gym, hybrid, cardio or mobility (one active plan of each). Absent from an older server. */
   kind?: string;
-  /** built, own, or again (Use again). */
+  /** built, own, again (Use again) or library (Pick a plan). */
   source?: string;
+  /** The library plan it was picked from (lib/library.ts), or null. */
+  library?: string | null;
   /** Its own name, when given; else its split's (`planName`). */
   name?: string | null;
   /** The latest version (docs/training.md, Plan history). */
@@ -348,11 +350,13 @@ export function workoutLine(workout: PlanWorkout): string {
 }
 
 /** "Muscle · Upper / Lower · 4 days · 60 min", "Hyrox · 4 days · 45 min"; "Cardio · 2 days · ~60 min" */
-export function planLine(plan: Pick<Plan, "goal" | "split" | "weekdays" | "minutes"> & { kind?: string | null }): string {
+export function planLine(plan: Pick<Plan, "goal" | "split" | "weekdays" | "minutes"> & { kind?: string | null; source?: string | null }): string {
   const days = plan.weekdays.length;
-  if (scratchKind(plan.kind)) return [KIND_NAMES[plan.kind], `${days} ${days === 1 ? "day" : "days"}`, `~${plan.minutes} min`].join(" · ");
-  const split = plan.split === "hyrox" ? [] : [splitLabel(plan.split)];
-  return [goalLabel(plan.goal), ...split, `${days} ${days === 1 ? "day" : "days"}`, `${plan.minutes} min`].join(" · ");
+  // A plan from the library says so instead of its split (Your own, as the server keeps it).
+  const library = plan.source === "library" ? ["from the library"] : [];
+  if (scratchKind(plan.kind)) return [KIND_NAMES[plan.kind], `${days} ${days === 1 ? "day" : "days"}`, `~${plan.minutes} min`, ...library].join(" · ");
+  const split = plan.split === "hyrox" || library.length ? [] : [splitLabel(plan.split)];
+  return [goalLabel(plan.goal), ...split, `${days} ${days === 1 ? "day" : "days"}`, `${plan.minutes} min`, ...library].join(" · ");
 }
 
 export const EMPTY_WORKOUT = "No exercises yet";
@@ -417,8 +421,9 @@ export function workoutChangeLines(change: WorkoutChange, nameOf: (id: string) =
  * Saving answers for your own plan keeps its workouts; fewer days drop the last ones. These are their names, or
  * none when nothing would go (or when the plan is made again anyway).
  */
-export function droppedOwn(current: Pick<Plan, "split" | "workouts"> | null, split: Split, days: number): string[] {
-  if (!current || current.split !== "custom" || split !== "custom") return [];
+export function droppedOwn(current: (Pick<Plan, "split" | "workouts"> & { source?: string }) | null, split: Split, days: number): string[] {
+  // A plan from the library keeps all its workouts: they take turns over the days.
+  if (!current || current.split !== "custom" || split !== "custom" || current.source === "library") return [];
   return current.workouts.slice(Math.max(1, days)).map((workout) => workout.name);
 }
 

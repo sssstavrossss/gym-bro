@@ -748,6 +748,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
         plan.Property(p => p.Log).HasColumnName("log").HasMaxLength(16).HasDefaultValue("sets");
         plan.Property(p => p.Source).HasColumnName("source").HasMaxLength(16).HasDefaultValue("built");
         plan.Property(p => p.SourcePlanId).HasColumnName("source_plan_id");
+        plan.Property(p => p.LibraryId).HasColumnName("library_id").HasMaxLength(64);
         plan.Property(p => p.Status).HasColumnName("status").HasMaxLength(16).HasDefaultValue("active");
         plan.Property(p => p.EndedOn).HasColumnName("ended_on");
         plan.Property(p => p.EndReason).HasColumnName("end_reason").HasMaxLength(16);

@@ -1,0 +1,183 @@
+using System.Security.Claims;
+using GymBro.Api.Data;
+using GymBro.Api.Training;
+using GymBro.Api.Users;
+using Microsoft.EntityFrameworkCore;
+
+namespace GymBro.Api.Endpoints;
+
+/// <summary>The plan library: every written plan, fitted to the caller's Your training.</summary>
+public sealed record PlanLibraryView(IReadOnlyList<LibraryPlanView> Plans);
+
+/// <summary>Use this plan: the days picked for it, 0 = Monday.</summary>
+public sealed record LibraryStartRequest(List<int>? Weekdays);
+
+/// <summary>
+/// The plan library (docs/training.md → The plan library). GET lists the written plans fitted to Your training; POST
+/// starts one as a new plan of its kind, fitted the same way, and an active plan of the kind ends, replaced. Undo, right
+/// after, puts back what it replaced. The rules live in <see cref="PlanLibrary"/>; every query is scoped by the caller's oid.
+/// </summary>
+public static class PlanLibraryEndpoints
+{
+    public const string NotUndoable = "This plan can't be undone now: it has changed or has workouts. End it from its sheet instead.";
+
+    public static RouteGroupBuilder MapPlanLibrary(this RouteGroupBuilder api)
+    {
+        api.MapGet("/plans/library", List);
+        api.MapPost("/plans/library/{id}", Start);
+        api.MapPost("/plans/{id:guid}/undo", Undo);
+        return api;
+    }
+
+    private static async Task<IResult> List(ClaimsPrincipal principal, AppDbContext db, CancellationToken cancellationToken)
+    {
+        if (Caller.MissingOid(principal) is { } denied)
+        {
+            return denied;
+        }
+
+        var you = await TrainingAsync(db, Caller.Id(principal), cancellationToken);
+        var library = ExerciseCatalog.Current;
+        var settings = TrainingNumbers.Current.Life;
+        return Results.Ok(new PlanLibraryView([.. PlanLibrary.Plans.Select(plan => PlanLibrary.View(plan, you, library, settings))]));
+    }
+
+    /// <summary>
+    /// Use this plan: a new plan of the library plan's kind from today, on the days picked, fitted to Your training. It
+    /// keeps the library plan's name and priorities (else Your training's); Your training isn't changed. 404 for no
+    /// such library plan.
+    /// </summary>
+    private static async Task<IResult> Start(string id, ClaimsPrincipal principal, LibraryStartRequest body, AppDbContext db, UserDirectory users, TimeProvider clock, CancellationToken cancellationToken)
+    {
+        if (Caller.MissingOid(principal) is { } denied)
+        {
+            return denied;
+        }
+
+        if (PlanLibrary.Find(id) is not { } written)
+        {
+            return Results.NotFound();
+        }
+
+        var days = (body.Weekdays ?? []).Distinct().Order().ToList();
+        if (days.Count == 0)
+        {
+            return ApiResults.Error(PlanRules.NeedsDays);
+        }
+
+        if (days.Any(day => day is < 0 or > 6))
+        {
+            return ApiResults.Error(PlanRules.BadDay);
+        }
+
+        await users.UpsertAsync(principal, cancellationToken);
+        var userId = Caller.Id(principal);
+        var you = await TrainingAsync(db, userId, cancellationToken);
+        var library = ExerciseCatalog.Current;
+        var fit = PlanLibrary.Fit(written, you, library, TrainingNumbers.Current.Life);
+        var scratch = PlanKinds.Scratch(written.Kind);
+        var limit = scratch ? fit.Minutes : PlanLibrary.Limit(written, you);
+        var answers = PlanLibrary.Answers(written, you, days, limit);
+        var workouts = PlanLibrary.Workouts(written, fit, answers, library);
+
+        var now = clock.GetUtcNow();
+        var today = await ProgressEndpoints.TodayAsync(userId, db, clock, cancellationToken);
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        // One active plan per kind: the one of its kind makes way, kept under Past plans; the others carry on.
+        foreach (var active in await db.TrainingPlans.Active().Where(row => row.UserId == userId && row.Kind == written.Kind).ToListAsync(cancellationToken))
+        {
+            PlanRecord.End(db, active, PlanEndReasons.Replaced, today, now);
+        }
+
+        await db.SaveChangesAsync(cancellationToken);
+        var plan = new TrainingPlan
+        {
+            Id = Guid.NewGuid(),
+            UserId = userId,
+            Name = written.Name,
+            Kind = written.Kind,
+            Log = PlanLibrary.LogOf(written),
+            Source = PlanSources.Library,
+            LibraryId = written.Id,
+            Goal = scratch ? PlanGoals.Fitness : written.Goal,
+            Weekdays = [.. days],
+            Minutes = scratch ? (int)Math.Round(workouts.Average(item => item.SessionMinutes ?? item.Minutes) / 5.0) * 5 : limit,
+            Experience = you.Experience,
+            Equipment = [.. you.Equipment],
+            GoEasy = [.. you.GoEasy],
+            // Cardio and Mobility have no blocks: no easing in, no lighter week.
+            EaseIn = !scratch && answers.EaseIn,
+            WarmUp = !scratch && answers.WarmUp,
+            CoolDown = !scratch && answers.CoolDown,
+            Priorities = scratch ? [] : [.. answers.Priorities ?? []],
+            Split = Splits.Custom,
+            BlockWeeks = PlanRules.BlockWeeks,
+            LighterWeek = !scratch,
+            StartDate = today,
+            Workouts = PlanWorkouts.Serialize(workouts),
+            CreatedAt = now,
+            UpdatedAt = now,
+        };
+        db.TrainingPlans.Add(plan);
+        await PlanRecord.SnapshotAsync(db, plan, PlanVersionReasons.Started, today, 0, now, cancellationToken);
+        await db.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return Results.Json(await PlanEndpoints.ViewAsync(db, plan, clock, cancellationToken), statusCode: StatusCodes.Status201Created);
+    }
+
+    /// <summary>
+    /// Undo Use this plan, from its toast: the plan goes, and the plan of its kind it replaced is active again as it was.
+    /// Only a plan from the library that hasn't changed and has no workouts done or skipped from it. 404 if not theirs;
+    /// 409 otherwise.
+    /// </summary>
+    private static async Task<IResult> Undo(Guid id, ClaimsPrincipal principal, AppDbContext db, CancellationToken cancellationToken)
+    {
+        if (Caller.MissingOid(principal) is { } denied)
+        {
+            return denied;
+        }
+
+        var userId = Caller.Id(principal);
+        var plan = await db.TrainingPlans.FirstOrDefaultAsync(row => row.Id == id && row.UserId == userId, cancellationToken);
+        if (plan is null)
+        {
+            return Results.NotFound();
+        }
+
+        var changed = await db.TrainingPlanVersions.CountAsync(row => row.PlanId == plan.Id && row.UserId == userId, cancellationToken) > 1;
+        var used = await db.WorkoutSessions.AnyAsync(row => row.UserId == userId && row.PlanId == plan.Id, cancellationToken);
+        if (plan.Source != PlanSources.Library || plan.Status != PlanStatuses.Active || changed || used)
+        {
+            return Results.Json(new { error = NotUndoable }, statusCode: StatusCodes.Status409Conflict);
+        }
+
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        // What it replaced ended at the same moment it was made.
+        var replaced = await db.TrainingPlans
+            .Where(row => row.UserId == userId && row.Kind == plan.Kind && row.Status == PlanStatuses.Ended
+                && row.EndReason == PlanEndReasons.Replaced && row.UpdatedAt == plan.CreatedAt)
+            .ToListAsync(cancellationToken);
+        foreach (var other in replaced)
+        {
+            other.Status = PlanStatuses.Active;
+            other.EndedOn = null;
+            other.EndReason = null;
+            var ended = await db.TrainingPlanEvents
+                .Where(row => row.UserId == userId && row.PlanId == other.Id && row.Kind == PlanEventKinds.Ended && row.CreatedAt == plan.CreatedAt)
+                .ToListAsync(cancellationToken);
+            db.TrainingPlanEvents.RemoveRange(ended);
+        }
+
+        db.TrainingPlans.Remove(plan);
+        await db.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return Results.NoContent();
+    }
+
+    /// <summary>Your training, or the library's default before there is one.</summary>
+    private static async Task<TrainingSettings> TrainingAsync(AppDbContext db, string userId, CancellationToken cancellationToken)
+    {
+        var profile = await db.Profiles.AsNoTracking().FirstOrDefaultAsync(row => row.UserId == userId, cancellationToken);
+        return (profile is null ? null : TrainingSettings.Of(profile)) ?? PlanLibrary.Default;
+    }
+}
