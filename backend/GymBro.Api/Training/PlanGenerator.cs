@@ -52,7 +52,8 @@ public sealed record PlanExercise(
 /// the plan has them on (<see cref="Mobility"/>); they're made from its exercises, so an edit makes them again.
 /// <paramref name="Log"/> is the workout's own way to log (<see cref="PlanLogs"/>), kept only when it differs from
 /// the plan's; null follows the plan. <paramref name="SessionMinutes"/> is the usual time logged when it's just the
-/// session, null for <paramref name="Minutes"/>.
+/// session, null for <paramref name="Minutes"/>. <paramref name="Weeks"/> is what the session is in each week of a
+/// written Cardio plan that follows its weeks (<see cref="RunWeeks"/>), null for one without.
 /// </summary>
 public sealed record PlanWorkout(
     Guid Id,
@@ -63,7 +64,8 @@ public sealed record PlanWorkout(
     IReadOnlyList<PlanExercise>? WarmUp = null,
     IReadOnlyList<PlanExercise>? CoolDown = null,
     string? Log = null,
-    int? SessionMinutes = null);
+    int? SessionMinutes = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<RunTarget>? Weeks = null);
 
 /// <summary>
 /// Builds a plan from the setup's answers with fixed rules, no AI (docs/training.md, Rules). The split gives the

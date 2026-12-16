@@ -12,20 +12,29 @@ public sealed record PlanLibraryView(IReadOnlyList<LibraryPlanView> Plans);
 /// <summary>Use this plan: the days picked for it, 0 = Monday.</summary>
 public sealed record LibraryStartRequest(List<int>? Weekdays);
 
+/// <summary>Repeat this week of a plan that follows its weeks.</summary>
+public sealed record RunWeekRequest(int Week);
+
 /// <summary>
 /// The plan library (docs/training.md → The plan library). GET lists the written plans fitted to Your training; POST
 /// starts one as a new plan of its kind, fitted the same way, and an active plan of the kind ends, replaced. Undo, right
-/// after, puts back what it replaced. The rules live in <see cref="PlanLibrary"/>; every query is scoped by the caller's oid.
+/// after, puts back what it replaced. A Cardio plan from it follows its weeks: a week can be repeated (and the repeat
+/// undone before a workout is done), and Keep it up puts What next away once they're all done. The rules live in
+/// <see cref="PlanLibrary"/> and <see cref="RunWeeks"/>; every query is scoped by the caller's oid.
 /// </summary>
 public static class PlanLibraryEndpoints
 {
     public const string NotUndoable = "This plan can't be undone now: it has changed or has workouts. End it from its sheet instead.";
+    public const string NotFinished = "Keep it up comes once all the weeks are done.";
 
     public static RouteGroupBuilder MapPlanLibrary(this RouteGroupBuilder api)
     {
         api.MapGet("/plans/library", List);
         api.MapPost("/plans/library/{id}", Start);
         api.MapPost("/plans/{id:guid}/undo", Undo);
+        api.MapPost("/plans/{id:guid}/weeks/again", Again);
+        api.MapDelete("/plans/{id:guid}/weeks/again", UndoAgain);
+        api.MapPost("/plans/{id:guid}/weeks/keep", Keep);
         return api;
     }
 
@@ -173,6 +182,119 @@ public static class PlanLibraryEndpoints
         await transaction.CommitAsync(cancellationToken);
         return Results.NoContent();
     }
+
+    /// <summary>
+    /// Repeat a week (docs/training.md → The plan library → Weeks): this one from its start, or the one just done (Up
+    /// next offers it when a session of it felt Hard). It starts at the next workout; asked again before that, it
+    /// changes. 404 if the plan isn't theirs and active; 400 for a plan without weeks or another week.
+    /// </summary>
+    private static async Task<IResult> Again(Guid id, RunWeekRequest body, ClaimsPrincipal principal, AppDbContext db, TimeProvider clock, CancellationToken cancellationToken)
+    {
+        if (Caller.MissingOid(principal) is { } denied)
+        {
+            return denied;
+        }
+
+        var userId = Caller.Id(principal);
+        if (await ActiveAsync(db, userId, id, cancellationToken) is not { } plan)
+        {
+            return Results.NotFound();
+        }
+
+        // A repeat asked before at this place is what's being changed: the weeks are read as they were before it.
+        var next = await PlanRecord.NextPositionAsync(db, plan, cancellationToken);
+        if (await RunWeeks.ReadAsync(db, plan, PlanWorkouts.Parse(plan.Workouts), cancellationToken, without: next) is not { } weeks)
+        {
+            return ApiResults.Error(RunWeeks.NoWeeks);
+        }
+
+        if (!RunWeeks.CanRepeat(weeks.State, body.Week))
+        {
+            return ApiResults.Error(RunWeeks.BadWeek);
+        }
+
+        await db.TrainingPlanEvents
+            .Where(row => row.UserId == userId && row.PlanId == plan.Id && row.Kind == RunWeekEvents.Again && row.Position == next)
+            .ExecuteDeleteAsync(cancellationToken);
+        var now = clock.GetUtcNow();
+        var today = await ProgressEndpoints.TodayAsync(userId, db, clock, cancellationToken);
+        db.TrainingPlanEvents.Add(PlanRecord.Event(plan, RunWeekEvents.Again, today, now, next, body.Week.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+        plan.UpdatedAt = now;
+        await db.SaveChangesAsync(cancellationToken);
+        return Results.Ok(await PlanEndpoints.ViewAsync(db, plan, clock, cancellationToken));
+    }
+
+    /// <summary>Undo Repeat week, before a workout is done or skipped from where it starts. 404 if not theirs; 409 after.</summary>
+    private static async Task<IResult> UndoAgain(Guid id, ClaimsPrincipal principal, AppDbContext db, TimeProvider clock, CancellationToken cancellationToken)
+    {
+        if (Caller.MissingOid(principal) is { } denied)
+        {
+            return denied;
+        }
+
+        var userId = Caller.Id(principal);
+        if (await ActiveAsync(db, userId, id, cancellationToken) is not { } plan)
+        {
+            return Results.NotFound();
+        }
+
+        var next = await PlanRecord.NextPositionAsync(db, plan, cancellationToken);
+        var undone = await db.TrainingPlanEvents
+            .Where(row => row.UserId == userId && row.PlanId == plan.Id && row.Kind == RunWeekEvents.Again && row.Position == next)
+            .ToListAsync(cancellationToken);
+        if (undone.Count == 0)
+        {
+            return Results.Json(new { error = RunWeeks.NothingToUndo }, statusCode: StatusCodes.Status409Conflict);
+        }
+
+        // Undone before it began: it didn't happen, so it leaves the history too.
+        db.TrainingPlanEvents.RemoveRange(undone);
+        plan.UpdatedAt = clock.GetUtcNow();
+        await db.SaveChangesAsync(cancellationToken);
+        return Results.Ok(await PlanEndpoints.ViewAsync(db, plan, clock, cancellationToken));
+    }
+
+    /// <summary>
+    /// Keep it up, once all the weeks are done: the last week goes on repeating and What next is put away. 404 if the
+    /// plan isn't theirs and active; 400 for a plan without weeks; 409 before the last week is done.
+    /// </summary>
+    private static async Task<IResult> Keep(Guid id, ClaimsPrincipal principal, AppDbContext db, TimeProvider clock, CancellationToken cancellationToken)
+    {
+        if (Caller.MissingOid(principal) is { } denied)
+        {
+            return denied;
+        }
+
+        var userId = Caller.Id(principal);
+        if (await ActiveAsync(db, userId, id, cancellationToken) is not { } plan)
+        {
+            return Results.NotFound();
+        }
+
+        if (await RunWeeks.ReadAsync(db, plan, PlanWorkouts.Parse(plan.Workouts), cancellationToken) is not { } weeks)
+        {
+            return ApiResults.Error(RunWeeks.NoWeeks);
+        }
+
+        if (weeks.State.Finished is null)
+        {
+            return Results.Json(new { error = NotFinished }, statusCode: StatusCodes.Status409Conflict);
+        }
+
+        if (!weeks.State.Kept)
+        {
+            var now = clock.GetUtcNow();
+            var today = await ProgressEndpoints.TodayAsync(userId, db, clock, cancellationToken);
+            db.TrainingPlanEvents.Add(PlanRecord.Event(plan, RunWeekEvents.Kept, today, now));
+            plan.UpdatedAt = now;
+            await db.SaveChangesAsync(cancellationToken);
+        }
+
+        return Results.Ok(await PlanEndpoints.ViewAsync(db, plan, clock, cancellationToken));
+    }
+
+    private static Task<TrainingPlan?> ActiveAsync(AppDbContext db, string userId, Guid id, CancellationToken cancellationToken) =>
+        db.TrainingPlans.Active().FirstOrDefaultAsync(row => row.UserId == userId && row.Id == id, cancellationToken);
 
     /// <summary>Your training, or the library's default before there is one.</summary>
     private static async Task<TrainingSettings> TrainingAsync(AppDbContext db, string userId, CancellationToken cancellationToken)

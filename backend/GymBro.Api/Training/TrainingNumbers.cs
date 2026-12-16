@@ -168,6 +168,13 @@ public sealed record PrioritySettings(
     int RestFloor);
 
 /// <summary>
+/// A Cardio plan's weeks (docs/training.md → The plan library → Weeks): a session logged at <paramref name="HardEffort"/>
+/// or more felt Hard, so its week is offered again; What next shows for <paramref name="FinishedDays"/> after the last
+/// week is done.
+/// </summary>
+public sealed record RunWeekSettings(int HardEffort, int FinishedDays);
+
+/// <summary>
 /// Every threshold the workout numbers use, from <c>shared/training-numbers.json</c>, which the app reads too, so the
 /// phone and the API can't disagree and a value changes without a change to the rules. Pass another instance in tests.
 /// </summary>
@@ -185,7 +192,8 @@ public sealed record TrainingNumbers(
     CardSettings Card,
     ReviewSettings Review,
     PrioritySettings Priorities,
-    LifeSettings Life)
+    LifeSettings Life,
+    RunWeekSettings RunWeeks)
 {
     public const string File = "training-numbers.json";
 
