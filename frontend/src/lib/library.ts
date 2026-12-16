@@ -47,8 +47,10 @@ export interface LibraryPlan {
   how: string;
   priorities: string[];
   log: "sets" | "session";
-  /** A Cardio plan's week by week, shown before it starts. */
-  weeks?: string[] | null;
+  /** How many weeks a Cardio plan has (each workout's are on `fit.workouts`, lib/runWeeks.ts). */
+  weeks?: number | null;
+  /** The library plan to go on to once its weeks are done. */
+  next?: string | null;
   fit: LibraryFit;
 }
 
@@ -154,7 +156,7 @@ export const LEVEL_WORDS: Record<Experience, string> = {
 
 /** The list row's last line: "~50 min · New to lifting · Fits your kit and time"; a Cardio plan's weeks; Mobility's no level. */
 export function rowLine(plan: LibraryPlan): string {
-  const middle = plan.kind === "cardio" ? (plan.weeks?.length ? `${plan.weeks.length} weeks` : "") : plan.kind === "mobility" ? "" : LEVEL_WORDS[plan.level];
+  const middle = plan.kind === "cardio" ? (plan.weeks ? `${plan.weeks} weeks` : "") : plan.kind === "mobility" ? "" : LEVEL_WORDS[plan.level];
   return [`~${plan.fit.minutes} min`, middle, fitLine(plan)].filter(Boolean).join(" · ");
 }
 
@@ -256,7 +258,7 @@ export const BLOCK_WEEKS = 6;
 
 /** The detail's third number: a Gym or Hybrid plan's block, Cardio's weeks, Mobility's review. */
 export function thirdStat(plan: Pick<LibraryPlan, "kind" | "weeks">): { label: string; value: string } {
-  if (plan.kind === "cardio" && plan.weeks?.length) return { label: "Weeks", value: `${plan.weeks.length}` };
+  if (plan.kind === "cardio" && plan.weeks) return { label: "Weeks", value: `${plan.weeks}` };
   if (scratchKind(plan.kind)) return { label: "Review", value: `Every ${NUMBERS.review.periodWeeks} weeks` };
   return { label: "Block", value: `${BLOCK_WEEKS} weeks` };
 }

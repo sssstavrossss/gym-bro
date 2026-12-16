@@ -2123,6 +2123,27 @@ export async function postPlanUndo(id: string): Promise<void> {
   await jsonOrThrow(response);
 }
 
+// A written Cardio plan's weeks (docs/training.md → The plan library → Weeks).
+
+/** Repeat this week, or the one before, from the next workout. The plan comes back. */
+export async function postWeekAgain(planId: string, week: number): Promise<Plan> {
+  return shownPlan(await request(`/api/plans/${encodeURIComponent(planId)}/weeks/again`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ week }),
+  }));
+}
+
+/** Undo Repeat week, until a workout is done or skipped (409 then). The plan comes back. */
+export async function deleteWeekAgain(planId: string): Promise<Plan> {
+  return shownPlan(await request(`/api/plans/${encodeURIComponent(planId)}/weeks/again`, { method: "DELETE" }));
+}
+
+/** Keep it up, after the last week: it goes on repeating, and What next is put away. The plan comes back. */
+export async function postWeeksKept(planId: string): Promise<Plan> {
+  return shownPlan(await request(`/api/plans/${encodeURIComponent(planId)}/weeks/keep`, { method: "POST" }));
+}
+
 // Life happens (docs/training.md → Life events): every call answers with every event, oldest first.
 
 /** Your life events. Kept for offline use. */

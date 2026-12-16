@@ -1,17 +1,20 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
 import Icon from "./Icon.vue";
 import { dueLine } from "../lib/blockReview";
 import { stepLine } from "../lib/growth";
-import { lifeTag } from "../lib/life";
+import { jointWords, lifeTag } from "../lib/life";
 import { awayText } from "../lib/progression";
 import { dayLabel, droppingLine, emptyScratch, kindOfPlan, lighterOffer, nextLine, placeLine, planBadgeKind, planName, returnChoices, returnLine, usualLine, type Plan, type ReturnChoice, type UpNext } from "../lib/plan";
+import { againLine, doneLine, hardLine, isBike, keepLine, placeLine as weeksPlace, repeatPending, runWords, showsWhatNext, targetLine, targetOf, weeksNow, type RunTarget } from "../lib/runWeeks";
 import { KIND_ICONS } from "../lib/trainingDays";
+import { NUMBERS } from "../lib/trainingNumbers";
 import { logsSession, sessionLine } from "../lib/workoutLog";
 import { exercises } from "../state/exercises";
-import { answerReturn, endPlan, plan as plans, setLighter } from "../state/plan";
+import { library, loadLibrary } from "../state/library";
+import { answerReturn, endPlan, keepWeeks, plan as plans, repeatWeek, setLighter } from "../state/plan";
 import { skipPlanWorkout, startPlanWorkout, unskipPlanWorkout, workout } from "../state/workout";
-import { openBlockReview, openPlanAfresh, openPlanWorkout, openSessionLog, openWorkout, toast, toastError } from "../ui";
+import { openBlockReview, openPlanAfresh, openPlans, openPlanWorkout, openSessionLog, openWorkout, toast, toastError } from "../ui";
 
 /**
  * One plan's row in Train's Up next (docs/training.md → Several plans): its next workout with Start, Go lighter and
@@ -68,12 +71,62 @@ const AFTER_LIGHTER = "After it, a new block starts at week 1";
 // Go lighter and Undo swap the offer and the line after it in one slot, as tall as the taller, so the buttons stay put.
 const hiddenLine = computed(() => (offer.value ? AFTER_LIGHTER : undoable.value ? offerFor(false) : null));
 
+// A written Cardio plan's weeks (docs/training.md → The plan library → Weeks): the session is this week's run, the
+// place is the week and the session in it, and a week that felt Hard is offered again (Undo until a session is done).
+const weeks = computed(() => weeksNow(props.plan, workout.pending));
+const bike = computed(() => isBike(props.next.workout.name, props.next.life));
+const target = computed(() => targetOf(props.next.workout, weeks.value));
+/** On the bike as the plan was fitted, for a joint you go easy on; a life event's bike says so in its own tag. */
+const bikeJoint = computed(() => {
+  if (!bike.value || props.next.life?.bike) return null;
+  const joint = props.plan.goEasy.find((item) => NUMBERS.life.bikeFor.includes(item));
+  return joint ? jointWords([joint]) : null;
+});
+const place = computed(() => (weeks.value ? weeksPlace(weeks.value, target.value, bikeJoint.value) : placeLine(props.plan, props.next, props.weekDone ?? 0)));
+const hardWeek = computed(() => (props.backDay || !weeks.value ? null : weeks.value.hard));
+const repeating = computed(() => (weeks.value && repeatPending(weeks.value) ? weeks.value.week : null));
+// The offer and the line after it swap in one slot, as tall as the taller, so the buttons stay put.
+const weekHidden = computed(() => (hardWeek.value ? againLine(hardWeek.value) : repeating.value ? hardLine(repeating.value) : null));
+
+async function repeat(week: number | null) {
+  const error = await repeatWeek(props.plan.id, week);
+  if (error) {
+    toastError(error);
+    return;
+  }
+  const now = week === null ? null : targetOf(props.next.workout, { week });
+  if (now) toast(`Week ${week} again: ${runWords(now, bike.value)}`);
+}
+
+// After the last week (What next): once, until a pick or for a while; the plan it leads on to, or Keep it up.
+const whatNext = computed(() => !props.backDay && showsWhatNext(weeks.value, props.today));
+const nextPlan = computed(() => (weeks.value?.next ? library.plans.find((item) => item.id === weeks.value!.next) ?? null : null));
+watch(whatNext, (shown) => { if (shown && weeks.value?.next && library.state === "idle") void loadLibrary(); }, { immediate: true });
+const lastTargets = computed(() => {
+  const lasts = props.plan.workouts.flatMap((item) => (item.weeks?.length ? [item.weeks.at(-1)!] : []));
+  return [...new Map(lasts.map((item) => [JSON.stringify(item), item] as [string, RunTarget])).values()];
+});
+const doneWords = computed(() => {
+  const first = props.plan.workouts.find((item) => item.weeks?.length)?.weeks?.[0] ?? null;
+  const last = lastTargets.value.find((item) => item.km) ?? lastTargets.value[0] ?? null;
+  return doneLine(first, last, bike.value);
+});
+const keepWords = computed(() => (weeks.value ? keepLine(weeks.value, lastTargets.value, bike.value) : ""));
+const nextSub = computed(() => (nextPlan.value ? `${nextPlan.value.for.replace(/\.$/, "")}${nextPlan.value.weeks ? ` · ${nextPlan.value.weeks} weeks` : ""}` : "A written plan, fitted to you"));
+
+async function keep() {
+  const error = await keepWeeks(props.plan.id);
+  if (error) toastError(error);
+  else toast(`${keepWords.value}${nextPlan.value ? `. ${nextPlan.value.name} stays in Explore → Plans` : ""}`);
+}
+
 const choices = computed(() => returnChoices(props.next, props.plan.blockWeeks));
 /** Back after a break told about (Away, Not 100%): no question, a line until the first workout back. */
 const told = computed(() => (props.plan.back?.told && props.plan.back.choice == null ? props.plan.back : null));
 /** "6 exercises · 12 sets · ~40 min · lighter, not 100%"; while the plans wait, that it waits. */
 const line = computed(() => {
   if (props.backDay) return "Waits until you're back";
+  if (target.value && (session.value || bare.value)) return `${targetLine(target.value, props.next.workout.name, bike.value)}${lifeTag(props.next)}`;
   if (session.value) return `${sessionLine(props.next.workout)}${lifeTag(props.next)}`;
   if (bare.value) return usualLine(props.next.workout);
   return `${nextLine(props.next)}${lifeTag(props.next)}`;
@@ -176,6 +229,23 @@ async function skip() {
         <Icon name="feather" :size="16" class="c2" />
         <span class="col grow g2"><span class="t-label">Back after {{ awayText(told.days) }}</span><span class="t-capn c2">Where you left off, lifts easing back in. No question: you said you were away.</span></span>
       </div>
+      <!-- All the weeks done: What next, once, until a pick. -->
+      <div v-if="whatNext && weeks" class="well col g8 donewell" data-weeks-done>
+        <span class="row g8 dhead"><Icon name="flag" :size="16" class="c2" /><span class="t-label grow">All {{ weeks.of }} weeks done</span></span>
+        <span class="t-capn c2">{{ doneWords }}</span>
+        <div class="col rlist" role="group" aria-label="What next">
+          <button v-if="weeks.next" type="button" class="row crow" data-weeks-next @click="openPlans('cardio', 'explore', weeks.next)">
+            <span class="disc" aria-hidden="true"><Icon name="layers" :size="16" /></span>
+            <span class="col g2 grow"><span class="t-body">{{ nextPlan?.name ?? "The next plan" }}</span><span class="t-capn c2">{{ nextSub }}</span></span>
+            <Icon name="right" :size="16" class="c3" />
+          </button>
+          <button type="button" class="row crow" :disabled="plans.saving" data-weeks-keep @click="keep">
+            <span class="disc" aria-hidden="true"><Icon name="refresh" :size="16" /></span>
+            <span class="col g2 grow"><span class="t-body">Keep it up</span><span class="t-capn c2">{{ keepWords }}</span></span>
+            <Icon name="right" :size="16" class="c3" />
+          </button>
+        </div>
+      </div>
       <button v-if="due && plan.review" type="button" class="row well blkline" :data-review-due="plan.review.block" @click="openBlockReview(plan.id, plan.review.block, 'train')">
         <Icon name="layers" :size="16" class="c2" />
         <span class="col grow g2"><span class="t-label">{{ due.title }}</span><span class="t-capn c2">{{ due.sub }}</span></span>
@@ -189,23 +259,30 @@ async function skip() {
             <span v-if="nextDay" class="t-capn c3" data-next-day>{{ nextDay }}</span>
           </span>
           <span class="t-capn c2" data-next-line>{{ line }}</span>
-          <span class="t-capn c2">{{ several ? `${name} · ` : "" }}{{ placeLine(plan, next, weekDone ?? 0) }}{{ busyLine }}<template v-if="step && !backDay"> · <span class="c1" data-next-step>{{ step }}</span></template></span>
+          <span class="t-capn c2" data-next-place>{{ several ? `${name} · ` : "" }}{{ place }}{{ busyLine }}<template v-if="step && !backDay"> · <span class="c1" data-next-step>{{ step }}</span></template></span>
           <span v-if="next.workout.exercises.length && !session && !backDay" class="t-capn c3 names">{{ next.workout.exercises.map((exercise) => nameOf(exercise.exerciseId)).join(" · ") }}</span>
           <span v-if="offer || next.early" class="swap">
             <span v-if="offer" class="row t-capn c2 drop" data-lighter-offer><Icon name="alert" :size="14" class="c2" /> {{ offer }}</span>
             <span v-else class="t-capn c3" data-lighter-after>{{ AFTER_LIGHTER }}</span>
             <span v-if="hiddenLine" class="row t-capn drop ghost" aria-hidden="true"><Icon name="alert" :size="14" /> {{ hiddenLine }}</span>
           </span>
+          <span v-if="hardWeek || repeating" class="swap">
+            <span v-if="hardWeek" class="row t-capn c2 drop" data-week-hard><Icon name="alert" :size="14" class="c2" /> {{ hardLine(hardWeek) }}</span>
+            <span v-else class="row t-capn c3 drop" data-week-again><Icon name="refresh" :size="14" /> {{ againLine(repeating!) }}</span>
+            <span v-if="weekHidden" class="row t-capn drop ghost" aria-hidden="true"><Icon name="alert" :size="14" /> {{ weekHidden }}</span>
+          </span>
         </span>
       </div>
       <p v-if="workout.active && !running && !session" class="t-capn c2 m0 indent">End the workout in progress to start this one.</p>
       <div class="row g8 nbtns indent">
         <span v-if="running" class="t-label c2" data-up-next-running>In progress</span>
-        <button v-else-if="session" type="button" class="btn sm t-label" :class="backDay ? 'secondary' : 'primary'" :aria-label="`Log ${next.workout.name}`" data-up-next-log @click="openSessionLog(plan.id)"><Icon name="check" :size="14" /> {{ backDay ? "Log anyway" : "Log it" }}</button>
+        <button v-else-if="session" type="button" class="btn sm t-label" :class="backDay ? 'secondary' : 'primary'" :aria-label="`Log ${next.workout.name}`" data-up-next-log @click="openSessionLog(plan.id, !!next.life?.bike)"><Icon name="check" :size="14" /> {{ backDay ? "Log anyway" : "Log it" }}</button>
         <button v-else-if="!next.workout.exercises.length && !bare" type="button" class="btn sm primary t-label" :aria-label="`Add exercises to ${next.workout.name}`" data-up-next-fill @click="openPlanWorkout(next.workout.id)"><Icon name="plus" :size="14" /> Add exercises</button>
         <button v-else-if="!workout.active" type="button" class="btn sm t-label" :class="backDay ? 'secondary' : 'primary'" :aria-label="`${backDay ? 'Train anyway' : 'Start'} ${next.workout.name}`" data-up-next-start @click="start"><Icon name="play" :size="14" /> {{ backDay ? "Train anyway" : "Start" }}</button>
         <button v-if="offer && !running" type="button" class="btn sm secondary t-label" :disabled="plans.saving" data-go-lighter @click="goLighter(next.position)"><Icon name="feather" :size="14" /> Go lighter</button>
         <button v-else-if="undoable && !running" type="button" class="btn sm secondary t-label" aria-label="Undo the lighter week" :disabled="plans.saving" data-undo-lighter @click="goLighter(null)">Undo</button>
+        <button v-else-if="hardWeek && !running" type="button" class="btn sm secondary t-label" :disabled="plans.saving" data-repeat-week @click="repeat(hardWeek)"><Icon name="refresh" :size="14" /> Repeat week {{ hardWeek }}</button>
+        <button v-else-if="repeating && !running" type="button" class="btn sm secondary t-label" :aria-label="`Undo repeating week ${repeating}`" :disabled="plans.saving" data-undo-repeat @click="repeat(null)">Undo</button>
         <button v-if="plan.back?.choice && !running" type="button" class="btn sm secondary t-label" :aria-label="`Change how ${several ? name : 'the plan'} goes on`" :disabled="plans.saving" data-plan-return-change @click="changeReturn">Change</button>
         <button v-if="!running && !backDay" type="button" class="btn sm secondary t-label" :aria-label="`Skip ${next.workout.name}`" :disabled="skipping" @click="skip">Skip</button>
       </div>
@@ -241,4 +318,8 @@ async function skip() {
   background: none; border: 0; border-bottom: 1px solid var(--color-border); color: inherit; text-align: left;
 }
 .crow:last-child { border-bottom: 0; }
+/* All the weeks done: What next, in a well over the next session. */
+.donewell { padding: var(--space-m); }
+.dhead { flex-wrap: nowrap; }
+.donewell .crow:last-child { padding-bottom: 0; }
 </style>

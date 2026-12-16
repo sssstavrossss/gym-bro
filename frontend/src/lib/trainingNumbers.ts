@@ -205,6 +205,10 @@ export interface TrainingNumbers {
     seeDays: number;
     /** Sore joints that put runs on the bike. */
     bikeFor: string[];
+    /** The run exercises (the first is a run's own); words in a workout's name that make it a run; the bike they go on. */
+    runs: string[];
+    runWords: string[];
+    bike: string;
   };
   review: {
     /** A lift up by this share or more, first weeks to last. */
@@ -251,6 +255,13 @@ export interface TrainingNumbers {
     moreShare: number;
     /** A period's tips, in the order tried. */
     periodTips: string[];
+  };
+  /** A written Cardio plan's weeks (docs/training.md → The plan library → Weeks). */
+  runWeeks: {
+    /** A session logged at this effort or more felt Hard: its week is offered again. */
+    hardEffort: number;
+    /** What next shows this many days after the last week is done, until a pick. */
+    finishedDays: number;
   };
 }
 

@@ -244,11 +244,20 @@ export const LOG_OFFLINE_NOTE = "Saved on this phone. It goes to your account wh
 export async function logSession(
   next: UpNext,
   kind: string,
-  input: { date: string; minutes: number; effort: number | null; notes: string },
+  input: { date: string; minutes: number; effort: number | null; notes: string; distance?: { exerciseId: string; km: number } | null },
   now = new Date(),
 ): Promise<{ id: string; waiting: boolean } | { error: string }> {
+  const times = sessionTimes(input.date, today(), input.minutes, now);
+  // An optional distance (a run's or a ride's) is one set of it, the whole time and the km, so the six-week review
+  // can compare pace (docs/training.md → The plan library → Weeks).
+  const distance: DraftExercise[] = input.distance
+    ? [{
+      key: `e${++keySeq}`, exerciseId: input.distance.exerciseId,
+      sets: [{ type: "working", kg: null, reps: null, rir: null, seconds: input.minutes * 60, metres: Math.round(input.distance.km * 1000), doneAt: times.endedAt }],
+    }]
+    : [];
   const logged: DraftWorkout = {
-    id: newId(), date: input.date, ...sessionTimes(input.date, today(), input.minutes, now), name: next.workout.name, exercises: [],
+    id: newId(), date: input.date, ...times, name: next.workout.name, exercises: distance,
     restEndsAt: null, restFor: 0, plan: { workoutId: next.workout.id, position: next.position }, kind, effort: input.effort, notes: input.notes.trim() || null,
   };
   try {

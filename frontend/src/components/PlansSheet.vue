@@ -15,6 +15,7 @@ import {
   addKindNote, besidePlans, defaultAnswers, kindDays, kindGoal, kindName, kindNote, kindOfPlan, planBadgeKind, PLAN_KIND_ORDER, planName, splitFor, splitLabel,
   WEEKDAYS, weekdayOf, type PlanAnswers, type PlanKind, type PlanKindId, type PlanPreview, type PlanWorkout,
 } from "../lib/plan";
+import { longNote, minutesRange, weekRows } from "../lib/runWeeks";
 import { usingLine, withTraining } from "../lib/training";
 import { exercises, loadExercises } from "../state/exercises";
 import { library, loadLibrary } from "../state/library";
@@ -41,7 +42,15 @@ watch(open, (shown) => {
   kind.value = ui.plansKind;
   chosenId.value = null;
   built.value = null;
-  void loadLibrary();
+  // What next, after a plan's last week: straight to the plan it leads on to.
+  const pick = ui.plansPick;
+  ui.plansPick = null;
+  const opened = () => {
+    const item = pick ? library.plans.find((each) => each.id === pick) : null;
+    if (item && chosenId.value !== item.id) openWritten(item);
+  };
+  opened();
+  void loadLibrary().then(opened);
   void loadExercises();
 });
 watch(trainingSaves, () => { if (open.value) void loadLibrary(); });
@@ -77,6 +86,11 @@ const besideOn = (day: number) => beside.value.find((item) => item.weekdays.incl
 const daysNote = computed(() => (chosen.value ? dayNote(chosen.value, picked.value, beside.value) : ""));
 const level = computed(() => (chosen.value ? levelNote(chosen.value, training.value.experience) : ""));
 const third = computed(() => (chosen.value ? thirdStat(chosen.value) : null));
+// A Cardio plan's weeks (docs/training.md → The plan library → Weeks): each week's runs, on the bike when it's fitted so.
+const onBike = computed(() => !!chosen.value?.fit.changes.some((change) => change.why === "bike"));
+const weeks = computed(() => (chosen.value?.weeks ? weekRows(chosen.value.fit.workouts, onBike.value) : []));
+const each = computed(() => (chosen.value ? (weeks.value.length && minutesRange(chosen.value.fit.workouts)) || `~${chosen.value.fit.minutes} min` : ""));
+const long = computed(() => (chosen.value && weeks.value.length ? longNote(chosen.value.fit.workouts, training.value.minutes) : ""));
 
 function toggleDay(day: number) {
   if (picked.value.includes(day)) {
@@ -215,7 +229,7 @@ function useBuilt() {
       </div>
       <dl class="gstats">
         <div><dt class="t-capn c2">Days</dt><dd class="t-bodys">{{ chosen.days }} a week</dd></div>
-        <div><dt class="t-capn c2">Each</dt><dd class="t-bodys">~{{ chosen.fit.minutes }} min</dd></div>
+        <div><dt class="t-capn c2">Each</dt><dd class="t-bodys" data-library-each>{{ each }}</dd></div>
         <div v-if="third"><dt class="t-capn c2">{{ third.label }}</dt><dd class="t-bodys">{{ third.value }}</dd></div>
       </dl>
       <section class="col g4">
@@ -234,12 +248,13 @@ function useBuilt() {
         <span class="t-capn c3 note2" data-library-days-note>{{ daysNote }}</span>
       </section>
 
-      <section v-if="chosen.weeks?.length" class="col g8">
+      <section v-if="weeks.length" class="col g8" data-library-weeks>
         <h3 class="t-label c2 m0">Week by week</h3>
         <ol class="list nws">
-          <li v-for="(week, at) in chosen.weeks" :key="at" class="row wkrow">
-            <span class="t-label c3 wkn">Week {{ at + 1 }}</span>
-            <span class="t-capn c2 grow">{{ week }}</span>
+          <li v-for="row in weeks" :key="row.week" class="row wkrow" :data-library-week="row.week">
+            <span class="t-label c3 wkn">Week {{ row.week }}</span>
+            <span class="t-capn c2 grow wkwords">{{ row.words }}</span>
+            <span v-if="row.minutes" class="t-capn c3 tnum wkend">~{{ row.minutes }}</span>
           </li>
         </ol>
       </section>
@@ -258,6 +273,7 @@ function useBuilt() {
         <span v-if="chosen.fit.poor.length" class="t-capn c2">Most of {{ chosen.fit.poor.join(" and ") }} needs kit you don't have. Build it for me makes a {{ kindName(chosen.kind) }} plan from what you have.</span>
         <span v-for="line in words.lines" :key="line" class="t-capn c2">{{ line }}</span>
         <span v-if="words.dropped" class="t-capn c2">{{ words.dropped }}</span>
+        <span v-if="long" class="t-capn c2" data-library-long>{{ long }}</span>
         <span v-if="!chosen.fit.changes.length" class="t-capn c2">{{ chosen.kind === "mobility" ? "It needs no kit, and its time is its own." : chosen.kind === "cardio" ? "Nothing in it loads what you go easy on." : "You have what it needs, and it fits your time." }}</span>
         <span class="t-capn c3">After it starts it's your plan: edit any workout, and it grows and gets reviewed as every plan does.</span>
       </div>
@@ -330,6 +346,12 @@ function useBuilt() {
 .names { overflow-wrap: anywhere; }
 .wkrow { gap: var(--space-s); flex-wrap: nowrap; align-items: baseline; padding: var(--space-xs) 0; }
 .wkn { width: 4.6em; flex: none; }
+.wkend { width: 2.6em; flex: none; text-align: right; }
+/* At the largest text: the week and its time (or ✓) on one line, what it is under them. */
+html.dt-xl .wkrow { flex-wrap: wrap; }
+html.dt-xl .wkn { width: auto; flex: 1 1 auto; }
+html.dt-xl .wkend { order: 1; width: auto; }
+html.dt-xl .wkwords { order: 2; flex-basis: 100%; }
 /* Your training, in a line you can tap to change it; at XL the icons stay beside the words. */
 .using { width: 100%; min-height: var(--control-hit); gap: var(--space-s); padding: 0; background: none; border: 0; color: inherit; text-align: left; flex-wrap: nowrap; }
 .using .grow { min-width: 0; overflow-wrap: anywhere; }
