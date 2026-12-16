@@ -1,0 +1,351 @@
+{
+  "_about": "The plan library (docs/training.md → The plan library): plans written by us, fitted to each person's Your training when they look at one (kit, time, Go easy on) and when they start it. Exercise ids are the catalog's. An exercise has sets and one of reps [low, high], seconds (a hold) or metres; rest is the generator's for its group unless written; superset joins it to the one before, and format puts a circuit on the clock. Minutes is the time the plan is written for: a workout over a person's time loses exercises from the end. Weeks are a Cardio plan's week by week, shown before it starts.",
+  "plans": [
+    {
+      "id": "first-steps",
+      "kind": "gym",
+      "name": "First steps",
+      "goal": "muscle",
+      "level": "new",
+      "days": 3,
+      "sample": [0, 2, 4],
+      "minutes": 50,
+      "for": "New to lifting, or back after a long break.",
+      "how": "Two full-body workouts take turns. The same lifts each time, so they get familiar fast: a rep more each time until the top of the range, then a little more weight.",
+      "workouts": [
+        {
+          "name": "Full body A",
+          "exercises": [
+            { "id": "goblet-squat", "sets": 3, "reps": [8, 12] },
+            { "id": "dumbbell-bench-press", "sets": 3, "reps": [8, 12] },
+            { "id": "one-arm-dumbbell-row", "sets": 3, "reps": [8, 12] },
+            { "id": "romanian-deadlift", "sets": 2, "reps": [8, 10] },
+            { "id": "plank", "sets": 2, "seconds": 30 }
+          ]
+        },
+        {
+          "name": "Full body B",
+          "exercises": [
+            { "id": "leg-press", "sets": 3, "reps": [10, 12] },
+            { "id": "seated-dumbbell-press", "sets": 3, "reps": [8, 12] },
+            { "id": "wide-grip-lat-pulldown", "sets": 3, "reps": [8, 12] },
+            { "id": "single-leg-glute-bridge", "sets": 2, "reps": [10, 15] },
+            { "id": "dead-bug", "sets": 2, "reps": [8, 10] }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "strength-3",
+      "kind": "gym",
+      "name": "Strength 3 days",
+      "goal": "strength",
+      "level": "experienced",
+      "days": 3,
+      "sample": [0, 2, 4],
+      "minutes": 60,
+      "for": "Heavier squats, presses and pulls, for lifters with a year or more.",
+      "how": "Each day starts heavy, 3 to 5 reps, then lighter work for the same muscles. Reps in reserve go from 3 to 1 over the block, then a lighter week, as in every plan.",
+      "workouts": [
+        {
+          "name": "Squat day",
+          "exercises": [
+            { "id": "barbell-squat", "sets": 5, "reps": [3, 5] },
+            { "id": "barbell-bench-press-medium-grip", "sets": 4, "reps": [4, 6] },
+            { "id": "bent-over-barbell-row", "sets": 3, "reps": [6, 8] },
+            { "id": "hanging-leg-raise", "sets": 2, "reps": [8, 12] }
+          ]
+        },
+        {
+          "name": "Deadlift day",
+          "exercises": [
+            { "id": "barbell-deadlift", "sets": 3, "reps": [3, 5] },
+            { "id": "standing-military-press", "sets": 4, "reps": [4, 6] },
+            { "id": "pullups", "sets": 3, "reps": [5, 8] },
+            { "id": "dumbbell-lunges", "sets": 2, "reps": [8, 10] }
+          ]
+        },
+        {
+          "name": "Volume day",
+          "exercises": [
+            { "id": "front-squat-clean-grip", "sets": 3, "reps": [4, 6] },
+            { "id": "close-grip-barbell-bench-press", "sets": 3, "reps": [5, 8] },
+            { "id": "romanian-deadlift", "sets": 3, "reps": [6, 8] },
+            { "id": "face-pull", "sets": 2, "reps": [12, 15] }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dumbbells-3",
+      "kind": "gym",
+      "name": "Dumbbells at home",
+      "goal": "muscle",
+      "level": "new",
+      "days": 3,
+      "sample": [0, 2, 4],
+      "minutes": 50,
+      "for": "A pair of adjustable dumbbells, and a bench or the floor.",
+      "how": "Two workouts take turns, each a squat or lunge, a hinge, a push and a pull. When the top of the range comes easy, go a step heavier or slow the lowering.",
+      "workouts": [
+        {
+          "name": "Dumbbells A",
+          "exercises": [
+            { "id": "goblet-squat", "sets": 3, "reps": [10, 15] },
+            { "id": "dumbbell-bench-press", "sets": 3, "reps": [8, 12] },
+            { "id": "one-arm-dumbbell-row", "sets": 3, "reps": [8, 12] },
+            { "id": "stiff-legged-dumbbell-deadlift", "sets": 2, "reps": [8, 12] },
+            { "id": "side-lateral-raise", "sets": 2, "reps": [12, 15] }
+          ]
+        },
+        {
+          "name": "Dumbbells B",
+          "exercises": [
+            { "id": "split-squat-with-dumbbells", "sets": 3, "reps": [8, 12] },
+            { "id": "seated-dumbbell-press", "sets": 3, "reps": [8, 12] },
+            { "id": "pushups", "sets": 3, "reps": [6, 15] },
+            { "id": "single-leg-glute-bridge", "sets": 2, "reps": [10, 15] },
+            { "id": "hammer-curls", "sets": 2, "reps": [10, 12] }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "short-30",
+      "kind": "gym",
+      "name": "30 minutes",
+      "goal": "muscle",
+      "level": "some",
+      "days": 3,
+      "sample": [0, 2, 4],
+      "minutes": 30,
+      "for": "Short on time: pairs back to back, the rest after each pair.",
+      "how": "Each workout is three pairs. Do a set of each, then rest, until the sets are done. Fewer minutes, the same muscles a week.",
+      "workouts": [
+        {
+          "name": "Pairs A",
+          "exercises": [
+            { "id": "goblet-squat", "sets": 3, "reps": [8, 12], "rest": 0 },
+            { "id": "one-arm-dumbbell-row", "sets": 3, "reps": [8, 12], "rest": 90, "superset": true },
+            { "id": "dumbbell-bench-press", "sets": 3, "reps": [8, 12], "rest": 0 },
+            { "id": "romanian-deadlift", "sets": 3, "reps": [8, 10], "rest": 90, "superset": true },
+            { "id": "side-lateral-raise", "sets": 2, "reps": [12, 15], "rest": 0 },
+            { "id": "plank", "sets": 2, "seconds": 30, "rest": 60, "superset": true }
+          ]
+        },
+        {
+          "name": "Pairs B",
+          "exercises": [
+            { "id": "dumbbell-lunges", "sets": 3, "reps": [8, 10], "rest": 0 },
+            { "id": "pullups", "sets": 3, "reps": [5, 10], "rest": 90, "superset": true },
+            { "id": "seated-dumbbell-press", "sets": 3, "reps": [8, 12], "rest": 0 },
+            { "id": "barbell-hip-thrust", "sets": 3, "reps": [8, 12], "rest": 90, "superset": true },
+            { "id": "hammer-curls", "sets": 2, "reps": [10, 12], "rest": 0 },
+            { "id": "dead-bug", "sets": 2, "reps": [8, 10], "rest": 45, "superset": true }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "lower-focus",
+      "kind": "gym",
+      "name": "Lower body first",
+      "goal": "muscle",
+      "level": "some",
+      "days": 4,
+      "sample": [0, 1, 3, 4],
+      "minutes": 60,
+      "priorities": ["muscle:glutes", "muscle:hamstrings"],
+      "for": "Glutes and legs grow first, the upper body is kept.",
+      "how": "Two lower days and two upper days. It comes with Priorities set to glutes and hamstrings, so their sets step up through each block while the upper body keeps what it has.",
+      "workouts": [
+        {
+          "name": "Lower A",
+          "exercises": [
+            { "id": "barbell-hip-thrust", "sets": 4, "reps": [8, 10] },
+            { "id": "barbell-squat", "sets": 3, "reps": [6, 8] },
+            { "id": "romanian-deadlift", "sets": 3, "reps": [8, 10] },
+            { "id": "lying-leg-curls", "sets": 3, "reps": [10, 12] },
+            { "id": "single-leg-glute-bridge", "sets": 2, "reps": [12, 15] }
+          ]
+        },
+        {
+          "name": "Upper A",
+          "exercises": [
+            { "id": "dumbbell-bench-press", "sets": 3, "reps": [8, 10] },
+            { "id": "wide-grip-lat-pulldown", "sets": 3, "reps": [8, 10] },
+            { "id": "seated-dumbbell-press", "sets": 3, "reps": [8, 12] },
+            { "id": "seated-cable-rows", "sets": 3, "reps": [10, 12] },
+            { "id": "face-pull", "sets": 2, "reps": [12, 15] }
+          ]
+        },
+        {
+          "name": "Lower B",
+          "exercises": [
+            { "id": "barbell-deadlift", "sets": 3, "reps": [4, 6] },
+            { "id": "split-squat-with-dumbbells", "sets": 3, "reps": [8, 10] },
+            { "id": "barbell-glute-bridge", "sets": 3, "reps": [10, 12] },
+            { "id": "leg-press", "sets": 3, "reps": [10, 12] },
+            { "id": "kettlebell-swing", "sets": 2, "reps": [12, 15] }
+          ]
+        },
+        {
+          "name": "Upper B",
+          "exercises": [
+            { "id": "pullups", "sets": 3, "reps": [6, 10] },
+            { "id": "incline-dumbbell-press", "sets": 3, "reps": [8, 10] },
+            { "id": "one-arm-dumbbell-row", "sets": 3, "reps": [8, 12] },
+            { "id": "side-lateral-raise", "sets": 3, "reps": [12, 15] },
+            { "id": "triceps-pushdown", "sets": 2, "reps": [10, 12] }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "hyrox-3",
+      "kind": "hybrid",
+      "name": "Hyrox on 3 days",
+      "goal": "hyrox",
+      "level": "some",
+      "days": 3,
+      "sample": [0, 2, 5],
+      "minutes": 55,
+      "for": "Racing Hyrox with three days to train.",
+      "how": "A strength day, a station day and a run day. The stations are a circuit done for time, three rounds; the runs are 1 km repeats. Each block ends with a lighter week.",
+      "workouts": [
+        {
+          "name": "Strength",
+          "exercises": [
+            { "id": "barbell-squat", "sets": 4, "reps": [5, 8] },
+            { "id": "barbell-deadlift", "sets": 3, "reps": [4, 6] },
+            { "id": "pullups", "sets": 3, "reps": [6, 10] },
+            { "id": "farmers-walk", "sets": 3, "metres": 40 }
+          ]
+        },
+        {
+          "name": "Stations",
+          "exercises": [
+            { "id": "skierg", "sets": 3, "metres": 500, "rest": 0, "format": "for_time" },
+            { "id": "sled-push", "sets": 3, "metres": 25, "rest": 0, "superset": true },
+            { "id": "burpee-broad-jump", "sets": 3, "metres": 20, "rest": 0, "superset": true },
+            { "id": "rowing-stationary", "sets": 3, "metres": 500, "rest": 0, "superset": true },
+            { "id": "sandbag-lunge", "sets": 3, "metres": 25, "rest": 0, "superset": true },
+            { "id": "wall-ball", "sets": 3, "reps": [20, 20], "rest": 0, "superset": true }
+          ]
+        },
+        {
+          "name": "Runs",
+          "exercises": [
+            { "id": "run", "sets": 5, "metres": 1000, "rest": 90 }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "start-running",
+      "kind": "cardio",
+      "name": "Start running",
+      "goal": "fitness",
+      "level": "new",
+      "days": 3,
+      "sample": [1, 3, 6],
+      "minutes": 30,
+      "log": "session",
+      "for": "From walking to 30 minutes of running without a stop.",
+      "how": "Three sessions a week, a little more running each week. Repeat a week if it felt hard; there's no rush.",
+      "workouts": [{ "name": "Run / walk", "minutes": 30, "exercises": [] }],
+      "weeks": [
+        "8 × (1 min run, 2 min walk)",
+        "7 × (2 min run, 2 min walk)",
+        "6 × (3 min run, 1½ min walk)",
+        "4 × (5 min run, 1½ min walk)",
+        "3 × (8 min run, 2 min walk)",
+        "2 × (12 min run, 2 min walk)",
+        "20 min run",
+        "25 min run",
+        "30 min run"
+      ]
+    },
+    {
+      "id": "10k-base",
+      "kind": "cardio",
+      "name": "10K base",
+      "goal": "fitness",
+      "level": "some",
+      "days": 3,
+      "sample": [1, 3, 6],
+      "minutes": 45,
+      "log": "session",
+      "for": "Running 20 to 30 minutes already, building to 10 km.",
+      "how": "An easy run, a steady run and a long run each week. The long run grows about a tenth a week; weeks 4 and 8 are easier.",
+      "workouts": [
+        { "name": "Easy run", "minutes": 30, "exercises": [] },
+        { "name": "Steady run", "minutes": 30, "exercises": [] },
+        { "name": "Long run", "minutes": 50, "exercises": [] }
+      ],
+      "weeks": [
+        "Easy 25 · Steady 20 · Long 40 min",
+        "Easy 25 · Steady 25 · Long 45 min",
+        "Easy 30 · Steady 25 · Long 50 min",
+        "Easier: 25 · 20 · 40 min",
+        "Easy 30 · Steady 30 · Long 55 min",
+        "Easy 30 · Steady 30 · Long 60 min",
+        "Easy 35 · Steady 30 · Long 65 min",
+        "Easier: 25 · 20 · 10 km"
+      ]
+    },
+    {
+      "id": "desk-reset",
+      "kind": "mobility",
+      "name": "Desk reset",
+      "goal": "fitness",
+      "level": "new",
+      "days": 5,
+      "sample": [0, 1, 2, 3, 4],
+      "minutes": 10,
+      "log": "sets",
+      "for": "Long days sitting: hips, back and shoulders.",
+      "how": "Five holds of 30 to 45 seconds, both sides where there are two. Ten minutes on workdays.",
+      "workouts": [
+        {
+          "name": "Desk reset",
+          "minutes": 10,
+          "exercises": [
+            { "id": "kneeling-hip-flexor", "sets": 2, "seconds": 30, "rest": 15 },
+            { "id": "cat-stretch", "sets": 2, "seconds": 45, "rest": 15 },
+            { "id": "worlds-greatest-stretch", "sets": 2, "seconds": 30, "rest": 15 },
+            { "id": "spinal-stretch", "sets": 2, "seconds": 30, "rest": 15 },
+            { "id": "childs-pose", "sets": 1, "seconds": 60, "rest": 0 }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "runner-legs",
+      "kind": "mobility",
+      "name": "Runner's legs",
+      "goal": "fitness",
+      "level": "new",
+      "days": 2,
+      "sample": [2, 6],
+      "minutes": 15,
+      "log": "sets",
+      "for": "After runs, or on the days between them.",
+      "how": "Six held stretches for calves, hamstrings, quads and hips, 45 seconds each side.",
+      "workouts": [
+        {
+          "name": "Runner's legs",
+          "minutes": 15,
+          "exercises": [
+            { "id": "standing-gastrocnemius-calf-stretch", "sets": 2, "seconds": 45, "rest": 15 },
+            { "id": "hamstring-stretch", "sets": 2, "seconds": 45, "rest": 15 },
+            { "id": "quad-stretch", "sets": 2, "seconds": 45, "rest": 15 },
+            { "id": "kneeling-hip-flexor", "sets": 2, "seconds": 45, "rest": 15 },
+            { "id": "90-90-hamstring", "sets": 2, "seconds": 45, "rest": 15 },
+            { "id": "childs-pose", "sets": 1, "seconds": 60, "rest": 0 }
+          ]
+        }
+      ]
+    }
+  ]
+}

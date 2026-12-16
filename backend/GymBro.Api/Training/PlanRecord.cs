@@ -58,6 +58,9 @@ public static class PlanSources
     /// <summary>A past plan used again (<see cref="TrainingPlan.SourcePlanId"/>).</summary>
     public const string Again = "again";
 
+    /// <summary>Picked from the plan library and fitted to you (<see cref="TrainingPlan.LibraryId"/>, <see cref="PlanLibrary"/>).</summary>
+    public const string Library = "library";
+
     public static string Of(string split) => split == Splits.Custom ? Own : Built;
 }
 

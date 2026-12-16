@@ -2322,6 +2322,11 @@ namespace GymBro.Api.Data.Migrations
                         .HasDefaultValue("gym")
                         .HasColumnName("kind");
 
+                    b.Property<string>("LibraryId")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("library_id");
+
                     b.Property<int?>("LighterFrom")
                         .HasColumnType("integer")
                         .HasColumnName("lighter_from");

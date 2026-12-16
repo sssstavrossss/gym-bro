@@ -10,6 +10,7 @@ import type { LookupStatus } from "./lib/barcode";
 import type { ExerciseItem, ExerciseMeasure } from "./lib/exercises";
 import type { Estimate, ExerciseRecords } from "./lib/records";
 import type { RecordKind } from "./lib/trainingNumbers";
+import type { LibraryPlan } from "./lib/library";
 import type { LifeWorkout, Plan, PlanAnswers, PlanExercise, PlanPreview, PlanReturn } from "./lib/plan";
 import type { LifeBody, LifeEntry, SoreAnswer } from "./lib/life";
 import type { AnyReview } from "./lib/periodReview";
@@ -2095,6 +2096,29 @@ export async function postPlanAgain(id: string): Promise<Plan> {
 /** Deletes a past plan and its history. Workouts done from it stay. */
 export async function deletePastPlan(id: string): Promise<void> {
   const response = await request(`/api/plans/${encodeURIComponent(id)}`, { method: "DELETE" });
+  if (response.status === 204) return;
+  await jsonOrThrow(response);
+}
+
+// The plan library (docs/training.md → The plan library): written plans, fitted to Your training.
+
+/** Every written plan, fitted to Your training as it's saved now. Kept for offline use. */
+export async function getPlanLibrary(): Promise<LibraryPlan[]> {
+  return (await cachedJson<{ plans: LibraryPlan[] }>("/api/plans/library")).plans;
+}
+
+/** Use this plan: a new plan of its kind from today, on these days, fitted to Your training; one of its kind ends. */
+export async function postLibraryPlan(id: string, weekdays: number[]): Promise<Plan> {
+  return shownPlan(await request(`/api/plans/library/${encodeURIComponent(id)}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ weekdays }),
+  }));
+}
+
+/** Undo Use this plan, from its toast: the plan goes and the one it replaced is back. 409 once it's changed or used. */
+export async function postPlanUndo(id: string): Promise<void> {
+  const response = await request(`/api/plans/${encodeURIComponent(id)}/undo`, { method: "POST" });
   if (response.status === 204) return;
   await jsonOrThrow(response);
 }

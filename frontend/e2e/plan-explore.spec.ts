@@ -36,16 +36,22 @@ async function settled(sheet: Locator) {
   await sheet.evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).map((animation) => animation.finished)));
 }
 
-test("Explore → Plans: the kinds of plan, a week of one, and starting it", async ({ page }) => {
+test("Explore → Plans: written plans, then the splits built from your answers, a week of one, and starting it", async ({ page }) => {
   await page.goto("/");
   const oid = await setup(page);
   await page.goto("/train");
 
+  // Gym's written plans, then its splits; Hybrid's are Hyrox (docs/training.md → The plan library).
   await page.locator("[data-explore-plans]").click();
   const sheet = page.getByRole("dialog", { name: "Plans" });
   await settled(sheet);
-  await expect(sheet.locator("[data-plan-kind]")).toHaveCount(6);
+  await expect(sheet.locator("[data-library-plan]")).toHaveCount(5);
+  await expect(sheet.locator("[data-plan-kind]")).toHaveCount(4);
+  await sheet.getByRole("radio", { name: "Hybrid" }).click();
+  await expect(sheet.locator('[data-library-plan="hyrox-3"]')).toBeVisible();
+  await expect(sheet.locator("[data-plan-kind]")).toHaveCount(1);
   await expect(sheet.locator('[data-plan-kind="hyrox"]')).toContainText("Strength, the race's stations and runs");
+  await sheet.getByRole("radio", { name: "Gym" }).click();
 
   // Upper / Lower is made for 4 days; the card's 3 don't fit, so its week is Mon, Tue, Thu, Fri.
   await sheet.locator('[data-plan-kind="upper_lower"]').click();
@@ -56,10 +62,12 @@ test("Explore → Plans: the kinds of plan, a week of one, and starting it", asy
 
   // Back to the list, and on to Hyrox.
   await kind.getByRole("button", { name: "Back to Plans" }).click();
+  await sheet.getByRole("radio", { name: "Hybrid" }).click();
   await sheet.locator('[data-plan-kind="hyrox"]').click();
   const hyrox = page.getByRole("dialog", { name: "Hyrox" });
   await expect(hyrox.locator('[data-plan-new-workout="Stations A"]')).toBeVisible();
   await hyrox.getByRole("button", { name: "Back to Plans" }).click();
+  await sheet.getByRole("radio", { name: "Gym" }).click();
   await sheet.locator('[data-plan-kind="upper_lower"]').click();
   await expect(kind.locator("[data-plan-new-workout]")).toHaveCount(4);
 

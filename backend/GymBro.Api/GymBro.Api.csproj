@@ -15,6 +15,7 @@
     <EmbeddedResource Include="Training\exercise-key-points.json" />
     <!-- The workout numbers' thresholds, shared with the app (docs/training.md → Workout numbers). -->
     <EmbeddedResource Include="..\..\shared\training-numbers.json" LogicalName="GymBro.Api.Training.training-numbers.json" />
+    <EmbeddedResource Include="..\..\shared\plan-library.json" LogicalName="GymBro.Api.Training.plan-library.json" />
   </ItemGroup>
 
   <ItemGroup>
