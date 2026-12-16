@@ -1,5 +1,5 @@
 import { markRaw, reactive } from "vue";
-import { ApiError, deletePastPlan, deletePlan, deletePlanLighter, deletePlanReturn, getBlockReview, getPastPlans, getPlanHistory, getPlans, postLibraryPlan, postPlanAgain, postPlanUndo, putPlan, putBlockReview, putBlockSwaps, putPlanLighter, putPlanLog, putPlanReturn, putPlanWorkout, putScratchPlan, type ScratchPlanBody } from "../api";
+import { ApiError, deletePastPlan, deletePlan, deletePlanLighter, deletePlanReturn, deleteWeekAgain, getBlockReview, getPastPlans, getPlanHistory, getPlans, postLibraryPlan, postPlanAgain, postPlanUndo, postWeekAgain, postWeeksKept, putPlan, putBlockReview, putBlockSwaps, putPlanLighter, putPlanLog, putPlanReturn, putPlanWorkout, putScratchPlan, type ScratchPlanBody } from "../api";
 import type { AnyReview } from "../lib/periodReview";
 import type { PastPlan, PlanHistory } from "../lib/planHistory";
 import type { ReviewSwaps, SwapPick } from "../lib/swaps";
@@ -143,6 +143,31 @@ export async function setLighter(planId: string, position: number | null): Promi
   plan.saving = true;
   try {
     put(await (position === null ? deletePlanLighter(planId) : putPlanLighter(planId, position)));
+    return null;
+  } catch (error) {
+    return error instanceof ApiError ? error.message : PLAN_OFFLINE;
+  } finally {
+    plan.saving = false;
+  }
+}
+
+/**
+ * A written Cardio plan's weeks (docs/training.md → The plan library → Weeks): repeat a week from the next workout,
+ * or with null undo it; `keep` is Keep it up after the last week. Returns null when saved, else what went wrong.
+ */
+export async function repeatWeek(planId: string, week: number | null): Promise<string | null> {
+  return weeksCall(() => (week === null ? deleteWeekAgain(planId) : postWeekAgain(planId, week)));
+}
+
+export async function keepWeeks(planId: string): Promise<string | null> {
+  return weeksCall(() => postWeeksKept(planId));
+}
+
+async function weeksCall(call: () => Promise<Plan>): Promise<string | null> {
+  if (plan.saving) return null;
+  plan.saving = true;
+  try {
+    put(await call());
     return null;
   } catch (error) {
     return error instanceof ApiError ? error.message : PLAN_OFFLINE;

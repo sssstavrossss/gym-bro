@@ -9,10 +9,11 @@ import { mobilityLine, planLine, planName, planWeek, scratchKind, upNext, workou
 import { growLine, stepWeeksOf, unmetLine, workoutGrowLine } from "../lib/growth";
 import { lifeHistory } from "../lib/life";
 import { endLine, historyRows, historyStats, spanOf, type PlanHistory } from "../lib/planHistory";
+import { isBike, ordinal, runWords, targetOf, weekRows, weeksNow } from "../lib/runWeeks";
 import { exercises, loadExercises } from "../state/exercises";
 import { life as lifeEvents, loadLife } from "../state/life";
 import { logOf, logTag, planLog, planLogToast, PLAN_LOGS, sessionLine, type PlanLog } from "../lib/workoutLog";
-import { deletePast, loadPlanHistory, pastPlans, plan, planById, planOfKind, setPlanLog, useAgain } from "../state/plan";
+import { deletePast, loadPlanHistory, pastPlans, plan, planById, planOfKind, repeatWeek, setPlanLog, useAgain } from "../state/plan";
 import { deviceTimeZone } from "../state/profile";
 import { workout } from "../state/workout";
 import { closeSheet, openBlockReview, openPastPlans, openPlan, openPlanScratch, openPlanWorkout, toast, toastError, ui } from "../ui";
@@ -116,8 +117,10 @@ const rows = computed(() => {
   const now = next.value && active.value
     ? {
       block: next.value.block, week: next.value.week, blockWeeks: active.value.blockWeeks, next: next.value.workout.name,
-      // A Cardio or Mobility plan has no blocks: the plan's own week.
-      ...(scratchKind(active.value.kind) ? { title: `Week ${planWeek(active.value.startDate, today.value)}` } : {}),
+      // A Cardio or Mobility plan has no blocks: the plan's own week, or the one it follows.
+      ...(weeks.value
+        ? { title: weeks.value.finished ? `All ${weeks.value.of} weeks done` : `Week ${weeks.value.week} of ${weeks.value.of} · ${ordinal(Math.min(weeks.value.done + 1, Math.max(1, weeks.value.per)))} of ${weeks.value.per}` }
+        : scratchKind(active.value.kind) ? { title: `Week ${planWeek(active.value.startDate, today.value)}` } : {}),
     }
     : null;
   const life = lifeHistory(lifeEvents.events, history.value.startDate, history.value.endedOn ?? today.value, today.value);
@@ -139,8 +142,55 @@ function editPlan() {
   else openPlan(null, true, current.id);
 }
 
-/** The line beside a workout's name: its sets and time, or for just the session its usual time. */
-const lineOf = (item: PlanWorkout) => (active.value && logOf(active.value, item) === "session" ? sessionLine(item) : workoutLine(item));
+// A written Cardio plan's weeks (docs/training.md → The plan library → Weeks): week by week, where it is, and Repeat.
+const weeks = computed(() => (active.value && !pastId.value ? weeksNow(active.value, workout.pending) : null));
+const weeksBike = computed(() => workouts.value.some((item) => item.weeks?.length && isBike(item.name)));
+const weekList = computed(() => (weeks.value ? weekRows(workouts.value, weeksBike.value) : []));
+const weeksNote = computed(() => {
+  const now = weeks.value;
+  if (!now) return "";
+  const warm = workouts.value.find((item) => item.weeks?.length)?.weeks?.[0]?.warmUp ?? 0;
+  const per = Math.max(1, now.per);
+  return `A week moves on after ${per} ${per === 1 ? "session" : "sessions"} done. Skipped or missed ones wait, so a break never moves you ahead.${warm ? ` Each session starts with ${warm} minutes of brisk walking.` : ""} After week ${now.of}, it keeps going.`;
+});
+/** Repeat: this week once a session of it is done; before then, the week before (never once they're all done). */
+const repeatOf = computed(() => {
+  const now = weeks.value;
+  if (!now || now.finished) return null;
+  if (now.done > 0) return { week: now.week, label: "Repeat this week" };
+  return now.week > 1 && !now.again ? { week: now.week - 1, label: `Repeat week ${now.week - 1}` } : null;
+});
+async function repeatFromSheet() {
+  const current = active.value;
+  const now = weeks.value;
+  const pick = repeatOf.value;
+  if (!current || !now || !pick) return;
+  const error = await repeatWeek(current.id, pick.week);
+  if (error) {
+    toastError(error);
+    return;
+  }
+  const target = targetOf(workouts.value.find((item) => item.weeks?.length) ?? {}, { week: pick.week });
+  const words = pick.week === now.week
+    ? `Week ${pick.week} starts again: ${now.done} done ${now.done === 1 ? "session stays" : "sessions stay"} in History`
+    : `Week ${pick.week} again${target ? `: ${runWords(target, weeksBike.value)}` : ""}`;
+  toast(words, {
+    label: "Undo",
+    run: async () => {
+      const undoError = await repeatWeek(current.id, null);
+      if (undoError) toastError(undoError);
+    },
+  });
+}
+/** "This week 6 × (3 min run, 1½ min walk)", for a workout that follows the weeks. */
+const thisWeek = (item: PlanWorkout) => (weeks.value ? targetOf(item, weeks.value) : null);
+
+/** The line beside a workout's name: its sets and time, or for just the session its usual time (this week's, with weeks). */
+const lineOf = (item: PlanWorkout) => {
+  const target = thisWeek(item);
+  if (target) return target.km && !weeksBike.value ? `${target.km} km` : `~${target.minutes} min`;
+  return active.value && logOf(active.value, item) === "session" ? sessionLine(item) : workoutLine(item);
+};
 
 /** What the plan's workouts log (docs/training.md → Logging and links): a new version, with Undo. */
 async function changeLog(log: PlanLog) {
@@ -240,6 +290,26 @@ async function remove() {
             <Segmented :model-value="planLog(active)" label="What to log" :options="PLAN_LOGS" @update:model-value="changeLog" />
             <span class="t-capn c2">For every {{ planName(active) }} workout, unless the workout logs its own way.</span>
           </section>
+          <section v-if="weeks && weekList.length" class="col g8" data-plan-weeks>
+            <div class="row chead">
+              <h3 class="t-label c2 m0 grow">Week by week</h3>
+              <button v-if="repeatOf" type="button" class="btn sm secondary t-label" :disabled="plan.saving" data-plan-repeat-week @click="repeatFromSheet"><Icon name="refresh" :size="14" /> {{ repeatOf.label }}</button>
+            </div>
+            <ol class="list nws">
+              <li v-for="row in weekList" :key="row.week" class="row wkrow" :class="{ now: row.week === weeks.week }" :aria-current="row.week === weeks.week ? 'step' : undefined" :data-plan-week="row.week">
+                <span class="t-label wkn" :class="row.week === weeks.week ? 'c1' : 'c3'">Week {{ row.week }}</span>
+                <span class="col grow g2 wkwords">
+                  <span class="t-capn" :class="row.week < weeks.week ? 'c3' : 'c2'">{{ row.words }}</span>
+                  <span v-if="row.week === weeks.week" class="t-capn c1" data-plan-week-now>Now · {{ weeks.done }} of {{ weeks.per }} done{{ weeks.again ? " · again" : "" }}</span>
+                </span>
+                <span class="wkend">
+                  <Icon v-if="row.week < weeks.week" name="check" :size="14" class="c3" />
+                  <span v-else-if="row.minutes" class="t-capn c3 tnum">~{{ row.minutes }}</span>
+                </span>
+              </li>
+            </ol>
+            <p class="t-capn c3 m0">{{ weeksNote }}</p>
+          </section>
           <div v-if="grows" class="row well growrow" data-plan-grows>
             <Icon name="climb" :size="16" class="c2 gicon" />
             <span class="col grow g2">
@@ -264,7 +334,8 @@ async function remove() {
               <button v-if="!pastId" type="button" class="row prow" :aria-label="`Edit ${item.name}, ${lineOf(item)}${item.edited ? ', edited by you' : ''}`" @click="openPlanWorkout(item.id, true)">
                 <span class="col grow g2">
                   <span class="row nhead"><span class="t-bodys grow">{{ item.name }}</span><span class="t-label c2">{{ lineOf(item) }}</span></span>
-                  <span class="t-capn c2 names">{{ names(item) }}</span>
+                  <span v-if="thisWeek(item)" class="t-capn c2" data-plan-this-week>This week {{ runWords(thisWeek(item)!, weeksBike) }}</span>
+                  <span v-else class="t-capn c2 names">{{ names(item) }}</span>
                   <span v-if="growsOf(item)" class="t-capn c1" data-plan-steps>{{ growsOf(item) }}</span>
                   <span v-if="mobilityLine(item)" class="t-capn c2" data-plan-mobility>{{ mobilityLine(item) }}</span>
                   <span class="t-capn" :class="item.log ? 'c1' : 'c3'">
@@ -282,6 +353,7 @@ async function remove() {
               </span>
             </li>
           </ol>
+          <p v-if="weeks" class="t-capn c3 m0">Edit plan keeps the weeks. Giving a workout its own time there stops its weeks: it stays at that time.</p>
         </template>
 
         <!-- History: a few numbers, then the record, newest first. -->
@@ -392,4 +464,17 @@ async function remove() {
 .enote { font-style: italic; overflow-wrap: anywhere; }
 .abtns { flex-wrap: nowrap; }
 .abtns > .btn { flex: 1 1 0; min-width: 0; }
+/* Week by week: the header keeps a button's height, so Repeat going doesn't move the list. */
+.chead { gap: var(--space-s); flex-wrap: nowrap; align-items: center; min-height: var(--control-hit); }
+.nws { display: flex; flex-direction: column; }
+.wkrow { gap: var(--space-s); flex-wrap: nowrap; align-items: baseline; padding: var(--space-xs) 0; }
+.wkn { width: 4.6em; flex: none; }
+.wkend { width: 2.6em; flex: none; display: flex; justify-content: flex-end; }
+/* At the largest text: the week and its time (or ✓) on one line, what it is under them. */
+html.dt-xl .wkrow { flex-wrap: wrap; }
+html.dt-xl .wkn { width: auto; flex: 1 1 auto; }
+html.dt-xl .wkend { order: 1; width: auto; }
+html.dt-xl .wkwords { order: 2; flex-basis: 100%; }
+.wkrow.now { background: var(--color-surface-2); margin-inline: calc(-1 * var(--space-s)); padding-inline: var(--space-s); border-radius: var(--radius-m); }
+.list > li.now, .list > li.now + li { border-top-color: transparent; }
 </style>

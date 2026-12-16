@@ -67,6 +67,8 @@ export const DIAL_PRESETS = {
   "set.metres": { unit: "m", min: 0, max: 50000, steps: [10, 50, 100, 500], step: 100, start: 1000 },
   // A workout logged as just the session: how long it took, in minutes (Log it, and a plan workout's usual time).
   "session.minutes": { unit: "min", min: 5, max: 600, steps: [1, 5, 15], step: 5, start: 45 },
+  // Its distance, optional, for a run or a ride (Log it): the six-week review compares pace.
+  "session.km": { unit: "km", min: 0.1, max: 200, steps: [0.1, 0.5, 1], step: 0.1, start: 5 },
   // Rest between sets: a heavy leg lift starts longer and moves in bigger steps than an arm curl.
   "rest.heavy": { unit: "min", min: 0, max: 600, steps: [15, 30, 60], step: 30, format: "clock", start: 180 },
   "rest.compound": { unit: "min", min: 0, max: 600, steps: [15, 30, 60], step: 15, format: "clock", start: 120 },

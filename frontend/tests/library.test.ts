@@ -91,7 +91,7 @@ describe("words", () => {
 
   it("shows the block, a Cardio plan's weeks, or Mobility's review", () => {
     expect(thirdStat({ kind: "gym" })).toEqual({ label: "Block", value: "6 weeks" });
-    expect(thirdStat({ kind: "cardio", weeks: ["a", "b", "c"] })).toEqual({ label: "Weeks", value: "3" });
+    expect(thirdStat({ kind: "cardio", weeks: 3 })).toEqual({ label: "Weeks", value: "3" });
     expect(thirdStat({ kind: "mobility" })).toEqual({ label: "Review", value: "Every 6 weeks" });
   });
 
@@ -137,7 +137,7 @@ describe("fitted to you", () => {
     expect(fittedWords(circuit, 25, nameOf).lines).toEqual(["Stations: 3 rounds to fit 25 min"]);
     expect(fitLine(circuit)).toBe("1 left out for you");
 
-    const runs = library({ kind: "cardio", weeks: ["1", "2"] }, [{ workout: "Easy run", from: null, to: null, why: "bike", joint: "knees" }]);
+    const runs = library({ kind: "cardio", weeks: 2 }, [{ workout: "Easy run", from: null, to: null, why: "bike", joint: "knees" }]);
     expect(fittedWords(runs, 30, nameOf).lines).toEqual(["Runs go on the bike for the same minutes · easy on knees"]);
     expect(fitLine(runs)).toBe("On the bike for you");
     expect(rowLine(runs)).toBe("~50 min · 2 weeks · On the bike for you");

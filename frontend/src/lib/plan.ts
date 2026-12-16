@@ -5,6 +5,7 @@ import { distanceText } from "./cardio";
 import { addDays, diffDays, parse, weekStart } from "./dates";
 import { samePriorities } from "./priorities";
 import { awayText } from "./progression";
+import { whereLine as weeksWhere, type RunTarget, type RunWeeks } from "./runWeeks";
 import { NUMBERS, type TrainingNumbers } from "./trainingNumbers";
 
 export type PlanGoal = "muscle" | "strength" | "fitness" | "hyrox";
@@ -60,6 +61,8 @@ export interface PlanWorkout {
   log?: "sets" | "session" | null;
   /** Just the session's usual time, in minutes; null for `minutes`. */
   sessionMinutes?: number | null;
+  /** What it is each week of a written Cardio plan that follows its weeks (lib/runWeeks.ts); absent without. */
+  weeks?: RunTarget[] | null;
 }
 
 /** The setup's answers, as `PUT /api/plan` takes them. Null takes the server's default. */
@@ -144,6 +147,8 @@ export interface Plan {
   life?: LifeSpan[];
   /** What a Sore or hurt swapped, lighter for the week after it ends. */
   lifeEase?: LifeEase[];
+  /** A written Cardio plan's weeks: where it is (lib/runWeeks.ts); null for a plan without. */
+  weeks?: RunWeeks | null;
 }
 
 /** One exercise a life event swapped: `to` null when it's left out. */
@@ -950,12 +955,16 @@ export function placeLine(plan: Pick<Plan, "blockWeeks" | "weekdays"> & { kind?:
   return scratchKind(plan.kind) ? weekCountLine(done, plan.weekdays.length) : weekLine(next, plan.blockWeeks);
 }
 
-/** "Block 1 · week 2 of 6 · Upper B next" on Your plans; "Week 3 · Run next" for a plan without blocks. */
+/**
+ * "Block 1 · week 2 of 6 · Upper B next" on Your plans; "Week 3 · Run next" for a plan without blocks, by the
+ * calendar; "Week 3 of 9 · Run / walk next" for one that follows its weeks (lib/runWeeks.ts).
+ */
 export function whereLine(
-  plan: Pick<Plan, "blockWeeks" | "weekdays" | "startDate"> & { kind?: string | null },
+  plan: Pick<Plan, "blockWeeks" | "weekdays" | "startDate"> & { kind?: string | null; weeks?: RunWeeks | null },
   next: Pick<UpNext, "block" | "week" | "position" | "workout">,
   today: string,
 ): string {
+  if (plan.weeks) return weeksWhere(plan.weeks, next.workout.name);
   if (scratchKind(plan.kind)) return `Week ${planWeek(plan.startDate, today)} · ${next.workout.name} next`;
   return `Block ${next.block} · week ${next.week} of ${plan.blockWeeks} · ${next.workout.name} next`;
 }

@@ -4,6 +4,7 @@ import { prioritiesSummary, samePriorities } from "./priorities";
 import { dayMonth, diffDays, spanLabel } from "./dates";
 import { blockTitle, historyWell, isPeriodKind } from "./blockReview";
 import type { LifeHistoryRow } from "./life";
+import type { RunWeekDone } from "./runWeeks";
 import { blockAt, goalLabel, planName, scratchKind, splitLabel, workoutChangeLines, workoutChanges, type PlanGoal, type PlanWorkout, type Split } from "./plan";
 
 /** A version's whole plan, as saved (server `PlanContent`). */
@@ -90,6 +91,8 @@ export interface PlanHistory {
   events: PlanEvent[];
   blocks: PlanBlock[];
   sessions: PlanSession[];
+  /** A written Cardio plan's weeks as each was done (lib/runWeeks.ts). */
+  weeks?: RunWeekDone[] | null;
 }
 
 /** A plan's name, as the server has it for the plan that replaced one. */
@@ -305,10 +308,23 @@ export function historyRows(
         line: event.detail === "again" ? "Started the block again, easing in" : "Picked up where you left off",
         ...(version ? { version: version.number, used: usedBy(version.number) } : {}),
       });
+    } else if (event.kind === "weekAgain") {
+      rows.push({ ...base, icon: "refresh", title: `Week ${event.detail} again`, line: "Its sessions start over", rank: 2 });
+    } else if (event.kind === "weeksKept") {
+      const of = weeksOf(content);
+      rows.push({ ...base, icon: "refresh", title: "Keep it up", line: of ? `Week ${of} goes on repeating` : "The last week goes on repeating", rank: 2 });
     } else if (event.kind === "ended") {
       const last = history.blocks.at(-1);
       rows.push({ ...base, icon: "flag", title: endLine(event.detail, options.replacedBy), line: "", ...(last ? summed(last, history.kind) : {}), rank: 0 });
     }
+  });
+
+  // A plan that follows its weeks (docs/training.md → The plan library → Weeks): each week as it was done.
+  (history.weeks ?? []).forEach((week, index) => {
+    const of = weeksOf(contentAt(week.on));
+    const line = `${plural(week.sessions, "session")}${week.hard ? ` · ${week.hard} felt hard` : ""}`;
+    const last = week.week === of && !week.again;
+    rows.push({ key: `w${index}`, icon: last ? "flag" : "check", date: dayMonth(week.on), on: week.on, title: last ? `All ${of} weeks done` : `Week ${week.week} done${week.again ? " again" : ""}`, line, rank: 3, order: index });
   });
 
   // Life events (docs/training.md → Life events): Away, Not 100%, Busy in the plan's time, each with its note.
@@ -337,6 +353,9 @@ export function historyRows(
   }
   return out;
 }
+
+/** How many weeks a version's workouts follow (0: none). */
+const weeksOf = (content: PlanContent | null) => Math.max(0, ...(content?.workouts ?? []).map((item) => item.weeks?.length ?? 0));
 
 /** "Upper A and Lower B made again", when Edit plan remade them. */
 function workoutsLine(was: readonly PlanWorkout[], now: readonly PlanWorkout[]): string {

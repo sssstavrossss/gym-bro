@@ -100,6 +100,8 @@ export const ui = reactive({
   /** The plan library (components/PlansSheet.vue): the kind it opens on, and whether Add a plan opened it, so ‹ goes back there. */
   plansKind: "gym" as PlanKindId,
   plansFrom: "explore" as "add" | "explore",
+  /** A written plan to open the library on (What next, after a plan's last week). */
+  plansPick: null as string | null,
   /** The Cardio or Mobility setup (components/PlanScratchSheet.vue): which, new or Edit plan for `planEditId`. */
   scratchKind: "cardio" as ScratchKind,
   /** The plan sheet opens on Update plan: what Your training's changes would do to it, to confirm. */
@@ -110,6 +112,8 @@ export const ui = reactive({
   planEditId: null as string | null,
   /** The plan whose next workout Log it is logging (components/SessionLogSheet.vue). */
   sessionLogPlanId: null as string | null,
+  /** Log it for a run a life event moved onto the bike: its distance is a ride's. */
+  sessionLogBike: false,
   /**
    * Life happens (components/LifeSheet.vue): the screen open (the kinds to pick from, or one kind's), the event it
    * changes (null: a new one), and whether it came from the kinds, so ‹ goes back there.
@@ -397,9 +401,10 @@ export function openPlanUpdate(planId: string): void {
  * The plan library (components/PlansSheet.vue): written plans of a kind, fitted to you, and in Explore the splits
  * built from your answers. From Explore → Plans, or Add a plan → Pick a plan (Back goes back there).
  */
-export function openPlans(kind: PlanKindId = "gym", from: "add" | "explore" = "explore"): void {
+export function openPlans(kind: PlanKindId = "gym", from: "add" | "explore" = "explore", pick: string | null = null): void {
   ui.plansKind = kind;
   ui.plansFrom = from;
+  ui.plansPick = pick;
   ui.trainingOver = false;
   ui.sheet = "plans";
 }
@@ -431,8 +436,9 @@ export function pickLife(view: LifeView): void {
 }
 
 /** Log it: the plan's next workout, just the session (docs/training.md, Logging and links). */
-export function openSessionLog(planId: string): void {
+export function openSessionLog(planId: string, bike = false): void {
   ui.sessionLogPlanId = planId;
+  ui.sessionLogBike = bike;
   ui.sheet = "session-log";
 }
 
