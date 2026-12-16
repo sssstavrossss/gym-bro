@@ -195,7 +195,7 @@ describe("a distance in Log it", () => {
 
 describe("Plan history", () => {
   const history = (over: Partial<PlanHistory> = {}): PlanHistory => ({
-    id: "p", name: "Start running", kind: "cardio", split: "full", source: "library", status: "active", startDate: "2026-11-30", endedOn: null, endReason: null,
+    id: "p", name: "Start running", kind: "cardio", split: "custom", source: "library", status: "active", startDate: "2026-11-30", endedOn: null, endReason: null,
     versions: [{
       number: 1, fromDate: "2026-11-30", fromPosition: 1, reason: "started", workoutId: null,
       content: { goal: "fitness", split: "full", weekdays: [1, 3, 6], minutes: 45, workouts: [{ id: "run", name: "Run / walk", exercises: [], weeks: Array.from({ length: 9 }, () => W3) }] } as unknown as PlanHistory["versions"][number]["content"],
