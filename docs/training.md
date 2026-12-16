@@ -262,7 +262,21 @@ Step C is plans from elsewhere: C1 a library of plans written by us, C2 sharing 
 - **After it starts it's your plan.** It's saved as from the library (`source` `library`, the library id), grows, gets reviewed and keeps versions like any plan; it carries the written plan's priorities (Lower body first grows glutes and hamstrings). Your training isn't changed by picking one. Use this plan's toast has Undo while nothing has been done from it.
 - **Ten plans** in `shared/plan-library.json`, each checked by a test to fit its written time within 5 minutes by the generator's own estimate: First steps (New, 2 full-body workouts), Strength 3 days (a year or more), Dumbbells at home, 30 minutes (supersets), Lower body first (4 days), Hyrox on 3 days (strength, a station circuit, run repeats), Start running (9 weeks, run/walk to 30 minutes), 10K base (easy, steady and long runs, 8 weeks), Desk reset and Runner's legs (mobility, 10 and 15 minutes).
 - **Built alongside.** A Hyrox station now swaps when its kit is missing or it loads a sore joint, as a new Hyrox plan's stations do, for Away with what's there and Sore or hurt too; a superset's no-rest stays through a swap; a workout on the bike isn't taken for a run.
-- **Later, C1b:** a Cardio plan's week by week growing in the plan itself (the runs lengthen as the weeks list). For now the weeks are shown before it starts, and the sessions keep their minutes.
+- **C1b, below:** a Cardio plan's runs follow its weeks.
+
+### Weeks (step C1b, agreed 2026-12-16)
+
+A written Cardio plan follows its weeks: each session is that week's run. Mocked as `/mock-weeks`, approved 2026-12-16 with all ten recommendations:
+
+- **The weeks wait for you.** A week is done once as many sessions are done as the plan has days (the days it had then, from its version), so a skipped or missed one never moves you on, and a change of days just works. The six-week reviews stay on the calendar. Nothing new is stored for it: the week is read from the plan's workouts in order (`Training/RunWeeks.cs`, `Walk`).
+- **Each session shows that week's run.** Every written week is a run per workout, `{ "reps": 6, "on": 3, "off": 1.5 }` (minutes running, then walking), `{ "minutes": 25 }` steady, or `{ "km": 10, "minutes": 65 }`; a plan's `warmUp` minutes of brisk walking come first (Start running's 5). A started plan's workouts carry their weeks (`weeks` on each workout: the minutes with the warm-up, and what it is), and the plan carries where it is (`weeks`: week, of, done, per, again, hard, finished, kept, next). The app words it: "6 × (3 min run, 1½ min walk) · ~32 min", "Week 3 of 9 · 2nd of 3", and Log it starts at that week's time.
+- **Repeat a week that felt Hard.** A session of a week logged Hard (effort `runWeeks.hardEffort`, 10) offers that week again from the next session, Up next's "Repeat week 3" with Undo as Go lighter has; the plan's sheet has Repeat this week any time. Never automatic. A repeat is a plan event (`weekAgain`, the week, from the next place in the sequence); asked again before a workout it changes, and Undo removes it until one is done or skipped (`POST`/`DELETE /api/plans/{id}/weeks/again`). Only this week or the one before can be repeated.
+- **After the last week, it keeps going.** The last week repeats. Up next shows "All 9 weeks done" and What next: the plan written to follow (`next`; Start running leads to 10K base) or **Keep it up**, once, until one is picked or for `runWeeks.finishedDays` (14) days. Keep it up is a plan event (`weeksKept`, `POST /api/plans/{id}/weeks/keep`).
+- **Distance, optional, in Log it** for runs and rides, saved as one set so the six-week review can compare pace.
+- **Long runs aren't cut to your time**: the long run is what the plan builds to. The plan's page says so under Fitted to you.
+- **On the bike** (Go easy on knees, hips or ankles) a run/walk becomes hard/easy, and kilometres become minutes.
+- **Edit plan keeps the weeks.** A workout kept at its usual time keeps them, and a new one takes them from one of the same name and time; a workout given its own time (or exercises) stops following them. A change of days is fine.
+- **Only written plans have weeks**, for now. A run/walk timer (a cue for each change, screen locked) needs the native app and is an idea issue.
 
 ## Workout numbers (agreed 2026-12-03)
 

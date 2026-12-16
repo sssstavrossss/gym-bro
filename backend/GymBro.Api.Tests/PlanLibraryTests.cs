@@ -251,7 +251,9 @@ public sealed class PlanLibraryEndpointTests(ApiFactory factory)
         Assert.Equal("sets", first.GetProperty("log").GetString());
         Assert.Empty(first.GetProperty("fit").GetProperty("changes").EnumerateArray());
         Assert.Equal("session", Find(library, "start-running").GetProperty("log").GetString());
-        Assert.Equal(9, Find(library, "start-running").GetProperty("weeks").GetArrayLength());
+        var running = Find(library, "start-running");
+        Assert.Equal((9, "10k-base"), (running.GetProperty("weeks").GetInt32(), running.GetProperty("next").GetString()));
+        Assert.Equal(9, running.GetProperty("fit").GetProperty("workouts")[0].GetProperty("weeks").GetArrayLength());
 
         await TestData.PutWeighIn(client, "2026-12-16", """{"kg":83.6,"timeZone":"UTC"}""");
         await TestData.PutProfile(client, TestData.Profile());

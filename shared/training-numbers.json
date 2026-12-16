@@ -195,5 +195,10 @@
         ["abdominals"], ["quadriceps"], ["hamstrings"], ["glutes"], ["calves"], ["lower-back"]
       ]
     }
+  },
+  "runWeeks": {
+    "_about": "A Cardio plan's weeks (docs/training.md → The plan library → Weeks): a session logged at hardEffort or more felt Hard, so its week is offered again; What next shows for finishedDays after the last week is done.",
+    "hardEffort": 10,
+    "finishedDays": 14
   }
 }

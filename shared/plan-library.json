@@ -1,5 +1,5 @@
 {
-  "_about": "The plan library (docs/training.md → The plan library): plans written by us, fitted to each person's Your training when they look at one (kit, time, Go easy on) and when they start it. Exercise ids are the catalog's. An exercise has sets and one of reps [low, high], seconds (a hold) or metres; rest is the generator's for its group unless written; superset joins it to the one before, and format puts a circuit on the clock. Minutes is the time the plan is written for: a workout over a person's time loses exercises from the end. Weeks are a Cardio plan's week by week, shown before it starts.",
+  "_about": "The plan library (docs/training.md → The plan library): plans written by us, fitted to each person's Your training when they look at one (kit, time, Go easy on) and when they start it. Exercise ids are the catalog's. An exercise has sets and one of reps [low, high], seconds (a hold) or metres; rest is the generator's for its group unless written; superset joins it to the one before, and format puts a circuit on the clock. Minutes is the time the plan is written for: a workout over a person's time loses exercises from the end. Weeks are a Cardio plan's week by week, one run for each of its workouts in order: minutes, reps of on and off minutes (run, then walk), or km with the minutes it takes about; easier marks a lighter week, warmUp the minutes of brisk walking before each, next the plan to go on to after the last week. A started plan follows its weeks (step C1b).",
   "plans": [
     {
       "id": "first-steps",
@@ -252,18 +252,20 @@
       "minutes": 30,
       "log": "session",
       "for": "From walking to 30 minutes of running without a stop.",
-      "how": "Three sessions a week, a little more running each week. Repeat a week if it felt hard; there's no rush.",
+      "how": "Three sessions a week, a little more running each week, each after 5 minutes of brisk walking. A week moves on once its sessions are done, so a missed one waits. Repeat a week if it felt hard; there's no rush.",
       "workouts": [{ "name": "Run / walk", "minutes": 30, "exercises": [] }],
+      "warmUp": 5,
+      "next": "10k-base",
       "weeks": [
-        "8 × (1 min run, 2 min walk)",
-        "7 × (2 min run, 2 min walk)",
-        "6 × (3 min run, 1½ min walk)",
-        "4 × (5 min run, 1½ min walk)",
-        "3 × (8 min run, 2 min walk)",
-        "2 × (12 min run, 2 min walk)",
-        "20 min run",
-        "25 min run",
-        "30 min run"
+        { "runs": [{ "reps": 8, "on": 1, "off": 2 }] },
+        { "runs": [{ "reps": 7, "on": 2, "off": 2 }] },
+        { "runs": [{ "reps": 6, "on": 3, "off": 1.5 }] },
+        { "runs": [{ "reps": 4, "on": 5, "off": 1.5 }] },
+        { "runs": [{ "reps": 3, "on": 8, "off": 2 }] },
+        { "runs": [{ "reps": 2, "on": 12, "off": 2 }] },
+        { "runs": [{ "minutes": 20 }] },
+        { "runs": [{ "minutes": 25 }] },
+        { "runs": [{ "minutes": 30 }] }
       ]
     },
     {
@@ -277,21 +279,21 @@
       "minutes": 45,
       "log": "session",
       "for": "Running 20 to 30 minutes already, building to 10 km.",
-      "how": "An easy run, a steady run and a long run each week. The long run grows about a tenth a week; weeks 4 and 8 are easier.",
+      "how": "An easy run, a steady run and a long run each week. The long run grows about a tenth a week; weeks 4 and 8 are easier, and week 8 ends on 10 km. A week moves on once its runs are done, so a missed one waits.",
       "workouts": [
         { "name": "Easy run", "minutes": 30, "exercises": [] },
         { "name": "Steady run", "minutes": 30, "exercises": [] },
         { "name": "Long run", "minutes": 50, "exercises": [] }
       ],
       "weeks": [
-        "Easy 25 · Steady 20 · Long 40 min",
-        "Easy 25 · Steady 25 · Long 45 min",
-        "Easy 30 · Steady 25 · Long 50 min",
-        "Easier: 25 · 20 · 40 min",
-        "Easy 30 · Steady 30 · Long 55 min",
-        "Easy 30 · Steady 30 · Long 60 min",
-        "Easy 35 · Steady 30 · Long 65 min",
-        "Easier: 25 · 20 · 10 km"
+        { "runs": [{ "minutes": 25 }, { "minutes": 20 }, { "minutes": 40 }] },
+        { "runs": [{ "minutes": 25 }, { "minutes": 25 }, { "minutes": 45 }] },
+        { "runs": [{ "minutes": 30 }, { "minutes": 25 }, { "minutes": 50 }] },
+        { "easier": true, "runs": [{ "minutes": 25 }, { "minutes": 20 }, { "minutes": 40 }] },
+        { "runs": [{ "minutes": 30 }, { "minutes": 30 }, { "minutes": 55 }] },
+        { "runs": [{ "minutes": 30 }, { "minutes": 30 }, { "minutes": 60 }] },
+        { "runs": [{ "minutes": 35 }, { "minutes": 30 }, { "minutes": 65 }] },
+        { "easier": true, "runs": [{ "minutes": 25 }, { "minutes": 20 }, { "km": 10, "minutes": 65 }] }
       ]
     },
     {

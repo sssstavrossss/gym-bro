@@ -41,7 +41,8 @@ public sealed record PlanView(
     string? Diet = null,
     IReadOnlyList<LifeSpan>? Life = null,
     IReadOnlyList<LifeEase>? LifeEase = null,
-    string? Library = null);
+    string? Library = null,
+    RunWeeksView? Weeks = null);
 
 /// <summary>
 /// An ended plan under Past plans: what it was, how long it ran, how much was done and skipped from it, and for one
@@ -83,7 +84,7 @@ public sealed record PlanBlockView(int Block, DateOnly From, DateOnly To, int Do
 /// <summary>"How was this block?": 1 too easy, 5 about right, 10 too much; none just marks the review opened.</summary>
 public sealed record BlockReviewRequest(int? Answer);
 
-/// <summary>A plan as a record over time (docs/training.md, Plan history).</summary>
+/// <summary>A plan as a record over time (docs/training.md, Plan history), with a written Cardio plan's weeks as they went.</summary>
 public sealed record PlanHistoryView(
     Guid Id,
     string? Name,
@@ -97,7 +98,8 @@ public sealed record PlanHistoryView(
     IReadOnlyList<PlanVersionView> Versions,
     IReadOnlyList<PlanEventView> Events,
     IReadOnlyList<PlanBlockView> Blocks,
-    IReadOnlyList<PlanSessionView> Sessions);
+    IReadOnlyList<PlanSessionView> Sessions,
+    IReadOnlyList<RunWeekDone>? Weeks = null);
 
 /// <summary>
 /// Back after a break (<see cref="PlanReturns"/>): the days since the last workout, its day, and the answer given for
@@ -447,7 +449,9 @@ public static class PlanEndpoints
             db.TrainingPlans.Add(plan);
         }
 
-        var workouts = ScratchPlans.Workouts(answers, PlanWorkouts.Parse(plan.Workouts), plan.Experience, plan.GoEasy, ExerciseCatalog.Current);
+        // A written Cardio plan's workouts keep their weeks unless given their own time.
+        var before = PlanWorkouts.Parse(plan.Workouts);
+        var workouts = RunWeeks.Kept(before, ScratchPlans.Workouts(answers, before, plan.Experience, plan.GoEasy, ExerciseCatalog.Current));
         plan.Name = answers.Name;
         plan.Weekdays = [.. answers.Weekdays];
         plan.Minutes = ScratchPlans.Minutes(answers);
@@ -520,8 +524,9 @@ public static class PlanEndpoints
             return ApiResults.Error(PlanEdits.BadSessionMinutes);
         }
 
-        // Its warm-up and cool-down follow the new exercises.
+        // Its warm-up and cool-down follow the new exercises; its own time stops a written Cardio plan's weeks.
         var answers = PlanRules.AnswersOf(plan);
+        var was = workouts[index];
         workouts[index] = Mobility.Attach(
             workouts[index] with
             {
@@ -535,6 +540,7 @@ public static class PlanEndpoints
             },
             answers,
             ExerciseCatalog.Current);
+        workouts[index] = RunWeeks.Kept([was], [workouts[index]])[0];
         // The priorities are worked out again with the edit, over the whole plan.
         plan.Workouts = PlanWorkouts.Serialize(scratch ? workouts : PlanGenerator.Grown(workouts, answers, ExerciseCatalog.Current));
         plan.UpdatedAt = clock.GetUtcNow();
@@ -915,7 +921,8 @@ public static class PlanEndpoints
             [.. versions.Select(row => new PlanVersionView(row.Number, row.FromDate, row.FromPosition, row.Reason, row.WorkoutId, PlanRecord.Parse(row.Content)))],
             events,
             blocks,
-            sessions));
+            sessions,
+            (await RunWeeks.ReadAsync(db, plan, PlanWorkouts.Parse(plan.Workouts), cancellationToken))?.Log));
     }
 
     /// <summary>
@@ -1217,6 +1224,7 @@ public static class PlanEndpoints
             Life = life,
             LifeEase = eases,
             Library = plan.LibraryId,
+            Weeks = (await RunWeeks.ReadAsync(db, plan, workouts, cancellationToken))?.State,
         };
     }
 

@@ -16,7 +16,9 @@ public sealed record WrittenWorkout(string Name, IReadOnlyList<WrittenExercise> 
 /// A plan written by us (<c>shared/plan-library.json</c>): its kind, name and goal, the experience it's written for
 /// (<see cref="Experience"/>), the days it's made for and a week of them, the minutes it's written for, who it's for and
 /// how it works, its workouts, and the priorities it comes with. A Cardio or Mobility plan logs the session or every
-/// set (<see cref="PlanLogs"/>); a Cardio plan has its weeks, shown before it starts.
+/// set (<see cref="PlanLogs"/>). A Cardio plan follows its <paramref name="Weeks"/> (<see cref="RunWeeks"/>), each
+/// session after <paramref name="WarmUp"/> minutes of brisk walking, and leads on to the library plan
+/// <paramref name="Next"/> once they're done.
 /// </summary>
 public sealed record WrittenPlan(
     string Id,
@@ -32,7 +34,9 @@ public sealed record WrittenPlan(
     IReadOnlyList<WrittenWorkout> Workouts,
     IReadOnlyList<string>? Priorities = null,
     string? Log = null,
-    IReadOnlyList<string>? Weeks = null);
+    IReadOnlyList<WrittenWeek>? Weeks = null,
+    int? WarmUp = null,
+    string? Next = null);
 
 /// <summary>Why a library plan changed for you (<see cref="LibraryChange.Why"/>).</summary>
 public static class LibraryChanges
@@ -65,7 +69,11 @@ public sealed record LibraryChange(string Workout, string? From, string? To, str
 /// </summary>
 public sealed record LibraryFit(IReadOnlyList<PlanWorkout> Workouts, IReadOnlyList<LibraryChange> Changes, int Minutes, IReadOnlyList<string> Poor);
 
-/// <summary>A library plan as the app shows it: as written, then fitted to the caller's Your training.</summary>
+/// <summary>
+/// A library plan as the app shows it: as written, then fitted to the caller's Your training. A Cardio plan's
+/// <paramref name="Weeks"/> is how many it has (each workout's are on <see cref="PlanWorkout.Weeks"/>), and
+/// <paramref name="Next"/> the plan to go on to.
+/// </summary>
 public sealed record LibraryPlanView(
     string Id,
     string Kind,
@@ -79,7 +87,8 @@ public sealed record LibraryPlanView(
     string How,
     IReadOnlyList<string> Priorities,
     string Log,
-    IReadOnlyList<string>? Weeks,
+    int? Weeks,
+    string? Next,
     LibraryFit Fit);
 
 /// <summary>
@@ -110,7 +119,7 @@ public static class PlanLibrary
 
     public static LibraryPlanView View(WrittenPlan plan, TrainingSettings you, ExerciseLibrary library, LifeSettings settings) => new(
         plan.Id, plan.Kind, plan.Name, plan.Goal, plan.Level, plan.Days, plan.Sample, plan.Minutes, plan.For, plan.How,
-        plan.Priorities ?? [], LogOf(plan), plan.Weeks, Fit(plan, you, library, settings));
+        plan.Priorities ?? [], LogOf(plan), plan.Weeks?.Count, plan.Next, Fit(plan, you, library, settings));
 
     /// <summary>What the plan's workouts log: Cardio's the session unless written, the others every set.</summary>
     public static string LogOf(WrittenPlan plan) => plan.Log ?? (plan.Kind == PlanKinds.Cardio ? PlanLogs.Session : PlanLogs.Sets);
@@ -240,15 +249,15 @@ public static class PlanLibrary
     /// <summary>"Easy run on the bike".</summary>
     public static string OnTheBike(string name) => $"{name} on the bike";
 
-    /// <summary>The plan's workouts as written, with the generator's rest where none is written.</summary>
+    /// <summary>The plan's workouts as written, with the generator's rest where none is written, and their weeks.</summary>
     public static IReadOnlyList<PlanWorkout> Written(WrittenPlan plan, ExerciseLibrary library)
     {
         var workouts = new List<PlanWorkout>(plan.Workouts.Count);
-        foreach (var workout in plan.Workouts)
+        foreach (var (workout, at) in plan.Workouts.Select((item, index) => (item, index)))
         {
             var exercises = workout.Exercises.Select((item, index) => Made(item, index == 0, plan.Goal, library)).ToList();
             var minutes = exercises.Count == 0 || PlanKinds.Scratch(plan.Kind) ? workout.Minutes ?? plan.Minutes : PlanGenerator.Minutes(exercises, plan.Minutes);
-            workouts.Add(new PlanWorkout(Guid.Empty, workout.Name, minutes, exercises));
+            workouts.Add(new PlanWorkout(Guid.Empty, workout.Name, minutes, exercises, Weeks: RunWeeks.Targets(plan, at)));
         }
 
         return workouts;
