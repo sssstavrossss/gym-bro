@@ -1,12 +1,13 @@
-// Life events (docs/training.md → Life events; README → Life events): Away, Not 100%, Sore or hurt and Busy sit above
-// the plans, and every running plan follows them. The server keeps them and does the counting (Training/LifeEvents.cs);
+// Life events (docs/training.md → Life events; README → Life events): Away, Not 100%, Sore or hurt, Busy and Race sit
+// above the plans, and every running plan follows them. The server keeps them and does the counting (Training/LifeEvents.cs);
 // this file says what they do to Up next, This week and History, and how they read.
 import { addDays, dayMonth, diffDays, shortDate, spanLabel, weekStart } from "./dates";
 import { EQUIPMENT, JOINTS, scratchKind, weekSets, type LifeSwap, type LifeWorkout, type Plan, type PlannedDay, type PlanExercise, type PlanWorkout, type UpNext } from "./plan";
 import { estimateMinutes } from "./planEdit";
+import { raceDate, raceHistoryLine, raceTitle, raceWindows } from "./race";
 import { NUMBERS, type TrainingNumbers } from "./trainingNumbers";
 
-export type LifeKind = "away" | "sick" | "sore" | "busy";
+export type LifeKind = "away" | "sick" | "sore" | "busy" | "race";
 
 /** A life event as the server sends it. `planDays` is Busy with fewer days: each plan's days that week, by its id. */
 export interface LifeEntry {
@@ -14,14 +15,19 @@ export interface LifeEntry {
   kind: LifeKind;
   from: string;
   to: string;
-  /** Away: none or kit. Not 100%: lighter or rest. Busy: short or fewer. Sore or hurt: null. */
+  /** Away: none or kit. Not 100%: lighter or rest. Busy: short or fewer. Race: its type (lib/race.ts). Sore or hurt: null. */
   mode: string | null;
   equipment: string[];
   minutes: number | null;
   joints: string[];
   planDays: Record<string, number>;
+  /** Sore or hurt: yes, more or keep. Race: raced or skipped (Didn't race). */
   answer: string | null;
   note: string | null;
+  /** A race's own name ("City 10K"). Absent from an older server. */
+  name?: string | null;
+  /** A race's time, in seconds, once logged. */
+  seconds?: number | null;
 }
 
 /** What the app sends: every field, each time. */
@@ -35,6 +41,7 @@ export interface LifeBody {
   joints?: string[];
   planDays?: Record<string, number>;
   note?: string | null;
+  name?: string | null;
 }
 
 /** The kinds Life happens offers, in its order. */
@@ -43,6 +50,7 @@ export const LIFE_KINDS: { id: LifeKind; title: string; sub: string; icon: strin
   { id: "sick", title: "Not 100%", sub: "A cold, a bad night, run down", icon: "thermo" },
   { id: "sore", title: "Sore or hurt", sub: "Go easy on a joint for a while", icon: "bandage" },
   { id: "busy", title: "Busy", sub: "Less time this week or next", icon: "clock" },
+  { id: "race", title: "Race", sub: "A race, a Hyrox, a day to be fresh for", icon: "flag" },
 ];
 
 /** Sore or hurt's answers: Yes, back in; A week more; Go easy for good. */
@@ -64,7 +72,7 @@ export function kitWords(equipment: readonly string[]): string {
 /** Knees are "they", a lower back is "it". */
 const many = (joints: readonly string[]) => joints.length !== 1 || joints[0] !== "lower-back";
 
-const ICONS: Record<string, string> = { away: "plane", sick: "thermo", sore: "bandage", busy: "clock" };
+const ICONS: Record<string, string> = { away: "plane", sick: "thermo", sore: "bandage", busy: "clock", race: "flag" };
 /** Sore knees, hips or ankles put runs on the bike (server `life.bikeFor`). */
 const BIKE_FOR: readonly string[] = NUMBERS.life.bikeFor;
 export const lifeIcon = (kind: string): string => ICONS[kind] ?? "cal";
@@ -75,10 +83,14 @@ export const isLive = (event: Pick<LifeEntry, "from" | "to">, today: string): bo
 export const waits = (event: Pick<LifeEntry, "kind" | "mode">): boolean =>
   (event.kind === "away" && event.mode === "none") || (event.kind === "sick" && event.mode === "rest");
 
-/** The card's events: those on now or coming, and a Sore or hurt that asks, live first, then by when they start. */
+/**
+ * The card's events: those on now or coming, a Sore or hurt that asks, and a race until its easy days are over (lib/race.ts),
+ * live first, then by when they start.
+ */
 export function shownEvents(events: readonly LifeEntry[], today: string): LifeEntry[] {
+  const races = raceWindows(events);
   return events
-    .filter((event) => event.to >= today || soreDue(event, today))
+    .filter((event) => event.to >= today || soreDue(event, today) || (event.kind === "race" && (races.find((race) => race.id === event.id)?.easyTo ?? event.to) >= today))
     .sort((a, b) => Number(isLive(b, today)) - Number(isLive(a, today)) || (a.from < b.from ? -1 : a.from > b.from ? 1 : a.kind < b.kind ? -1 : 1));
 }
 
@@ -308,11 +320,16 @@ export function waitWords(events: readonly LifeEntry[], dates: readonly string[]
   return out;
 }
 
-/** Days the plans waited, as breaks your usual steps over (lib/trainingPages.ts `usualWeeks`): never a fresh start. */
+/**
+ * Days the plans waited, as breaks your usual steps over (lib/trainingPages.ts `usualWeeks`): never a fresh start. A race
+ * counts from race week to its easy days' end (lib/race.ts), as lighter weeks that aren't your usual.
+ */
 export function awaySpans(events: readonly LifeEntry[], today: string): { start: string; end: string; days: number }[] {
-  return events
-    .filter((event) => waits(event) && event.from <= today)
-    .map((event) => ({ start: event.from, end: event.to, days: diffDays(event.to, event.from) + 1 }));
+  const races = raceWindows(events)
+    .filter((race) => !race.skipped && (race.weekFrom ?? race.before) <= today)
+    .map((race) => ({ start: race.weekFrom ?? race.before, end: race.easyTo }));
+  return [...events.filter((event) => waits(event) && event.from <= today).map((event) => ({ start: event.from, end: event.to })), ...races]
+    .map((span) => ({ ...span, days: diffDays(span.end, span.start) + 1 }));
 }
 
 const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
@@ -361,6 +378,7 @@ export function lifeCard(event: LifeEntry, today: string, plans: readonly { id: 
       when, end: live ? "I'm better" : "Cancel",
     };
   }
+  if (event.kind === "race") return { title: `${raceTitle(event)} · ${dayMonth(event.from)}`, sub: "Every plan tapers for it", when, end: "Cancel" };
   if (event.kind === "sore") {
     const bike = event.joints.some((joint) => BIKE_FOR.includes(joint));
     return {
@@ -390,10 +408,11 @@ export function followLine(count: number, names: readonly string[]): string {
 }
 
 /** What saving says, with Undo: "Away 20 – 27 Dec", "Lighter for 3 days", "Busy next week". */
-export function savedToast(body: Pick<LifeBody, "kind" | "from" | "to" | "mode" | "joints">, today: string): string {
+export function savedToast(body: Pick<LifeBody, "kind" | "from" | "to" | "mode" | "joints" | "name">, today: string): string {
   if (body.kind === "away") return `Away ${spanLabel(body.from, body.to)}`;
   if (body.kind === "sick") return `${body.mode === "rest" ? "Resting" : "Lighter"} ${sickWords(diffDays(body.to, body.from) + 1)}`;
   if (body.kind === "busy") return busyTitle(body.from, today);
+  if (body.kind === "race") return `${raceTitle(body)}, ${raceDate(body.from)}: every plan follows it`;
   return `Going easy on ${jointWords(body.joints ?? [])}`;
 }
 
@@ -411,7 +430,7 @@ export function clash(events: readonly LifeEntry[], body: Pick<LifeBody, "kind" 
 export function bodyOf(event: LifeEntry): LifeBody {
   return {
     kind: event.kind, from: event.from, to: event.to, mode: event.mode, equipment: [...event.equipment], minutes: event.minutes,
-    joints: [...event.joints], planDays: { ...event.planDays }, note: event.note,
+    joints: [...event.joints], planDays: { ...event.planDays }, note: event.note, ...(event.kind === "race" ? { name: event.name ?? null } : {}),
   };
 }
 
@@ -426,13 +445,17 @@ export interface LifeHistoryRow {
 }
 
 export function lifeHistory(events: readonly LifeEntry[], from: string, to: string, today: string): LifeHistoryRow[] {
+  const races = raceWindows(events);
   return events
     .filter((event) => event.from <= today && event.from <= to && event.to >= from)
-    .map((event) => ({
-      key: `l${event.id}`, icon: lifeIcon(event.kind), on: event.from, note: event.note,
-      title: historyTitle(event),
-      line: historyLine(event, today),
-    }));
+    .map((event) => {
+      const race = event.kind === "race" ? races.find((item) => item.id === event.id) ?? null : null;
+      return {
+        key: `l${event.id}`, icon: lifeIcon(event.kind), on: event.from, note: event.note,
+        title: race ? `${race.title} · ${raceDate(event.from)}` : historyTitle(event),
+        line: race ? raceHistoryLine(race, races, today) : historyLine(event, today),
+      };
+    });
 }
 
 function historyTitle(event: LifeEntry): string {

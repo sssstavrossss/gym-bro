@@ -1,5 +1,5 @@
 import { markRaw, reactive } from "vue";
-import { answerLife, ApiError, deleteLife, endLife, getLife, putLife } from "../api";
+import { answerLife, ApiError, deleteLife, endLife, getLife, postRace, putLife } from "../api";
 import type { LifeBody, LifeEntry, SoreAnswer } from "../lib/life";
 import { loadPlan } from "./plan";
 import { loadProfile } from "./profile";
@@ -59,3 +59,9 @@ export async function answerLifeEvent(id: string, answer: SoreAnswer): Promise<s
   if (!error && answer === "keep") void loadProfile();
   return error;
 }
+
+/**
+ * How a race went (docs/training.md → Race day): raced (its session is saved first, lib/race.ts and state/workout.ts
+ * `logRace`), didn't race, or null to take it back, which deletes the session on the server.
+ */
+export const raceResult = (id: string, result: "raced" | "skipped" | null, seconds: number | null = null) => send(() => postRace(id, result, seconds));

@@ -6,6 +6,7 @@ import { distanceText } from "./cardio";
 import { addDays, diffDays, parse, weekStart } from "./dates";
 import { listed, samePriorities } from "./priorities";
 import { awayText } from "./progression";
+import type { NextRace } from "./race";
 import { whereLine as weeksWhere, type RunTarget, type RunWeeks } from "./runWeeks";
 import type { PlanShare } from "./share";
 import type { Load, PlanWeekShape, WorkoutLoad } from "./sideBySide";
@@ -576,6 +577,13 @@ export interface UpNext {
   };
   /** What it gives up while other plans run (lib/across.ts `acrossNext`): sets fewer, and the exercises left out. */
   across?: NextAcross;
+  /** What a race made of it (lib/race.ts `raceNext`): the taper, the day before, the easy days, race week, first legs back. */
+  race?: NextRace;
+  /**
+   * Where the plan's line stood before heavy-legs workouts left out on their coming days (lib/race.ts): its coming
+   * days start there, so the left-out ones keep their places.
+   */
+  head?: number;
 }
 
 /**
@@ -756,6 +764,8 @@ export interface PlannedDay {
   position: number;
   /** Moved here from this day, just this week (Fix on a clash with another plan). */
   from?: string;
+  /** Not a workout (lib/race.ts): its heavy-legs workout is left out for a race, or the race takes the run's place. */
+  out?: "legs" | "race";
 }
 
 /** 0 = Monday, as the plan's weekdays. */
@@ -771,27 +781,40 @@ export function weekdayOf(date: string): number {
  */
 export function projectDays(
   plan: { workouts: readonly PlanWorkout[]; weekdays: readonly number[] },
-  next: Pick<UpNext, "position">,
+  next: Pick<UpNext, "position"> & Partial<Pick<UpNext, "head">>,
   today: string,
   doneToday: boolean,
   count: number,
-  skip: (date: string, taken: readonly PlannedDay[]) => boolean = () => false,
+  skip: (date: string, taken: readonly PlannedDay[], workout: PlanWorkout) => boolean | "out" | "race" = () => false,
   week: PlanWeekShape = { moves: [], swaps: {} },
+  keepOut = false,
 ): PlannedDay[] {
   if (!plan.workouts.length || !plan.weekdays.length) return [];
   const days: PlannedDay[] = [];
+  const taken: PlannedDay[] = [];
   let date = doneToday ? addDays(today, 1) : today;
   // This week's fixes (lib/sideBySide.ts): a day a workout moved from isn't a training day and the day it moved to is;
   // a swapped place does its partner's workout.
   const movedTo = (day: string) => week.moves.find((move) => move.to === day) ?? null;
   const trains = (day: string) => !!movedTo(day) || (plan.weekdays.includes(weekdayOf(day)) && !week.moves.some((move) => move.from === day));
   // Life events (lib/life.ts `skipDay`) can take days out: the plan waits, or a busy week has fewer. A long Away
-  // looks further ahead.
-  for (let guard = 0; days.length < count && guard < 7 * (count + 1) + 400; guard++, date = addDays(date, 1)) {
-    if (!trains(date) || skip(date, days)) continue;
-    const position = next.position + days.length;
+  // looks further ahead. A race (lib/race.ts) can leave a heavy-legs workout out, or take a run's place: its place
+  // goes, and the day isn't one of the `count` (kept, marked, with `keepOut`).
+  let position = next.head ?? next.position;
+  for (let guard = 0; taken.length < count && guard < 7 * (count + 1) + 400; guard++, date = addDays(date, 1)) {
+    if (!trains(date)) continue;
+    const workout = plan.workouts[(week.swaps[position] ?? position) % plan.workouts.length];
+    const skipped = skip(date, taken, workout);
+    if (skipped === true) continue;
     const from = movedTo(date)?.from;
-    days.push({ date, workout: plan.workouts[(week.swaps[position] ?? position) % plan.workouts.length], position, ...(from ? { from } : {}) });
+    const day: PlannedDay = { date, workout, position, ...(from ? { from } : {}) };
+    position++;
+    if (skipped === "out" || skipped === "race") {
+      if (keepOut) days.push({ ...day, out: skipped === "out" ? "legs" : "race" });
+      continue;
+    }
+    days.push(day);
+    taken.push(day);
   }
   return days;
 }

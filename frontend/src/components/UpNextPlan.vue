@@ -9,6 +9,7 @@ import { dayShort } from "../lib/sideBySide";
 import { awayText } from "../lib/progression";
 import { dayLabel, droppingLine, emptyScratch, kindOfPlan, lighterOffer, nextLine, placeLine, planBadgeKind, planName, returnChoices, returnLine, usualLine, type Plan, type ReturnChoice, type UpNext } from "../lib/plan";
 import { againLine, doneLine, hardLine, isBike, keepLine, placeLine as weeksPlace, repeatPending, runWords, showsWhatNext, targetLine, targetOf, weeksNow, type RunTarget } from "../lib/runWeeks";
+import { racePlace, raceTag } from "../lib/race";
 import { KIND_ICONS } from "../lib/trainingDays";
 import { NUMBERS } from "../lib/trainingNumbers";
 import { logsSession, sessionLine } from "../lib/workoutLog";
@@ -42,6 +43,8 @@ const props = defineProps<{
   busyKeep?: number | null;
   /** Fix moved its next workout this week (Plans side by side): the day it was on. */
   movedFrom?: string | null;
+  /** The race days ahead in its coming days (lib/race.ts `raceNote`): "Lower B on Fri is left out; upper days carry on." */
+  raceNote?: string;
 }>();
 
 const name = computed(() => planName(props.plan));
@@ -130,10 +133,12 @@ const told = computed(() => (props.plan.back?.told && props.plan.back.choice == 
 /** "6 exercises · 12 sets · ~40 min · lighter, not 100%"; while the plans wait, that it waits. */
 const line = computed(() => {
   if (props.backDay) return "Waits until you're back";
+  // Race day (docs/training.md → Race day): a run the race shapes says how: "45 min, was 60 · taper".
+  if (props.next.race?.line) return `${props.next.race.line}${lifeTag(props.next)}`;
   if (target.value && (session.value || bare.value)) return `${targetLine(target.value, props.next.workout.name, bike.value)}${lifeTag(props.next)}`;
   if (session.value) return `${sessionLine(props.next.workout)}${lifeTag(props.next)}`;
   if (bare.value) return usualLine(props.next.workout);
-  return `${nextLine(props.next)}${lifeTag(props.next)}`;
+  return `${nextLine(props.next)}${lifeTag(props.next)}${raceTag(props.next)}`;
 });
 const busyLine = computed(() => (props.busyKeep ? ` · busy week, ${props.busyKeep} ${props.busyKeep === 1 ? "day" : "days"}` : "")
   + (props.movedFrom && !props.backDay ? ` · moved from ${dayShort(props.movedFrom)}` : ""));
@@ -266,8 +271,9 @@ async function skip() {
             <span v-if="nextDay" class="t-capn c3" data-next-day>{{ nextDay }}</span>
           </span>
           <span class="t-capn c2" data-next-line>{{ line }}</span>
-          <span class="t-capn c2" data-next-place>{{ several ? `${name} · ` : "" }}{{ place }}{{ busyLine }}<template v-if="step && !backDay"> · <span class="c1" data-next-step>{{ step }}</span></template><template v-if="fewer && !backDay"> · <span class="c1" data-next-across>{{ fewer }}</span></template></span>
+          <span class="t-capn c2" data-next-place>{{ several ? `${name} · ` : "" }}{{ place }}{{ backDay ? "" : racePlace(next) }}{{ busyLine }}<template v-if="step && !backDay"> · <span class="c1" data-next-step>{{ step }}</span></template><template v-if="fewer && !backDay"> · <span class="c1" data-next-across>{{ fewer }}</span></template></span>
           <span v-if="next.workout.exercises.length && !session && !backDay" class="t-capn c3 names">{{ next.workout.exercises.map((exercise) => nameOf(exercise.exerciseId)).join(" · ") }}</span>
+          <span v-if="raceNote && !backDay" class="t-capn c3" data-race-note>{{ raceNote }}</span>
           <span v-if="offer || next.early" class="swap">
             <span v-if="offer" class="row t-capn c2 drop" data-lighter-offer><Icon name="alert" :size="14" class="c2" /> {{ offer }}</span>
             <span v-else class="t-capn c3" data-lighter-after>{{ AFTER_LIGHTER }}</span>

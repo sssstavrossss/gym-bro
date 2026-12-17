@@ -2336,6 +2336,18 @@ export async function answerLife(id: string, answer: SoreAnswer): Promise<LifeEn
   }));
 }
 
+/**
+ * How a race went (docs/training.md → Race day): raced, with a time in seconds or none, or didn't race ("skipped");
+ * null takes it back. Didn't race and taking it back delete its session, the workout saved with the race's id.
+ */
+export async function postRace(id: string, result: "raced" | "skipped" | null, seconds: number | null): Promise<LifeEntry[]> {
+  return lifeList(await request(`/api/life/${encodeURIComponent(id)}/race`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ result, seconds }),
+  }));
+}
+
 /** What an event would change in each running plan, before it's saved: the workouts it remakes. */
 export async function previewLife(body: LifeBody): Promise<{ planId: string; workouts: LifeWorkout[] }[]> {
   const response = await request("/api/life/preview", {

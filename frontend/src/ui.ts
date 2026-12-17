@@ -14,7 +14,7 @@ import { TOAST_LIFE, TOAST_SHORT, enqueue, frontTimer, toastLife, type QueuedToa
 import { deviceTimeZone } from "./state/profile";
 
 /** Life happens' screens, one per kind. */
-export type LifeView = "away" | "sick" | "sore" | "busy";
+export type LifeView = "away" | "sick" | "sore" | "busy" | "race";
 
 /** Add food tabs. Describe shows only when the server can describe meals. */
 export type FoodTab = "search" | "describe" | "quick";

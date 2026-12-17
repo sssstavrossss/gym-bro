@@ -9,8 +9,9 @@ import UpNextPlan from "../components/UpNextPlan.vue";
 import { addDays, todayInZone, weekStart } from "../lib/dates";
 import { EXERCISE_AREAS } from "../lib/exercises";
 import { growsTag } from "../lib/growth";
-import { backOn, busyDays, jointWords, lifeNext, lifeToday, skipDay, waitWords } from "../lib/life";
-import { doneThisWeek, planLine, planName, projectDays, whereLine } from "../lib/plan";
+import { backOn, busyDays, jointWords, lifeNext, lifeToday, waitWords } from "../lib/life";
+import { doneThisWeek, kindOfPlan, planLine, planName, projectDays, whereLine } from "../lib/plan";
+import { raceHistoryLine, raceNote } from "../lib/race";
 import { kindIcon, pastNames } from "../lib/planHistory";
 import { weeksNow } from "../lib/runWeeks";
 import { CLASH_SHORT, clashesOf, legsNext, pairLine, sameDayTips, tipLine, weekItems, type Clash } from "../lib/sideBySide";
@@ -23,7 +24,7 @@ import { describe, loadDescribe } from "../state/describe";
 import { exercises, loadExercises } from "../state/exercises";
 import { life, loadLife } from "../state/life";
 import { loadPastPlans, loadPlan, mainPlanId, pastPlans, plan } from "../state/plan";
-import { planNext, sidePlans, weekOf } from "../state/sideBySide";
+import { planNext, planSkip, races, sidePlans, weekOf } from "../state/sideBySide";
 import { training } from "../state/training";
 import { deviceTimeZone } from "../state/profile";
 import { trainingDays } from "../state/trainingDays";
@@ -79,7 +80,8 @@ const cards = computed(() => trainCards({
   waiting: workout.pending.length,
 }));
 // Repeat: the last workout done, again, off the plan.
-const again = computed(() => lastWorkout(workout.pending, workoutHistory.rows));
+// A race (docs/training.md → Race day) isn't one to repeat.
+const again = computed(() => lastWorkout(workout.pending, workoutHistory.rows.filter((row) => !races.value.some((race) => race.id === row.id))));
 const startCopy = computed(() => startText(plan.plans.length > 0, describe.available, again.value));
 const repeating = ref(false);
 async function repeat() {
@@ -119,8 +121,11 @@ const upNexts = computed(() => {
       ...workoutHistory.rows,
       ...workout.pending.flatMap((draft) => (draft.plan ? [{ date: draft.date, planWorkoutId: draft.plan.workoutId }] : [])),
     ], today.value);
-    const coming = projectDays(current, next, today.value, doneToday, current.weekdays.length, skipDay(life.events, current.id, today.value, weekDone), weekOf(current.id, today.value));
-    return [{ plan: current, next, coming, day: coming[0]?.date ?? null, weekDone, busyKeep: busyDays(life.events, current.id, today.value) }];
+    // With a race about (docs/training.md → Race day), its left-out days stay in, marked, for the strip and the note.
+    const all = projectDays(current, next, today.value, doneToday, current.weekdays.length, planSkip(current, today.value, weekDone), weekOf(current.id, today.value), true);
+    const coming = all.filter((day) => !day.out);
+    const note = raceNote(kindOfPlan(current), all, races.value, today.value);
+    return [{ plan: current, next, coming, all, note, day: coming[0]?.date ?? null, weekDone, busyKeep: busyDays(life.events, current.id, today.value) }];
   });
   return rows.sort((a, b) => (a.day ?? "9999") < (b.day ?? "9999") ? -1 : (a.day ?? "9999") > (b.day ?? "9999") ? 1 : 0);
 });
@@ -142,8 +147,12 @@ const week = computed(() => {
   const skipped = workoutHistory.rows.filter((row) => row.status === "skipped").map((row) => row.date);
   const coming = upNexts.value.flatMap((row) => row.coming).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
   const monday = weekStart(today.value);
-  return weekDiscs(today.value, coming, done, skipped, waitWords(life.events, Array.from({ length: 7 }, (_, at) => addDays(monday, at))));
+  // Race day (docs/training.md → Race day): the race's day is a flag, a day whose heavy legs are left out has a dash.
+  const raceOn = Object.fromEntries(races.value.filter((race) => !race.skipped).map((race) => [race.day, race.title]));
+  const out = upNexts.value.flatMap((row) => row.all.filter((day) => day.out === "legs").map((day) => day.date));
+  return weekDiscs(today.value, coming, done, skipped, waitWords(life.events, Array.from({ length: 7 }, (_, at) => addDays(monday, at))), { races: raceOn, out });
 });
+const anyOut = computed(() => week.value.some((day) => day.out));
 const badges = computed(() => (several.value ? trainingDays(today.value) : {}));
 // Plans side by side (docs/training.md → Plans side by side): the clashes between plans this week, from today on, a
 // line each (two at most) with Fix, and a bar under their days; with none, a tip for days with legs and an easy run.
@@ -183,7 +192,9 @@ function totalsOf(draft: (typeof workout.pending)[number]) {
 const rows = computed(() => workoutHistory.rows);
 /** How it felt joins the line; a workout off the plans that a plan could count, not answered yet, says Link?. */
 const rowLine = (row: (typeof workoutHistory.rows)[number]) => historyRowLine(row, historyLine(row, nameOf));
-const asks = (row: (typeof workoutHistory.rows)[number]) => asksLink({
+/** A race's session (docs/training.md → Race day): saved with the race's id, it has a flag and the race's line. */
+const raceOf = (row: (typeof workoutHistory.rows)[number]) => races.value.find((race) => race.id === row.id) ?? null;
+const asks = (row: (typeof workoutHistory.rows)[number]) => !raceOf(row) && asksLink({
   kind: row.kind, date: row.date, status: row.status, planWorkoutId: row.planWorkoutId,
   planLink: row.planLink === "instead" || row.planLink === "extra" || row.planLink === "none" ? row.planLink : null, planId: row.plan?.id ?? null,
 }, plan.plans);
@@ -256,8 +267,8 @@ function logPast() {
       <ol class="wkstrip" aria-label="This week" data-week>
         <li v-for="day in week" :key="day.date" class="wkday" :data-state="day.state" :data-date="day.date" :data-today="day.date === today || undefined">
           <span class="t-cap c3" aria-hidden="true">{{ day.letter }}</span>
-          <span class="wkdisc t-bodys" aria-hidden="true"><Icon v-if="day.state === 'done'" name="check" :size="16" :sw="2.6" /><template v-else>{{ day.number }}</template></span>
-          <span v-if="several" class="row wkbadges" aria-hidden="true"><TrainBadge v-for="(item, at) in (badges[day.date] ?? []).slice(0, 2)" :key="at" :kind="item.kind" :state="item.state" /></span>
+          <span class="wkdisc t-bodys" :class="{ racedisc: day.race }" aria-hidden="true" :data-race-day="day.race ? true : undefined"><Icon v-if="day.race" name="flag" :size="16" :sw="2.4" /><Icon v-else-if="day.state === 'done'" name="check" :size="16" :sw="2.6" /><template v-else>{{ day.number }}</template></span>
+          <span v-if="several || anyOut" class="row wkbadges" aria-hidden="true"><TrainBadge v-for="(item, at) in (several ? badges[day.date] ?? [] : []).slice(0, 2)" :key="at" :kind="item.kind" :state="item.state" /><span v-if="day.out" class="outmark" data-out-day /></span>
           <span v-if="several" class="cmark" :class="{ on: clashDays.has(day.date) }" aria-hidden="true" :data-clash-day="clashDays.has(day.date) || undefined" />
           <span class="sr-only">{{ day.label }}</span>
         </li>
@@ -280,6 +291,7 @@ function logPast() {
           v-for="row in upNexts" :key="row.plan.id"
           :plan="row.plan" :next="row.next" :day="row.day" :today="today" :several="several" :week-done="row.weekDone"
           :asking="asker?.plan.id === row.plan.id" :waiting-on="waitingOn(row.plan.id)" :back-day="backDay" :busy-keep="row.busyKeep" :moved-from="row.coming[0]?.from ?? null"
+          :race-note="row.note"
         />
       </ul>
     </section>
@@ -350,10 +362,11 @@ function logPast() {
           </span>
         </li>
         <li v-for="row in rows" :key="row.id">
-          <button type="button" class="row hrow" :data-workout-row="row.id" @click="openRow(row.id)">
+          <button type="button" class="row hrow" :data-workout-row="row.id" :data-race-row="raceOf(row) ? true : undefined" @click="openRow(row.id)">
+            <span v-if="raceOf(row)" class="racedot" aria-hidden="true"><Icon name="flag" :size="14" :sw="2.4" /></span>
             <span class="col grow text">
               <span class="t-body">{{ row.name ?? shortDay(row.date) }}<span v-if="row.name" class="t-label c2"> · {{ shortDay(row.date) }}</span></span>
-              <span class="t-label c2 line">{{ rowLine(row) }}</span>
+              <span class="t-label c2 line" :class="{ tnum: raceOf(row) }">{{ raceOf(row) ? raceHistoryLine(raceOf(row)!, races, today) : rowLine(row) }}</span>
             </span>
             <span v-if="asks(row)" class="tag t-label" data-link-ask>Link?</span>
             <Icon name="right" :size="16" class="c3" />
@@ -453,6 +466,12 @@ function logPast() {
 /* Plans side by side: a short bar under a day in a clash, kept in place (clear) on the others. */
 .cmark { width: 18px; height: 3px; border-radius: 2px; background: transparent; }
 .cmark.on { background: var(--text-secondary); }
+/* Race day: History's race has a small flag in the accent. */
+.racedot { display: inline-grid; place-items: center; width: 24px; height: 24px; flex: none; border-radius: 50%; background: var(--color-action); color: var(--color-on-action); }
+.tnum { font-variant-numeric: tabular-nums; }
+/* Race day: the race's disc is a flag in the accent; a day whose heavy legs are left out has a short dash under it. */
+.wkday .wkdisc.racedisc { background: var(--color-action); color: var(--color-on-action); box-shadow: var(--d-action); }
+.outmark { width: 10px; height: 2px; margin-block: auto; border-radius: 1px; background: var(--text-tertiary); }
 .weekbox, .clashes { gap: var(--space-s); }
 .clash { gap: var(--space-s); flex-wrap: nowrap; align-items: center; padding: var(--space-s) var(--space-m); }
 .cicon { flex: none; }
