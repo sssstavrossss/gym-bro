@@ -79,7 +79,7 @@ test("a Hyrox plan runs beside Upper / Lower, a second gym plan takes over, and 
   await expect(sheet.locator("[data-plan-kind-note]")).toHaveText("A Hybrid plan. It runs beside Upper / Lower, on the same week.");
   await expect(sheet.locator('[data-plan-days] button[aria-label$="Upper / Lower\'s day"]')).toHaveCount(3);
   await pickDays(sheet, [1, 4]);
-  await expect(sheet.locator("[data-plan-days-note]")).toHaveText("Mon Wed Fri are Upper / Lower's. Fri would have both: fine, if you have the time.");
+  await expect(sheet.locator("[data-plan-days-note]")).toHaveText("Mon Wed Fri are Upper / Lower's. Fri would have both: fine. With legs that day, lift first, or 6 hours apart.");
   await sheet.locator("[data-plan-save]").click();
   await expect(sheet).toBeHidden();
   await expect(page.getByText("Plan made", { exact: true })).toBeVisible();

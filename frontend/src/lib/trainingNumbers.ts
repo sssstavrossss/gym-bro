@@ -273,6 +273,27 @@ export interface TrainingNumbers {
     /** What next shows this many days after the last week is done, until a pick. */
     finishedDays: number;
   };
+  /** Plans side by side (lib/sideBySide.ts; docs/training.md → Plans side by side). The server reads with the first eight. */
+  sideBySide: {
+    legsSets: number;
+    legsSlots: string[];
+    legsMuscles: string[];
+    notLegs: string[];
+    keyWords: string[];
+    easyWords: string[];
+    repeatsFrom: number;
+    longestShare: number;
+    /** The clashes looked for, in order: before, same, legs2, key2, legsSame. */
+    rules: string[];
+    /** Heavy legs and a run on one day: the tip's hours between them. */
+    apartHours: number;
+    /** Fix offers this many changes from the plan that gives way, and this many from the main plan. */
+    sideOptions: number;
+    mainOptions: number;
+    /** Up next lists this many clashes, then "and N more". */
+    clashLines: number;
+    maxChanges: number;
+  };
 }
 
 export const NUMBERS: TrainingNumbers = json as TrainingNumbers;

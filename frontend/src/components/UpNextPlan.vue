@@ -4,6 +4,7 @@ import Icon from "./Icon.vue";
 import { dueLine } from "../lib/blockReview";
 import { stepLine } from "../lib/growth";
 import { jointWords, lifeTag } from "../lib/life";
+import { dayShort } from "../lib/sideBySide";
 import { awayText } from "../lib/progression";
 import { dayLabel, droppingLine, emptyScratch, kindOfPlan, lighterOffer, nextLine, placeLine, planBadgeKind, planName, returnChoices, returnLine, usualLine, type Plan, type ReturnChoice, type UpNext } from "../lib/plan";
 import { againLine, doneLine, hardLine, isBike, keepLine, placeLine as weeksPlace, repeatPending, runWords, showsWhatNext, targetLine, targetOf, weeksNow, type RunTarget } from "../lib/runWeeks";
@@ -38,6 +39,8 @@ const props = defineProps<{
   backDay?: string | null;
   /** A busy week with fewer days: the days this plan keeps. */
   busyKeep?: number | null;
+  /** Fix moved its next workout this week (Plans side by side): the day it was on. */
+  movedFrom?: string | null;
 }>();
 
 const name = computed(() => planName(props.plan));
@@ -131,7 +134,8 @@ const line = computed(() => {
   if (bare.value) return usualLine(props.next.workout);
   return `${nextLine(props.next)}${lifeTag(props.next)}`;
 });
-const busyLine = computed(() => (props.busyKeep ? ` · busy week, ${props.busyKeep} ${props.busyKeep === 1 ? "day" : "days"}` : ""));
+const busyLine = computed(() => (props.busyKeep ? ` · busy week, ${props.busyKeep} ${props.busyKeep === 1 ? "day" : "days"}` : "")
+  + (props.movedFrom && !props.backDay ? ` · moved from ${dayShort(props.movedFrom)}` : ""));
 const confirmingEnd = ref(false);
 const skipping = ref(false);
 

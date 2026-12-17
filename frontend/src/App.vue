@@ -28,6 +28,7 @@ import LifeSheet from "./components/LifeSheet.vue";
 import PlanViewSheet from "./components/PlanViewSheet.vue";
 import PastPlansSheet from "./components/PastPlansSheet.vue";
 import BlockReviewSheet from "./components/BlockReviewSheet.vue";
+import FixSheet from "./components/FixSheet.vue";
 import PlanAddSheet from "./components/PlanAddSheet.vue";
 import PlanScratchSheet from "./components/PlanScratchSheet.vue";
 import WorkoutSheet from "./components/WorkoutSheet.vue";
@@ -219,6 +220,7 @@ function onKey(event: KeyboardEvent) {
     <PlanViewSheet />
     <PastPlansSheet />
     <BlockReviewSheet />
+    <FixSheet />
     <PlanAddSheet />
     <PlanScratchSheet />
     <PlanWorkoutSheet />

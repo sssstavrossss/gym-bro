@@ -137,6 +137,8 @@ export const ui = reactive({
   planViewId: null as string | null,
   /** Edit plan or a workout's editor opened from the plan's sheet: Back and saving go back to it. */
   planReturn: false,
+  /** The clash Fix is open on (components/FixSheet.vue), by its key in lib/sideBySide.ts `clashesOf`. */
+  fixKey: null as string | null,
   /** The block review open (components/BlockReviewSheet.vue): its plan, its block, and what opened it, for Back. */
   review: null as { planId: string; block: number; from: "train" | "done" | "history" } | null,
   /** The swipe card whose pages the card pages sheet picks. */
@@ -365,6 +367,12 @@ export function openPlanView(id: string | null = null): void {
 export function openBlockReview(planId: string, block: number, from: "train" | "done" | "history"): void {
   ui.review = { planId, block, from };
   ui.sheet = "block-review";
+}
+
+/** Fix on a clash between plans (components/FixSheet.vue; docs/training.md → Plans side by side), from Up next. */
+export function openFix(key: string): void {
+  ui.fixKey = key;
+  ui.sheet = "fix";
 }
 
 /** Past plans: ended ones, to look back at, use again or delete (components/PastPlansSheet.vue). */

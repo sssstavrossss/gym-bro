@@ -1,7 +1,8 @@
 import { markRaw, reactive } from "vue";
-import { ApiError, deletePastPlan, deletePlan, deletePlanLighter, deletePlanReturn, deleteWeekAgain, getBlockReview, getPastPlans, getPlanHistory, getPlans, postLibraryPlan, postPlanAgain, postPlanUndo, postWeekAgain, postWeeksKept, putPlan, putBlockReview, putBlockSwaps, putPlanLighter, putPlanLog, putPlanReturn, putPlanWorkout, putScratchPlan, type ScratchPlanBody } from "../api";
+import { ApiError, deletePastPlan, deletePlan, deletePlanLighter, deletePlanReturn, deleteWeekAgain, deleteWeekChange, getBlockReview, getPastPlans, getPlanHistory, getPlans, postLibraryPlan, postPlanAgain, postPlanUndo, postWeekAgain, postWeekChange, postWeeksKept, putMainPlan, putPlan, putBlockReview, putBlockSwaps, putPlanLighter, putPlanLog, putPlanReturn, putPlanWorkout, putScratchPlan, putWorkoutLoad, type ScratchPlanBody } from "../api";
 import type { AnyReview } from "../lib/periodReview";
 import type { PastPlan, PlanHistory } from "../lib/planHistory";
+import { replaces, type Load, type WeekChange, type WeekChangeBody } from "../lib/sideBySide";
 import type { ReviewSwaps, SwapPick } from "../lib/swaps";
 import { defaultAnswers, kindOfPlan, sortPlans, withSaved, type Plan, type PlanAnswers, type PlanExercise, type PlanGoal, type PlanReturn } from "../lib/plan";
 import { trainingFrom } from "../lib/training";
@@ -15,6 +16,8 @@ import { deviceTimeZone, profile } from "./profile";
 export const plan = reactive({
   state: "idle" as "idle" | "loading" | "ready" | "failed",
   plans: [] as Plan[],
+  /** This week's fixes to the plans (lib/sideBySide.ts): moves, swaps, lighter legs and Keep both. */
+  week: [] as WeekChange[],
   saving: false,
 });
 
@@ -38,6 +41,58 @@ function put(saved: Plan): void {
   plan.plans = plan.plans.map((item) => (item.id === saved.id ? markRaw(saved) : item));
 }
 
+// Plans side by side (docs/training.md → Plans side by side): the main plan, a workout's tag, and this week's fixes.
+
+/** The main plan's id: the one marked, else the first (an older server marks none). */
+export function mainPlanId(): string | null {
+  return plan.plans.find((item) => item.main)?.id ?? plan.plans[0]?.id ?? null;
+}
+
+/** Makes a plan the main one. Returns null when saved, else what went wrong. */
+export async function setMainPlan(id: string): Promise<string | null> {
+  try {
+    const saved = await putMainPlan(id);
+    plan.plans = sortPlans(saved).map((item) => markRaw(item));
+    return null;
+  } catch (error) {
+    return error instanceof ApiError ? error.message : PLAN_OFFLINE;
+  }
+}
+
+/** A workout's tag next to other plans, by hand; null goes by what it holds. Returns null when saved, else what went wrong. */
+export async function setWorkoutLoad(workoutId: string, load: Load | null): Promise<string | null> {
+  try {
+    put(await putWorkoutLoad(workoutId, load));
+    return null;
+  } catch (error) {
+    return error instanceof ApiError ? error.message : PLAN_OFFLINE;
+  }
+}
+
+/** A fix for this week; the ones it replaces go. Returns the change, or what went wrong as a string. */
+export async function addWeekChange(body: WeekChangeBody): Promise<WeekChange | string> {
+  try {
+    const saved = await postWeekChange(body);
+    plan.week = [...plan.week.filter((row) => !(row.planId === saved.planId && row.week === saved.week && replaces(saved, row))), saved];
+    return saved;
+  } catch (error) {
+    return error instanceof ApiError ? error.message : PLAN_OFFLINE;
+  }
+}
+
+/** Undoes a fix. Returns null when done, else what went wrong. */
+export async function undoWeekChange(id: string): Promise<string | null> {
+  const was = plan.week;
+  plan.week = plan.week.filter((row) => row.id !== id);
+  try {
+    await deleteWeekChange(id);
+    return null;
+  } catch (error) {
+    plan.week = was;
+    return error instanceof ApiError ? error.message : PLAN_OFFLINE;
+  }
+}
+
 /** A new plan's goal and days, picked on Train's Make a plan card. The rest comes from Your training. */
 export const planDraft = reactive({ goal: defaultAnswers().goal as PlanGoal, weekdays: defaultAnswers().weekdays });
 
@@ -46,7 +101,9 @@ export const PLAN_OFFLINE = "You're offline. Making or changing a plan needs a c
 export async function loadPlan(): Promise<void> {
   if (plan.state === "idle" || plan.state === "failed") plan.state = "loading";
   try {
-    plan.plans = sortPlans(await getPlans()).map((item) => markRaw(item));
+    const body = await getPlans();
+    plan.plans = sortPlans(body.plans).map((item) => markRaw(item));
+    plan.week = body.week;
     plan.state = "ready";
   } catch {
     if (plan.state !== "ready") plan.state = "failed";

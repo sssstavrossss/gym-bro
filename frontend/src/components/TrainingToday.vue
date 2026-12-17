@@ -4,12 +4,14 @@ import Icon from "./Icon.vue";
 import { todayInZone } from "../lib/dates";
 import { setsLabel } from "../lib/format";
 import { lifeNext, lifeTag, lifeToday, skipDay, waitsOn } from "../lib/life";
-import { dayLabel, doneThisWeek, emptyScratch, kindOfPlan, placeLine, planBadgeKind, planName, projectDays, upNext, usualLine, workoutLine, type PlanKindId, type UpNext } from "../lib/plan";
+import { dayLabel, doneThisWeek, emptyScratch, kindOfPlan, placeLine, planBadgeKind, planName, projectDays, usualLine, workoutLine, type PlanKindId, type UpNext } from "../lib/plan";
+import { legsNext } from "../lib/sideBySide";
 import { KIND_ICONS } from "../lib/trainingDays";
 import { workoutStatus } from "../lib/workout";
 import { effortName, logsSession, sessionLine, sessionMinutes } from "../lib/workoutLog";
 import { life, loadLife } from "../state/life";
 import { loadPlan, plan } from "../state/plan";
+import { planNext, weekOf } from "../state/sideBySide";
 import { deviceTimeZone } from "../state/profile";
 import { loadHistory, startPlanWorkout, workout, workoutHistory } from "../state/workout";
 import { openPlanWorkout, openSessionLog, openWorkout } from "../ui";
@@ -53,16 +55,17 @@ const plans = computed<PlanToday[]>(() => {
   const waiting = workout.pending.flatMap((draft) => (draft.plan ? [draft.plan] : []));
   const shaped = lifeToday(life.events, today.value, lastDone.value);
   return plan.plans.flatMap((current) => {
-    const planned = upNext(current, waiting);
+    const planned = planNext(current, waiting, today.value);
     if (!planned) return [];
-    const next = lifeNext(planned, current, shaped);
+    // Life events, then this week's lighter legs (docs/training.md → Plans side by side).
+    const next = legsNext(lifeNext(planned, current, shaped), current, plan.week, today.value);
     const ids = new Set(current.workouts.map((item) => item.id));
     const done = doneOf(ids);
     const weekDone = doneThisWeek(ids, [
       ...workoutHistory.rows,
       ...workout.pending.flatMap((draft) => (draft.plan ? [{ date: draft.date, planWorkoutId: draft.plan.workoutId }] : [])),
     ], today.value);
-    const coming = projectDays(current, next, today.value, !!done, 1, skipDay(life.events, current.id, today.value, weekDone))[0] ?? null;
+    const coming = projectDays(current, next, today.value, !!done, 1, skipDay(life.events, current.id, today.value, weekDone), weekOf(current.id, today.value))[0] ?? null;
     const state = done ? "done" : coming?.date === today.value ? "today" : "rest";
     const session = logsSession(current, next);
     const place = placeLine(current, next, weekDone);

@@ -2,6 +2,7 @@
 import { computed, ref, watch } from "vue";
 import BottomSheet from "./BottomSheet.vue";
 import Icon from "./Icon.vue";
+import DaysClash from "./DaysClash.vue";
 import PlanWeek from "./PlanWeek.vue";
 import Segmented from "./Segmented.vue";
 import SwitchRow from "./SwitchRow.vue";
@@ -38,6 +39,7 @@ import { aimLine, setChangesLine, stepWeeksOf, volumeRows, workoutGrowLine } fro
 import { kindIcon } from "../lib/planHistory";
 import { trainingChanges, trainingFrom, usingLine, withTraining } from "../lib/training";
 import { exercises, loadExercises } from "../state/exercises";
+import { daysCheck } from "../state/sideBySide";
 import { endPlan, plan, planById, planDraft, savePlan } from "../state/plan";
 import { training } from "../state/training";
 import { closePlanChild, closeSheet, openTraining, toast, toastError, ui } from "../ui";
@@ -188,6 +190,16 @@ const kindLine = computed(() => kindNote(split.value, plan.plans, target.value?.
 const beside = computed(() => besidePlans(kind.value, plan.plans, target.value?.id ?? null));
 const besideOn = (day: number) => beside.value.find((item) => item.weekdays.includes(day)) ?? null;
 const daysLine = computed(() => sharedDaysNote(answers.value.weekdays, beside.value));
+/** Edit plan, beside other plans: what these days clash with, read from the preview's workouts once it's in. */
+const daysClash = computed(() => {
+  const current = target.value;
+  if (!current || !editing.value) return null;
+  const shown = preview.value && previewState.value === "ready" && preview.value.loads ? preview.value : null;
+  const workouts = shown
+    ? shown.workouts.map((item, at) => ({ name: item.name, load: shown.loads![at] ?? "none" }))
+    : current.workouts.map((item) => ({ name: item.name, load: current.loads?.[item.id]?.load ?? "none" }));
+  return daysCheck(current.id, answers.value.weekdays, workouts);
+});
 /** The plan of its kind it takes over from, if any. */
 const replacing = computed(() => plan.plans.find((item) => item.id !== target.value?.id && kindOfPlan(item) === kind.value) ?? null);
 const missing = computed(() =>
@@ -265,6 +277,7 @@ async function end() {
           ><span class="t-label">{{ day[0] }}</span><TrainBadge v-if="besideOn(index)" class="taken" :kind="planBadgeKind(kindOfPlan(besideOn(index)!))" state="planned" /></button>
         </div>
         <span v-if="daysLine" class="t-capn c3 note2" data-plan-days-note>{{ daysLine }}</span>
+        <DaysClash :check="daysClash" @use="(days) => (answers.weekdays = days)" />
       </div>
       <div class="col g16" data-plan-preview aria-live="polite">
         <PlanWeek v-if="preview && previewState === 'ready'" :preview="preview" :weekdays="answers.weekdays" :minutes="answers.minutes" :strip="false" :lighter-week="lighterWeek" />
@@ -367,6 +380,7 @@ async function end() {
           ><span class="t-label">{{ day[0] }}</span><TrainBadge v-if="besideOn(index)" class="taken" :kind="planBadgeKind(kindOfPlan(besideOn(index)!))" state="planned" /></button>
         </div>
         <span v-if="daysLine" class="t-capn c3 note2" data-plan-days-note>{{ daysLine }}</span>
+        <DaysClash :check="daysClash" @use="(days) => (answers.weekdays = days)" />
       </div>
 
       <div class="col g4">

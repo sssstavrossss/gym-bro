@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import BottomSheet from "./BottomSheet.vue";
+import DaysClash from "./DaysClash.vue";
 import Icon from "./Icon.vue";
 import NumberField from "./NumberField.vue";
 import Segmented from "./Segmented.vue";
@@ -19,7 +20,9 @@ import {
   sharedDaysNote,
   WEEKDAYS,
 } from "../lib/plan";
+import { nameLoad } from "../lib/sideBySide";
 import { endPlan, plan, planById, saveScratchPlan } from "../state/plan";
+import { daysCheck } from "../state/sideBySide";
 import { closePlanChild, closeSheet, toast, toastError, ui } from "../ui";
 
 // A Cardio or Mobility plan from scratch (docs/training.md → Cardio and Mobility plans): a name, the days, one workout
@@ -45,6 +48,19 @@ const confirmingEnd = ref(false);
 const beside = computed(() => besidePlans(kind.value, plan.plans, target.value?.id ?? null));
 const besideOn = (day: number) => beside.value.find((item) => item.weekdays.includes(day)) ?? null;
 const daysLine = computed(() => sharedDaysNote(days.value, beside.value));
+/** Edit plan of a Cardio plan, beside other plans: what these days clash with. A new workout reads by its name. */
+const daysClash = computed(() => {
+  const current = target.value;
+  if (!current || kind.value !== "cardio") return null;
+  const workouts = rows.value.map((row) => ({ name: row.name, load: (row.id ? current.loads?.[row.id]?.load : null) ?? nameLoad(row.name) }));
+  return daysCheck(current.id, rows.value.map((row) => row.day), workouts);
+});
+/** Use the days with no clash: the workouts keep their order. */
+function useDays(picked: number[]) {
+  const sorted = [...picked].sort((a, b) => a - b);
+  rows.value = rows.value.map((row, at) => ({ ...row, day: sorted[at] ?? row.day }));
+  days.value = sorted;
+}
 
 watch(open, (shown) => {
   if (!shown) return;
@@ -164,6 +180,7 @@ async function end() {
           ><span class="t-label">{{ day[0] }}</span><TrainBadge v-if="besideOn(index)" class="taken" :kind="planBadgeKind(kindOfPlan(besideOn(index)!))" state="planned" /></button>
         </div>
         <span v-if="daysLine" class="t-capn c3 note2" data-scratch-days-note>{{ daysLine }}</span>
+        <DaysClash :check="daysClash" @use="useDays" />
       </section>
 
       <!-- One workout a day, in order: its name (a suggestion or typed) and its usual time. -->

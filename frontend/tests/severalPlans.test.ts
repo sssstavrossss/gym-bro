@@ -83,8 +83,9 @@ describe("besidePlans and sharedDaysNote", () => {
   it("names their days, and a day both would have", () => {
     expect(sharedDaysNote([1, 5], [])).toBe("");
     expect(sharedDaysNote([1, 5], [gym])).toBe("Mon Wed Fri are Upper / Lower's.");
-    expect(sharedDaysNote([4, 1], [gym])).toBe("Mon Wed Fri are Upper / Lower's. Fri would have both: fine, if you have the time.");
-    expect(sharedDaysNote([0], [make({ id: "x", split: "hyrox", weekdays: [0] })])).toBe("Mon is Hyrox's. Mon would have both: fine, if you have the time.");
+    expect(sharedDaysNote([4, 1], [gym])).toBe("Mon Wed Fri are Upper / Lower's. Fri would have both: fine. With legs that day, lift first, or 6 hours apart.");
+    expect(sharedDaysNote([0, 4], [gym])).toBe("Mon Wed Fri are Upper / Lower's. Mon and Fri would have both: fine. With legs that day, lift first, or 6 hours apart.");
+    expect(sharedDaysNote([0], [make({ id: "x", split: "hyrox", weekdays: [0] })])).toBe("Mon is Hyrox's. Mon would have both: fine. With legs that day, lift first, or 6 hours apart.");
   });
 });
 

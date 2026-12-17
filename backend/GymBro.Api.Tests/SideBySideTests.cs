@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using GymBro.Api.Data;
 using GymBro.Api.Training;
 
 namespace GymBro.Api.Tests;
@@ -221,6 +222,31 @@ public sealed class SideBySideTests(ApiFactory factory)
         Assert.Empty((await Plans(client)).GetProperty("week").EnumerateArray());
         await Json(await client.PostAsJsonAsync("/api/plan/week", new { planId = gym, kind = "lighter", position = 1 }), HttpStatusCode.Created);
         Assert.Single((await Plans(client)).GetProperty("week").EnumerateArray());
+    }
+
+    [Fact]
+    public void Keep_both_names_the_other_plans_workout_done_or_coming()
+    {
+        var gym = new TrainingPlan { Id = Guid.NewGuid(), UserId = "u", Weekdays = [0, 2] };
+        var run = new TrainingPlan { Id = Guid.NewGuid(), UserId = "u", Weekdays = [1, 3] };
+        // The gym plan's next place is 5: heavy legs at 4 were done yesterday, and the run plan keeps both today.
+        PlanWeekChange? Keep(int other) =>
+            SideBySide.Check(new PlanWeekChangeRequest(run.Id, "keep", 4, other, gym.Id), run, 4, gym, 5, Monday.AddDays(1), Monday).Change;
+        Assert.Equal((4, gym.Id), (Keep(4)!.Other, Keep(4)!.OtherPlanId));
+        Assert.NotNull(Keep(5));
+        Assert.NotNull(Keep(5 - SideBySide.Ahead));
+        Assert.Null(Keep(5 - SideBySide.Ahead - 1));
+        Assert.Null(Keep(5 + SideBySide.Ahead));
+    }
+
+    [Fact]
+    public async Task A_preview_reads_its_workouts_for_the_day_picker()
+    {
+        factory.Clock.UtcNow = Start;
+        var client = factory.AsUser(TestData.NewUser("side-preview"));
+        var preview = await Json(await client.PostAsJsonAsync("/api/plan/preview", Answers("muscle", [0, 1, 3, 4])), HttpStatusCode.OK);
+        Assert.Equal(["none", "legs", "none", "legs"], preview.GetProperty("loads").EnumerateArray().Select(item => item.GetString()!).ToArray());
+        Assert.Equal(preview.GetProperty("workouts").GetArrayLength(), preview.GetProperty("loads").GetArrayLength());
     }
 }
 
