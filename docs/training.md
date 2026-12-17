@@ -240,7 +240,7 @@ Priorities make a plan lean toward what you want to grow, and the sets step up t
 
 Life happens: a holiday, a cold, a sore knee, a busy week. Researched first: detraining is slow (strength holds for about 3 weeks off, muscle longer: Bosquet 2013, McMaster 2013), a cold above the neck can train lighter while a fever or chest symptoms rest (the "neck check", Eichner 1993), and training with what's there keeps more than stopping. Apps mostly offer a pause or skip; none counts the days fairly or changes the plans across kinds. Mocked as `/mock-life`, two rounds, approved 2026-12-15:
 
-- **Above the plans.** An event belongs to the person, not a plan: every running plan follows it. Up next's header has **Life happens**, which picks one of four: **Away** (no training, or train with what's there), **Not 100%** (lighter, or rest: the person decides), **Sore or hurt** (joints to work around for 1, 2 or 4 weeks) and **Busy** (this week or next: shorter workouts, or fewer days). Race day waits for step E.
+- **Above the plans.** An event belongs to the person, not a plan: every running plan follows it. Up next's header has **Life happens**, which picks one of four: **Away** (no training, or train with what's there), **Not 100%** (lighter, or rest: the person decides), **Sore or hurt** (joints to work around for 1, 2 or 4 weeks) and **Busy** (this week or next: shorter workouts, or fewer days). Race day comes with step E (*Plans side by side*, E4).
 - **Away covers all of life**: a holiday, a work trip, a new baby, a move. Diet and training adjust together, so the plan's growth follows the diet too (below).
 - **Several at once** (agreed in round 2). One of each kind at a time, different kinds stack (Busy and Not 100% lighter), and an event that makes the plans wait wins on its days. One card on Train lists them, live first, each with Change and End (I'm back, I'm better, Cancel).
 - **A note** on every event, optional, up to 280 characters, never focused by itself; it shows on the card and in History.
@@ -334,6 +334,30 @@ Run 2026-12-17, 2 runs each:
 | Median time | 4.1 s | 5.4 s |
 
 Haiku missed Swedish *utfallssteg* (lunges) and a rope overhead triceps extension, which the check page would ask you to pick. The first run found a 30-minute run cut to a 10-minute hold and runs read as 3 sets, fixed before this one.
+
+## Plans side by side (step E, agreed 2026-12-17)
+
+A Gym plan and a Cardio plan, or Hyrox next to either, each run their own sequence on their own days, so nothing stops heavy squats landing the day before a long run. Researched first: lifting and running together cost no muscle or strength over weeks (Schumann 2022, 43 studies); heavy leg work makes running harder for 24 to 48 hours, less once used to it (Doma 2019); a day apart is best and 6 hours the least (Robineau 2016), and on the same day lifting first helps leg strength (Eddens 2018). Coaches agree on no hard legs the day before a key run. A taper works best at about 2 weeks, cutting volume 40 to 60% while keeping pace and days (Bosquet 2007). Apps that say they plan running and lifting together don't show a clash or offer a fix. Mocked as `/mock-side`, approved 2026-12-17 with all three picks: the first plan started is the main one, the same-day tip shows, and the race lengths below.
+
+- **Hard days are read from the plans**, with nothing to fill in. Heavy legs is 6 or more working sets of squats, hinges and lunges (a core slot's exercise, or a compound one for the quads, hamstrings or glutes, never a run). A key run is a long run, intervals, tempo, hills or repeats (by a word in its name, or a distance done 3 times or more), or the plan's longest run when it's well over the shortest (1.4×). Mobility is never either. A workout's tag can be set by hand in its editor ("Next to other plans"), and set back.
+- **Four clashes, only between different plans**: heavy legs the day before a key run, heavy legs and a key run on the same day, legs two days running, and key runs two days running. Upper-body days, mobility, easy runs and a run the day before lifting never clash. On a day with legs and an easy run, a tip: lift first, or 6 hours apart.
+- **A main plan.** The first plan started is main; a switch on the plan's sheet changes it, and Your plans tags it "Main". In a clash the other plan gives way first. A new plan that replaces the main one is main in its place.
+- **This week.** Clash days get a small bar on Up next's week strip, then a line per clash with **Fix**: the week and why it clashes, up to 3 options (move the run to a free day, swap two of the plan's workouts, or lighter legs: a third fewer sets of squats, hinges and lunges and 2 more reps in reserve, weights kept), and Keep both. Fixes are for this week only, with Undo; nothing changes by itself. A move goes by day (the workout keeps its place in the sequence); a swap by place (the order carries on after).
+- **Days that avoid clashes.** When a clash comes every week, Fix suggests better days, and the day picker shows the clash with **Use** and the closest days with none. A new plan's first days are picked the same way.
+- **Sets counted across plans** (E3). A Gym plan next to Hyrox counts Hyrox's lifting and stations as This week does (runs don't). A muscle over the aim makes the plan that gives way drop sets, accessories first, keeping at least 6 for it, and says when that isn't enough. Step B left this for here.
+- **Race day** (E4), a fifth entry in Life happens: the date, the race and an optional name. Runs taper step by step to about half with the same pace and days; lifting is lighter in race week (half the sets, weights kept), which is the block's lighter week if one was due within 2 weeks; no heavy legs in the last days (lower-body workouts wait, upper-body ones carry on); then easy days, each plan picks up where it was, and the time can be logged. In days, the easy-after ones a rule of thumb rather than a study's:
+
+| Race | Taper | No heavy legs before | Easy after |
+|---|---|---|---|
+| 5K | 7 | 3 | 2 |
+| 10K | 10 | 4 | 3 |
+| Half | 14 | 5 | 5 |
+| Marathon | 21 | 7 | 10 |
+| Hyrox | 10 | 4 | 4 |
+| Other | 7 | 3 | 3 |
+
+- **Where it lives.** The server reads each workout (it needs the exercise library), keeps the main plan, a workout's tag and the week's changes (`Training/SideBySide.cs`, `Endpoints/PlanSideEndpoints.cs`; README → *Plans side by side*). The clash rules and Fix's options are the app's (`lib/sideBySide.ts`), from the days Up next already places. Every number is in `shared/training-numbers.json` → `sideBySide`.
+- **Built in steps:** E1 the server (the reading, the main plan, the week's changes; built 2026-12-17), E2 the screens (the strip marks, Fix, the Main switch, the workout's tag, the day picker), deployed with E1; E3 sets across plans; E4a and E4b Race day, server and screens, deployed together.
 
 ## Workout numbers (agreed 2026-12-03)
 
