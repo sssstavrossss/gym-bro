@@ -11,7 +11,7 @@ import { exercises, loadExercises } from "../state/exercises";
 import { deviceTimeZone } from "../state/profile";
 import { weightUnit } from "../state/units";
 import { loadHistory } from "../state/workout";
-import { closeImport, toast, ui } from "../ui";
+import { closeImport, openPlanImport, toast, ui } from "../ui";
 
 // Train → Trained before? → Import: read a Strong or Hevy export on the phone, match its exercises to the library
 // (the server suggests, the person picks the rest), then send the workouts a hundred at a time.
@@ -152,7 +152,9 @@ async function send() {
   sending.value = null;
   void loadHistory();
   closeImport();
-  toast(skipped && !added ? "Those workouts are already here" : `Imported ${count(added)}${skipped ? ` · ${skipped} already here` : ""}`);
+  const text = skipped && !added ? "Those workouts are already here" : `Imported ${count(added)}${skipped ? ` · ${skipped} already here` : ""}`;
+  // With workouts in, a plan can be made from the ones that repeat (docs/training.md → Importing a plan).
+  toast(text, added ? { label: "Make a plan", run: () => openPlanImport("gym", "train", "workouts") } : undefined);
 }
 </script>
 

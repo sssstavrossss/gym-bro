@@ -104,6 +104,16 @@ export const ui = reactive({
   plansPick: null as string | null,
   /** A shared plan's link code to open the library's page on, fitted to you (docs/training.md → Sharing a plan). */
   plansShare: null as string | null,
+  /** Plans opens on Imported (Save for later, and back from a kept plan), else All. */
+  plansFilter: "all" as "all" | "ours" | "imported",
+  /**
+   * Import a plan (components/PlanImportSheet.vue; docs/training.md → Importing a plan): its kind, what opened it (‹
+   * goes back there), and the page it opens on: the sheet, From your workouts, or a kept plan (`importSavedId`).
+   */
+  importKind: "gym" as PlanKindId,
+  importFrom: "add" as "add" | "plans" | "train",
+  importStart: "sheet" as "sheet" | "workouts" | "saved",
+  importSavedId: null as string | null,
   /** The Cardio or Mobility setup (components/PlanScratchSheet.vue): which, new or Edit plan for `planEditId`. */
   scratchKind: "cardio" as ScratchKind,
   /** The plan sheet opens on Update plan: what Your training's changes would do to it, to confirm. */
@@ -403,13 +413,37 @@ export function openPlanUpdate(planId: string): void {
  * The plan library (components/PlansSheet.vue): written plans of a kind, fitted to you, and in Explore the splits
  * built from your answers. From Explore → Plans, or Add a plan → Pick a plan (Back goes back there).
  */
-export function openPlans(kind: PlanKindId = "gym", from: "add" | "explore" = "explore", pick: string | null = null): void {
+export function openPlans(kind: PlanKindId = "gym", from: "add" | "explore" = "explore", pick: string | null = null, filter: "all" | "imported" = "all"): void {
   ui.plansKind = kind;
   ui.plansFrom = from;
   ui.plansPick = pick;
   ui.plansShare = null;
+  ui.plansFilter = filter;
   ui.trainingOver = false;
   ui.sheet = "plans";
+}
+
+/**
+ * Import a plan (components/PlanImportSheet.vue): paste it, photos or a PDF of it, or From your workouts; then the
+ * check page. From Add a plan, Plans' Imported, or Train (after a Strong or Hevy import, straight to From your workouts).
+ */
+export function openPlanImport(kind: PlanKindId, from: "add" | "plans" | "train", start: "sheet" | "workouts" = "sheet"): void {
+  ui.importKind = kind;
+  ui.importFrom = from;
+  ui.importStart = start;
+  ui.importSavedId = null;
+  ui.trainingOver = false;
+  ui.sheet = "plan-import";
+}
+
+/** A plan kept under Imported, on its check page; ‹ goes back to Plans on Imported. */
+export function openImportedPlan(id: string, kind: PlanKindId): void {
+  ui.importKind = kind;
+  ui.importFrom = "plans";
+  ui.importStart = "saved";
+  ui.importSavedId = id;
+  ui.trainingOver = false;
+  ui.sheet = "plan-import";
 }
 
 /** A link someone sent (`/p/…`): the shared plan on the library's page, fitted to you, with Use this plan. */

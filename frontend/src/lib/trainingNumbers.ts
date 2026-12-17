@@ -256,6 +256,16 @@ export interface TrainingNumbers {
     /** A period's tips, in the order tried. */
     periodTips: string[];
   };
+  /** Importing a plan (docs/training.md → Importing a plan): what a read takes, and how many are kept. */
+  imports: {
+    maxText: number;
+    maxPhotos: number;
+    maxPdfBytes: number;
+    maxPdfPages: number;
+    maxSaved: number;
+    /** A plan from your workouts looks at this many of your latest weeks of training. */
+    weeks: number;
+  };
   /** A written Cardio plan's weeks (docs/training.md → The plan library → Weeks). */
   runWeeks: {
     /** A session logged at this effort or more felt Hard: its week is offered again. */

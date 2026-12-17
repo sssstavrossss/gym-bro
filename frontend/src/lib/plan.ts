@@ -357,11 +357,23 @@ export function workoutLine(workout: PlanWorkout): string {
   return `${count} ${count === 1 ? "exercise" : "exercises"} · ${sets} ${sets === 1 ? "set" : "sets"}${tail} · ~${workout.minutes} min`;
 }
 
+/** Where a plan that wasn't built from answers came from, as its line says it (server `PlanSources`). */
+const TAKEN_WORDS: Record<string, string> = {
+  library: "from the library",
+  shared: "shared with you",
+  imported: "imported",
+  workouts: "from your workouts",
+};
+
+/** A plan taken whole (the library, a link, an import, your workouts): it keeps all its workouts, and has no split to show. */
+export const takenPlan = (source: string | null | undefined) => !!source && source in TAKEN_WORDS;
+
 /** "Muscle · Upper / Lower · 4 days · 60 min", "Hyrox · 4 days · 45 min"; "Cardio · 2 days · ~60 min" */
 export function planLine(plan: Pick<Plan, "goal" | "split" | "weekdays" | "minutes"> & { kind?: string | null; source?: string | null }): string {
   const days = plan.weekdays.length;
-  // A plan from the library or from a link says so instead of its split (Your own, as the server keeps it).
-  const library = plan.source === "library" ? ["from the library"] : plan.source === "shared" ? ["shared with you"] : [];
+  // A plan from the library, a link or an import says so instead of its split (Your own, as the server keeps it).
+  const from = TAKEN_WORDS[plan.source ?? ""];
+  const library = from ? [from] : [];
   if (scratchKind(plan.kind)) return [KIND_NAMES[plan.kind], `${days} ${days === 1 ? "day" : "days"}`, `~${plan.minutes} min`, ...library].join(" · ");
   const split = plan.split === "hyrox" || library.length ? [] : [splitLabel(plan.split)];
   return [goalLabel(plan.goal), ...split, `${days} ${days === 1 ? "day" : "days"}`, `${plan.minutes} min`, ...library].join(" · ");
@@ -430,8 +442,8 @@ export function workoutChangeLines(change: WorkoutChange, nameOf: (id: string) =
  * none when nothing would go (or when the plan is made again anyway).
  */
 export function droppedOwn(current: (Pick<Plan, "split" | "workouts"> & { source?: string }) | null, split: Split, days: number): string[] {
-  // A plan from the library or a link keeps all its workouts: they take turns over the days.
-  if (!current || current.split !== "custom" || split !== "custom" || current.source === "library" || current.source === "shared") return [];
+  // A plan from the library, a link or an import keeps all its workouts: they take turns over the days.
+  if (!current || current.split !== "custom" || split !== "custom" || takenPlan(current.source)) return [];
   return current.workouts.slice(Math.max(1, days)).map((workout) => workout.name);
 }
 

@@ -309,6 +309,7 @@ A plan from somewhere else becomes one of yours: pasted, from photos or a PDF of
 - **The kind picked is the plan's kind.** A Gym plan is for strength when half its exercises top out at 6 reps or fewer, else for muscle; Hybrid is Hyrox; Cardio and Mobility are for fitness.
 - **Saved imports** (`imported_plans`, migration `20261222090000_AddImportedPlans`): up to 30 each. A started one is `source` `imported` (or `workouts`, or `shared` from a link) with `imported_id`, and its history starts as one from the library does. Deleting a saved import keeps plans started from it.
 - **The model** is Sonnet 5.5 (`Describe:PlanModel`), the cheapest that read every plan right in the eval below.
+- **On screen** (C3b; README → *Importing a plan, on screen*). Plans gets **All · Written by us · Imported** under the kind's switch; Imported comes first, a row each with "In use" while it's running and where it came from ("Imported 17 Dec · from your text", "Made 3 Dec from your workouts", "Saved 12 Dec · from a link"), and with none says how to bring one in. A saved import opens on the check page: its name, days and picks are kept as they change, Delete plan asks in place, and the footer is Use this plan or, while it runs, "It's your Gym plan, since 17 Dec." with Open your plan. A shared plan's page has Save for later (then "In Imported"), and the toast after a Strong or Hevy import has Make a plan.
 - **Built in two PRs:** C3a the server, C3b the screens. Cardio plans that follow weeks (C1b) aren't read from imports yet (C3c).
 
 #### Measuring accuracy

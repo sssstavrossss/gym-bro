@@ -52,13 +52,13 @@ test("a Cardio plan from scratch runs beside the gym plan, Up next counts its we
   await page.goto("/train");
   const card = page.locator("[data-plan-card]");
 
-  // Add a plan: the kinds, each with a note; Cardio is picked from the library or starts from scratch.
+  // Add a plan: the kinds, each with a note; Cardio is picked from the library, imported, or starts from scratch.
   await card.locator("[data-plan-add]").click();
   const add = page.getByRole("dialog", { name: "Add a plan" });
   await settled(add);
   await add.getByRole("radio", { name: "Cardio" }).click();
   await expect(add.locator("[data-plan-add-note]")).toContainText("It runs beside Upper / Lower, on the same week.");
-  await expect(add.locator("[data-plan-add-way]")).toHaveCount(2);
+  await expect(add.locator("[data-plan-add-way]")).toHaveCount(3);
   await add.getByRole("button", { name: "Close" }).click();
   await expect(add).toBeHidden();
 

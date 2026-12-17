@@ -43,6 +43,8 @@ export interface SharedPlan {
   mine?: string | null;
   /** The plan you already started from it. */
   started?: SharedStart | null;
+  /** The plan you kept under Imported from it (Save for later). */
+  saved?: string | null;
 }
 
 // ---------- Links ----------

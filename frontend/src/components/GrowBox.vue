@@ -1,7 +1,8 @@
 <script setup lang="ts">
 // A box of words that sits by the thumb, over the button that sends it, and grows upward as you write: Describe a
-// workout and Import a recipe. It starts three lines tall and stops growing at about half a phone's height, then
-// scrolls. Describe a meal has its own box (DescribeBox) for the photo beside the words.
+// workout, Import a recipe and Import a plan. It starts three lines tall and stops growing at about half a phone's
+// height, then scrolls. Describe a meal has its own box (DescribeBox) for the photo beside the words. Import a plan puts
+// its photos or PDF above the words (slot `above`) and its Add button under them (slot `below`).
 
 withDefaults(
   defineProps<{
@@ -20,10 +21,12 @@ withDefaults(
 
 const text = defineModel<string>({ required: true });
 const emit = defineEmits<{ keydown: [event: KeyboardEvent] }>();
+const slots = defineSlots<{ above?: () => unknown; below?: () => unknown }>();
 </script>
 
 <template>
-  <div class="field gbox">
+  <div class="field gbox" :class="{ stacked: slots.above || slots.below }">
+    <slot name="above" />
     <!-- A hidden copy of the words sizes the box, so every line shows (the autosize grid of DescribeBox). -->
     <div class="autosize t-body">
       <span class="mirror" aria-hidden="true">{{ (text || placeholder) + " " }}</span>
@@ -41,11 +44,13 @@ const emit = defineEmits<{ keydown: [event: KeyboardEvent] }>();
         @keydown="emit('keydown', $event)"
       />
     </div>
+    <slot name="below" />
   </div>
 </template>
 
 <style scoped>
 .gbox { padding: var(--space-m); align-items: stretch; flex: none; }
+.gbox.stacked { flex-direction: column; gap: var(--space-s); }
 /* Three lines empty; past about half the screen the words scroll inside the box instead of pushing it higher. */
 .autosize { display: grid; flex: 1; min-width: 0; min-height: 64px; max-height: 40dvh; overflow-y: auto; overscroll-behavior: contain; }
 .autosize > * { grid-area: 1 / 1; padding: 0; font: inherit; letter-spacing: inherit; white-space: pre-wrap; overflow-wrap: break-word; }
