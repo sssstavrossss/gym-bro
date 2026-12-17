@@ -6,6 +6,7 @@ import { addDays, diffDays, parse, weekStart } from "./dates";
 import { samePriorities } from "./priorities";
 import { awayText } from "./progression";
 import { whereLine as weeksWhere, type RunTarget, type RunWeeks } from "./runWeeks";
+import type { PlanShare } from "./share";
 import { NUMBERS, type TrainingNumbers } from "./trainingNumbers";
 
 export type PlanGoal = "muscle" | "strength" | "fitness" | "hyrox";
@@ -123,7 +124,7 @@ export interface Plan {
   back?: PlanBack | null;
   /** gym, hybrid, cardio or mobility (one active plan of each). Absent from an older server. */
   kind?: string;
-  /** built, own, again (Use again) or library (Pick a plan). */
+  /** built, own, again (Use again), library (Pick a plan) or shared (from someone's link). */
   source?: string;
   /** The library plan it was picked from (lib/library.ts), or null. */
   library?: string | null;
@@ -149,6 +150,8 @@ export interface Plan {
   lifeEase?: LifeEase[];
   /** A written Cardio plan's weeks: where it is (lib/runWeeks.ts); null for a plan without. */
   weeks?: RunWeeks | null;
+  /** Its live share link (lib/share.ts), or null. Absent from an older server. */
+  share?: PlanShare | null;
 }
 
 /** One exercise a life event swapped: `to` null when it's left out. */
@@ -357,8 +360,8 @@ export function workoutLine(workout: PlanWorkout): string {
 /** "Muscle · Upper / Lower · 4 days · 60 min", "Hyrox · 4 days · 45 min"; "Cardio · 2 days · ~60 min" */
 export function planLine(plan: Pick<Plan, "goal" | "split" | "weekdays" | "minutes"> & { kind?: string | null; source?: string | null }): string {
   const days = plan.weekdays.length;
-  // A plan from the library says so instead of its split (Your own, as the server keeps it).
-  const library = plan.source === "library" ? ["from the library"] : [];
+  // A plan from the library or from a link says so instead of its split (Your own, as the server keeps it).
+  const library = plan.source === "library" ? ["from the library"] : plan.source === "shared" ? ["shared with you"] : [];
   if (scratchKind(plan.kind)) return [KIND_NAMES[plan.kind], `${days} ${days === 1 ? "day" : "days"}`, `~${plan.minutes} min`, ...library].join(" · ");
   const split = plan.split === "hyrox" || library.length ? [] : [splitLabel(plan.split)];
   return [goalLabel(plan.goal), ...split, `${days} ${days === 1 ? "day" : "days"}`, `${plan.minutes} min`, ...library].join(" · ");
@@ -427,8 +430,8 @@ export function workoutChangeLines(change: WorkoutChange, nameOf: (id: string) =
  * none when nothing would go (or when the plan is made again anyway).
  */
 export function droppedOwn(current: (Pick<Plan, "split" | "workouts"> & { source?: string }) | null, split: Split, days: number): string[] {
-  // A plan from the library keeps all its workouts: they take turns over the days.
-  if (!current || current.split !== "custom" || split !== "custom" || current.source === "library") return [];
+  // A plan from the library or a link keeps all its workouts: they take turns over the days.
+  if (!current || current.split !== "custom" || split !== "custom" || current.source === "library" || current.source === "shared") return [];
   return current.workouts.slice(Math.max(1, days)).map((workout) => workout.name);
 }
 

@@ -100,8 +100,10 @@ export const ui = reactive({
   /** The plan library (components/PlansSheet.vue): the kind it opens on, and whether Add a plan opened it, so ‹ goes back there. */
   plansKind: "gym" as PlanKindId,
   plansFrom: "explore" as "add" | "explore",
-  /** A written plan to open the library on (What next, after a plan's last week). */
+  /** A written plan to open the library on (What next, after a plan's last week; a library page's link). */
   plansPick: null as string | null,
+  /** A shared plan's link code to open the library's page on, fitted to you (docs/training.md → Sharing a plan). */
+  plansShare: null as string | null,
   /** The Cardio or Mobility setup (components/PlanScratchSheet.vue): which, new or Edit plan for `planEditId`. */
   scratchKind: "cardio" as ScratchKind,
   /** The plan sheet opens on Update plan: what Your training's changes would do to it, to confirm. */
@@ -405,8 +407,15 @@ export function openPlans(kind: PlanKindId = "gym", from: "add" | "explore" = "e
   ui.plansKind = kind;
   ui.plansFrom = from;
   ui.plansPick = pick;
+  ui.plansShare = null;
   ui.trainingOver = false;
   ui.sheet = "plans";
+}
+
+/** A link someone sent (`/p/…`): the shared plan on the library's page, fitted to you, with Use this plan. */
+export function openSharedPlan(token: string): void {
+  openPlans();
+  ui.plansShare = token;
 }
 
 /** Import workouts from a Strong or Hevy export (components/ImportSheet.vue). From Settings it opens over it. */

@@ -4,8 +4,9 @@ import BottomSheet from "./BottomSheet.vue";
 import Icon from "./Icon.vue";
 import InfoTip from "./InfoTip.vue";
 import Segmented from "./Segmented.vue";
+import ShareMenu from "./ShareMenu.vue";
 import { dayMonth, todayInZone } from "../lib/dates";
-import { mobilityLine, planLine, planName, planWeek, scratchKind, upNext, workoutLine, type PlanWorkout } from "../lib/plan";
+import { kindOfPlan, mobilityLine, planLine, planName, planWeek, scratchKind, upNext, workoutLine, type PlanWorkout } from "../lib/plan";
 import { growLine, stepWeeksOf, unmetLine, workoutGrowLine } from "../lib/growth";
 import { lifeHistory } from "../lib/life";
 import { endLine, historyRows, historyStats, spanOf, type PlanHistory } from "../lib/planHistory";
@@ -15,7 +16,9 @@ import { life as lifeEvents, loadLife } from "../state/life";
 import { logOf, logTag, planLog, planLogToast, PLAN_LOGS, sessionLine, type PlanLog } from "../lib/workoutLog";
 import { deletePast, loadPlanHistory, pastPlans, plan, planById, planOfKind, repeatWeek, setPlanLog, useAgain } from "../state/plan";
 import { deviceTimeZone } from "../state/profile";
+import { copyAndSay, reopenShare, sendAndSay, sharePlan, stopShare } from "../state/share";
 import { workout } from "../state/workout";
+import { LINK_STOPPED, shareLink, type TextPlan } from "../lib/share";
 import { closeSheet, openBlockReview, openPastPlans, openPlan, openPlanScratch, openPlanWorkout, toast, toastError, ui } from "../ui";
 
 // A plan's own sheet (docs/training.md, Plan history): its workouts, and its history as a record, newest first. The
@@ -66,6 +69,7 @@ watch(open, (shown) => {
   versionNo.value = null;
   confirmingAgain.value = false;
   confirmingDelete.value = false;
+  shareAt.value = null;
   void loadExercises();
   if (lifeEvents.state === "idle" || lifeEvents.state === "failed") void loadLife();
   void load();
@@ -213,6 +217,65 @@ async function changeLog(log: PlanLog) {
   });
 }
 
+// ---------- Share (docs/training.md → Sharing a plan): a running plan, or a past one as it ended ----------
+const shareAt = ref<Element | null>(null);
+const canShare = computed(() => !version.value && (!!past.value || (!!active.value && !pastId.value)));
+const liveShare = computed(() => (pastId.value ? past.value?.share : active.value?.share) ?? null);
+/** The plan as Copy as text writes it: the running plan, or a past one's last version. */
+const textPlan = computed<TextPlan | null>(() => {
+  const current = active.value;
+  if (current && !pastId.value) {
+    return {
+      name: planName(current), kind: kindOfPlan(current), goal: current.goal, weekdays: current.weekdays, minutes: current.minutes,
+      blockWeeks: current.blockWeeks, lighterWeek: current.lighterWeek ?? true, priorities: current.priorities, workouts: current.workouts,
+    };
+  }
+  const content = history.value?.versions.at(-1)?.content;
+  if (!past.value || !content) return null;
+  return {
+    name: planName(past.value), kind: past.value.kind, goal: content.goal, weekdays: content.weekdays, minutes: content.minutes,
+    blockWeeks: content.blockWeeks, lighterWeek: content.lighterWeek, priorities: content.priorities, workouts: content.workouts,
+  };
+});
+/** Send a link: the plan's one link, made the first time. */
+async function sendPlanLink() {
+  const id = planId.value;
+  if (!id) return;
+  const name = title.value;
+  const live = liveShare.value;
+  // A link already made goes at once, while the tap still lets the phone open its share sheet.
+  if (live) {
+    void sendAndSay(shareLink(live.token, location.origin), name);
+    return;
+  }
+  const made = await sharePlan(id);
+  if (typeof made === "string") toastError(made);
+  else void sendAndSay(shareLink(made.token, location.origin), name);
+}
+function copyPlanText() {
+  const live = liveShare.value;
+  if (textPlan.value) void copyAndSay(textPlan.value, nameOf, live ? shareLink(live.token, location.origin) : null);
+  else toastError("The plan isn't here yet: try again in a moment.");
+}
+/** Stop the link, with Undo: the same link opens again. */
+async function stopPlanLink() {
+  const id = planId.value;
+  const live = liveShare.value;
+  if (!id || !live) return;
+  const error = await stopShare(id);
+  if (error) {
+    toastError(error);
+    return;
+  }
+  toast(LINK_STOPPED, {
+    label: "Undo",
+    run: async () => {
+      const undoError = await reopenShare(id, live.token);
+      if (undoError) toastError(undoError);
+    },
+  });
+}
+
 async function again() {
   const id = pastId.value;
   if (!id || busy.value) return;
@@ -258,6 +321,7 @@ async function remove() {
           <h2 class="t-head m0" data-plan-view-title>{{ title }}</h2>
           <span class="t-capn c2" data-plan-view-sub>{{ sub }}</span>
         </span>
+        <button v-if="canShare" type="button" class="cbtn" aria-label="Share" data-plan-share @click="shareAt = $event.currentTarget as Element"><Icon name="link" :size="18" /></button>
         <button type="button" class="cbtn" aria-label="Close" @click="closeSheet"><Icon name="x" :size="18" /></button>
       </div>
     </template>
@@ -420,6 +484,7 @@ async function remove() {
       <button v-else type="button" class="btn secondary block t-bodys" data-plan-edit @click="editPlan">Edit plan</button>
     </template>
   </BottomSheet>
+  <ShareMenu v-if="canShare" :anchor="shareAt" :name="title" :share="liveShare" @close="shareAt = null" @send="sendPlanLink" @text="copyPlanText" @stop="stopPlanLink" />
 </template>
 
 <style scoped>

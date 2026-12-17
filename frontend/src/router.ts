@@ -14,4 +14,7 @@ export const routes = [
   { path: "/progress", component: ProgressView },
   { path: "/profile", component: ProfileView },
   { path: "/setup", component: SetupView },
+  // A shared plan's link and a library page's (state/share.ts keeps them through sign-in, then opens them on Train).
+  { path: "/p/:token", redirect: "/train" },
+  { path: "/library/:id", redirect: "/train" },
 ];

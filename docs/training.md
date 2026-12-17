@@ -293,6 +293,7 @@ A plan can be sent to a friend as a link, or copied as text. Signed-in people on
 - **Copy as text** is plain lines for any chat, made on the phone: nothing is kept and no link is made. The link goes last when there is one. C3's paste import reads it back.
 - **Edge cases:** a stopped link says so and offers Explore plans; your own link opens your plan; a link you started from says when, with Open your plan.
 - **Safety:** opening a link is the one place the app reads another person's data: by the link's code, signed in, and it returns only the plan as above.
+- **Built in two PRs:** C2a the server, C2b the screens. On screen, Share is `ShareMenu.vue` (a `PopMenu` with a heading) on the plan's sheet and a library page; the shared plan is the library's page (`PlansSheet.vue`) worded by `sharedAsLibrary` in `lib/share.ts`. The phone's share sheet and the clipboard sit behind `device/share.ts`, so a native shell swaps them (`@capacitor/share`, `@capacitor/clipboard`). A link the app opens on (`/p/{code}`, `/library/{id}`) is kept in the tab's sessionStorage before signing in (`keepLink` in `main.ts`), since signing in leaves the page, and opened once you're signed in and set up.
 
 ## Workout numbers (agreed 2026-12-03)
 

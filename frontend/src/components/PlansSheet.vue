@@ -4,13 +4,15 @@ import BottomSheet from "./BottomSheet.vue";
 import Icon from "./Icon.vue";
 import PlanWeek from "./PlanWeek.vue";
 import Segmented from "./Segmented.vue";
+import ShareMenu from "./ShareMenu.vue";
 import TrainBadge from "./TrainBadge.vue";
 import { previewPlan } from "../api";
-import { todayInZone } from "../lib/dates";
+import { dayMonth, todayInZone } from "../lib/dates";
 import {
-  builtSplits, dayNote, defaultDays, fitLimit, fitTitle, fittedWords, levelNote, libraryName, replacedName, rowLine, startDay, startText, thirdStat, youLine,
+  BLOCK_WEEKS, builtSplits, dayNote, defaultDays, fitLimit, fitTitle, fittedWords, levelNote, libraryName, replacedName, rowLine, startDay, startText, thirdStat, youLine,
   type LibraryPlan,
 } from "../lib/library";
+import { libraryLink, OWN_LINK, sharedAsLibrary, SHARED_NOTE, startedLine, type TextPlan } from "../lib/share";
 import {
   addKindNote, besidePlans, defaultAnswers, kindDays, kindGoal, kindName, kindNote, kindOfPlan, planBadgeKind, PLAN_KIND_ORDER, planName, splitFor, splitLabel,
   WEEKDAYS, weekdayOf, type PlanAnswers, type PlanKind, type PlanKindId, type PlanPreview, type PlanWorkout,
@@ -19,20 +21,30 @@ import { longNote, minutesRange, weekRows } from "../lib/runWeeks";
 import { usingLine, withTraining } from "../lib/training";
 import { exercises, loadExercises } from "../state/exercises";
 import { library, loadLibrary } from "../state/library";
-import { plan, planDraft, startLibraryPlan, undoLibraryPlan } from "../state/plan";
+import { loadPastPlans, plan, planById, planDraft, startLibraryPlan, undoLibraryPlan } from "../state/plan";
 import { deviceTimeZone } from "../state/profile";
+import { copyAndSay, loadShared, sendAndSay, shared, startSharedPlan, unstartShared } from "../state/share";
 import { training, trainingSaves } from "../state/training";
-import { closeSheet, openPlan, openPlanAdd, openTraining, toast, toastError, ui } from "../ui";
+import { closeSheet, openPlan, openPlanAdd, openPlanView, openTraining, toast, toastError, ui } from "../ui";
 
 // The plan library (docs/training.md → The plan library): written plans of a kind, each fitted to Your training on
 // its screen, then (from Explore) the splits built from your answers, with a week of each. From Explore → Plans, or
-// Add a plan → Pick a plan, where ‹ goes back.
+// Add a plan → Pick a plan, where ‹ goes back. A shared plan's link opens its page here too, fitted to you
+// (docs/training.md → Sharing a plan).
 const open = computed(() => ui.sheet === "plans");
 const KINDS = PLAN_KIND_ORDER.map((value) => ({ value, label: kindName(value) }));
 const kind = ref<PlanKindId>("gym");
 /** The written plan open, by id, so a fresh fit (Your training changed) shows at once. */
 const chosenId = ref<string | null>(null);
-const chosen = computed(() => library.plans.find((item) => item.id === chosenId.value) ?? null);
+/** The link code of a shared plan open on the page; null for the library. */
+const sharing = ref<string | null>(null);
+/** The shared plan as the page shows one: a library plan shared as written keeps its words. Your own link goes to your plan. */
+const sharedPage = computed(() => {
+  const found = sharing.value && shared.token === sharing.value ? shared.plan : null;
+  if (!found || found.mine) return null;
+  return sharedAsLibrary(found, found.library ? library.plans.find((item) => item.id === found.library) ?? null : null);
+});
+const chosen = computed(() => (sharing.value ? sharedPage.value : library.plans.find((item) => item.id === chosenId.value) ?? null));
 /** A split built from your answers, open on a week of it. */
 const built = ref<PlanKind | null>(null);
 const picked = ref<number[]>([]);
@@ -42,6 +54,10 @@ watch(open, (shown) => {
   kind.value = ui.plansKind;
   chosenId.value = null;
   built.value = null;
+  menuAt.value = null;
+  sharing.value = ui.plansShare;
+  ui.plansShare = null;
+  if (sharing.value) void loadShared(sharing.value);
   // What next, after a plan's last week: straight to the plan it leads on to.
   const pick = ui.plansPick;
   ui.plansPick = null;
@@ -53,7 +69,22 @@ watch(open, (shown) => {
   void loadLibrary().then(opened);
   void loadExercises();
 });
-watch(trainingSaves, () => { if (open.value) void loadLibrary(); });
+watch(trainingSaves, () => {
+  if (!open.value) return;
+  void loadLibrary();
+  if (sharing.value) void loadShared(sharing.value);
+});
+// A shared plan opens on the days it was shared with, or yours when its kind's plan has as many.
+watch(() => sharedPage.value?.id, () => {
+  if (sharedPage.value) picked.value = defaultDays(sharedPage.value, plan.plans);
+});
+// Your own link: it's your plan, so that's what opens.
+watch(() => (open.value && sharing.value && shared.token === sharing.value ? shared.plan?.mine : null), (mine) => {
+  if (!mine) return;
+  if (!planById(mine)) void loadPastPlans();
+  openPlanView(mine);
+  toast(OWN_LINK);
+});
 watch(kind, () => {
   chosenId.value = null;
   built.value = null;
@@ -68,14 +99,19 @@ function openWritten(item: LibraryPlan) {
   picked.value = defaultDays(item, plan.plans);
 }
 
+/** The link was stopped: the library's plans instead. */
+function exploreInstead() {
+  sharing.value = null;
+}
+
 /** ‹: from a plan to the list, from the list to Add a plan when it opened this. */
 function back() {
   if (chosenId.value) chosenId.value = null;
   else if (built.value) built.value = null;
   else if (fromAdd.value) openPlanAdd();
 }
-const canBack = computed(() => !!chosenId.value || !!built.value || fromAdd.value);
-const title = computed(() => chosen.value?.name ?? (built.value ? splitLabel(built.value.split) : "Plans"));
+const canBack = computed(() => !sharing.value && (!!chosenId.value || !!built.value || fromAdd.value));
+const title = computed(() => chosen.value?.name ?? (sharing.value ? "Shared plan" : built.value ? splitLabel(built.value.split) : "Plans"));
 
 // ---------- One written plan, fitted to you ----------
 const nameOf = (id: string) => exercises.items.find((item) => item.id === id)?.name ?? id;
@@ -83,7 +119,7 @@ const limit = computed(() => (chosen.value ? fitLimit(chosen.value, training.val
 const words = computed(() => (chosen.value ? fittedWords(chosen.value, limit.value, nameOf) : null));
 const beside = computed(() => (chosen.value ? besidePlans(chosen.value.kind, plan.plans, null) : []));
 const besideOn = (day: number) => beside.value.find((item) => item.weekdays.includes(day)) ?? null;
-const daysNote = computed(() => (chosen.value ? dayNote(chosen.value, picked.value, beside.value) : ""));
+const daysNote = computed(() => (chosen.value ? dayNote(chosen.value, picked.value, beside.value, !!sharing.value) : ""));
 const level = computed(() => (chosen.value ? levelNote(chosen.value, training.value.experience) : ""));
 const third = computed(() => (chosen.value ? thirdStat(chosen.value) : null));
 // A Cardio plan's weeks (docs/training.md → The plan library → Weeks): each week's runs, on the bike when it's fitted so.
@@ -107,12 +143,14 @@ function workoutLine(item: PlanWorkout, mobility: boolean): string {
 }
 const namesLine = (item: PlanWorkout) => item.exercises.map((exercise) => libraryName(nameOf(exercise.exerciseId))).join(" · ");
 
+/** Use this plan: a written one, or a shared one from its link (a plan its split named keeps that name). */
 async function useWritten() {
   const item = chosen.value;
+  const token = sharing.value;
   if (!item || !picked.value.length) return;
   const days = [...picked.value];
   const replaced = replacedName(item.kind, plan.plans);
-  const result = await startLibraryPlan(item.id, days);
+  const result = token ? await startSharedPlan(token, days, item.name) : await startLibraryPlan(item.id, days);
   if (typeof result === "string") {
     toastError(result);
     return;
@@ -124,8 +162,38 @@ async function useWritten() {
     run: async () => {
       const error = await undoLibraryPlan(result.id);
       if (error) toastError(error);
+      else if (token) unstartShared(token);
     },
   });
+}
+
+/** A shared plan you already started from its link: when, and your plan to open. */
+const startedOn = computed(() => (sharing.value && shared.plan?.started ? startedLine(shared.plan.started.on, dayMonth) : ""));
+function openStarted() {
+  const id = shared.plan?.started?.planId;
+  if (!id) return;
+  if (!planById(id)) void loadPastPlans();
+  openPlanView(id);
+}
+
+// ---------- Share a library page (docs/training.md → Sharing a plan): its link opens this page, fitted to them ----------
+const menuAt = ref<Element | null>(null);
+/** The page as text: the plan as it's fitted to you, with the page's link last. */
+const pageText = computed<TextPlan | null>(() => {
+  const item = chosen.value;
+  if (!item || sharing.value) return null;
+  return {
+    name: item.name, kind: item.kind, goal: item.goal, weekdays: item.sample, minutes: item.fit.minutes,
+    blockWeeks: BLOCK_WEEKS, lighterWeek: true, priorities: item.priorities, workouts: item.fit.workouts,
+  };
+});
+function sendPage() {
+  const item = chosen.value;
+  if (item) void sendAndSay(libraryLink(item.id, location.origin), item.name);
+}
+function copyPage() {
+  const item = chosen.value;
+  if (item && pageText.value) void copyAndSay(pageText.value, nameOf, libraryLink(item.id, location.origin));
 }
 
 // ---------- A split built from your answers: a week of it ----------
@@ -175,14 +243,23 @@ function useBuilt() {
         <button v-if="canBack" type="button" class="cbtn" :aria-label="chosenId || built ? 'Back to Plans' : 'Back to Add a plan'" @click="back"><Icon name="left" :size="18" /></button>
         <span class="col grow g2">
           <h2 class="t-head m0">{{ title }}</h2>
-          <span v-if="chosen" class="t-capn c2">{{ kindName(chosen.kind) }} · written plan</span>
+          <span v-if="chosen" class="t-capn c2">{{ kindName(chosen.kind) }} · {{ sharing ? "shared plan" : "written plan" }}</span>
         </span>
+        <button v-if="chosen && !sharing" type="button" class="cbtn" aria-label="Share" data-library-share @click="menuAt = $event.currentTarget as Element"><Icon name="link" :size="18" /></button>
         <button type="button" class="cbtn" aria-label="Close" @click="closeSheet"><Icon name="x" :size="18" /></button>
       </div>
     </template>
 
+    <!-- A shared plan's link, while it's on its way, or stopped, or out of reach. -->
+    <div v-if="sharing && !chosen" class="col body" data-shared-state>
+      <div class="well col g4" aria-live="polite">
+        <span class="t-bodys">{{ shared.state === "stopped" ? "This link was stopped" : shared.state === "failed" ? "Couldn't open the plan" : "Getting the plan…" }}</span>
+        <span class="t-capn c2">{{ shared.state === "stopped" ? "Whoever shared it stopped it, or the plan is gone. They can send you a new one." : shared.state === "failed" ? "Opening a shared plan needs a connection." : "\u00a0" }}</span>
+      </div>
+    </div>
+
     <!-- The list: written plans of a kind, then (from Explore) the splits built from your answers. -->
-    <div v-if="!chosen && !built" class="col body" data-plans>
+    <div v-else-if="!chosen && !built" class="col body" data-plans>
       <Segmented v-model="kind" label="Kind of plan" :options="KINDS" data-plans-kind />
       <p class="t-label c2 m0">Written by us, then fitted to you: your days, kit, time and what you go easy on.</p>
       <ul v-if="listed.length" class="list col">
@@ -222,9 +299,10 @@ function useBuilt() {
     </div>
 
     <!-- One written plan, fitted to you: your days, then its workouts as you'd do them, and what changed. -->
-    <div v-else-if="chosen && words" class="col body" :data-library-detail="chosen.id">
+    <div v-else-if="chosen && words" class="col body" :data-library-detail="chosen.id" :data-shared="sharing ?? undefined">
       <div class="col g4">
         <p class="t-bodys m0">{{ chosen.for }}</p>
+        <p v-if="sharing" class="t-capn c2 m0" data-shared-note>{{ SHARED_NOTE }}</p>
         <p v-if="level" class="t-capn c2 m0" data-library-level>{{ level }}</p>
       </div>
       <dl class="gstats">
@@ -275,7 +353,7 @@ function useBuilt() {
         <span v-if="words.dropped" class="t-capn c2">{{ words.dropped }}</span>
         <span v-if="long" class="t-capn c2" data-library-long>{{ long }}</span>
         <span v-if="!chosen.fit.changes.length" class="t-capn c2">{{ chosen.kind === "mobility" ? "It needs no kit, and its time is its own." : chosen.kind === "cardio" ? "Nothing in it loads what you go easy on." : "You have what it needs, and it fits your time." }}</span>
-        <span class="t-capn c3">After it starts it's your plan: edit any workout, and it grows and gets reviewed as every plan does.</span>
+        <span class="t-capn c3">After it starts it's your plan: edit any workout, and it grows and gets reviewed as every plan does.{{ sharing ? " It doesn't change when theirs does." : "" }}</span>
       </div>
 
       <button type="button" class="row using" :aria-label="`Your training: ${youLine(training)}. Change`" data-plan-using @click="openTraining">
@@ -309,10 +387,20 @@ function useBuilt() {
     </div>
 
     <template v-if="chosen" #footer>
-      <div class="col use">
+      <div v-if="startedOn" class="col use">
+        <p class="t-capn c2 m0" data-shared-started>{{ startedOn }}</p>
+        <button type="button" class="btn primary block t-bodys" data-shared-open @click="openStarted">Open your plan</button>
+      </div>
+      <div v-else class="col use">
         <p class="t-capn c2 m0" data-library-note>{{ addKindNote(chosen.kind, plan.plans) }}</p>
         <button type="button" class="btn primary block t-bodys" :disabled="plan.saving || !picked.length" data-library-use @click="useWritten">Use this plan</button>
       </div>
+    </template>
+    <template v-else-if="sharing && shared.state === 'stopped'" #footer>
+      <button type="button" class="btn secondary block t-bodys" data-shared-explore @click="exploreInstead">Explore plans</button>
+    </template>
+    <template v-else-if="sharing && shared.state === 'failed'" #footer>
+      <button type="button" class="btn secondary block t-bodys" data-shared-again @click="loadShared(sharing)">Try again</button>
     </template>
     <template v-else-if="built" #footer>
       <div class="col use">
@@ -321,6 +409,7 @@ function useBuilt() {
       </div>
     </template>
   </BottomSheet>
+  <ShareMenu v-if="chosen && !sharing" :anchor="menuAt" :name="chosen.name" library @close="menuAt = null" @send="sendPage" @text="copyPage" />
 </template>
 
 <style scoped>
