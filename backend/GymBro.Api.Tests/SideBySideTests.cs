@@ -64,8 +64,13 @@ public sealed class SideBySideTests(ApiFactory factory)
         Assert.Equal(
             ["none", "legs", "none", "legs"],
             upperLower.Select(item => loads[item.Id].Load).ToArray());
-        // The facts behind it: the working sets of squats, hinges and lunges.
-        Assert.True(loads[upperLower[1].Id].Sets >= Settings.LegsSets);
+        // The facts behind it: the working sets of squats, hinges and lunges, and which exercises they are.
+        var lower = loads[upperLower[1].Id];
+        Assert.True(lower.Sets >= Settings.LegsSets);
+        Assert.Equal(
+            upperLower[1].Exercises.Where(item => SideBySide.LegsWork(item.ExerciseId, library, Settings)).Select(item => item.ExerciseId).Distinct(),
+            lower.Legs!);
+        Assert.Null(loads[upperLower[0].Id].Legs);
 
         // A Cardio plan's workouts by name, then repeats, then the plan's longest.
         static PlanWorkout Run(string name, int minutes, params PlanExercise[] exercises) => new(Guid.NewGuid(), name, minutes, exercises, SessionMinutes: minutes);

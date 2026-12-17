@@ -25,9 +25,18 @@ public static class WorkoutLoads
 /// How a workout reads next to other plans: <see cref="Load"/> is what counts (set by hand, else read), and
 /// <see cref="Read"/> what the rules read from it, with the facts behind it for the app to word: the working
 /// <see cref="Sets"/> of squats, hinges and lunges, the <see cref="Word"/> in its name, a distance of
-/// <see cref="Metres"/> done <see cref="Repeats"/> times, or being the plan's <see cref="Longest"/>.
+/// <see cref="Metres"/> done <see cref="Repeats"/> times, or being the plan's <see cref="Longest"/>. <see cref="Legs"/> is
+/// which of its exercises are the squats, hinges and lunges, for Fix's lighter legs; null with none.
 /// </summary>
-public sealed record WorkoutLoad(string Load, string Read, int Sets = 0, string? Word = null, int? Repeats = null, int? Metres = null, bool Longest = false);
+public sealed record WorkoutLoad(
+    string Load,
+    string Read,
+    int Sets = 0,
+    string? Word = null,
+    int? Repeats = null,
+    int? Metres = null,
+    bool Longest = false,
+    IReadOnlyList<string>? Legs = null);
 
 /// <summary>The changes Fix makes to one week of a plan (docs/training.md → Plans side by side).</summary>
 public static class WeekChangeKinds
@@ -118,26 +127,28 @@ public static partial class SideBySide
             return new(WorkoutLoads.None, WorkoutLoads.None);
         }
 
-        var sets = workout.Exercises.Where(item => LegsWork(item.ExerciseId, library, settings)).Sum(item => item.Base);
+        var legsWork = workout.Exercises.Where(item => LegsWork(item.ExerciseId, library, settings)).ToList();
+        var sets = legsWork.Sum(item => item.Base);
+        IReadOnlyList<string>? legs = legsWork.Count > 0 ? [.. legsWork.Select(item => item.ExerciseId).Distinct()] : null;
         if (sets >= settings.LegsSets)
         {
-            return new(WorkoutLoads.Legs, WorkoutLoads.Legs, sets);
+            return new(WorkoutLoads.Legs, WorkoutLoads.Legs, sets, Legs: legs);
         }
 
         if (!cardio)
         {
-            return new(WorkoutLoads.None, WorkoutLoads.None, sets);
+            return new(WorkoutLoads.None, WorkoutLoads.None, sets, Legs: legs);
         }
 
         var words = Words(workout.Name);
         if (settings.KeyWords.FirstOrDefault(words.Contains) is { } key)
         {
-            return new(WorkoutLoads.Key, WorkoutLoads.Key, sets, key);
+            return new(WorkoutLoads.Key, WorkoutLoads.Key, sets, key, Legs: legs);
         }
 
         if (settings.EasyWords.FirstOrDefault(words.Contains) is { } easy)
         {
-            return new(WorkoutLoads.Easy, WorkoutLoads.Easy, sets, easy);
+            return new(WorkoutLoads.Easy, WorkoutLoads.Easy, sets, easy, Legs: legs);
         }
 
         // Intervals: a run (or row, or ride) over a distance, done again and again.
@@ -147,12 +158,12 @@ public static partial class SideBySide
             .FirstOrDefault();
         if (repeats is not null)
         {
-            return new(WorkoutLoads.Key, WorkoutLoads.Key, sets, Repeats: repeats.Sets, Metres: repeats.Metres);
+            return new(WorkoutLoads.Key, WorkoutLoads.Key, sets, Repeats: repeats.Sets, Metres: repeats.Metres, Legs: legs);
         }
 
         return longest
-            ? new(WorkoutLoads.Key, WorkoutLoads.Key, sets, Longest: true)
-            : new(WorkoutLoads.Easy, WorkoutLoads.Easy, sets);
+            ? new(WorkoutLoads.Key, WorkoutLoads.Key, sets, Longest: true, Legs: legs)
+            : new(WorkoutLoads.Easy, WorkoutLoads.Easy, sets, Legs: legs);
     }
 
     /// <summary>A cardio workout: any in a Cardio plan, or one in a Hybrid plan with a cardio exercise (a run, the SkiErg).</summary>
