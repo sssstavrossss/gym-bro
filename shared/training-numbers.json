@@ -223,5 +223,22 @@
     "holdSeconds": 30,
     "kinds": { "gym": ["strength"], "hybrid": ["hybrid", "strength"], "cardio": ["cardio"], "mobility": ["mobility"] },
     "defaultDays": [[0], [0, 3], [0, 2, 4], [0, 1, 3, 4], [0, 1, 2, 3, 4], [0, 1, 2, 3, 4, 5], [0, 1, 2, 3, 4, 5, 6]]
+  },
+  "sideBySide": {
+    "_about": "Plans side by side (docs/training.md → Plans side by side). A workout is heavy legs with legsSets or more working sets of squats, hinges and lunges: an exercise the plans fill one of legsSlots with, or a compound one whose main muscle is one of legsMuscles, never one of notLegs' types. A cardio workout (any in a Cardio plan, or one with a cardio exercise in a Hybrid plan) is a key run when its name has one of keyWords, else easy with one of easyWords, else key when it does a distance repeatsFrom times or more, or when it's the plan's longest at longestShare of its shortest or more; else easy. The app finds clashes between plans in the order of rules; a day with heavy legs and an easy run gets the tip to lift first, or leave apartHours between. Fix offers sideOptions changes from the plan that gives way and mainOptions from the main plan; Up next lists clashLines clashes. A person keeps up to maxChanges changes in a week.",
+    "legsSets": 6,
+    "legsSlots": ["squat", "hinge", "lunge", "glutes"],
+    "legsMuscles": ["quadriceps", "hamstrings", "glutes"],
+    "notLegs": ["cardio", "stretching"],
+    "keyWords": ["long", "interval", "intervals", "tempo", "threshold", "hill", "hills", "hard", "repeat", "repeats", "fartlek", "speed", "sprint", "sprints", "race"],
+    "easyWords": ["easy", "recovery", "shakeout"],
+    "repeatsFrom": 3,
+    "longestShare": 1.4,
+    "rules": ["before", "same", "legs2", "key2", "legsSame"],
+    "apartHours": 6,
+    "sideOptions": 2,
+    "mainOptions": 1,
+    "clashLines": 2,
+    "maxChanges": 30
   }
 }

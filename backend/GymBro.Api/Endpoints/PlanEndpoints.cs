@@ -43,7 +43,9 @@ public sealed record PlanView(
     IReadOnlyList<LifeEase>? LifeEase = null,
     string? Library = null,
     RunWeeksView? Weeks = null,
-    PlanShareView? Share = null);
+    PlanShareView? Share = null,
+    bool Main = false,
+    IReadOnlyDictionary<Guid, WorkoutLoad>? Loads = null);
 
 /// <summary>
 /// An ended plan under Past plans: what it was, how long it ran, how much was done and skipped from it, and for one
@@ -167,8 +169,11 @@ public static class PlanEndpoints
             plans.Add(await ViewAsync(db, plan, clock, cancellationToken));
         }
 
+        // This week's changes from Fix (Plans side by side), for the app to place the plans' days with.
+        var today = await ProgressEndpoints.TodayAsync(userId, db, clock, cancellationToken);
+        var week = await PlanSideEndpoints.WeekAsync(db, userId, [.. active.Select(row => row.Id)], TrainingNumbers.Current.WeekStart(today), cancellationToken);
         // `plan` is the first, for an app from before several plans.
-        return Results.Ok(new { plan = plans.FirstOrDefault(), plans });
+        return Results.Ok(new { plan = plans.FirstOrDefault(), plans, week });
     }
 
     /// <summary>
@@ -262,15 +267,18 @@ public static class PlanEndpoints
         // Make a new plan after a break starts over: the plan so far ends, kept under Past plans, and a new one
         // starts from today with new workout ids.
         var startOver = active is not null && body.StartOver == true;
+        var ended = new List<TrainingPlan>();
         if (startOver)
         {
             PlanRecord.End(db, active!, PlanEndReasons.Replaced, clientToday, now);
+            ended.Add(active!);
         }
 
         // One active plan per kind: another of the kind these answers make ends, replaced, kept under Past plans.
         foreach (var other in actives.Where(row => row != active && row.Kind == kind))
         {
             PlanRecord.End(db, other, PlanEndReasons.Replaced, clientToday, now);
+            ended.Add(other);
         }
 
         await db.SaveChangesAsync(cancellationToken);
@@ -292,6 +300,7 @@ public static class PlanEndpoints
                 Name = before?.Name,
                 Log = before?.Log ?? PlanLogs.Sets,
                 LighterWeek = before?.LighterWeek ?? true,
+                Main = SideBySide.TakesMain(actives, ended),
             };
             db.TrainingPlans.Add(plan);
         }
@@ -366,9 +375,9 @@ public static class PlanEndpoints
             workouts = AccessorySwaps.Carry(current, workouts, answers, library);
         }
 
-        // A kept workout keeps its own way to log and its usual time.
+        // A kept workout keeps its own way to log, its usual time and what it was set to be next to other plans.
         var logs = current.ToDictionary(item => item.Id);
-        return ([.. workouts.Select(item => logs.TryGetValue(item.Id, out var was) ? item with { Log = was.Log, SessionMinutes = was.SessionMinutes } : item)], keep);
+        return ([.. workouts.Select(item => logs.TryGetValue(item.Id, out var was) ? item with { Log = was.Log, SessionMinutes = was.SessionMinutes, Load = was.Load } : item)], keep);
     }
 
     /// <summary>
@@ -421,7 +430,8 @@ public static class PlanEndpoints
         }
 
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
-        foreach (var other in actives.Where(row => row != active && row.Kind == answers.Kind))
+        var ended = actives.Where(row => row != active && row.Kind == answers.Kind).ToList();
+        foreach (var other in ended)
         {
             PlanRecord.End(db, other, PlanEndReasons.Replaced, clientToday, now);
         }
@@ -448,6 +458,7 @@ public static class PlanEndpoints
                 Experience = training?.Experience ?? Experience.Some,
                 Equipment = [.. training?.Equipment ?? [EquipmentPresets.Bodyweight]],
                 GoEasy = [.. training?.GoEasy ?? []],
+                Main = SideBySide.TakesMain(actives, ended),
             };
             db.TrainingPlans.Add(plan);
         }
@@ -1123,7 +1134,9 @@ public static class PlanEndpoints
         var today = await ProgressEndpoints.TodayAsync(userId, db, clock, cancellationToken);
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         // One active plan per kind: the one of its kind makes way; the others carry on.
-        foreach (var active in await db.TrainingPlans.Active().Where(row => row.UserId == userId && row.Kind == past.Kind).ToListAsync(cancellationToken))
+        var actives = await db.TrainingPlans.Active().Where(row => row.UserId == userId).ToListAsync(cancellationToken);
+        var ended = actives.Where(row => row.Kind == past.Kind).ToList();
+        foreach (var active in ended)
         {
             PlanRecord.End(db, active, PlanEndReasons.Replaced, today, now);
         }
@@ -1155,6 +1168,7 @@ public static class PlanEndpoints
             Workouts = PlanWorkouts.Serialize(PlanReturns.Renewed(PlanWorkouts.Parse(past.Workouts))),
             CreatedAt = now,
             UpdatedAt = now,
+            Main = SideBySide.TakesMain(actives, ended),
         };
         db.TrainingPlans.Add(plan);
         await PlanRecord.SnapshotAsync(db, plan, PlanVersionReasons.Started, today, 0, now, cancellationToken);
@@ -1217,6 +1231,8 @@ public static class PlanEndpoints
         var answers = PlanRules.AnswersOf(plan);
         var life = LifeWorkouts.Spans(plan.Kind, answers, workouts, events, today, ExerciseCatalog.Current, TrainingNumbers.Current.Life);
         var eases = LifeWorkouts.Eases(plan.Kind, answers, workouts, events, today, ExerciseCatalog.Current, TrainingNumbers.Current.Life);
+        // Plans side by side: the main plan gives way last, and each workout reads as heavy legs, a key run or easy.
+        var main = SideBySide.MainOf(await db.TrainingPlans.AsNoTracking().Active().Where(row => row.UserId == plan.UserId).ToListAsync(cancellationToken));
         return ToView(plan, workouts, last, await TrendAsync(db, plan, workouts, clock, cancellationToken), version) with
         {
             Back = back,
@@ -1230,6 +1246,8 @@ public static class PlanEndpoints
             Library = plan.LibraryId,
             Weeks = (await RunWeeks.ReadAsync(db, plan, workouts, cancellationToken))?.State,
             Share = await PlanShares.LiveAsync(db, plan.Id, cancellationToken),
+            Main = main?.Id == plan.Id,
+            Loads = SideBySide.Loads(plan.Kind, workouts, ExerciseCatalog.Current, TrainingNumbers.Current.SideBySide),
         };
     }
 

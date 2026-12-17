@@ -205,6 +205,22 @@ public sealed record ImportSettings(
 }
 
 /// <summary>
+/// Plans side by side (docs/training.md → Plans side by side): how a workout is read as heavy legs, a key run or easy,
+/// and how many changes a week one person keeps. The clash rules and Fix's options are the app's
+/// (<c>sideBySide._about</c> in <c>shared/training-numbers.json</c>).
+/// </summary>
+public sealed record SideBySideSettings(
+    int LegsSets,
+    IReadOnlyList<string> LegsSlots,
+    IReadOnlyList<string> LegsMuscles,
+    IReadOnlyList<string> NotLegs,
+    IReadOnlyList<string> KeyWords,
+    IReadOnlyList<string> EasyWords,
+    int RepeatsFrom,
+    decimal LongestShare,
+    int MaxChanges);
+
+/// <summary>
 /// Every threshold the workout numbers use, from <c>shared/training-numbers.json</c>, which the app reads too, so the
 /// phone and the API can't disagree and a value changes without a change to the rules. Pass another instance in tests.
 /// </summary>
@@ -224,7 +240,8 @@ public sealed record TrainingNumbers(
     PrioritySettings Priorities,
     LifeSettings Life,
     RunWeekSettings RunWeeks,
-    ImportSettings Imports)
+    ImportSettings Imports,
+    SideBySideSettings SideBySide)
 {
     public const string File = "training-numbers.json";
 

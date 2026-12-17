@@ -282,7 +282,9 @@ public static class PlanLibraryEndpoints
         var today = await ProgressEndpoints.TodayAsync(userId, db, clock, cancellationToken);
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         // One active plan per kind: the one of its kind makes way, kept under Past plans; the others carry on.
-        foreach (var active in await db.TrainingPlans.Active().Where(row => row.UserId == userId && row.Kind == written.Kind).ToListAsync(cancellationToken))
+        var actives = await db.TrainingPlans.Active().Where(row => row.UserId == userId).ToListAsync(cancellationToken);
+        var ended = actives.Where(row => row.Kind == written.Kind).ToList();
+        foreach (var active in ended)
         {
             PlanRecord.End(db, active, PlanEndReasons.Replaced, today, now);
         }
@@ -317,6 +319,7 @@ public static class PlanLibraryEndpoints
             Workouts = PlanWorkouts.Serialize(made),
             CreatedAt = now,
             UpdatedAt = now,
+            Main = SideBySide.TakesMain(actives, ended),
         };
         db.TrainingPlans.Add(plan);
         await PlanRecord.SnapshotAsync(db, plan, PlanVersionReasons.Started, today, 0, now, cancellationToken);

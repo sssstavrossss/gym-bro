@@ -101,6 +101,12 @@ public sealed class TrainingPlan
     /// </summary>
     public string? ReturnUndo { get; set; }
 
+    /// <summary>
+    /// Made the main plan by hand (docs/training.md → Plans side by side): on a clash, the other plans give way first.
+    /// With none set, the main plan is the one started first (<see cref="Training.SideBySide.MainOf"/>).
+    /// </summary>
+    public bool Main { get; set; }
+
     /// <summary>The person's day the plan began, kept when the plan is changed.</summary>
     public DateOnly StartDate { get; set; }
 

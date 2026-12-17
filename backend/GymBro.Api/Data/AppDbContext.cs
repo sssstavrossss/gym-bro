@@ -63,6 +63,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
 
     public DbSet<ImportedPlan> ImportedPlans => Set<ImportedPlan>();
 
+    public DbSet<PlanWeekChange> PlanWeekChanges => Set<PlanWeekChange>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         var user = modelBuilder.Entity<AppUser>();
@@ -774,6 +776,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
         plan.Property(p => p.ReturnOn).HasColumnName("return_on");
         plan.Property(p => p.ReturnChoice).HasColumnName("return_choice").HasMaxLength(16);
         plan.Property(p => p.ReturnUndo).HasColumnName("return_undo");
+        plan.Property(p => p.Main).HasColumnName("main");
         plan.Property(p => p.StartDate).HasColumnName("start_date");
         plan.Property(p => p.Workouts).HasColumnName("workouts").HasColumnType("jsonb");
         plan.Property(p => p.CreatedAt).HasColumnName("created_at");
@@ -879,5 +882,25 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
         plan.Property(p => p.ImportedId).HasColumnName("imported_id");
         plan.HasOne<ImportedPlan>().WithMany().HasForeignKey(p => p.ImportedId).OnDelete(DeleteBehavior.SetNull);
         plan.HasIndex(p => p.ImportedId);
+
+        // Plans side by side (docs/training.md → Plans side by side): a week's changes go with their plan.
+        var change = modelBuilder.Entity<PlanWeekChange>();
+        change.ToTable("plan_week_changes");
+        change.HasKey(e => e.Id);
+        change.Property(e => e.Id).HasColumnName("id").ValueGeneratedNever();
+        change.Property(e => e.UserId).HasColumnName("user_id").HasMaxLength(64);
+        change.Property(e => e.PlanId).HasColumnName("plan_id");
+        change.Property(e => e.Week).HasColumnName("week");
+        change.Property(e => e.Kind).HasColumnName("kind").HasMaxLength(16);
+        change.Property(e => e.Position).HasColumnName("position");
+        change.Property(e => e.Other).HasColumnName("other");
+        change.Property(e => e.OtherPlanId).HasColumnName("other_plan_id");
+        change.Property(e => e.FromDate).HasColumnName("from_date");
+        change.Property(e => e.ToDate).HasColumnName("to_date");
+        change.Property(e => e.CreatedAt).HasColumnName("created_at");
+        change.HasIndex(e => new { e.UserId, e.Week });
+        change.HasIndex(e => e.PlanId);
+        change.HasOne<TrainingPlan>().WithMany().HasForeignKey(e => e.PlanId).OnDelete(DeleteBehavior.Cascade);
+        change.HasOne<AppUser>().WithMany().HasForeignKey(e => e.UserId).OnDelete(DeleteBehavior.Cascade);
     }
 }
