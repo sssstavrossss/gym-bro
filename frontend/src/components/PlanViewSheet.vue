@@ -6,24 +6,26 @@ import InfoTip from "./InfoTip.vue";
 import Segmented from "./Segmented.vue";
 import ShareMenu from "./ShareMenu.vue";
 import SwitchRow from "./SwitchRow.vue";
+import { acrossFoot, acrossRows, acrossWorkout, giveLine, mainLine, type AcrossNames } from "../lib/across";
 import { dayMonth, todayInZone } from "../lib/dates";
 import { kindOfPlan, mobilityLine, planLine, planName, planWeek, scratchKind, workoutLine, type PlanWorkout } from "../lib/plan";
 import { growLine, stepWeeksOf, unmetLine, workoutGrowLine } from "../lib/growth";
 import { lifeHistory } from "../lib/life";
 import { listed } from "../lib/priorities";
 import { LOAD_WORDS } from "../lib/sideBySide";
+import { NUMBERS } from "../lib/trainingNumbers";
 import { endLine, historyRows, historyStats, spanOf, type PlanHistory } from "../lib/planHistory";
 import { isBike, ordinal, runWords, targetOf, weekRows, weeksNow } from "../lib/runWeeks";
 import { exercises, loadExercises } from "../state/exercises";
 import { life as lifeEvents, loadLife } from "../state/life";
 import { logOf, logTag, planLog, planLogToast, PLAN_LOGS, sessionLine, type PlanLog } from "../lib/workoutLog";
 import { deletePast, loadPlanHistory, mainPlanId, pastPlans, plan, planById, planOfKind, repeatWeek, setMainPlan, setPlanLog, useAgain } from "../state/plan";
-import { planNext } from "../state/sideBySide";
+import { acrossWith, planNext } from "../state/sideBySide";
 import { deviceTimeZone } from "../state/profile";
 import { copyAndSay, reopenShare, sendAndSay, sharePlan, stopShare } from "../state/share";
 import { workout } from "../state/workout";
 import { LINK_STOPPED, shareLink, type TextPlan } from "../lib/share";
-import { closeSheet, openBlockReview, openPastPlans, openPlan, openPlanScratch, openPlanWorkout, toast, toastError, ui } from "../ui";
+import { closeSheet, openBlockReview, openPastPlans, openPlan, openPlanScratch, openPlanView, openPlanWorkout, toast, toastError, ui } from "../ui";
 
 // A plan's own sheet (docs/training.md, Plan history): its workouts, and its history as a record, newest first. The
 // active plan's workouts open in the editor; a past plan's are read only, with Use again and Delete. A version opens
@@ -44,10 +46,12 @@ const tab = ref<"workouts" | "history">("workouts");
 const several = computed(() => !!active.value && !pastId.value && plan.plans.length > 1);
 const isMain = computed(() => !!active.value && mainPlanId() === active.value.id);
 const othersText = computed(() => listed(plan.plans.filter((item) => item.id !== active.value?.id).map(planName)));
+/** Sets a week count across the plans (one of them gives way for them, lib/across.ts): the main plan's words say so. */
+const forSets = computed(() => (plan.plans.some((item) => item.across) ? "On a clash, and for sets a week," : "On a clash,"));
 const mainCaption = computed(() => {
-  if (isMain.value) return `On a clash, ${othersText.value} gives way first.`;
+  if (isMain.value) return `${forSets.value} ${othersText.value} gives way first.`;
   const main = planById(mainPlanId());
-  return `${main ? planName(main) : "Another plan"} is. On a clash, this one gives way first.`;
+  return `${main ? planName(main) : "Another plan"} is. ${forSets.value} this one gives way first.`;
 });
 async function toggleMain() {
   const current = active.value;
@@ -58,7 +62,7 @@ async function toggleMain() {
   const error = await setMainPlan(id);
   if (error) return toastError(error);
   const main = planById(id);
-  toast(`${main ? planName(main) : "It"} is your main plan. On a clash, ${listed(plan.plans.filter((item) => item.id !== id).map(planName))} gives way first.`);
+  toast(`${main ? planName(main) : "It"} is your main plan. ${forSets.value} ${listed(plan.plans.filter((item) => item.id !== id).map(planName))} gives way first.`);
 }
 const loadOf = (item: PlanWorkout) => (several.value && kindOfPlan(active.value!) !== "mobility" ? active.value?.loads?.[item.id]?.load ?? null : null);
 const versionNo = ref<number | null>(null);
@@ -108,6 +112,34 @@ watch(() => active.value?.version, () => {
 
 const nameOf = (id: string) => exercises.items.find((item) => item.id === id)?.name ?? id;
 const names = (item: PlanWorkout) => item.exercises.map((exercise) => nameOf(exercise.exerciseId)).join(" · ");
+
+// Sets counted across plans (docs/training.md → Plans side by side → Sets counted across plans): a plan that gives way
+// shows each muscle's sets a week with the plans before it, and its workouts as they run beside them; the plan it gives
+// way to, a line that opens it.
+const across = computed(() => (active.value && several.value ? active.value.across ?? null : null));
+const acrossNames = computed<AcrossNames & { main: string }>(() => {
+  const main = planById(across.value?.with[0] ?? null);
+  return {
+    plan: active.value ? planName(active.value) : "This plan",
+    others: active.value ? acrossWith(active.value) : "another plan",
+    main: main ? planName(main) : "Another plan",
+    stationsMain: !!main && kindOfPlan(main) === "hybrid",
+  };
+});
+const acrossList = computed(() => (across.value?.muscles.length && active.value ? acrossRows(across.value, active.value.workouts, acrossNames.value, nameOf) : []));
+const acrossFootLine = computed(() => (across.value && active.value ? acrossFoot(across.value, acrossNames.value, kindOfPlan(active.value) === "hybrid") : ""));
+const giving = computed(() => {
+  const current = active.value;
+  if (!current || !several.value) return [];
+  return plan.plans.flatMap((other) => {
+    if (other.id === current.id || !other.across?.with.includes(current.id)) return [];
+    const line = mainLine(other.across, { name: planName(other), weekdays: other.weekdays, workouts: other.workouts });
+    return line ? [{ id: other.id, ...line }] : [];
+  });
+});
+/** A workout as it runs beside the other plans: fewer sets, the left-out exercises gone; and the line that says so. */
+const shownOf = (item: PlanWorkout) => (across.value && active.value ? acrossWorkout(item, across.value, active.value.minutes) : item);
+const giveOf = (item: PlanWorkout) => (across.value ? giveLine(item, across.value, acrossNames.value.others, nameOf) : "");
 
 /** What the active plan grows first, and its exercises' sets by week (docs/training.md → Plans that grow). */
 const grows = computed(() => (active.value && !pastId.value ? growLine(active.value) : ""));
@@ -220,7 +252,7 @@ const thisWeek = (item: PlanWorkout) => (weeks.value ? targetOf(item, weeks.valu
 const lineOf = (item: PlanWorkout) => {
   const target = thisWeek(item);
   if (target) return target.km && !weeksBike.value ? `${target.km} km` : `~${target.minutes} min`;
-  return active.value && logOf(active.value, item) === "session" ? sessionLine(item) : workoutLine(item);
+  return active.value && logOf(active.value, item) === "session" ? sessionLine(item) : workoutLine(shownOf(item));
 };
 
 /** What the plan's workouts log (docs/training.md → Logging and links): a new version, with Undo. */
@@ -420,6 +452,40 @@ async function remove() {
               off in Your training.
             </InfoTip>
           </div>
+          <!-- Sets counted across plans: the plan that gives way, each muscle with the plans before it. -->
+          <section v-if="acrossList.length" class="col g8" data-across>
+            <div class="row chead">
+              <h3 class="t-label c2 m0 grow">Sets a week, with {{ acrossNames.others }}</h3>
+              <span class="t-capn c3 tnum">aim {{ across!.aim.low }}–{{ across!.aim.high }}</span>
+              <InfoTip label="How sets are counted across plans">
+                Each muscle's working sets a week are added up across your plans, as This week counts them: lifting and
+                Hyrox stations count, a muscle that only helps counts half, and runs, the row and the SkiErg don't count.
+                Over the top of your aim, the plan that isn't main gives sets up: accessories first, then the exercise with
+                the most sets. A workout's first lift, a station and a priority's exercises never give way. An exercise
+                goes down a set at a time, and from {{ NUMBERS.priorities.minSets }} sets it's left out, never 1. The plan
+                keeps at least {{ NUMBERS.priorities.keepSets }} a week for each muscle it works. Nothing changes in the
+                plan itself: the sets come back when the other plan ends, or when this one is made main.
+              </InfoTip>
+            </div>
+            <ul class="list diffs">
+              <li v-for="row in acrossList" :key="row.muscle" class="col g2" :data-across-muscle="row.muscle">
+                <span class="row nhead"><span class="t-bodys grow">{{ row.label }}</span><span class="t-capn tnum" :class="row.still ? 'c1' : 'c2'">{{ row.total }} <span class="c3">· {{ row.here }} here + {{ row.there }} {{ acrossNames.others }}</span></span></span>
+                <span v-if="row.changes" class="t-capn c2" data-across-changes>{{ row.changes }}</span>
+                <span v-if="row.stillLine" class="t-capn c3" data-across-still>{{ row.stillLine }}</span>
+                <span v-if="row.sideLine" class="t-capn c3">{{ row.sideLine }}</span>
+              </li>
+            </ul>
+            <span class="t-capn c3" data-across-foot>{{ acrossFootLine }}</span>
+          </section>
+          <!-- The plan others give way to: a line for each, opening it. -->
+          <button v-for="line in giving" :key="line.id" type="button" class="row well acrossline" :data-across-main="line.id" @click="openPlanView(line.id)">
+            <Icon name="layers" :size="16" class="c2 gicon" />
+            <span class="col grow g2">
+              <span class="t-label">{{ line.title }}</span>
+              <span class="t-capn c2">{{ line.sub }}</span>
+            </span>
+            <Icon name="right" :size="16" class="c3" />
+          </button>
           <p v-if="pastId && !workouts.length" class="t-capn c2 m0">{{ historyState === "failed" ? "Couldn't load its workouts. Looking back needs a connection." : "Loading its workouts…" }}</p>
           <ol class="list" aria-label="Workouts" data-plan-workouts>
             <li v-for="item in workouts" :key="item.id" :data-plan-workout="item.name" :aria-current="next?.workout.id === item.id ? 'step' : undefined">
@@ -427,7 +493,8 @@ async function remove() {
                 <span class="col grow g2">
                   <span class="row nhead"><span class="t-bodys grow">{{ item.name }}</span><span class="t-label c2">{{ lineOf(item) }}</span></span>
                   <span v-if="thisWeek(item)" class="t-capn c2" data-plan-this-week>This week {{ runWords(thisWeek(item)!, weeksBike) }}</span>
-                  <span v-else class="t-capn c2 names">{{ names(item) }}</span>
+                  <span v-else class="t-capn c2 names">{{ names(shownOf(item)) }}</span>
+                  <span v-if="giveOf(item)" class="t-capn c1" :data-across-workout="item.name">{{ giveOf(item) }}</span>
                   <span v-if="growsOf(item)" class="t-capn c1" data-plan-steps>{{ growsOf(item) }}</span>
                   <span v-if="mobilityLine(item)" class="t-capn c2" data-plan-mobility>{{ mobilityLine(item) }}</span>
                   <span class="t-capn" :class="item.log ? 'c1' : 'c3'">
@@ -534,6 +601,12 @@ async function remove() {
 .growrow { gap: var(--space-s); flex-wrap: nowrap; align-items: center; padding: var(--space-s) var(--space-m); }
 .growrow :deep(.itip) { margin: calc((var(--control-hit) - 18px) / -2); margin-left: 0; }
 .gicon { flex: none; }
+/* Sets counted across plans: the muscles, and the main plan's line to the plan giving way. */
+.diffs { display: flex; flex-direction: column; }
+.diffs > li { padding-block: var(--space-s); }
+.tnum { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.chead :deep(.itip) { margin: calc((var(--control-hit) - 18px) / -2); margin-left: 0; }
+.acrossline { width: 100%; min-height: var(--control-hit); gap: var(--space-s); flex-wrap: nowrap; align-items: center; padding: var(--space-s) var(--space-m); border: 0; color: inherit; text-align: left; font: inherit; }
 .c1 { color: var(--text-primary); }
 /* History: the workout timeline's rail, newest first. The past in the accent; now as a ring on a dashed line. */
 .hist { list-style: none; margin: 0; padding: 0; }

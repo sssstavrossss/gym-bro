@@ -1,5 +1,6 @@
 // Training plans (docs/training.md, phase 3; README → Training plans). The server makes the workouts;
 // this file holds the setup's choices, their labels and the lines the app shows.
+import type { NextAcross, PlanAcross } from "./across";
 import type { ReviewDue } from "./blockReview";
 import { distanceText } from "./cardio";
 import { addDays, diffDays, parse, weekStart } from "./dates";
@@ -159,6 +160,8 @@ export interface Plan {
   main?: boolean;
   /** What each workout is next to other plans, by its id: as set by hand, else read from it (lib/sideBySide.ts). */
   loads?: Record<string, WorkoutLoad>;
+  /** Its sets counted across plans when it gives way to another (lib/across.ts); absent for the main plan or one plan. */
+  across?: PlanAcross | null;
 }
 
 /** One exercise a life event swapped: `to` null when it's left out. */
@@ -571,6 +574,8 @@ export interface UpNext {
     /** Lighter legs, Fix on a clash with another plan (lib/sideBySide.ts): these are lighter, the same way. */
     legs?: string[];
   };
+  /** What it gives up while other plans run (lib/across.ts `acrossNext`): sets fewer, and the exercises left out. */
+  across?: NextAcross;
 }
 
 /**

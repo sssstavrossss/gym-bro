@@ -1,8 +1,10 @@
 // Plans side by side (docs/training.md → Plans side by side): the running plans as lib/sideBySide.ts works out this
 // week from them, and each plan's next workout with this week's swap. Reactive: call inside a computed.
+import { acrossNext } from "../lib/across";
 import { todayInZone } from "../lib/dates";
 import { skipDay } from "../lib/life";
 import { doneThisWeek, kindOfPlan, planName, upNext, type Plan, type UpNext } from "../lib/plan";
+import { listed } from "../lib/priorities";
 import {
   daysWithout, swapNext, templateClashes, templateOf, weekShape, type Load, type PlanWeekShape, type SidePlan, type TemplateClash, type TemplatePlan,
 } from "../lib/sideBySide";
@@ -18,9 +20,21 @@ export function weekOf(planId: string, today: string = todayHere()): PlanWeekSha
   return weekShape(plan.week, planId, today);
 }
 
-/** A plan's next workout, counting finished ones waiting to send, with this week's swap. */
+/**
+ * A plan's next workout, counting finished ones waiting to send, with this week's swap and the sets it gives up while
+ * other plans run (docs/training.md → Sets counted across plans). Every way to start one comes through here.
+ */
 export function planNext(current: Plan, waiting: readonly { workoutId: string; position: number }[], today: string = todayHere()): UpNext | null {
-  return swapNext(upNext(current, waiting), current.workouts, weekOf(current.id, today));
+  const next = swapNext(upNext(current, waiting), current.workouts, weekOf(current.id, today));
+  return acrossNext(next, current.across, current.minutes, acrossWith(current));
+}
+
+/** The plans a plan gives way to for sets a week, as a phrase: "Hyrox", "Upper / Lower and Hyrox". */
+export function acrossWith(current: Pick<Plan, "across">): string {
+  return listed((current.across?.with ?? []).flatMap((id) => {
+    const other = plan.plans.find((item) => item.id === id);
+    return other ? [planName(other)] : [];
+  })) || "another plan";
 }
 
 /** Every running plan: its next place, what it did this week, and the days life takes out. */

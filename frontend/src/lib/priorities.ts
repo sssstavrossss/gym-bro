@@ -155,11 +155,18 @@ export function headLine(values: readonly string[], kind: PriorityKind, numbers:
   return `Pick up to ${limit} ${limit === 1 ? kind : `${kind}s`}`;
 }
 
-/** The weekly sets a muscle aims for (server `MuscleVolume.TargetFor`): 8–10 new, 10–14 some, 14–18 experienced. */
-export function volumeAim(experience: string | null | undefined): { low: number; high: number } {
-  if (experience === "new") return { low: 8, high: 10 };
-  if (experience === "experienced") return { low: 14, high: 18 };
-  return { low: 10, high: 14 };
+/**
+ * The weekly sets a muscle aims for (server `MuscleVolume.TargetFor`, `volume.aims` in shared/training-numbers.json):
+ * 8–10 new, 10–14 some, 14–18 experienced; some for anything else.
+ */
+export function volumeAim(experience: string | null | undefined, numbers: TrainingNumbers = NUMBERS): { low: number; high: number } {
+  const aims = numbers.volume.aims;
+  return aims[experience ?? ""] ?? aims.some;
+}
+
+/** "Quads", "Lower back": one of the muscles you can pick (This week's grid), by its id. */
+export function muscleName(id: string): string {
+  return NAMES.muscle[id] ?? id;
 }
 
 /** "weeks 3 and 5", "week 4", "" for none. */

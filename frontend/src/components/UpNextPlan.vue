@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import Icon from "./Icon.vue";
+import { fewerLine } from "../lib/across";
 import { dueLine } from "../lib/blockReview";
 import { stepLine } from "../lib/growth";
 import { jointWords, lifeTag } from "../lib/life";
@@ -136,6 +137,8 @@ const line = computed(() => {
 });
 const busyLine = computed(() => (props.busyKeep ? ` · busy week, ${props.busyKeep} ${props.busyKeep === 1 ? "day" : "days"}` : "")
   + (props.movedFrom && !props.backDay ? ` · moved from ${dayShort(props.movedFrom)}` : ""));
+/** "4 sets fewer with Hyrox": what it gives up while the main plan runs (lib/across.ts). */
+const fewer = computed(() => fewerLine(props.next));
 const confirmingEnd = ref(false);
 const skipping = ref(false);
 
@@ -263,7 +266,7 @@ async function skip() {
             <span v-if="nextDay" class="t-capn c3" data-next-day>{{ nextDay }}</span>
           </span>
           <span class="t-capn c2" data-next-line>{{ line }}</span>
-          <span class="t-capn c2" data-next-place>{{ several ? `${name} · ` : "" }}{{ place }}{{ busyLine }}<template v-if="step && !backDay"> · <span class="c1" data-next-step>{{ step }}</span></template></span>
+          <span class="t-capn c2" data-next-place>{{ several ? `${name} · ` : "" }}{{ place }}{{ busyLine }}<template v-if="step && !backDay"> · <span class="c1" data-next-step>{{ step }}</span></template><template v-if="fewer && !backDay"> · <span class="c1" data-next-across>{{ fewer }}</span></template></span>
           <span v-if="next.workout.exercises.length && !session && !backDay" class="t-capn c3 names">{{ next.workout.exercises.map((exercise) => nameOf(exercise.exerciseId)).join(" · ") }}</span>
           <span v-if="offer || next.early" class="swap">
             <span v-if="offer" class="row t-capn c2 drop" data-lighter-offer><Icon name="alert" :size="14" class="c2" /> {{ offer }}</span>

@@ -6,6 +6,7 @@ import Icon from "./Icon.vue";
 import NumberField from "./NumberField.vue";
 import Segmented from "./Segmented.vue";
 import SwapList from "./SwapList.vue";
+import { editorNote, exerciseAcrossLine, offsOf } from "../lib/across";
 import type { PlanExercise } from "../lib/plan";
 import { clockLabel, kindOfPlan, planName, prescription, scratchKind } from "../lib/plan";
 import { loadCaption, loadOptions, readLine, type Load } from "../lib/sideBySide";
@@ -32,7 +33,8 @@ import {
 } from "../lib/planEdit";
 import { clock } from "../lib/workout";
 import { exercises as library, loadExercises } from "../state/exercises";
-import { plan, planOfWorkout, savePlanWorkout, setWorkoutLoad } from "../state/plan";
+import { plan, planById, planOfWorkout, savePlanWorkout, setWorkoutLoad } from "../state/plan";
+import { acrossWith } from "../state/sideBySide";
 import { closePlanChild, closeSheet, toast, toastError, ui } from "../ui";
 
 // Edit a plan workout by hand (docs/training.md, phase 5; README → Edit a plan workout): its exercises in order,
@@ -63,6 +65,17 @@ const showLoad = computed(() => plan.plans.length > 1 && !!loadInfo.value && own
 const load = ref<Load>("none");
 const loadChoices = computed(() => loadOptions(ownerKind.value, loadInfo.value));
 const loadChanged = computed(() => showLoad.value && load.value !== loadInfo.value?.load);
+// Sets counted across plans (docs/training.md → Plans side by side → Sets counted across plans): what this workout
+// gives up while the plans before it run. What's set here stays as set; the note and each exercise's line say so.
+const acrossOffs = computed(() => (owner.value?.across && ui.planWorkoutId ? offsOf(owner.value.across, ui.planWorkoutId) : new Map<string, number>()));
+const acrossOthers = computed(() => (owner.value ? acrossWith(owner.value) : ""));
+const acrossNote = computed(() => {
+  const current = owner.value;
+  if (!current?.across || !ui.planWorkoutId) return null;
+  const main = planById(current.across.with[0] ?? null);
+  return editorNote(current.across, ui.planWorkoutId, { others: acrossOthers.value, main: main ? planName(main) : "Another plan", stationsMain: !!main && kindOfPlan(main) === "hybrid" });
+});
+const acrossLine = (item: PlanExercise) => exerciseAcrossLine(item.sets, acrossOffs.value.get(item.exerciseId) ?? 0, acrossOthers.value);
 
 watch(open, (shown) => {
   if (!shown) return;
@@ -233,12 +246,20 @@ function back() {
       <p v-if="!list.length && scratch" class="t-label c2 m0" data-plan-workout-empty>No exercises needed. Add some if you want a guide.</p>
       <p v-else-if="!list.length" class="t-label c2 m0" data-plan-workout-empty>No exercises yet. Add the first one, then set its sets, reps and rest.</p>
       <p v-else-if="log === 'sets'" class="t-capn c2 m0">Changes apply from the next time you start this workout.<template v-if="owner?.split !== 'custom'"> Remaking the plan from its answers puts back the suggested exercises.</template></p>
+      <div v-if="acrossNote" class="row well anote" data-plan-workout-across>
+        <Icon name="layers" :size="16" class="c2 aicon" />
+        <span class="col grow g2">
+          <span class="t-label">{{ acrossNote.title }}</span>
+          <span class="t-capn c2">{{ acrossNote.sub }}</span>
+        </span>
+      </div>
       <ol class="col list" aria-label="Exercises">
         <li v-for="(item, index) in list" :key="item.exerciseId" class="card inset pe" :data-plan-exercise="item.exerciseId" :data-open="openIndex === index ? '' : undefined">
           <button type="button" class="row phead" :aria-expanded="openIndex === index" @click="openIndex = openIndex === index ? null : index">
             <span class="col grow g2">
               <span class="t-body pname">{{ nameOf(item.exerciseId) }}</span>
               <span class="t-capn c2" data-plan-exercise-line>{{ line(item, index) }}</span>
+              <span v-if="acrossLine(item)" class="t-capn c1" data-plan-exercise-across>{{ acrossLine(item) }}</span>
             </span>
             <Icon name="down" :size="16" class="c3 chev" :class="{ flip: openIndex === index }" />
           </button>
@@ -309,6 +330,10 @@ function back() {
 <style scoped>
 .m0 { margin: 0; }
 .g2 { gap: var(--space-2xs); min-width: 0; }
+.c1 { color: var(--text-primary); }
+/* Sets counted across plans: what this workout gives up while the main plan runs, as a note. */
+.anote { gap: var(--space-s); flex-wrap: nowrap; align-items: center; padding: var(--space-s) var(--space-m); }
+.aicon { flex: none; }
 .row.hdr { gap: var(--space-s); flex-wrap: nowrap; }
 .body { gap: var(--space-m); padding-top: var(--space-s); }
 .list { list-style: none; margin: 0; padding: 0; gap: var(--space-s); }

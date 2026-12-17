@@ -294,6 +294,13 @@ export interface TrainingNumbers {
     clashLines: number;
     maxChanges: number;
   };
+  /**
+   * Working sets per muscle a week to aim for, by experience (new, some, experienced; lib/priorities.ts `volumeAim`).
+   * Sets counted across plans (lib/across.ts) and a block's review hold each muscle to the same.
+   */
+  volume: {
+    aims: Record<string, { low: number; high: number }>;
+  };
 }
 
 export const NUMBERS: TrainingNumbers = json as TrainingNumbers;
