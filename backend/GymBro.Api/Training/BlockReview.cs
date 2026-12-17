@@ -169,7 +169,8 @@ public sealed record BlockReviewView(
     int LastWorking,
     string Kind,
     IReadOnlyList<ReviewConditioning> Conditioning,
-    ReviewSwaps? Swaps = null);
+    ReviewSwaps? Swaps = null,
+    IReadOnlyList<Guid>? With = null);
 
 /// <summary>A day of food: kcal and protein logged, and the target's on that day.</summary>
 public sealed record ReviewFoodDay(DateOnly Date, decimal Kcal, decimal Protein, int? TargetKcal, int? TargetProtein);
@@ -191,7 +192,14 @@ public sealed record ReviewInput(
     int? Answer,
     string Kind = PlanKinds.Gym,
     IReadOnlyDictionary<Guid, CircuitScore>? Circuits = null,
-    IReadOnlyList<int>? StepWeeks = null);
+    IReadOnlyList<int>? StepWeeks = null,
+    IReadOnlyList<OtherSet>? Others = null);
+
+/// <summary>
+/// A set done in another plan's workout (ticked off, not a warm-up): sets a week per muscle count them too, over the
+/// block's working weeks, as This week does (docs/training.md → Plans side by side → Sets counted across plans).
+/// </summary>
+public sealed record OtherSet(Guid PlanId, DateOnly Date, string ExerciseId, string Type);
 
 /// <summary>
 /// "Did the plan work": a block judged against its plan, with fixed rules and the thresholds in
@@ -350,10 +358,17 @@ public static class BlockReview
             ? Round1(withRir.Average(row => (decimal)WeekRir(weekOf[row.Set.WorkoutId], shape.BlockWeeks, shape.EaseIn && input.Block == 1, shape.LighterWeek)))
             : null;
 
-        // Sets a week per muscle over the working weeks planned, so a missed workout shows.
-        var aim = MuscleVolume.TargetFor(input.Experience);
+        // Sets a week per muscle over the working weeks planned, so a missed workout shows. Other plans' sets on those
+        // days count too, so a muscle that gave sets up to them isn't under its aim.
+        var aim = MuscleVolume.TargetFor(input.Experience, numbers.Volume);
         var weeks = Math.Max(1, facts.LastWorking);
-        var muscles = MuscleVolume.Count(working.Where(row => row.Set.Counts).Select(row => (row.Set.Date, row.ExerciseId, WorkoutRules.Worth(row.Set.Type))), library)
+        var lighterFrom = doneSessions.Where(row => (row.Week ?? 1) > facts.LastWorking).Select(row => (DateOnly?)row.Date).Min();
+        var until = lighterFrom?.AddDays(-1) ?? facts.To;
+        var others = (input.Others ?? []).Where(row => row.Date >= facts.From && row.Date <= until && row.Type != SetTypes.Warmup).ToList();
+        var muscles = MuscleVolume.Count(
+                working.Where(row => row.Set.Counts).Select(row => (row.Set.Date, row.ExerciseId, WorkoutRules.Worth(row.Set.Type)))
+                    .Concat(others.Select(row => (row.Date, row.ExerciseId, WorkoutRules.Worth(row.Type)))),
+                library)
             .Where(item => item.Direct > 0)
             .Select(item => new ReviewMuscle(item.Muscle, Round1(item.Sets / weeks), item.Sets / weeks < aim.Low))
             .ToList();
@@ -363,7 +378,8 @@ public static class BlockReview
             planId, name, split, input.Block, facts.From, facts.To, facts.Weeks, verdict,
             facts.Done, facts.Planned, facts.Skipped, setShare, rir, planRir,
             tones.Count, ups, held, downs, average,
-            lifts, muscles, aim, body, input.Next, tip, input.Answer, facts.LastWorking, input.Kind, conditioning);
+            lifts, muscles, aim, body, input.Next, tip, input.Answer, facts.LastWorking, input.Kind, conditioning,
+            With: others.Count > 0 ? [.. others.Select(row => row.PlanId).Distinct()] : null);
     }
 
     /// <summary>

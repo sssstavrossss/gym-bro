@@ -215,8 +215,14 @@ public static partial class SideBySide
     private static partial Regex NonLetters();
 
     /// <summary>The main plan: the one made main by hand, else the one started first.</summary>
-    public static TrainingPlan? MainOf(IEnumerable<TrainingPlan> active) =>
-        active.OrderByDescending(plan => plan.Main).ThenBy(plan => plan.StartDate).ThenBy(plan => plan.CreatedAt).FirstOrDefault();
+    public static TrainingPlan? MainOf(IEnumerable<TrainingPlan> active) => InOrder(active).FirstOrDefault();
+
+    /// <summary>
+    /// The running plans in the order they give way: the main plan first, then the others as they started. A plan
+    /// gives way to the ones before it.
+    /// </summary>
+    public static IReadOnlyList<TrainingPlan> InOrder(IEnumerable<TrainingPlan> active) =>
+        [.. active.OrderByDescending(plan => plan.Main).ThenBy(plan => plan.StartDate).ThenBy(plan => plan.CreatedAt)];
 
     /// <summary>
     /// A new plan that replaces the main one is main in its place, so a new Gym plan doesn't hand "main" to a running

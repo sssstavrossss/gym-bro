@@ -221,6 +221,12 @@ public sealed record SideBySideSettings(
     int MaxChanges);
 
 /// <summary>
+/// Working sets per muscle a week to aim for, by experience ("new", "some", "experienced"): see <c>volume._about</c> in
+/// <c>shared/training-numbers.json</c>.
+/// </summary>
+public sealed record VolumeSettings(IReadOnlyDictionary<string, VolumeTarget> Aims);
+
+/// <summary>
 /// Every threshold the workout numbers use, from <c>shared/training-numbers.json</c>, which the app reads too, so the
 /// phone and the API can't disagree and a value changes without a change to the rules. Pass another instance in tests.
 /// </summary>
@@ -241,7 +247,8 @@ public sealed record TrainingNumbers(
     LifeSettings Life,
     RunWeekSettings RunWeeks,
     ImportSettings Imports,
-    SideBySideSettings SideBySide)
+    SideBySideSettings SideBySide,
+    VolumeSettings Volume)
 {
     public const string File = "training-numbers.json";
 

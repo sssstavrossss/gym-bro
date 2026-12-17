@@ -45,7 +45,8 @@ public sealed record PlanView(
     RunWeeksView? Weeks = null,
     PlanShareView? Share = null,
     bool Main = false,
-    IReadOnlyDictionary<Guid, WorkoutLoad>? Loads = null);
+    IReadOnlyDictionary<Guid, WorkoutLoad>? Loads = null,
+    PlanAcross? Across = null);
 
 /// <summary>
 /// An ended plan under Past plans: what it was, how long it ran, how much was done and skipped from it, and for one
@@ -1239,7 +1240,13 @@ public static class PlanEndpoints
         var life = LifeWorkouts.Spans(plan.Kind, answers, workouts, events, today, ExerciseCatalog.Current, TrainingNumbers.Current.Life);
         var eases = LifeWorkouts.Eases(plan.Kind, answers, workouts, events, today, ExerciseCatalog.Current, TrainingNumbers.Current.Life);
         // Plans side by side: the main plan gives way last, and each workout reads as heavy legs, a key run or easy.
-        var main = SideBySide.MainOf(await db.TrainingPlans.AsNoTracking().Active().Where(row => row.UserId == plan.UserId).ToListAsync(cancellationToken));
+        // Each muscle's sets are counted across the plans, and a plan gives sets up to the ones before it.
+        var running = SideBySide.InOrder(await db.TrainingPlans.AsNoTracking().Active().Where(row => row.UserId == plan.UserId).ToListAsync(cancellationToken));
+        var main = running.FirstOrDefault();
+        var across = running.Count < 2 || running.All(row => row.Id != plan.Id) ? null
+            : SetsAcross.All(
+                [.. running.Select(row => new AcrossPlan(row.Id, row.Weekdays.Length, row.Id == plan.Id ? workouts : PlanWorkouts.Parse(row.Workouts), row.Experience, row.Priorities))],
+                ExerciseCatalog.Current).GetValueOrDefault(plan.Id);
         return ToView(plan, workouts, last, await TrendAsync(db, plan, workouts, clock, cancellationToken), version) with
         {
             Back = back,
@@ -1255,6 +1262,7 @@ public static class PlanEndpoints
             Share = await PlanShares.LiveAsync(db, plan.Id, cancellationToken),
             Main = main?.Id == plan.Id,
             Loads = SideBySide.Loads(plan.Kind, workouts, ExerciseCatalog.Current, TrainingNumbers.Current.SideBySide),
+            Across = across,
         };
     }
 
