@@ -40,8 +40,8 @@ public sealed record AcrossPlan(Guid Id, int Days, IReadOnlyList<PlanWorkout> Wo
 public sealed record AcrossMuscle(string Muscle, decimal Before, decimal Here, decimal There, string? Reason = null, IReadOnlyList<string>? Ids = null);
 
 /// <summary>
-/// Sets an exercise gives up a week while the other plans run: <see cref="Sets"/> off its usual sets (all of them
-/// when it's left out), for <see cref="Muscle"/>, the muscle it gave them up for first.
+/// Sets an exercise gives up each time its workout comes round while the other plans run: <see cref="Sets"/> off its
+/// usual sets (all of them when it's left out), for <see cref="Muscle"/>, the muscle it gave them up for first.
 /// </summary>
 public sealed record AcrossOff(Guid Workout, string ExerciseId, int Sets, string Muscle);
 
