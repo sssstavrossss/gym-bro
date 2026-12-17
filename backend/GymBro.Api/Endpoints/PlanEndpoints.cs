@@ -42,11 +42,13 @@ public sealed record PlanView(
     IReadOnlyList<LifeSpan>? Life = null,
     IReadOnlyList<LifeEase>? LifeEase = null,
     string? Library = null,
-    RunWeeksView? Weeks = null);
+    RunWeeksView? Weeks = null,
+    PlanShareView? Share = null);
 
 /// <summary>
 /// An ended plan under Past plans: what it was, how long it ran, how much was done and skipped from it, and for one
-/// replaced, the plan that took its place (its name and split), null once that one is deleted.
+/// replaced, the plan that took its place (its name and split), null once that one is deleted. Its live share link, if
+/// it has one (docs/training.md → Sharing a plan).
 /// </summary>
 public sealed record PastPlanView(
     Guid Id,
@@ -62,7 +64,8 @@ public sealed record PastPlanView(
     int Done,
     int Versions,
     int Skipped = 0,
-    PlanName? ReplacedBy = null);
+    PlanName? ReplacedBy = null,
+    PlanShareView? Share = null);
 
 /// <summary>What a plan is called: its own name, or its split's.</summary>
 public sealed record PlanName(string? Name, string Split);
@@ -351,9 +354,9 @@ public static class PlanEndpoints
         // Priorities change only the sets and order (Update plan): a workout never edited is made again from the
         // answers, so Balanced gives it back as it was, and an edited one keeps its edits.
         var library = ExerciseCatalog.Current;
-        // A plan from the library keeps all its workouts whatever the days: they take turns, as written.
+        // A plan from the library or a share link keeps all its workouts whatever the days: they take turns, as written.
         IReadOnlyList<PlanWorkout> workouts = lighterOnly ? current : answers.Split == Splits.Custom && before?.Split == Splits.Custom
-            ? PlanGenerator.Grown([.. (before.Source == PlanSources.Library ? current : PlanGenerator.KeepCustom(current, answers.Weekdays.Count)).Select(item => Mobility.Attach(item, answers, library))], answers, library)
+            ? PlanGenerator.Grown([.. (PlanSources.Taken(before.Source) ? current : PlanGenerator.KeepCustom(current, answers.Weekdays.Count)).Select(item => Mobility.Attach(item, answers, library))], answers, library)
             : before is not null && PlanRules.OnlyKeptChanged(PlanRules.AnswersOf(before), answers)
                 ? PlanGenerator.Grown(Kept(current, answers, keep, !PlanRules.SamePriorities(PlanRules.AnswersOf(before), answers)), answers, library)
                 : PlanGenerator.Generate(answers, library, keep);
@@ -844,9 +847,10 @@ public static class PlanEndpoints
         PlanName? ReplacedBy(TrainingPlan plan) => plan.EndReason != PlanEndReasons.Replaced
             ? null
             : made.FirstOrDefault(row => row.Id != plan.Id && row.Kind == plan.Kind && row.CreatedAt >= plan.UpdatedAt) is { } next ? new PlanName(next.Name, next.Split) : null;
+        var shares = await PlanShares.LiveAsync(db, [.. plans.Select(row => row.Plan.Id)], cancellationToken);
         return Results.Ok(plans.Select(row => new PastPlanView(
             row.Plan.Id, row.Plan.Name, row.Plan.Kind, row.Plan.Split, row.Plan.Goal, row.Plan.Weekdays, row.Plan.Minutes, row.Plan.StartDate,
-            row.Plan.EndedOn, row.Plan.EndReason, row.Done, row.Versions, row.Skipped, ReplacedBy(row.Plan))).ToList());
+            row.Plan.EndedOn, row.Plan.EndReason, row.Done, row.Versions, row.Skipped, ReplacedBy(row.Plan), shares.GetValueOrDefault(row.Plan.Id))).ToList());
     }
 
     /// <summary>
@@ -1225,6 +1229,7 @@ public static class PlanEndpoints
             LifeEase = eases,
             Library = plan.LibraryId,
             Weeks = (await RunWeeks.ReadAsync(db, plan, workouts, cancellationToken))?.State,
+            Share = await PlanShares.LiveAsync(db, plan.Id, cancellationToken),
         };
     }
 

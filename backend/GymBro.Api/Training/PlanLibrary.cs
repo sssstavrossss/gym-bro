@@ -132,9 +132,15 @@ public static class PlanLibrary
     /// the bike for knees, hips and ankles; a Gym or Hybrid plan's exercises swap for your kit and Go easy on, then a
     /// workout over your time loses exercises from the end.
     /// </summary>
-    public static LibraryFit Fit(WrittenPlan plan, TrainingSettings you, ExerciseLibrary library, LifeSettings settings)
+    public static LibraryFit Fit(WrittenPlan plan, TrainingSettings you, ExerciseLibrary library, LifeSettings settings) =>
+        Fit(plan, Written(plan, library), you, library, settings);
+
+    /// <summary>
+    /// <paramref name="written"/>, the workouts of <paramref name="plan"/> as written, fitted to <paramref name="you"/>:
+    /// a library plan's from the file, a shared plan's from the plan as it is (<see cref="PlanShares"/>).
+    /// </summary>
+    public static LibraryFit Fit(WrittenPlan plan, IReadOnlyList<PlanWorkout> written, TrainingSettings you, ExerciseLibrary library, LifeSettings settings)
     {
-        var written = Written(plan, library);
         if (plan.Kind == PlanKinds.Mobility)
         {
             return new(written, [], written.Max(item => item.Minutes), []);
