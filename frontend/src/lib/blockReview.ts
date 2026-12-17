@@ -112,6 +112,8 @@ export interface BlockReview {
   conditioning?: ReviewConditioning[];
   /** Accessory swaps offered for the next block (lib/swaps.ts); null or absent with none to offer or answer. */
   swaps?: ReviewSwaps | null;
+  /** The other plans whose done sets count in sets a week (lib/across.ts), by id; null or absent with none. */
+  with?: string[] | null;
 }
 
 /** A block whose review Up next offers (the plan's `review`): over, not opened yet, and ended lately. */
@@ -187,7 +189,7 @@ const PHASES: Record<string, { label: string; tail: string }> = {
   bulk: { label: "Gain", tail: "while you were gaining" },
 };
 /** "a, b and c". */
-const listed = (items: string[]) => (items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`);
+const listed = (items: readonly string[]) => (items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`);
 
 /** The verdict's reason, under it: what went up, held and dropped, and the diet phase most of the block was on. */
 export function reasonLine(review: BlockReview, nameOf: (id: string) => string): string {
@@ -297,6 +299,13 @@ export function paceSpan(from: number, to: number, exerciseId: string | null): s
 /** "weeks 1–5, aim 10–14". */
 export const setsHeader = (review: Pick<BlockReview, "lastWorking" | "aim">) =>
   `weeks ${weeksSpan(1, Math.max(1, review.lastWorking))}, aim ${review.aim.low}–${review.aim.high}`;
+
+/** Under Sets a week, with other plans' sets in it: "Counts Hyrox's sets too, over the same weeks." */
+export function withLine(names: readonly string[]): string {
+  if (!names.length) return "";
+  const whose = names.length === 1 ? `${names[0]}'s sets` : `the sets of ${listed(names)}`;
+  return `Counts ${whose} too, over the same weeks.`;
+}
 
 /** Each muscle's sets a week on a bar, with the aim as a band over it: where it starts and how wide, in shares. */
 export function muscleBars(review: Pick<BlockReview, "muscles" | "aim">): { muscle: string; label: string; value: string; under: boolean; pct: number; hit: boolean }[] {

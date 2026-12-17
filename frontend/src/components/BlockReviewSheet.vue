@@ -7,7 +7,7 @@ import InfoTip from "./InfoTip.vue";
 import Segmented from "./Segmented.vue";
 import {
   aimBand, ANSWERS, answerNote, answerValue, bodyRows, conditioningHeader, conditioningRow, HYBRID_RULE, liftRow, liftsHeader, muscleBars, nextLine,
-  reasonLine, reviewSub, setsHeader, statTiles, tipLine, verdictIcon, verdictLabel, VERDICT_RULE, type AnswerValue, type BlockReview,
+  reasonLine, reviewSub, setsHeader, statTiles, tipLine, verdictIcon, verdictLabel, VERDICT_RULE, withLine, type AnswerValue, type BlockReview,
 } from "../lib/blockReview";
 import { todayInZone } from "../lib/dates";
 import {
@@ -105,6 +105,14 @@ const rest = computed(() => block.value?.lifts.filter((lift) => !lift.main) ?? [
 const lifts = computed(() => [...main.value, ...(showMore.value ? rest.value : [])].map((lift) => ({ id: lift.exerciseId, name: nameOf(lift.exerciseId), ...liftRow(lift) })));
 const conditioning = computed(() => block.value?.conditioning?.map((item) => ({ id: item.workoutId, name: item.name, ...conditioningRow(item) })) ?? []);
 const muscles = computed(() => (block.value ? muscleBars(block.value) : []));
+/** Other plans counted in sets a week (docs/training.md → Sets counted across plans), by name; an ended one is "another plan". */
+const withText = computed(() => {
+  const ids = block.value?.with ?? [];
+  return withLine([...new Set(ids.map((id) => {
+    const other = planById(id);
+    return other ? planName(other) : "another plan";
+  }))]);
+});
 const band = computed(() => (block.value ? aimBand(block.value) : { left: 0, width: 0 }));
 const body = computed(() => (review.value && review.value.kind !== "mobility" ? bodyRows(review.value.body) : []));
 const tip = computed(() => (period.value ? periodTip(period.value) : block.value ? tipLine(block.value, nameOf) : null));
@@ -370,6 +378,7 @@ async function answerWith(value: AnswerValue) {
 
       <section v-if="muscles.length && block" class="col" aria-labelledby="review-sets">
         <h3 id="review-sets" class="row t-label c2 m0 sect"><span class="grow">Sets a week</span><span class="t-capn c3">{{ setsHeader(block) }}</span></h3>
+        <p v-if="withText" class="t-capn c3 m0 withline" data-review-with>{{ withText }}</p>
         <div class="col well mwell">
           <div v-for="item in muscles" :key="item.muscle" class="col g2" :data-review-muscle="item.muscle">
             <div class="row g8 wline"><span class="t-label grow">{{ item.label }}</span><span class="t-capn num" :class="item.under ? 'c1' : 'c2'">{{ item.value }}</span></div>
@@ -453,6 +462,7 @@ async function answerWith(value: AnswerValue) {
 html.dt-xl .stats { flex-wrap: wrap; }
 html.dt-xl .stat { flex-basis: 100%; }
 .sect { padding-bottom: var(--space-xs); align-items: baseline; gap: var(--space-s); }
+.withline { padding-bottom: var(--space-xs); }
 .lrow { min-height: var(--control-hit); gap: var(--space-s); flex-wrap: nowrap; align-items: center; }
 .lname { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lspan { flex: none; white-space: nowrap; }
