@@ -193,7 +193,8 @@ public sealed record ReviewInput(
     string Kind = PlanKinds.Gym,
     IReadOnlyDictionary<Guid, CircuitScore>? Circuits = null,
     IReadOnlyList<int>? StepWeeks = null,
-    IReadOnlyList<OtherSet>? Others = null);
+    IReadOnlyList<OtherSet>? Others = null,
+    IReadOnlyList<RaceWindow>? Races = null);
 
 /// <summary>
 /// A set done in another plan's workout (ticked off, not a warm-up): sets a week per muscle count them too, over the
@@ -211,9 +212,10 @@ public static class BlockReview
     /// What a block held, from its workouts' stamps. A week is <see cref="BlockShape.PerWeek"/> places. Go lighter
     /// (a lighter event at a place in this block) makes that week the lighter one and the block's last; otherwise
     /// the block has its <see cref="BlockShape.BlockWeeks"/>, the last lighter when the plan has a lighter week. A
-    /// block of a plan that ended, cut short, counts only the working weeks it reached.
+    /// block of a plan that ended, cut short, counts only the working weeks it reached. Legs workouts left out around
+    /// a race (<see cref="Races.LeftOut"/>) aren't planned: they aren't made up.
     /// </summary>
-    public static BlockFacts? Facts(int block, IReadOnlyList<ReviewSession> sessions, BlockShape shape, IEnumerable<int> lighterFrom, bool planEnded, DateOnly today, TrainingNumbers numbers)
+    public static BlockFacts? Facts(int block, IReadOnlyList<ReviewSession> sessions, BlockShape shape, IEnumerable<int> lighterFrom, bool planEnded, DateOnly today, TrainingNumbers numbers, IReadOnlyList<RaceWindow>? races = null)
     {
         var mine = sessions.Where(row => row.Block == block).ToList();
         if (mine.Count == 0)
@@ -229,7 +231,7 @@ public static class BlockReview
         var weeks = early ?? Math.Max(1, shape.BlockWeeks);
         int? lighter = early is not null ? early : shape.LighterWeek && weeks > 1 ? weeks : null;
         var lastWorking = lighter is { } light ? light - 1 : weeks;
-        var planned = weeks * perWeek;
+        var planned = Math.Max(1, weeks * perWeek - Races.LeftOut(mine, races));
         var done = mine.Count(row => row.Status == WorkoutStatuses.Done);
         var skipped = mine.Count(row => row.Status == WorkoutStatuses.Skipped);
         var later = sessions.Where(row => row.Block > block).Select(row => row.Date).DefaultIfEmpty().Min();
@@ -289,6 +291,16 @@ public static class BlockReview
         var doneSessions = mine.Where(row => row.Status == WorkoutStatuses.Done).ToList();
         var weekOf = doneSessions.ToDictionary(row => row.Id, row => row.Week ?? 1);
         bool Working(int week) => week <= facts.LastWorking;
+        // Race week to the easy days' end: half the sets and no heavy legs aren't the plan's sets (Race day). The
+        // working weeks with a workout then are left out of the sets counted, unless that's all of them.
+        bool Quiet(DateOnly day) => Races.Quiet(input.Races, day, runs: false);
+        var quietWeeks = mine.Where(row => Working(row.Week ?? 1) && Quiet(row.Date)).Select(row => row.Week ?? 1).ToHashSet();
+        if (quietWeeks.Count >= facts.LastWorking)
+        {
+            quietWeeks.Clear();
+        }
+
+        bool Counted(int week) => Working(week) && !quietWeeks.Contains(week);
         var sets = input.Sets.Where(row => weekOf.ContainsKey(row.Set.WorkoutId)).ToList();
         var working = sets.Where(row => Working(weekOf[row.Set.WorkoutId])).ToList();
 
@@ -330,7 +342,7 @@ public static class BlockReview
             .ToList();
         var judged = lifts.Where(lift => lift.Main && lift.Tone != ReviewTones.Few).ToList();
         IReadOnlyList<ReviewConditioning> conditioning = hybrid
-            ? Conditioning(input, doneSessions, weekOf, conditioningOf, sets, window, facts.LastWorking - window + 1, facts.LastWorking, settings)
+            ? Conditioning(input, [.. doneSessions.Where(row => !Races.Quiet(input.Races, row.Date, runs: true))], weekOf, conditioningOf, sets, window, facts.LastWorking - window + 1, facts.LastWorking, settings)
             : [];
         var tones = judged.Select(lift => lift.Tone).Concat(conditioning.Where(item => item.Tone != ReviewTones.Few).Select(item => item.Tone)).ToList();
         var ups = tones.Count(tone => tone == ReviewTones.Up);
@@ -347,10 +359,10 @@ public static class BlockReview
 
         // What was done against the plan: working sets of the plan's, and reps in reserve against the week's.
         var planned = doneSessions
-            .Where(row => Working(row.Week ?? 1) && row.PlanWorkoutId is { } id && input.Workouts.ContainsKey(id))
+            .Where(row => Counted(row.Week ?? 1) && row.PlanWorkoutId is { } id && input.Workouts.ContainsKey(id))
             .Sum(row => input.Workouts[row.PlanWorkoutId!.Value].Exercises.Sum(exercise =>
                 Growth.SetsFor(exercise, row.Week ?? 1, input.StepWeeks ?? numbers.Priorities.StepWeeks, false, numbers.Priorities)));
-        var workingDone = working.Count(row => row.Set.Done && row.Set.Type == SetTypes.Working);
+        var workingDone = working.Count(row => row.Set.Done && row.Set.Type == SetTypes.Working && Counted(weekOf[row.Set.WorkoutId]));
         decimal? setShare = planned > 0 ? Math.Round((decimal)workingDone / planned, 2, MidpointRounding.AwayFromZero) : null;
         var withRir = working.Where(row => row.Set.Scores && row.Set.Rir is not null).ToList();
         decimal? rir = withRir.Count > 0 ? Round1(withRir.Average(row => (decimal)row.Set.Rir!.Value)) : null;
@@ -359,14 +371,17 @@ public static class BlockReview
             : null;
 
         // Sets a week per muscle over the working weeks planned, so a missed workout shows. Other plans' sets on those
-        // days count too, so a muscle that gave sets up to them isn't under its aim.
+        // days count too, so a muscle that gave sets up to them isn't under its aim. A race's weeks are left out.
         var aim = MuscleVolume.TargetFor(input.Experience, numbers.Volume);
-        var weeks = Math.Max(1, facts.LastWorking);
+        var weeks = Math.Max(1, facts.LastWorking - quietWeeks.Count);
         var lighterFrom = doneSessions.Where(row => (row.Week ?? 1) > facts.LastWorking).Select(row => (DateOnly?)row.Date).Min();
         var until = lighterFrom?.AddDays(-1) ?? facts.To;
-        var others = (input.Others ?? []).Where(row => row.Date >= facts.From && row.Date <= until && row.Type != SetTypes.Warmup).ToList();
+        // A race's week runs from its first workout to the next week's first.
+        var firstOf = mine.GroupBy(row => row.Week ?? 1).ToDictionary(group => group.Key, group => group.Min(row => row.Date));
+        bool InQuietWeek(DateOnly day) => quietWeeks.Any(week => firstOf[week] <= day && (firstOf.TryGetValue(week + 1, out var next) ? day < next : day <= until));
+        var others = (input.Others ?? []).Where(row => row.Date >= facts.From && row.Date <= until && row.Type != SetTypes.Warmup && !InQuietWeek(row.Date)).ToList();
         var muscles = MuscleVolume.Count(
-                working.Where(row => row.Set.Counts).Select(row => (row.Set.Date, row.ExerciseId, WorkoutRules.Worth(row.Set.Type)))
+                working.Where(row => row.Set.Counts && Counted(weekOf[row.Set.WorkoutId])).Select(row => (row.Set.Date, row.ExerciseId, WorkoutRules.Worth(row.Set.Type)))
                     .Concat(others.Select(row => (row.Date, row.ExerciseId, WorkoutRules.Worth(row.Type)))),
                 library)
             .Where(item => item.Direct > 0)

@@ -225,6 +225,30 @@ public sealed class BlockReviewRulesTests
     }
 
     [Fact]
+    public void Race_weeks_half_sets_arent_counted_as_missed()
+    {
+        // A 10K on Sunday 22 November: race week (16–21) has half the sets, and its easy days run to the 25th, so
+        // weeks 3 and 4 are left out of the sets counted (Race day).
+        var sessions = Block(1, 6);
+        var sets = Sets(sessions, (lift, week) => week == 6 ? 50 : 100 + (week - 1) * 5m);
+        var raceWeek = sessions.Where(row => row.Week == 3).Select(row => row.Id).ToHashSet();
+        var halved = sets
+            .Where((row, index) => !raceWeek.Contains(row.Set.WorkoutId)
+                || !sets.Take(index).Any(before => before.Set.WorkoutId == row.Set.WorkoutId && before.ExerciseId == row.ExerciseId))
+            .ToList();
+        var without = Review(Input(sessions, halved));
+        Assert.True(without.SetShare < 1m);
+        Assert.Equal(5.2m, without.Muscles.Single(muscle => muscle.Muscle == "chest").Sets);
+
+        var race = new LifeEntry(Guid.NewGuid(), LifeKinds.Race, Monday.AddDays(20), Monday.AddDays(20), RaceTypes.TenK, [], null, [], new Dictionary<Guid, int>(), null, null);
+        var windows = Races.Windows([race], Numbers.Race);
+        var review = Review(Input(sessions, halved) with { Races = windows });
+        Assert.Equal(1m, review.SetShare);
+        Assert.Equal(6m, review.Muscles.Single(muscle => muscle.Muscle == "chest").Sets);
+        Assert.Equal((24, 24), (review.Done, review.Planned));
+    }
+
+    [Fact]
     public void A_muscle_under_its_aim_is_a_tip_with_an_exercise_that_works_it()
     {
         var sessions = Block(1, 6);

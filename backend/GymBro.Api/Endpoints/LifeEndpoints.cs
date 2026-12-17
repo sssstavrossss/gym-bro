@@ -19,6 +19,7 @@ public static class LifeEndpoints
         api.MapPut("/life/{id:guid}", Put);
         api.MapPost("/life/{id:guid}/end", End);
         api.MapPost("/life/{id:guid}/answer", Answer);
+        api.MapPost("/life/{id:guid}/race", Race);
         api.MapPost("/life/preview", Preview);
         api.MapDelete("/life/{id:guid}", Delete);
         return api;
@@ -182,6 +183,44 @@ public static class LifeEndpoints
     }
 
     /// <summary>
+    /// How a race went (<see cref="LifeEvents.RaceResult"/>): raced, with a time or without, or didn't race; null takes
+    /// it back. Its session is the workout with the race's id, which the app saves (History, This week, the Cardio
+    /// review); didn't race and taking it back delete it, so nothing is logged.
+    /// </summary>
+    private static async Task<IResult> Race(ClaimsPrincipal principal, Guid id, RaceResultRequest request, AppDbContext db, TimeProvider clock, CancellationToken cancellationToken)
+    {
+        if (Caller.MissingOid(principal) is { } denied)
+        {
+            return denied;
+        }
+
+        var userId = Caller.Id(principal);
+        var row = await db.LifeEvents.FirstOrDefaultAsync(item => item.Id == id && item.UserId == userId, cancellationToken);
+        if (row is null)
+        {
+            return Results.NotFound();
+        }
+
+        var today = await ProgressEndpoints.TodayAsync(userId, db, clock, cancellationToken);
+        var (result, seconds, error) = LifeEvents.RaceResult(LifeEntry.Of(row), request, today, TrainingNumbers.Current.Race);
+        if (error is not null)
+        {
+            return ApiResults.Error(error);
+        }
+
+        row.Answer = result;
+        row.Seconds = seconds;
+        row.UpdatedAt = clock.GetUtcNow();
+        if (result != RaceResults.Raced)
+        {
+            await db.WorkoutSessions.Where(session => session.Id == id && session.UserId == userId).ExecuteDeleteAsync(cancellationToken);
+        }
+
+        await db.SaveChangesAsync(cancellationToken);
+        return Results.Ok(await ListAsync(db, userId, cancellationToken));
+    }
+
+    /// <summary>
     /// What an Away with what's there or a Sore or hurt would do to each running plan before it's saved: the
     /// workouts that change, as <see cref="LifeWorkouts.Remake"/> makes them.
     /// </summary>
@@ -223,8 +262,20 @@ public static class LifeEndpoints
         }
 
         var userId = Caller.Id(principal);
-        var gone = await db.LifeEvents.Where(item => item.Id == id && item.UserId == userId).ExecuteDeleteAsync(cancellationToken);
-        return gone == 0 ? Results.NotFound() : Results.Ok(await ListAsync(db, userId, cancellationToken));
+        var row = await db.LifeEvents.AsNoTracking().FirstOrDefaultAsync(item => item.Id == id && item.UserId == userId, cancellationToken);
+        if (row is null)
+        {
+            return Results.NotFound();
+        }
+
+        // A race takes its logged session with it (the workout with its id).
+        if (row.Kind == LifeKinds.Race)
+        {
+            await db.WorkoutSessions.Where(session => session.Id == id && session.UserId == userId).ExecuteDeleteAsync(cancellationToken);
+        }
+
+        await db.LifeEvents.Where(item => item.Id == id && item.UserId == userId).ExecuteDeleteAsync(cancellationToken);
+        return Results.Ok(await ListAsync(db, userId, cancellationToken));
     }
 
     private static async Task<LifeList> ListAsync(AppDbContext db, string userId, CancellationToken cancellationToken) =>

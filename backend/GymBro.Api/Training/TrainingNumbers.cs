@@ -135,6 +135,30 @@ public sealed record LifeSettings(
     string Bike,
     IReadOnlyList<string> BarWords);
 
+/// <summary>A race type's distance in km (null for none), its taper, its days with no heavy legs before it and its easy days after it.</summary>
+public sealed record RaceType(decimal? Km, int Taper, int Legs, int Easy);
+
+/// <summary>
+/// Race day (docs/training.md → Plans side by side → Race day): each type's days (<see cref="Types"/>), how runs
+/// step down in the taper and after, race week's days and when it's the block's lighter week, the first legs workout
+/// back, and the time and name's limits. See <c>race._about</c> in <c>shared/training-numbers.json</c>.
+/// </summary>
+public sealed record RaceSettings(
+    IReadOnlyDictionary<string, RaceType> Types,
+    decimal TaperFrom,
+    decimal TaperTo,
+    int DayBeforeMinutes,
+    decimal EasyShare,
+    int WeekDays,
+    int EarlyWithin,
+    IReadOnlyList<string> BackLighter,
+    int BackDays,
+    int NameMax,
+    int MinSeconds,
+    int MaxSeconds,
+    int RoundMinutes,
+    int MinMinutes);
+
 /// <summary>A priority you can pick and the grid's muscles it stands for, or for a group or an area, its priority muscles.</summary>
 public sealed record PriorityPick(string Id, IReadOnlyList<string> Muscles);
 
@@ -248,7 +272,8 @@ public sealed record TrainingNumbers(
     RunWeekSettings RunWeeks,
     ImportSettings Imports,
     SideBySideSettings SideBySide,
-    VolumeSettings Volume)
+    VolumeSettings Volume,
+    RaceSettings Race)
 {
     public const string File = "training-numbers.json";
 

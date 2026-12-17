@@ -149,9 +149,10 @@ public static class PeriodReview
     /// <summary>
     /// A period's facts: its days cut by the plan's start and end, the workouts planned on them (a day of the week
     /// in <paramref name="weekdays"/>, 0 = Monday), and the plan's workouts done or skipped then. Null before it begins.
-    /// Days life makes the plans wait aren't planned, and a Busy week plans only the days it keeps (Life events).
+    /// Days life makes the plans wait aren't planned, and a Busy week plans only the days it keeps (Life events);
+    /// around a race, which days depends on the plan's <paramref name="kind"/> (Race day).
     /// </summary>
-    public static PeriodFacts? Facts(int period, DateOnly start, DateOnly? ended, IReadOnlyList<int> weekdays, IReadOnlyList<PeriodSession> sessions, DateOnly today, TrainingNumbers numbers, LifeCalendar? life = null, Guid? planId = null)
+    public static PeriodFacts? Facts(int period, DateOnly start, DateOnly? ended, IReadOnlyList<int> weekdays, IReadOnlyList<PeriodSession> sessions, DateOnly today, TrainingNumbers numbers, LifeCalendar? life = null, Guid? planId = null, string? kind = null)
     {
         var days = 7 * numbers.Review.PeriodWeeks;
         var monday = Origin(start, numbers).AddDays((period - 1) * days);
@@ -167,7 +168,7 @@ public static class PeriodReview
         var weekDays = 0;
         for (var day = from; day <= to; day = day.AddDays(1))
         {
-            if (weekdays.Contains(((int)day.DayOfWeek + 6) % 7) && life?.Waits(day) != true)
+            if (weekdays.Contains(((int)day.DayOfWeek + 6) % 7) && life?.Waits(day, kind) != true)
             {
                 weekDays++;
             }
@@ -208,10 +209,10 @@ public static class PeriodReview
     }
 
     /// <summary>Every period that has begun, first first.</summary>
-    public static IReadOnlyList<PeriodFacts> All(DateOnly start, DateOnly? ended, IReadOnlyList<int> weekdays, IReadOnlyList<PeriodSession> sessions, DateOnly today, TrainingNumbers numbers, LifeCalendar? life = null, Guid? planId = null)
+    public static IReadOnlyList<PeriodFacts> All(DateOnly start, DateOnly? ended, IReadOnlyList<int> weekdays, IReadOnlyList<PeriodSession> sessions, DateOnly today, TrainingNumbers numbers, LifeCalendar? life = null, Guid? planId = null, string? kind = null)
     {
         var list = new List<PeriodFacts>();
-        for (var period = 1; Facts(period, start, ended, weekdays, sessions, today, numbers, life, planId) is { } facts; period++)
+        for (var period = 1; Facts(period, start, ended, weekdays, sessions, today, numbers, life, planId, kind) is { } facts; period++)
         {
             list.Add(facts);
         }
@@ -235,6 +236,8 @@ public static class PeriodReview
 
         var weekdays = input.Weekdays.Order().ToList();
         var cardio = input.Kind == PlanKinds.Cardio;
+        // A race's taper, the race and its easy days aren't the plan's pace (Race day).
+        bool Quiet(DateOnly day) => input.Life?.Quiet(day, runs: true) == true;
         var workouts = input.PlanWorkouts
             .Select((workout, slot) =>
             {
@@ -243,14 +246,14 @@ public static class PeriodReview
                 var planned = 0;
                 for (var day = facts.From; day <= facts.To; day = day.AddDays(1))
                 {
-                    if (((int)day.DayOfWeek + 6) % 7 == weekday && input.Life?.Waits(day) != true)
+                    if (((int)day.DayOfWeek + 6) % 7 == weekday && input.Life?.Waits(day, input.Kind) != true)
                     {
                         planned++;
                     }
                 }
 
                 var mine = done.Where(row => row.PlanWorkoutId == workout.Id).ToList();
-                return Workout(workout, planned, mine, input.Sets, First, Last, cardio, settings);
+                return Workout(workout, planned, mine, input.Sets, First, Last, cardio, settings, Quiet);
             })
             .ToList();
         var judged = workouts.Where(item => item.Tone != ReviewTones.Few).ToList();
@@ -330,7 +333,7 @@ public static class PeriodReview
     /// km) and a distance a time, in the first weeks and the last: faster by <see cref="ReviewSettings.Up"/> is up,
     /// slower by <see cref="ReviewSettings.Down"/> down (held when it also went further), <see cref="ReviewSettings.Further"/>
     /// further or felt <see cref="ReviewSettings.EasierBy"/> easier at about the same pace up, else held. Too few
-    /// without both.
+    /// without both. Runs on a race's <paramref name="quiet"/> days (the taper to the easy days' end) give no pace.
     /// </summary>
     private static PeriodWorkout Workout(
         PlanWorkout workout,
@@ -340,7 +343,8 @@ public static class PeriodReview
         Func<DateOnly, bool> first,
         Func<DateOnly, bool> last,
         bool cardio,
-        ReviewSettings settings)
+        ReviewSettings settings,
+        Func<DateOnly, bool> quiet)
     {
         decimal? Felt(Func<DateOnly, bool> when)
         {
@@ -357,7 +361,7 @@ public static class PeriodReview
             return none;
         }
 
-        var ids = mine.ToDictionary(row => row.Id, row => row.Date);
+        var ids = mine.Where(row => !quiet(row.Date)).ToDictionary(row => row.Id, row => row.Date);
         var distance = sets
             .Where(row => ids.ContainsKey(row.Set.WorkoutId) && row.Set.Done && row.Set.Type != SetTypes.Warmup
                 && row.Set.Metres is > 0 && row.Set.Seconds is > 0)

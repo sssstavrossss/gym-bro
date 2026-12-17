@@ -4,10 +4,10 @@ namespace GymBro.Api.Training;
 public sealed record WeekWorkout(DateOnly Date, int? Seconds, decimal Sets, int Reps, decimal VolumeKg, decimal Metres);
 
 /// <summary>
-/// A plan's training days (0 = Monday), the day it began, and the plan (for a Busy week's fewer days). Several plans
-/// run at once, one per kind.
+/// A plan's training days (0 = Monday), the day it began, the plan (for a Busy week's fewer days) and its kind (for
+/// the days around a race it waits). Several plans run at once, one per kind.
 /// </summary>
-public sealed record PlanDays(IReadOnlyList<int> Weekdays, DateOnly StartDate, Guid? Id = null);
+public sealed record PlanDays(IReadOnlyList<int> Weekdays, DateOnly StartDate, Guid? Id = null, string? Kind = null);
 
 /// <summary>
 /// One week, from <see cref="Start"/>: workouts done, the plan's days in it (null before a plan or with none), the
@@ -115,7 +115,7 @@ public static class TrainingWeeks
 
         var days = plan.Weekdays.Distinct()
             .Select(weekday => start.AddDays((weekday - numbers.WeekStartsOn + 7) % 7))
-            .Count(day => day >= plan.StartDate && life?.Waits(day) != true);
+            .Count(day => day >= plan.StartDate && life?.Waits(day, plan.Kind) != true);
         return life?.BusyDays(plan.Id, start) is { } busy ? Math.Min(days, busy) : days;
     }
 

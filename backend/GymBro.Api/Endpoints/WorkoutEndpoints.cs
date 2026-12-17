@@ -166,6 +166,12 @@ public static class WorkoutEndpoints
         var planChanged = created || session.PlanWorkoutId != draft.PlanWorkoutId || session.SequencePosition != draft.SequencePosition
             || session.PlanLink != draft.PlanLink || (draft.PlanLink == PlanLinks.Extra && session.PlanId != draft.LinkPlanId);
         Fill(session, draft, userId, now, db);
+        if (planChanged)
+        {
+            // Race week can make the plan's lighter week come early (Race day): before the stamp reads it.
+            await Races.LighterAsync(db, session, now, cancellationToken);
+        }
+
         await PlanRecord.StampAsync(db, session, planChanged, cancellationToken);
         await db.SaveChangesAsync(cancellationToken);
         return Results.Json(ToView(session), statusCode: created ? StatusCodes.Status201Created : StatusCodes.Status200OK);
@@ -631,7 +637,7 @@ public static class WorkoutEndpoints
         // Every active plan's days (one plan per kind, all at once).
         var plans = await db.TrainingPlans.AsNoTracking().Active()
             .Where(row => row.UserId == userId)
-            .Select(row => new PlanDays(row.Weekdays, row.StartDate, row.Id))
+            .Select(row => new PlanDays(row.Weekdays, row.StartDate, row.Id, row.Kind))
             .ToListAsync(cancellationToken);
         var life = await LifeCalendar.ReadAsync(db, userId, cancellationToken);
 
@@ -721,7 +727,7 @@ public static class WorkoutEndpoints
         // Every active plan's days (one plan per kind, all at once).
         var plans = await db.TrainingPlans.AsNoTracking().Active()
             .Where(row => row.UserId == userId)
-            .Select(row => new PlanDays(row.Weekdays, row.StartDate, row.Id))
+            .Select(row => new PlanDays(row.Weekdays, row.StartDate, row.Id, row.Kind))
             .ToListAsync(cancellationToken);
         var life = await LifeCalendar.ReadAsync(db, userId, cancellationToken);
 
