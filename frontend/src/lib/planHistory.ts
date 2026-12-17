@@ -5,6 +5,7 @@ import { dayMonth, diffDays, spanLabel } from "./dates";
 import { blockTitle, historyWell, isPeriodKind } from "./blockReview";
 import type { LifeHistoryRow } from "./life";
 import type { RunWeekDone } from "./runWeeks";
+import type { PlanShare } from "./share";
 import { blockAt, goalLabel, planName, scratchKind, splitLabel, workoutChangeLines, workoutChanges, type PlanGoal, type PlanWorkout, type Split } from "./plan";
 
 /** A version's whole plan, as saved (server `PlanContent`). */
@@ -117,6 +118,8 @@ export interface PastPlan {
   skipped?: number;
   versions: number;
   replacedBy?: PlanNameOf | null;
+  /** Its live share link (lib/share.ts): a past plan shares as it ended. */
+  share?: PlanShare | null;
 }
 
 /** Each kind's disc on Train and in Past plans. */
@@ -271,8 +274,9 @@ export function historyRows(
     const content = version.content;
     const base = { key: `v${version.number}`, date: dayMonth(version.fromDate), on: version.fromDate, version: version.number, used: usedBy(version.number), order: version.number };
     if (index === 0 || version.reason === "started") {
-      const title = history.source === "again" ? "Started again" : history.source === "library" ? "Started from the library" : "Started";
-      rows.push({ ...base, icon: "play", title, line: content ? planLine(content, history.source === "library") : "", rank: 9 });
+      const title = history.source === "again" ? "Started again" : history.source === "library" ? "Started from the library" : history.source === "shared" ? "Started from a shared plan" : "Started";
+      const taken = history.source === "library" || history.source === "shared";
+      rows.push({ ...base, icon: "play", title, line: content ? planLine(content, taken) : "", rank: 9 });
       return;
     }
     if (version.reason === "return" && history.events.some((event) => event.kind === "return" && event.on === version.fromDate)) return;

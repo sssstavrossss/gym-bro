@@ -11,6 +11,7 @@ import type { ExerciseItem, ExerciseMeasure } from "./lib/exercises";
 import type { Estimate, ExerciseRecords } from "./lib/records";
 import type { RecordKind } from "./lib/trainingNumbers";
 import type { LibraryPlan } from "./lib/library";
+import type { PlanShare, SharedPlan } from "./lib/share";
 import type { LifeWorkout, Plan, PlanAnswers, PlanExercise, PlanPreview, PlanReturn } from "./lib/plan";
 import type { LifeBody, LifeEntry, SoreAnswer } from "./lib/life";
 import type { AnyReview } from "./lib/periodReview";
@@ -2121,6 +2122,39 @@ export async function postPlanUndo(id: string): Promise<void> {
   const response = await request(`/api/plans/${encodeURIComponent(id)}/undo`, { method: "POST" });
   if (response.status === 204) return;
   await jsonOrThrow(response);
+}
+
+// Sharing a plan (docs/training.md → Sharing a plan): one link per plan, opened fitted to whoever opens it.
+
+/** Send a link: the plan's live link, made now if it has none. */
+export async function postPlanShare(planId: string): Promise<PlanShare> {
+  return jsonOrThrow<PlanShare>(await request(`/api/plans/${encodeURIComponent(planId)}/share`, { method: "POST" }));
+}
+
+/** Stop the link: it no longer opens. Plans started from it stay. */
+export async function deletePlanShare(planId: string): Promise<void> {
+  const response = await request(`/api/plans/${encodeURIComponent(planId)}/share`, { method: "DELETE" });
+  if (response.status === 204) return;
+  await jsonOrThrow(response);
+}
+
+/** Undo Stop the link, from its toast: the same link opens again (409 once a new one is made). */
+export async function postPlanShareAgain(planId: string, token: string): Promise<PlanShare> {
+  return jsonOrThrow<PlanShare>(await request(`/api/plans/${encodeURIComponent(planId)}/share/${encodeURIComponent(token)}`, { method: "POST" }));
+}
+
+/** A shared plan by its link's code, fitted to you; 404 once the link is stopped or the plan is gone. */
+export async function getSharedPlan(token: string): Promise<SharedPlan> {
+  return jsonOrThrow<SharedPlan>(await request(`/api/shared/${encodeURIComponent(token)}`));
+}
+
+/** Use this plan from a link: a new plan of its kind, fitted to you, on these days; `name` names a plan its split named. */
+export async function postSharedPlan(token: string, weekdays: number[], name: string): Promise<Plan> {
+  return shownPlan(await request(`/api/shared/${encodeURIComponent(token)}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ weekdays, name }),
+  }));
 }
 
 // A written Cardio plan's weeks (docs/training.md → The plan library → Weeks).

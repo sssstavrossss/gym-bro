@@ -192,14 +192,14 @@ const listWords = (names: readonly string[]) => (names.length < 2 ? names.join("
 /**
  * Under the days: what a different count does. Gym and Hybrid workouts take turns, so they come round more or less
  * often; Cardio and Mobility have a workout a day, so one comes more often or is left out. Then the days another
- * plan has too.
+ * plan has too. A shared plan was made for the days it was shared with (`sharedWith`).
  */
-export function dayNote(plan: LibraryPlan, picked: readonly number[], beside: readonly Plan[]): string {
+export function dayNote(plan: LibraryPlan, picked: readonly number[], beside: readonly Plan[], sharedWith = false): string {
   const made = plan.days;
   const have = picked.length;
   const shared = [...picked].sort((a, b) => a - b).filter((day) => beside.some((item) => item.weekdays.includes(day)));
   const both = shared.length ? ` ${shared.map(DAY).join(", ")} would have both: fine, if you have the time.` : "";
-  const lead = `Made for ${made} ${made === 1 ? "day" : "days"}.`;
+  const lead = `Made for ${made} ${made === 1 ? "day" : "days"}${sharedWith ? ", the days it was shared with" : ""}.`;
   if (have === made || !have) return `${lead}${both}`;
   if (!scratchKind(plan.kind)) {
     const what = have > made ? "the workouts keep taking turns, so each comes round more often" : "each comes round less often";

@@ -52,6 +52,7 @@ import { startRestTimer } from "./state/restTimer";
 import { sendRests } from "./state/exerciseRests";
 import { sendFoodPicker } from "./state/foodPicker";
 import { sendSetPicker } from "./state/setPicker";
+import { openKeptLink } from "./state/share";
 import { startSync } from "./state/sync";
 import { closeCardPages, closeCopy, closeExercise, closeFanPages, closeFoodLayer, closeGroupSheet, closeImport, closeRecipeSheet, closeSheet, closeTraining, endSelect, openFood, openWeight, toast, ui } from "./ui";
 import SignInView from "./views/SignInView.vue";
@@ -140,6 +141,12 @@ watch(
     if (profile.hasSaved && route.path === "/setup") void router.replace("/profile");
   },
 );
+
+// A link the app was opened on (a shared plan, a library page) opens once you're in: signed in, and set up. After
+// the render, so the sheets are there to see it open.
+watch(() => boot.ready && boot.signedIn && profile.hasSaved, (inside) => {
+  if (inside) void openKeptLink();
+}, { flush: "post" });
 
 onBeforeUnmount(() => window.removeEventListener("keydown", onKey));
 
