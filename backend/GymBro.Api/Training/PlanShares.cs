@@ -15,7 +15,8 @@ public sealed record SharedStart(Guid PlanId, DateOnly On);
 /// rules, and its workouts fitted to them. Never the sharer's weights, history, notes, kit, joints or name.
 /// <paramref name="Library"/> is the library plan it shares as written, if it does, and <paramref name="Weeks"/> how
 /// many weeks that plan follows. <paramref name="Mine"/> is the caller's own plan when the link is theirs, and
-/// <paramref name="Started"/> the plan they already started from it.
+/// <paramref name="Started"/> the plan they already started from it, and <paramref name="Saved"/> the imported plan
+/// they saved it as (Save for later).
 /// </summary>
 public sealed record SharedPlanView(
     string Token,
@@ -33,7 +34,8 @@ public sealed record SharedPlanView(
     int? Weeks,
     LibraryFit Fit,
     Guid? Mine = null,
-    SharedStart? Started = null);
+    SharedStart? Started = null,
+    Guid? Saved = null);
 
 /// <summary>
 /// Share links (docs/training.md → Sharing a plan). A link opens the plan as it is now, read only, fitted to whoever

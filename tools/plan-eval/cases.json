@@ -1,0 +1,191 @@
+// Import a plan reading cases. Every plan under plans/ is written for this check (none is copied from a book or a
+// site). "text" names a .txt file whose words are sent as typed; "photos" names images and "pdf" a PDF, sent as
+// pages (beginner-table.png and two-day.pdf are made from their .html by Playwright's page.screenshot and page.pdf).
+// "expect" is what a right reading holds after PlanReader.Resolve:
+//   days      the weekdays (0 = Monday); left out when the plan's days aren't scored.
+//   workouts  each workout's exercises in order. "ids" lists the library ids that are right for it (the first is the
+//             plainest); "optional" ones may be missing. "sets", "low", "high", "seconds", "metres", "rest" and
+//             "superset" are checked only when given.
+//   notKept   kinds that must be among what isn't kept; each entry lists kinds any one of which counts.
+// "expect": null means the words aren't a plan and no workout should come back.
+[
+  { "id": "ppl-shorthand", "kind": "gym", "text": "plans/ppl-shorthand.txt",
+    "note": "Shorthand, 6 days with no days named, a rest rule for some exercises only",
+    "expect": { "days": [], "workouts": [
+      { "exercises": [
+        { "ids": ["barbell-bench-press-medium-grip", "bench-press-powerlifting"], "sets": 4, "low": 6, "high": 8 },
+        { "ids": ["incline-dumbbell-press"], "sets": 3, "low": 8, "high": 10 },
+        { "ids": ["standing-military-press", "barbell-shoulder-press", "seated-barbell-military-press"], "sets": 3, "low": 8, "high": 8 },
+        { "ids": ["side-lateral-raise", "seated-side-lateral-raise", "one-arm-side-laterals"], "sets": 3, "low": 12, "high": 15 },
+        { "ids": ["triceps-pushdown", "triceps-pushdown-rope-attachment", "triceps-pushdown-v-bar-attachment"], "sets": 3, "low": 12, "high": 12 } ] },
+      { "exercises": [
+        { "ids": ["barbell-deadlift"], "sets": 3, "low": 5, "high": 5 },
+        { "ids": ["pullups"], "sets": 4, "low": 8, "high": 8 },
+        { "ids": ["bent-over-barbell-row"], "sets": 3, "low": 8, "high": 10 },
+        { "ids": ["face-pull"], "sets": 3, "low": 15, "high": 15 },
+        { "ids": ["hammer-curls", "alternate-hammer-curl"], "sets": 3, "low": 10, "high": 10 } ] },
+      { "exercises": [
+        { "ids": ["barbell-squat", "barbell-full-squat"], "sets": 4, "low": 6, "high": 8 },
+        { "ids": ["romanian-deadlift"], "sets": 3, "low": 8, "high": 10 },
+        { "ids": ["leg-press"], "sets": 3, "low": 12, "high": 12 },
+        { "ids": ["lying-leg-curls", "seated-leg-curl"], "sets": 3, "low": 12, "high": 12 },
+        { "ids": ["standing-calf-raises", "seated-calf-raise", "standing-barbell-calf-raise", "standing-dumbbell-calf-raise"], "sets": 4, "low": 15, "high": 15 } ] } ] } },
+
+  { "id": "upper-lower-rpe", "kind": "gym", "text": "plans/upper-lower-rpe.txt",
+    "note": "A table pasted from a site, with an RPE column and tips",
+    "expect": { "days": [0, 1, 3, 4], "notKept": [["load"]], "workouts": [
+      { "exercises": [
+        { "ids": ["barbell-bench-press-medium-grip", "bench-press-powerlifting"], "sets": 4, "low": 5, "high": 5, "rest": 180 },
+        { "ids": ["bent-over-barbell-row"], "sets": 4, "low": 6, "high": 8, "rest": 120 },
+        { "ids": ["seated-dumbbell-press", "dumbbell-shoulder-press"], "sets": 3, "low": 8, "high": 10, "rest": 90 },
+        { "ids": ["wide-grip-lat-pulldown", "close-grip-front-lat-pulldown", "full-range-of-motion-lat-pulldown"], "sets": 3, "low": 10, "high": 12, "rest": 90 },
+        { "ids": ["ez-bar-curl", "close-grip-ez-bar-curl"], "sets": 2, "low": 10, "high": 12, "rest": 60 } ] },
+      { "exercises": [
+        { "ids": ["barbell-squat", "barbell-full-squat"], "sets": 4, "low": 5, "high": 5, "rest": 180 },
+        { "ids": ["romanian-deadlift"], "sets": 3, "low": 8, "high": 8, "rest": 120 },
+        { "ids": ["bodyweight-walking-lunge", "barbell-walking-lunge", "dumbbell-lunges"], "sets": 3, "low": 10, "high": 10, "rest": 90 },
+        { "ids": ["standing-calf-raises", "standing-barbell-calf-raise", "standing-dumbbell-calf-raise"], "sets": 4, "low": 12, "high": 12, "rest": 60 } ] },
+      { "exercises": [
+        { "ids": ["standing-military-press", "barbell-shoulder-press"], "sets": 4, "low": 6, "high": 6, "rest": 120 },
+        { "ids": ["weighted-pull-ups", "pullups"], "sets": 4, "low": 6, "high": 8, "rest": 120 },
+        { "ids": ["incline-dumbbell-press"], "sets": 3, "low": 10, "high": 10, "rest": 90 },
+        { "ids": ["seated-cable-rows"], "sets": 3, "low": 10, "high": 12, "rest": 90 },
+        { "ids": ["triceps-pushdown", "triceps-pushdown-rope-attachment", "triceps-pushdown-v-bar-attachment"], "sets": 2, "low": 12, "high": 15, "rest": 60 } ] },
+      { "exercises": [
+        { "ids": ["barbell-deadlift"], "sets": 3, "low": 4, "high": 4, "rest": 180 },
+        { "ids": ["leg-press"], "sets": 3, "low": 10, "high": 10, "rest": 120 },
+        { "ids": ["lying-leg-curls"], "sets": 3, "low": 12, "high": 12, "rest": 90 },
+        { "ids": ["hanging-leg-raise"], "sets": 3, "low": 12, "high": 12, "rest": 60 } ] } ] } },
+
+  { "id": "percent-weeks", "kind": "gym", "text": "plans/percent-weeks.txt",
+    "note": "Week by week with percentages, its own progression and a deload week",
+    "expect": { "days": [0, 2, 4], "notKept": [["load"], ["weeks", "progression"], ["deload"]], "workouts": [
+      { "exercises": [
+        { "ids": ["barbell-squat", "barbell-full-squat"], "sets": 5, "low": 5, "high": 5 },
+        { "ids": ["barbell-bench-press-medium-grip", "bench-press-powerlifting"], "sets": 5, "low": 5, "high": 5 },
+        { "ids": ["bent-over-barbell-row"], "sets": 3, "low": 8, "high": 8 } ] },
+      { "exercises": [
+        { "ids": ["barbell-deadlift"], "sets": 3, "low": 5, "high": 5 },
+        { "ids": ["standing-military-press", "barbell-shoulder-press"], "sets": 5, "low": 5, "high": 5 },
+        { "ids": ["chin-up"], "sets": 3 } ] },
+      { "exercises": [
+        { "ids": ["barbell-squat", "barbell-full-squat"], "sets": 3, "low": 8, "high": 8 },
+        { "ids": ["barbell-bench-press-medium-grip", "bench-press-powerlifting"], "sets": 3, "low": 8, "high": 8 },
+        { "ids": ["romanian-deadlift"], "sets": 3, "low": 10, "high": 10 } ] } ] } },
+
+  { "id": "swedish-ab", "kind": "gym", "text": "plans/swedish-ab.txt",
+    "note": "Swedish, two workouts taking turns over three named days",
+    "expect": { "days": [0, 2, 4], "workouts": [
+      { "exercises": [
+        { "ids": ["barbell-squat", "barbell-full-squat"], "sets": 3, "low": 8, "high": 8, "rest": 120 },
+        { "ids": ["barbell-bench-press-medium-grip", "bench-press-powerlifting"], "sets": 3, "low": 8, "high": 8, "rest": 120 },
+        { "ids": ["seated-cable-rows"], "sets": 3, "low": 10, "high": 10, "rest": 120 },
+        { "ids": ["plank"], "sets": 3, "seconds": 30 } ] },
+      { "exercises": [
+        { "ids": ["barbell-deadlift"], "sets": 3, "low": 5, "high": 5, "rest": 120 },
+        { "ids": ["dumbbell-shoulder-press", "seated-dumbbell-press"], "sets": 3, "low": 10, "high": 10, "rest": 120 },
+        { "ids": ["wide-grip-lat-pulldown", "close-grip-front-lat-pulldown", "full-range-of-motion-lat-pulldown"], "sets": 3, "low": 10, "high": 10, "rest": 120 },
+        { "ids": ["dumbbell-lunges", "barbell-lunge", "bodyweight-walking-lunge"], "sets": 3, "low": 10, "high": 10, "rest": 120 } ] } ] } },
+
+  { "id": "greek-split", "kind": "gym", "text": "plans/greek-split.txt",
+    "note": "Greek, a three-day body-part split",
+    "expect": { "days": [0, 2, 4], "workouts": [
+      { "exercises": [
+        { "ids": ["barbell-bench-press-medium-grip", "bench-press-powerlifting"], "sets": 4, "low": 8, "high": 8, "rest": 90 },
+        { "ids": ["incline-dumbbell-press"], "sets": 3, "low": 10, "high": 10, "rest": 90 },
+        { "ids": ["dips-triceps-version", "parallel-bar-dip", "dips-chest-version", "bench-dips"], "sets": 3, "low": 10, "high": 10, "rest": 90 },
+        { "ids": ["triceps-pushdown", "triceps-pushdown-rope-attachment", "triceps-pushdown-v-bar-attachment", "cable-rope-overhead-triceps-extension"], "sets": 3, "low": 12, "high": 12, "rest": 90 } ] },
+      { "exercises": [
+        { "ids": ["pullups", "chin-up"], "sets": 4, "low": 8, "high": 8, "rest": 90 },
+        { "ids": ["bent-over-barbell-row"], "sets": 4, "low": 10, "high": 10, "rest": 90 },
+        { "ids": ["barbell-curl"], "sets": 3, "low": 12, "high": 12, "rest": 90 } ] },
+      { "exercises": [
+        { "ids": ["barbell-squat", "barbell-full-squat"], "sets": 4, "low": 8, "high": 8, "rest": 90 },
+        { "ids": ["leg-press"], "sets": 3, "low": 12, "high": 12, "rest": 90 },
+        { "ids": ["dumbbell-shoulder-press", "seated-dumbbell-press"], "sets": 3, "low": 10, "high": 10, "rest": 90 },
+        { "ids": ["side-lateral-raise", "seated-side-lateral-raise", "one-arm-side-laterals"], "sets": 3, "low": 15, "high": 15, "rest": 90 } ] } ] } },
+
+  { "id": "supersets-tempo", "kind": "gym", "text": "plans/supersets-tempo.txt",
+    "note": "A1/A2 supersets with tempo",
+    "expect": { "notKept": [["tempo"]], "workouts": [
+      { "exercises": [
+        { "ids": ["incline-dumbbell-press"], "sets": 3, "low": 10, "high": 10, "superset": false },
+        { "ids": ["dumbbell-incline-row", "lying-t-bar-row"], "sets": 3, "low": 10, "high": 10, "superset": true },
+        { "ids": ["side-lateral-raise", "seated-side-lateral-raise", "one-arm-side-laterals"], "sets": 3, "low": 15, "high": 15, "superset": false },
+        { "ids": ["face-pull"], "sets": 3, "low": 15, "high": 15, "superset": true },
+        { "ids": ["ez-bar-curl", "close-grip-ez-bar-curl"], "sets": 3, "low": 12, "high": 12, "superset": false },
+        { "ids": ["cable-rope-overhead-triceps-extension", "triceps-overhead-extension-with-rope"], "sets": 3, "low": 12, "high": 12, "superset": true } ] } ] } },
+
+  { "id": "cardio-5k", "kind": "cardio", "text": "plans/cardio-5k.txt",
+    "note": "Three runs by time, by repeats and by distance",
+    "expect": { "days": [1, 3, 6], "workouts": [
+      { "minutes": 30, "exercises": [ { "ids": ["run", "running-treadmill", "jogging-treadmill"], "sets": 1 } ] },
+      { "exercises": [ { "ids": ["run", "running-treadmill"], "sets": 6, "metres": 400, "rest": 90 } ] },
+      { "exercises": [ { "ids": ["run", "running-treadmill", "jogging-treadmill"], "sets": 1, "metres": 6000 } ] } ] } },
+
+  { "id": "mobility-daily", "kind": "mobility", "text": "plans/mobility-daily.txt",
+    "note": "Stretches by reps and by holds; couch stretch has no exact match",
+    "expect": { "workouts": [
+      { "exercises": [
+        { "ids": ["cat-stretch"] },
+        { "ids": ["worlds-greatest-stretch"] },
+        { "ids": ["kneeling-hip-flexor", "intermediate-hip-flexor-and-quad-stretch", "all-fours-quad-stretch", "quad-stretch"], "seconds": 60, "optional": true },
+        { "ids": ["childs-pose"], "seconds": 60 },
+        { "ids": ["hamstring-stretch", "seated-floor-hamstring-stretch", "leg-up-hamstring-stretch", "90-90-hamstring"], "seconds": 45 } ] } ] } },
+
+  { "id": "hybrid-engine", "kind": "hybrid", "text": "plans/hybrid-engine.txt",
+    "note": "Strength day and an engine day with an EMOM, runs and SkiErg",
+    "expect": { "days": [0, 3], "workouts": [
+      { "exercises": [
+        { "ids": ["barbell-squat", "barbell-full-squat"], "sets": 4, "low": 6, "high": 6 },
+        { "ids": ["romanian-deadlift"], "sets": 3, "low": 8, "high": 8 },
+        { "ids": ["sled-push"], "sets": 4, "metres": 25 },
+        { "ids": ["farmers-walk"], "sets": 3, "metres": 40 } ] },
+      { "exercises": [
+        { "ids": ["wall-ball"], "low": 15, "high": 15 },
+        { "ids": ["kettlebell-swing", "one-arm-kettlebell-swings"], "low": 12, "high": 12 },
+        { "ids": ["run", "running-treadmill"], "sets": 4, "metres": 1000, "rest": 120 },
+        { "ids": ["skierg"], "sets": 4, "metres": 500 } ] } ] } },
+
+  { "id": "beginner-photo", "kind": "gym", "photos": ["plans/beginner-table.png"],
+    "note": "A screenshot of a table: one workout three times a week",
+    "expect": { "days": [0, 2, 5], "workouts": [
+      { "exercises": [
+        { "ids": ["goblet-squat"], "sets": 3, "low": 10, "high": 10, "rest": 90 },
+        { "ids": ["pushups"], "sets": 3, "low": 8, "high": 12, "rest": 90 },
+        { "ids": ["one-arm-dumbbell-row"], "sets": 3, "low": 10, "high": 10, "rest": 90 },
+        { "ids": ["barbell-glute-bridge", "single-leg-glute-bridge"], "sets": 3, "low": 12, "high": 12, "rest": 60 },
+        { "ids": ["plank"], "sets": 3, "seconds": 30, "rest": 60 } ] } ] } },
+
+  { "id": "two-day-pdf", "kind": "gym", "pdf": "plans/two-day.pdf",
+    "note": "A two-page PDF, a workout a page, with a progression note",
+    "expect": { "days": [1, 5], "notKept": [["progression"]], "workouts": [
+      { "minutes": 50, "exercises": [
+        { "ids": ["barbell-deadlift"], "sets": 3, "low": 5, "high": 5, "rest": 180 },
+        { "ids": ["standing-military-press", "barbell-shoulder-press"], "sets": 3, "low": 8, "high": 8, "rest": 120 },
+        { "ids": ["chin-up"], "sets": 3, "low": 8, "high": 8, "rest": 120 },
+        { "ids": ["hanging-leg-raise"], "sets": 3, "low": 10, "high": 10, "rest": 60 } ] },
+      { "minutes": 50, "exercises": [
+        { "ids": ["front-barbell-squat", "front-squat-clean-grip"], "sets": 3, "low": 6, "high": 6, "rest": 180 },
+        { "ids": ["barbell-incline-bench-press-medium-grip"], "sets": 3, "low": 8, "high": 8, "rest": 120 },
+        { "ids": ["one-arm-dumbbell-row"], "sets": 3, "low": 10, "high": 10, "rest": 90 },
+        { "ids": ["barbell-hip-thrust"], "sets": 3, "low": 10, "high": 10, "rest": 90 } ] } ] } },
+
+  { "id": "messy-notes", "kind": "gym", "text": "plans/messy-notes.txt",
+    "note": "Loose notes with a warm-up section, a progression and deload weeks",
+    "expect": { "days": [], "notKept": [["progression"], ["deload"]], "workouts": [
+      { "exercises": [
+        { "ids": ["barbell-squat", "barbell-full-squat"], "sets": 5, "low": 5, "high": 5 },
+        { "ids": ["leg-extensions"], "sets": 3, "low": 12, "high": 12 },
+        { "ids": ["lying-leg-curls"], "sets": 3, "low": 12, "high": 12 },
+        { "ids": ["standing-calf-raises", "seated-calf-raise", "standing-dumbbell-calf-raise", "standing-barbell-calf-raise"], "sets": 4, "low": 20, "high": 20 } ] },
+      { "exercises": [
+        { "ids": ["dumbbell-shoulder-press", "seated-dumbbell-press"], "sets": 4, "low": 10, "high": 10 },
+        { "ids": ["side-lateral-raise", "seated-side-lateral-raise", "one-arm-side-laterals"], "sets": 4, "low": 15, "high": 15 },
+        { "ids": ["ez-bar-skullcrusher", "lying-triceps-press"], "sets": 3, "low": 10, "high": 10 },
+        { "ids": ["dumbbell-bicep-curl", "dumbbell-alternate-bicep-curl"], "sets": 3, "low": 10, "high": 10 } ] } ] } },
+
+  { "id": "not-a-plan", "kind": "gym", "text": "plans/recipe.txt",
+    "note": "A recipe: no workouts should come back",
+    "expect": null }
+]

@@ -137,9 +137,11 @@ public static class PlanLibrary
 
     /// <summary>
     /// <paramref name="written"/>, the workouts of <paramref name="plan"/> as written, fitted to <paramref name="you"/>:
-    /// a library plan's from the file, a shared plan's from the plan as it is (<see cref="PlanShares"/>).
+    /// a library plan's from the file, a shared plan's from the plan as it is (<see cref="PlanShares"/>), an imported
+    /// one's as you checked it (<see cref="PlanImports"/>). An imported plan isn't cut to your time
+    /// (<paramref name="cutToTime"/> false): you chose it, so it keeps its length.
     /// </summary>
-    public static LibraryFit Fit(WrittenPlan plan, IReadOnlyList<PlanWorkout> written, TrainingSettings you, ExerciseLibrary library, LifeSettings settings)
+    public static LibraryFit Fit(WrittenPlan plan, IReadOnlyList<PlanWorkout> written, TrainingSettings you, ExerciseLibrary library, LifeSettings settings, bool cutToTime = true)
     {
         if (plan.Kind == PlanKinds.Mobility)
         {
@@ -162,7 +164,7 @@ public static class PlanLibrary
                 []);
         }
 
-        var limit = Limit(plan, you);
+        var limit = cutToTime ? Limit(plan, you) : plan.Minutes;
         var answers = Answers(plan, you, plan.Sample, limit);
         var kit = EquipmentPresets.KitOf(you.Equipment);
         var workouts = new List<PlanWorkout>(written.Count);
@@ -172,7 +174,7 @@ public static class PlanLibrary
         {
             // Written for a full gym: your kit and Go easy on swap what they must, as Away with what's there does.
             var remade = LifeWorkouts.Remake(workout, plan.Kind, answers with { Equipment = [EquipmentPresets.Gym] }, kit, you.GoEasy, library, settings);
-            var (kept, dropped, rounds) = Trim(remade?.Exercises ?? workout.Exercises, limit);
+            var (kept, dropped, rounds) = cutToTime ? Trim(remade?.Exercises ?? workout.Exercises, limit) : ([.. remade?.Exercises ?? workout.Exercises], [], null);
             foreach (var swap in remade?.Swaps ?? [])
             {
                 // One swapped in, then left out for time, is the written one left out for time.
@@ -200,7 +202,7 @@ public static class PlanLibrary
                 poor.Add(workout.Name);
             }
 
-            workouts.Add(workout with { Exercises = kept, Minutes = PlanGenerator.Minutes(kept, limit) });
+            workouts.Add(workout with { Exercises = kept, Minutes = cutToTime || remade is not null ? PlanGenerator.Minutes(kept, limit) : workout.Minutes });
         }
 
         return new(workouts, changes, workouts.Max(item => item.Minutes), poor);
@@ -272,10 +274,16 @@ public static class PlanLibrary
     private static PlanExercise Made(WrittenExercise item, bool first, string goal, ExerciseLibrary library)
     {
         var exercise = library.Find(item.Id) ?? throw new InvalidOperationException($"{File}: {item.Id} isn't in the exercise library.");
-        var slots = CoreExercises.All.Where(core => core.Id == item.Id).Select(core => core.Slot).ToList();
-        var compound = slots.Count > 0 ? slots.Any(PlanGenerator.Compound) : exercise.Mechanic == "compound";
-        var rest = item.Rest ?? PlanGenerator.Rest(exercise, compound, goal, first);
+        var rest = item.Rest ?? RestOf(exercise, goal, first);
         return new PlanExercise(item.Id, item.Sets, item.Reps?[0], item.Reps?[^1], item.Seconds, rest, item.Metres, item.Superset, item.Format);
+    }
+
+    /// <summary>The generator's rest for <paramref name="exercise"/> in a plan for <paramref name="goal"/>, when none is written.</summary>
+    public static int RestOf(Exercise exercise, string goal, bool first)
+    {
+        var slots = CoreExercises.All.Where(core => core.Id == exercise.Id).Select(core => core.Slot).ToList();
+        var compound = slots.Count > 0 ? slots.Any(PlanGenerator.Compound) : exercise.Mechanic == "compound";
+        return PlanGenerator.Rest(exercise, compound, goal, first);
     }
 
     /// <summary>

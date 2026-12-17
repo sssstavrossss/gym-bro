@@ -8,7 +8,8 @@ namespace GymBro.Api.Describe;
 /// <summary>
 /// One question to Claude with structured output, so the reply is JSON that matches a schema. Effort is low:
 /// Describe's questions and reading a label are short lookups, not reasoning tasks. Shared by
-/// <see cref="ClaudeMealModel"/> and <see cref="ClaudeLabelModel"/>.
+/// <see cref="ClaudeMealModel"/>, <see cref="ClaudeLabelModel"/>, <see cref="ClaudeWorkoutModel"/> and
+/// <see cref="ClaudePlanReader"/>, which reads longer pages and may ask another model, with more time.
 /// </summary>
 public sealed class ClaudeAsk(IOptions<DescribeOptions> options, ILogger<ClaudeAsk> logger)
 {
@@ -26,17 +27,19 @@ public sealed class ClaudeAsk(IOptions<DescribeOptions> options, ILogger<ClaudeA
         Dictionary<string, JsonElement> schema,
         int maxTokens,
         MealUsage usage,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        string? model = null,
+        TimeSpan? wait = null)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        timeout.CancelAfter(Timeout);
+        timeout.CancelAfter(wait ?? Timeout);
         Message response;
         try
         {
             response = await client.Value.Messages.Create(
                 new MessageCreateParams
                 {
-                    Model = options.Value.Model,
+                    Model = model ?? options.Value.Model,
                     MaxTokens = maxTokens,
                     System = system,
                     Messages = [new UserMessageParam { Content = user }],
@@ -84,6 +87,12 @@ public sealed class ClaudeAsk(IOptions<DescribeOptions> options, ILogger<ClaudeA
         using var document = JsonDocument.Parse(json);
         return document.RootElement.EnumerateObject().ToDictionary(property => property.Name, property => property.Value.Clone());
     }
+
+    /// <summary>A PDF as a document block.</summary>
+    public static DocumentBlockParam Pdf(byte[] data) => new()
+    {
+        Source = new Base64PdfSource { Data = Convert.ToBase64String(data) },
+    };
 
     /// <summary>A photo as an image block.</summary>
     public static ImageBlockParam Image(MealPhoto photo) => new()

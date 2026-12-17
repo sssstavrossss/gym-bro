@@ -64,13 +64,19 @@ public static class PlanSources
     /// <summary>Started from someone's share link and fitted to you (<see cref="TrainingPlan.ShareId"/>, <see cref="PlanShares"/>).</summary>
     public const string Shared = "shared";
 
+    /// <summary>Started from a plan imported from text, photos or a PDF (<see cref="TrainingPlan.ImportedId"/>, <see cref="PlanImports"/>).</summary>
+    public const string Imported = "imported";
+
+    /// <summary>Started from a plan made from your workouts (<see cref="TrainingPlan.ImportedId"/>, <see cref="PlanFromWorkouts"/>).</summary>
+    public const string Workouts = "workouts";
+
     public static string Of(string split) => split == Splits.Custom ? Own : Built;
 
     /// <summary>
-    /// A plan taken as written, from the library or a share link: all its workouts take turns whatever the days, and
-    /// Use this plan can be undone right after.
+    /// A plan taken as written, from the library, a share link or an import: all its workouts take turns whatever the
+    /// days, and Use this plan can be undone right after.
     /// </summary>
-    public static bool Taken(string source) => source is Library or Shared;
+    public static bool Taken(string source) => source is Library or Shared or Imported or Workouts;
 }
 
 public static class PlanStatuses

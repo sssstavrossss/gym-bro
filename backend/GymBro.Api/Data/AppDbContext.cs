@@ -61,6 +61,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
 
     public DbSet<PlanShare> PlanShares => Set<PlanShare>();
 
+    public DbSet<ImportedPlan> ImportedPlans => Set<ImportedPlan>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         var user = modelBuilder.Entity<AppUser>();
@@ -849,5 +851,33 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
         share.HasOne<TrainingPlan>().WithMany().HasForeignKey(e => e.PlanId).OnDelete(DeleteBehavior.Cascade);
         plan.HasOne<PlanShare>().WithMany().HasForeignKey(p => p.ShareId).OnDelete(DeleteBehavior.SetNull);
         plan.HasIndex(p => p.ShareId);
+
+        // Imported plans (docs/training.md → Importing a plan): plans started from one keep going once it's deleted.
+        var imported = modelBuilder.Entity<ImportedPlan>();
+        imported.ToTable("imported_plans");
+        imported.HasKey(e => e.Id);
+        imported.Property(e => e.Id).HasColumnName("id").ValueGeneratedNever();
+        imported.Property(e => e.UserId).HasColumnName("user_id").HasMaxLength(64);
+        imported.Property(e => e.Kind).HasColumnName("kind").HasMaxLength(16);
+        imported.Property(e => e.Name).HasColumnName("name").HasMaxLength(80);
+        imported.Property(e => e.Source).HasColumnName("source").HasMaxLength(16);
+        imported.Property(e => e.Photos).HasColumnName("photos");
+        imported.Property(e => e.Weekdays).HasColumnName("weekdays").HasColumnType("integer[]");
+        imported.Property(e => e.Workouts).HasColumnName("workouts").HasColumnType("jsonb");
+        imported.Property(e => e.NotKept).HasColumnName("not_kept").HasColumnType("jsonb");
+        imported.Property(e => e.ShareId).HasColumnName("share_id");
+        imported.Property(e => e.LibraryId).HasColumnName("library_id").HasMaxLength(64);
+        imported.Property(e => e.Goal).HasColumnName("goal").HasMaxLength(16);
+        imported.Property(e => e.Priorities).HasColumnName("priorities").HasColumnType("text[]");
+        imported.Property(e => e.LighterWeek).HasColumnName("lighter_week");
+        imported.Property(e => e.CreatedAt).HasColumnName("created_at");
+        imported.Property(e => e.UpdatedAt).HasColumnName("updated_at");
+        imported.HasIndex(e => new { e.UserId, e.Kind });
+        imported.HasOne<AppUser>().WithMany().HasForeignKey(e => e.UserId).OnDelete(DeleteBehavior.Cascade);
+        imported.HasOne<PlanShare>().WithMany().HasForeignKey(e => e.ShareId).OnDelete(DeleteBehavior.SetNull);
+        imported.HasIndex(e => e.ShareId);
+        plan.Property(p => p.ImportedId).HasColumnName("imported_id");
+        plan.HasOne<ImportedPlan>().WithMany().HasForeignKey(p => p.ImportedId).OnDelete(DeleteBehavior.SetNull);
+        plan.HasIndex(p => p.ImportedId);
     }
 }

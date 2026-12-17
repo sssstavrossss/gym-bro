@@ -248,6 +248,9 @@ public static class PlanLibraryEndpoints
     /// as written) becomes a new plan of its kind from today, on <paramref name="days"/>, fitted to Your training, and
     /// the active plan of its kind ends, replaced. It keeps the written name and priorities (else Your training's);
     /// Your training isn't changed. A written plan with an id is the library's (<see cref="TrainingPlan.LibraryId"/>).
+    /// A plan imported from text, photos or a PDF isn't cut to your time (<paramref name="cutToTime"/> false), and one
+    /// made from your workouts isn't fitted at all (<paramref name="fitted"/> false); <paramref name="importedId"/> is
+    /// the imported plan it's from.
     /// </summary>
     internal static async Task<TrainingPlan> StartAsync(
         AppDbContext db,
@@ -259,13 +262,19 @@ public static class PlanLibraryEndpoints
         Guid? shareId,
         TimeProvider clock,
         CancellationToken cancellationToken,
-        bool lighterWeek = true)
+        bool lighterWeek = true,
+        Guid? importedId = null,
+        bool fitted = true,
+        bool cutToTime = true)
     {
         var you = await TrainingAsync(db, userId, cancellationToken);
         var library = ExerciseCatalog.Current;
-        var fit = PlanLibrary.Fit(written, workouts, you, library, TrainingNumbers.Current.Life);
+        var cut = cutToTime;
+        var fit = fitted
+            ? PlanLibrary.Fit(written, workouts, you, library, TrainingNumbers.Current.Life, cutToTime: cut)
+            : new LibraryFit(workouts, [], workouts.Max(item => item.Minutes), []);
         var scratch = PlanKinds.Scratch(written.Kind);
-        var limit = scratch ? fit.Minutes : PlanLibrary.Limit(written, you);
+        var limit = scratch ? fit.Minutes : cut ? PlanLibrary.Limit(written, you) : Math.Max(written.Minutes, fit.Minutes);
         var answers = PlanLibrary.Answers(written, you, days, limit);
         var made = PlanLibrary.Workouts(written, fit, answers, library);
 
@@ -289,6 +298,7 @@ public static class PlanLibraryEndpoints
             Source = source,
             LibraryId = written.Id.Length == 0 ? null : written.Id,
             ShareId = shareId,
+            ImportedId = importedId,
             Goal = scratch ? PlanGoals.Fitness : written.Goal,
             Weekdays = [.. days],
             Minutes = scratch ? (int)Math.Round(made.Average(item => item.SessionMinutes ?? item.Minutes) / 5.0) * 5 : limit,
