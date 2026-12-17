@@ -28,6 +28,9 @@ public sealed class TrainingPlan
     /// <summary>The library plan it was picked from (<see cref="Training.PlanLibrary"/>), or null.</summary>
     public string? LibraryId { get; set; }
 
+    /// <summary>The share link it was started from (<see cref="PlanShare"/>), or null; null again once the sharer's plan is deleted.</summary>
+    public Guid? ShareId { get; set; }
+
     /// <summary><see cref="Training.PlanStatuses.Active"/> or <see cref="Training.PlanStatuses.Ended"/>.</summary>
     public string Status { get; set; } = Training.PlanStatuses.Active;
 

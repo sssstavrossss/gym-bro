@@ -1289,6 +1289,50 @@ namespace GymBro.Api.Data.Migrations
                     b.ToTable("meal_descriptions", (string)null);
                 });
 
+            modelBuilder.Entity("GymBro.Api.Data.PlanShare", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("PlanId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("plan_id");
+
+                    b.Property<DateTimeOffset?>("StoppedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("stopped_at");
+
+                    b.Property<string>("Token")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("token");
+
+                    b.Property<string>("UserId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PlanId")
+                        .IsUnique()
+                        .HasFilter("stopped_at IS NULL");
+
+                    b.HasIndex("Token")
+                        .IsUnique();
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("plan_shares", (string)null);
+                });
+
             modelBuilder.Entity("GymBro.Api.Data.Profile", b =>
                 {
                     b.Property<string>("UserId")
@@ -2370,6 +2414,10 @@ namespace GymBro.Api.Data.Migrations
                         .HasColumnType("text")
                         .HasColumnName("return_undo");
 
+                    b.Property<Guid?>("ShareId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("share_id");
+
                     b.Property<string>("Source")
                         .IsRequired()
                         .ValueGeneratedOnAdd()
@@ -2425,6 +2473,8 @@ namespace GymBro.Api.Data.Migrations
                         .HasColumnName("workouts");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("ShareId");
 
                     b.HasIndex("UserId", "Kind")
                         .IsUnique()
@@ -2957,6 +3007,15 @@ namespace GymBro.Api.Data.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("GymBro.Api.Data.PlanShare", b =>
+                {
+                    b.HasOne("GymBro.Api.Data.TrainingPlan", null)
+                        .WithMany()
+                        .HasForeignKey("PlanId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("GymBro.Api.Data.Profile", b =>
                 {
                     b.HasOne("GymBro.Api.Data.AppUser", null)
@@ -3032,6 +3091,11 @@ namespace GymBro.Api.Data.Migrations
 
             modelBuilder.Entity("GymBro.Api.Data.TrainingPlan", b =>
                 {
+                    b.HasOne("GymBro.Api.Data.PlanShare", null)
+                        .WithMany()
+                        .HasForeignKey("ShareId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.HasOne("GymBro.Api.Data.AppUser", null)
                         .WithMany()
                         .HasForeignKey("UserId")

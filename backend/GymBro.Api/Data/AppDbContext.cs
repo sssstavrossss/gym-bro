@@ -59,6 +59,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
 
     public DbSet<LifeEvent> LifeEvents => Set<LifeEvent>();
 
+    public DbSet<PlanShare> PlanShares => Set<PlanShare>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         var user = modelBuilder.Entity<AppUser>();
@@ -749,6 +751,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
         plan.Property(p => p.Source).HasColumnName("source").HasMaxLength(16).HasDefaultValue("built");
         plan.Property(p => p.SourcePlanId).HasColumnName("source_plan_id");
         plan.Property(p => p.LibraryId).HasColumnName("library_id").HasMaxLength(64);
+        plan.Property(p => p.ShareId).HasColumnName("share_id");
         plan.Property(p => p.Status).HasColumnName("status").HasMaxLength(16).HasDefaultValue("active");
         plan.Property(p => p.EndedOn).HasColumnName("ended_on");
         plan.Property(p => p.EndReason).HasColumnName("end_reason").HasMaxLength(16);
@@ -828,5 +831,23 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
         life.Property(e => e.CreatedAt).HasColumnName("created_at");
         life.Property(e => e.UpdatedAt).HasColumnName("updated_at");
         life.HasIndex(e => new { e.UserId, e.FromDate });
+
+        // Share links (docs/training.md → Sharing a plan): the plan's go with it; plans started from one keep going.
+        var share = modelBuilder.Entity<PlanShare>();
+        share.ToTable("plan_shares");
+        share.HasKey(e => e.Id);
+        share.Property(e => e.Id).HasColumnName("id").ValueGeneratedNever();
+        share.Property(e => e.Token).HasColumnName("token").HasMaxLength(16);
+        share.Property(e => e.UserId).HasColumnName("user_id").HasMaxLength(64);
+        share.Property(e => e.PlanId).HasColumnName("plan_id");
+        share.Property(e => e.CreatedAt).HasColumnName("created_at");
+        share.Property(e => e.StoppedAt).HasColumnName("stopped_at");
+        share.HasIndex(e => e.Token).IsUnique();
+        // One live link per plan.
+        share.HasIndex(e => e.PlanId).IsUnique().HasFilter("stopped_at IS NULL");
+        share.HasIndex(e => e.UserId);
+        share.HasOne<TrainingPlan>().WithMany().HasForeignKey(e => e.PlanId).OnDelete(DeleteBehavior.Cascade);
+        plan.HasOne<PlanShare>().WithMany().HasForeignKey(p => p.ShareId).OnDelete(DeleteBehavior.SetNull);
+        plan.HasIndex(p => p.ShareId);
     }
 }

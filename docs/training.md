@@ -278,6 +278,22 @@ A written Cardio plan follows its weeks: each session is that week's run. Mocked
 - **Edit plan keeps the weeks.** A workout kept at its usual time keeps them, and a new one takes them from one of the same name and time; a workout given its own time (or exercises) stops following them. A change of days is fine.
 - **Only written plans have weeks**, for now. A run/walk timer (a cue for each change, screen locked) needs the native app and is an idea issue.
 
+### Sharing a plan (step C2, agreed 2026-12-17)
+
+A plan can be sent to a friend as a link, or copied as text. Signed-in people only, for now (coaches and outside viewers are idea #355). Mocked as `/mock-share`, approved 2026-12-17 with all twelve recommendations:
+
+- **Share sits by × on the plan's sheet**, for the running plan and a past one: Send a link, Copy as text, and Stop the link once there is one. The menu's heading says what goes and that your weights, history and notes stay yours. Library pages have Share too: their link just opens that page, fitted to whoever opens it, and nothing is kept for it.
+- **One link per plan**, made the first time (`plan_shares`, migration `20261221090000_AddPlanShares`), the same after. Its code is 12 random letters and digits (no look-alikes), not the plan's id. Send a link opens the phone's share sheet; on a computer it copies the link.
+- **The link follows the plan.** It opens the plan as it is now; a past plan shares as it ended. A plan started from it is the opener's own and never changes when the sharer's does.
+- **What goes:** the name, kind, goal, what it logs, the workouts in order (sets, reps, holds, distances, rests, supersets, circuits and their clocks), the days, minutes, the lighter week and the priorities. Sets are an ordinary week's as made: an exercise a priority brought in goes and the rests are as made, because the priorities travel and grow the new plan again. Warm-ups and cool-downs follow the opener's own switches, as every plan does. **Never:** weights, history, notes, effort, reviews, life events, Your training (kit, Go easy on, experience), versions, or the sharer's name.
+- **A library plan never changed by hand shares as written** (`library` on the shared view), on the sharer's days, so it's fitted from the original and keeps its weeks and what comes next. Once a workout is edited or swaps are kept, it's the sharer's own and shares as it is.
+- **Opening a link** shows the library's page for a plan, fitted to you the same way (`PlanLibrary.Fit` with the plan's own workouts): How it works, your days (the sharer's if free), the workouts fitted, every change listed, and Use this plan with Undo. It starts as Use this plan from the library does, as `source` `shared` with the link it came from (`share_id`), and its history starts "Started from a shared plan". A built plan is named by its split; its copy is your own split and keeps that name.
+- **Signed out**, the sign-in page says the plan opens after sign-in (and setup, for someone new). Nothing of the plan shows before.
+- **Stop the link** any time, with Undo: it stops opening, and plans already started from it stay. Deleting a plan stops its link; a new link after a stop is a new code. The menu shows when the link was made and how many started from it, a number, never names.
+- **Copy as text** is plain lines for any chat, made on the phone: nothing is kept and no link is made. The link goes last when there is one. C3's paste import reads it back.
+- **Edge cases:** a stopped link says so and offers Explore plans; your own link opens your plan; a link you started from says when, with Open your plan.
+- **Safety:** opening a link is the one place the app reads another person's data: by the link's code, signed in, and it returns only the plan as above.
+
 ## Workout numbers (agreed 2026-12-03)
 
 The numbers behind #257 (strength, 1RM, totals), #260 (a richer Workout done) and a new Home card. They are built in steps, each on the last: (1) the numbers, (2) an exercise page, (3) Workout done, (4) the Home card. Step 1 has no screens of its own.
