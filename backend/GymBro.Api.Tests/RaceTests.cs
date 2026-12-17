@@ -77,6 +77,21 @@ public sealed class RaceRulesTests
         Assert.False(windows.Single(window => window.Id == later.Id).Nested);
     }
 
+    [Fact]
+    public void Of_two_races_close_together_only_one_just_races()
+    {
+        // A 5K two days after a 10K is in the 10K's easy days and the 10K in the 5K's taper: the 5K just races.
+        var tenK = Race(Sunday, RaceTypes.TenK);
+        var fiveK = Race(Sunday.AddDays(2), RaceTypes.FiveK);
+        var windows = Races.Windows([fiveK, tenK], Settings);
+        Assert.False(windows.Single(window => window.Id == tenK.Id).Nested);
+        Assert.True(windows.Single(window => window.Id == fiveK.Id).Nested);
+        // Didn't race the 10K: no easy days, so the 5K tapers and the 10K, in its taper, just races.
+        var off = Races.Windows([fiveK, Race(Sunday, RaceTypes.TenK, answer: RaceResults.Skipped) with { Id = tenK.Id }], Settings);
+        Assert.True(off.Single(window => window.Id == tenK.Id).Nested);
+        Assert.False(off.Single(window => window.Id == fiveK.Id).Nested);
+    }
+
     [Theory]
     // Race day: every plan.
     [InlineData("2027-01-10", PlanKinds.Gym, true)]

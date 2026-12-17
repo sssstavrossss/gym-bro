@@ -188,17 +188,24 @@ public static class Races
 
     /// <summary>
     /// Every race's days, by date. A race whose day falls in another's own taper or easy days is nested: it just
-    /// races. Each is first laid out on its own, so two races close together can both be nested.
+    /// races. Of two close together only one is: the later one when it's in the earlier one's easy days, else the
+    /// earlier one when it's in the later one's taper (a race on the way to a bigger one). Each is first laid out on
+    /// its own.
     /// </summary>
     public static IReadOnlyList<RaceWindow> Windows(IEnumerable<LifeEntry> events, RaceSettings settings)
     {
         var races = events.Where(entry => entry.Kind == LifeKinds.Race).OrderBy(entry => entry.From).ToList();
         var own = races.Select(race => Own(race, settings)).ToList();
         return [.. own.Select(window =>
-            own.Any(other => other.Id != window.Id && other.TaperFrom <= window.Day && window.Day <= other.EasyTo)
+            own.Any(other => other.Id != window.Id && Nests(other, window))
                 ? window with { Nested = true, TaperFrom = null, WeekFrom = null, LegsFrom = null }
                 : window)];
     }
+
+    /// <summary>Whether <paramref name="other"/>'s own days make <paramref name="window"/> just race.</summary>
+    private static bool Nests(RaceWindow other, RaceWindow window) =>
+        (other.Day < window.Day && window.Day <= other.EasyTo)
+        || (window.Day < other.Day && other.TaperFrom <= window.Day && window.EasyTo < other.Day);
 
     private static RaceWindow Own(LifeEntry race, RaceSettings settings)
     {
