@@ -4,15 +4,16 @@ using Microsoft.EntityFrameworkCore;
 
 namespace GymBro.Api.Training;
 
-/// <summary>The kinds of life event. "sick" is Not 100% on screen.</summary>
+/// <summary>The kinds of life event. "sick" is Not 100% on screen. A race is one day (docs/training.md → Race day).</summary>
 public static class LifeKinds
 {
     public const string Away = "away";
     public const string Sick = "sick";
     public const string Sore = "sore";
     public const string Busy = "busy";
+    public const string Race = "race";
 
-    public static readonly IReadOnlyList<string> All = [Away, Sick, Sore, Busy];
+    public static readonly IReadOnlyList<string> All = [Away, Sick, Sore, Busy, Race];
 
     /// <summary>What the person reads for a kind, in messages.</summary>
     public static string Label(string kind) => kind switch
@@ -20,11 +21,12 @@ public static class LifeKinds
         Away => "Away",
         Sick => "Not 100%",
         Sore => "Sore or hurt",
+        Race => "Race",
         _ => "Busy",
     };
 }
 
-/// <summary>How an event goes: each kind has two ways, but Sore or hurt has none.</summary>
+/// <summary>How an event goes: each kind has two ways, but Sore or hurt has none, and a race's is its type (<see cref="RaceTypes"/>).</summary>
 public static class LifeModes
 {
     /// <summary>Away with no training: every plan waits.</summary>
@@ -50,6 +52,7 @@ public static class LifeModes
         LifeKinds.Away => [None, Kit],
         LifeKinds.Sick => [Lighter, Rest],
         LifeKinds.Busy => [Short, Fewer],
+        LifeKinds.Race => RaceTypes.All,
         _ => [],
     };
 }
@@ -64,7 +67,11 @@ public static class LifeAnswers
     public static readonly IReadOnlyList<string> All = [Yes, More, Keep];
 }
 
-/// <summary>A life event as the app reads it. <see cref="PlanDays"/> is Busy with fewer days: each plan's days that week.</summary>
+/// <summary>
+/// A life event as the app reads it. <see cref="PlanDays"/> is Busy with fewer days: each plan's days that week. A race
+/// has its type in <see cref="Mode"/>, an optional <see cref="Name"/>, how it went in <see cref="Answer"/>
+/// (<see cref="RaceResults"/>) and the time it took in <see cref="Seconds"/>.
+/// </summary>
 public sealed record LifeEntry(
     Guid Id,
     string Kind,
@@ -76,11 +83,13 @@ public sealed record LifeEntry(
     IReadOnlyList<string> Joints,
     IReadOnlyDictionary<Guid, int> PlanDays,
     string? Answer,
-    string? Note)
+    string? Note,
+    string? Name = null,
+    int? Seconds = null)
 {
     public static LifeEntry Of(LifeEvent row) => new(
         row.Id, row.Kind, row.FromDate, row.ToDate, row.Mode, row.Equipment, row.Minutes, row.Joints,
-        LifeEvents.ParseDays(row.PlanDays), row.Answer, row.Note);
+        LifeEvents.ParseDays(row.PlanDays), row.Answer, row.Note, row.Name, row.Seconds);
 
     /// <summary>The plans wait on its days: Away with no training, or Not 100% resting.</summary>
     public bool Waits => (Kind == LifeKinds.Away && Mode == LifeModes.None) || (Kind == LifeKinds.Sick && Mode == LifeModes.Rest);
@@ -111,7 +120,18 @@ public sealed class LifeRequest
     /// <summary>Busy with fewer days: each running plan's days that week.</summary>
     public Dictionary<Guid, int>? PlanDays { get; set; }
 
+    /// <summary>A race's name ("Berlin"), optional.</summary>
+    public string? Name { get; set; }
+
     public string? Note { get; set; }
+}
+
+/// <summary>How a race went, as the app sends it: raced (with a time or not), didn't race, or null to take it back.</summary>
+public sealed class RaceResultRequest
+{
+    public string? Result { get; set; }
+
+    public int? Seconds { get; set; }
 }
 
 /// <summary>
@@ -122,7 +142,7 @@ public sealed class LifeRequest
 /// </summary>
 public static class LifeEvents
 {
-    public const string BadKind = "Pick away, sick, sore or busy.";
+    public const string BadKind = "Pick away, sick, sore, busy or race.";
     public const string BadDates = "Give a first and a last day, the last on or after the first.";
     public const string BadMode = "Pick how it goes.";
     public const string NeedKit = "Pick what's there: at least one kind of kit.";
@@ -132,6 +152,15 @@ public static class LifeEvents
     public const string BadAnswer = "Answer yes, more or keep.";
     public const string NotSore = "Only Sore or hurt is asked how it went.";
     public const string NotBegun = "It hasn't begun: change it or cancel it instead.";
+    public const string OneDay = "A race is one day.";
+    public const string NotRace = "Only a race has a time.";
+    public const string BadResult = "Say raced or skipped, or nothing to take it back.";
+    public const string NotRaceDay = "Log a race on its day or after.";
+
+    public static string NameTooLong(RaceSettings settings) => $"Keep the name to {settings.NameMax} characters.";
+
+    public static string BadSeconds(RaceSettings settings) =>
+        $"A race time is {settings.MinSeconds / 60} minute to {settings.MaxSeconds / 3600} hours.";
 
     public static string TooLong(string kind, int days) => $"{LifeKinds.Label(kind)} runs {days} days at most.";
 
@@ -160,6 +189,11 @@ public static class LifeEvents
         if (request.From is not { } from || request.To is not { } to || to < from)
         {
             return (null, BadDates);
+        }
+
+        if (kind == LifeKinds.Race && to != from)
+        {
+            return (null, OneDay);
         }
 
         if (from < today.AddDays(-settings.PastDays))
@@ -236,13 +270,24 @@ public static class LifeEvents
             days = fewer.ToDictionary(plan => plan.Key, plan => asked[plan.Key]);
         }
 
+        string? name = null;
+        if (kind == LifeKinds.Race)
+        {
+            var race = TrainingNumbers.Current.Race;
+            name = string.IsNullOrWhiteSpace(request.Name) ? null : request.Name.Trim();
+            if (name is not null && name.Length > race.NameMax)
+            {
+                return (null, NameTooLong(race));
+            }
+        }
+
         var note = string.IsNullOrWhiteSpace(request.Note) ? null : request.Note.Trim();
         if (note is not null && note.Length > settings.NoteMax)
         {
             return (null, NoteTooLong(settings));
         }
 
-        return (new LifeEntry(id ?? Guid.NewGuid(), kind, from, to, mode, equipment, minutes, joints, days, null, note), null);
+        return (new LifeEntry(id ?? Guid.NewGuid(), kind, from, to, mode, equipment, minutes, joints, days, null, note, name), null);
     }
 
     /// <summary>One of each kind at a time: true when <paramref name="entry"/> shares a day with another of its kind.</summary>
@@ -297,8 +342,50 @@ public static class LifeEvents
         return (new LifeAnswered(to, given, entry.Joints), null);
     }
 
+    /// <summary>
+    /// How a race went (docs/training.md → Race day): raced, with a time or without, or didn't race; null takes it
+    /// back. Only on its day or after. Didn't race keeps no time.
+    /// </summary>
+    public static (string? Result, int? Seconds, string? Error) RaceResult(LifeEntry entry, RaceResultRequest request, DateOnly today, RaceSettings settings)
+    {
+        if (entry.Kind != LifeKinds.Race)
+        {
+            return (null, null, NotRace);
+        }
+
+        var result = request.Result?.Trim();
+        if (result is null)
+        {
+            return (null, null, null);
+        }
+
+        if (!RaceResults.All.Contains(result))
+        {
+            return (null, null, BadResult);
+        }
+
+        if (today < entry.From)
+        {
+            return (null, null, NotRaceDay);
+        }
+
+        if (result == RaceResults.Skipped)
+        {
+            return (result, null, null);
+        }
+
+        if (request.Seconds is { } seconds && (seconds < settings.MinSeconds || seconds > settings.MaxSeconds))
+        {
+            return (null, null, BadSeconds(settings));
+        }
+
+        return (result, request.Seconds, null);
+    }
+
     public static void Apply(LifeEntry entry, LifeEvent row)
     {
+        // A race keeps how it went while its day stays: a new name, type or note changes no result.
+        var keepResult = entry.Kind == LifeKinds.Race && row.Kind == LifeKinds.Race && row.FromDate == entry.From;
         row.Kind = entry.Kind;
         row.FromDate = entry.From;
         row.ToDate = entry.To;
@@ -308,8 +395,15 @@ public static class LifeEvents
         row.Joints = [.. entry.Joints];
         row.PlanDays = [.. entry.PlanDays.Select(pair => $"{pair.Key}={pair.Value.ToString(CultureInfo.InvariantCulture)}")];
         row.Note = entry.Note;
+        row.Name = entry.Name;
+        if (keepResult)
+        {
+            return;
+        }
+
         // Saved again (Change, or Undo of Better now or an answer), a Sore or hurt asks again on its last day.
         row.Answer = null;
+        row.Seconds = null;
     }
 
     /// <summary>"plan-id=2" pairs, as stored; a pair that doesn't read is left out.</summary>
@@ -331,10 +425,13 @@ public static class LifeEvents
 
 /// <summary>
 /// The person's life events as the counting reads them: which days the plans wait, how many days a plan keeps in a
-/// Busy week, and how much of a break was told about. <see cref="None"/> changes nothing.
+/// Busy week, how much of a break was told about, and the days around a race a review leaves out.
+/// <see cref="None"/> changes nothing.
 /// </summary>
 public sealed class LifeCalendar(IEnumerable<LifeEntry> events)
 {
+    private IReadOnlyList<RaceWindow>? races;
+
     public static readonly LifeCalendar None = new([]);
 
     /// <summary>The person's life events, every one: a few a year.</summary>
@@ -343,8 +440,22 @@ public sealed class LifeCalendar(IEnumerable<LifeEntry> events)
 
     public IReadOnlyList<LifeEntry> Events { get; } = [.. events];
 
-    /// <summary>The plans wait on this day (<see cref="LifeEntry.Waits"/>): it isn't one of their days.</summary>
-    public bool Waits(DateOnly day) => Events.Any(entry => entry.Waits && entry.Covers(day));
+    /// <summary>Every race's days (<see cref="Races.Windows"/>), by date.</summary>
+    public IReadOnlyList<RaceWindow> RaceDays => races ??= Races.Windows(Events, TrainingNumbers.Current.Race);
+
+    /// <summary>
+    /// The plans wait on this day (<see cref="LifeEntry.Waits"/>): it isn't one of their days. Around a race it
+    /// depends on the plan's <paramref name="kind"/> (<see cref="RaceWindow.Waits"/>); with none, the race day and
+    /// the day after.
+    /// </summary>
+    public bool Waits(DateOnly day, string? kind = null) =>
+        Events.Any(entry => entry.Waits && entry.Covers(day)) || RaceDays.Any(race => race.Waits(day, kind));
+
+    /// <summary>
+    /// A review leaves this day out (<see cref="RaceWindow.Quiet"/>): race week to the easy days' end for lifting,
+    /// the taper to the easy days' end for runs.
+    /// </summary>
+    public bool Quiet(DateOnly day, bool runs) => Races.Quiet(RaceDays, day, runs);
 
     /// <summary>The days <paramref name="planId"/> keeps in the week from <paramref name="weekStart"/>, when Busy with fewer days falls in it.</summary>
     public int? BusyDays(Guid? planId, DateOnly weekStart)
@@ -361,13 +472,17 @@ public sealed class LifeCalendar(IEnumerable<LifeEntry> events)
             .FirstOrDefault(days => days is not null);
     }
 
-    /// <summary>The days from <paramref name="from"/> to <paramref name="to"/> an Away or a Not 100% covers: a break the person told about.</summary>
+    /// <summary>
+    /// The days from <paramref name="from"/> to <paramref name="to"/> an Away or a Not 100% covers, or a race's from
+    /// its first day with no heavy legs to its easy days' end: a break the person told about.
+    /// </summary>
     public int Told(DateOnly from, DateOnly to)
     {
         var told = 0;
         for (var day = from; day <= to; day = day.AddDays(1))
         {
-            if (Events.Any(entry => entry.Kind is LifeKinds.Away or LifeKinds.Sick && entry.Covers(day)))
+            if (Events.Any(entry => entry.Kind is LifeKinds.Away or LifeKinds.Sick && entry.Covers(day))
+                || RaceDays.Any(race => race.NoLegsFrom <= day && day <= race.EasyTo))
             {
                 told++;
             }

@@ -101,7 +101,7 @@
     "restFloor": 60
   },
   "life": {
-    "maxDays": { "away": 365, "sick": 7, "sore": 28, "busy": 7 },
+    "maxDays": { "away": 365, "sick": 7, "sore": 28, "busy": 7, "race": 1 },
     "pastDays": 60,
     "aheadDays": 365,
     "noteMax": 280,
@@ -248,5 +248,29 @@
       "some": { "low": 10, "high": 14 },
       "experienced": { "low": 14, "high": 18 }
     }
+  },
+  "race": {
+    "_about": "Race day (docs/training.md → Plans side by side → Race day), a life event every running plan follows. By type (5k, 10k, half, marathon, hyrox, other): its distance in km (null for none), the taper's days before the race, the days before it with no heavy legs, and the easy days after it. A Cardio plan's runs in the taper step down from taperFrom of their length at its first day to taperTo two days out, by the day; intervals keep their pace and lose repeats; the day before, a run is dayBeforeMinutes easy; in the easy days, every run is easy at easyShare. Gym and Hybrid plans lift at half the sets (weights kept) in race week, the weekDays to the race; it's the block's lighter week, a new block after, when that's due within earlyWithin weeks. Heavy-legs workouts are left out from the race's legs days to the easy days' end, and after a type in backLighter the first one back within backDays of them is lighter (life.lighterSets and life.lighterRir). Every plan waits on the race day and the day after (Mobility only on the race day); Gym and Hybrid wait the day before. A race inside another race's taper or easy days has no taper, race week or legs days of its own. The time is minSeconds to maxSeconds; a name up to nameMax characters. Runs round to roundMinutes, at least minMinutes.",
+    "types": {
+      "5k": { "km": 5, "taper": 7, "legs": 3, "easy": 2 },
+      "10k": { "km": 10, "taper": 10, "legs": 4, "easy": 3 },
+      "half": { "km": 21.0975, "taper": 14, "legs": 5, "easy": 5 },
+      "marathon": { "km": 42.195, "taper": 21, "legs": 7, "easy": 10 },
+      "hyrox": { "km": null, "taper": 10, "legs": 4, "easy": 4 },
+      "other": { "km": null, "taper": 7, "legs": 3, "easy": 3 }
+    },
+    "taperFrom": 0.8,
+    "taperTo": 0.5,
+    "dayBeforeMinutes": 15,
+    "easyShare": 0.5,
+    "weekDays": 7,
+    "earlyWithin": 2,
+    "backLighter": ["half", "marathon", "hyrox"],
+    "backDays": 14,
+    "nameMax": 60,
+    "minSeconds": 60,
+    "maxSeconds": 36000,
+    "roundMinutes": 5,
+    "minMinutes": 10
   }
 }

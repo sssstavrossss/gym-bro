@@ -833,6 +833,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
         life.Property(e => e.PlanDays).HasColumnName("plan_days").HasColumnType("text[]");
         life.Property(e => e.Answer).HasColumnName("answer").HasMaxLength(16);
         life.Property(e => e.Note).HasColumnName("note").HasMaxLength(280);
+        life.Property(e => e.Name).HasColumnName("name").HasMaxLength(60);
+        life.Property(e => e.Seconds).HasColumnName("seconds");
         life.Property(e => e.CreatedAt).HasColumnName("created_at");
         life.Property(e => e.UpdatedAt).HasColumnName("updated_at");
         life.HasIndex(e => new { e.UserId, e.FromDate });

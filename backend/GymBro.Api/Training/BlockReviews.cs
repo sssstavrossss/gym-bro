@@ -15,12 +15,13 @@ public static class ReviewEvents
     public const string Review = "review";
 }
 
-/// <summary>A plan's workouts, versions, lighter weeks and reviews: what its blocks are read from.</summary>
+/// <summary>A plan's workouts, versions, lighter weeks and reviews, and the person's races: what its blocks are read from.</summary>
 public sealed record PlanBlocks(
     IReadOnlyList<ReviewSession> Sessions,
     IReadOnlyDictionary<int, PlanContent> Versions,
     IReadOnlyList<int> LighterFrom,
-    IReadOnlyDictionary<int, int?> Answers);
+    IReadOnlyDictionary<int, int?> Answers,
+    IReadOnlyList<RaceWindow>? Races = null);
 
 /// <summary>
 /// A block (or a Cardio or Mobility plan's six weeks) whose review Up next offers: over, not opened yet, and ended
@@ -66,7 +67,8 @@ public static class BlockReviews
             events
                 .Where(row => row.Kind == ReviewEvents.Review && row.Position is not null)
                 .GroupBy(row => row.Position!.Value)
-                .ToDictionary(group => group.Key, group => int.TryParse(group.First().Detail, out var answer) ? answer : (int?)null));
+                .ToDictionary(group => group.Key, group => int.TryParse(group.First().Detail, out var answer) ? answer : (int?)null),
+            (await LifeCalendar.ReadAsync(db, plan.UserId, cancellationToken)).RaceDays);
     }
 
     /// <summary>A block's shape: the version its workouts were done in (the latest of them), else the plan as it is.</summary>
@@ -79,7 +81,7 @@ public static class BlockReviews
     }
 
     public static BlockFacts? FactsOf(TrainingPlan plan, PlanBlocks data, int block, DateOnly today) =>
-        BlockReview.Facts(block, data.Sessions, ShapeOf(plan, data, block), data.LighterFrom, plan.Status == PlanStatuses.Ended, today, TrainingNumbers.Current);
+        BlockReview.Facts(block, data.Sessions, ShapeOf(plan, data, block), data.LighterFrom, plan.Status == PlanStatuses.Ended, today, TrainingNumbers.Current, data.Races);
 
     /// <summary>Every block's facts, first block first.</summary>
     public static IReadOnlyList<BlockFacts> AllFacts(TrainingPlan plan, PlanBlocks data, DateOnly today) =>
@@ -217,7 +219,8 @@ public static class BlockReviews
                         Growth.StepWeeks(data.Answers.GetValueOrDefault(facts.Block - 1), numbers.Priorities),
                         followDiet ? Growth.DietOf(bodyData.Phases, BlockRows(data.Sessions, facts.Block), facts.To) : null,
                         numbers.Priorities).Steps,
-                    others);
+                    others,
+                    data.Races);
                 return BlockReview.Review(input, plan.Id, plan.Name, plan.Split, numbers, library, MeasureOf);
             }),
         ];
@@ -322,10 +325,10 @@ public static class BlockReviews
 
     /// <summary>
     /// A Cardio or Mobility plan's periods that have begun. Planned days are the plan's days as they are now, less the
-    /// days life made the plans wait (Life events).
+    /// days life made the plans wait (Life events, Race day).
     /// </summary>
     public static async Task<IReadOnlyList<PeriodFacts>> PeriodsAsync(AppDbContext db, TrainingPlan plan, IReadOnlyList<PeriodSession> sessions, DateOnly today, CancellationToken cancellationToken) =>
-        PeriodReview.All(plan.StartDate, plan.EndedOn, plan.Weekdays, sessions, today, TrainingNumbers.Current, await LifeCalendar.ReadAsync(db, plan.UserId, cancellationToken), plan.Id);
+        PeriodReview.All(plan.StartDate, plan.EndedOn, plan.Weekdays, sessions, today, TrainingNumbers.Current, await LifeCalendar.ReadAsync(db, plan.UserId, cancellationToken), plan.Id, plan.Kind);
 
     /// <summary>A period has a review once it's over with a workout done in it: six weeks of nothing has nothing to show.</summary>
     public static bool Reviewable(PeriodFacts facts) => facts.Over && facts.Done > 0;

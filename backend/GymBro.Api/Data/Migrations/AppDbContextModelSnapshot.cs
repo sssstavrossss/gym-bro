@@ -970,6 +970,11 @@ namespace GymBro.Api.Data.Migrations
                         .HasColumnType("character varying(16)")
                         .HasColumnName("mode");
 
+                    b.Property<string>("Name")
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("name");
+
                     b.Property<string>("Note")
                         .HasMaxLength(280)
                         .HasColumnType("character varying(280)")
@@ -979,6 +984,10 @@ namespace GymBro.Api.Data.Migrations
                         .IsRequired()
                         .HasColumnType("text[]")
                         .HasColumnName("plan_days");
+
+                    b.Property<int?>("Seconds")
+                        .HasColumnType("integer")
+                        .HasColumnName("seconds");
 
                     b.Property<DateOnly>("ToDate")
                         .HasColumnType("date")
