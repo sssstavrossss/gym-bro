@@ -132,6 +132,17 @@ public static class BlockReviews
 
         var bodyData = await BodyAsync(db, userId, from, to, today, cancellationToken);
 
+        // Other plans' sets on the same days (Sets counted across plans): ticked off, not warm-ups.
+        var others = (await db.WorkoutSets.AsNoTracking()
+            .Where(set => set.UserId == userId && set.DoneAt != null && set.Type != SetTypes.Warmup)
+            .Join(
+                db.WorkoutSessions.Where(row => row.UserId == userId && row.Status == WorkoutStatuses.Done && row.PlanId != null && row.PlanId != plan.Id
+                    && row.LocalDate >= from && row.LocalDate <= to),
+                set => set.SessionId, row => row.Id, (set, row) => new { PlanId = row.PlanId!.Value, row.LocalDate, set.ExerciseId, set.Type })
+            .ToListAsync(cancellationToken))
+            .Select(row => new OtherSet(row.PlanId, row.LocalDate, row.ExerciseId, row.Type))
+            .ToList();
+
         // A Hybrid circuit's score: its time, and the rounds of its busiest exercise.
         var circuits = new Dictionary<Guid, CircuitScore>();
         if (plan.Kind == PlanKinds.Hybrid)
@@ -205,7 +216,8 @@ public static class BlockReviews
                     Growth.DietSteps(
                         Growth.StepWeeks(data.Answers.GetValueOrDefault(facts.Block - 1), numbers.Priorities),
                         followDiet ? Growth.DietOf(bodyData.Phases, BlockRows(data.Sessions, facts.Block), facts.To) : null,
-                        numbers.Priorities).Steps);
+                        numbers.Priorities).Steps,
+                    others);
                 return BlockReview.Review(input, plan.Id, plan.Name, plan.Split, numbers, library, MeasureOf);
             }),
         ];

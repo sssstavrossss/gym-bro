@@ -13,13 +13,15 @@ public sealed record MuscleSets(string Muscle, decimal Sets, decimal Direct, dec
 /// <summary>Sets per muscle for Progress → Strength's This week (docs/training.md, phase 4).</summary>
 public static class MuscleVolume
 {
-    /// <summary>About 8–10 for new, 10–14 for some experience (also with no plan), 14–18 for experienced.</summary>
-    public static VolumeTarget TargetFor(string? experience) => experience switch
+    /// <summary>
+    /// The aim for an experience from <c>volume.aims</c>: about 8–10 for new, 10–14 for some experience (also with no
+    /// plan, or one not listed), 14–18 for experienced.
+    /// </summary>
+    public static VolumeTarget TargetFor(string? experience, VolumeSettings? settings = null)
     {
-        Experience.New => new VolumeTarget(8, 10),
-        Experience.Experienced => new VolumeTarget(14, 18),
-        _ => new VolumeTarget(10, 14),
-    };
+        var aims = (settings ?? TrainingNumbers.Current.Volume).Aims;
+        return experience is not null && aims.TryGetValue(experience, out var aim) ? aim : aims[Experience.Some];
+    }
 
     /// <summary>
     /// Counts each set (warm-ups already left out) against its exercise's main and helping muscles. Cardio and

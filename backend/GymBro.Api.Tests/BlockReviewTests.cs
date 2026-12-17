@@ -239,6 +239,27 @@ public sealed class BlockReviewRulesTests
         Assert.Equal(ReviewTips.UnderAim, review.Tip?.Kind);
         Assert.Equal(Bench, review.Tip?.ExerciseId);
     }
+
+    [Fact]
+    public void Another_plans_sets_count_toward_sets_a_week_over_the_working_weeks()
+    {
+        var sessions = Block(1, 6);
+        var sets = Sets(sessions, (lift, week) => week == 6 ? 50 : 100 + (week - 1) * 5m, benchSets: 1);
+        // Another plan's bench on each Saturday: 4 working sets and a warm-up. Weeks 1–5 count (20 sets over 5 weeks,
+        // 4 a week); the lighter week's and the warm-ups don't.
+        var other = Guid.NewGuid();
+        var others = Enumerable.Range(0, 6)
+            .SelectMany(week => Enumerable.Repeat(SetTypes.Working, 4).Append(SetTypes.Warmup)
+                .Select(type => new OtherSet(other, Monday.AddDays(week * 7 + 5), Bench, type)))
+            .ToList();
+        var review = Review(Input(sessions, sets) with { Others = others });
+        var chest = review.Muscles.Single(muscle => muscle.Muscle == "chest");
+        Assert.Equal(6m, chest.Sets);
+        Assert.Equal([other], review.With);
+
+        // With none, the review is the plan's alone.
+        Assert.Null(Review(Input(sessions, sets)).With);
+    }
 }
 
 [Collection(ApiCollection.Name)]
@@ -300,9 +321,13 @@ public sealed class BlockReviewEndpointTests(ApiFactory factory)
         var perWeek = 4;
         var blockWeeks = made.GetProperty("blockWeeks").GetInt32();
 
+        // A Hyrox plan beside it: its Strength workout on Wednesday of week 2 counts toward the review's sets a week.
+        var hyrox = await (await client.PostAsJsonAsync("/api/plans/library/hyrox-3", new { weekdays = new[] { 2, 5, 6 } })).Content.ReadFromJsonAsync<JsonElement>();
+
         // The whole first block but its last workout, logged by Friday of week 6: lifts climb each week, one skipped.
         factory.Clock.UtcNow = new DateTimeOffset(Monday.AddDays(39).ToDateTime(new TimeOnly(8, 0)), TimeSpan.Zero);
         var places = perWeek * blockWeeks;
+        await Do(client, hyrox.GetProperty("workouts")[0], 0, Monday.AddDays(9), 40);
         for (var place = 0; place < places - 1; place++)
         {
             var week = place / perWeek;
@@ -330,6 +355,7 @@ public sealed class BlockReviewEndpointTests(ApiFactory factory)
         Assert.Equal(blockWeeks - 1, review.GetProperty("lastWorking").GetInt32());
         Assert.True(review.GetProperty("lifts").GetArrayLength() > 0);
         Assert.Equal(JsonValueKind.Null, review.GetProperty("answer").ValueKind);
+        Assert.Equal([hyrox.GetProperty("id").GetGuid()], review.GetProperty("with").EnumerateArray().Select(item => item.GetGuid()).ToArray());
 
         // History's block has the verdict, not seen yet.
         var block = (await client.GetFromJsonAsync<JsonElement>($"/api/plans/{id}/history")).GetProperty("blocks")[0];

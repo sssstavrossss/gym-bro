@@ -240,5 +240,13 @@
     "mainOptions": 1,
     "clashLines": 2,
     "maxChanges": 30
+  },
+  "volume": {
+    "_about": "Working sets per muscle a week to aim for, by experience (docs/training.md → Rules → Volume); with no plan, some. A set counts in full for a main muscle and half for a helping one. Plans side by side count each muscle's sets across plans the same way (docs/training.md → Plans side by side → Sets counted across plans): a muscle over the top makes the plan that gives way give sets up, never below priorities.keepSets a week for a muscle, and an exercise under priorities.minSets goes out.",
+    "aims": {
+      "new": { "low": 8, "high": 10 },
+      "some": { "low": 10, "high": 14 },
+      "experienced": { "low": 14, "high": 18 }
+    }
   }
 }
