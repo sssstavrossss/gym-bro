@@ -12,6 +12,7 @@ import type { Estimate, ExerciseRecords } from "./lib/records";
 import type { RecordKind } from "./lib/trainingNumbers";
 import type { LibraryPlan } from "./lib/library";
 import type { PlanShare, SharedPlan } from "./lib/share";
+import type { FromWorkouts, ImportDraft, ImportedPlan, ImportFit, PlanRead } from "./lib/imports";
 import type { LifeWorkout, Plan, PlanAnswers, PlanExercise, PlanPreview, PlanReturn } from "./lib/plan";
 import type { LifeBody, LifeEntry, SoreAnswer } from "./lib/life";
 import type { AnyReview } from "./lib/periodReview";
@@ -2154,6 +2155,87 @@ export async function postSharedPlan(token: string, weekdays: number[], name: st
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ weekdays, name }),
+  }));
+}
+
+/** Save for later from a link: kept under Imported, as it is now (the same one when saved before; 409 when full). */
+export async function postSharedSave(token: string, name: string): Promise<ImportedPlan> {
+  return jsonOrThrow<ImportedPlan>(await request(`/api/shared/${encodeURIComponent(token)}/save`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name }),
+  }));
+}
+
+// Importing a plan (docs/training.md → Importing a plan): read one, or make one from your workouts; keep it under Imported.
+
+/** What a read sends: the kind, and the plan's words, up to 4 photos of it, or one PDF (base64). */
+export interface PlanReadBody {
+  kind: string;
+  text: string;
+  photos?: { mediaType: string; data: string }[];
+  pdf?: { data: string } | null;
+}
+
+/** Read a plan: one of Describe's reads. 422 when there's no plan in it, 429 over the day's reads, 503 when Claude is away. */
+export async function postPlanRead(body: PlanReadBody): Promise<PlanRead> {
+  return jsonOrThrow<PlanRead>(await request("/api/plans/import/read", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  }));
+}
+
+/** A plan of this kind from the workouts you repeat, when there's enough to go on. */
+export async function getFromWorkouts(kind: string): Promise<FromWorkouts> {
+  return jsonOrThrow<FromWorkouts>(await request(`/api/plans/import/workouts?kind=${encodeURIComponent(kind)}`));
+}
+
+/** The check page's plan fitted again after a change. */
+export async function postImportFit(draft: ImportDraft, source: string): Promise<ImportFit> {
+  return jsonOrThrow<ImportFit>(await request("/api/plans/import/fit", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ draft, source }),
+  }));
+}
+
+/** Every plan kept under Imported, newest first, and how many can be kept. */
+export async function getImportedPlans(): Promise<{ plans: ImportedPlan[]; max: number }> {
+  return jsonOrThrow<{ plans: ImportedPlan[]; max: number }>(await request("/api/plans/imported"));
+}
+
+/** Keep a plan read or made under Imported, as checked (409 when the most are kept). */
+export async function postImportedPlan(draft: ImportDraft, source: string, photos: number | null): Promise<ImportedPlan> {
+  return jsonOrThrow<ImportedPlan>(await request("/api/plans/imported", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ draft, source, photos }),
+  }));
+}
+
+/** A kept plan changed on its page: its name, days and exercises. */
+export async function putImportedPlan(id: string, draft: ImportDraft, source: string): Promise<ImportedPlan> {
+  return jsonOrThrow<ImportedPlan>(await request(`/api/plans/imported/${encodeURIComponent(id)}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ draft, source }),
+  }));
+}
+
+/** Delete plan: it goes from Imported; a plan started from it carries on. */
+export async function deleteImportedPlan(id: string): Promise<void> {
+  const response = await request(`/api/plans/imported/${encodeURIComponent(id)}`, { method: "DELETE" });
+  if (response.status === 204) return;
+  await jsonOrThrow(response);
+}
+
+/** Use it now: a new plan of its kind from today, on these days; one of its kind ends. */
+export async function postImportedStart(id: string, weekdays: number[]): Promise<Plan> {
+  return shownPlan(await request(`/api/plans/imported/${encodeURIComponent(id)}/start`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ weekdays }),
   }));
 }
 

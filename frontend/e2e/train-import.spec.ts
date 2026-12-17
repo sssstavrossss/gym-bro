@@ -89,6 +89,8 @@ test("Import from Strong: match the rest, then the workouts count as done", asyn
   await sheet.locator("[data-import-send]").click();
   await expect(sheet).toBeHidden();
   await expect(page.locator(".toast").filter({ hasText: "Imported 2 workouts" })).toBeVisible();
+  // Its toast offers a plan made from them (docs/training.md → Importing a plan).
+  await expect(page.locator(".toast").filter({ hasText: "Imported 2 workouts" }).getByRole("button", { name: "Make a plan" })).toBeVisible();
   await expect(page.locator("[data-workout-history]")).toBeVisible();
   await expect(page.locator("[data-import-card]")).toContainText("Bring in workouts from Strong or Hevy");
 

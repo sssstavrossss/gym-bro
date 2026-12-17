@@ -6,7 +6,7 @@ import { blockTitle, historyWell, isPeriodKind } from "./blockReview";
 import type { LifeHistoryRow } from "./life";
 import type { RunWeekDone } from "./runWeeks";
 import type { PlanShare } from "./share";
-import { blockAt, goalLabel, planName, scratchKind, splitLabel, workoutChangeLines, workoutChanges, type PlanGoal, type PlanWorkout, type Split } from "./plan";
+import { blockAt, goalLabel, planName, scratchKind, splitLabel, takenPlan, workoutChangeLines, workoutChanges, type PlanGoal, type PlanWorkout, type Split } from "./plan";
 
 /** A version's whole plan, as saved (server `PlanContent`). */
 export interface PlanContent {
@@ -179,6 +179,15 @@ export function historyStats(history: PlanHistory, today: string): { value: stri
   ];
 }
 
+/** How a plan's history starts, by where it came from (server `PlanSources`). */
+const STARTED: Record<string, string> = {
+  again: "Started again",
+  library: "Started from the library",
+  shared: "Started from a shared plan",
+  imported: "Started from an imported plan",
+  workouts: "Started from your workouts",
+};
+
 const onOff = (label: string, on: boolean) => `${label} ${on ? "on" : "off"}`;
 const dayCount = (days: number) => plural(days, "day");
 
@@ -274,8 +283,8 @@ export function historyRows(
     const content = version.content;
     const base = { key: `v${version.number}`, date: dayMonth(version.fromDate), on: version.fromDate, version: version.number, used: usedBy(version.number), order: version.number };
     if (index === 0 || version.reason === "started") {
-      const title = history.source === "again" ? "Started again" : history.source === "library" ? "Started from the library" : history.source === "shared" ? "Started from a shared plan" : "Started";
-      const taken = history.source === "library" || history.source === "shared";
+      const title = STARTED[history.source] ?? "Started";
+      const taken = takenPlan(history.source);
       rows.push({ ...base, icon: "play", title, line: content ? planLine(content, taken) : "", rank: 9 });
       return;
     }

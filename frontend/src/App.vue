@@ -19,6 +19,7 @@ import ExerciseSheet from "./components/ExerciseSheet.vue";
 import ExercisesSheet from "./components/ExercisesSheet.vue";
 import PlanSheet from "./components/PlanSheet.vue";
 import PlansSheet from "./components/PlansSheet.vue";
+import PlanImportSheet from "./components/PlanImportSheet.vue";
 import ImportSheet from "./components/ImportSheet.vue";
 import TrainingSheet from "./components/TrainingSheet.vue";
 import PlanWorkoutSheet from "./components/PlanWorkoutSheet.vue";
@@ -213,6 +214,7 @@ function onKey(event: KeyboardEvent) {
     <NutrientSheet />
     <PlanSheet />
     <PlansSheet />
+    <PlanImportSheet />
     <ImportSheet />
     <PlanViewSheet />
     <PastPlansSheet />

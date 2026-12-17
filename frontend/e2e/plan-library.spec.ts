@@ -59,19 +59,19 @@ test("Pick a plan: one height for every kind, a written plan fitted to you, star
   const card = page.locator("[data-plan-card]");
   await expect.poll(() => planNames(card)).toEqual(["Full body"]);
 
-  // Add a plan keeps one height: Gym's three ways and Cardio's two take the same room.
+  // Add a plan keeps one height: Gym's four ways and Cardio's three take the same room.
   await card.locator("[data-plan-add]").click();
   const add = page.getByRole("dialog", { name: "Add a plan" });
   await settled(add);
   await add.getByRole("radio", { name: "Gym" }).click();
-  await expect(add.locator("[data-plan-add-way]")).toHaveCount(3);
+  await expect(add.locator("[data-plan-add-way]")).toHaveCount(4);
   await expect(add.locator('[data-plan-add-way="pick"]')).toContainText("5 written plans, fitted to your kit and time");
   const tall = await add.locator("[data-plan-add-sheet]").evaluate((el) => el.getBoundingClientRect().height);
   for (const kind of ["Hybrid", "Cardio", "Mobility"]) {
     await add.getByRole("radio", { name: kind }).click();
     expect(await add.locator("[data-plan-add-sheet]").evaluate((el) => el.getBoundingClientRect().height)).toBe(tall);
   }
-  await expect(add.locator("[data-plan-add-way]")).toHaveCount(2);
+  await expect(add.locator("[data-plan-add-way]")).toHaveCount(3);
   await add.getByRole("radio", { name: "Gym" }).click();
   await add.locator('[data-plan-add-way="pick"]').click();
 

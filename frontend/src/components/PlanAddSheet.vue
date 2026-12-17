@@ -4,15 +4,18 @@ import BottomSheet from "./BottomSheet.vue";
 import Icon from "./Icon.vue";
 import Segmented from "./Segmented.vue";
 import TrainBadge from "./TrainBadge.vue";
+import { importedOf, importWayLine, pickWithImports } from "../lib/imports";
 import { pickLine } from "../lib/library";
 import { addKindNote, kindName, kindOfPlan, planBadgeKind, PLAN_KIND_ORDER, scratchKind, type PlanKindId } from "../lib/plan";
 import { library, loadLibrary } from "../state/library";
+import { imported, loadImported } from "../state/imports";
 import { plan } from "../state/plan";
-import { closeSheet, openPlan, openPlans, openPlanScratch, ui } from "../ui";
+import { closeSheet, openPlan, openPlanImport, openPlans, openPlanScratch, ui } from "../ui";
 
 // Add a plan (docs/training.md → Cardio and Mobility plans, The plan library): what it's for first, then how. Gym and
 // Hybrid are built for you, picked from the library or started from scratch (Your own), in New plan as before;
-// Cardio and Mobility are picked from the library or start from scratch in their own short setup. Import comes later.
+// Cardio and Mobility are picked from the library or start from scratch in their own short setup. Every kind can be
+// imported (docs/training.md → Importing a plan): pasted, from photos or a PDF, or made from your workouts.
 const open = computed(() => ui.sheet === "plan-add");
 const KINDS = PLAN_KIND_ORDER.map((value) => ({ value, label: kindName(value) }));
 
@@ -22,23 +25,27 @@ let picked = false;
 watch(open, (shown) => {
   if (!shown) return;
   void loadLibrary();
+  void loadImported();
   if (picked) return;
   const running = new Set(plan.plans.map(kindOfPlan));
   kind.value = PLAN_KIND_ORDER.find((item) => !running.has(item)) ?? "gym";
 }, { immediate: true });
 watch(kind, () => { if (open.value) picked = true; });
 
-interface Way { id: "build" | "pick" | "own"; icon: string; title: string; line: string }
+interface Way { id: "build" | "pick" | "import" | "own"; icon: string; title: string; line: string }
 function waysOf(of: PlanKindId): Way[] {
-  const count = library.plans.filter((item) => item.kind === of).length;
-  const pick: Way = { id: "pick", icon: "list", title: "Pick a plan", line: pickLine(of, library.state === "ready" ? count : null) };
+  const count = library.state === "ready" ? library.plans.filter((item) => item.kind === of).length : null;
+  const mine = importedOf(imported.plans, of).length;
+  const pick: Way = { id: "pick", icon: "list", title: "Pick a plan", line: mine ? pickWithImports(count, mine) : pickLine(of, count) };
+  const bring: Way = { id: "import", icon: "download", title: "Import a plan", line: importWayLine(of) };
   if (scratchKind(of)) {
-    return [pick, { id: "own", icon: "plus", title: "Start from scratch", line: "Your days, a name and a usual time for each. No exercises needed" }];
+    return [pick, bring, { id: "own", icon: "plus", title: "Start from scratch", line: "Your days, a name and a usual time for each. No exercises needed" }];
   }
   const hybrid = of === "hybrid";
   return [
     { id: "build", icon: "layers", title: "Build it for me", line: hybrid ? "Hyrox: strength days and station days that build week by week" : "A few questions, then workouts that get harder week by week" },
     pick,
+    bring,
     { id: "own", icon: "plus", title: "Start from scratch", line: "Your days and workout names. Add exercises now or later" },
   ];
 }
@@ -50,6 +57,10 @@ function pick(way: Way["id"]) {
   const chosen = kind.value;
   if (way === "pick") {
     openPlans(chosen, "add");
+    return;
+  }
+  if (way === "import") {
+    openPlanImport(chosen, "add");
     return;
   }
   if (scratchKind(chosen)) {

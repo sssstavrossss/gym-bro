@@ -8,6 +8,7 @@ import ShareMenu from "./ShareMenu.vue";
 import TrainBadge from "./TrainBadge.vue";
 import { previewPlan } from "../api";
 import { dayMonth, todayInZone } from "../lib/dates";
+import { daysTag, emptyImported, fromLine, importedOf, importedRowLine, IMPORTED_LINE, OURS_LINE, PLANS_FILTERS, savedText, type PlansFilter } from "../lib/imports";
 import {
   BLOCK_WEEKS, builtSplits, dayNote, defaultDays, fitLimit, fitTitle, fittedWords, levelNote, libraryName, replacedName, rowLine, startDay, startText, thirdStat, youLine,
   type LibraryPlan,
@@ -20,17 +21,19 @@ import {
 import { longNote, minutesRange, weekRows } from "../lib/runWeeks";
 import { usingLine, withTraining } from "../lib/training";
 import { exercises, loadExercises } from "../state/exercises";
+import { imported, loadImported, saveShared } from "../state/imports";
 import { library, loadLibrary } from "../state/library";
 import { loadPastPlans, plan, planById, planDraft, startLibraryPlan, undoLibraryPlan } from "../state/plan";
 import { deviceTimeZone } from "../state/profile";
 import { copyAndSay, loadShared, sendAndSay, shared, startSharedPlan, unstartShared } from "../state/share";
 import { training, trainingSaves } from "../state/training";
-import { closeSheet, openPlan, openPlanAdd, openPlanView, openTraining, toast, toastError, ui } from "../ui";
+import { closeSheet, openImportedPlan, openPlan, openPlanAdd, openPlanImport, openPlanView, openTraining, toast, toastError, ui } from "../ui";
 
 // The plan library (docs/training.md → The plan library): written plans of a kind, each fitted to Your training on
 // its screen, then (from Explore) the splits built from your answers, with a week of each. From Explore → Plans, or
 // Add a plan → Pick a plan, where ‹ goes back. A shared plan's link opens its page here too, fitted to you
-// (docs/training.md → Sharing a plan).
+// (docs/training.md → Sharing a plan). Plans you imported are listed first, under Imported (docs/training.md →
+// Importing a plan); they open on the import's own page.
 const open = computed(() => ui.sheet === "plans");
 const KINDS = PLAN_KIND_ORDER.map((value) => ({ value, label: kindName(value) }));
 const kind = ref<PlanKindId>("gym");
@@ -48,6 +51,8 @@ const chosen = computed(() => (sharing.value ? sharedPage.value : library.plans.
 /** A split built from your answers, open on a week of it. */
 const built = ref<PlanKind | null>(null);
 const picked = ref<number[]>([]);
+/** Every plan, the library's, or the ones you imported. */
+const filter = ref<PlansFilter>("all");
 
 watch(open, (shown) => {
   if (!shown) return;
@@ -57,6 +62,9 @@ watch(open, (shown) => {
   menuAt.value = null;
   sharing.value = ui.plansShare;
   ui.plansShare = null;
+  filter.value = ui.plansFilter;
+  ui.plansFilter = "all";
+  void loadImported();
   if (sharing.value) void loadShared(sharing.value);
   // What next, after a plan's last week: straight to the plan it leads on to.
   const pick = ui.plansPick;
@@ -93,6 +101,12 @@ watch(kind, () => {
 const fromAdd = computed(() => ui.plansFrom === "add");
 const listed = computed(() => library.plans.filter((item) => item.kind === kind.value));
 const builtRows = computed(() => (fromAdd.value ? [] : builtSplits(kind.value)));
+const importedRows = computed(() => importedOf(imported.plans, kind.value));
+/** Imported comes first, in All only when there are any; Written by us after it. */
+const showImported = computed(() => filter.value === "imported" || (filter.value === "all" && importedRows.value.length > 0));
+const showOurs = computed(() => filter.value !== "imported");
+const empty = computed(() => emptyImported(kind.value));
+const importedFrom = (item: (typeof imported.plans)[number]) => fromLine(item, todayInZone(deviceTimeZone(), new Date(item.createdAt)), dayMonth);
 
 function openWritten(item: LibraryPlan) {
   chosenId.value = item.id;
@@ -165,6 +179,30 @@ async function useWritten() {
       else if (token) unstartShared(token);
     },
   });
+}
+
+/** Save for later, from a link: kept under Imported, which then shows. */
+const savingShared = ref(false);
+async function saveSharedPlan() {
+  const item = chosen.value;
+  const token = sharing.value;
+  if (!item || !token || savingShared.value) return;
+  savingShared.value = true;
+  const kept = await saveShared(token, item.name);
+  savingShared.value = false;
+  if (typeof kept === "string") {
+    toastError(kept);
+    return;
+  }
+  sharing.value = null;
+  kind.value = kept.kind;
+  filter.value = "imported";
+  toast(savedText(kept.name));
+}
+/** Saved from this link before: it's under Imported. */
+function openSavedShared() {
+  const id = shared.plan?.saved;
+  if (id && chosen.value) openImportedPlan(id, chosen.value.kind);
 }
 
 /** A shared plan you already started from its link: when, and your plan to open. */
@@ -260,9 +298,50 @@ function useBuilt() {
 
     <!-- The list: written plans of a kind, then (from Explore) the splits built from your answers. -->
     <div v-else-if="!chosen && !built" class="col body" data-plans>
-      <Segmented v-model="kind" label="Kind of plan" :options="KINDS" data-plans-kind />
-      <p class="t-label c2 m0">Written by us, then fitted to you: your days, kit, time and what you go easy on.</p>
-      <ul v-if="listed.length" class="list col">
+      <div class="col g8">
+        <Segmented v-model="kind" label="Kind of plan" :options="KINDS" data-plans-kind />
+        <Segmented v-model="filter" size="compact" class="full" label="Whose plans" :options="PLANS_FILTERS" data-plans-filter />
+      </div>
+
+      <section v-if="showImported" class="col g8" data-plans-imported>
+        <div class="col g4">
+          <h3 class="t-label c2 m0">Imported</h3>
+          <p class="t-capn c3 m0">{{ IMPORTED_LINE }}</p>
+        </div>
+        <ul v-if="importedRows.length" class="list col">
+          <li v-for="item in importedRows" :key="item.id">
+            <button type="button" class="row krow" :data-plans-imported-plan="item.id" @click="openImportedPlan(item.id, item.kind)">
+              <span class="col grow g2">
+                <span class="row khead">
+                  <span class="t-bodys">{{ item.name }}</span>
+                  <span class="tag t-capn">{{ daysTag(item) }}</span>
+                  <span v-if="item.inUse" class="tag t-capn use-tag" data-plans-in-use>In use</span>
+                </span>
+                <span class="t-capn c2">{{ importedFrom(item) }}</span>
+                <span class="t-capn c3">{{ importedRowLine(item) }}</span>
+              </span>
+              <Icon name="right" :size="16" class="c3" />
+            </button>
+          </li>
+        </ul>
+        <div v-else-if="imported.state === 'loading'" class="well col g4" aria-live="polite">
+          <span class="t-bodys">Getting your plans…</span>
+          <span class="t-capn c2">&nbsp;</span>
+        </div>
+        <div v-else class="well col g8" data-plans-imported-empty>
+          <span class="col g4">
+            <span class="t-bodys">{{ empty.title }}</span>
+            <span class="t-capn c2">{{ empty.line }}</span>
+          </span>
+          <button type="button" class="btn sm secondary t-label self" data-plans-import @click="openPlanImport(kind, 'plans')"><Icon name="download" :size="14" /> Import a plan</button>
+        </div>
+      </section>
+
+      <div v-if="showOurs" class="col g4">
+        <h3 class="t-label c2 m0">Written by us</h3>
+        <p class="t-capn c3 m0">{{ OURS_LINE }}</p>
+      </div>
+      <ul v-if="showOurs && listed.length" class="list col">
         <li v-for="item in listed" :key="item.id">
           <button type="button" class="row krow" :data-library-plan="item.id" @click="openWritten(item)">
             <span class="col grow g2">
@@ -274,11 +353,11 @@ function useBuilt() {
           </button>
         </li>
       </ul>
-      <div v-else class="well col g4" aria-live="polite">
+      <div v-else-if="showOurs" class="well col g4" aria-live="polite">
         <span class="t-bodys">{{ library.state === "failed" ? "Couldn't show the plans" : "Getting the plans…" }}</span>
         <span class="t-capn c2">{{ library.state === "failed" ? "The library needs a connection the first time." : " " }}</span>
       </div>
-      <template v-if="builtRows.length">
+      <template v-if="showOurs && builtRows.length">
         <div class="col g4">
           <h3 class="t-label c2 m0">Built from your answers</h3>
           <p class="t-capn c3 m0">Your days pick the split; Your training picks the exercises.</p>
@@ -391,6 +470,15 @@ function useBuilt() {
         <p class="t-capn c2 m0" data-shared-started>{{ startedOn }}</p>
         <button type="button" class="btn primary block t-bodys" data-shared-open @click="openStarted">Open your plan</button>
       </div>
+      <!-- A link's plan: kept under Imported for later, or used now. -->
+      <div v-else-if="sharing" class="col use">
+        <p class="t-capn c2 m0" data-library-note>{{ addKindNote(chosen.kind, plan.plans) }}</p>
+        <div class="row g8 two">
+          <button v-if="shared.plan?.saved" type="button" class="btn secondary t-bodys" data-shared-saved @click="openSavedShared">In Imported</button>
+          <button v-else type="button" class="btn secondary t-bodys" :disabled="savingShared" data-shared-save @click="saveSharedPlan">Save for later</button>
+          <button type="button" class="btn primary t-bodys" :disabled="plan.saving || !picked.length" data-library-use @click="useWritten">Use this plan</button>
+        </div>
+      </div>
       <div v-else class="col use">
         <p class="t-capn c2 m0" data-library-note>{{ addKindNote(chosen.kind, plan.plans) }}</p>
         <button type="button" class="btn primary block t-bodys" :disabled="plan.saving || !picked.length" data-library-use @click="useWritten">Use this plan</button>
@@ -445,4 +533,11 @@ html.dt-xl .wkwords { order: 2; flex-basis: 100%; }
 .using { width: 100%; min-height: var(--control-hit); gap: var(--space-s); padding: 0; background: none; border: 0; color: inherit; text-align: left; flex-wrap: nowrap; }
 .using .grow { min-width: 0; overflow-wrap: anywhere; }
 .dt-xl .using, .dt-xl .krow { flex-wrap: nowrap; }
+.self { align-self: flex-start; }
+.use-tag { border-color: var(--color-action); color: var(--text-primary); }
+/* Save for later / Use this plan: side by side, the main one by the right thumb; stacked at the largest text, the main one last. */
+.two { flex-wrap: nowrap; }
+.two > .btn { flex: 1 1 0; min-width: 0; }
+.dt-xl .two { flex-direction: column; }
+.dt-xl .two > .btn { flex: none; width: 100%; }
 </style>
