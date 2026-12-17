@@ -10,22 +10,25 @@ import { addDays, todayInZone, weekStart } from "../lib/dates";
 import { EXERCISE_AREAS } from "../lib/exercises";
 import { growsTag } from "../lib/growth";
 import { backOn, busyDays, jointWords, lifeNext, lifeToday, skipDay, waitWords } from "../lib/life";
-import { doneThisWeek, planLine, planName, projectDays, upNext, whereLine } from "../lib/plan";
+import { doneThisWeek, planLine, planName, projectDays, whereLine } from "../lib/plan";
 import { kindIcon, pastNames } from "../lib/planHistory";
 import { weeksNow } from "../lib/runWeeks";
+import { CLASH_SHORT, clashesOf, legsNext, pairLine, sameDayTips, tipLine, weekItems, type Clash } from "../lib/sideBySide";
 import { behindNames, planBehindLine, plansBehind, usingLine } from "../lib/training";
 import { DONE_ALREADY, lastWorkout, repeatName, startText, trainCards, weekDiscs } from "../lib/train";
+import { NUMBERS } from "../lib/trainingNumbers";
 import { historyLine, shortDay, workoutStatus, workoutTotals } from "../lib/workout";
 import { asksLink, historyRowLine } from "../lib/workoutLog";
 import { describe, loadDescribe } from "../state/describe";
 import { exercises, loadExercises } from "../state/exercises";
 import { life, loadLife } from "../state/life";
-import { loadPastPlans, loadPlan, pastPlans, plan } from "../state/plan";
+import { loadPastPlans, loadPlan, mainPlanId, pastPlans, plan } from "../state/plan";
+import { planNext, sidePlans, weekOf } from "../state/sideBySide";
 import { training } from "../state/training";
 import { deviceTimeZone } from "../state/profile";
 import { trainingDays } from "../state/trainingDays";
 import { loadHistory, newPast, openPast, quickStart, readyQuickAdd, repeatWorkout, workout, workoutHistory } from "../state/workout";
-import { openExercises, openImport, openLife, openPastPlans, openPlanAdd, openPlans, openPlanUpdate, openPlanView, openTraining, openWorkout, toastError } from "../ui";
+import { openExercises, openFix, openImport, openLife, openPastPlans, openPlanAdd, openPlans, openPlanUpdate, openPlanView, openTraining, openWorkout, toastError } from "../ui";
 
 // Training (docs/training.md): start or resume a workout, the plan and the history. The exercise library is its own
 // sheet behind the search button; the list still loads here, for the names on the plan and in history.
@@ -104,9 +107,10 @@ const backDay = computed(() => backOn(life.events, today.value));
 const upNexts = computed(() => {
   const waiting = workout.pending.flatMap((draft) => (draft.plan ? [draft.plan] : []));
   const rows = plan.plans.flatMap((current) => {
-    const planned = upNext(current, waiting);
+    const planned = planNext(current, waiting, today.value);
     if (!planned) return [];
-    const next = lifeNext(planned, current, shaped.value);
+    // Life events, then this week's lighter legs (docs/training.md → Plans side by side).
+    const next = legsNext(lifeNext(planned, current, shaped.value), current, plan.week, today.value);
     const ids = new Set(current.workouts.map((item) => item.id));
     const doneToday = workoutHistory.rows.some((row) => row.planWorkoutId != null && ids.has(row.planWorkoutId) && row.date === today.value)
       || workout.pending.some((draft) => draft.plan && ids.has(draft.plan.workoutId) && draft.date === today.value);
@@ -115,7 +119,7 @@ const upNexts = computed(() => {
       ...workoutHistory.rows,
       ...workout.pending.flatMap((draft) => (draft.plan ? [{ date: draft.date, planWorkoutId: draft.plan.workoutId }] : [])),
     ], today.value);
-    const coming = projectDays(current, next, today.value, doneToday, current.weekdays.length, skipDay(life.events, current.id, today.value, weekDone));
+    const coming = projectDays(current, next, today.value, doneToday, current.weekdays.length, skipDay(life.events, current.id, today.value, weekDone), weekOf(current.id, today.value));
     return [{ plan: current, next, coming, day: coming[0]?.date ?? null, weekDone, busyKeep: busyDays(life.events, current.id, today.value) }];
   });
   return rows.sort((a, b) => (a.day ?? "9999") < (b.day ?? "9999") ? -1 : (a.day ?? "9999") > (b.day ?? "9999") ? 1 : 0);
@@ -141,6 +145,15 @@ const week = computed(() => {
   return weekDiscs(today.value, coming, done, skipped, waitWords(life.events, Array.from({ length: 7 }, (_, at) => addDays(monday, at))));
 });
 const badges = computed(() => (several.value ? trainingDays(today.value) : {}));
+// Plans side by side (docs/training.md → Plans side by side): the clashes between plans this week, from today on, a
+// line each (two at most) with Fix, and a bar under their days; with none, a tip for days with legs and an easy run.
+const sideItems = computed(() => (several.value ? weekItems(sidePlans(today.value), plan.week, today.value) : []));
+const clashes = computed(() => clashesOf(sideItems.value, plan.week, today.value));
+const clashLines = computed(() => clashes.value.slice(0, NUMBERS.sideBySide.clashLines));
+const clashDays = computed(() => new Set(clashes.value.flatMap((clash) => [clash.a.date, clash.b.date])));
+const tip = computed(() => (clashes.value.length ? "" : tipLine(sameDayTips(sideItems.value, today.value))));
+const more = (clash: Clash) => (clashes.value.length > clashLines.value.length && clash === clashLines.value.at(-1) ? ` · and ${clashes.value.length - clashLines.value.length} more` : "");
+const mainId = computed(() => (several.value ? mainPlanId() : null));
 const SPAN_DAY = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short" });
 /** "7 – 13 Dec", or "29 Dec – 4 Jan" across a month. */
 const weekSpan = computed(() => {
@@ -239,19 +252,34 @@ function logPast() {
         <span v-if="several" class="t-capn c3" data-week-span>{{ weekSpan }}</span>
         <button type="button" class="btn sm secondary t-label" data-life-open @click="openLife()"><Icon name="cal" :size="14" /> Life happens</button>
       </div>
-      <ol v-if="!asker" class="wkstrip" aria-label="This week" data-week>
+      <div v-if="!asker" class="col weekbox">
+      <ol class="wkstrip" aria-label="This week" data-week>
         <li v-for="day in week" :key="day.date" class="wkday" :data-state="day.state" :data-date="day.date" :data-today="day.date === today || undefined">
           <span class="t-cap c3" aria-hidden="true">{{ day.letter }}</span>
           <span class="wkdisc t-bodys" aria-hidden="true"><Icon v-if="day.state === 'done'" name="check" :size="16" :sw="2.6" /><template v-else>{{ day.number }}</template></span>
           <span v-if="several" class="row wkbadges" aria-hidden="true"><TrainBadge v-for="(item, at) in (badges[day.date] ?? []).slice(0, 2)" :key="at" :kind="item.kind" :state="item.state" /></span>
+          <span v-if="several" class="cmark" :class="{ on: clashDays.has(day.date) }" aria-hidden="true" :data-clash-day="clashDays.has(day.date) || undefined" />
           <span class="sr-only">{{ day.label }}</span>
         </li>
       </ol>
+      <!-- Plans side by side: a clash a line, two rows tall, with Fix; with none, the order for a day of legs and a run. -->
+      <div v-if="clashLines.length || tip" class="col clashes">
+        <div v-for="clash in clashLines" :key="clash.key" class="row well clash" data-clash>
+          <Icon name="alert" :size="16" class="c2 cicon" />
+          <span class="col grow g2 ctext">
+            <span class="t-label" data-clash-pair>{{ pairLine(clash) }}</span>
+            <span class="t-capn c2">{{ CLASH_SHORT[clash.kind] }}{{ more(clash) }}</span>
+          </span>
+          <button type="button" class="btn sm secondary t-label" :aria-label="`Fix: ${pairLine(clash)}`" data-clash-fix @click="openFix(clash.key)">Fix</button>
+        </div>
+        <p v-if="tip" class="t-capn c3 m0 tipline" data-side-tip>{{ tip }}</p>
+      </div>
+      </div>
       <ul class="list nrows">
         <UpNextPlan
           v-for="row in upNexts" :key="row.plan.id"
           :plan="row.plan" :next="row.next" :day="row.day" :today="today" :several="several" :week-done="row.weekDone"
-          :asking="asker?.plan.id === row.plan.id" :waiting-on="waitingOn(row.plan.id)" :back-day="backDay" :busy-keep="row.busyKeep"
+          :asking="asker?.plan.id === row.plan.id" :waiting-on="waitingOn(row.plan.id)" :back-day="backDay" :busy-keep="row.busyKeep" :moved-from="row.coming[0]?.from ?? null"
         />
       </ul>
     </section>
@@ -267,7 +295,7 @@ function logPast() {
           <button type="button" class="row prow" :aria-label="`${planName(item)}: workouts and history`" :data-plan-open="planName(item)" @click="openPlanView(item.id)">
             <span class="tdisc" aria-hidden="true"><Icon :name="kindIcon(item.kind)" :size="18" :sw="2.2" /></span>
             <span class="col grow g2">
-              <span class="t-bodys">{{ planName(item) }}</span>
+              <span class="row nhead"><span class="t-bodys">{{ planName(item) }}</span><span v-if="item.id === mainId" class="tag t-capn" data-plan-main>Main</span></span>
               <span v-if="whereOf(item.id)" class="t-capn c2" data-plan-where>{{ whereOf(item.id) }}</span>
               <span class="t-capn c3">{{ planLine(item) }}{{ growsTag(item.priorities) }}</span>
             </span>
@@ -422,4 +450,13 @@ function logPast() {
 /* Up next: a row per plan, a hairline between; with several plans each day's badges under its disc. */
 .nrows > :deep(li + li) { border-top: 1px solid var(--color-border); }
 .wkbadges { gap: 2px; min-height: var(--badge); justify-content: center; flex-wrap: nowrap; }
+/* Plans side by side: a short bar under a day in a clash, kept in place (clear) on the others. */
+.cmark { width: 18px; height: 3px; border-radius: 2px; background: transparent; }
+.cmark.on { background: var(--text-secondary); }
+.weekbox, .clashes { gap: var(--space-s); }
+.clash { gap: var(--space-s); flex-wrap: nowrap; align-items: center; padding: var(--space-s) var(--space-m); }
+.cicon { flex: none; }
+.ctext { min-height: calc(2 * 1.35em); }
+.tipline { padding-inline: var(--space-2xs); }
+.row.nhead { gap: 0 var(--space-s); flex-wrap: wrap; align-items: baseline; }
 </style>

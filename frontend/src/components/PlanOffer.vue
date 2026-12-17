@@ -2,10 +2,11 @@
 import { computed } from "vue";
 import Icon from "./Icon.vue";
 import TrainBadge from "./TrainBadge.vue";
-import { kindOfPlan, planBadgeKind, planName, upNext } from "../lib/plan";
+import { kindOfPlan, planBadgeKind, planName } from "../lib/plan";
 import type { DraftWorkout } from "../lib/workout";
 import { linkChoices, linkPlan, linkToast, workoutKindOf, type PlanLink } from "../lib/workoutLog";
 import { plan } from "../state/plan";
+import { planNext } from "../state/sideBySide";
 import { changeDone, exerciseItem, linkDone, workout, workoutHistory } from "../state/workout";
 import { toast, toastError } from "../ui";
 
@@ -29,7 +30,7 @@ const target = computed(() => linkPlan({
 const next = computed(() => {
   if (!target.value) return null;
   const waiting = workout.pending.filter((item) => item.id !== props.draft.id).flatMap((item) => (item.plan ? [item.plan] : []));
-  return upNext(target.value, waiting);
+  return planNext(target.value, waiting);
 });
 const counted = computed(() => (props.draft.planLink === "instead" && target.value
   ? target.value.workouts.find((item) => item.id === props.draft.plan?.workoutId)?.name ?? null

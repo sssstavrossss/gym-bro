@@ -197,13 +197,17 @@ export function lifeNext(
   };
 }
 
-/** " · lighter, not 100%", " · busy week", " · with what's there", " · on the bike · easy on knees", together; "" otherwise. */
+/**
+ * " · lighter, not 100%", " · busy week", " · with what's there", " · on the bike · easy on knees", " · lighter legs"
+ * (Fix on a clash with another plan), together; "" otherwise.
+ */
 export function lifeTag(next: Pick<UpNext, "life">): string {
   const life = next.life;
   if (!life) return "";
   const parts = [
     life.lighter === "sick" ? "lighter, not 100%" : life.lighter === "rested" ? "lighter, first back" : "",
     life.eased?.length ? "lighter, back in" : "",
+    life.legs?.length ? "lighter legs" : "",
     life.busy ? "busy week" : "",
     life.kit ? "with what's there" : "",
     life.bike ? "on the bike" : "",

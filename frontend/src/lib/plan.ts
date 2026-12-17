@@ -3,10 +3,11 @@
 import type { ReviewDue } from "./blockReview";
 import { distanceText } from "./cardio";
 import { addDays, diffDays, parse, weekStart } from "./dates";
-import { samePriorities } from "./priorities";
+import { listed, samePriorities } from "./priorities";
 import { awayText } from "./progression";
 import { whereLine as weeksWhere, type RunTarget, type RunWeeks } from "./runWeeks";
 import type { PlanShare } from "./share";
+import type { Load, PlanWeekShape, WorkoutLoad } from "./sideBySide";
 import { NUMBERS, type TrainingNumbers } from "./trainingNumbers";
 
 export type PlanGoal = "muscle" | "strength" | "fitness" | "hyrox";
@@ -64,6 +65,8 @@ export interface PlanWorkout {
   sessionMinutes?: number | null;
   /** What it is each week of a written Cardio plan that follows its weeks (lib/runWeeks.ts); absent without. */
   weeks?: RunTarget[] | null;
+  /** What it is next to other plans, set by hand (lib/sideBySide.ts); absent goes by what it holds (`Plan.loads`). */
+  load?: Load | null;
 }
 
 /** The setup's answers, as `PUT /api/plan` takes them. Null takes the server's default. */
@@ -152,6 +155,10 @@ export interface Plan {
   weeks?: RunWeeks | null;
   /** Its live share link (lib/share.ts), or null. Absent from an older server. */
   share?: PlanShare | null;
+  /** The main plan (docs/training.md → Plans side by side): on a clash, the others give way first. */
+  main?: boolean;
+  /** What each workout is next to other plans, by its id: as set by hand, else read from it (lib/sideBySide.ts). */
+  loads?: Record<string, WorkoutLoad>;
 }
 
 /** One exercise a life event swapped: `to` null when it's left out. */
@@ -224,6 +231,8 @@ export interface PlanPreview {
   coolDown: boolean;
   blockWeeks: number;
   workouts: PlanWorkout[];
+  /** Each workout next to other plans, in order (Plans side by side). */
+  loads?: Load[];
 }
 
 export const GOALS: { value: PlanGoal; label: string }[] = [
@@ -559,6 +568,8 @@ export interface UpNext {
     bike?: boolean;
     /** Back in after a Sore or hurt: these exercises are lighter (a third fewer sets, more reps in reserve). */
     eased?: string[];
+    /** Lighter legs, Fix on a clash with another plan (lib/sideBySide.ts): these are lighter, the same way. */
+    legs?: string[];
   };
 }
 
@@ -709,7 +720,8 @@ export function nextLine(next: UpNext): string {
 
 /** An exercise's target for this session. */
 export function targetOf(exercise: PlanExercise, next: Pick<UpNext, "rir"> & Partial<Pick<UpNext, "easing" | "lighter" | "life">>): PlanTarget {
-  const eased = !!next.life?.eased?.includes(exercise.exerciseId);
+  // Lighter legs (Fix on a clash with another plan) are lighter the same way.
+  const eased = !!next.life?.eased?.includes(exercise.exerciseId) || !!next.life?.legs?.includes(exercise.exerciseId);
   return {
     repMin: exercise.repMin, repMax: exercise.repMax, seconds: exercise.seconds, metres: exercise.metres ?? null,
     // Back in after a Sore or hurt, the exercises it swapped are lighter, as Not 100% is.
@@ -737,6 +749,8 @@ export interface PlannedDay {
   date: string;
   workout: PlanWorkout;
   position: number;
+  /** Moved here from this day, just this week (Fix on a clash with another plan). */
+  from?: string;
 }
 
 /** 0 = Monday, as the plan's weekdays. */
@@ -751,22 +765,28 @@ export function weekdayOf(date: string): number {
  * the projection, never the sequence.
  */
 export function projectDays(
-  plan: Pick<Plan, "workouts" | "weekdays">,
+  plan: { workouts: readonly PlanWorkout[]; weekdays: readonly number[] },
   next: Pick<UpNext, "position">,
   today: string,
   doneToday: boolean,
   count: number,
   skip: (date: string, taken: readonly PlannedDay[]) => boolean = () => false,
+  week: PlanWeekShape = { moves: [], swaps: {} },
 ): PlannedDay[] {
   if (!plan.workouts.length || !plan.weekdays.length) return [];
   const days: PlannedDay[] = [];
   let date = doneToday ? addDays(today, 1) : today;
+  // This week's fixes (lib/sideBySide.ts): a day a workout moved from isn't a training day and the day it moved to is;
+  // a swapped place does its partner's workout.
+  const movedTo = (day: string) => week.moves.find((move) => move.to === day) ?? null;
+  const trains = (day: string) => !!movedTo(day) || (plan.weekdays.includes(weekdayOf(day)) && !week.moves.some((move) => move.from === day));
   // Life events (lib/life.ts `skipDay`) can take days out: the plan waits, or a busy week has fewer. A long Away
   // looks further ahead.
   for (let guard = 0; days.length < count && guard < 7 * (count + 1) + 400; guard++, date = addDays(date, 1)) {
-    if (!plan.weekdays.includes(weekdayOf(date)) || skip(date, days)) continue;
+    if (!trains(date) || skip(date, days)) continue;
     const position = next.position + days.length;
-    days.push({ date, workout: plan.workouts[position % plan.workouts.length], position });
+    const from = movedTo(date)?.from;
+    days.push({ date, workout: plan.workouts[(week.swaps[position] ?? position) % plan.workouts.length], position, ...(from ? { from } : {}) });
   }
   return days;
 }
@@ -911,7 +931,10 @@ export function besidePlans(kind: PlanKindId, plans: readonly Plan[], editing: s
   return plans.filter((item) => item.id !== editing && kindOfPlan(item) !== kind);
 }
 
-/** "Mon Wed Fri are Upper / Lower's." and, for days picked that another plan has: "Fri would have both: fine, if you have the time." */
+/**
+ * "Mon Wed Fri are Upper / Lower's." and, for days picked that another plan has: "Fri would have both: fine. With legs
+ * that day, lift first, or 6 hours apart."
+ */
 export function sharedDaysNote(picked: readonly number[], beside: readonly Plan[]): string {
   if (!beside.length) return "";
   const short = (day: number) => WEEKDAYS[day].slice(0, 3);
@@ -919,7 +942,7 @@ export function sharedDaysNote(picked: readonly number[], beside: readonly Plan[
   const marked = beside.map((item) => `${days(item.weekdays)} ${item.weekdays.length === 1 ? "is" : "are"} ${planName(item)}'s`).join("; ");
   const shared = [...picked].sort((a, b) => a - b).filter((day) => beside.some((item) => item.weekdays.includes(day)));
   if (!shared.length) return `${marked}.`;
-  return `${marked}. ${shared.map(short).join(", ")} would have both: fine, if you have the time.`;
+  return `${marked}. ${listed(shared.map(short))} would have both: fine. With legs that day, lift first, or ${NUMBERS.sideBySide.apartHours} hours apart.`;
 }
 
 /** The badge a plan's days wear (TrainBadge): Gym's is strength's dumbbell; the others are their own kind. */

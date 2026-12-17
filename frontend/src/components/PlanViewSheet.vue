@@ -5,16 +5,20 @@ import Icon from "./Icon.vue";
 import InfoTip from "./InfoTip.vue";
 import Segmented from "./Segmented.vue";
 import ShareMenu from "./ShareMenu.vue";
+import SwitchRow from "./SwitchRow.vue";
 import { dayMonth, todayInZone } from "../lib/dates";
-import { kindOfPlan, mobilityLine, planLine, planName, planWeek, scratchKind, upNext, workoutLine, type PlanWorkout } from "../lib/plan";
+import { kindOfPlan, mobilityLine, planLine, planName, planWeek, scratchKind, workoutLine, type PlanWorkout } from "../lib/plan";
 import { growLine, stepWeeksOf, unmetLine, workoutGrowLine } from "../lib/growth";
 import { lifeHistory } from "../lib/life";
+import { listed } from "../lib/priorities";
+import { LOAD_WORDS } from "../lib/sideBySide";
 import { endLine, historyRows, historyStats, spanOf, type PlanHistory } from "../lib/planHistory";
 import { isBike, ordinal, runWords, targetOf, weekRows, weeksNow } from "../lib/runWeeks";
 import { exercises, loadExercises } from "../state/exercises";
 import { life as lifeEvents, loadLife } from "../state/life";
 import { logOf, logTag, planLog, planLogToast, PLAN_LOGS, sessionLine, type PlanLog } from "../lib/workoutLog";
-import { deletePast, loadPlanHistory, pastPlans, plan, planById, planOfKind, repeatWeek, setPlanLog, useAgain } from "../state/plan";
+import { deletePast, loadPlanHistory, mainPlanId, pastPlans, plan, planById, planOfKind, repeatWeek, setMainPlan, setPlanLog, useAgain } from "../state/plan";
+import { planNext } from "../state/sideBySide";
 import { deviceTimeZone } from "../state/profile";
 import { copyAndSay, reopenShare, sendAndSay, sharePlan, stopShare } from "../state/share";
 import { workout } from "../state/workout";
@@ -34,6 +38,29 @@ const planId = computed(() => pastId.value ?? active.value?.id ?? null);
 const ending = computed(() => (past.value ? planOfKind(past.value.kind) : null));
 
 const tab = ref<"workouts" | "history">("workouts");
+
+// Plans side by side (docs/training.md → Plans side by side): with several plans, the main one gives way last on a
+// clash, and each workout says what it is next to the others (set by hand in its editor). Not for Mobility.
+const several = computed(() => !!active.value && !pastId.value && plan.plans.length > 1);
+const isMain = computed(() => !!active.value && mainPlanId() === active.value.id);
+const othersText = computed(() => listed(plan.plans.filter((item) => item.id !== active.value?.id).map(planName)));
+const mainCaption = computed(() => {
+  if (isMain.value) return `On a clash, ${othersText.value} gives way first.`;
+  const main = planById(mainPlanId());
+  return `${main ? planName(main) : "Another plan"} is. On a clash, this one gives way first.`;
+});
+async function toggleMain() {
+  const current = active.value;
+  if (!current) return;
+  // Off: the next plan takes over as main.
+  const id = isMain.value ? plan.plans.find((item) => item.id !== current.id)?.id : current.id;
+  if (!id) return;
+  const error = await setMainPlan(id);
+  if (error) return toastError(error);
+  const main = planById(id);
+  toast(`${main ? planName(main) : "It"} is your main plan. On a clash, ${listed(plan.plans.filter((item) => item.id !== id).map(planName))} gives way first.`);
+}
+const loadOf = (item: PlanWorkout) => (several.value && kindOfPlan(active.value!) !== "mobility" ? active.value?.loads?.[item.id]?.load ?? null : null);
 const versionNo = ref<number | null>(null);
 const confirmingAgain = ref(false);
 const confirmingDelete = ref(false);
@@ -91,7 +118,7 @@ const growsOf = (item: PlanWorkout) => (active.value && !pastId.value ? workoutG
 const next = computed(() => {
   if (pastId.value || !active.value) return null;
   const waiting = workout.pending.flatMap((draft) => (draft.plan ? [draft.plan] : []));
-  return upNext(active.value, waiting);
+  return planNext(active.value, waiting);
 });
 
 const version = computed(() => (versionNo.value != null ? history.value?.versions.find((item) => item.number === versionNo.value) ?? null : null));
@@ -345,6 +372,7 @@ async function remove() {
       </template>
 
       <template v-else>
+        <SwitchRow v-if="several" title="Main plan" :caption="mainCaption" :on="isMain" data-plan-main-switch @toggle="toggleMain" />
         <Segmented v-model="tab" size="compact" class="full" label="Show" :options="[{ value: 'workouts', label: 'Workouts' }, { value: 'history', label: 'History' }]" />
 
         <!-- Workouts: the active plan's open in the editor; a past plan's are read only. -->
@@ -403,7 +431,7 @@ async function remove() {
                   <span v-if="growsOf(item)" class="t-capn c1" data-plan-steps>{{ growsOf(item) }}</span>
                   <span v-if="mobilityLine(item)" class="t-capn c2" data-plan-mobility>{{ mobilityLine(item) }}</span>
                   <span class="t-capn" :class="item.log ? 'c1' : 'c3'">
-                    <span data-plan-log-tag>{{ active ? logTag(active, item) : "" }}</span><template v-if="next?.workout.id === item.id"> · Next</template><template v-if="item.edited"> · <span data-plan-edited>Edited by you</span></template>
+                    <span data-plan-log-tag>{{ active ? logTag(active, item) : "" }}</span><template v-if="loadOf(item)"> · <span :class="loadOf(item) === 'legs' || loadOf(item) === 'key' ? 'c1' : 'c3'" data-plan-load>{{ LOAD_WORDS[loadOf(item)!] }}</span></template><template v-if="next?.workout.id === item.id"> · Next</template><template v-if="item.edited"> · <span data-plan-edited>Edited by you</span></template>
                   </span>
                 </span>
                 <Icon name="right" :size="16" class="c3" />

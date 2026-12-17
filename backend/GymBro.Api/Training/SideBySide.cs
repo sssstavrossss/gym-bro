@@ -229,7 +229,7 @@ public static partial class SideBySide
     /// A change Fix asks for, checked: a known kind, about a workout from the next one on and at most
     /// <see cref="Ahead"/> places ahead. A move goes from one day this week to another the plan doesn't train on, both
     /// from today on; a swap is with another of the plan's places in the same week; Keep both names the other plan's
-    /// workout. <paramref name="next"/> is the plan's next place, <paramref name="otherNext"/> the other plan's.
+    /// workout, done already or coming, within <see cref="Ahead"/> places of its next. <paramref name="next"/> is the plan's next place, <paramref name="otherNext"/> the other plan's.
     /// </summary>
     public static (PlanWeekChange? Change, string? Error) Check(
         PlanWeekChangeRequest body,
@@ -283,7 +283,8 @@ public static partial class SideBySide
                 change.Other = swap;
                 break;
             case WeekChangeKinds.Keep:
-                if (other is null || other.Id == plan.Id || body.Other is not { } kept || kept < (otherNext ?? 0) || kept >= (otherNext ?? 0) + Ahead)
+                // The other plan's workout may be done already (heavy legs yesterday, the key run today).
+                if (other is null || other.Id == plan.Id || body.Other is not { } kept || kept < (otherNext ?? 0) - Ahead || kept >= (otherNext ?? 0) + Ahead)
                 {
                     return (null, BadKeep);
                 }

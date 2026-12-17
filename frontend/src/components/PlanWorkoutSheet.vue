@@ -7,7 +7,8 @@ import NumberField from "./NumberField.vue";
 import Segmented from "./Segmented.vue";
 import SwapList from "./SwapList.vue";
 import type { PlanExercise } from "../lib/plan";
-import { clockLabel, planName, prescription, scratchKind } from "../lib/plan";
+import { clockLabel, kindOfPlan, planName, prescription, scratchKind } from "../lib/plan";
+import { loadCaption, loadOptions, readLine, type Load } from "../lib/sideBySide";
 import { logNote, logOf, planLog, PLAN_LOGS, sessionMinutes, type PlanLog } from "../lib/workoutLog";
 import {
   defaultPrescription,
@@ -31,7 +32,7 @@ import {
 } from "../lib/planEdit";
 import { clock } from "../lib/workout";
 import { exercises as library, loadExercises } from "../state/exercises";
-import { plan, planOfWorkout, savePlanWorkout } from "../state/plan";
+import { plan, planOfWorkout, savePlanWorkout, setWorkoutLoad } from "../state/plan";
 import { closePlanChild, closeSheet, toast, toastError, ui } from "../ui";
 
 // Edit a plan workout by hand (docs/training.md, phase 5; README → Edit a plan workout): its exercises in order,
@@ -54,6 +55,14 @@ const name = ref("");
 const log = ref<PlanLog>("sets");
 /** A just-the-session workout's usual time, as typed. */
 const minutesText = ref("");
+// Next to other plans (docs/training.md → Plans side by side): with several plans, what it is beside them, read from
+// it or set by hand. Not for Mobility.
+const ownerKind = computed(() => (owner.value ? kindOfPlan(owner.value) : "gym"));
+const loadInfo = computed(() => (owner.value && ui.planWorkoutId ? owner.value.loads?.[ui.planWorkoutId] ?? null : null));
+const showLoad = computed(() => plan.plans.length > 1 && !!loadInfo.value && ownerKind.value !== "mobility");
+const load = ref<Load>("none");
+const loadChoices = computed(() => loadOptions(ownerKind.value, loadInfo.value));
+const loadChanged = computed(() => showLoad.value && load.value !== loadInfo.value?.load);
 
 watch(open, (shown) => {
   if (!shown) return;
@@ -62,6 +71,7 @@ watch(open, (shown) => {
   name.value = source.value?.name ?? "";
   log.value = owner.value && source.value ? logOf(owner.value, source.value) : "sets";
   minutesText.value = source.value ? String(sessionMinutes(source.value)) : "";
+  load.value = loadInfo.value?.load ?? "none";
   openIndex.value = null;
   view.value = "edit";
   swapIndex.value = null;
@@ -88,7 +98,8 @@ const typedMinutes = computed(() => {
 });
 const logChanged = computed(() => !!owner.value && !!source.value && log.value !== logOf(owner.value, source.value));
 const minutesChanged = computed(() => timed.value && !!source.value && typedMinutes.value !== null && typedMinutes.value !== sessionMinutes(source.value));
-const changed = computed(() => !!source.value && (renamed.value || logChanged.value || minutesChanged.value || !sameExercises(list.value, source.value.exercises)));
+const edited = computed(() => !!source.value && (renamed.value || logChanged.value || minutesChanged.value || !sameExercises(list.value, source.value.exercises)));
+const changed = computed(() => edited.value || loadChanged.value);
 const canSave = computed(() =>
   changed.value && (list.value.length > 0 || scratch.value) && cleanName.value.length > 0 && (!timed.value || typedMinutes.value !== null) && !plan.saving,
 );
@@ -161,7 +172,8 @@ async function save() {
   const way = logChanged.value || minutesChanged.value
     ? { log: log.value, sessionMinutes: minutesChanged.value ? typedMinutes.value : undefined }
     : undefined;
-  const error = await savePlanWorkout(current.id, list.value, renamed.value ? cleanName.value : undefined, way);
+  let error = edited.value ? await savePlanWorkout(current.id, list.value, renamed.value ? cleanName.value : undefined, way) : null;
+  if (!error && loadChanged.value) error = await setWorkoutLoad(current.id, load.value);
   if (error) {
     toastError(error);
     return;
@@ -206,6 +218,12 @@ function back() {
         <h3 class="t-label c2 m0">What to log</h3>
         <Segmented v-model="log" label="What to log" :options="PLAN_LOGS" />
         <span class="t-capn c2 note2" data-plan-workout-log-note>{{ logLine }}</span>
+      </section>
+      <section v-if="showLoad && loadInfo" class="col g8" data-plan-workout-load>
+        <h3 class="t-label c2 m0">Next to other plans</h3>
+        <Segmented v-model="load" label="Next to other plans" :options="loadChoices" />
+        <span class="t-capn c2 note2" data-plan-workout-load-read>{{ readLine(loadInfo, load) }}</span>
+        <span class="t-capn c3">{{ loadCaption(ownerKind) }}</span>
       </section>
       <div v-if="timed" class="row frow" data-plan-workout-minutes>
         <span class="t-body c2 grow">Usual time</span>

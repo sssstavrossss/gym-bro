@@ -120,7 +120,11 @@ public sealed record PlanReturnRequest(string? Choice);
 public sealed record LighterRequest(int Position);
 
 /// <summary>What a set of answers would make, before it's saved.</summary>
-public sealed record PlanPreview(string Split, bool EaseIn, bool WarmUp, bool CoolDown, int BlockWeeks, IReadOnlyList<PlanWorkout> Workouts);
+/// <summary>
+/// What answers would make. <paramref name="Loads"/> is each workout next to other plans (heavy legs, a key run, easy
+/// or neither), in order, so Edit plan's day picker can say what new days would clash with.
+/// </summary>
+public sealed record PlanPreview(string Split, bool EaseIn, bool WarmUp, bool CoolDown, int BlockWeeks, IReadOnlyList<PlanWorkout> Workouts, IReadOnlyList<string>? Loads = null);
 
 /// <summary>
 /// The training plans (docs/training.md, phase 3). Several run at once, one active plan per kind (Gym, Hybrid …).
@@ -211,7 +215,10 @@ public static class PlanEndpoints
         var workouts = before is not null && !PlanKinds.Scratch(before.Kind)
             ? WorkoutsFor(before, answers, body.LighterWeek, startOver: false).Workouts
             : PlanGenerator.Generate(answers, ExerciseCatalog.Current);
-        return Results.Ok(new PlanPreview(answers.Split, answers.EaseIn, answers.WarmUp, answers.CoolDown, PlanRules.BlockWeeks, workouts));
+        var loads = SideBySide.Loads(PlanKinds.Of(answers.Split, body.Kind?.Trim(), before?.Kind), workouts, ExerciseCatalog.Current, TrainingNumbers.Current.SideBySide);
+        return Results.Ok(new PlanPreview(
+            answers.Split, answers.EaseIn, answers.WarmUp, answers.CoolDown, PlanRules.BlockWeeks, workouts,
+            [.. workouts.Select(item => loads.TryGetValue(item.Id, out var load) ? load.Load : WorkoutLoads.None)]));
     }
 
     private static async Task<IResult> Put(

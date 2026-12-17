@@ -9,7 +9,7 @@ import { todayInZone } from "../lib/dates";
 import { muscleLabel } from "../lib/exercises";
 import { doneCard, endsBlock, endsPeriod, periodAfter } from "../lib/blockReview";
 import { NUMBERS } from "../lib/trainingNumbers";
-import { dayLabel, planName, projectDays, scratchKind, upNext } from "../lib/plan";
+import { dayLabel, planName, projectDays, scratchKind } from "../lib/plan";
 import { scoreLine } from "../lib/timed";
 import { exerciseGroups, type DraftSet, type DraftWorkout } from "../lib/workout";
 import {
@@ -18,6 +18,7 @@ import {
 } from "../lib/workoutDone";
 import { log, totalsOf, viewed } from "../state/log";
 import { plan, planOfWorkout } from "../state/plan";
+import { planNext, weekOf } from "../state/sideBySide";
 import { deviceTimeZone, shownTargets } from "../state/profile";
 import { doneNext, exerciseItem, workout, workoutHistory } from "../state/workout";
 import { openBlockReview, openExercise } from "../ui";
@@ -85,10 +86,10 @@ const coming = computed(() => {
   const plans = own ? [own] : plan.plans;
   const waiting = [...workout.pending, props.draft].flatMap((draft) => (draft.plan ? [draft.plan] : []));
   return plans.flatMap((each) => {
-    const next = upNext(each, waiting);
+    const next = planNext(each, waiting, today);
     if (!next) return [];
     const doneToday = props.draft.date === today && !!own && own.id === each.id;
-    const day = projectDays(each, next, today, doneToday, 1)[0];
+    const day = projectDays(each, next, today, doneToday, 1, undefined, weekOf(each.id, today))[0];
     return [{ planId: each.id, name: day?.workout.name ?? next.workout.name, date: day?.date ?? null }];
   }).sort((a, b) => (a.date ?? "9999").localeCompare(b.date ?? "9999"));
 });

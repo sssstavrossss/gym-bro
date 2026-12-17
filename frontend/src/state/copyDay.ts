@@ -1,10 +1,11 @@
 import { computed, ref } from "vue";
 import { copiedLine, copiedName, doneDays, planDays, type CopyDayRow } from "../lib/copyDay";
 import { shortDay } from "../lib/workout";
-import { planName, upNext, type Plan } from "../lib/plan";
+import { planName, type Plan } from "../lib/plan";
 import type { RepeatSource } from "../lib/train";
 import type { MenuSection } from "../components/PopMenu.vue";
 import { plan, planOfWorkout } from "./plan";
+import { planNext } from "./sideBySide";
 import { copyDay, copyPlanDay, loadHistory, workout, workoutHistory, type Copied } from "./workout";
 import { toast, toastError } from "../ui";
 
@@ -30,7 +31,7 @@ export const doneCopyDays = computed(() => doneDays([
   ...workoutHistory.rows,
 ], shortDay));
 
-const nextOf = (each: Plan) => upNext(each, workout.pending.flatMap((draft) => (draft.plan ? [draft.plan] : [])));
+const nextOf = (each: Plan) => planNext(each, workout.pending.flatMap((draft) => (draft.plan ? [draft.plan] : [])));
 /** Each plan's days, its next one first (one plan per kind, Gym first). */
 const byPlan = computed(() => plan.plans.map((each) => ({ name: planName(each), days: planDays(each.workouts, nextOf(each)?.workout.id ?? null) })).filter((each) => each.days.length));
 /** Every plan's days: each plan's next one first, then the rest of each in turn. */

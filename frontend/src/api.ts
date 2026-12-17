@@ -17,6 +17,7 @@ import type { LifeWorkout, Plan, PlanAnswers, PlanExercise, PlanPreview, PlanRet
 import type { LifeBody, LifeEntry, SoreAnswer } from "./lib/life";
 import type { AnyReview } from "./lib/periodReview";
 import type { PastPlan, PlanHistory } from "./lib/planHistory";
+import type { Load, WeekChange, WeekChangeBody } from "./lib/sideBySide";
 import type { ReviewSwaps, SwapPick } from "./lib/swaps";
 import type { TrainingSettings } from "./lib/training";
 import type { LiftProgress } from "./lib/strength";
@@ -1944,11 +1945,48 @@ export async function deleteWorkout(id: string): Promise<void> {
   await jsonOrThrow(response);
 }
 
-/** Your training plan, or null. Kept for offline use. */
-/** Every active plan, one per kind, Gym first (an older server sends only `plan`). */
-export async function getPlans(): Promise<Plan[]> {
-  const body = await cachedJson<{ plan: Plan | null; plans?: Plan[] }>("/api/plan");
-  return (body.plans ?? (body.plan ? [body.plan] : [])).map(asShown);
+/**
+ * Every active plan, one per kind, Gym first (an older server sends only `plan`), and this week's fixes to them (Plans
+ * side by side). Kept for offline use.
+ */
+export async function getPlans(): Promise<{ plans: Plan[]; week: WeekChange[] }> {
+  const body = await cachedJson<{ plan: Plan | null; plans?: Plan[]; week?: WeekChange[] }>("/api/plan");
+  return { plans: (body.plans ?? (body.plan ? [body.plan] : [])).map(asShown), week: body.week ?? [] };
+}
+
+/** Makes a plan the main one: on a clash, the others give way first. Every running plan comes back. */
+export async function putMainPlan(planId: string): Promise<Plan[]> {
+  const body = await jsonOrThrow<{ plans: Plan[] }>(await request("/api/plan/main", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ planId }),
+  }));
+  return body.plans.map(asShown);
+}
+
+/** A workout's tag next to other plans, set by hand; null goes by what it holds again. The plan comes back. */
+export async function putWorkoutLoad(workoutId: string, load: Load | null): Promise<Plan> {
+  return shownPlan(await request(`/api/plan/workouts/${encodeURIComponent(workoutId)}/load`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ load }),
+  }));
+}
+
+/** Fix on a clash, just for this week: a move, a swap, lighter legs or Keep both. The change comes back. */
+export async function postWeekChange(change: WeekChangeBody): Promise<WeekChange> {
+  return jsonOrThrow<WeekChange>(await request("/api/plan/week", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(change),
+  }));
+}
+
+/** Undoes a fix. */
+export async function deleteWeekChange(id: string): Promise<void> {
+  const response = await request(`/api/plan/week/${encodeURIComponent(id)}`, { method: "DELETE" });
+  if (response.status === 204 || response.status === 404) return;
+  await jsonOrThrow(response);
 }
 
 /** A plan's sets as the app shows them, the priorities' lean in (lib/growth.ts). */
