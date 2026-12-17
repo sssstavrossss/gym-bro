@@ -1,11 +1,10 @@
 // Training on Home's week strip and calendar: the history, workouts waiting to send and the plan's coming days, as
 // lib/trainingDays.ts reads them. Reactive: call it inside a computed and it follows the stores.
-import { skipDay } from "../lib/life";
 import { doneThisWeek, projectDays } from "../lib/plan";
 import { trainingByDay, type ComingWorkout, type DayWorkout } from "../lib/trainingDays";
 import { life, loadLife } from "./life";
 import { loadPlan, plan } from "./plan";
-import { planNext, weekOf } from "./sideBySide";
+import { planNext, planSkip, weekOf } from "./sideBySide";
 import { loadHistory, workout, workoutHistory } from "./workout";
 
 /** Loads the plan and the workout history if nothing has yet (Home's training card and Train load the same). */
@@ -39,7 +38,7 @@ export function trainingDays(today: string): Record<string, DayWorkout[]> {
       ...workout.pending.flatMap((draft) => (draft.plan ? [{ date: draft.date, planWorkoutId: draft.plan.workoutId }] : [])),
     ], today);
     // This week's fixes (docs/training.md → Plans side by side) move and swap its days.
-    const days = projectDays(current, next, today, doneToday, current.weekdays.length * WEEKS_AHEAD, skipDay(life.events, current.id, today, weekDone), weekOf(current.id, today));
+    const days = projectDays(current, next, today, doneToday, current.weekdays.length * WEEKS_AHEAD, planSkip(current, today, weekDone), weekOf(current.id, today));
     coming.push(...days.map((day) => ({ ...day, planId: current.id })));
   }
   coming.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));

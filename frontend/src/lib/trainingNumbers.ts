@@ -301,6 +301,32 @@ export interface TrainingNumbers {
   volume: {
     aims: Record<string, { low: number; high: number }>;
   };
+  /** Race day (lib/race.ts; docs/training.md → Plans side by side → Race day). */
+  race: {
+    /** By type: its distance (null for none), the taper's days, the days before with no heavy legs, the easy days after. */
+    types: Record<string, { km: number | null; taper: number; legs: number; easy: number }>;
+    /** A run in the taper is this share of its length at the taper's start, down to `taperTo` two days out. */
+    taperFrom: number;
+    taperTo: number;
+    /** The day before, a run is this many minutes easy. */
+    dayBeforeMinutes: number;
+    /** In the easy days after, a run is this share of its length. */
+    easyShare: number;
+    /** Race week: this many days up to the race. */
+    weekDays: number;
+    /** Race week is the block's lighter week when that's due within this many weeks. */
+    earlyWithin: number;
+    /** After these, the first legs workout back is lighter, within `backDays` of the easy days' end. */
+    backLighter: string[];
+    backDays: number;
+    nameMax: number;
+    /** Your time, in seconds. */
+    minSeconds: number;
+    maxSeconds: number;
+    /** Runs round to this many minutes, at least `minMinutes`. */
+    roundMinutes: number;
+    minMinutes: number;
+  };
 }
 
 export const NUMBERS: TrainingNumbers = json as TrainingNumbers;

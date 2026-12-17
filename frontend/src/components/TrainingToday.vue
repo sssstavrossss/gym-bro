@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import Icon from "./Icon.vue";
 import { todayInZone } from "../lib/dates";
 import { setsLabel } from "../lib/format";
-import { lifeNext, lifeTag, lifeToday, skipDay, waitsOn } from "../lib/life";
+import { lifeNext, lifeTag, lifeToday, waitsOn } from "../lib/life";
 import { dayLabel, doneThisWeek, emptyScratch, kindOfPlan, placeLine, planBadgeKind, planName, projectDays, usualLine, workoutLine, type PlanKindId, type UpNext } from "../lib/plan";
 import { legsNext } from "../lib/sideBySide";
 import { KIND_ICONS } from "../lib/trainingDays";
@@ -11,7 +11,7 @@ import { workoutStatus } from "../lib/workout";
 import { effortName, logsSession, sessionLine, sessionMinutes } from "../lib/workoutLog";
 import { life, loadLife } from "../state/life";
 import { loadPlan, plan } from "../state/plan";
-import { planNext, weekOf } from "../state/sideBySide";
+import { planNext, planSkip, weekOf } from "../state/sideBySide";
 import { deviceTimeZone } from "../state/profile";
 import { loadHistory, startPlanWorkout, workout, workoutHistory } from "../state/workout";
 import { openPlanWorkout, openSessionLog, openWorkout } from "../ui";
@@ -65,7 +65,7 @@ const plans = computed<PlanToday[]>(() => {
       ...workoutHistory.rows,
       ...workout.pending.flatMap((draft) => (draft.plan ? [{ date: draft.date, planWorkoutId: draft.plan.workoutId }] : [])),
     ], today.value);
-    const coming = projectDays(current, next, today.value, !!done, 1, skipDay(life.events, current.id, today.value, weekDone), weekOf(current.id, today.value))[0] ?? null;
+    const coming = projectDays(current, next, today.value, !!done, 1, planSkip(current, today.value, weekDone), weekOf(current.id, today.value))[0] ?? null;
     const state = done ? "done" : coming?.date === today.value ? "today" : "rest";
     const session = logsSession(current, next);
     const place = placeLine(current, next, weekDone);

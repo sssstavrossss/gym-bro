@@ -18,7 +18,7 @@ import {
 } from "../lib/workoutDone";
 import { log, totalsOf, viewed } from "../state/log";
 import { plan, planOfWorkout } from "../state/plan";
-import { planNext, weekOf } from "../state/sideBySide";
+import { planNext, planSkip, weekOf } from "../state/sideBySide";
 import { deviceTimeZone, shownTargets } from "../state/profile";
 import { doneNext, exerciseItem, workout, workoutHistory } from "../state/workout";
 import { openBlockReview, openExercise } from "../ui";
@@ -89,7 +89,7 @@ const coming = computed(() => {
     const next = planNext(each, waiting, today);
     if (!next) return [];
     const doneToday = props.draft.date === today && !!own && own.id === each.id;
-    const day = projectDays(each, next, today, doneToday, 1, undefined, weekOf(each.id, today))[0];
+    const day = projectDays(each, next, today, doneToday, 1, planSkip(each, today), weekOf(each.id, today))[0];
     return [{ planId: each.id, name: day?.workout.name ?? next.workout.name, date: day?.date ?? null }];
   }).sort((a, b) => (a.date ?? "9999").localeCompare(b.date ?? "9999"));
 });

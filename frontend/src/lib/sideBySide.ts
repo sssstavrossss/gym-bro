@@ -204,8 +204,8 @@ export interface SidePlan {
   /** Its next place in the sequence. */
   position: number;
   doneToday: boolean;
-  /** Days life takes out (lib/life.ts `skipDay`). */
-  skip?: (date: string, taken: readonly PlannedDay[]) => boolean;
+  /** Days life takes out (lib/life.ts `skipDay`), and a race's (lib/race.ts `raceSkip`). */
+  skip?: (date: string, taken: readonly PlannedDay[], workout: PlanWorkout) => boolean | "out" | "race";
   /** Its workouts done (or waiting to send) lately. */
   done: readonly { date: string; workoutId: string; position: number | null }[];
 }

@@ -42,6 +42,7 @@ import { newBests, type NewBest } from "../lib/records";
 import { beforeFromDays, nextLine, type Before } from "../lib/workoutDone";
 import { warmupRamp, workingKg } from "../lib/warmup";
 import { carryOn, nextSet } from "../lib/timeline";
+import { NUMBERS } from "../lib/trainingNumbers";
 import { fitSets, MAX_EVERY, MAX_EXTRA_REPS, MAX_MINUTES, MIN_MINUTES, newTimed, nextRoundSet, plannedRounds, stopped, type BlockFormat, type TimedState } from "../lib/timed";
 import { exercises } from "./exercises";
 import { rememberedRest, rememberRest } from "./exerciseRests";
@@ -271,6 +272,52 @@ export async function logSession(
   refresh();
   return { id: logged.id, waiting: false };
 }
+
+/**
+ * A race, logged (docs/training.md → Race day): a Cardio session saved with the race's own id, as long as its time
+ * (with none given, `usual`, a middling one for the type) and, for a race with a distance, one set of it (with the time,
+ * if given), so pace and This week count it.
+ * `link`: the Cardio plan's run it takes the place of on its day ("keep": as saved before). Needs a connection: the race's answer goes with it
+ * (state/life.ts `raceResult`). Returns null when saved, else what went wrong.
+ */
+export async function logRace(
+  race: { id: string; day: string; title: string; km: number | null },
+  seconds: number | null,
+  usual: number,
+  link: { workoutId: string; position: number } | null | "keep",
+  now = new Date(),
+): Promise<string | null> {
+  // A new time for a race logged already keeps the run it took the place of.
+  let plan = link === "keep" ? null : link;
+  if (link === "keep") {
+    try {
+      const was = await getWorkout(race.id);
+      plan = was.planWorkoutId != null && was.sequencePosition != null ? { workoutId: was.planWorkoutId, position: was.sequencePosition } : null;
+    } catch {
+      plan = null;
+    }
+  }
+  const minutes = Math.max(1, Math.round((seconds ?? usual) / 60));
+  const times = sessionTimes(race.day, today(), minutes, now);
+  const run = race.km != null ? NUMBERS.life.runs[0] : null;
+  const logged: DraftWorkout = {
+    id: race.id, date: race.day, ...times, name: race.title,
+    exercises: run
+      ? [{ key: `e${++keySeq}`, exerciseId: run, sets: [{ type: "working", kg: null, reps: null, rir: null, seconds, metres: Math.round(race.km! * 1000), doneAt: times.endedAt }] }]
+      : [],
+    restEndsAt: null, restFor: 0, plan, kind: "cardio", effort: null, notes: null,
+  };
+  try {
+    await putWorkout(logged.id, toRequest(logged, deviceTimeZone()));
+  } catch (error) {
+    return error instanceof ApiError ? error.message : "You're offline. Logging a race needs a connection.";
+  }
+  refresh();
+  return null;
+}
+
+/** After a race's answer changes (Undo, Didn't race): the history and the plans, without its session. */
+export const raceChanged = refresh;
 
 /** Undo for Log it: gone from the phone if it was waiting there, else from the account. */
 export async function unlogSession(id: string): Promise<boolean> {

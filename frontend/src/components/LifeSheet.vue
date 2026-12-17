@@ -8,18 +8,21 @@ import { previewLife } from "../api";
 import { addDays, diffDays, shortDate, spanLabel, todayInZone, weekStart } from "../lib/dates";
 import { bodyOf, clash, jointWords, LIFE_KINDS, savedToast, sickWords, swapLine, trimmed, type LifeBody } from "../lib/life";
 import { EQUIPMENT, JOINTS, planName, scratchKind, toggled, type EquipmentPreset, type Joint, type LifeWorkout } from "../lib/plan";
+import { RACE_TYPES, raceDate, raceSteps, raceTitle, raceType, whenTo, wouldNest, type RaceType } from "../lib/race";
 import { NUMBERS } from "../lib/trainingNumbers";
 import { exercises } from "../state/exercises";
 import { deleteLifeEvent, life, saveLife } from "../state/life";
 import { plan as plans } from "../state/plan";
 import { deviceTimeZone } from "../state/profile";
+import { racePlans } from "../state/sideBySide";
 import { closeSheet, pickLife, toast, toastError, ui, type LifeView } from "../ui";
 
 /**
  * Life happens (docs/training.md → Life events): its kinds, then each kind's screen, for a new event or a change to one.
  * Away (no training, or with what's there), Not 100% (lighter or rest), Sore or hurt (joints, for 1, 2 or 4 weeks) and
- * Busy (shorter workouts or fewer days). Each takes an optional note, never focused by itself. Every plan running
- * follows what's saved. Away with what's there and Sore or hurt list what changes, as the server remakes it.
+ * Busy (shorter workouts or fewer days), and Race (its day, what it is, a name: docs/training.md → Race day). Each takes
+ * an optional note, never focused by itself. Every plan running follows what's saved. Away with what's there and Sore
+ * or hurt list what changes, as the server remakes it; Race lists what each plan does, by date.
  */
 const cfg = NUMBERS.life;
 const open = computed(() => ui.sheet === "life");
@@ -105,6 +108,18 @@ function stepKeep(id: string, by: number) {
   keep.value = { ...keep.value, [id]: Math.min(daysOf(id) - 1, Math.max(1, (keep.value[id] ?? 1) + by)) };
 }
 
+// Race: its day (4 weeks out to start), what it is and a name; then what changes, by date (lib/race.ts `raceSteps`).
+const raceOn = ref("");
+const raceKind = ref<RaceType>("10k");
+const raceName = ref("");
+const raceShown = computed(() => raceTitle({ mode: raceKind.value, name: raceName.value }));
+/** Inside another race's own taper or easy days, it just races (lib/race.ts `raceWindows`). */
+const raceNested = computed(() => wouldNest(life.events, { day: raceOn.value, type: raceKind.value }, ui.life.id));
+const raceRail = computed(() => (open.value && view.value === "race" && raceOn.value
+  ? raceSteps({ type: raceKind.value, day: raceOn.value, title: raceShown.value, nested: raceNested.value }, racePlans(raceOn.value, ui.life.id, today.value), today.value)
+  : []));
+const saveRace = () => save({ kind: "race", from: raceOn.value, to: raceOn.value, mode: raceKind.value, name: raceName.value.trim() || null });
+
 /** Each screen starts from the event it changes, else from what's usual. */
 function fill() {
   const event = editing.value;
@@ -126,10 +141,13 @@ function fill() {
   busyMode.value = event?.kind === "busy" && event.mode === "fewer" ? "fewer" : "short";
   busyMinutes.value = event?.kind === "busy" && event.minutes ? event.minutes : cfg.busyMinutes;
   keep.value = Object.fromEntries(fewerPlans.value.map((item) => [item.id, event?.kind === "busy" && event.planDays[item.id] != null ? event.planDays[item.id] : daysOf(item.id) - 1]));
+  raceOn.value = event?.kind === "race" ? event.from : addDays(today.value, 28);
+  raceKind.value = event?.kind === "race" ? raceType(event.mode) : "10k";
+  raceName.value = event?.kind === "race" ? event.name ?? "" : "";
 }
 watch(() => [open.value, ui.life.view, ui.life.id] as const, ([shown]) => { if (shown) fill(); }, { immediate: true });
 
-const KIND_TITLES: Record<string, string> = { away: "Away", sick: "Not 100%", busy: "Busy", sore: "Sore or hurt" };
+const KIND_TITLES: Record<string, string> = { away: "Away", sick: "Not 100%", busy: "Busy", sore: "Sore or hurt", race: "Race" };
 
 async function save(body: LifeBody) {
   const id = ui.life.id;
@@ -228,6 +246,7 @@ const saveText = computed(() => {
   if (view.value === "away") return `${editing.value ? "Save · " : ""}Away ${spanLabel(awayFrom.value, awayTo.value)}`;
   if (view.value === "sore") return joints.value.length ? `${editing.value ? "Save · " : ""}Easy on ${jointWords(joints.value)}, ${soreLength.value}` : "Pick where";
   if (view.value === "sick") return `${feel.value === "lighter" ? "Lighter" : "Rest"} ${sickWords(Number(sickDays.value))}`;
+  if (view.value === "race") return `${editing.value ? "Save · " : ""}${raceShown.value} · ${raceDate(raceOn.value)}`;
   return busyWeek.value === "this" ? "Busy this week" : "Busy next week";
 });
 const SUBS: Record<string, string> = {
@@ -235,6 +254,7 @@ const SUBS: Record<string, string> = {
   sick: "You know best how you feel",
   sore: "The plans work around it, then ease it back in",
   busy: "Main lifts keep their sets; the rest give way",
+  race: "Every plan tapers for it, then eases back",
 };
 const titleOf = (id: string) => KIND_TITLES[id] ?? "Life happens";
 </script>
@@ -407,10 +427,48 @@ const titleOf = (id: string) => KIND_TITLES[id] ?? "Life happens";
       </div>
     </div>
 
+    <!-- Race: the day, what it is, a name and a note; then what each plan does, by date. -->
+    <div v-else-if="view === 'race'" class="col setup" data-life-race>
+      <div class="row dates">
+        <span class="col g2"><span class="t-capn c2">On</span><PickChip type="date" icon="cal" :value="raceOn" :label="shortDate(raceOn)" :min="today" :max="addDays(today, cfg.aheadDays)" aria-label="Race day" data-race-day @change="raceOn = $event" /></span>
+        <span class="t-capn c3 tnum grow rt" data-race-when>{{ whenTo(today, raceOn) }}</span>
+      </div>
+      <div class="col g8">
+        <span class="t-label c2">What</span>
+        <div class="row wrap" role="radiogroup" aria-label="What">
+          <button
+            v-for="item in RACE_TYPES" :key="item.id" type="button" class="chip t-label" role="radio" :class="{ on: raceKind === item.id }"
+            :aria-checked="raceKind === item.id" :data-race-type="item.id" @click="raceKind = item.id"
+          ><span>{{ item.label }}</span></button>
+        </div>
+      </div>
+      <label class="col g4">
+        <span class="t-label c2">Name · optional</span>
+        <input v-model="raceName" class="field t-body" type="text" :maxlength="NUMBERS.race.nameMax" autocomplete="off" enterkeyhint="next" data-no-autofocus placeholder="City 10K" data-race-name />
+      </label>
+      <label class="col g4">
+        <span class="t-label c2">Note · optional</span>
+        <input v-model="note" class="field t-body" type="text" :maxlength="cfg.noteMax" autocomplete="off" enterkeyhint="done" data-no-autofocus placeholder="Aiming for under 55" data-life-note />
+      </label>
+      <div class="col g8 racebox">
+        <span class="t-label c2">What changes</span>
+        <ol class="col rail" data-race-steps>
+          <li v-for="(step, at) in raceRail" :key="at" class="row rrow" :class="{ quiet: step.quiet }" :data-race-step="step.race ? 'race' : step.title">
+            <span class="dot" :class="{ race: step.race }" aria-hidden="true"><Icon v-if="step.race" name="flag" :size="12" :sw="2.4" /></span>
+            <span class="col grow g2">
+              <span class="row nhead"><span class="t-bodys grow">{{ step.title }}</span><span class="t-capn c3 tnum">{{ raceDate(step.date) }}</span></span>
+              <span v-for="(line, index) in step.lines" :key="index" class="t-capn c2">{{ line }}</span>
+            </span>
+          </li>
+        </ol>
+        <span class="t-capn c3">A race inside another's taper or easy days just races: no taper of its own.</span>
+      </div>
+    </div>
+
     <template v-if="view !== 'pick'" #footer>
       <button
         type="button" class="btn primary block t-bodys" :disabled="life.saving || (view === 'busy' && !busyReady) || (view === 'sore' && !joints.length)" data-life-save
-        @click="view === 'away' ? saveAway() : view === 'sick' ? saveSick() : view === 'sore' ? saveSore() : saveBusy()"
+        @click="view === 'away' ? saveAway() : view === 'sick' ? saveSick() : view === 'sore' ? saveSore() : view === 'race' ? saveRace() : saveBusy()"
       >{{ saveText }}</button>
     </template>
   </BottomSheet>
@@ -446,4 +504,13 @@ const titleOf = (id: string) => KIND_TITLES[id] ?? "Life happens";
 .wrap { flex-wrap: wrap; column-gap: var(--space-s); row-gap: 0; }
 .note4 { min-height: calc(1.35em * 4); }
 .tip { gap: var(--space-s); flex-wrap: nowrap; align-items: center; padding: var(--space-s) var(--space-m); }
+/* Race: the rail keeps its height while the race or the day changes. */
+.racebox { min-height: 720px; }
+.rail { list-style: none; margin: 0; padding: 0; gap: 0; }
+.rrow { gap: var(--space-m); flex-wrap: nowrap; align-items: flex-start; padding-block: var(--space-s); }
+.rrow.quiet { opacity: 0.75; }
+.dt-xl .rrow { flex-wrap: nowrap; }
+.row.nhead { gap: 0 var(--space-s); flex-wrap: wrap; align-items: baseline; }
+.dot { width: 14px; height: 14px; flex: none; margin-top: 3px; border-radius: 50%; box-shadow: inset 0 0 0 2px var(--color-action); display: grid; place-items: center; }
+.dot.race { width: 20px; height: 20px; margin: 0 -3px; background: var(--color-action); color: var(--color-on-action); box-shadow: none; }
 </style>

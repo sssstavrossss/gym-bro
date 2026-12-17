@@ -107,6 +107,10 @@ export interface WeekDisc {
   workout: string | null;
   /** What a screen reader says: "Thu 26 Nov, Upper A, today". */
   label: string;
+  /** A race on it (lib/race.ts), not called off: its title. The disc is a flag. */
+  race: string | null;
+  /** A plan's heavy-legs workout is left out on it for a race: a short dash under the disc. */
+  out: boolean;
 }
 
 const LETTERS = ["M", "T", "W", "T", "F", "S", "S"];
@@ -116,6 +120,8 @@ const DAY_FORMAT = new Intl.DateTimeFormat("en-GB", { weekday: "short", day: "nu
  * This week, Monday to Sunday, for Up next: a day with a workout done is done, one with only a skip is skipped,
  * today is today, and a coming day with a plan workout on it (lib/plan.ts `projectDays`) is planned. A day the plans
  * wait (`waiting`, lib/life.ts `waitWords`: "away" or "resting") is away: a dash, not a miss. The rest are rest.
+ * Race day (docs/training.md → Race day): a race's day is a flag (`races`: its title by date), and a day whose
+ * heavy-legs workout is left out for it has a dash (`out`).
  */
 export function weekDiscs(
   today: string,
@@ -123,6 +129,7 @@ export function weekDiscs(
   done: readonly string[],
   skipped: readonly string[],
   waiting: Readonly<Record<string, string>> = {},
+  marks: { races?: Readonly<Record<string, string>>; out?: readonly string[] } = {},
 ): WeekDisc[] {
   const monday = addDays(today, -weekdayOf(today));
   return LETTERS.map((letter, index) => {
@@ -138,7 +145,10 @@ export function weekDiscs(
       : state === "away" ? (date === today ? `${waiting[date]}, today` : waiting[date])
       : state === "today" ? [workout, "today"].filter(Boolean).join(", ")
       : workout ?? (date > today ? "rest day" : "");
+    const race = marks.races?.[date] ?? null;
+    const out = !!marks.out?.includes(date);
+    const words = [race ? (state === "done" ? `${race}, raced` : state === "today" ? `${race}, today` : race) : said, out ? "heavy legs left out" : ""].filter(Boolean).join(", ");
     const day = DAY_FORMAT.format(parse(date)).replace(",", "");
-    return { date, letter, number: parse(date).getDate(), state, workout, label: said ? `${day}, ${said}` : day };
+    return { date, letter, number: parse(date).getDate(), state, workout, label: words ? `${day}, ${words}` : day, race, out };
   });
 }
