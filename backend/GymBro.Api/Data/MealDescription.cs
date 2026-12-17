@@ -63,6 +63,12 @@ public static class MealKinds
 
     /// <summary>A workout described for the workout screen. Found means at least one exercise came back.</summary>
     public const string Workout = "workout";
+
+    /// <summary>
+    /// A plan read for Import a plan, from text, photos or a PDF. Found means a workout came back. Nothing sent is
+    /// kept: the row's text says only what was sent ("text, 1,234 characters"), and its items count the workouts.
+    /// </summary>
+    public const string Plan = "plan";
 }
 
 public static class MealOutcomes

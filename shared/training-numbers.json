@@ -200,5 +200,28 @@
     "_about": "A Cardio plan's weeks (docs/training.md → The plan library → Weeks): a session logged at hardEffort or more felt Hard, so its week is offered again; What next shows for finishedDays after the last week is done.",
     "hardEffort": 10,
     "finishedDays": 14
+  },
+  "imports": {
+    "_about": "Import a plan (docs/training.md → Importing a plan). A read takes text up to maxText characters, or up to maxPhotos photos, or one PDF of up to maxPdfBytes and maxPdfPages pages; a plan it reads keeps up to maxWorkouts workouts of up to maxExercises exercises. One person keeps up to maxSaved imported plans. A plan made from your workouts looks at the latest weeks weeks you trained: it needs minWorkouts workouts of the plan's kinds (kinds) and one done minRepeats times or more; a workout without a name joins another when sameShare of their exercises are the same; an exercise is kept when it's in keepShare of a workout's times. A Gym plan is for strength when strengthShare of its exercises top out at strengthReps reps or fewer, else for muscle. A plan that names no days starts on defaultDays for its number of workouts. An exercise read without sets gets sets, or pieceSets in a Cardio or Mobility plan and for a run, ride or row; a lift without reps (AMRAP) gets reps, and a hold without seconds holdSeconds.",
+    "maxText": 8000,
+    "maxPhotos": 4,
+    "maxPdfBytes": 5000000,
+    "maxPdfPages": 20,
+    "maxSaved": 30,
+    "maxWorkouts": 7,
+    "maxExercises": 15,
+    "weeks": 8,
+    "minWorkouts": 6,
+    "minRepeats": 2,
+    "sameShare": 0.6,
+    "keepShare": 0.5,
+    "strengthReps": 6,
+    "strengthShare": 0.5,
+    "sets": 3,
+    "pieceSets": 1,
+    "reps": [8, 12],
+    "holdSeconds": 30,
+    "kinds": { "gym": ["strength"], "hybrid": ["hybrid", "strength"], "cardio": ["cardio"], "mobility": ["mobility"] },
+    "defaultDays": [[0], [0, 3], [0, 2, 4], [0, 1, 3, 4], [0, 1, 2, 3, 4], [0, 1, 2, 3, 4, 5], [0, 1, 2, 3, 4, 5, 6]]
   }
 }

@@ -24,6 +24,7 @@ public static class PlanShareEndpoints
         api.MapDelete("/plans/{id:guid}/share", Stop);
         api.MapGet("/shared/{token}", Open);
         api.MapPost("/shared/{token}", Start);
+        api.MapPost("/shared/{token}/save", Save);
         return api;
     }
 
@@ -140,6 +141,10 @@ public static class PlanShareEndpoints
             .Select(row => new SharedStart(row.Id, row.StartDate))
             .FirstOrDefaultAsync(cancellationToken);
         var fromLibrary = written.Id.Length == 0 ? null : written.Id;
+        var saved = await db.ImportedPlans.AsNoTracking()
+            .Where(row => row.UserId == userId && row.ShareId == share.Id)
+            .Select(row => (Guid?)row.Id)
+            .FirstOrDefaultAsync(cancellationToken);
         return Results.Ok(new SharedPlanView(
             share.Token,
             plan.Kind,
@@ -156,7 +161,86 @@ public static class PlanShareEndpoints
             written.Weeks?.Count,
             fit,
             plan.UserId == userId ? plan.Id : null,
-            started));
+            started,
+            saved));
+    }
+
+    /// <summary>
+    /// Save for later from a link: the plan as it is now, kept under the caller's Imported (<see cref="ImportedPlan"/>)
+    /// with the link, so it stays if the link stops. A library plan shared as written stays the library's. Saved
+    /// before, it's that one (200). 404 as Open; 409 for the caller's own plan or when the most are saved.
+    /// </summary>
+    private static async Task<IResult> Save(string token, SharedStartRequest body, ClaimsPrincipal principal, AppDbContext db, UserDirectory users, TimeProvider clock, CancellationToken cancellationToken)
+    {
+        if (Caller.MissingOid(principal) is { } denied)
+        {
+            return denied;
+        }
+
+        if (await FindAsync(db, token, cancellationToken) is not ({ } share, { } plan))
+        {
+            return Results.NotFound();
+        }
+
+        var userId = Caller.Id(principal);
+        if (plan.UserId == userId)
+        {
+            return Results.Json(new { error = PlanShares.NotYours }, statusCode: StatusCodes.Status409Conflict);
+        }
+
+        if (await db.ImportedPlans.AsNoTracking().FirstOrDefaultAsync(row => row.UserId == userId && row.ShareId == share.Id, cancellationToken) is { } before)
+        {
+            return Results.Ok((await PlanImportEndpoints.ViewsAsync(db, userId, [before], cancellationToken))[0]);
+        }
+
+        var settings = TrainingNumbers.Current.Imports;
+        if (await db.ImportedPlans.CountAsync(row => row.UserId == userId, cancellationToken) >= settings.MaxSaved)
+        {
+            return Results.Json(new { error = PlanImportEndpoints.Full(settings) }, statusCode: StatusCodes.Status409Conflict);
+        }
+
+        var name = string.Join(' ', (body.Name ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        if (name.Length > PlanEdits.MaxName)
+        {
+            return ApiResults.Error(ScratchPlans.BadName);
+        }
+
+        var library = ExerciseCatalog.Current;
+        var (written, workouts) = PlanShares.Content(plan, await PlanShares.EditedAsync(db, plan, cancellationToken), library);
+        if (written.Id.Length == 0 && plan.Name is null && name.Length > 0)
+        {
+            written = written with { Name = name };
+        }
+
+        var (draft, error) = PlanImports.Check(PlanImports.DraftOf(written, workouts, library), library, settings);
+        if (draft is null)
+        {
+            return Results.Json(new { error = error ?? PlanImports.NothingKept }, statusCode: StatusCodes.Status409Conflict);
+        }
+
+        await users.UpsertAsync(principal, cancellationToken);
+        var now = clock.GetUtcNow();
+        var row = new ImportedPlan
+        {
+            Id = Guid.NewGuid(),
+            UserId = userId,
+            Kind = draft.Kind,
+            Name = draft.Name,
+            Source = ImportSources.Link,
+            Weekdays = [.. draft.Weekdays],
+            Workouts = System.Text.Json.JsonSerializer.Serialize(draft.Workouts, System.Text.Json.JsonSerializerOptions.Web),
+            NotKept = "[]",
+            ShareId = share.Id,
+            LibraryId = written.Id.Length == 0 ? null : written.Id,
+            Goal = written.Goal,
+            Priorities = [.. written.Priorities ?? []],
+            LighterWeek = plan.LighterWeek,
+            CreatedAt = now,
+            UpdatedAt = now,
+        };
+        db.ImportedPlans.Add(row);
+        await db.SaveChangesAsync(cancellationToken);
+        return Results.Json((await PlanImportEndpoints.ViewsAsync(db, userId, [row], cancellationToken))[0], statusCode: StatusCodes.Status201Created);
     }
 
     /// <summary>

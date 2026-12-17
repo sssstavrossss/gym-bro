@@ -41,6 +41,7 @@ if (testing || e2e)
     builder.Services.AddSingleton<IMealModel, RuleMealModel>();
     builder.Services.AddSingleton<ILabelModel, RuleLabelModel>();
     builder.Services.AddSingleton<IWorkoutModel, RuleWorkoutModel>();
+    builder.Services.AddSingleton<IPlanReader, RulePlanReader>();
     builder.Services.AddSingleton<IRecipePageFetcher, RulePageFetcher>();
     builder.Services.AddSingleton(new DescribeSwitch(true));
     // Nor YouTube: the same few videos for every exercise.
@@ -53,6 +54,7 @@ else
     builder.Services.AddSingleton<IMealModel, ClaudeMealModel>();
     builder.Services.AddSingleton<ILabelModel, ClaudeLabelModel>();
     builder.Services.AddSingleton<IWorkoutModel, ClaudeWorkoutModel>();
+    builder.Services.AddSingleton<IPlanReader, ClaudePlanReader>();
     builder.Services.AddSingleton<IRecipePageFetcher, PublicPageFetcher>();
     builder.Services.AddSingleton(new DescribeSwitch(describe.IsConfigured));
     builder.Services.AddHttpClient<IVideoSource, YouTubeVideoSource>(client =>

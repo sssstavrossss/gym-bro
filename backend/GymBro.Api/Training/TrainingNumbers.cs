@@ -175,6 +175,36 @@ public sealed record PrioritySettings(
 public sealed record RunWeekSettings(int HardEffort, int FinishedDays);
 
 /// <summary>
+/// Import a plan (docs/training.md → Importing a plan): what a read takes, how many imported plans one person keeps,
+/// and the rules a plan made from your workouts follows. See <c>imports._about</c> in <c>shared/training-numbers.json</c>.
+/// </summary>
+public sealed record ImportSettings(
+    int MaxText,
+    int MaxPhotos,
+    int MaxPdfBytes,
+    int MaxPdfPages,
+    int MaxSaved,
+    int MaxWorkouts,
+    int MaxExercises,
+    int Weeks,
+    int MinWorkouts,
+    int MinRepeats,
+    decimal SameShare,
+    decimal KeepShare,
+    int StrengthReps,
+    decimal StrengthShare,
+    int Sets,
+    int PieceSets,
+    IReadOnlyList<int> Reps,
+    int HoldSeconds,
+    IReadOnlyDictionary<string, IReadOnlyList<string>> Kinds,
+    IReadOnlyList<IReadOnlyList<int>> DefaultDays)
+{
+    /// <summary>The days a plan of <paramref name="workouts"/> workouts starts on when it names none.</summary>
+    public IReadOnlyList<int> DaysFor(int workouts) => DefaultDays[Math.Clamp(workouts, 1, DefaultDays.Count) - 1];
+}
+
+/// <summary>
 /// Every threshold the workout numbers use, from <c>shared/training-numbers.json</c>, which the app reads too, so the
 /// phone and the API can't disagree and a value changes without a change to the rules. Pass another instance in tests.
 /// </summary>
@@ -193,7 +223,8 @@ public sealed record TrainingNumbers(
     ReviewSettings Review,
     PrioritySettings Priorities,
     LifeSettings Life,
-    RunWeekSettings RunWeeks)
+    RunWeekSettings RunWeeks,
+    ImportSettings Imports)
 {
     public const string File = "training-numbers.json";
 

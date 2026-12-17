@@ -1,0 +1,34 @@
+4-Day Upper/Lower Split
+Schedule: Monday – Upper A · Tuesday – Lower A · Thursday – Upper B · Friday – Lower B
+
+Upper A
+Exercise	Sets	Reps	RPE	Rest
+Barbell Bench Press	4	5	8	3 min
+Bent-Over Barbell Row	4	6-8	8	2 min
+Seated Dumbbell Shoulder Press	3	8-10	7-8	90 sec
+Lat Pulldown	3	10-12	8	90 sec
+EZ-Bar Curl	2	10-12	9	60 sec
+
+Lower A
+Exercise	Sets	Reps	RPE	Rest
+Back Squat	4	5	8	3 min
+Romanian Deadlift	3	8	7	2 min
+Walking Lunges	3	10 each leg	8	90 sec
+Standing Calf Raise	4	12	9	60 sec
+
+Upper B
+Exercise	Sets	Reps	RPE	Rest
+Overhead Press	4	6	8	2 min
+Weighted Pull-Up	4	6-8	8	2 min
+Incline Dumbbell Press	3	10	8	90 sec
+Seated Cable Row	3	10-12	8	90 sec
+Triceps Pushdown	2	12-15	9	60 sec
+
+Lower B
+Exercise	Sets	Reps	RPE	Rest
+Deadlift	3	4	8	3 min
+Leg Press	3	10	8	2 min
+Lying Leg Curl	3	12	9	90 sec
+Hanging Leg Raise	3	12	8	60 sec
+
+Tip: keep 1-2 reps in reserve. Sleep 8 hours.

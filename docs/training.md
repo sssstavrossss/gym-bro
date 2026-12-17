@@ -254,7 +254,7 @@ Life happens: a holiday, a cold, a sore knee, a busy week. Researched first: det
 
 ## The plan library (step C1, agreed 2026-12-16)
 
-Step C is plans from elsewhere: C1 a library of plans written by us, C2 sharing a plan (signed-in people only, for now; coaches and outside viewers are idea #355, a community library #356), C3 import (paste, a photo or a PDF read by Claude, and a plan made from your history). Each is mocked first. What sets ours apart: a written plan is always fitted to you, so it still works on a home gym or with a sore knee. Mocked as `/mock-library`, approved 2026-12-16:
+Step C is plans from elsewhere: C1 a library of plans written by us, C2 sharing a plan (signed-in people only, for now; coaches and outside viewers are idea #355, a community library #356), C3 import (paste, a photo or a PDF read by Claude, and a plan made from your history; *Importing a plan*, below). Each is mocked first. What sets ours apart: a written plan is always fitted to you, so it still works on a home gym or with a sore knee. Mocked as `/mock-library`, approved 2026-12-16:
 
 - **Nothing is replaced.** Add a plan keeps Build it for me and Start from scratch and adds **Pick a plan** (Cardio and Mobility too); Explore → Plans becomes the library, written plans first, then the splits built from your answers, as before. Add a plan keeps one height for every kind (the user's note on the mock): every kind's rows are laid in one place, the others hidden.
 - **Always fitted, no "as written".** A written plan is written for a full gym and its own time. Shown and started, it's fitted to Your training the way Away with what's there and Sore or hurt remake a workout (step D3): your kit and Go easy on swap exercises, same movement first, then the workout loses its last exercise (or pair, or a circuit's round) until it fits your minutes. Every change is listed on the plan's screen, so what you start is what you saw. Someone New looking at a plan for a year or more is told, with First steps and Build it for me as gentler starts.
@@ -294,6 +294,45 @@ A plan can be sent to a friend as a link, or copied as text. Signed-in people on
 - **Edge cases:** a stopped link says so and offers Explore plans; your own link opens your plan; a link you started from says when, with Open your plan.
 - **Safety:** opening a link is the one place the app reads another person's data: by the link's code, signed in, and it returns only the plan as above.
 - **Built in two PRs:** C2a the server, C2b the screens. On screen, Share is `ShareMenu.vue` (a `PopMenu` with a heading) on the plan's sheet and a library page; the shared plan is the library's page (`PlansSheet.vue`) worded by `sharedAsLibrary` in `lib/share.ts`. The phone's share sheet and the clipboard sit behind `device/share.ts`, so a native shell swaps them (`@capacitor/share`, `@capacitor/clipboard`). A link the app opens on (`/p/{code}`, `/library/{id}`) is kept in the tab's sessionStorage before signing in (`keepLink` in `main.ts`), since signing in leaves the page, and opened once you're signed in and set up.
+
+### Importing a plan (step C3, agreed 2026-12-17)
+
+A plan from somewhere else becomes one of yours: pasted, from photos or a PDF of it, or made from the workouts you repeat. Mocked as `/mock-import`; round 2 (every import saved under an Imported filter in Plans, with Use it now or Save for later) approved 2026-12-17 with both recommendations (a shared plan gets Save for later too; up to 30 saved imports each):
+
+- **Import a plan** sits in Add a plan for every kind: "Paste it, or photos or a PDF of it. Or make it from your workouts" (Cardio: "…runs and rides"). One sheet: **From your workouts** on top, **Bring one in** below (paste, up to 4 photos or one PDF). A pasted Gym Bro link opens the shared plan, with no read.
+- **One read, by Claude.** It returns the plan's ordinary week: each different workout once, in order, its name and minutes; each exercise as written, the library id it is, sets, reps (a low and a high), a hold's seconds or a distance, the rest, and whether it's in a superset with the one before; the days when named; and what it says that isn't kept (`notKept`: load, progression, deload, tempo, weeks, notes). Week 1 when the weeks differ; warm-up and cool-down sections are left out (the app adds its own). The server then keeps only library ids (a word for one, "bench", falls back to the matcher on the name, which only answers when it's sure), brings numbers within what a plan holds, gives sets that aren't said (3, or 1 for a run or in a Cardio or Mobility plan), turns a run's or ride's time in a Cardio or Mobility plan into the session's minutes, and drops days named for only some workouts. A plan's exercises take the numbers their measure takes when it's made (`PlanImports.Shape`): reps for a lift (8–12 for AMRAP), seconds for a hold (30 when read in reps), a distance or nothing for a run or a carry, so a pick on the check page that changes the exercise changes its numbers.
+- **Nothing sent is kept.** The words, photos and PDF go to Claude and nowhere else. The usage row says only what was sent ("text, 1,240 characters", "2 photos", "a PDF") and how many workouts and exercises came back. A read is one of Describe's 20 a day; a failed one isn't counted.
+- **The check page** is the library's page: each exercise as "4 × 6–8 · 2:30 · “as written”", tap to pick a match or leave it out ("Not in the library: pick one, or it's left out"), a name, the days, Fitted to you and Not kept. Both buttons save it under **Imported**: Save for later opens Plans on Imported with the new plan on top; **Use it now** starts it (Undo stops it, and it stays saved). A saved import opens on the check page again, fitted again each time, with Delete plan.
+- **Fitting.** A read plan is fitted to your kit and what you go easy on, as library plans are, but **not cut to your time**: it's what you chose, so the page says "~65 min, more than your usual 60". A plan from your workouts isn't fitted at all: it's what you already do. A plan saved from a link is fitted as its link was.
+- **Not kept:** weights, percentages, RPE and RIR, its own progression and deloads, tempo and notes. The plan grows by Gym Bro's rules (step B) like any plan, and the page lists what was left.
+- **From your workouts** (`Training/PlanFromWorkouts.cs`). The latest 8 weeks you trained (weeks with no training don't count): the workouts of the plan's kinds (`imports.kinds`), grouped by name, and an unnamed one joins the group sharing 60% of its exercises. A group done twice or more is a workout of the plan (up to 7, ordered by its usual day); 6 workouts and one repeat at least, else "Not enough to go on yet". Each keeps the exercises in half its times or more, in their usual order, with the median sets, reps, holds and distances, your rest for each, and supersets when they were mostly together; its minutes are the median, to 5. The days are your usual ones. A Gym plan leaves runs out and says so ("Make a Cardio plan from them").
+- **The kind picked is the plan's kind.** A Gym plan is for strength when half its exercises top out at 6 reps or fewer, else for muscle; Hybrid is Hyrox; Cardio and Mobility are for fitness.
+- **Saved imports** (`imported_plans`, migration `20261222090000_AddImportedPlans`): up to 30 each. A started one is `source` `imported` (or `workouts`, or `shared` from a link) with `imported_id`, and its history starts as one from the library does. Deleting a saved import keeps plans started from it.
+- **The model** is Sonnet 5.5 (`Describe:PlanModel`), the cheapest that read every plan right in the eval below.
+- **Built in two PRs:** C3a the server, C3b the screens. Cardio plans that follow weeks (C1b) aren't read from imports yet (C3c).
+
+#### Measuring accuracy
+
+`tools/plan-eval` reads 13 plans written for it (none copied from a book or a site) through the real read and `PlanReader.Resolve`, and scores the draft: workouts, the library exercise for each, their numbers, the days and what isn't kept. Shorthand push/pull/legs, a pasted table with an RPE column, a %-based block with a deload week, Swedish, Greek, A1/A2 supersets with tempo, a 5k plan, daily mobility, a Hyrox week with an EMOM, a screenshot of a table, a two-page PDF, loose notes with a warm-up, and a recipe, which should read as no plan. It calls the real API, so it runs only by hand, with the key in a file passed to the container (`--env-file`), never in CI:
+
+```sh
+docker run --rm --env-file <file with ANTHROPIC_API_KEY> -e PLAN_MODEL=claude-haiku-5-5 \
+  -v "$PWD":/src -v gymbro-nuget:/root/.nuget/packages -w /src mcr.microsoft.com/dotnet/sdk:10.0 \
+  dotnet run tools/plan-eval/eval.cs -- --runs 2 --verbose
+```
+
+Run 2026-12-17, 2 runs each:
+
+| | Sonnet 5.5 | Haiku 5.5 |
+|---|---|---|
+| Plans read right | 24/24 | 21/24 |
+| Exercises found | 206/206 | 203/206 |
+| Numbers right | 692/692 | 679/679 |
+| Days, not kept, not a plan | all | all |
+| Tokens a read (in / out) | ~12.8k / ~0.8k | ~12.8k / ~1.3k |
+| Median time | 4.1 s | 5.4 s |
+
+Haiku missed Swedish *utfallssteg* (lunges) and a rope overhead triceps extension, which the check page would ask you to pick. The first run found a 30-minute run cut to a 10-minute hold and runs read as 3 sets, fixed before this one.
 
 ## Workout numbers (agreed 2026-12-03)
 
