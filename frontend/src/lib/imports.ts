@@ -1,7 +1,10 @@
 // Importing a plan (docs/training.md → Importing a plan): a plan read from your words, photos or a PDF, or made from
 // the workouts you repeat, checked, then kept under Imported in Plans. The server reads, fits and keeps it; this words it.
+import { addDays } from "./dates";
 import { libraryName, type LibraryChange, type LibraryFit, type LibraryPlan } from "./library";
-import { kindName, kindOfPlan, planName, prescription, scratchKind, WEEKDAYS, type Plan, type PlanExercise, type PlanGoal, type PlanKindId, type PlanWorkout } from "./plan";
+import { kindName, kindOfPlan, planName, prescription, scratchKind, WEEKDAYS, weekdayOf, type Plan, type PlanExercise, type PlanGoal, type PlanKindId, type PlanWorkout } from "./plan";
+import type { RaceType } from "./race";
+import { eachRange, endsWithRace, isRunName, type RunPart, type RunTarget } from "./runWeeks";
 import { parseLink, type OpenedLink } from "./share";
 import { NUMBERS } from "./trainingNumbers";
 import { clock } from "./workout";
@@ -9,8 +12,8 @@ import { clock } from "./workout";
 /** Where an imported plan came from: read from text, photos or a PDF, made from your workouts, or saved from a link. */
 export type ImportSource = "text" | "photos" | "pdf" | "workouts" | "link";
 
-/** What the plan says that isn't kept (server `NotKeptKinds`). */
-export type NotKeptKind = "load" | "progression" | "deload" | "tempo" | "weeks" | "notes";
+/** What the plan says that isn't kept (server `NotKeptKinds`): `later` weeks past the most kept, a week's `extra` session. */
+export type NotKeptKind = "load" | "progression" | "deload" | "tempo" | "weeks" | "notes" | "later" | "extra";
 
 /**
  * One exercise as the plan writes it (`written`) and the library exercise it is (null: none yet). Sets, reps, a hold's
@@ -44,13 +47,37 @@ export interface NotKept {
   words: string;
 }
 
-/** A plan as the check page shows it and as it's saved. `weekdays` are the days it names (0 = Monday), or none. */
+/** One session of an imported Cardio plan's week (server `WrittenRun`): minutes, repeats, pieces, a distance or words. */
+export interface WrittenRun {
+  minutes?: number | null;
+  reps?: number | null;
+  on?: number | null;
+  off?: number | null;
+  km?: number | null;
+  parts?: RunPart[] | null;
+  words?: string | null;
+  added?: boolean;
+  race?: boolean;
+}
+
+/** A week of an imported Cardio plan: a session for each workout, in order. */
+export interface WrittenWeek {
+  runs: WrittenRun[];
+  easier?: boolean;
+}
+
+/**
+ * A plan as the check page shows it and as it's saved. `weekdays` are the days it names (0 = Monday), or none. A Cardio
+ * plan keeps its `weeks` (step C3c) and the brisk walk before every run (`warmUp` minutes).
+ */
 export interface ImportDraft {
   kind: PlanKindId;
   name: string;
   weekdays: number[];
   workouts: ImportedWorkout[];
   notKept?: NotKept[] | null;
+  weeks?: WrittenWeek[] | null;
+  warmUp?: number | null;
 }
 
 /** The draft fitted to you: its goal, longest workout, the days it starts on, and its workouts as you'd do them. */
@@ -102,8 +129,9 @@ export interface ImportedPlan {
   fit: ImportFit;
   /** Cut to your time, as a link's plan was. */
   cutToTime: boolean;
-  /** The library plan a link shared as written, and its weeks. */
+  /** The library plan a link shared as written. */
   library: string | null;
+  /** Its weeks: a library plan's, or an imported Cardio plan's. */
   weeks: number | null;
   inUse: { planId: string; since: string } | null;
 }
@@ -160,9 +188,13 @@ function fitCounts(changes: readonly LibraryChange[]): { swaps: number; out: num
   return { swaps, out };
 }
 
-/** The Imported row's last line: "~65 min · 4 swaps · 1 left out for you", "~55 min · as you did it". */
-export function importedRowLine(plan: Pick<ImportedPlan, "kind" | "source" | "fit" | "cutToTime">): string {
-  const minutes = `~${plan.fit.minutes} min`;
+/**
+ * The Imported row's last line: "~65 min · 4 swaps · 1 left out for you", "~55 min · as you did it"; a plan with weeks
+ * "12 weeks · ~20 min–1 h 56 · Fits as written".
+ */
+export function importedRowLine(plan: Pick<ImportedPlan, "kind" | "source" | "fit" | "cutToTime"> & { weeks?: number | null }): string {
+  const range = plan.weeks ? eachRange(plan.fit.fit.workouts) : "";
+  const minutes = range ? `${plural(plan.weeks!, "week")} · ${range}` : `~${plan.fit.minutes} min`;
   if (plan.source === "workouts") return `${minutes} · as you did it`;
   const { swaps, out } = fitCounts(plan.fit.fit.changes);
   if (!swaps && !out) {
@@ -265,17 +297,37 @@ export function asLibrary(draft: ImportDraft, fit: ImportFit, id = "import"): Li
     how: "",
     priorities: [],
     log: draft.kind === "cardio" ? "session" : "sets",
-    weeks: null,
+    weeks: weeksOf(draft) || null,
     next: null,
     fit: fit.fit,
   };
 }
 
+/** An imported Cardio plan's weeks, 0 for any other. */
+export const weeksOf = (draft: Pick<ImportDraft, "kind" | "weeks">) => (draft.kind === "cardio" ? draft.weeks?.length ?? 0 : 0);
+
+/** "runs" when every workout is a run by its name, else "sessions". */
+const runsWord = (names: readonly string[]) => (names.every(isRunName) ? "runs" : "sessions");
+
+/** "3 a week", "4 sessions a week", "3 a week, then 4 from week 4", "3 to 4 a week": the sessions the plan writes. */
+function perWeek(draft: ImportDraft): string {
+  const counts = (draft.weeks ?? []).map((week) => week.runs.filter((run) => !run.added).length);
+  const top = Math.max(...counts);
+  const low = Math.min(...counts);
+  const what = runsWord(draft.workouts.map((item) => item.name)) === "runs" ? "" : " sessions";
+  if (top === low) return `${top}${what} a week`;
+  const from = counts.indexOf(top);
+  if (counts.every((count, at) => (at < from ? count === counts[0] : count === top))) return `${counts[0]}${what} a week, then ${top} from week ${from + 1}`;
+  return `${low} to ${top}${what} a week`;
+}
+
 /** Exercises that are in the plan's words (not counting what's left out). */
 const countExercises = (draft: ImportDraft) => draft.workouts.reduce((sum, item) => sum + item.exercises.length, 0);
 
-/** "3 workouts, 15 exercises"; a Cardio plan's sessions alone. */
+/** "3 workouts, 15 exercises"; a Cardio plan's sessions alone; with weeks "9 weeks of runs, 3 a week". */
 function sizeWords(draft: ImportDraft): string {
+  const weeks = weeksOf(draft);
+  if (weeks) return `${plural(weeks, "week")} of runs, ${perWeek(draft)}`;
   const exercises = countExercises(draft);
   return [plural(draft.workouts.length, "workout"), exercises ? plural(exercises, "exercise") : ""].filter(Boolean).join(", ");
 }
@@ -294,8 +346,13 @@ export function leadLine(draft: ImportDraft, origin: CheckOrigin, source: Import
   return `Read from ${from}: ${size}`;
 }
 
-/** Under the lead: what to do on this page. */
-export function leadNote(origin: CheckOrigin, source: ImportSource): string {
+/** Under the lead: what to do on this page; a plan with weeks says how it follows them. */
+export function leadNote(origin: CheckOrigin, source: ImportSource, draft?: Pick<ImportDraft, "kind" | "weeks" | "workouts">): string {
+  if (draft && weeksOf(draft)) {
+    const runs = runsWord(draft.workouts.map((item) => item.name));
+    const follows = `It follows its weeks, as Start running does: a week moves on once its ${runs} are done, so a missed one waits.`;
+    return origin === "read" ? `${follows} Something read wrong? ‹ takes you back to your words.` : follows;
+  }
   if (origin === "read") return "Check it against yours. Tap an exercise to change it. Something read wrong? ‹ takes you back to your words.";
   if (origin === "workouts") return "Your names, your usual exercises, sets, reps and rests. Tap an exercise to change it.";
   if (source === "workouts") return "As you did it. Tap an exercise to change it: changes are kept.";
@@ -404,11 +461,14 @@ export function notKeptLines(notKept: readonly NotKept[] | null | undefined): st
     tempo: "tempo isn't kept.",
     weeks: "its first ordinary week is kept.",
     notes: "notes aren't kept.",
+    later: `a plan keeps up to ${NUMBERS.imports.maxWeeks} weeks. Import them as their own plan when you get there.`,
+    extra: "that week has more sessions than the plan has days, so its shortest is left out.",
   };
   return (notKept ?? []).map((item) => `${item.words}: ${why[item.kind] ?? "it isn't kept."}`);
 }
 
 export const NOT_KEPT_AFTER = "After it starts it's your own plan: Edit plan opens every workout, and it grows and gets reviewed as every plan does.";
+export const WEEKS_AFTER = "A week that felt Hard can be done again. After the last week it repeats, or you pick what's next.";
 export const NOT_FITTED = "Not fitted: you already do these. After it starts it's your own plan, like any other.";
 
 /** From your workouts' Left out well: workouts done once, exercises done now and then. */
@@ -434,6 +494,7 @@ export function daysLead(draft: ImportDraft, source: ImportSource, fit: ImportFi
   if (source === "link") return "Made for the days it was shared with.";
   if (origin === "saved" && draft.weekdays.length) return `Kept on ${named}.`;
   if (draft.weekdays.length) return `The plan says ${named}.`;
+  if (draft.weeks?.some((week) => week.runs.some((run) => run.added))) return `It doesn't name days: ${plural(days.length, "day")}, the most it has in a week.`;
   return `It doesn't name days: ${plural(days.length, "day")} to start.`;
 }
 
@@ -489,4 +550,86 @@ export function draftName(name: string, source: ImportSource): string {
 /** Imported plans of a kind, newest first, as Plans lists them. */
 export function importedOf(plans: readonly ImportedPlan[], kind: PlanKindId): ImportedPlan[] {
   return plans.filter((item) => item.kind === kind).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+}
+
+// ---------- A Cardio plan's weeks (step C3c) ----------
+
+/** "Week 2", "Weeks 1 and 2", "Weeks 1 to 3", "Weeks 1, 3 and 5". */
+function weeksSpan(weeks: readonly number[]): string {
+  if (weeks.length === 1) return `Week ${weeks[0]}`;
+  const run = weeks.length > 2 && weeks.every((week, at) => at === 0 || week === weeks[at - 1] + 1);
+  return run ? `Weeks ${weeks[0]} to ${weeks.at(-1)}` : `Weeks ${listWords(weeks.map(String))}`;
+}
+
+/**
+ * As the plan says, for a plan with weeks: the brisk walk first, paces kept in the plan's words, and the sessions added
+ * so a week has its days ("Weeks 1 to 3 have 3 runs: Easy run 2 is 15 min easy those weeks, marked added. …").
+ */
+export function weeksNotes(draft: ImportDraft, workouts: readonly { name: string; weeks?: RunTarget[] | null }[]): string[] {
+  if (!weeksOf(draft)) return [];
+  const runs = runsWord(workouts.map((item) => item.name));
+  const one = runs.slice(0, -1);
+  const lines: string[] = [];
+  if (draft.warmUp) lines.push(`${draft.warmUp} min brisk walk first, every ${one}: kept, as Start running has it.`);
+  const worded = (draft.weeks ?? []).flatMap((week) => week.runs).find((run) => run.words && !run.race)?.words;
+  if (worded) lines.push(`Paces stay in the plan's words (“${worded}”): your watch has your pace, the app keeps the time.`);
+  const added = (draft.weeks ?? []).flatMap((week, at) => week.runs.flatMap((run, w) => (run.added ? [{ week: at + 1, w, run, planned: week.runs.filter((item) => !item.added).length }] : [])));
+  // A line for each workout added to short weeks, in the order they come; the last says a skipped one waits.
+  const byWorkout = [...new Set(added.map((item) => item.w))].map((w) => added.filter((item) => item.w === w));
+  byWorkout.forEach((group, at) => {
+    const weeks = [...new Set(group.map((item) => item.week))];
+    const name = draft.workouts[group[0].w]?.name ?? "";
+    const minutes = [...new Set(group.map((item) => item.run.minutes ?? 0))];
+    const planned = [...new Set(group.map((item) => item.planned))];
+    const has = planned.length === 1 ? `${weeks.length === 1 ? "has" : "have"} ${plural(planned[0], one)}` : `${weeks.length === 1 ? "has" : "have"} fewer ${runs}`;
+    const time = minutes.length === 1 ? `${minutes[0]} min` : `${Math.min(...minutes)}–${Math.max(...minutes)} min`;
+    const skip = at === byWorkout.length - 1 ? " Skip it and the week waits for one more, as for any session." : "";
+    lines.push(`${weeksSpan(weeks)} ${has}: ${name} is ${time} easy ${weeks.length === 1 ? "that week" : "those weeks"}, marked added.${skip}`);
+  });
+  return lines;
+}
+
+/** The race a distance is: 5K, 10K, Half, Marathon, or Other. */
+export function raceTypeOf(km: number | null): RaceType {
+  if (km == null) return "other";
+  if (km <= 5.5) return "5k";
+  if (km <= 10.5) return "10k";
+  if (km <= 21.5) return "half";
+  if (km <= 43) return "marathon";
+  return "other";
+}
+
+const RACE_WORDS: Record<RaceType, string> = { "5k": "a 5K race", "10k": "a 10K race", half: "a half marathon", marathon: "a marathon", hyrox: "a Hyrox", other: "a race" };
+
+/** The check page's race row, for a plan that ends with a race: what, the line, and the day it would come. */
+export interface EndRace {
+  type: RaceType;
+  title: string;
+  line: string;
+  day: string;
+}
+
+/**
+ * A plan that ends with a race: "It ends with a half marathon", "Add the race to Life happens, and race day keeps its
+ * plan: weeks 11 and 12 are already its taper." Its day is the race session's place from the first of `days` from
+ * `today`, a week's sessions at a time, as if no week waits.
+ */
+export function endRace(workouts: readonly { weeks?: RunTarget[] | null }[], days: readonly number[], today: string): EndRace | null {
+  const race = endsWithRace(workouts);
+  if (!race || !days.length) return null;
+  const weeks = workouts.find((item) => item.weeks?.length)?.weeks ?? [];
+  const easy: number[] = [];
+  for (let week = race.week; week >= 1 && weeks[week - 1]?.easier; week--) easy.unshift(week);
+  const taper = !easy.length ? "race day tapers the weeks before it, as for any plan."
+    : easy.length === 1 ? `race day keeps its plan: week ${easy[0]} is already its taper.`
+    : `race day keeps its plan: weeks ${listWords(easy.map(String))} are already its taper.`;
+  const per = days.length;
+  let left = (race.week - 1) * per + Math.min(race.workout, per - 1);
+  let day = today;
+  for (let guard = 0; guard < 400; guard++, day = addDays(day, 1)) {
+    if (!days.includes(weekdayOf(day))) continue;
+    if (left-- === 0) break;
+  }
+  const type = raceTypeOf(race.km);
+  return { type, title: `It ends with ${RACE_WORDS[type]}`, line: `Add the race to Life happens, and ${taper}`, day };
 }

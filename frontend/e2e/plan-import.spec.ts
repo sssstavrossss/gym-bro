@@ -306,3 +306,85 @@ test("A Gym Bro link pasted in opens its plan, and Save for later keeps it under
   await again.locator("[data-shared-saved]").click();
   await expect(page.getByRole("dialog", { name: "Full body" }).locator("[data-plan-import-saved]")).toBeVisible();
 });
+
+// An imported Cardio plan keeps its weeks (step C3c): Week by week on the check page, a week tapped for its sessions,
+// a run added to the short week, and the race it ends with added to Life happens over the page. Used, Up next has
+// week 1's first run.
+const RUNS = `name: Run 5K
+warm-up: 5 min
+week 1: Run 1: 8x1/1.5 | Run 2: 8x1/1.5 | Run 3: 20 min
+week 2: Run 1: run 3 walk 1.5 run 5 | Run 2: run 3 walk 1.5 run 5
+week 3: Run 1: 25 min | Run 2: 25 min | Run 3: 30 min
+week 4: Run 1: 30 min | Run 2: 30 min | Run 3: 35 min
+week 5 easier: Run 1: 20 min | Run 2: 15 min "easy with 4 strides" | Run 3: 5 km race`;
+
+test("An imported Cardio plan keeps its weeks: Week by week, the race added to Life happens, then used", async ({ page }) => {
+  await page.goto("/");
+  const oid = await setup(page, "weeks");
+  await page.goto("/train");
+  const card = page.locator("[data-plan-card]");
+  await expect.poll(() => planNames(card)).toEqual(["Full body"]);
+
+  const sheet = await importSheet(page, "Cardio");
+  await sheet.getByRole("textbox", { name: "The plan" }).fill(RUNS);
+  await sheet.locator("[data-plan-import-read]").click();
+  const check = page.getByRole("dialog", { name: "Run 5K" });
+  await expect(check.locator("[data-plan-import-check]")).toBeVisible();
+  await expect(check.locator("[data-plan-import-lead]")).toHaveText("Read from your text: 5 weeks of runs, 2 to 3 a week");
+  await expect(check.locator("[data-plan-import-lead-note]")).toHaveText(/^It follows its weeks, as Start running does: a week moves on once its runs are done, so a missed one waits\./);
+  await expect(check.locator("[data-plan-import-each]")).toHaveText(/^~\d+–\d+ min$/);
+  await expect(check.getByRole("heading", { name: "How it works" })).toHaveCount(0);
+  // Nothing to pick: the workouts aren't listed, the weeks are.
+  await expect(check.locator("[data-plan-import-workout]")).toHaveCount(0);
+
+  // Week by week: the first 4, then all 5; a week tapped opens its sessions.
+  const weeks = check.locator("[data-plan-import-weeks]");
+  await expect(weeks.locator("[data-plan-import-week]")).toHaveCount(4);
+  await weeks.locator("[data-plan-import-weeks-all]").click();
+  await expect(weeks.locator("[data-plan-import-week]")).toHaveCount(5);
+  await expect(weeks.locator('[data-plan-import-week="5"]')).toContainText("Easier:");
+  await expect(weeks.locator("[data-plan-import-weeks-all]")).toHaveText("First 4 weeks");
+  await weeks.locator('[data-plan-import-week="2"]').click();
+  await expect(weeks.locator('[data-plan-import-week="2"]')).toHaveAttribute("aria-expanded", "true");
+  const sessions = weeks.locator("[data-plan-import-session]");
+  await expect(sessions).toHaveCount(3);
+  await expect(sessions.first()).toContainText("5 min brisk walk, then run 3 · walk 1½ · run 5 min");
+  await expect(sessions.last()).toContainText("Added: the plan has 2 runs this week");
+  await weeks.locator('[data-plan-import-week="5"]').click();
+  await expect(weeks.locator('[data-plan-import-week="2"]')).toHaveAttribute("aria-expanded", "false");
+  await expect(sessions.last()).toContainText("The race: about");
+
+  await expect(check.locator("[data-plan-import-plan-says]")).toContainText("5 min brisk walk first, every run: kept, as Start running has it.");
+  await expect(check.locator("[data-plan-import-plan-says]")).toContainText("Week 2 has 2 runs: Run 3 is 10 min easy that week, marked added.");
+  await expect(check.locator("[data-plan-import-not-kept]")).toContainText("A week that felt Hard can be done again. After the last week it repeats, or you pick what's next.");
+
+  // It ends with a race: Life happens' Race opens over the page, the 5K picked; saved, the page is still there.
+  const race = check.locator("[data-plan-import-race]");
+  await expect(race).toContainText("It ends with a 5K race");
+  await expect(race).toContainText("race day keeps its plan: week 5 is already its taper.");
+  await race.click();
+  const life = page.getByRole("dialog", { name: "Race" });
+  await settled(life);
+  await expect(life.locator('[data-race-type="5k"]')).toHaveAttribute("aria-checked", "true");
+  await page.keyboard.press("Escape");
+  await expect(life).toBeHidden();
+  await expect(check.locator("[data-plan-import-check]")).toBeVisible();
+  await race.click();
+  await settled(life);
+  await life.locator("[data-race-name]").fill("Park 5K");
+  await life.locator("[data-life-save]").click();
+  await expect(life).toBeHidden();
+  await expect(check.locator("[data-plan-import-check]")).toBeVisible();
+  const events = (await (await page.request.get("/api/life", { headers: headers(oid) })).json()).events;
+  expect(events.map((item: { kind: string; mode: string; name: string }) => [item.kind, item.mode, item.name])).toEqual([["race", "5k", "Park 5K"]]);
+
+  // Used: beside Full body (another kind), Up next has week 1's first run.
+  await check.locator("[data-plan-import-use]").click();
+  await expect(check).toBeHidden();
+  await expect.poll(() => planNames(card)).toEqual(expect.arrayContaining(["Full body", "Run 5K"]));
+  const row = page.locator('[data-up-next-plan="Run 5K"]');
+  await expect(row.locator("[data-next-place]")).toHaveText("Run 5K · Week 1 of 5 · 1st of 3");
+  await expect(row.locator("[data-next-line]")).toHaveText(/^8 × .* · ~\d+ min$/);
+  const kept = (await (await page.request.get("/api/plans/imported", { headers: headers(oid) })).json()).plans;
+  expect(kept.map((item: { name: string; weeks: number | null }) => [item.name, item.weeks])).toEqual([["Run 5K", 5]]);
+});

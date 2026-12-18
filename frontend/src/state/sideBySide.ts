@@ -201,6 +201,7 @@ export function racePlans(until: string, except: string | null, today: string = 
     return [{
       name: planName(current), kind: kindOfPlan(current), coming, weekdays: current.weekdays, blockWeeks: current.blockWeeks,
       lighterWeek: current.lighterWeek, lighterFrom: current.lighterFrom ?? null,
+      workouts: current.workouts, weeks: weeksNow(current, workout.pending),
     }];
   });
 }

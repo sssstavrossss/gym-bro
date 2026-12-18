@@ -8,7 +8,7 @@ import { jointWords, lifeTag } from "../lib/life";
 import { dayShort } from "../lib/sideBySide";
 import { awayText } from "../lib/progression";
 import { dayLabel, droppingLine, emptyScratch, kindOfPlan, lighterOffer, nextLine, placeLine, planBadgeKind, planName, returnChoices, returnLine, usualLine, type Plan, type ReturnChoice, type UpNext } from "../lib/plan";
-import { againLine, doneLine, hardLine, isBike, keepLine, placeLine as weeksPlace, repeatPending, runWords, showsWhatNext, targetLine, targetOf, weeksNow, type RunTarget } from "../lib/runWeeks";
+import { againLine, buildsOn, doneLine, hardLine, isBike, keepLine, pickLine, placeLine as weeksPlace, repeatPending, runWords, showsWhatNext, targetLine, targetOf, weeksNow, type RunTarget } from "../lib/runWeeks";
 import { racePlace, raceTag } from "../lib/race";
 import { KIND_ICONS } from "../lib/trainingDays";
 import { NUMBERS } from "../lib/trainingNumbers";
@@ -105,10 +105,12 @@ async function repeat(week: number | null) {
   if (now) toast(`Week ${week} again: ${runWords(now, bike.value)}`);
 }
 
-// After the last week (What next): once, until a pick or for a while; the plan it leads on to, or Keep it up.
+// After the last week (What next): once, until a pick or for a while; the plan it leads on to, or Keep it up. One
+// with no next of its own (an import) offers Pick a plan: Plans on Cardio, the library's that builds on it first.
 const whatNext = computed(() => !props.backDay && showsWhatNext(weeks.value, props.today));
 const nextPlan = computed(() => (weeks.value?.next ? library.plans.find((item) => item.id === weeks.value!.next) ?? null : null));
-watch(whatNext, (shown) => { if (shown && weeks.value?.next && library.state === "idle") void loadLibrary(); }, { immediate: true });
+const pickWords = computed(() => pickLine(buildsOn(props.plan.workouts, library.plans)));
+watch(whatNext, (shown) => { if (shown && library.state === "idle") void loadLibrary(); }, { immediate: true });
 const lastTargets = computed(() => {
   const lasts = props.plan.workouts.flatMap((item) => (item.weeks?.length ? [item.weeks.at(-1)!] : []));
   return [...new Map(lasts.map((item) => [JSON.stringify(item), item] as [string, RunTarget])).values()];
@@ -249,6 +251,11 @@ async function skip() {
           <button v-if="weeks.next" type="button" class="row crow" data-weeks-next @click="openPlans('cardio', 'explore', weeks.next)">
             <span class="disc" aria-hidden="true"><Icon name="layers" :size="16" /></span>
             <span class="col g2 grow"><span class="t-body">{{ nextPlan?.name ?? "The next plan" }}</span><span class="t-capn c2">{{ nextSub }}</span></span>
+            <Icon name="right" :size="16" class="c3" />
+          </button>
+          <button v-else type="button" class="row crow" data-weeks-pick @click="openPlans('cardio', 'explore')">
+            <span class="disc" aria-hidden="true"><Icon name="layers" :size="16" /></span>
+            <span class="col g2 grow"><span class="t-body">Pick a plan</span><span class="t-capn c2">{{ pickWords }}</span></span>
             <Icon name="right" :size="16" class="c3" />
           </button>
           <button type="button" class="row crow" :disabled="plans.saving" data-weeks-keep @click="keep">

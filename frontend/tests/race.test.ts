@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { LifeEntry } from "../src/lib/life";
 import { projectDays, weekRir, type PlannedDay, type PlanExercise, type PlanWorkout, type UpNext } from "../src/lib/plan";
 import {
-  bestBefore, clockText, legsOut, loggedToast, paceText, passedOut, raceCard, raceHistoryLine, raceLighter, raceMinutes, raceNext,
+  bestBefore, clockText, comingWeek, legsOut, ownTaper, loggedToast, paceText, passedOut, raceCard, raceHistoryLine, raceLighter, raceMinutes, raceNext,
   raceNote, racePlace, raceSkip, raceSteps, raceTag, raceTitle, raceWaits, raceWindows, resultLine, runsFor, taperShare, whenTo, wouldNest,
   type RacePlan,
 } from "../src/lib/race";
@@ -280,5 +280,66 @@ describe("Race day: the sheet's steps", () => {
     expect(short[0]).toMatchObject({ date: "2027-03-03", title: "Taper from today, 4 days · short" });
     const nested = raceSteps({ type: "5k", day: DAY, title: "5K", nested: true }, [runs, lifts], "2027-02-01");
     expect(nested.map((step) => step.title)).toEqual(["No heavy legs", "The day before", "5K", "The day after: rest", "Easy", "Back to plan"]);
+  });
+});
+
+// An imported plan that ends with its own race (docs/training.md → Weeks from an import): Easy runs Wed, a shakeout
+// Sat, the long run Sun; week 3 is its taper and the race.
+describe("Race day: a plan that writes its own taper", () => {
+  const easy: PlanWorkout = { ...work("easy", "Easy run", [], 40), weeks: [{ minutes: 40 }, { minutes: 45 }, { minutes: 30, easier: true }] };
+  const shake: PlanWorkout = { ...work("shake", "Shakeout run", [], 20), weeks: [{ minutes: 20 }, { minutes: 25 }, { minutes: 20, words: "20 min easy with 4 strides", easier: true }] };
+  const long: PlanWorkout = { ...work("long", "Long run", [], 90), weeks: [{ minutes: 90, km: 15 }, { minutes: 100, km: 16 }, { minutes: 130, km: 21.1, race: true, easier: true }] };
+  const workouts = [easy, shake, long];
+  const cardio = { kind: "cardio", weekdays: [2, 5, 6], blockWeeks: 0, minutes: 60, workouts };
+
+  it("keeps its easier weeks, and the day before in the race's week only", () => {
+    expect(ownTaper(workouts, 3)).toBe(true);
+    expect(ownTaper(workouts, 2)).toBe(false);
+    expect(ownTaper(workouts, 3, true)).toBe(true);
+    expect(ownTaper(workouts, 2, true)).toBe(false);
+    // No race at the end, or no weeks: Race day tapers as for any plan.
+    expect(ownTaper([easy, shake], 3)).toBe(false);
+    expect(ownTaper([easyRun], 3)).toBe(false);
+    expect(ownTaper(undefined, 3)).toBe(false);
+    expect(ownTaper(workouts, null)).toBe(false);
+  });
+
+  it("finds the week a coming session falls in, as if each is done", () => {
+    const at = { week: 2, of: 3, done: 1, per: 3 };
+    expect([0, 1, 2, 3, 9].map((k) => comingWeek(at, k))).toEqual([2, 2, 3, 3, 3]);
+    expect(comingWeek(null, 0)).toBeNull();
+  });
+
+  it("leaves the next run as written in its own taper, and tapers the weeks before", () => {
+    const kept = next(easy);
+    expect(raceNext(kept, cardio, "2027-03-03", windows, "easy", null, 3)).toBe(kept);
+    expect(raceNext(kept, cardio, "2027-03-03", windows, "easy", null, 2).race?.role).toBe("taper");
+    const before = next(shake);
+    expect(raceNext(before, cardio, "2027-03-06", windows, "easy", null, 3)).toBe(before);
+    expect(raceNext(before, cardio, "2027-03-06", windows, "easy", null, 2).race).toMatchObject({ role: "before", line: "15 min easy · the day before" });
+  });
+
+  it("says so in the sheet's steps and under Up next", () => {
+    const weeks = { week: 2, of: 3, done: 1, per: 3, again: false, hard: null, finished: null, kept: false, next: null };
+    const plan: RacePlan = {
+      name: "Half plan", kind: "cardio", weekdays: [2, 5, 6], blockWeeks: 0, workouts, weeks,
+      coming: [
+        { date: "2027-02-27", workout: shake, position: 1 },
+        { date: "2027-02-28", workout: long, position: 2 },
+        { date: "2027-03-03", workout: easy, position: 3 },
+        { date: "2027-03-06", workout: shake, position: 4 },
+        { date: DAY, workout: long, position: 5 },
+      ],
+    };
+    const steps = raceSteps({ type: "10k", day: DAY, title: "City 10K", nested: false }, [plan], "2027-02-20");
+    expect(steps[0].lines).toEqual([
+      "Half plan: week 3 is its own taper, kept as written. Runs in other weeks step down to about half.",
+      "Shakeout run 25 → 20 min",
+      "Long run 100 → 70 min",
+    ]);
+    expect(steps.find((step) => step.title === "The day before")?.lines).toEqual(["Shakeout run is “20 min easy with 4 strides”, as the plan writes it."]);
+    const coming: PlannedDay[] = [{ date: "2027-03-06", workout: shake, position: 4 }, { date: DAY, workout: long, position: 5, out: "race" }];
+    expect(raceNote("cardio", [{ date: "2027-03-03", workout: easy, position: 3 }, ...coming], windows, "2027-03-02", () => true)).toBe("Sun: the race, as Sunday's long run.");
+    expect(raceNote("cardio", [{ date: "2027-03-03", workout: easy, position: 3 }, ...coming], windows, "2027-03-02")).toBe("Sat: 15 minutes easy, the day before. Sun: the race, as Sunday's long run.");
   });
 });

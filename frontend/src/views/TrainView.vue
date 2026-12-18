@@ -11,7 +11,7 @@ import { EXERCISE_AREAS } from "../lib/exercises";
 import { growsTag } from "../lib/growth";
 import { backOn, busyDays, jointWords, lifeNext, lifeToday, waitWords } from "../lib/life";
 import { doneThisWeek, kindOfPlan, planLine, planName, projectDays, whereLine } from "../lib/plan";
-import { raceHistoryLine, raceNote } from "../lib/race";
+import { comingWeek, ownTaper, raceHistoryLine, raceNote } from "../lib/race";
 import { kindIcon, pastNames } from "../lib/planHistory";
 import { weeksNow } from "../lib/runWeeks";
 import { CLASH_SHORT, clashesOf, legsNext, pairLine, sameDayTips, tipLine, weekItems, type Clash } from "../lib/sideBySide";
@@ -124,7 +124,10 @@ const upNexts = computed(() => {
     // With a race about (docs/training.md → Race day), its left-out days stay in, marked, for the strip and the note.
     const all = projectDays(current, next, today.value, doneToday, current.weekdays.length, planSkip(current, today.value, weekDone), weekOf(current.id, today.value), true);
     const coming = all.filter((day) => !day.out);
-    const note = raceNote(kindOfPlan(current), all, races.value, today.value);
+    // A plan that ends with its race keeps its own day before (docs/training.md → Weeks from an import).
+    const weeks = weeksNow(current, workout.pending);
+    const keeps = (day: (typeof all)[number]) => ownTaper(current.workouts, comingWeek(weeks, coming.indexOf(day)), true);
+    const note = raceNote(kindOfPlan(current), all, races.value, today.value, keeps);
     return [{ plan: current, next, coming, all, note, day: coming[0]?.date ?? null, weekDone, busyKeep: busyDays(life.events, current.id, today.value) }];
   });
   return rows.sort((a, b) => (a.day ?? "9999") < (b.day ?? "9999") ? -1 : (a.day ?? "9999") > (b.day ?? "9999") ? 1 : 0);

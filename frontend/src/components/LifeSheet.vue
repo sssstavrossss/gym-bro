@@ -15,7 +15,7 @@ import { deleteLifeEvent, life, saveLife } from "../state/life";
 import { plan as plans } from "../state/plan";
 import { deviceTimeZone } from "../state/profile";
 import { racePlans } from "../state/sideBySide";
-import { closeSheet, pickLife, toast, toastError, ui, type LifeView } from "../ui";
+import { closeLife, pickLife, toast, toastError, ui, type LifeView } from "../ui";
 
 /**
  * Life happens (docs/training.md → Life events): its kinds, then each kind's screen, for a new event or a change to one.
@@ -25,7 +25,9 @@ import { closeSheet, pickLife, toast, toastError, ui, type LifeView } from "../u
  * or hurt list what changes, as the server remakes it; Race lists what each plan does, by date.
  */
 const cfg = NUMBERS.life;
-const open = computed(() => ui.sheet === "life");
+// It opens over an import's check page for the race the plan ends with (ui.ts `openRaceOver`), which stays under it.
+const open = computed(() => ui.sheet === "life" || (ui.lifeOver && ui.sheet !== null));
+watch(() => ui.sheet, () => { ui.lifeOver = false; });
 const view = computed(() => ui.life.view);
 const editing = computed(() => (ui.life.id ? life.events.find((event) => event.id === ui.life.id) ?? null : null));
 const today = computed(() => todayInZone(deviceTimeZone()));
@@ -141,8 +143,9 @@ function fill() {
   busyMode.value = event?.kind === "busy" && event.mode === "fewer" ? "fewer" : "short";
   busyMinutes.value = event?.kind === "busy" && event.minutes ? event.minutes : cfg.busyMinutes;
   keep.value = Object.fromEntries(fewerPlans.value.map((item) => [item.id, event?.kind === "busy" && event.planDays[item.id] != null ? event.planDays[item.id] : daysOf(item.id) - 1]));
-  raceOn.value = event?.kind === "race" ? event.from : addDays(today.value, 28);
-  raceKind.value = event?.kind === "race" ? raceType(event.mode) : "10k";
+  const told = event ? null : ui.life.race ?? null;
+  raceOn.value = event?.kind === "race" ? event.from : told?.day ?? addDays(today.value, 28);
+  raceKind.value = event?.kind === "race" ? raceType(event.mode) : told?.type ?? "10k";
   raceName.value = event?.kind === "race" ? event.name ?? "" : "";
 }
 watch(() => [open.value, ui.life.view, ui.life.id] as const, ([shown]) => { if (shown) fill(); }, { immediate: true });
@@ -163,7 +166,7 @@ async function save(body: LifeBody) {
     toastError(error);
     return;
   }
-  closeSheet();
+  closeLife();
   const made = id ?? life.events.find((event) => !ids.has(event.id))?.id ?? null;
   toast(savedToast(body, today.value), {
     label: "Undo",
@@ -260,13 +263,13 @@ const titleOf = (id: string) => KIND_TITLES[id] ?? "Life happens";
 </script>
 
 <template>
-  <BottomSheet :open="open" :label="view === 'pick' ? 'Life happens' : titleOf(view)" :full="view !== 'pick' && view !== 'sick'" :back="view === 'pick' ? null : back" @close="closeSheet">
+  <BottomSheet :open="open" :label="view === 'pick' ? 'Life happens' : titleOf(view)" :full="view !== 'pick' && view !== 'sick'" :back="view === 'pick' ? null : back" @close="closeLife">
     <template #header>
       <div class="row hdr">
         <button v-if="view !== 'pick' && ui.life.fromPick" type="button" class="cbtn" aria-label="Back to Life happens" data-life-back @click="back?.()"><Icon name="left" :size="18" /></button>
         <h2 v-if="view === 'pick'" class="t-head m0 grow">Life happens</h2>
         <span v-else class="col grow g2"><h2 class="t-head m0">{{ titleOf(view) }}</h2><span class="t-capn c2">{{ SUBS[view] }}</span></span>
-        <button type="button" class="cbtn" aria-label="Close" @click="closeSheet"><Icon name="x" :size="18" /></button>
+        <button type="button" class="cbtn" aria-label="Close" @click="closeLife"><Icon name="x" :size="18" /></button>
       </div>
     </template>
 
