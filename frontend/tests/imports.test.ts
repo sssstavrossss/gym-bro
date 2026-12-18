@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
-  asLibrary, checkRow, choiceNote, daysLead, daysTag, deleteWords, draftName, emptyImported, exampleLine, filesProblem, fromLine, fromWorkoutsRow, howLine,
+  asLibrary, checkRow, choiceNote, daysLead, daysTag, deleteWords, draftName, emptyImported, endRace, exampleLine, filesProblem, fromLine, fromWorkoutsRow, howLine,
   importedOf, importedRowLine, importWayLine, inUseLine, keptNote, leadLine, leadNote, leftOutLines, matchingLine, missing, missingLine, notKeptLines, numbersLine,
-  otherLine, pastedLink, pickWithImports, savedText, sourceWords, textProblem, withExercise, workoutHead,
+  otherLine, pastedLink, pickWithImports, raceTypeOf, savedText, sourceWords, textProblem, weeksNotes, weeksOf, withExercise, workoutHead,
   type ImportDraft, type ImportedExercise, type ImportedPlan, type ImportFit,
 } from "../src/lib/imports";
 import { dayNote, type LibraryChange, type LibraryFit } from "../src/lib/library";
@@ -229,5 +229,76 @@ describe("a plan started from an import", () => {
     const started = historyRows(history, { nameOf }).find((row) => row.icon === "play");
     expect(started?.title).toBe("Started from an imported plan");
     expect(started?.line).toBe("Muscle · 3 days · 65 min");
+  });
+});
+
+// An imported Cardio plan that keeps its weeks (step C3c): a half marathon, 3 runs a week then 4, ending with the race.
+describe("an imported plan with weeks", () => {
+  const TEMPO = "10 min easy, 25 min at half-marathon pace, 10 min easy";
+  const half = draft({
+    kind: "cardio", name: "Half marathon", weekdays: [],
+    workouts: ["Easy run", "Easy run 2", "Tempo run", "Long run"].map((name) => ({ name, exercises: [] })),
+    notKept: [{ kind: "later", words: "Weeks 27 to 30" }, { kind: "extra", words: "Week 5's strides" }],
+    warmUp: 5,
+    weeks: [
+      { runs: [{ minutes: 30 }, { minutes: 15, added: true }, { minutes: 45, words: TEMPO }, { km: 10 }] },
+      { runs: [{ minutes: 30 }, { minutes: 15, added: true }, { minutes: 45 }, { km: 11 }] },
+      { runs: [{ minutes: 30 }, { minutes: 30 }, { minutes: 40 }, { km: 21.1, race: true }], easier: true },
+    ],
+  });
+  const targets = [
+    { name: "Easy run", weeks: [{ minutes: 35, warmUp: 5 }, { minutes: 35, warmUp: 5 }, { minutes: 35, warmUp: 5, easier: true }] },
+    { name: "Easy run 2", weeks: [{ minutes: 20, warmUp: 5, added: true }, { minutes: 20, warmUp: 5, added: true }, { minutes: 35, warmUp: 5, easier: true }] },
+    { name: "Tempo run", weeks: [{ minutes: 50, warmUp: 5, words: TEMPO }, { minutes: 50, warmUp: 5 }, { minutes: 45, warmUp: 5, easier: true }] },
+    { name: "Long run", weeks: [{ minutes: 70, warmUp: 5, km: 10 }, { minutes: 77, warmUp: 5, km: 11 }, { minutes: 142, warmUp: 5, km: 21.1, race: true, easier: true }] },
+  ];
+  const halfFit = fit({ goal: "fitness", minutes: 50, days: [1, 3, 5, 6], fit: { workouts: targets.map((item) => ({ ...pw(item.name, item.weeks[0].minutes), weeks: item.weeks })), changes: [], minutes: 50, poor: [] } });
+
+  it("words its size, how it follows its weeks and what isn't kept", () => {
+    expect(weeksOf(half)).toBe(3);
+    expect(weeksOf({ ...half, kind: "gym" })).toBe(0);
+    expect(leadLine(half, "read", "pdf", null, null)).toBe("Read from your PDF: 3 weeks of runs, 3 a week, then 4 from week 3");
+    expect(leadLine({ ...half, weeks: half.weeks!.slice(0, 2) }, "read", "text", null, null)).toBe("Read from your text: 2 weeks of runs, 3 a week");
+    expect(leadNote("read", "pdf", half)).toBe("It follows its weeks, as Start running does: a week moves on once its runs are done, so a missed one waits. Something read wrong? ‹ takes you back to your words.");
+    expect(leadNote("saved", "pdf", half)).toBe("It follows its weeks, as Start running does: a week moves on once its runs are done, so a missed one waits.");
+    expect(notKeptLines(half.notKept)).toEqual([
+      "Weeks 27 to 30: a plan keeps up to 26 weeks. Import them as their own plan when you get there.",
+      "Week 5's strides: that week has more sessions than the plan has days, so its shortest is left out.",
+    ]);
+    expect(daysLead(half, "pdf", halfFit)).toBe("It doesn't name days: 4 days, the most it has in a week.");
+  });
+
+  it("shows its weeks in Plans and on the check page", () => {
+    expect(asLibrary(half, halfFit).weeks).toBe(3);
+    expect(asLibrary(draft(), fit()).weeks).toBeNull();
+    expect(importedRowLine(kept({ kind: "cardio", draft: half, fit: halfFit, weeks: 3 }))).toBe("3 weeks · ~20–77 min · Fits as written");
+  });
+
+  it("As the plan says: the walk first, paces in its words, the runs added", () => {
+    expect(weeksNotes(half, targets)).toEqual([
+      "5 min brisk walk first, every run: kept, as Start running has it.",
+      `Paces stay in the plan's words (“${TEMPO}”): your watch has your pace, the app keeps the time.`,
+      "Weeks 1 and 2 have 3 runs: Easy run 2 is 15 min easy those weeks, marked added. Skip it and the week waits for one more, as for any session.",
+    ]);
+    // Two workouts added in different weeks: a line each, the last saying a skipped one waits.
+    const twice = { ...half, weeks: [...half.weeks!, { runs: [{ minutes: 30 }, { minutes: 30 }, { minutes: 15, added: true }, { km: 12 }] }] };
+    expect(weeksNotes(twice, targets).slice(2)).toEqual([
+      "Weeks 1 and 2 have 3 runs: Easy run 2 is 15 min easy those weeks, marked added.",
+      "Week 4 has 3 runs: Tempo run is 15 min easy that week, marked added. Skip it and the week waits for one more, as for any session.",
+    ]);
+    expect(weeksNotes(draft(), [])).toEqual([]);
+  });
+
+  it("the race it ends with: its kind, its taper and the day it would come", () => {
+    expect(["5", "10", "21.1", "42.2", "50"].map((km) => raceTypeOf(Number(km)))).toEqual(["5k", "10k", "half", "marathon", "other"]);
+    expect(raceTypeOf(null)).toBe("other");
+    // Tue, Thu, Sat and Sun from Mon 21 Dec: week 3's 4th session is the 12th of those days.
+    expect(endRace(targets, [1, 3, 5, 6], "2026-12-21")).toEqual({
+      type: "half", title: "It ends with a half marathon", day: "2027-01-10",
+      line: "Add the race to Life happens, and race day keeps its plan: week 3 is already its taper.",
+    });
+    const plain = targets.map((item) => ({ ...item, weeks: item.weeks.map((target) => ({ ...target, easier: false })) }));
+    expect(endRace(plain, [1, 3, 5, 6], "2026-12-21")?.line).toBe("Add the race to Life happens, and race day tapers the weeks before it, as for any plan.");
+    expect(endRace(targets.slice(0, 3), [1, 3, 5, 6], "2026-12-21")).toBeNull();
   });
 });

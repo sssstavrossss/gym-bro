@@ -8,10 +8,12 @@ import TrainBadge from "./TrainBadge.vue";
 import { dayMonth, todayInZone } from "../lib/dates";
 import { leftLine } from "../lib/describe";
 import {
-  asLibrary, checkRow, choiceNote, daysLead, deleteWords, draftName, exampleLine, fromWorkoutsRow, howLine, inUseLine, keptNote, leadLine, leadNote, leftOutLines,
-  LINK_OPENED, matchingLine, missing, missingLine, NOT_FITTED, NOT_KEPT_AFTER, notKeptLines, otherLine, pastedLink, savedText, withExercise, workoutHead,
+  asLibrary, checkRow, choiceNote, daysLead, deleteWords, draftName, endRace, exampleLine, fromWorkoutsRow, howLine, inUseLine, keptNote, leadLine, leadNote,
+  leftOutLines, LINK_OPENED, matchingLine, missing, missingLine, NOT_FITTED, NOT_KEPT_AFTER, notKeptLines, otherLine, pastedLink, savedText, WEEKS_AFTER,
+  weeksNotes, weeksOf, withExercise, workoutHead,
 } from "../lib/imports";
 import { dayNote, defaultDays, easyWords, fitLimit, fitTitle, fittedWords, kitWords, replacedName, startDay, startText, thirdStat, youLine, type LibraryChange } from "../lib/library";
+import { checkWeeks, eachRange, longNote } from "../lib/runWeeks";
 import { besidePlans, kindName, kindOfPlan, planBadgeKind, planName, WEEKDAYS, weekdayOf, type PlanKindId } from "../lib/plan";
 import { NUMBERS } from "../lib/trainingNumbers";
 import { connection } from "../state/connection";
@@ -25,7 +27,7 @@ import { library, loadLibrary } from "../state/library";
 import { loadPastPlans, plan, planById } from "../state/plan";
 import { deviceTimeZone } from "../state/profile";
 import { training, trainingSaves } from "../state/training";
-import { closeSheet, openPlanAdd, openPlanImport, openPlans, openPlanView, openSharedPlan, openTraining, toast, toastError, ui } from "../ui";
+import { closeSheet, openPlanAdd, openPlanImport, openPlans, openPlanView, openRaceOver, openSharedPlan, openTraining, toast, toastError, ui } from "../ui";
 
 // Import a plan (docs/training.md → Importing a plan). One sheet: From your workouts at the top (the workouts you
 // repeat, made a plan), and at the bottom, by the thumb, a box for the plan's words, photos or a PDF, which Claude reads.
@@ -257,6 +259,27 @@ const fitNone = computed(() => {
   return saved.value?.cutToTime ? "You have what it needs, and it fits your time." : "You have what it needs.";
 });
 const notKept = computed(() => notKeptLines(check.draft?.notKept));
+
+// ---------- Week by week: an imported Cardio plan that keeps its weeks (docs/training.md → Weeks from an import) ----------
+/** Weeks shown before All N weeks. */
+const WEEKS_FIRST = 4;
+const withWeeks = computed(() => !!check.draft && weeksOf(check.draft) > 0);
+const onBike = computed(() => !!check.fit?.fit.changes.some((change) => change.why === "bike"));
+const weekList = computed(() => (withWeeks.value && check.fit ? checkWeeks(check.fit.fit.workouts, onBike.value) : []));
+const allWeeks = ref(false);
+const openWeek = ref<number | null>(null);
+watch(() => check.draft?.weeks, () => {
+  allWeeks.value = false;
+  openWeek.value = null;
+});
+const shownWeeks = computed(() => (allWeeks.value ? weekList.value : weekList.value.slice(0, WEEKS_FIRST)));
+const weekNames = computed(() => (check.fit && check.fit.fit.workouts.length > 1 ? check.fit.fit.workouts.map((item) => item.name).join(" · ") : ""));
+const toggleWeek = (week: number) => { openWeek.value = openWeek.value === week ? null : week; };
+const each = computed(() => (withWeeks.value && check.fit ? eachRange(check.fit.fit.workouts) : `~${check.fit?.minutes ?? 0} min`));
+const planSays = computed(() => (check.draft && check.fit ? weeksNotes(check.draft, check.fit.fit.workouts) : []));
+const long = computed(() => (withWeeks.value && check.fit ? longNote(check.fit.fit.workouts, training.value.minutes) : ""));
+/** With weeks, the workouts list is there only for an exercise to pick or put back. */
+const showWorkouts = computed(() => !withWeeks.value || workouts.value.some((item) => item.rows.some((row) => row.state !== "kept")));
 const leftOut = computed(() => (check.origin === "workouts" && importing.found ? leftOutLines(importing.found.leftOut, nameOf, dayMonth) : []));
 const other = computed(() => (check.origin === "workouts" ? importing.found?.leftOut.other ?? null : null));
 const otherWords = computed(() => otherLine(other.value));
@@ -283,6 +306,12 @@ function changeAt(change: { exerciseId: string } | { out: true }) {
 const footNote = computed(() => (check.savedId ? keptNote(kind.value, plan.plans) : choiceNote(kind.value, plan.plans)));
 const inUse = computed(() => (saved.value?.inUse ? inUseLine(kind.value, saved.value.inUse.since, dayMonth) : ""));
 const busy = computed(() => using.value || check.saving || plan.saving);
+
+/** A plan that ends with a race: Add the race to Life happens, on its week's day as the days picked fall from today. */
+const race = computed(() => (withWeeks.value && check.fit && !inUse.value ? endRace(check.fit.fit.workouts, picked.value, todayInZone(zone())) : null));
+function addRace() {
+  if (race.value) openRaceOver(race.value.day, race.value.type);
+}
 
 async function saveForLater() {
   if (busy.value || !picked.value.length) return;
@@ -417,7 +446,7 @@ async function remove() {
     <div v-else class="col body" data-plan-import-check :data-plan-import-saved="check.savedId ?? undefined">
       <div class="col g4">
         <p class="t-bodys m0" data-plan-import-lead>{{ lead }}</p>
-        <p class="t-capn c2 m0">{{ leadNote(check.origin, check.source) }}</p>
+        <p class="t-capn c2 m0" data-plan-import-lead-note>{{ leadNote(check.origin, check.source, check.draft) }}</p>
         <p v-if="!fromWorkouts" class="t-capn m0" data-plan-import-missing>{{ missingLine(missingCount) }}</p>
       </div>
       <label class="col g8">
@@ -426,10 +455,10 @@ async function remove() {
       </label>
       <dl class="gstats">
         <div><dt class="t-capn c2">Days</dt><dd class="t-bodys">{{ lib.days }} a week</dd></div>
-        <div><dt class="t-capn c2">Each</dt><dd class="t-bodys">~{{ check.fit.minutes }} min</dd></div>
+        <div><dt class="t-capn c2">Each</dt><dd class="t-bodys" data-plan-import-each>{{ each }}</dd></div>
         <div v-if="third"><dt class="t-capn c2">{{ third.label }}</dt><dd class="t-bodys">{{ third.value }}</dd></div>
       </dl>
-      <section class="col g4">
+      <section v-if="!withWeeks" class="col g4">
         <h3 class="t-label c2 m0">How it works</h3>
         <p class="t-capn c2 m0">{{ how }}</p>
       </section>
@@ -445,7 +474,46 @@ async function remove() {
         <span class="t-capn c3 note2" data-plan-import-days-note>{{ daysNote }}</span>
       </section>
 
-      <section class="col g8">
+      <section v-if="withWeeks" class="col g8" data-plan-import-weeks>
+        <div class="row whead">
+          <h3 class="t-label c2 m0 grow">Week by week</h3>
+          <span v-if="weekNames" class="t-capn c3">{{ weekNames }}</span>
+        </div>
+        <ol class="list">
+          <li v-for="row in shownWeeks" :key="row.week" class="col">
+            <button type="button" class="row wkrow" :aria-expanded="openWeek === row.week" :data-plan-import-week="row.week" @click="toggleWeek(row.week)">
+              <span class="t-label c3 wkn">Week {{ row.week }}</span>
+              <span class="t-capn c2 grow wkwords">{{ row.words }}</span>
+              <span class="t-capn c3 tnum wkend">{{ row.time }}</span>
+              <Icon name="down" :size="14" class="c3 chev" :class="{ flip: openWeek === row.week }" />
+            </button>
+            <ul v-if="openWeek === row.week" class="list sess" data-plan-import-sessions>
+              <li v-for="session in row.sessions" :key="session.name" class="row srow2" data-plan-import-session>
+                <span class="t-capn c2 sname">{{ session.name }}</span>
+                <span class="col grow g2 swords">
+                  <span class="t-capn">{{ session.words }}</span>
+                  <span v-if="session.note" class="t-capn c3">{{ session.note }}</span>
+                </span>
+                <span class="t-capn c3 tnum wkend">~{{ session.minutes }}</span>
+              </li>
+            </ul>
+          </li>
+        </ol>
+        <button v-if="weekList.length > WEEKS_FIRST" type="button" class="btn sm secondary t-label self" data-plan-import-weeks-all @click="allWeeks = !allWeeks">
+          {{ allWeeks ? `First ${WEEKS_FIRST} weeks` : `All ${weekList.length} weeks` }}
+        </button>
+      </section>
+
+      <button v-if="race" type="button" class="row well racerow" data-plan-import-race @click="addRace">
+        <Icon name="flag" :size="16" class="c2" />
+        <span class="col grow g2">
+          <span class="t-label">{{ race.title }}</span>
+          <span class="t-capn c2">{{ race.line }}</span>
+        </span>
+        <Icon name="right" :size="14" class="c3" />
+      </button>
+
+      <section v-if="showWorkouts" class="col g8">
         <h3 class="t-label c2 m0">{{ fromWorkouts ? "Workouts" : "Workouts, fitted to you" }}</h3>
         <div v-for="workout in workouts" :key="workout.w" class="col wk" data-plan-import-workout>
           <span class="row pwhead"><span class="t-bodys grow">{{ workout.name }}</span><span class="t-label c2">{{ workout.head }}</span></span>
@@ -464,6 +532,10 @@ async function remove() {
         </div>
       </section>
 
+      <div v-if="planSays.length" class="well col g4" data-plan-import-plan-says>
+        <span class="t-bodys">As the plan says</span>
+        <span v-for="line in planSays" :key="line" class="t-capn c2">{{ line }}</span>
+      </div>
       <div v-if="fromWorkouts" class="well col g4" data-plan-import-left-out>
         <span class="t-bodys">{{ leftOut.length || otherWords ? "Left out" : "As you do it" }}</span>
         <span v-for="line in leftOut" :key="line" class="t-capn c2">{{ line }}</span>
@@ -478,12 +550,13 @@ async function remove() {
         <span v-if="check.fit.fit.poor.length" class="t-capn c2">Most of {{ check.fit.fit.poor.join(" and ") }} needs kit you don't have. Build it for me makes a {{ kindName(kind) }} plan from what you have.</span>
         <span v-for="line in words.lines" :key="line" class="t-capn c2">{{ line }}</span>
         <span v-if="words.dropped" class="t-capn c2">{{ words.dropped }}</span>
+        <span v-if="long" class="t-capn c2" data-plan-import-long>{{ long }}</span>
         <span v-if="!check.fit.fit.changes.length" class="t-capn c2">{{ fitNone }}</span>
       </div>
       <div v-if="!fromWorkouts" class="well col g4" data-plan-import-not-kept>
         <span class="t-bodys">{{ notKept.length ? "Not kept" : "After it starts" }}</span>
         <span v-for="line in notKept" :key="line" class="t-capn c2">{{ line }}</span>
-        <span class="t-capn c3">{{ NOT_KEPT_AFTER }}</span>
+        <span class="t-capn c3">{{ withWeeks ? WEEKS_AFTER : NOT_KEPT_AFTER }}</span>
       </div>
 
       <button v-if="!fromWorkouts" type="button" class="row using" :aria-label="`Your training: ${youLine(training)}. Change`" @click="openTraining">
@@ -606,6 +679,20 @@ async function remove() {
 .ename { overflow-wrap: anywhere; }
 .erow.out .ename, .erow.fitted-out .ename { color: var(--text-tertiary); text-decoration: line-through; }
 .pickbtn { flex: none; pointer-events: none; }
+/* Week by week: a row a week (tap for its sessions), the time on the right. */
+.whead { gap: var(--space-s); flex-wrap: wrap; align-items: baseline; }
+.wkrow { width: 100%; min-height: var(--control-hit); gap: var(--space-s); flex-wrap: nowrap; align-items: baseline; padding: var(--space-xs) 0; background: none; border: 0; color: inherit; text-align: left; font: inherit; }
+.wkn { width: 4.6em; flex: none; }
+.wkwords { min-width: 0; overflow-wrap: anywhere; }
+.wkend { width: 3.6em; flex: none; text-align: right; }
+.chev { flex: none; align-self: center; }
+.chev.flip { transform: rotate(180deg); }
+.sess { margin: 0 0 var(--space-s) calc(4.6em + var(--space-s)); }
+.sess > li + li { border-top: 0; }
+.srow2 { gap: var(--space-s); flex-wrap: nowrap; align-items: baseline; padding: var(--space-2xs) 0; }
+.sname { width: 6.5em; flex: none; }
+.racerow > .grow { min-width: 0; }
+.racerow { width: 100%; gap: var(--space-s); flex-wrap: nowrap; align-items: center; min-height: var(--control-hit); padding: var(--space-s) var(--space-m); border: 0; color: inherit; text-align: left; font: inherit; }
 .using, .linkrow { width: 100%; min-height: var(--control-hit); gap: var(--space-s); padding: 0; background: none; border: 0; color: inherit; text-align: left; flex-wrap: nowrap; }
 .using .grow { min-width: 0; overflow-wrap: anywhere; }
 .confirm { gap: var(--space-s); padding: var(--space-m); }
@@ -615,5 +702,12 @@ async function remove() {
 .two > .btn { flex: 1 1 0; min-width: 0; }
 .dt-xl .two { flex-direction: column; }
 .dt-xl .two > .btn { flex: none; width: 100%; }
-.dt-xl .using, .dt-xl .erow, .dt-xl .prow { flex-wrap: nowrap; }
+.dt-xl .using, .dt-xl .erow, .dt-xl .prow, .dt-xl .racerow { flex-wrap: nowrap; }
+.dt-xl .wkrow { flex-wrap: wrap; }
+.dt-xl .wkn { width: auto; flex: 1 1 auto; }
+.dt-xl .wkwords { order: 3; flex-basis: 100%; }
+.dt-xl .sess { margin-left: 0; }
+.dt-xl .srow2 { flex-wrap: wrap; }
+.dt-xl .sname { width: auto; flex: 1 1 auto; }
+.dt-xl .swords { order: 3; flex-basis: 100%; }
 </style>

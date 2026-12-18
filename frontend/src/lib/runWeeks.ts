@@ -1,7 +1,14 @@
-// A written Cardio plan's weeks (docs/training.md → The plan library → Weeks, step C1b). The server keeps where the
-// plan is (`Training/RunWeeks.cs`): a week moves on once as many sessions are done as the plan has days, so skipped or
-// missed ones wait. This words it: "6 × (3 min run, 1½ min walk) · ~32 min", "Week 3 of 9 · 2nd of 3".
+// A written Cardio plan's weeks (docs/training.md → The plan library → Weeks, step C1b), or an imported one's (step
+// C3c). The server keeps where the plan is (`Training/RunWeeks.cs`): a week moves on once as many sessions are done as
+// the plan has days, so skipped or missed ones wait. This words it: "6 × (3 min run, 1½ min walk) · ~32 min",
+// "Run 3 · walk 1½ · run 5 min", "Week 3 of 9 · 2nd of 3".
 import { NUMBERS } from "./trainingNumbers";
+
+/** One piece of a mixed run: minutes running, then walking (none after the last). */
+export interface RunPart {
+  run: number;
+  walk?: number | null;
+}
 
 /** One session in one week (server `RunTarget`): its minutes with the warm-up, and what it is. */
 export interface RunTarget {
@@ -15,6 +22,14 @@ export interface RunTarget {
   /** Minutes of brisk walking first, counted in `minutes`. */
   warmUp?: number;
   easier?: boolean;
+  /** Pieces in turn, `reps` times when given (an imported plan's "run 3, walk 1½, run 5"). */
+  parts?: RunPart[] | null;
+  /** The plan's own words, when they say more than time or distance ("10 min easy, 25 min at half-marathon pace"). */
+  words?: string | null;
+  /** Not in the plan that week: an easy session so the week has its days. */
+  added?: boolean;
+  /** The race the plan ends with. */
+  race?: boolean;
 }
 
 /** Where a plan with weeks is (server `RunWeeksView`). */
@@ -75,14 +90,35 @@ export function isRunName(name: string): boolean {
 /** The minutes past the warm-up. */
 export const mainMinutes = (target: RunTarget) => target.minutes - (target.warmUp ?? 0);
 
-/** What a week's session is: "6 × (3 min run, 1½ min walk)", "20 min run", "10 km"; on the bike hard/easy and minutes. */
+/** "Run 3 · walk 1½": the first letter up, for a line that starts with it. */
+export const cap = (words: string) => (words ? `${words[0].toUpperCase()}${words.slice(1)}` : words);
+
+/** "45 min", and past 90 in hours: "1 h 56", "2 h 05". */
+export function timeWords(minutes: number): string {
+  if (minutes < 90) return `${minutes} min`;
+  return `${Math.floor(minutes / 60)} h ${String(minutes % 60).padStart(2, "0")}`;
+}
+
+/** Pieces in turn: "run 3 · walk 1½ · run 5 min", "2 × (run 1½ · walk 1½ · run 3 · walk 3 min)"; hard and easy on the bike. */
+function partsWords(parts: readonly RunPart[], reps: number, bike: boolean): string {
+  const [on, off] = bike ? ["hard", "easy"] : ["run", "walk"];
+  const list = parts.flatMap((part) => [`${on} ${frac(part.run)}`, ...(part.walk ? [`${off} ${frac(part.walk)}`] : [])]).join(" · ");
+  return reps > 1 ? `${reps} × (${list} min)` : `${list} min`;
+}
+
+/**
+ * What a week's session is: "6 × (3 min run, 1½ min walk)", "run 3 · walk 1½ · run 5 min", "20 min run", "10 km", the
+ * race's "21.1 km race", or the plan's own words; on the bike hard/easy and minutes.
+ */
 export function runWords(target: RunTarget, bike = false): string {
+  if (target.words) return target.words;
+  if (target.parts?.length) return partsWords(target.parts, target.reps ?? 1, bike);
   if (target.reps && target.on != null && target.off != null) {
     return bike
       ? `${target.reps} × (${frac(target.on)} min hard, ${frac(target.off)} min easy)`
       : `${target.reps} × (${frac(target.on)} min run, ${frac(target.off)} min walk)`;
   }
-  if (target.km && !bike) return `${target.km} km`;
+  if (target.km && !bike) return `${target.km} km${target.race ? " race" : ""}`;
   return `${mainMinutes(target)} min ${bike ? "steady" : "run"}`;
 }
 
@@ -95,11 +131,14 @@ export function targetOf(workout: { weeks?: RunTarget[] | null }, weeks: Pick<Ru
 
 /**
  * Up next's first line for a session with weeks: "6 × (3 min run, 1½ min walk) · ~32 min", "10 km · about 65 min at
- * your pace", or "~25 min · easy pace, you can talk" for an easy run.
+ * your pace", "~25 min · easy pace, you can talk" for an easy run, the plan's words with the time ("10 min easy, 25 min
+ * at half-marathon pace, 10 min easy · ~45 min"), and a session added to the week "· added this week".
  */
 export function targetLine(target: RunTarget, name: string, bike = false): string {
-  if (target.km && !bike) return `${target.km} km · about ${target.minutes} min at your pace`;
-  if (target.reps || target.warmUp) return `${runWords(target, bike)} · ~${target.minutes} min`;
+  if (target.added) return `~${target.minutes} min · easy pace, you can talk · added this week`;
+  if (target.words) return `${target.words} · ~${timeWords(target.minutes)}`;
+  if (target.km && !bike) return `${runWords(target)} · about ${timeWords(target.minutes)} at your pace`;
+  if (target.reps || target.warmUp || target.parts?.length) return `${runWords(target, bike)} · ~${target.minutes} min`;
   return `~${target.minutes} min${/^easy\b/i.test(name) ? " · easy pace, you can talk" : ""}`;
 }
 
@@ -150,17 +189,21 @@ export function showsWhatNext(weeks: RunWeeks | null | undefined, today: string)
 /** What next's line: "From 1-minute runs to 30 minutes without a stop. What next?" or "Up to 10 km. What next?". */
 export function doneLine(first: RunTarget | null, last: RunTarget | null, bike = false): string {
   if (last?.km && !bike) return `Up to ${last.km} km. What next?`;
-  if (first?.reps && first.on != null && last && !last.reps) {
-    return `From ${frac(first.on)}-minute ${bike ? "efforts" : "runs"} to ${mainMinutes(last)} minutes without a stop. What next?`;
+  const from = first?.parts?.length ? first.parts[0].run : first?.reps ? first.on : null;
+  if (from != null && last && steady(last)) {
+    return `From ${frac(from)}-minute ${bike ? "efforts" : "runs"} to ${mainMinutes(last)} minutes without a stop. What next?`;
   }
   return "What next?";
 }
+
+/** A run of minutes alone: no repeats, pieces, distance or words of its own. */
+const steady = (target: RunTarget) => !target.reps && !target.parts?.length && !target.km && !target.words;
 
 /** Keep it up's line: "Week 9 repeats: a 30-minute run, 3 times a week". */
 export function keepLine(weeks: Pick<RunWeeks, "of" | "per">, lasts: readonly RunTarget[], bike = false): string {
   const times = plural(weeks.per, "time");
   const only = lasts.length === 1 ? lasts[0] : null;
-  if (only && !only.reps && !only.km) return `Week ${weeks.of} repeats: a ${mainMinutes(only)}-minute ${bike ? "ride" : "run"}, ${times} a week`;
+  if (only && steady(only)) return `Week ${weeks.of} repeats: a ${mainMinutes(only)}-minute ${bike ? "ride" : "run"}, ${times} a week`;
   return `Week ${weeks.of} repeats, ${times} a week`;
 }
 
@@ -207,8 +250,9 @@ export interface WeekRow {
 }
 
 /**
- * Week by week: one workout's run each week ("6 × (3 min run, 1½ min walk)", ~32), or several workouts' times in
- * a line ("Easy 25 · Steady 20 · Long 40 min", the first word of each name).
+ * Week by week: one workout's run each week ("6 × (3 min run, 1½ min walk)", ~32), or several workouts' times in a
+ * line ("Easy 25 · Steady 20 · Long 40 min", the first word of each name; "Easy 25′ · Long 10 km" with a distance).
+ * Workouts the same that week read once; names all with the same first word ("Run 1", "Run 2") read "Each run different".
  */
 export function weekRows(workouts: readonly { name: string; weeks?: RunTarget[] | null }[], bike = false): WeekRow[] {
   const withWeeks = distinct(workouts.filter((item) => item.weeks?.length));
@@ -216,14 +260,84 @@ export function weekRows(workouts: readonly { name: string; weeks?: RunTarget[] 
   return Array.from({ length: count }, (_, index) => {
     const targets = withWeeks.map((item) => ({ name: item.name, target: item.weeks![Math.min(index, item.weeks!.length - 1)] }));
     const easier = targets.some((item) => item.target.easier);
-    if (targets.length === 1) {
-      const { target } = targets[0];
-      return { week: index + 1, words: `${easier ? "Easier: " : ""}${runWords(target, bike)}`, minutes: target.minutes, easier };
+    const lead = easier ? "Easier: " : "";
+    const first = targets[0].target;
+    const alike = targets.every((item) => !item.target.added && runWords(item.target, bike) === runWords(first, bike));
+    if (alike) return { week: index + 1, words: `${lead}${easier ? runWords(first, bike) : cap(runWords(first, bike))}`, minutes: first.minutes, easier };
+    const labels = targets.map((item) => item.name.split(" ")[0]);
+    if (new Set(labels.map((label) => label.toLowerCase())).size === 1) {
+      const what = targets.every((item) => isRunName(item.name)) ? "run" : "session";
+      return { week: index + 1, words: `${lead}Each ${what} different`, minutes: 0, easier };
     }
-    const parts = targets.map((item) => `${item.name.split(" ")[0]} ${item.target.km && !bike ? `${item.target.km} km` : item.target.minutes}`);
-    const lastKm = !!targets.at(-1)!.target.km && !bike;
-    return { week: index + 1, words: `${easier ? "Easier: " : ""}${parts.join(" · ")}${lastKm ? "" : " min"}`, minutes: 0, easier };
+    const km = (target: RunTarget) => !!target.km && !bike;
+    const mixed = targets.some((item) => km(item.target)) && targets.some((item) => !km(item.target));
+    // A label stays with its time, and a distance with its unit, when the line wraps.
+    const parts = targets.map((item, at) => `${labels[at]}\u00a0${km(item.target) ? `${item.target.km}\u00a0km` : `${item.target.minutes}${mixed ? "′" : ""}`}`);
+    const end = targets.every((item) => !km(item.target)) ? " min" : "";
+    return { week: index + 1, words: `${lead}${parts.join(" · ")}${end}`, minutes: 0, easier };
   });
+}
+
+/** One session in a week, as the check page lists it under the week. */
+export interface WeekSession {
+  name: string;
+  /** "5 min brisk walk, then run 3 · walk 1½ · run 5 min", "10 km", the plan's words. */
+  words: string;
+  /** "About 65 min at your pace", "The race: about 2 h 17 at your pace", "Added: the plan has 3 runs this week". */
+  note: string;
+  minutes: number;
+}
+
+/** A week as the check page lists it: the row, its time ("~25", "20–45") and its sessions, opened on a tap. */
+export interface CheckWeek extends WeekRow {
+  time: string;
+  sessions: WeekSession[];
+}
+
+/** Week by week on an imported plan's check page: every week's row, its time, and each workout's session in it. */
+export function checkWeeks(workouts: readonly { name: string; weeks?: RunTarget[] | null }[], bike = false): CheckWeek[] {
+  const rows = weekRows(workouts, bike);
+  const withWeeks = distinct(workouts.filter((item) => item.weeks?.length));
+  const runs = withWeeks.every((item) => isRunName(item.name)) ? "runs" : "sessions";
+  return rows.map((row, index) => {
+    const targets = withWeeks.map((item) => ({ name: item.name, target: item.weeks![Math.min(index, item.weeks!.length - 1)] }));
+    const planned = targets.filter((item) => !item.target.added).length;
+    const sessions = targets.map(({ name, target }) => {
+      const what = runWords(target, bike);
+      const words = target.warmUp ? `${target.warmUp} min brisk walk, then ${what}` : cap(what);
+      const main = timeWords(mainMinutes(target));
+      const note = target.added
+        ? `Added: the plan has ${planned} ${planned === 1 ? runs.slice(0, -1) : runs} this week`
+        : target.race ? `The race: about ${main} at your pace`
+        : target.km && !bike && !target.words ? `About ${main} at your pace`
+        : "";
+      return { name, words, note, minutes: target.minutes };
+    });
+    const times = sessions.map((item) => item.minutes);
+    const low = Math.min(...times);
+    const high = Math.max(...times);
+    return { ...row, time: low === high ? `~${low}` : `${low}–${high}`, sessions };
+  });
+}
+
+/** The check page's Each: "~20–45 min", "~20 min–1 h 56" past 90, over every week's sessions but the race. */
+export function eachRange(workouts: readonly { weeks?: RunTarget[] | null }[]): string {
+  const all = workouts.flatMap((item) => item.weeks ?? []).filter((item) => !item.race).map((item) => item.minutes);
+  if (!all.length) return "";
+  const low = Math.min(...all);
+  const high = Math.max(...all);
+  if (low === high) return `~${timeWords(low)}`;
+  return high < 90 ? `~${low}–${high} min` : `~${low} min–${timeWords(high)}`;
+}
+
+/** The race a plan ends with: its week and distance, or null. */
+export function endsWithRace(workouts: readonly { weeks?: RunTarget[] | null }[]): { week: number; km: number | null; workout: number } | null {
+  for (const [at, item] of workouts.entries()) {
+    const weeks = item.weeks ?? [];
+    const index = weeks.findIndex((target) => target.race);
+    if (index >= 0) return { week: index + 1, km: weeks[index].km ?? null, workout: at };
+  }
+  return null;
 }
 
 /** A plan's workouts once each, by name and weeks: a Cardio plan from the library repeats them over its days. */
@@ -246,6 +360,25 @@ export function minutesRange(workouts: readonly { weeks?: RunTarget[] | null }[]
   return low === high ? `${low} min` : `${low}–${high} min`;
 }
 
+/** The furthest a plan's weeks run: its top distance, or 0 without one. */
+export const topKm = (workouts: readonly { weeks?: RunTarget[] | null }[]): number =>
+  Math.max(0, ...workouts.flatMap((item) => (item.weeks ?? []).map((target) => target.km ?? 0)));
+
+/**
+ * What next for a plan with no next of its own (an import, or the library's last): the library's Cardio plan past the
+ * first-timer's that runs further than this one did; null when none does.
+ */
+export function buildsOn<T extends { kind: string; level: string; fit: { workouts: readonly { weeks?: RunTarget[] | null }[] } }>(
+  workouts: readonly { weeks?: RunTarget[] | null }[],
+  library: readonly T[],
+): T | null {
+  const top = topKm(workouts);
+  return library.find((item) => item.kind === "cardio" && item.level !== "new" && (top === 0 || topKm(item.fit.workouts) > top)) ?? null;
+}
+
+/** Pick a plan's line: "10K base builds on it, or one you imported"; "Ours, or one you imported" with none. */
+export const pickLine = (next: { name: string } | null): string => (next ? `${next.name} builds on it, or one you imported` : "Ours, or one you imported");
+
 /**
  * Fitted to you, when a session grows past your usual time: "Long runs reach 65 min by week 7, past your usual 45.
  * They aren't cut: the long run is what builds to 10 km." Empty when none does.
@@ -253,13 +386,16 @@ export function minutesRange(workouts: readonly { weeks?: RunTarget[] | null }[]
 export function longNote(workouts: readonly { name: string; weeks?: RunTarget[] | null }[], usual: number): string {
   const all = workouts.flatMap((item) => (item.weeks ?? []).map((target, index) => ({ name: item.name, target, week: index + 1 })));
   if (!all.length) return "";
-  const top = all.reduce((best, item) => (item.target.minutes > best.target.minutes ? item : best));
+  const runs = all.filter((item) => !item.target.race);
+  if (!runs.length) return "";
+  const top = runs.reduce((best, item) => (item.target.minutes > best.target.minutes ? item : best));
   if (top.target.minutes <= usual) return "";
-  const km = all.find((item) => item.target.km)?.target.km ?? null;
+  const kms = all.flatMap((item) => (item.target.km ? [item.target.km] : []));
+  const km = kms.length ? Math.max(...kms) : null;
   const last = top.name.split(" ").at(-1)!.toLowerCase();
   const many = last === "run" || last === "ride" ? `${top.name}s` : `${top.name} sessions`;
   const why = km ? `the ${top.name.toLowerCase()} is what builds to ${km} km` : "the time is what the plan builds";
-  return `${many} reach ${top.target.minutes} min by week ${top.week}, past your usual ${usual}. They aren't cut: ${why}.`;
+  return `${many} reach ${timeWords(top.target.minutes)} by week ${top.week}, past your usual ${usual}. They aren't cut: ${why}.`;
 }
 
 /**

@@ -8,6 +8,7 @@ import type { DialSpec } from "./lib/dial";
 import type { ExerciseArea } from "./lib/exercises";
 import type { FoodPage } from "./lib/foodPages";
 import type { PlanKindId, ScratchKind, Split } from "./lib/plan";
+import type { RaceType } from "./lib/race";
 import type { SheetName } from "./lib/layout";
 import { emptySelection, type Selection } from "./lib/selection";
 import { TOAST_LIFE, TOAST_SHORT, enqueue, frontTimer, toastLife, type QueuedToast, type ToastAction, type ToastMerge } from "./lib/toastQueue";
@@ -128,9 +129,10 @@ export const ui = reactive({
   sessionLogBike: false,
   /**
    * Life happens (components/LifeSheet.vue): the screen open (the kinds to pick from, or one kind's), the event it
-   * changes (null: a new one), and whether it came from the kinds, so ‹ goes back there.
+   * changes (null: a new one), whether it came from the kinds, so ‹ goes back there, and a new race's day and type
+   * when an import's check page adds the race its plan ends with.
    */
-  life: { view: "pick", id: null, fromPick: false } as { view: "pick" | LifeView; id: string | null; fromPick: boolean },
+  life: { view: "pick", id: null, fromPick: false } as { view: "pick" | LifeView; id: string | null; fromPick: boolean; race?: { day: string; type: RaceType } | null },
   /** The plan workout open in the editor (components/PlanWorkoutSheet.vue). */
   planWorkoutId: null as string | null,
   /** The plan open in its sheet (components/PlanViewSheet.vue): an active or past plan's id (null: the first active plan). */
@@ -151,6 +153,8 @@ export const ui = reactive({
   trainingOver: false,
   /** Import opened over Settings: closing it goes back there. */
   importOver: false,
+  /** Life happens' Race opened over an import's check page (Add the race to Life happens): closing it goes back there. */
+  lifeOver: false,
   /** The page Settings opens on: its list, Home sections (from Home when every card is off), or the food country (from its toast). */
   settingsView: "main" as SettingsView,
 });
@@ -478,7 +482,25 @@ export function closeImport(): void {
 /** Life happens: its kinds (no `view`), one kind's screen for a new event, or an event to change (`id`). */
 export function openLife(view: "pick" | LifeView = "pick", id: string | null = null): void {
   ui.life = { view, id, fromPick: false };
+  ui.lifeOver = false;
   ui.sheet = "life";
+}
+
+/** A new race on `day`, over the sheet open (an import's check page), which stays under it: closing goes back there. */
+export function openRaceOver(day: string, type: RaceType): void {
+  ui.life = { view: "race", id: null, fromPick: false, race: { day, type } };
+  if (ui.sheet && ui.sheet !== "life") {
+    ui.lifeOver = true;
+    return;
+  }
+  ui.lifeOver = false;
+  ui.sheet = "life";
+}
+
+/** Life happens closes: back to the sheet it opened over, else shut. */
+export function closeLife(): void {
+  if (ui.lifeOver) ui.lifeOver = false;
+  else closeSheet();
 }
 
 /** From Life happens' kinds to one of them; ‹ comes back. */

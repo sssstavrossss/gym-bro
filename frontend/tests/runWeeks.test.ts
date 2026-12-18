@@ -2,8 +2,12 @@ import { describe, expect, it } from "vitest";
 import { historyRows, type PlanHistory } from "../src/lib/planHistory";
 import { whereLine } from "../src/lib/plan";
 import {
+  buildsOn,
+  checkWeeks,
   distanceExercise,
   doneLine,
+  eachRange,
+  endsWithRace,
   frac,
   hardNote,
   isRunName,
@@ -12,12 +16,14 @@ import {
   longNote,
   minutesRange,
   ordinal,
+  pickLine,
   placeLine,
   repeatPending,
   runWords,
   showsWhatNext,
   targetLine,
   targetOf,
+  timeWords,
   weekRows,
   weeksNow,
   withPending,
@@ -31,6 +37,8 @@ const W1: RunTarget = { minutes: 29, reps: 8, on: 1, off: 2, warmUp: 5 };
 const W3: RunTarget = { minutes: 32, reps: 6, on: 3, off: 1.5, warmUp: 5 };
 const W7: RunTarget = { minutes: 25, warmUp: 5 };
 const W9: RunTarget = { minutes: 35, warmUp: 5 };
+/** A week's line with its no-break spaces as plain ones. */
+const plain = (text: string) => text.replace(/\u00a0/g, " ");
 const weeks = (over: Partial<RunWeeks> = {}): RunWeeks => ({
   week: 3, of: 9, done: 1, per: 3, again: false, hard: null, finished: null, kept: false, next: "10k-base", ...over,
 });
@@ -163,7 +171,9 @@ describe("week by week", () => {
       { name: "Steady run", weeks: [{ minutes: 20 }, { minutes: 20, easier: true }] },
       { name: "Long run", weeks: [{ minutes: 40 }, { minutes: 65, km: 10, easier: true }] },
     ]);
-    expect(rows.map((row) => row.words)).toEqual(["Easy 25 · Steady 20 · Long 40 min", "Easier: Easy 25 · Steady 20 · Long 10 km"]);
+    expect(rows.map((row) => plain(row.words))).toEqual(["Easy 25 · Steady 20 · Long 40 min", "Easier: Easy 25′ · Steady 20′ · Long 10 km"]);
+    // A label keeps its time, and a distance its unit, when the line wraps.
+    expect(rows[1].words).toContain("Long\u00a010\u00a0km");
     expect(rows.every((row) => row.minutes === 0)).toBe(true);
   });
 
@@ -224,5 +234,93 @@ describe("Plan history", () => {
       "Week 1 done | 3 sessions",
       "Started from the library | " + rows.at(-1)!.line,
     ]);
+  });
+});
+
+// An imported plan's weeks (step C3c): run/walk pieces, the plan's own words, sessions added to a short week, the race.
+describe("an imported plan's weeks", () => {
+  const mixed: RunTarget = { minutes: 27, warmUp: 5, parts: [{ run: 3, walk: 1.5 }, { run: 5, walk: 2.5 }, { run: 3, walk: 1.5 }, { run: 5 }] };
+  const twice: RunTarget = { minutes: 23, warmUp: 5, reps: 2, parts: [{ run: 1.5, walk: 1.5 }, { run: 3, walk: 3 }] };
+  const tempo: RunTarget = { minutes: 45, words: "10 min easy, 25 min at half-marathon pace, 10 min easy" };
+  const added: RunTarget = { minutes: 15, added: true };
+  const race: RunTarget = { minutes: 137, km: 21.1, race: true };
+
+  it("words each session", () => {
+    expect(runWords(mixed)).toBe("run 3 · walk 1½ · run 5 · walk 2½ · run 3 · walk 1½ · run 5 min");
+    expect(runWords(twice)).toBe("2 × (run 1½ · walk 1½ · run 3 · walk 3 min)");
+    expect(runWords(twice, true)).toBe("2 × (hard 1½ · easy 1½ · hard 3 · easy 3 min)");
+    expect(runWords(tempo)).toBe(tempo.words);
+    expect(runWords(race)).toBe("21.1 km race");
+    expect(timeWords(89)).toBe("89 min");
+    expect(timeWords(116)).toBe("1 h 56");
+    expect(timeWords(125)).toBe("2 h 05");
+  });
+
+  it("Up next's line for each", () => {
+    expect(targetLine(mixed, "Run 2")).toBe("run 3 · walk 1½ · run 5 · walk 2½ · run 3 · walk 1½ · run 5 min · ~27 min");
+    expect(targetLine(tempo, "Tempo run")).toBe("10 min easy, 25 min at half-marathon pace, 10 min easy · ~45 min");
+    expect(targetLine(added, "Easy run 2")).toBe("~15 min · easy pace, you can talk · added this week");
+    expect(targetLine(race, "Long run")).toBe("21.1 km race · about 2 h 17 at your pace");
+    expect(targetLine({ minutes: 116, km: 18 }, "Long run")).toBe("18 km · about 1 h 56 at your pace");
+  });
+
+  it("What next's line from run/walk pieces to a steady run", () => {
+    expect(doneLine({ minutes: 25, warmUp: 5, parts: [{ run: 1, walk: 1.5 }] }, { minutes: 35, warmUp: 5 })).toBe("From 1-minute runs to 30 minutes without a stop. What next?");
+    expect(doneLine({ minutes: 25 }, tempo)).toBe("What next?");
+  });
+
+  it("Week by week: one line a week, its time and its sessions", () => {
+    const rows = checkWeeks([
+      { name: "Easy run", weeks: [{ minutes: 30 }, { minutes: 25, easier: true }, { minutes: 20, easier: true }] },
+      { name: "Tempo run", weeks: [tempo, { minutes: 30 }, { minutes: 15, added: true, easier: true }] },
+      { name: "Long run", weeks: [{ minutes: 65, km: 10 }, { minutes: 50, km: 8, easier: true }, { ...race, easier: true }] },
+    ]);
+    expect(rows.map((row) => [row.week, plain(row.words), row.time])).toEqual([
+      [1, "Easy 30′ · Tempo 45′ · Long 10 km", "30–65"],
+      [2, "Easier: Easy 25′ · Tempo 30′ · Long 8 km", "25–50"],
+      [3, "Easier: Easy 20′ · Tempo 15′ · Long 21.1 km", "15–137"],
+    ]);
+    expect(rows[0].sessions).toEqual([
+      { name: "Easy run", words: "30 min run", note: "", minutes: 30 },
+      { name: "Tempo run", words: tempo.words, note: "", minutes: 45 },
+      { name: "Long run", words: "10 km", note: "About 65 min at your pace", minutes: 65 },
+    ]);
+    expect(rows[2].sessions.map((item) => item.note)).toEqual(["", "Added: the plan has 2 runs this week", "The race: about 2 h 17 at your pace"]);
+    const walk = checkWeeks([{ name: "Run / walk", weeks: [twice] }])[0];
+    expect(walk).toMatchObject({ words: "2 × (run 1½ · walk 1½ · run 3 · walk 3 min)", time: "~23" });
+    expect(walk.sessions[0].words).toBe("5 min brisk walk, then 2 × (run 1½ · walk 1½ · run 3 · walk 3 min)");
+  });
+
+  it("names alike read Each run different; Each's range leaves the race out, in hours past 90", () => {
+    expect(weekRows([{ name: "Run 1", weeks: [mixed] }, { name: "Run 2", weeks: [twice] }])[0].words).toBe("Each run different");
+    expect(eachRange([{ weeks: [{ minutes: 20 }, { minutes: 45 }] }])).toBe("~20–45 min");
+    expect(eachRange([{ weeks: [{ minutes: 20 }, { minutes: 116 }, race] }])).toBe("~20 min–1 h 56");
+    expect(eachRange([{ weeks: [{ minutes: 30 }] }])).toBe("~30 min");
+    expect(eachRange([{ weeks: null }])).toBe("");
+  });
+
+  it("finds the race it ends with", () => {
+    expect(endsWithRace([{ weeks: [{ minutes: 30 }] }, { weeks: [{ minutes: 60 }, race] }])).toEqual({ week: 2, km: 21.1, workout: 1 });
+    expect(endsWithRace([{ weeks: [{ minutes: 30 }] }])).toBeNull();
+  });
+
+  it("the long run past your time leaves the race out, in hours", () => {
+    expect(longNote([{ name: "Long run", weeks: [{ minutes: 65, km: 10 }, { minutes: 116, km: 18 }, race] }], 60))
+      .toBe("Long runs reach 1 h 56 by week 2, past your usual 60. They aren't cut: the long run is what builds to 21.1 km.");
+    expect(longNote([{ name: "Long run", weeks: [{ minutes: 50 }, race] }], 60)).toBe("");
+  });
+
+  it("What next for a plan with no next: the library's that runs further", () => {
+    const fit = (km: number | null) => ({ workouts: [{ weeks: [{ minutes: 60, km }] }] });
+    const library = [
+      { name: "Start running", kind: "cardio", level: "new", fit: fit(null) },
+      { name: "Strength base", kind: "gym", level: "some", fit: { workouts: [] } },
+      { name: "10K base", kind: "cardio", level: "some", fit: fit(10) },
+    ];
+    expect(buildsOn([{ weeks: [{ minutes: 30 }] }], library)?.name).toBe("10K base");
+    expect(buildsOn([{ weeks: [{ minutes: 40, km: 5 }] }], library)?.name).toBe("10K base");
+    expect(buildsOn([{ weeks: [race] }], library)).toBeNull();
+    expect(pickLine(library[2])).toBe("10K base builds on it, or one you imported");
+    expect(pickLine(null)).toBe("Ours, or one you imported");
   });
 });

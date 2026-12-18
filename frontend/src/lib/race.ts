@@ -7,7 +7,7 @@ import { addDays, diffDays } from "./dates";
 import type { LifeEntry } from "./life";
 import { blockAt, conditioning, weekdayOf, weekRir, weekSets, WEEKDAYS, type PlannedDay, type PlanExercise, type PlanWorkout, type UpNext } from "./plan";
 import { estimateMinutes } from "./planEdit";
-import { frac, isRunName, type RunTarget } from "./runWeeks";
+import { endsWithRace, frac, isRunName, runWords, type RunTarget, type RunWeeks } from "./runWeeks";
 import type { Load } from "./sideBySide";
 import { NUMBERS, type TrainingNumbers } from "./trainingNumbers";
 
@@ -179,6 +179,29 @@ export interface NextRace {
   line?: string;
 }
 
+/** A workout's session in `week` of its plan, or null for one without weeks. */
+const weekTarget = (workout: Pick<PlanWorkout, "weeks">, week: number | null): RunTarget | null =>
+  week != null && workout.weeks?.length ? workout.weeks[Math.min(Math.max(week, 1), workout.weeks.length) - 1] : null;
+
+/**
+ * A plan that ends with a race writes its own taper (docs/training.md → Weeks from an import): Race day keeps a week it
+ * marks easier as written, and in the race's own week the day before too. Any other plan's weeks taper as usual.
+ */
+export function ownTaper(workouts: readonly Pick<PlanWorkout, "weeks">[] | undefined, week: number | null, dayBefore = false): boolean {
+  if (!workouts || week == null) return false;
+  const race = endsWithRace(workouts);
+  if (!race) return false;
+  if (dayBefore) return week === race.week;
+  const any = workouts.find((item) => item.weeks?.length);
+  return !!(any && weekTarget(any, week)?.easier);
+}
+
+/** Where the k-th coming session of a plan with weeks falls, as if each is done: its week, or null without weeks. */
+export function comingWeek(weeks: Pick<RunWeeks, "week" | "of" | "done" | "per"> | null | undefined, k: number): number | null {
+  if (!weeks) return null;
+  return Math.min(weeks.of, weeks.week + Math.floor((weeks.done + k) / Math.max(1, weeks.per)));
+}
+
 /** A run in the taper: about 80% of its length at the taper's start, by the day down to half two days out. */
 export function taperShare(daysToRace: number, taper: number, numbers: TrainingNumbers = NUMBERS): number {
   const { taperFrom, taperTo } = numbers.race;
@@ -203,7 +226,7 @@ interface RunSize {
 }
 
 function sizeOf(workout: PlanWorkout, week: number | null): RunSize {
-  const target = week != null && workout.weeks?.length ? workout.weeks[Math.min(Math.max(week, 1), workout.weeks.length) - 1] : null;
+  const target = weekTarget(workout, week);
   if (target) return { reps: target.reps ?? null, on: target.on ?? null, km: target.km ?? null, minutes: target.minutes };
   const interval = workout.exercises.find(repeats);
   const minutes = workout.sessionMinutes ?? workout.minutes;
@@ -295,7 +318,7 @@ export function raceLighter(
  */
 export function raceNext(
   next: UpNext,
-  plan: { kind: string; weekdays: readonly number[]; blockWeeks: number; lighterWeek?: boolean; lighterFrom?: number | null; minutes: number },
+  plan: { kind: string; weekdays: readonly number[]; blockWeeks: number; lighterWeek?: boolean; lighterFrom?: number | null; minutes: number; workouts?: readonly PlanWorkout[] },
   on: string | null,
   windows: readonly RaceWindow[],
   load: Load,
@@ -308,11 +331,14 @@ export function raceNext(
   if (runsFor(plan.kind, workout)) {
     const was = sizeOf(workout, week);
     const before = windows.find((race) => race.before === on);
+    // A plan that ends with a race: its race week's day before, and its easier weeks, as it writes them.
+    if (before && ownTaper(plan.workouts, week, true)) return next;
     if (before) {
       const minutes = numbers.race.dayBeforeMinutes;
       return { ...next, workout: easyRun(workout, was.minutes, minutes), race: { role: "before", title: before.title, line: `${minutes} min easy · the day before` } };
     }
     const taper = windows.find((race) => race.taperFrom != null && race.taperFrom <= on && on < race.before);
+    if (taper && ownTaper(plan.workouts, week)) return next;
     if (taper) {
       const share = taperShare(diffDays(taper.day, on), raceDays(taper.type, numbers).taper, numbers);
       const shaped = taperRun(workout, share, numbers);
@@ -362,9 +388,16 @@ export const raceTag = (next: Pick<UpNext, "race">): string => (next.race?.role 
  * A line under a plan's Up next about the race days ahead in its coming days: "Lower B on Fri is left out; upper days
  * carry on.", "Sat: 15 minutes easy, the day before. Sun: the race, as Sunday's intervals.", "Tomorrow every plan
  * rests. No heavy legs until Wed 10 Mar.", "Back to plan from Thu 11 Mar."; "" with no race near. The day before
- * isn't told when it's the next workout: its own line says so.
+ * isn't told when it's the next workout: its own line says so, nor when the plan `keeps` it as it writes it.
  */
-export function raceNote(kind: string, coming: readonly PlannedDay[], windows: readonly RaceWindow[], today: string, numbers: TrainingNumbers = NUMBERS): string {
+export function raceNote(
+  kind: string,
+  coming: readonly PlannedDay[],
+  windows: readonly RaceWindow[],
+  today: string,
+  keeps: (day: PlannedDay) => boolean = () => false,
+  numbers: TrainingNumbers = NUMBERS,
+): string {
   const near = windows.filter((race) => race.easyTo >= today && (race.taperFrom ?? race.before) <= addDays(today, 7));
   if (!near.length) return "";
   const parts: string[] = [];
@@ -380,7 +413,7 @@ export function raceNote(kind: string, coming: readonly PlannedDay[], windows: r
     const first = coming.find((day) => !day.out);
     for (const race of near) {
       const before = coming.find((day) => day.date === race.before && !day.out && runsFor(kind, day.workout));
-      if (before && before.date > today && before !== first) parts.push(`${dayShort(before.date)}: ${numbers.race.dayBeforeMinutes} minutes easy, the day before.`);
+      if (before && before.date > today && before !== first && !keeps(before)) parts.push(`${dayShort(before.date)}: ${numbers.race.dayBeforeMinutes} minutes easy, the day before.`);
       const instead = coming.find((day) => day.date === race.day && day.out === "race");
       if (instead) parts.push(`${race.day === today ? "Today" : dayShort(race.day)}: the race, as ${WEEKDAYS[weekdayOf(race.day)]}'s ${instead.workout.name.toLowerCase()}.`);
       if (race.day < today && today <= race.easyTo && race.after) parts.push(`Back to plan from ${raceDate(addDays(race.easyTo, 1))}.`);
@@ -501,7 +534,13 @@ export interface RacePlan {
   blockWeeks: number;
   lighterWeek?: boolean;
   lighterFrom?: number | null;
+  /** A plan with weeks: its workouts' sessions and where it is, for a plan that writes its own taper. */
+  workouts?: readonly PlanWorkout[];
+  weeks?: RunWeeks | null;
 }
+
+/** "Weeks 11 and 12", "Week 12". */
+const weeksWords = (weeks: readonly number[]) => (weeks.length === 1 ? `week ${weeks[0]}` : `weeks ${listed(weeks.map(String))}`);
 
 /** "It's block 2's lighter week, a week early: block 3 starts after." for a plan's first workout in race week. */
 function blockLine(plan: RacePlan, from: string, race: string, nested: boolean, numbers: TrainingNumbers): string {
@@ -548,10 +587,20 @@ export function raceSteps(
     if (runs.length && taperDays >= 2) {
       const lines = runs.flatMap((plan) => {
         const seen = new Map<string, { was: RunSize; now: number[] }>();
-        for (const day of runsIn(plan, later(taperFrom), addDays(race.day, -1))) {
-          const was = sizeOf(day.workout, null);
+        const own = new Set<number>();
+        const from = later(taperFrom);
+        const to = addDays(race.day, -1);
+        for (const [k, day] of plan.coming.entries()) {
+          if (day.date < from || day.date >= to || !runsFor(plan.kind, day.workout)) continue;
+          const week = comingWeek(plan.weeks, k);
+          if (week != null && ownTaper(plan.workouts, week)) {
+            own.add(week);
+            continue;
+          }
+          // A plan with weeks: the session that week, as Up next has it.
+          const was = sizeOf(day.workout, week);
           const share = taperShare(diffDays(race.day, day.date), days.taper, numbers);
-          const now = sizeOf(taperRun(day.workout, share, numbers), null);
+          const now = sizeOf(taperRun(day.workout, share, numbers), week);
           const value = was.reps ? now.reps! : now.minutes;
           const item = seen.get(day.workout.name) ?? { was, now: [] };
           if (item.now.at(-1) !== value) item.now.push(value);
@@ -560,6 +609,11 @@ export function raceSteps(
         const items = [...seen.entries()].map(([name, item]) => (item.was.reps
           ? `${name} ${item.was.reps} → ${item.now.join(" → ")} repeats, same pace`
           : `${name} ${item.was.minutes} → ${item.now.join(" → ")} min`));
+        if (own.size) {
+          const kept = [...own].sort((a, b) => a - b);
+          const others = items.length ? " Runs in other weeks step down to about half." : "";
+          return [`${plan.name}: ${weeksWords(kept)} ${kept.length === 1 ? "is" : "are"} its own taper, kept as written.${others}`, ...items];
+        }
         return [`${plan.name}: runs step down to about half on the same days.`, ...(items.length ? items : ["No runs before then to shorten."])];
       });
       out.push({
@@ -590,9 +644,14 @@ export function raceSteps(
   }
   const before = addDays(race.day, -1);
   if (before >= today) {
-    const run = runs.flatMap((plan) => plan.coming.filter((day) => day.date === before && runsFor(plan.kind, day.workout)))[0];
+    const run = runs.flatMap((plan) => plan.coming.flatMap((day, k) => (day.date === before && runsFor(plan.kind, day.workout) ? [{ plan, day, week: comingWeek(plan.weeks, k) }] : [])))[0];
     const noLifting = lifts.length ? " No lifting." : "";
-    out.push({ date: before, title: "The day before", lines: [run ? `${run.workout.name} is ${numbers.race.dayBeforeMinutes} minutes easy instead.${noLifting}` : lifts.length ? "Rest: no lifting, no runs." : "Rest."] });
+    // A plan that ends with this race keeps its own day before (docs/training.md → Weeks from an import).
+    const target = run && ownTaper(run.plan.workouts, run.week, true) ? weekTarget(run.day.workout, run.week) : null;
+    const line = !run ? (lifts.length ? "Rest: no lifting, no runs." : "Rest.")
+      : target ? `${run.day.workout.name} is “${runWords(target)}”, as the plan writes it.${noLifting}`
+      : `${run.day.workout.name} is ${numbers.race.dayBeforeMinutes} minutes easy instead.${noLifting}`;
+    out.push({ date: before, title: "The day before", lines: [line] });
   }
   const cardio = plans.find((plan) => plan.kind === "cardio");
   const raceRun = cardio?.coming.find((day) => day.date === race.day);

@@ -56,7 +56,7 @@ import { sendFoodPicker } from "./state/foodPicker";
 import { sendSetPicker } from "./state/setPicker";
 import { openKeptLink } from "./state/share";
 import { startSync } from "./state/sync";
-import { closeCardPages, closeCopy, closeExercise, closeFanPages, closeFoodLayer, closeGroupSheet, closeImport, closeRecipeSheet, closeSheet, closeTraining, endSelect, openFood, openWeight, toast, ui } from "./ui";
+import { closeCardPages, closeCopy, closeExercise, closeFanPages, closeFoodLayer, closeGroupSheet, closeImport, closeLife, closeRecipeSheet, closeSheet, closeTraining, endSelect, openFood, openWeight, toast, ui } from "./ui";
 import SignInView from "./views/SignInView.vue";
 
 const route = useRoute();
@@ -166,6 +166,7 @@ function onKey(event: KeyboardEvent) {
     fanPagesOver: ui.fanPagesOver,
     trainingOver: ui.trainingOver,
     importOver: ui.importOver,
+    lifeOver: ui.lifeOver,
     selecting: ui.selecting,
     nav: showNav.value,
   });
@@ -184,6 +185,7 @@ function onKey(event: KeyboardEvent) {
   else if (effect.action === "close-fan-pages") closeFanPages();
   else if (effect.action === "close-training") closeTraining();
   else if (effect.action === "close-import") closeImport();
+  else if (effect.action === "close-life") closeLife();
   else if (effect.action === "end-select") endSelect();
   else if (ui.sheet === "food" && closeFoodLayer()) return;
   else closeSheet();
