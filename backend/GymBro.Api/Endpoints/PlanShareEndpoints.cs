@@ -230,6 +230,8 @@ public static class PlanShareEndpoints
             Weekdays = [.. draft.Weekdays],
             Workouts = System.Text.Json.JsonSerializer.Serialize(draft.Workouts, System.Text.Json.JsonSerializerOptions.Web),
             NotKept = "[]",
+            Weeks = PlanImportEndpoints.WeeksJson(draft),
+            WarmUp = draft.WarmUp,
             ShareId = share.Id,
             LibraryId = written.Id.Length == 0 ? null : written.Id,
             Goal = written.Goal,

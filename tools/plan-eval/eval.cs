@@ -6,7 +6,7 @@
 
 // Import a plan accuracy check. Sends every plan in cases.json through the real read (Claude, then
 // PlanReader.Resolve, as the endpoint does) and scores the draft against what a right reading holds: the workouts,
-// the library exercise for each, their numbers, the days and what isn't kept.
+// the library exercise for each, their numbers, the days, what isn't kept and, for a Cardio plan, its weeks.
 //
 // It calls the real Claude API and is never part of CI. One call a case. Usage is in docs/training.md under
 // "Importing a plan" → "Measuring accuracy".
@@ -113,8 +113,24 @@ return 0;
 /// </summary>
 sealed record EvalCase(string Id, string Kind, string? Text, IReadOnlyList<string>? Photos, string? Pdf, string? Note, ExpectedPlan? Expect);
 
-/// <summary>Null <see cref="Days"/> leaves the days unscored. Each <see cref="NotKept"/> entry lists kinds any one of which counts.</summary>
-sealed record ExpectedPlan(IReadOnlyList<int>? Days, IReadOnlyList<ExpectedWorkout> Workouts, IReadOnlyList<IReadOnlyList<string>>? NotKept);
+/// <summary>
+/// Null <see cref="Days"/> leaves the days unscored. Each <see cref="NotKept"/> entry lists kinds any one of which
+/// counts. <see cref="Weeks"/>: a Cardio plan followed week by week.
+/// </summary>
+sealed record ExpectedPlan(IReadOnlyList<int>? Days, IReadOnlyList<ExpectedWorkout> Workouts, IReadOnlyList<IReadOnlyList<string>>? NotKept, ExpectedWeeks? Weeks);
+
+/// <summary>
+/// How many weeks are kept, the walk first (0 for none), the weeks that must be easier and those that may be, the
+/// race's week, and sessions checked.
+/// </summary>
+sealed record ExpectedWeeks(int Count, int? WarmUp, IReadOnlyList<int>? Easier, IReadOnlyList<int>? MaybeEasier, int? Race, IReadOnlyList<ExpectedRun>? Runs);
+
+/// <summary>
+/// Week <see cref="Week"/> (from 1): the session of expected workout <see cref="Workout"/>, each number checked only
+/// when given (<see cref="Minutes"/> past the warm-up, within 1; <see cref="Km"/> within 0.15; <see cref="Words"/>
+/// whether it has them). With no workout, how many of the week's sessions were <see cref="Added"/>.
+/// </summary>
+sealed record ExpectedRun(int Week, int? Workout, int? Minutes, int? Reps, decimal? On, decimal? Off, decimal? Km, bool? Words, int? Added);
 
 sealed record ExpectedWorkout(IReadOnlyList<ExpectedExercise> Exercises, int? Minutes);
 
@@ -146,6 +162,7 @@ sealed record CaseOutcome(
     bool? DaysRight,
     int NotKeptFound,
     int NotKeptExpected,
+    bool? WeeksRight,
     int Calls,
     int InputTokens,
     int OutputTokens,
@@ -199,7 +216,7 @@ static class Scoring
                 notes.Add($"read {workouts.Count} workout(s) from what isn't a plan");
             }
 
-            return new CaseOutcome(evalCase.Id, run, true, failure is null && workouts.Count == 0, workouts.Count, 0, 0, 0, 0, 0, 0, 0, null, 0, 0,
+            return new CaseOutcome(evalCase.Id, run, true, failure is null && workouts.Count == 0, workouts.Count, 0, 0, 0, 0, 0, 0, 0, null, 0, 0, null,
                 usage.Calls, usage.InputTokens, usage.OutputTokens, milliseconds, failure, notes);
         }
 
@@ -310,16 +327,131 @@ static class Scoring
         var notKeptFound = wantedKinds.Count(any => any.Any(kinds.Contains));
         notes.AddRange(wantedKinds.Where(any => !any.Any(kinds.Contains)).Select(any => $"not kept: no {string.Join(" or ", any)}"));
 
-        var right = failure is null
+        bool? weeksRight = null;
+        if (expect.Weeks is { } wantedWeeks)
+        {
+            var (right, all) = Weeks(wantedWeeks, draft, pairs, notes);
+            weeksRight = right == all;
+            rightNumbers += right;
+            checkedNumbers += all;
+        }
+
+        var allRight = failure is null
             && workouts.Count == expect.Workouts.Count
             && found == required
             && rightNumbers == checkedNumbers
             && extra == 0
             && daysRight != false
             && notKeptFound == wantedKinds.Count;
-        return new CaseOutcome(evalCase.Id, run, false, right, workouts.Count, expect.Workouts.Count, found, required, rightNumbers, checkedNumbers,
-            extra, noId.Count, daysRight, notKeptFound, wantedKinds.Count, usage.Calls, usage.InputTokens, usage.OutputTokens, milliseconds,
+        return new CaseOutcome(evalCase.Id, run, false, allRight, workouts.Count, expect.Workouts.Count, found, required, rightNumbers, checkedNumbers,
+            extra, noId.Count, daysRight, notKeptFound, wantedKinds.Count, weeksRight, usage.Calls, usage.InputTokens, usage.OutputTokens, milliseconds,
             failure, notes);
+    }
+
+    /// <summary>A Cardio plan's weeks against what's wanted: how many checks were right of how many.</summary>
+    private static (int Right, int All) Weeks(ExpectedWeeks wanted, ImportDraft? draft, int?[] pairs, List<string> notes)
+    {
+        var weeks = draft?.Weeks ?? [];
+        int right = 0, all = 0;
+        void Check(string what, bool ok, object? have, object? want)
+        {
+            all++;
+            if (ok)
+            {
+                right++;
+            }
+            else
+            {
+                notes.Add($"{what} {have ?? "none"}, want {want}");
+            }
+        }
+
+        Check("weeks", weeks.Count == wanted.Count, weeks.Count, wanted.Count);
+        if (wanted.WarmUp is { } warmUp)
+        {
+            Check("warm-up", (draft?.WarmUp ?? 0) == warmUp, draft?.WarmUp ?? 0, warmUp);
+        }
+
+        var easier = weeks.Select((week, at) => (week, at + 1)).Where(item => item.week.Easier).Select(item => item.Item2).ToList();
+        if (wanted.Easier is { } must)
+        {
+            var may = wanted.MaybeEasier ?? [];
+            Check("easier weeks", must.All(easier.Contains) && easier.All(week => must.Contains(week) || may.Contains(week)),
+                $"[{string.Join(", ", easier)}]", $"[{string.Join(", ", must)}]{(may.Count > 0 ? $" (maybe [{string.Join(", ", may)}])" : "")}");
+        }
+
+        var raced = weeks.Select((week, at) => (week, at + 1)).Where(item => item.week.Runs.Any(run => run.Race)).Select(item => item.Item2).ToList();
+        if (wanted.Race is { } race)
+        {
+            Check("race week", raced.SequenceEqual([race]), $"[{string.Join(", ", raced)}]", race);
+        }
+        else if (raced.Count > 0)
+        {
+            notes.Add($"race in week {raced[0]}, want none");
+            all++;
+        }
+
+        foreach (var item in wanted.Runs ?? [])
+        {
+            var at = $"week {item.Week}";
+            if (item.Week > weeks.Count)
+            {
+                Check(at, false, "missing", "a week");
+                continue;
+            }
+
+            var week = weeks[item.Week - 1];
+            if (item.Workout is not { } workout)
+            {
+                if (item.Added is { } added)
+                {
+                    Check($"{at} added", week.Runs.Count(run => run.Added) == added, week.Runs.Count(run => run.Added), added);
+                }
+
+                continue;
+            }
+
+            at += $" workout {workout + 1}";
+            if (workout >= pairs.Length || pairs[workout] is not { } index || index >= week.Runs.Count)
+            {
+                Check(at, false, "missing", "a session");
+                continue;
+            }
+
+            var got = week.Runs[index];
+            var minutes = RunWeeks.MainMinutes(got);
+            if (item.Minutes is { } wantMinutes)
+            {
+                Check($"{at} minutes", Math.Abs(minutes - wantMinutes) <= 1, minutes, wantMinutes);
+            }
+
+            if (item.Reps is { } reps)
+            {
+                Check($"{at} reps", got.Reps == reps, got.Reps, reps);
+            }
+
+            if (item.On is { } on)
+            {
+                Check($"{at} run", got.On == on, got.On, on);
+            }
+
+            if (item.Off is { } off)
+            {
+                Check($"{at} walk", got.Off == off, got.Off, off);
+            }
+
+            if (item.Km is { } km)
+            {
+                Check($"{at} km", got.Km is { } have && Math.Abs(have - km) <= 0.15m, got.Km, km);
+            }
+
+            if (item.Words is { } words)
+            {
+                Check($"{at} words", (got.Words is not null) == words, got.Words is null ? "none" : $"\"{got.Words}\"", words ? "some" : "none");
+            }
+        }
+
+        return (right, all);
     }
 
     /// <summary>For each expected workout, the index of the read one it pairs with (most shared exercises first), or null.</summary>
@@ -363,7 +495,8 @@ static class Report
                   + $"numbers {outcome.NumbersRight}/{outcome.NumbersChecked}"
                   + (outcome.Extra > 0 ? $", {outcome.Extra} extra" : "")
                   + (outcome.DaysRight is { } days ? days ? ", days ok" : ", days off" : "")
-                  + (outcome.NotKeptExpected > 0 ? $", not kept {outcome.NotKeptFound}/{outcome.NotKeptExpected}" : "");
+                  + (outcome.NotKeptExpected > 0 ? $", not kept {outcome.NotKeptFound}/{outcome.NotKeptExpected}" : "")
+                  + (outcome.WeeksRight is { } weeks ? weeks ? ", weeks ok" : ", weeks off" : "");
         var lines = new List<string> { $"- {outcome.Id}{(outcome.Run > 1 ? $" #{outcome.Run}" : "")}: {status} ({outcome.Milliseconds / 1000.0:0.0} s)" };
         lines.AddRange(outcome.Notes.Select(note => $"    {note}"));
         return string.Join(Environment.NewLine, lines);
@@ -380,8 +513,22 @@ static class Report
                 + $"{(item.Seconds is { } s ? $" {s}s" : "")}{(item.Metres is { } m ? $" {m}m" : "")}{(item.Rest is { } r ? $" rest {r}" : "")}"));
         }
 
+        if (draft.Weeks is { Count: > 0 } weeks)
+        {
+            lines.Add($"      weeks {weeks.Count}{(draft.WarmUp is { } walk ? $", {walk} min walk first" : "")}");
+            lines.AddRange(weeks.Select((week, at) => $"        {at + 1}{(week.Easier ? " easier" : "")}: {string.Join(" | ", week.Runs.Select(Run))}"));
+        }
+
         lines.AddRange((draft.NotKept ?? []).Select(item => $"      not kept {item.Kind}: {item.Words}"));
         return string.Join(Environment.NewLine, lines);
+    }
+
+    private static string Run(WrittenRun run)
+    {
+        var shape = run.Parts is { Count: > 0 } parts
+            ? $"{(run.Reps is { } times ? $"{times}× " : "")}{string.Join(", ", parts.Select(part => $"r{part.Run}{(part.Walk is { } walk ? $" w{walk}" : "")}"))}"
+            : run.Reps is { } reps ? $"{reps}×{run.On}/{run.Off}" : "steady";
+        return $"{RunWeeks.MainMinutes(run)} min {shape}{(run.Km is { } km ? $" {km} km" : "")}{(run.Words is { } words ? $" \"{words}\"" : "")}{(run.Added ? " added" : "")}{(run.Race ? " RACE" : "")}";
     }
 
     public static string Summary(IReadOnlyList<CaseOutcome> outcomes)
@@ -392,6 +539,7 @@ static class Report
         int right = plans.Sum(item => item.NumbersRight), numbers = plans.Sum(item => item.NumbersChecked);
         var days = plans.Where(item => item.DaysRight is not null).ToList();
         int notKept = plans.Sum(item => item.NotKeptFound), notKeptWanted = plans.Sum(item => item.NotKeptExpected);
+        var weeks = plans.Where(item => item.WeeksRight is not null).ToList();
         var lines = new List<string>
         {
             $"Plans right      {plans.Count(item => item.Right)}/{plans.Count}",
@@ -401,6 +549,7 @@ static class Report
             $"Extra exercises  {plans.Sum(item => item.Extra)}, with no library match {plans.Sum(item => item.NoId)}",
             $"Days right       {days.Count(item => item.DaysRight == true)}/{days.Count}",
             $"Not kept found   {notKept}/{notKeptWanted}",
+            $"Weeks right      {weeks.Count(item => item.WeeksRight == true)}/{weeks.Count}",
             $"Not a plan       {notPlans.Count(item => item.Right)}/{notPlans.Count} answered with nothing",
             $"Failed           {outcomes.Count(item => item.Failure is not null)}",
             $"Usage            {outcomes.Sum(item => item.Calls)} calls, {outcomes.Sum(item => item.InputTokens):N0} in, {outcomes.Sum(item => item.OutputTokens):N0} out, median {Median(outcomes.Select(item => item.Milliseconds)) / 1000.0:0.0} s a case",

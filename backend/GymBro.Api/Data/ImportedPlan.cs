@@ -34,6 +34,14 @@ public sealed class ImportedPlan
     public string NotKept { get; set; } = "[]";
 
     /// <summary>
+    /// A Cardio plan read with its weeks: JSON list of <see cref="Training.WrittenWeek"/> (a run for each workout each
+    /// week), and the minutes of brisk walking before every run. Null for a plan without weeks.
+    /// </summary>
+    public string? Weeks { get; set; }
+
+    public int? WarmUp { get; set; }
+
+    /// <summary>
     /// Saved from a share link: the link (null once the sharer's plan is deleted), the library plan it shares as
     /// written (started as the library's, with its weeks), and the sharer's goal, priorities and lighter week.
     /// </summary>

@@ -265,6 +265,12 @@ export interface TrainingNumbers {
     maxSaved: number;
     /** A plan from your workouts looks at this many of your latest weeks of training. */
     weeks: number;
+    /** A Cardio plan read with its weeks keeps this many; later ones are listed as not kept. */
+    maxWeeks: number;
+    /** A week with fewer sessions than the plan's workouts gets an easy one of this many minutes (or its shortest). */
+    addedMinutes: number;
+    /** A run given only as a distance takes this many minutes a km. */
+    kmMinutes: number;
   };
   /** A written Cardio plan's weeks (docs/training.md → The plan library → Weeks). */
   runWeeks: {

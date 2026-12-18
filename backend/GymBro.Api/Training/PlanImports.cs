@@ -45,20 +45,35 @@ public static class NotKeptKinds
     /// <summary>Tempo.</summary>
     public const string Tempo = "tempo";
 
-    /// <summary>Weeks that change: one week is kept (a Cardio plan's weeks come with C3c).</summary>
+    /// <summary>Weeks that change, in a Gym, Hybrid or Mobility plan: one week is kept (a Cardio plan keeps its weeks).</summary>
     public const string Weeks = "weeks";
 
     /// <summary>Notes, cues and anything else.</summary>
     public const string Notes = "notes";
 
-    public static readonly IReadOnlySet<string> All = new HashSet<string>([Load, Progression, Deload, Tempo, Weeks, Notes]);
+    /// <summary>A Cardio plan's weeks past <see cref="ImportSettings.MaxWeeks"/> ("Weeks 27 to 30"): the app's line, not the model's.</summary>
+    public const string Later = "later";
+
+    /// <summary>A session more in a week than the plan has workouts ("Week 5's Easy run, 20 min"): its shortest goes. The app's line.</summary>
+    public const string Extra = "extra";
+
+    public static readonly IReadOnlySet<string> All = new HashSet<string>([Load, Progression, Deload, Tempo, Weeks, Notes, Later, Extra]);
 }
 
 /// <summary>
 /// An imported plan as the check page shows it and as it's saved: its kind and name, the days it names (none when it
-/// names none), its workouts as you checked them, and what isn't kept.
+/// names none), its workouts as you checked them, and what isn't kept. A Cardio plan whose weeks differ keeps them
+/// (<paramref name="Weeks"/>, a run for each workout each week, as the library writes them) and the brisk walk before
+/// every run (<paramref name="WarmUp"/> minutes); it follows them as the library's do (<see cref="RunWeeks"/>).
 /// </summary>
-public sealed record ImportDraft(string Kind, string Name, IReadOnlyList<int> Weekdays, IReadOnlyList<ImportedWorkout> Workouts, IReadOnlyList<NotKept>? NotKept = null);
+public sealed record ImportDraft(
+    string Kind,
+    string Name,
+    IReadOnlyList<int> Weekdays,
+    IReadOnlyList<ImportedWorkout> Workouts,
+    IReadOnlyList<NotKept>? NotKept = null,
+    IReadOnlyList<WrittenWeek>? Weeks = null,
+    int? WarmUp = null);
 
 /// <summary>
 /// An imported plan fitted to you: its goal (from its reps), its longest workout's minutes, the days it starts on (its
@@ -97,6 +112,7 @@ public static class PlanImports
     public const string BadDay = "Days are Monday to Sunday.";
     public const string BadExercise = "That exercise isn't in the library.";
     public const string BadNumbers = "Sets, reps, times and rests are out of range.";
+    public const string BadWeeks = "Each week needs a session for each workout, with its time, distance or runs and walks.";
 
     /// <summary>The longest an exercise's words, a workout's name or a not-kept line is kept.</summary>
     public const int MaxWords = 80;
@@ -109,6 +125,13 @@ public static class PlanImports
 
     /// <summary>A Cardio or Mobility session's minutes, when the plan says none.</summary>
     public const int SessionMinutes = 30;
+
+    /// <summary>The most repeats of a run's walk breaks, pieces of a mixed run, km of a run and minutes of one piece or of the walk first.</summary>
+    public const int MaxRunReps = 40;
+    public const int MaxParts = 12;
+    public const decimal MaxKm = 100;
+    public const decimal MaxPiece = 60;
+    public const int MaxWarmUp = 15;
 
     /// <summary>
     /// <paramref name="draft"/> tidied (names trimmed, days in order, numbers that can't be logged dropped), or why it
@@ -187,8 +210,69 @@ public static class PlanImports
             .Select(item => new NotKept(item.Kind, Cut(Collapse(item.Words))))
             .Take(MaxNotKept)
             .ToList();
-        return (new ImportDraft(draft.Kind!, name, days, workouts, notKept), null);
+
+        // Weeks are a Cardio plan's: any other kind's are dropped.
+        List<WrittenWeek>? weeks = null;
+        if (draft.Kind == PlanKinds.Cardio && draft.Weeks is { Count: > 0 } read)
+        {
+            if (read.Count > settings.MaxWeeks)
+            {
+                return (null, BadWeeks);
+            }
+
+            weeks = [];
+            foreach (var week in read)
+            {
+                if (week?.Runs is not { } runs || runs.Count != workouts.Count)
+                {
+                    return (null, BadWeeks);
+                }
+
+                var tidied = new List<WrittenRun>(runs.Count);
+                foreach (var run in runs)
+                {
+                    if (Run(run) is not { } kept)
+                    {
+                        return (null, BadWeeks);
+                    }
+
+                    tidied.Add(kept);
+                }
+
+                weeks.Add(new WrittenWeek(tidied, week.Easier));
+            }
+        }
+
+        if (weeks is not null && !Within(draft.WarmUp, 0, MaxWarmUp))
+        {
+            return (null, BadWeeks);
+        }
+
+        var warmUp = weeks is not null && draft.WarmUp is > 0 ? draft.WarmUp : null;
+        return (new ImportDraft(draft.Kind!, name, days, workouts, notKept, weeks, warmUp), null);
     }
+
+    /// <summary>
+    /// A week's run tidied, or null when it can't be done: it has a time, a distance or runs and walks, each within what
+    /// a session holds, and its words cut to <see cref="MaxWords"/>.
+    /// </summary>
+    public static WrittenRun? Run(WrittenRun? run)
+    {
+        if (run is null || !Within(run.Minutes, 1, MaxMinutes) || !Within(run.Reps, 1, MaxRunReps)
+            || !Piece(run.On) || (run.Off is not null && !Piece(run.Off)) || run.Km is <= 0 or > MaxKm
+            || run.Parts is { Count: > MaxParts } || run.Parts?.Any(part => part is null || !Piece(part.Run) || (part.Walk is not null && !Piece(part.Walk))) == true)
+        {
+            return null;
+        }
+
+        var parts = run.Parts is { Count: > 0 } given ? given : null;
+        var words = Cut(Collapse(run.Words)) is { Length: > 0 } said ? said : null;
+        var tidied = run with { Parts = parts, Words = words, Km = run.Km is { } km ? Math.Round(km, 1) : null };
+        var main = RunWeeks.MainMinutes(tidied);
+        return main is >= 1 and <= MaxMinutes ? tidied : null;
+    }
+
+    private static bool Piece(decimal? minutes) => minutes is null || (minutes > 0 && minutes <= MaxPiece);
 
     /// <summary>
     /// The goal a plan of <paramref name="kind"/> grows by: Hybrid's is Hyrox's, Cardio's and Mobility's fitness; a Gym
@@ -231,8 +315,9 @@ public static class PlanImports
     /// <summary>
     /// The draft as a written plan and its workouts, the shape the library starts and fits from. An exercise is in the
     /// plan once it has a library id and isn't left out; a superset joins only one that's in. A rest the plan doesn't
-    /// give is the generator's. A Cardio plan logs the session. A plan saved from a share link keeps the sharer's
-    /// <paramref name="goal"/> and <paramref name="priorities"/>; any other's goal comes from its reps.
+    /// give is the generator's. A Cardio plan logs the session, and one with weeks follows them: each workout gets its
+    /// session each week (<see cref="RunWeeks.Targets"/>) and week 1's time. A plan saved from a share link keeps the
+    /// sharer's <paramref name="goal"/> and <paramref name="priorities"/>; any other's goal comes from its reps.
     /// </summary>
     public static (WrittenPlan Plan, IReadOnlyList<PlanWorkout> Workouts) Written(ImportDraft draft, ExerciseLibrary library, ImportSettings settings, string? goal = null, IReadOnlyList<string>? priorities = null)
     {
@@ -263,6 +348,7 @@ public static class PlanImports
         }
 
         var days = DaysOf(draft, settings);
+        var weeks = draft.Kind == PlanKinds.Cardio && draft.Weeks is { Count: > 0 } given && given.All(week => week.Runs.Count == workouts.Count) ? given : null;
         var plan = new WrittenPlan(
             "",
             draft.Kind,
@@ -276,7 +362,17 @@ public static class PlanImports
             "",
             [],
             priorities is { Count: > 0 } ? priorities : null,
-            draft.Kind == PlanKinds.Cardio ? PlanLogs.Session : PlanLogs.Sets);
+            draft.Kind == PlanKinds.Cardio ? PlanLogs.Session : PlanLogs.Sets,
+            weeks,
+            weeks is null ? null : draft.WarmUp);
+        if (weeks is not null)
+        {
+            workouts = [.. workouts.Select((item, at) => RunWeeks.Targets(plan, at) is { } targets
+                ? item with { Minutes = targets[0].Minutes, Weeks = targets }
+                : item)];
+            plan = plan with { Minutes = workouts.Max(item => item.Minutes) };
+        }
+
         return (plan, workouts);
     }
 
@@ -295,9 +391,16 @@ public static class PlanImports
 
     /// <summary>
     /// A shared plan (<see cref="PlanShares.Content"/>) as a draft to save under Imported: each exercise written as the
-    /// library names it, with its sets, reps, rest and any block on the clock; a session's minutes kept.
+    /// library names it, with its sets, reps, rest and any block on the clock; a session's minutes kept; a Cardio
+    /// plan's weeks and warm-up walk kept.
     /// </summary>
-    public static ImportDraft DraftOf(WrittenPlan plan, IReadOnlyList<PlanWorkout> workouts, ExerciseLibrary library) => new(
+    public static ImportDraft DraftOf(WrittenPlan plan, IReadOnlyList<PlanWorkout> workouts, ExerciseLibrary library)
+    {
+        var weeks = plan.Kind == PlanKinds.Cardio ? RunWeeks.Written(workouts) : null;
+        return Shared(plan, workouts, library) with { Weeks = weeks?.Weeks, WarmUp = weeks?.WarmUp };
+    }
+
+    private static ImportDraft Shared(WrittenPlan plan, IReadOnlyList<PlanWorkout> workouts, ExerciseLibrary library) => new(
         plan.Kind,
         Cut(Collapse(plan.Name), PlanEdits.MaxName),
         plan.Sample,

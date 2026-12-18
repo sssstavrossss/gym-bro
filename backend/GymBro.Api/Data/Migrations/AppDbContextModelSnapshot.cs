@@ -907,10 +907,18 @@ namespace GymBro.Api.Data.Migrations
                         .HasColumnType("character varying(64)")
                         .HasColumnName("user_id");
 
+                    b.Property<int?>("WarmUp")
+                        .HasColumnType("integer")
+                        .HasColumnName("warm_up");
+
                     b.PrimitiveCollection<int[]>("Weekdays")
                         .IsRequired()
                         .HasColumnType("integer[]")
                         .HasColumnName("weekdays");
+
+                    b.Property<string>("Weeks")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("weeks");
 
                     b.Property<string>("Workouts")
                         .IsRequired()

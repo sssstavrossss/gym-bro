@@ -8,7 +8,11 @@ namespace GymBro.Api.Describe;
 /// plan, "days: Mon Wed Fri" its days, a line with "3x8" or "4 x 6-8" is an exercise ("rest 90" or "rest 2 min" its
 /// rest, a leading "+" a superset with the one before), and any other line starts a workout. A Cardio or Mobility
 /// line with "40 min" is a session. "RPE" or "%" is kept as load not kept, "deload" as a deload, "tempo" as tempo.
-/// Photos or a PDF read as <see cref="Sample"/>. "decline" makes it decline, "fail" makes it fail.
+/// A Cardio plan's weeks: "warm-up: 5 min" is the walk first, and "week 4 easier: Easy: 20 min | 8x1/1.5 | run 3 walk
+/// 1.5 run 5 | 5 km race | Tempo: 40 min "10 easy, 20 fast"" is a week of sessions split by "|" (a name before ":",
+/// then minutes, km, reps of run/walk, runs and walks in turn, words in quotes, and "race"); without workout lines,
+/// its fullest week names the workouts. Photos or a PDF read as <see cref="Sample"/>. "decline" makes it decline,
+/// "fail" makes it fail.
 /// </summary>
 public sealed partial class RulePlanReader : IPlanReader
 {
@@ -68,11 +72,25 @@ public sealed partial class RulePlanReader : IPlanReader
         List<int> days = [];
         var workouts = new List<(string Name, int? Minutes, List<ReadExercise> Exercises)>();
         var notKept = new List<NotKept>();
+        var weeks = new List<ReadWeek>();
+        int? warmUp = null;
         foreach (var raw in text.Split('\n'))
         {
             var line = raw.Trim();
             if (line.Length == 0)
             {
+                continue;
+            }
+
+            if (kind == PlanKinds.Cardio && WeekLine().Match(line) is { Success: true } week)
+            {
+                weeks.Add(new ReadWeek(week.Groups[1].Success, [.. line[week.Length..].Split('|').Select(Session).Where(item => item is not null).Select(item => item!)]));
+                continue;
+            }
+
+            if (kind == PlanKinds.Cardio && WarmUpLine().Match(line) is { Success: true } walk)
+            {
+                warmUp = int.Parse(walk.Groups[1].Value);
                 continue;
             }
 
@@ -127,8 +145,69 @@ public sealed partial class RulePlanReader : IPlanReader
             workouts.Add((heading, minutes.Success ? int.Parse(minutes.Groups[1].Value) : null, []));
         }
 
-        return new PlanReading(name, days, [.. workouts.Select(item => new ReadWorkout(item.Name, item.Minutes, item.Exercises))], notKept);
+        if (weeks.Count > 0 && workouts.Count == 0)
+        {
+            var fullest = weeks.OrderByDescending(item => item.Sessions.Count).First();
+            workouts.AddRange(fullest.Sessions.Select((item, at) => (item.Name.Length > 0 ? item.Name : $"Run {at + 1}", (int?)null, new List<ReadExercise> { new("Run", "run", false, 1, null, null, null, null, null) })));
+        }
+
+        return new PlanReading(name, days, [.. workouts.Select(item => new ReadWorkout(item.Name, item.Minutes, item.Exercises))], notKept, warmUp, weeks.Count > 0 ? weeks : []);
     }
+
+    /// <summary>One session of a week line: "Long run: 8 km race", "8x1/1.5", "run 3 walk 1.5 run 5", "Tempo: 40 min "10 easy, 20 fast"".</summary>
+    private static ReadSession? Session(string text, int at)
+    {
+        var line = text.Trim();
+        if (line.Length == 0)
+        {
+            return null;
+        }
+
+        var colon = line.IndexOf(':');
+        var named = colon > 0 && !line[..colon].Contains('"') ? line[..colon].Trim() : "";
+        var spec = named.Length > 0 ? line[(colon + 1)..].Trim() : line;
+        var quoted = Quoted().Match(spec);
+        var words = quoted.Success ? quoted.Groups[1].Value : "";
+        var plain = quoted.Success ? spec.Remove(quoted.Index, quoted.Length) : spec;
+        var km = Km().Match(plain);
+        var repeat = RepeatRun().Match(plain);
+        var parts = repeat.Success
+            ? [new RunPart(decimal.Parse(repeat.Groups[2].Value, System.Globalization.CultureInfo.InvariantCulture), decimal.Parse(repeat.Groups[3].Value, System.Globalization.CultureInfo.InvariantCulture))]
+            : RunWalk().Matches(plain).Select(match => new RunPart(
+                decimal.Parse(match.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture),
+                match.Groups[2].Success ? decimal.Parse(match.Groups[2].Value, System.Globalization.CultureInfo.InvariantCulture) : null)).ToList();
+        var minutes = Minutes().Match(plain);
+        return new ReadSession(
+            named.Length > 0 ? -1 : at,
+            named,
+            minutes.Success && parts.Count == 0 ? int.Parse(minutes.Groups[1].Value) : null,
+            km.Success ? decimal.Parse(km.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture) : null,
+            repeat.Success ? int.Parse(repeat.Groups[1].Value) : null,
+            parts,
+            words,
+            RaceWord().IsMatch(plain));
+    }
+
+    [GeneratedRegex(@"^week\s*\d+\s*(easier)?\s*:", RegexOptions.IgnoreCase)]
+    private static partial Regex WeekLine();
+
+    [GeneratedRegex(@"^warm[- ]?up:?\s*(\d+)\s*min", RegexOptions.IgnoreCase)]
+    private static partial Regex WarmUpLine();
+
+    [GeneratedRegex(@"""([^""]*)""")]
+    private static partial Regex Quoted();
+
+    [GeneratedRegex(@"(\d+(?:\.\d+)?)\s*km", RegexOptions.IgnoreCase)]
+    private static partial Regex Km();
+
+    [GeneratedRegex(@"(\d+)\s*x\s*(\d+(?:\.\d+)?)\s*/\s*(\d+(?:\.\d+)?)", RegexOptions.IgnoreCase)]
+    private static partial Regex RepeatRun();
+
+    [GeneratedRegex(@"run\s+(\d+(?:\.\d+)?)(?:\s+walk\s+(\d+(?:\.\d+)?))?", RegexOptions.IgnoreCase)]
+    private static partial Regex RunWalk();
+
+    [GeneratedRegex(@"\brace\b", RegexOptions.IgnoreCase)]
+    private static partial Regex RaceWord();
 
     private static readonly List<string> DayNames = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
 

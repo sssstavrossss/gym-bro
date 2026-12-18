@@ -1,14 +1,31 @@
+using System.Text.Json.Serialization;
 using GymBro.Api.Data;
 using Microsoft.EntityFrameworkCore;
 
 namespace GymBro.Api.Training;
 
+/// <summary>One piece of a mixed run: <paramref name="Run"/> minutes running, then <paramref name="Walk"/> walking (none after the last).</summary>
+public sealed record RunPart(decimal Run, decimal? Walk = null);
+
 /// <summary>
-/// One run of a written week (<c>shared/plan-library.json</c>): steady <paramref name="Minutes"/>, or
-/// <paramref name="Reps"/> of <paramref name="On"/> minutes running then <paramref name="Off"/> walking, or
-/// <paramref name="Km"/> with the minutes it takes about.
+/// One run of a written week (<c>shared/plan-library.json</c>, or a Cardio plan imported with its weeks): steady
+/// <paramref name="Minutes"/>, or <paramref name="Reps"/> of <paramref name="On"/> minutes running then
+/// <paramref name="Off"/> walking, or <paramref name="Parts"/> in turn (<paramref name="Reps"/> times when given), or
+/// <paramref name="Km"/> with the minutes it takes about. <paramref name="Words"/> are the plan's own for what the rest
+/// can't say ("10 min easy, 25 min at half-marathon pace, 10 min easy"), with its <paramref name="Minutes"/>.
+/// <paramref name="Added"/>: not in the plan that week, an easy session so the week has its days.
+/// <paramref name="Race"/>: the race the plan ends with.
 /// </summary>
-public sealed record WrittenRun(int? Minutes = null, int? Reps = null, decimal? On = null, decimal? Off = null, decimal? Km = null);
+public sealed record WrittenRun(
+    int? Minutes = null,
+    int? Reps = null,
+    decimal? On = null,
+    decimal? Off = null,
+    decimal? Km = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<RunPart>? Parts = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Words = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Added = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Race = false);
 
 /// <summary>A Cardio plan's written week: a run for each of its workouts, in order, and whether it's an easier week.</summary>
 public sealed record WrittenWeek(IReadOnlyList<WrittenRun> Runs, bool Easier = false);
@@ -16,10 +33,23 @@ public sealed record WrittenWeek(IReadOnlyList<WrittenRun> Runs, bool Easier = f
 /// <summary>
 /// What a session is in one week of a plan that follows its weeks: its time with the warm-up
 /// (<paramref name="Minutes"/>), then <paramref name="Reps"/> of <paramref name="On"/> and <paramref name="Off"/> minutes,
-/// or <paramref name="Km"/>, else steady for its minutes; <paramref name="WarmUp"/> minutes of brisk walking first, and
-/// <paramref name="Easier"/> for a lighter week. The app words it ("6 × (3 min run, 1½ min walk)").
+/// or <paramref name="Parts"/> in turn, or <paramref name="Km"/>, else steady for its minutes; the plan's own
+/// <paramref name="Words"/> when it says more; <paramref name="WarmUp"/> minutes of brisk walking first, and
+/// <paramref name="Easier"/> for a lighter week. <paramref name="Added"/> and <paramref name="Race"/> as
+/// <see cref="WrittenRun"/>. The app words it ("6 × (3 min run, 1½ min walk)", "Run 3 · walk 1½ · run 5 min").
 /// </summary>
-public sealed record RunTarget(int Minutes, int? Reps = null, decimal? On = null, decimal? Off = null, decimal? Km = null, int WarmUp = 0, bool Easier = false);
+public sealed record RunTarget(
+    int Minutes,
+    int? Reps = null,
+    decimal? On = null,
+    decimal? Off = null,
+    decimal? Km = null,
+    int WarmUp = 0,
+    bool Easier = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<RunPart>? Parts = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Words = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Added = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Race = false);
 
 /// <summary>A workout done or skipped from the plan, in sequence order, with the days its plan had then.</summary>
 public sealed record RunSession(int Position, DateOnly Date, bool Done, int? Effort, int Per);
@@ -66,12 +96,39 @@ public static class RunWeeks
             : null;
 
     /// <summary>A written run as a session: its time with the warm-up, and what it is.</summary>
-    public static RunTarget Target(WrittenRun run, int warmUp, bool easier)
+    public static RunTarget Target(WrittenRun run, int warmUp, bool easier) =>
+        new(MainMinutes(run) + warmUp, run.Reps, run.On, run.Off, run.Km, warmUp, easier, run.Parts is { Count: > 0 } ? run.Parts : null, run.Words, run.Added, run.Race);
+
+    /// <summary>A run's minutes past the warm-up: its pieces', its repeats', else as written.</summary>
+    public static int MainMinutes(WrittenRun run) =>
+        run.Parts is { Count: > 0 } parts ? (int)Math.Round((run.Reps ?? 1) * parts.Sum(part => part.Run + (part.Walk ?? 0)))
+        : run.Reps is { } reps && run.On is { } on && run.Off is { } off ? (int)Math.Round(reps * (on + off))
+        : run.Minutes ?? 0;
+
+    /// <summary>
+    /// A plan's weeks back from its workouts' sessions (a shared plan saved under Imported): a run for each workout each
+    /// week, steady for its usual time where one has no weeks, and the warm-up walk. Null when none has weeks.
+    /// </summary>
+    public static (IReadOnlyList<WrittenWeek> Weeks, int? WarmUp)? Written(IReadOnlyList<PlanWorkout> workouts)
     {
-        var main = run.Reps is { } reps && run.On is { } on && run.Off is { } off
-            ? (int)Math.Round(reps * (on + off))
-            : run.Minutes ?? 0;
-        return new RunTarget(main + warmUp, run.Reps, run.On, run.Off, run.Km, warmUp, easier);
+        var of = Of(workouts);
+        if (of == 0)
+        {
+            return null;
+        }
+
+        var weeks = Enumerable.Range(0, of).Select(week =>
+        {
+            var targets = workouts.Select(item => item.Weeks is { Count: > 0 } all ? all[Math.Min(week, all.Count - 1)] : null).ToList();
+            var runs = targets.Select((target, at) => target is null
+                ? new WrittenRun(Usual(workouts[at]))
+                : new WrittenRun(
+                    target.Parts is null && (target.Reps is null || target.On is null || target.Off is null) ? target.Minutes - target.WarmUp : null,
+                    target.Reps, target.On, target.Off, target.Km, target.Parts, target.Words, target.Added, target.Race)).ToList();
+            return new WrittenWeek(runs, targets.Any(target => target?.Easier == true));
+        }).ToList();
+        var warmUp = workouts.Select(item => item.Weeks?.FirstOrDefault()?.WarmUp).FirstOrDefault(value => value is > 0);
+        return (weeks, warmUp);
     }
 
     /// <summary>A week that can be repeated now: the one you're on, or the one before it.</summary>
