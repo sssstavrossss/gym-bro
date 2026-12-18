@@ -71,6 +71,40 @@ public static class BlockReviews
             (await LifeCalendar.ReadAsync(db, plan.UserId, cancellationToken)).RaceDays);
     }
 
+    /// <summary>
+    /// A plan's blocks as they went (Plan history, and the plan row under the charts): each block's first and last
+    /// workout, how many were done and skipped, and once it's over its review's verdict and whether the review was
+    /// opened. A Cardio or Mobility plan's blocks are its six weeks at a time by the calendar, each with a verdict once
+    /// it's over with a workout done.
+    /// </summary>
+    public static async Task<IReadOnlyList<Endpoints.PlanBlockView>> ViewsAsync(AppDbContext db, TrainingPlan plan, DateOnly today, CancellationToken cancellationToken)
+    {
+        var data = await ReadAsync(db, plan, cancellationToken);
+        if (PlanKinds.Scratch(plan.Kind))
+        {
+            var sessions = await ReadPeriodSessionsAsync(db, plan, cancellationToken);
+            var periods = await PeriodsAsync(db, plan, sessions, today, cancellationToken);
+            var reviewed = (await PeriodReviewsAsync(db, plan, sessions, data.Answers, [.. periods.Where(Reviewable)], today, cancellationToken))
+                .ToDictionary(review => review.Block, review => review.Verdict);
+            return
+            [
+                .. periods.Select(period => new Endpoints.PlanBlockView(
+                    period.Period, period.From, period.To, period.Done, period.Skipped,
+                    reviewed.GetValueOrDefault(period.Period), data.Answers.ContainsKey(period.Period))),
+            ];
+        }
+
+        var verdicts = (await ReviewsAsync(db, plan, data, [.. AllFacts(plan, data, today).Where(facts => facts.Over)], today, cancellationToken))
+            .ToDictionary(review => review.Block, review => review.Verdict);
+        return
+        [
+            .. PlanRecord.Blocks(data.Sessions.Select(row => (row.Block, row.Date, row.Status)))
+                .Select(block => verdicts.TryGetValue(block.Block, out var verdict)
+                    ? block with { Verdict = verdict, Seen = data.Answers.ContainsKey(block.Block) }
+                    : block),
+        ];
+    }
+
     /// <summary>A block's shape: the version its workouts were done in (the latest of them), else the plan as it is.</summary>
     public static BlockShape ShapeOf(TrainingPlan plan, PlanBlocks data, int block)
     {

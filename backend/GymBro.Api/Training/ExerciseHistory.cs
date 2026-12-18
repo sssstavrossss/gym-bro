@@ -10,7 +10,8 @@ public sealed record HistorySet(string Type, decimal? Kg, int? Reps, int? Rir, i
 /// One workout of an exercise: its totals over the sets that count, its best set by estimated max, its heaviest
 /// weight and its best pace (null where the exercise doesn't measure them); its value for each record the exercise
 /// keeps (<see cref="Values"/>, the chart's points), the records it beat (<see cref="New"/>, in the announce order,
-/// against every workout before it, not just those in the range), and its ticked-off sets in order.
+/// against every workout before it, not just those in the range), and its ticked-off sets in order. <see cref="PlanId"/>
+/// is the plan the workout was done from, for the plan row under the exercise page's chart.
 /// </summary>
 public sealed record HistoryDay(
     Guid WorkoutId,
@@ -25,7 +26,8 @@ public sealed record HistoryDay(
     decimal? BestPace,
     IReadOnlyDictionary<string, decimal> Values,
     IReadOnlyList<string> New,
-    IReadOnlyList<HistorySet> Done);
+    IReadOnlyList<HistorySet> Done,
+    Guid? PlanId = null);
 
 /// <summary>An exercise's totals over a range.</summary>
 public sealed record HistoryTotals(int Workouts, decimal Sets, int Reps, decimal VolumeKg, int Seconds, decimal Metres);

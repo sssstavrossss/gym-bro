@@ -571,6 +571,13 @@ public static class WorkoutEndpoints
         var from = ProgressMath.WindowStart(today, normalized, sets.Count > 0 ? sets[0].Date : null);
         var (days, totals) = ExerciseHistory.Of(sets, exercise.Measure, numbers, from);
         var records = Training.Records.Of(sets, exercise.Measure, numbers);
+        // The plan each workout was done from, for the plan row under the chart.
+        var ids = days.Select(day => day.WorkoutId).ToList();
+        var planOf = await db.WorkoutSessions.AsNoTracking()
+            .Where(row => row.UserId == userId && row.PlanId != null && ids.Contains(row.Id))
+            .Select(row => new { row.Id, row.PlanId })
+            .ToDictionaryAsync(row => row.Id, row => row.PlanId, cancellationToken);
+        days = [.. days.Select(day => day with { PlanId = planOf.GetValueOrDefault(day.WorkoutId) })];
 
         return Results.Ok(new
         {
