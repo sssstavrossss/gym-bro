@@ -24,7 +24,7 @@ import { exercises, loadExercises } from "../state/exercises";
 import { answerSwaps, loadBlockReview, markReview, planById, savePlan } from "../state/plan";
 import { deviceTimeZone } from "../state/profile";
 import { NUMBERS } from "../lib/trainingNumbers";
-import { closeSheet, openPlan, openPlanScratch, openPlanView, openWorkout, toast, toastError, ui } from "../ui";
+import { closeReview, openPlan, openPlanScratch, openPlanView, openWorkout, toast, toastError, ui } from "../ui";
 
 // A block's review (docs/training.md → Block review; README → Training plans): the verdict and why, what was done,
 // the lifts first weeks against last, sets a week per muscle against the aim, body and food, what the next block
@@ -33,7 +33,9 @@ import { closeSheet, openPlan, openPlanScratch, openPlanView, openWorkout, toast
 // workouts' pace or how they felt, minutes a week, a Mobility plan's areas, and body and food for Cardio.
 // Plans that grow (B3): a muscle under its aim gets Apply (grow it first next block), and the next block's accessory
 // swaps open a second screen in this sheet, "Swaps for block N"; ← comes back to the review where it was left.
-const open = computed(() => ui.sheet === "block-review");
+const open = computed(() => ui.sheet === "block-review" || (ui.reviewOver && ui.review != null));
+// Over the exercise page: another sheet opening (Edit plan) takes its place.
+watch(() => ui.sheet, () => { ui.reviewOver = false; });
 const target = computed(() => ui.review);
 
 const review = ref<AnyReview | null>(null);
@@ -132,7 +134,15 @@ const back = computed(() => {
   const from = target.value?.from;
   if (from === "history") return () => openPlanView(target.value!.planId);
   if (from === "done") return () => openWorkout();
+  if (from === "exercise") return closeReview;
   return null;
+});
+
+const backLabel = computed(() => {
+  const from = target.value?.from;
+  if (from === "history") return "Back to the plan";
+  if (from === "exercise") return `Back to ${exercises.items.find((item) => item.id === ui.exercise)?.name ?? "the exercise"}`;
+  return "Back to Workout done";
 });
 
 function editPlan() {
@@ -257,7 +267,7 @@ async function answerWith(value: AnswerValue) {
 </script>
 
 <template>
-  <BottomSheet ref="sheet" :open="open" :label="screen === 'swaps' ? `Swaps for block ${swaps?.block ?? ''}` : `${title} review`" full :back="back" @close="closeSheet">
+  <BottomSheet ref="sheet" :open="open" :label="screen === 'swaps' ? `Swaps for block ${swaps?.block ?? ''}` : `${title} review`" full :back="back" @close="closeReview">
     <template #header>
       <div v-if="screen === 'swaps' && swaps" class="row hdr">
         <button type="button" class="cbtn" aria-label="Back to the review" data-swaps-back @click="backToReview"><Icon name="left" :size="18" /></button>
@@ -265,15 +275,15 @@ async function answerWith(value: AnswerValue) {
           <h2 class="t-head m0" data-swaps-title>Swaps for block {{ swaps.block }}</h2>
           <span class="t-capn c2">Starts with your next workout</span>
         </span>
-        <button type="button" class="cbtn" aria-label="Close" @click="closeSheet"><Icon name="x" :size="18" /></button>
+        <button type="button" class="cbtn" aria-label="Close" @click="closeReview"><Icon name="x" :size="18" /></button>
       </div>
       <div v-else class="row hdr">
-        <button v-if="back" type="button" class="cbtn" :aria-label="target?.from === 'history' ? 'Back to the plan' : 'Back to Workout done'" data-review-back @click="back()"><Icon name="left" :size="18" /></button>
+        <button v-if="back" type="button" class="cbtn" :aria-label="backLabel" data-review-back @click="back()"><Icon name="left" :size="18" /></button>
         <span class="col grow g2">
           <h2 class="t-head m0" data-review-title>{{ title }}</h2>
           <span class="t-capn c2" data-review-sub>{{ sub || " " }}</span>
         </span>
-        <button type="button" class="cbtn" aria-label="Close" @click="closeSheet"><Icon name="x" :size="18" /></button>
+        <button type="button" class="cbtn" aria-label="Close" @click="closeReview"><Icon name="x" :size="18" /></button>
       </div>
     </template>
 

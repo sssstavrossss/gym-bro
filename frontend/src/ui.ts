@@ -142,7 +142,9 @@ export const ui = reactive({
   /** The clash Fix is open on (components/FixSheet.vue), by its key in lib/sideBySide.ts `clashesOf`. */
   fixKey: null as string | null,
   /** The block review open (components/BlockReviewSheet.vue): its plan, its block, and what opened it, for Back. */
-  review: null as { planId: string; block: number; from: "train" | "done" | "history" } | null,
+  review: null as { planId: string; block: number; from: ReviewFrom } | null,
+  /** The block review is open over the exercise page (from its plan strip), which stays open under it, as it was. */
+  reviewOver: false,
   /** The swipe card whose pages the card pages sheet picks. */
   cardPages: "progress" as PageCard,
   /** The card pages sheet is open over another sheet (a cog on Add food or a recipe), which stays open under it. */
@@ -364,13 +366,29 @@ export function openPlanView(id: string | null = null): void {
   ui.sheet = "plan-view";
 }
 
+/** What opened a block's review: Up next, Workout done, the plan's History, an exercise's plan strip, Home's. */
+export type ReviewFrom = "train" | "done" | "history" | "exercise" | "home";
+
 /**
- * A block's review (components/BlockReviewSheet.vue; docs/training.md → Block review), from Up next, Workout done or
- * the plan's History. Back goes to Workout done or History as they were; from Up next there's only ×.
+ * A block's review (components/BlockReviewSheet.vue; docs/training.md → Block review), from Up next, Workout done,
+ * the plan's History, or a chart's plan strip (docs/training.md → Plans on the charts). Back goes to Workout done or
+ * History as they were; from an exercise's page it opens over the page, and ← or × comes back to it as it was. From
+ * Up next and Home there's only ×.
  */
-export function openBlockReview(planId: string, block: number, from: "train" | "done" | "history"): void {
+export function openBlockReview(planId: string, block: number, from: ReviewFrom): void {
   ui.review = { planId, block, from };
+  if (from === "exercise" && ui.exercise != null && (ui.sheet === "exercise" || ui.exerciseOver)) {
+    ui.reviewOver = true;
+    return;
+  }
+  ui.reviewOver = false;
   ui.sheet = "block-review";
+}
+
+/** The review closes: back to the exercise page it opened over, else shut. */
+export function closeReview(): void {
+  if (ui.reviewOver) ui.reviewOver = false;
+  else closeSheet();
 }
 
 /** Fix on a clash between plans (components/FixSheet.vue; docs/training.md → Plans side by side), from Up next. */

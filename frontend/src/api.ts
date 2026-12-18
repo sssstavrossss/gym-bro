@@ -16,7 +16,7 @@ import type { FromWorkouts, ImportDraft, ImportedPlan, ImportFit, PlanRead } fro
 import type { LifeWorkout, Plan, PlanAnswers, PlanExercise, PlanPreview, PlanReturn } from "./lib/plan";
 import type { LifeBody, LifeEntry, SoreAnswer } from "./lib/life";
 import type { AnyReview } from "./lib/periodReview";
-import type { PastPlan, PlanHistory } from "./lib/planHistory";
+import type { PastPlan, PlanBlock, PlanHistory } from "./lib/planHistory";
 import type { Load, WeekChange, WeekChangeBody } from "./lib/sideBySide";
 import type { ReviewSwaps, SwapPick } from "./lib/swaps";
 import type { TrainingSettings } from "./lib/training";
@@ -797,6 +797,8 @@ export interface ExerciseDay {
   values: Partial<Record<RecordKind, number>>;
   new: RecordKind[];
   done: ExerciseDaySet[];
+  /** The plan the workout was done from; null for one from no plan (absent from an older server). */
+  planId?: string | null;
 }
 
 /** One exercise's numbers (`GET /api/workouts/exercises/{id}`): records so far, and a row per workout in the range. */
@@ -2094,6 +2096,27 @@ export async function deletePlan(planId: string): Promise<void> {
 /** Past plans: the ended ones, latest first (docs/training.md, Plan history). Kept for offline use. */
 export async function getPastPlans(): Promise<PastPlan[]> {
   return cachedJson<PastPlan[]>("/api/plans/past");
+}
+
+/**
+ * A plan with a workout done or skipped from it, active or ended, oldest first, and its blocks as Plan history has them
+ * (a Cardio or Mobility plan's 6 weeks at a time): the charts' plan strip (docs/training.md → Plans on the charts).
+ */
+export interface PlanBlocks {
+  id: string;
+  name: string | null;
+  kind: string;
+  split: string;
+  status: "active" | "ended" | string;
+  main: boolean;
+  startDate: string;
+  endedOn: string | null;
+  blocks: PlanBlock[];
+}
+
+/** Every plan's blocks, for the charts. Kept for offline use. */
+export async function getPlanBlocks(): Promise<PlanBlocks[]> {
+  return cachedJson<PlanBlocks[]>("/api/plans/blocks");
 }
 
 /** A plan as a record: its versions, events, blocks and the workouts done from it. Kept for offline use. */

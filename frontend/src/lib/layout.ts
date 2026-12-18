@@ -88,6 +88,8 @@ export interface ShortcutContext {
   lifeOver?: boolean;
   /** An exercise's how-to is open over the workout or the library. Esc closes it first, back to that sheet. */
   exerciseOver?: boolean;
+  /** A block's review is open over the exercise page. Esc closes it first, back to the page. */
+  reviewOver?: boolean;
   selecting: boolean;
   /** False on setup, before the app shell is available. */
   nav: boolean;
@@ -95,7 +97,7 @@ export interface ShortcutContext {
 
 export type ShortcutEffect =
   | { effect: "none" }
-  | { effect: "prevent"; action: "add" | "quick" | "weight" | "close-copy" | "close-group" | "close-recipe" | "close-card-pages" | "close-fan-pages" | "close-training" | "close-import" | "close-life" | "close-exercise" | "end-select" | "close-sheet" };
+  | { effect: "prevent"; action: "add" | "quick" | "weight" | "close-copy" | "close-group" | "close-recipe" | "close-card-pages" | "close-fan-pages" | "close-training" | "close-import" | "close-life" | "close-review" | "close-exercise" | "end-select" | "close-sheet" };
 
 /**
  * N or / opens Add food, Q opens quick add, W logs weight, Esc closes.
@@ -110,6 +112,7 @@ export function shortcutEffect(ctx: ShortcutContext): ShortcutEffect {
     if (ctx.sheet && ctx.trainingOver) return { effect: "prevent", action: "close-training" };
     if (ctx.sheet && ctx.importOver) return { effect: "prevent", action: "close-import" };
     if (ctx.sheet && ctx.lifeOver) return { effect: "prevent", action: "close-life" };
+    if (ctx.sheet && ctx.reviewOver) return { effect: "prevent", action: "close-review" };
     if (ctx.sheet && ctx.exerciseOver) return { effect: "prevent", action: "close-exercise" };
     if (ctx.sheet === "copy") return { effect: "prevent", action: "close-copy" };
     if (ctx.sheet === "group") return { effect: "prevent", action: "close-group" };

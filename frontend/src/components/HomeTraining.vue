@@ -3,7 +3,9 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue"
 import ChartCard, { type ChartStat } from "./ChartCard.vue";
 import Icon from "./Icon.vue";
 import InfoTip from "./InfoTip.vue";
+import PlanTints from "./PlanTints.vue";
 import SeriesChart from "./SeriesChart.vue";
+import StripRow from "./StripRow.vue";
 import WeekBarsChart from "./WeekBarsChart.vue";
 import { ApiError, getTrainingNumbers, type TrainingNumbersResponse } from "../api";
 import { followPage, visiblePages } from "../lib/cardPages";
@@ -14,6 +16,7 @@ import { formatDecimal } from "../lib/format";
 import { awaySpans } from "../lib/life";
 import type { Edges } from "../lib/linesChart";
 import { MUSCLE_SHAPES, type MuscleView } from "../lib/muscleMap";
+import { foldCut, liftingPlans, planBands, STRIP_INFO, type StripSeg } from "../lib/planBands";
 import type { StripShape } from "../lib/progressWindow";
 import {
   axisText, cardDays, hasData, lineEdges, seriesStrip, TRAINING_INFO, TRAINING_PAGES, TRAINING_TITLES, weekStrip, weekWords, type CardDay,
@@ -27,12 +30,14 @@ import {
 } from "../lib/trainingPages";
 import { useChartHold } from "../lib/useChartHold";
 import { useChartWindow } from "../lib/useChartWindow";
+import { usePlanStrip } from "../lib/usePlanStrip";
 import { cardPages, pageOrder } from "../state/cardPages";
 import { connection } from "../state/connection";
 import { life, loadLife } from "../state/life";
+import { loadPlanBlocks, planBlocks } from "../state/planBlocks";
 import { profile } from "../state/profile";
 import { workoutHistory } from "../state/workout";
-import { openCardPages, openExercise, openOffline, toastError } from "../ui";
+import { openBlockReview, openCardPages, openExercise, openOffline, openPlanView, toastError } from "../ui";
 
 /**
  * Home's Training card (README → Training numbers on Home): Strength (% of your best, by muscle) and This week (the
@@ -49,6 +54,8 @@ const pageKey = "gymbro-home-training-page";
 const tileKey = "gymbro-home-training-tile";
 /** Set once a load had workouts, so the card keeps its place while the next load comes. */
 const hasKey = "gymbro-home-training-has";
+/** Set once the plans had a Gym or Hybrid one, so the plan strip keeps its row while they load. */
+const plansKey = "gymbro-home-training-plans";
 const ranges = ["30d", "90d", "6m", "all"] as const;
 type Range = (typeof ranges)[number];
 /** Each range counts workouts (a run counts), not calendar days. The keys stay the old ones, so a saved range carries over. */
@@ -134,11 +141,15 @@ async function load() {
 }
 onMounted(() => {
   void load();
+  void loadPlanBlocks();
   if (life.state === "idle" || life.state === "failed") void loadLife();
 });
 // A workout saved, edited or deleted reloads the history; a weigh-in moves the trend weight body-weight moves use,
 // and a target change the diet phases.
-watch(() => workoutHistory.rows, () => { void load(); });
+watch(() => workoutHistory.rows, () => {
+  void load();
+  void loadPlanBlocks();
+});
 watch(() => `${profile.weight?.latestDate ?? ""}:${profile.weight?.trendKg ?? ""}:${profile.targets?.effectiveDate ?? ""}:${profile.targets?.kcal ?? ""}`, () => { void load(); });
 
 function pickRange(value: string) {
@@ -248,6 +259,38 @@ const grid = computed(() => muscleGrid(data.value?.weeks ?? [], shown.value, fol
 const gridTemplate = computed(() => grid.value.cols.map((col) => (col.kind === "gap" ? "14px" : "minmax(0, 1fr)")).join(" "));
 const tileAxis = (value: number) => axisText(tile.value, value);
 
+// ---- Plans: a strip under both pages' charts and the tint behind them (docs/training.md → Plans on the charts) ----
+/** Your Gym and Hybrid plans, a band a block. */
+const bands = computed(() => (data.value ? planBands(liftingPlans(planBlocks.plans), data.value.to) : []));
+/** The days on screen (All fits the plot here; a scrolled window would follow it). */
+const shownDates = computed(() => {
+  const shown = span.value;
+  return shown ? dates.value.filter((date) => date >= shown.from && date <= shown.to) : dates.value;
+});
+/** A folded gap's days: the strip and the tint stop at its band. */
+const cut = computed(() => foldCut(folds.value.chart, dates.value));
+const { tints, strip, bandOf } = usePlanStrip(() => shownDates.value, () => bands.value, () => readout.value?.date, () => cut.value);
+/** Any Gym or Hybrid plan trained from; until the plans load, as the last load had it, so the row doesn't push the card. */
+const hadPlans = ref(read(plansKey) === "1");
+const hasPlans = computed(() => liftingPlans(planBlocks.plans).some((plan) => plan.blocks.length > 0));
+watch([() => planBlocks.state, hasPlans], ([state, has]) => {
+  if (state !== "ready") return;
+  hadPlans.value = has;
+  write(plansKey, has ? "1" : null);
+}, { immediate: true });
+const stripShown = computed(() => (planBlocks.state === "ready" ? hasPlans.value : hadPlans.value));
+/** A finished block opens its review; the block you're in opens the plan. */
+function tapBlock(key: string) {
+  const band = bandOf(key);
+  if (!band) return;
+  if (band.verdict) openBlockReview(band.planId, band.block, "home");
+  else openPlanView(band.planId);
+}
+/** The diet phases from your targets as the strip's segments. */
+const dietSegs = (perDay: number): StripSeg[] => phaseRuns(dates.value, data.value?.phases ?? [], perDay).map((run, index) => ({
+  key: String(index), left: run.left, width: run.width, label: run.width > 44 ? PHASE_NAMES[run.kind] : "", tone: run.kind, attrs: { "data-phase": run.kind },
+}));
+
 // ---- The card's parts ----
 const strips = computed(() => Object.fromEntries(pages.value.map((item): [TrainingPage, StripShape] => {
   const list = stripDays.value;
@@ -338,7 +381,7 @@ onBeforeUnmount(() => {
       </button>
     </template>
     <template #info="{ page: item }">
-      <InfoTip :label="`About ${TRAINING_TITLES[item]}`">{{ TRAINING_INFO[item] }}</InfoTip>
+      <InfoTip :label="`About ${TRAINING_TITLES[item]}`">{{ TRAINING_INFO[item] }}{{ bands.length ? ` ${STRIP_INFO}` : "" }}</InfoTip>
     </template>
 
     <template #top="{ page: item }">
@@ -379,42 +422,46 @@ onBeforeUnmount(() => {
     </template>
 
     <template #chart="{ page: item }">
-      <SeriesChart
-        v-if="item === 'strength'"
-        v-model:pan="pan"
-        :days="strength"
-        :folds="folds.lines"
-        :edges="strengthEdges"
-        :range="axisRange"
-        :title="picked ? `${muscleLabel(picked)} strength` : 'Strength'"
-        :selected="readout?.date ?? ''"
-        :format="pctText"
-        :axis="pctAxis"
-        empty="Not enough workouts in these dates."
-        @span="span = $event"
-      />
-      <WeekBarsChart
-        v-else
-        v-model:pan="pan"
-        :dates="dates"
-        :bars="bars[tile]"
-        :folds="folds.chart"
-        :range="axisRange"
-        :title="TILE_LABELS[tile]"
-        :selected="readout?.date ?? props.selected"
-        :axis="tileAxis"
-        empty="No workouts in these dates."
-        @span="span = $event"
-      />
+      <PlanTints :tints="tints">
+        <SeriesChart
+          v-if="item === 'strength'"
+          v-model:pan="pan"
+          :days="strength"
+          :folds="folds.lines"
+          :edges="strengthEdges"
+          :range="axisRange"
+          :title="picked ? `${muscleLabel(picked)} strength` : 'Strength'"
+          :selected="readout?.date ?? ''"
+          :format="pctText"
+          :axis="pctAxis"
+          empty="Not enough workouts in these dates."
+          @span="span = $event"
+        />
+        <WeekBarsChart
+          v-else
+          v-model:pan="pan"
+          :dates="dates"
+          :bars="bars[tile]"
+          :folds="folds.chart"
+          :range="axisRange"
+          :title="TILE_LABELS[tile]"
+          :selected="readout?.date ?? props.selected"
+          :axis="tileAxis"
+          empty="No workouts in these dates."
+          @span="span = $event"
+        />
+      </PlanTints>
     </template>
 
-    <!-- The diet phases from your targets, lined up with the plot's days. -->
-    <template #under="{ page: item, perDay }">
-      <div v-if="item === 'strength'" class="phases" aria-label="Diet phases" data-phases>
-        <span
-          v-for="(run, index) in phaseRuns(dates, data?.phases ?? [], perDay)" :key="index" class="phase t-capn" :class="run.kind"
-          :style="{ left: `${run.left}px`, width: `${Math.max(0, run.width - 2)}px` }" :data-phase="run.kind"
-        >{{ run.width > 44 ? PHASE_NAMES[run.kind] : "" }}</span>
+    <!-- Your plans, a block a segment, on both pages once there's one; on Strength, over the diet phases from your
+         targets. Both lined up with the plot's days. -->
+    <template #under="{ page: item, plotW, perDay }">
+      <div v-if="stripShown || item === 'strength'" class="col under">
+        <StripRow
+          v-if="stripShown" tappable :segs="strip(plotW).segs" :names="strip(plotW).names" role="group" aria-label="Plans" data-plan-row
+          @tap="tapBlock"
+        />
+        <StripRow v-if="item === 'strength'" :segs="dietSegs(perDay)" aria-label="Diet phases" data-phases />
       </div>
     </template>
 
@@ -494,11 +541,8 @@ onBeforeUnmount(() => {
 .t3 { background: color-mix(in srgb, var(--color-hit) 72%, var(--color-border)); }
 .t4 { background: var(--color-hit); }
 .pale { background: color-mix(in srgb, var(--color-hit) 30%, var(--color-track)); }
-/* Lined up with the plot: the chart less its y labels' column. */
-.phases { position: relative; height: 16px; margin-top: calc(-1 * var(--space-xs)); margin-right: var(--ycol, 34px); }
-.phase { position: absolute; top: 0; height: 16px; line-height: 16px; padding-left: 4px; border-radius: 3px; font-size: 10px; background: var(--color-track); color: var(--text-secondary); overflow: hidden; white-space: nowrap; }
-.phase.cut { background: color-mix(in srgb, var(--color-hit) 18%, var(--color-track)); }
-.phase.bulk { background: color-mix(in srgb, var(--color-action) 22%, var(--color-track)); }
+/* The plan strip and the diet ribbon (StripRow), pulled up under the chart's dates. */
+.under { gap: var(--space-xs); margin-top: calc(-1 * var(--space-xs)); }
 .rows { gap: 0; }
 .srow { min-height: var(--control-hit); gap: var(--space-s); align-items: center; flex-wrap: nowrap; border-top: 1px solid var(--color-border); }
 .lift { gap: var(--space-s); align-items: center; flex-wrap: nowrap; min-height: var(--control-hit); min-width: 0; padding: 0; background: none; border: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
