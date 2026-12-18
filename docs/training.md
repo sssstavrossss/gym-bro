@@ -334,7 +334,7 @@ An imported Cardio plan whose weeks differ (a couch to 5K, a 10K, a half maratho
 
 #### Measuring accuracy
 
-`tools/plan-eval` reads 13 plans written for it (none copied from a book or a site) through the real read and `PlanReader.Resolve`, and scores the draft: workouts, the library exercise for each, their numbers, the days and what isn't kept. Shorthand push/pull/legs, a pasted table with an RPE column, a %-based block with a deload week, Swedish, Greek, A1/A2 supersets with tempo, a 5k plan, daily mobility, a Hyrox week with an EMOM, a screenshot of a table, a two-page PDF, loose notes with a warm-up, and a recipe, which should read as no plan. It calls the real API, so it runs only by hand, with the key in a file passed to the container (`--env-file`), never in CI:
+`tools/plan-eval` reads 17 plans written for it (none copied from a book or a site) through the real read and `PlanReader.Resolve`, and scores the draft: workouts, the library exercise for each, their numbers, the days, what isn't kept and, for a Cardio plan with weeks, every week's sessions (minutes within 1, km within 0.15, the easier weeks, the race and the runs added). Shorthand push/pull/legs, a pasted table with an RPE column, a %-based block with a deload week, Swedish, Greek, A1/A2 supersets with tempo, a 5k plan, a couch-to-5K with run/walk mixes and a brisk walk first, a 10K in miles with a cross-training day, a 12-week half marathon with cutback weeks and a race, a 10K whose first weeks have a run fewer, daily mobility, a Hyrox week with an EMOM, a screenshot of a table, a two-page PDF, loose notes with a warm-up, and a recipe, which should read as no plan. It calls the real API, so it runs only by hand, with the key in a file passed to the container (`--env-file`), never in CI:
 
 ```sh
 docker run --rm --env-file <file with ANTHROPIC_API_KEY> -e PLAN_MODEL=claude-haiku-5-5 \
@@ -342,18 +342,20 @@ docker run --rm --env-file <file with ANTHROPIC_API_KEY> -e PLAN_MODEL=claude-ha
   dotnet run tools/plan-eval/eval.cs -- --runs 2 --verbose
 ```
 
-Run 2026-12-17, 2 runs each:
+Run 2026-12-18 (with C3c's weeks), 2 runs each:
 
 | | Sonnet 5.5 | Haiku 5.5 |
 |---|---|---|
-| Plans read right | 24/24 | 21/24 |
-| Exercises found | 206/206 | 203/206 |
-| Numbers right | 692/692 | 679/679 |
+| Plans read right | 32/32 | 31/32 |
+| Exercises found | 234/234 | 233/234 |
+| Numbers right | 800/800 | 796/796 |
+| Weeks right | 8/8 | 8/8 |
 | Days, not kept, not a plan | all | all |
-| Tokens a read (in / out) | ~12.8k / ~0.8k | ~12.8k / ~1.3k |
-| Median time | 4.1 s | 5.4 s |
+| Tokens a read (in / out) | ~14.3k / ~1.2k | ~14.3k / ~2.0k |
+| Median time | 6.5 s | 5.6 s |
+| A plan with weeks | 13 to 25 s | 11 to 21 s |
 
-Haiku missed Swedish *utfallssteg* (lunges) and a rope overhead triceps extension, which the check page would ask you to pick. The first run found a 30-minute run cut to a 10-minute hold and runs read as 3 sets, fixed before this one.
+Haiku missed Swedish *utfallssteg* (lunges) once, which the check page would ask you to pick. A plan with weeks takes longer to read, since every week is written out; the page says "Reading the plan…" until it's done. The run before (2026-12-17, 13 plans) had Sonnet 24/24 and Haiku 21/24; its first run found a 30-minute run cut to a 10-minute hold and runs read as 3 sets, fixed before it.
 
 ## Plans side by side (step E, agreed 2026-12-17)
 
