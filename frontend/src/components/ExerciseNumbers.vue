@@ -3,7 +3,9 @@ import { computed, onBeforeUnmount, ref, watch } from "vue";
 import ChartCard from "./ChartCard.vue";
 import Icon from "./Icon.vue";
 import InfoTip from "./InfoTip.vue";
+import PlanTints from "./PlanTints.vue";
 import SeriesChart from "./SeriesChart.vue";
+import StripRow from "./StripRow.vue";
 import { getExerciseNumbers, type ExerciseNumbersResponse } from "../api";
 import { dayMonth } from "../lib/dates";
 import {
@@ -11,14 +13,17 @@ import {
   type ChartDay,
 } from "../lib/exerciseNumbers";
 import type { ExerciseMeasure } from "../lib/exercises";
+import { planBands, plansOf, STRIP_INFO } from "../lib/planBands";
 import { WINDOW_DAYS } from "../lib/progressCard";
 import type { StripShape } from "../lib/progressWindow";
 import type { RecordKind } from "../lib/trainingNumbers";
 import { useChartHold } from "../lib/useChartHold";
 import { useChartWindow } from "../lib/useChartWindow";
+import { usePlanStrip } from "../lib/usePlanStrip";
 import { connection } from "../state/connection";
+import { loadPlanBlocks, planBlocks } from "../state/planBlocks";
 import { openPast } from "../state/workout";
-import { openWorkout, toastError, ui } from "../ui";
+import { openBlockReview, openPlanView, openWorkout, toastError, ui } from "../ui";
 
 // The exercise page's Numbers (README → Exercise library → Numbers): the Home Progress card with a page per record
 // the exercise keeps, then its records, the best weight for each rep count, and its workouts in the dates in view.
@@ -74,6 +79,7 @@ watch(() => props.exerciseId, (id) => {
   pageAt.value = 0;
   win.backToNow();
   void load(id);
+  void loadPlanBlocks();
 }, { immediate: true });
 
 function pickRange(value: string) {
@@ -105,6 +111,29 @@ const message = computed(() => {
   if (state.value === "failed") return connection.offline ? "These numbers aren't on this phone yet. They load when you're back online." : "The numbers couldn't be loaded.";
   return null;
 });
+
+// ---- The plan strip and the tint behind the line (docs/training.md → Plans on the charts) ----
+/** The plans this exercise's workouts were done from, a band a block. */
+const bands = computed(() => (answer.value ? planBands(plansOf(planBlocks.plans, answer.value.days), answer.value.to) : []));
+const windowDates = computed(() => win.days.value.map((day) => day.date));
+/** The days on screen: All scrolls past 6 months, and the strip and tint follow it. */
+const shownDates = computed(() => {
+  const shown = span.value;
+  return shown ? windowDates.value.filter((date) => date >= shown.from && date <= shown.to) : windowDates.value;
+});
+/**
+ * The strip's row: there once the exercise has a workout from a plan, kept while the plans load (its days say so
+ * first), so it doesn't push the page down when they come.
+ */
+const stripShown = computed(() => bands.value.length > 0 || ((planBlocks.state === "idle" || planBlocks.state === "loading") && !!answer.value?.days.some((day) => day.planId)));
+const { tints, strip, bandOf } = usePlanStrip(() => shownDates.value, () => bands.value, () => readout.value?.date);
+/** A finished block opens its review over the page; the block you're in opens the plan. */
+function tapBlock(key: string) {
+  const band = bandOf(key);
+  if (!band) return;
+  if (band.verdict) openBlockReview(band.planId, band.block, "exercise");
+  else openPlanView(band.planId);
+}
 
 const recordList = computed(() => recordRows(records.value, pages.value));
 const repList = computed(() => repRows(answer.value?.repRecords ?? []));
@@ -163,19 +192,28 @@ async function openRow(id: string) {
       >
         <!-- Every page has its ⓘ, so the title row is the same on all of them. -->
         <template #info="{ page: kind }">
-          <InfoTip :label="`About ${pageTitle(kind)}`">{{ pageInfo(kind) }}</InfoTip>
+          <InfoTip :label="`About ${pageTitle(kind)}`">{{ pageInfo(kind) }}{{ bands.length ? ` ${STRIP_INFO}` : "" }}</InfoTip>
         </template>
         <template #chart="{ page: kind }">
-          <SeriesChart
-            v-model:pan="pan"
-            :days="seriesOf(kind, win.days.value)"
-            :range="range"
-            :title="pageTitle(kind)"
-            :selected="readout?.date ?? ''"
-            :format="(value) => valueText(kind, value)"
-            :axis="(value) => axisText(kind, value)"
-            empty="No workouts in these dates."
-            @span="span = $event"
+          <PlanTints :tints="bands.length ? tints : []">
+            <SeriesChart
+              v-model:pan="pan"
+              :days="seriesOf(kind, win.days.value)"
+              :range="range"
+              :title="pageTitle(kind)"
+              :selected="readout?.date ?? ''"
+              :format="(value) => valueText(kind, value)"
+              :axis="(value) => axisText(kind, value)"
+              empty="No workouts in these dates."
+              @span="span = $event"
+            />
+          </PlanTints>
+        </template>
+        <!-- The plans this exercise was done from, a block a segment; there at every range once there's one. -->
+        <template #under="{ plotW }">
+          <StripRow
+            v-if="stripShown" class="plans" tappable :segs="strip(plotW).segs" :names="strip(plotW).names"
+            role="group" aria-label="Plans" data-plan-row @tap="tapBlock"
           />
         </template>
       </ChartCard>
@@ -259,5 +297,7 @@ async function openRow(id: string) {
 .hist { max-height: calc(5 * (var(--control-hit) + var(--space-xs) * 2 + 1px)); overflow-y: auto; overscroll-behavior: contain; }
 .tagsline { gap: var(--space-xs); flex-wrap: nowrap; min-width: 0; white-space: nowrap; overflow: hidden; }
 .rec { display: inline-flex; gap: var(--space-2xs); align-items: center; color: var(--color-action); }
+/* Pulled up under the chart's dates, as Home's diet ribbon is. */
+.plans { margin-top: calc(-1 * var(--space-xs)); }
 .empty { gap: var(--space-xs); padding: var(--space-l) var(--space-m); border-radius: var(--radius-m); background: var(--color-surface-2); }
 </style>

@@ -113,6 +113,9 @@ describe("shortcuts", () => {
     expect(shortcutEffect({ ...base, key: "Escape", sheet: "workout" })).toEqual({ effect: "prevent", action: "close-sheet" });
     // Over the library too: Esc goes back to the list, then closes it.
     expect(shortcutEffect({ ...base, key: "Escape", sheet: "exercises", exerciseOver: true })).toEqual({ effect: "prevent", action: "close-exercise" });
+    // A block's review over the exercise page (its plan strip) closes first, back to the page.
+    expect(shortcutEffect({ ...base, key: "Escape", sheet: "exercise", reviewOver: true })).toEqual({ effect: "prevent", action: "close-review" });
+    expect(shortcutEffect({ ...base, key: "Escape", sheet: "workout", exerciseOver: true, reviewOver: true })).toEqual({ effect: "prevent", action: "close-review" });
     expect(shortcutEffect({ ...base, key: "Escape", sheet: "exercises" })).toEqual({ effect: "prevent", action: "close-sheet" });
     // The + button sheet over the fan closes back to the fan.
     expect(shortcutEffect({ ...base, key: "Escape", sheet: "chooser", fanPagesOver: true })).toEqual({ effect: "prevent", action: "close-fan-pages" });

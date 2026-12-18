@@ -118,7 +118,7 @@ function reporterOf(item: P) {
   return report;
 }
 
-/** The chart's width with its y labels, measured; a page's plot is this less its column. */
+/** The chart's width with its y labels, measured on every card; a page's plot is this less its column. */
 const wrapW = ref(0);
 let observer: ResizeObserver | null = null;
 function watchPlot(el: unknown) {
@@ -197,8 +197,9 @@ defineExpose({ go: (index: number, behavior?: ScrollBehavior) => panels.value?.g
             <div v-if="foldLayout[item].plotW" class="folds" :style="{ top: `${row}px` }" aria-hidden="true">
               <span v-for="band in foldLayout[item].bands" :key="band.key" class="fold" :style="{ left: `${band.left}px`, width: `${band.width}px` }" data-fold />
             </div>
-            <div class="plotbox" :ref="watchPlot" aria-hidden="true" />
           </template>
+          <!-- On every card: the under slot's rows (the diet ribbon, the plan strip) line up with the plot by it. -->
+          <div class="plotbox" :ref="watchPlot" aria-hidden="true" />
           <ChartColumnScope :report="reporterOf(item)"><slot name="chart" :page="item" /></ChartColumnScope>
           <template v-if="chartFolds && foldLayout[item].plotW">
             <!-- Each gap's length in its band, read bottom to top as on the strip. -->

@@ -56,7 +56,7 @@ import { sendFoodPicker } from "./state/foodPicker";
 import { sendSetPicker } from "./state/setPicker";
 import { openKeptLink } from "./state/share";
 import { startSync } from "./state/sync";
-import { closeCardPages, closeCopy, closeExercise, closeFanPages, closeFoodLayer, closeGroupSheet, closeImport, closeLife, closeRecipeSheet, closeSheet, closeTraining, endSelect, openFood, openWeight, toast, ui } from "./ui";
+import { closeCardPages, closeCopy, closeExercise, closeFanPages, closeFoodLayer, closeGroupSheet, closeImport, closeLife, closeRecipeSheet, closeReview, closeSheet, closeTraining, endSelect, openFood, openWeight, toast, ui } from "./ui";
 import SignInView from "./views/SignInView.vue";
 
 const route = useRoute();
@@ -163,6 +163,7 @@ function onKey(event: KeyboardEvent) {
     sheet: ui.sheet,
     cardPagesOver: ui.cardPagesOver,
     exerciseOver: ui.exerciseOver,
+    reviewOver: ui.reviewOver,
     fanPagesOver: ui.fanPagesOver,
     trainingOver: ui.trainingOver,
     importOver: ui.importOver,
@@ -181,6 +182,7 @@ function onKey(event: KeyboardEvent) {
   else if (effect.action === "close-group") closeGroupSheet();
   else if (effect.action === "close-recipe") closeRecipeSheet();
   else if (effect.action === "close-card-pages") closeCardPages();
+  else if (effect.action === "close-review") closeReview();
   else if (effect.action === "close-exercise") closeExercise();
   else if (effect.action === "close-fan-pages") closeFanPages();
   else if (effect.action === "close-training") closeTraining();
@@ -221,7 +223,6 @@ function onKey(event: KeyboardEvent) {
     <ImportSheet />
     <PlanViewSheet />
     <PastPlansSheet />
-    <BlockReviewSheet />
     <FixSheet />
     <PlanAddSheet />
     <PlanScratchSheet />
@@ -232,6 +233,8 @@ function onKey(event: KeyboardEvent) {
     <!-- After the workout: its how-to opens on top. -->
     <ExercisesSheet />
     <ExerciseSheet />
+    <!-- After the exercise page: a block's review opens over it from its plan strip. -->
+    <BlockReviewSheet />
     <OfflineSheet />
     <AddChooser />
     <FoodSheet />
