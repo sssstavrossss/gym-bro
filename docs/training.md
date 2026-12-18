@@ -456,6 +456,23 @@ A Home card of its own, built on `ChartCard` like Progress, with pages you pick 
 - **Worked out on each request**, nothing stored: `GET /api/workouts/numbers?range=` reads the caller's done workouts and weigh-ins once and returns the weeks (with cardio time and records), each lift's best est. max a day, the picks, the big three's total for your weight, and VO2 max. The phone slices its windows from an all-time load (to fold gaps and count workouts) and works out the % lines. Measuring it at scale is #273.
 - **Picks** are account settings, `bigThree` and `cardLifts`, unused on the card since 2026-12-10 and no longer in its pages sheet; the API still takes and sends them (#318). The card's page list is `trainingNumbersHidden` and `trainingNumbersOrder`, as Progress's.
 
+## Plans on the charts (#340, agreed 2026-12-18)
+
+Issue #340 asked for a faint band behind the line for each plan and block, with the plan's name and the block's verdict at the top, so a lift's line reads against the plan that made it ("this climb was Upper / Lower block 2"). Agreed with the user over a local mock (`/mock-bands`): **a strip under the chart plus a faint tint behind the line**.
+
+- **The strip.** A row under the chart in the diet ribbon's look (Home's Strength page): 16px, the track colour, a 10px label, a 2px gap, one segment per block.
+  - **Its words.** A plan's name runs from its first block and on over its next ones when it needs the room. Where the name has ended, a block reads "Block 2", then "2", then nothing as it narrows. A Cardio or Mobility plan's six weeks read "Weeks 7–12", then "7–12". When the window starts partway through a plan, its first segment reads "Upper / Lower · Block 2".
+  - **How it went.** A finished block has its verdict's icon at its end where it fits: climb for It worked and Kept it up; gauge for Mixed, Didn't move and On and off; info for Too little to tell and Mostly missed. The block you're in has none.
+- **The tint, always on.** Behind the line, a plan's blocks 1, 3, 5… get a very faint column (the primary text colour at 4%), lined up with their segments in the strip, so a block's start and end show on the line itself. The names stay in the strip, so nothing is written on the chart. Days with no plan stay clear.
+- **Holding the chart.** The held day's block turns to the accent, in the strip and behind the line, only while held.
+- **Tapping a block.** A finished block opens its review over the page, and ← comes back to the chart as it was. The block you're in opens the plan. Each block has a 44px hit.
+- **Where.** On the exercise page, on every chart; there the strip shows only the plans whose workouts had this exercise. On Home's Training card, on both pages, with Gym and Hybrid plans; on Strength the strip sits over the diet ribbon. Not on Progress → Strength's small lines, nor the weight and calorie charts.
+- **Which plan wins.** When two plans cover the same days, the one with more of those workouts in the block wins, then Main.
+- **No jumps.** The strip is there at every range whenever the card's history has any plan. On All it scrolls with the chart. Its text stays the size of the chart's dates at the largest text size, as the diet ribbon's does. Where a gap folds on Home, the strip and the tint stop at the fold: nothing is drawn on a band.
+- **Why not bands alone** (the issue's idea, the mock's option A). Names at the top of the plot collide with the line where it runs high and with the last value's pill, and get cut ("Upper / Lo"). Full-height bands already mean a folded gap on Home's charts.
+- **Server** (#340a). `GET /api/plans/blocks` lists every plan with a workout done or skipped from it, active or ended, oldest first: `{ id, name, kind, split, status, main, startDate, endedOn, blocks }`, `blocks` as Plan history has them (`BlockReviews.ViewsAsync`, now shared by both). A plan saved and never used has no blocks, so it isn't listed. Each verdict is worked out on the request, as Plan history's are. An exercise's days carry `planId`, the plan each workout was done from, null for one from no plan. Nothing new is stored.
+- **Built in two PRs:** #340a the server, #340b the screens.
+
 ## Phases
 
 1. Tabs, data model, exercise library (browse, search, how-to).

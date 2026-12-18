@@ -87,6 +87,12 @@ public sealed record PlanSessionView(Guid Id, DateOnly Date, string? Name, strin
 /// </summary>
 public sealed record PlanBlockView(int Block, DateOnly From, DateOnly To, int Done, int Skipped, string? Verdict = null, bool Seen = false);
 
+/// <summary>
+/// A plan's blocks for the plan row under the charts (docs/training.md → Plans on the charts): every plan with a workout
+/// done or skipped from it, active or ended, oldest first, with its blocks as they went.
+/// </summary>
+public sealed record PlanBlocksView(Guid Id, string? Name, string Kind, string Split, string Status, bool Main, DateOnly StartDate, DateOnly? EndedOn, IReadOnlyList<PlanBlockView> Blocks);
+
 /// <summary>"How was this block?": 1 too easy, 5 about right, 10 too much; none just marks the review opened.</summary>
 public sealed record BlockReviewRequest(int? Answer);
 
@@ -149,6 +155,7 @@ public static class PlanEndpoints
         api.MapDelete("/plan/return", DeleteReturn);
         api.MapDelete("/plan", Delete);
         api.MapGet("/plans/past", Past);
+        api.MapGet("/plans/blocks", Blocks);
         api.MapGet("/plans/{id:guid}/history", History);
         api.MapGet("/plans/{id:guid}/blocks/{block:int}/review", Review);
         api.MapPut("/plans/{id:guid}/blocks/{block:int}/review", PutReview);
@@ -873,6 +880,42 @@ public static class PlanEndpoints
     }
 
     /// <summary>
+    /// Every plan's blocks for the plan row under the charts (docs/training.md → Plans on the charts): the plans with a
+    /// workout done or skipped from them, oldest first, each block with its dates, its counts and once it's over its
+    /// verdict. A plan saved and never used has no blocks, so it isn't listed.
+    /// </summary>
+    private static async Task<IResult> Blocks(ClaimsPrincipal principal, AppDbContext db, TimeProvider clock, CancellationToken cancellationToken)
+    {
+        if (Caller.MissingOid(principal) is { } denied)
+        {
+            return denied;
+        }
+
+        var userId = Caller.Id(principal);
+        var used = await db.WorkoutSessions.AsNoTracking()
+            .Where(row => row.UserId == userId && row.PlanId != null)
+            .Select(row => row.PlanId!.Value)
+            .Distinct()
+            .ToListAsync(cancellationToken);
+        var plans = await db.TrainingPlans.AsNoTracking()
+            .Where(row => row.UserId == userId && used.Contains(row.Id))
+            .OrderBy(row => row.StartDate).ThenBy(row => row.CreatedAt)
+            .ToListAsync(cancellationToken);
+        var today = await ProgressEndpoints.TodayAsync(userId, db, clock, cancellationToken);
+        var views = new List<PlanBlocksView>();
+        foreach (var plan in plans)
+        {
+            var blocks = await BlockReviews.ViewsAsync(db, plan, today, cancellationToken);
+            if (blocks.Count > 0)
+            {
+                views.Add(new PlanBlocksView(plan.Id, plan.Name, plan.Kind, plan.Split, plan.Status, plan.Main, plan.StartDate, plan.EndedOn, blocks));
+            }
+        }
+
+        return Results.Ok(views);
+    }
+
+    /// <summary>
     /// A plan as a record (docs/training.md, Plan history): its versions with what each held, its events, its blocks
     /// as they went, and the workouts done or skipped from it with their stamps. Active or ended. 404 if not theirs.
     /// </summary>
@@ -904,32 +947,9 @@ public static class PlanEndpoints
             .OrderBy(row => row.LocalDate).ThenBy(row => row.SequencePosition)
             .Select(row => new PlanSessionView(row.Id, row.LocalDate, row.Name, row.Status, row.PlanWorkoutId, row.SequencePosition, row.PlanVersion, row.PlanBlock, row.PlanWeek))
             .ToListAsync(cancellationToken);
-        // A block that's over carries its review's verdict. A Cardio or Mobility plan's blocks are its six weeks at a
-        // time by the calendar, each with a verdict once it's over with a workout done.
-        IReadOnlyList<PlanBlockView> blocks = [];
-        if (PlanKinds.Scratch(plan.Kind))
-        {
-            var today = await ProgressEndpoints.TodayAsync(userId, db, clock, cancellationToken);
-            var answers = (await BlockReviews.ReadAsync(db, plan, cancellationToken)).Answers;
-            var periodSessions = await BlockReviews.ReadPeriodSessionsAsync(db, plan, cancellationToken);
-            var periods = await BlockReviews.PeriodsAsync(db, plan, periodSessions, today, cancellationToken);
-            var verdicts = (await BlockReviews.PeriodReviewsAsync(db, plan, periodSessions, answers, [.. periods.Where(BlockReviews.Reviewable)], today, cancellationToken))
-                .ToDictionary(review => review.Block, review => review.Verdict);
-            blocks = [.. periods.Select(period => new PlanBlockView(
-                period.Period, period.From, period.To, period.Done, period.Skipped,
-                verdicts.GetValueOrDefault(period.Period), answers.ContainsKey(period.Period)))];
-        }
-        else
-        {
-            blocks = PlanRecord.Blocks(sessions.Select(row => (row.Block, row.Date, row.Status)));
-            var today = await ProgressEndpoints.TodayAsync(userId, db, clock, cancellationToken);
-            var data = await BlockReviews.ReadAsync(db, plan, cancellationToken);
-            var over = BlockReviews.AllFacts(plan, data, today).Where(facts => facts.Over).ToList();
-            var verdicts = (await BlockReviews.ReviewsAsync(db, plan, data, over, today, cancellationToken)).ToDictionary(review => review.Block, review => review.Verdict);
-            blocks = [.. blocks.Select(block => verdicts.TryGetValue(block.Block, out var verdict)
-                ? block with { Verdict = verdict, Seen = data.Answers.ContainsKey(block.Block) }
-                : block)];
-        }
+        // A block that's over carries its review's verdict; a Cardio or Mobility plan's are its six weeks at a time.
+        var today = await ProgressEndpoints.TodayAsync(userId, db, clock, cancellationToken);
+        var blocks = await BlockReviews.ViewsAsync(db, plan, today, cancellationToken);
 
         return Results.Ok(new PlanHistoryView(
             plan.Id,
