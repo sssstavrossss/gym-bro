@@ -202,7 +202,7 @@
     "finishedDays": 14
   },
   "imports": {
-    "_about": "Import a plan (docs/training.md → Importing a plan). A read takes text up to maxText characters, or up to maxPhotos photos, or one PDF of up to maxPdfBytes and maxPdfPages pages; a plan it reads keeps up to maxWorkouts workouts of up to maxExercises exercises. One person keeps up to maxSaved imported plans. A plan made from your workouts looks at the latest weeks weeks you trained: it needs minWorkouts workouts of the plan's kinds (kinds) and one done minRepeats times or more; a workout without a name joins another when sameShare of their exercises are the same; an exercise is kept when it's in keepShare of a workout's times. A Gym plan is for strength when strengthShare of its exercises top out at strengthReps reps or fewer, else for muscle. A plan that names no days starts on defaultDays for its number of workouts. An exercise read without sets gets sets, or pieceSets in a Cardio or Mobility plan and for a run, ride or row; a lift without reps (AMRAP) gets reps, and a hold without seconds holdSeconds.",
+    "_about": "Import a plan (docs/training.md → Importing a plan). A read takes text up to maxText characters, or up to maxPhotos photos, or one PDF of up to maxPdfBytes and maxPdfPages pages; a plan it reads keeps up to maxWorkouts workouts of up to maxExercises exercises. One person keeps up to maxSaved imported plans. A plan made from your workouts looks at the latest weeks weeks you trained: it needs minWorkouts workouts of the plan's kinds (kinds) and one done minRepeats times or more; a workout without a name joins another when sameShare of their exercises are the same; an exercise is kept when it's in keepShare of a workout's times. A Gym plan is for strength when strengthShare of its exercises top out at strengthReps reps or fewer, else for muscle. A plan that names no days starts on defaultDays for its number of workouts. An exercise read without sets gets sets, or pieceSets in a Cardio or Mobility plan and for a run, ride or row; a lift without reps (AMRAP) gets reps, and a hold without seconds holdSeconds. A Cardio plan whose weeks differ keeps up to maxWeeks of them; a week with fewer sessions than the plan has workouts gets an easy one of addedMinutes (or that week's shortest, if shorter), and a run given only as a distance takes kmMinutes a km.",
     "maxText": 8000,
     "maxPhotos": 4,
     "maxPdfBytes": 5000000,
@@ -211,6 +211,9 @@
     "maxWorkouts": 7,
     "maxExercises": 15,
     "weeks": 8,
+    "maxWeeks": 26,
+    "addedMinutes": 15,
+    "kmMinutes": 6.5,
     "minWorkouts": 6,
     "minRepeats": 2,
     "sameShare": 0.6,

@@ -15,8 +15,8 @@ public sealed class ClaudePlanReader(ClaudeAsk claude, IOptions<DescribeOptions>
 {
     public string Name => options.Value.PlanModel;
 
-    /// <summary>The longest answer: 7 workouts of 15 exercises fit in about half of it.</summary>
-    public const int MaxTokens = 8192;
+    /// <summary>The longest answer: 7 workouts of 15 exercises fit in about a quarter of it, 30 weeks of 4 runs in about half.</summary>
+    public const int MaxTokens = 16384;
 
     private const string Instructions = """
         You read a training plan someone wants to follow, so an app can set it up for them. It may be typed
@@ -28,10 +28,38 @@ public sealed class ClaudePlanReader(ClaudeAsk claude, IOptions<DescribeOptions>
         - Each different workout once, in the order the plan does them. "Day 1, Day 2, Day 3" are three
           workouts; "Upper A, Lower A, Upper B, Lower B" are four. A workout repeated in the week ("A, B, A")
           is given once.
-        - When the plan's weeks differ (week 1, week 2...), give week 1's workouts, and add a notKept line of
-          kind "weeks".
+        - When the plan's weeks differ (week 1, week 2...) and it isn't a Cardio plan, give week 1's
+          workouts, and add a notKept line of kind "weeks".
         - Leave out warm-ups and cool-downs given as their own section ("warm-up: 5 min bike"); the app adds its
           own.
+
+        A Cardio plan whose weeks differ (a couch to 5K, a 10K or half marathon plan) is followed week by week,
+        so give every week in weeks, and:
+        - workouts: one for each session of its fullest week, in order, even when they're the same ("Run 1",
+          "Run 2", "Run 3"; or "Easy run", "Tempo", "Cross-train", "Long run"). Rest days aren't workouts;
+          a cross-training or walking day is one, with its own exercise.
+        - warmUpMinutes: when every session starts with the same brisk walk or easy jog ("5 min brisk walk"),
+          its minutes, and leave it out of the sessions. Else null.
+        - weeks: each week in order, every week the plan has. For each:
+          - easier: true for a lighter week, a cutback or recovery week, or a taper before the race.
+          - sessions: in order. For each:
+            - workout: its place in workouts, from 0.
+            - name: as the plan names it, short ("Long run"), or "".
+            - minutes: how long it takes without the warm-up, when the plan says or it adds up ("20 min run"
+              is 20), else null.
+            - km: its distance in km when the plan gives one (miles times 1.609, to 0.1: "4 miles" is 6.4),
+              else null.
+            - reps and parts: runs and walks in turn. "8 x (1 min run, 1.5 min walk)" is reps 8 and parts
+              [{run: 1, walk: 1.5}]; "run 3, walk 1.5, run 5, walk 2.5, run 3" is reps null and parts [{run: 3,
+              walk: 1.5}, {run: 5, walk: 2.5}, {run: 3, walk: null}]; "25 min run" is parts [{run: 25,
+              walk: null}]. Minutes, halves as 0.5. [] for a run given by distance or effort only, a ride
+              or a swim.
+            - words: what the plan says that the rest can't, in its words, short ("10 min easy, 25 min at
+              half-marathon pace, 10 min easy", "6 x 400 m fast, 400 m jog", "hills"), with its minutes. ""
+              when minutes, km and parts say it.
+            - race: true for the race the plan ends with ("Race day: 21.1 km"), else false.
+          A cool-down walk after every session is left out, and so are rest days.
+        For any other plan, warmUpMinutes is null and weeks is [].
 
         - name: the plan's name when it gives one, short (at most 30 characters), else "".
         - weekdays: the days of the week it trains on, 0 = Monday to 6 = Sunday, when it names them
@@ -62,7 +90,7 @@ public sealed class ClaudePlanReader(ClaudeAsk claude, IOptions<DescribeOptions>
           - progression: how to add weight, reps or sets over the weeks.
           - deload: its own lighter or rest weeks.
           - tempo: tempo or pauses ("3-1-1-0").
-          - weeks: weeks that change, beyond the first.
+          - weeks: weeks that change, beyond the first (not for a Cardio plan with weeks).
           - notes: anything else about how to do it (cues, form, what to eat).
           Give at most 8. [] when there's nothing.
 
@@ -149,7 +177,24 @@ public sealed class ClaudePlanReader(ClaudeAsk claude, IOptions<DescribeOptions>
                 Number(item, "restSeconds")))]))],
         [.. json.GetProperty("notKept").EnumerateArray().Select(item => new NotKept(
             item.GetProperty("kind").GetString() ?? "",
-            item.GetProperty("words").GetString() ?? ""))]);
+            item.GetProperty("words").GetString() ?? ""))],
+        json.TryGetProperty("warmUpMinutes", out _) ? Number(json, "warmUpMinutes") : null,
+        json.TryGetProperty("weeks", out var weeks) && weeks.ValueKind == JsonValueKind.Array
+            ? [.. weeks.EnumerateArray().Select(week => new ReadWeek(
+                week.GetProperty("easier").GetBoolean(),
+                [.. week.GetProperty("sessions").EnumerateArray().Select(item => new ReadSession(
+                    Number(item, "workout") ?? -1,
+                    item.GetProperty("name").GetString() ?? "",
+                    Number(item, "minutes"),
+                    Decimal(item, "km"),
+                    Number(item, "reps"),
+                    [.. item.GetProperty("parts").EnumerateArray().Select(part => new RunPart(Decimal(part, "run") ?? 0, Decimal(part, "walk")))],
+                    item.GetProperty("words").GetString() ?? "",
+                    item.GetProperty("race").GetBoolean()))]))]
+            : null);
+
+    private static decimal? Decimal(JsonElement json, string name) =>
+        json.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Number && value.TryGetDecimal(out var number) ? number : null;
 
     private static int? Number(JsonElement json, string name) =>
         json.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Number && value.TryGetDecimal(out var number)
@@ -205,9 +250,50 @@ public sealed class ClaudePlanReader(ClaudeAsk claude, IOptions<DescribeOptions>
                 "required": ["kind", "words"],
                 "additionalProperties": false
               }
+            },
+            "warmUpMinutes": { "type": ["integer", "null"] },
+            "weeks": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "easier": { "type": "boolean" },
+                  "sessions": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "workout": { "type": "integer" },
+                        "name": { "type": "string" },
+                        "minutes": { "type": ["integer", "null"] },
+                        "km": { "type": ["number", "null"] },
+                        "reps": { "type": ["integer", "null"] },
+                        "parts": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "run": { "type": "number" },
+                              "walk": { "type": ["number", "null"] }
+                            },
+                            "required": ["run", "walk"],
+                            "additionalProperties": false
+                          }
+                        },
+                        "words": { "type": "string" },
+                        "race": { "type": "boolean" }
+                      },
+                      "required": ["workout", "name", "minutes", "km", "reps", "parts", "words", "race"],
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                "required": ["easier", "sessions"],
+                "additionalProperties": false
+              }
             }
           },
-          "required": ["name", "weekdays", "workouts", "notKept"],
+          "required": ["name", "weekdays", "workouts", "notKept", "warmUpMinutes", "weeks"],
           "additionalProperties": false
         }
         """);

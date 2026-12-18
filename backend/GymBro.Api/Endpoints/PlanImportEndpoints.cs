@@ -380,6 +380,8 @@ public static class PlanImportEndpoints
             Weekdays = [.. draft.Weekdays],
             Workouts = JsonSerializer.Serialize(draft.Workouts, JsonSerializerOptions.Web),
             NotKept = JsonSerializer.Serialize(draft.NotKept ?? [], JsonSerializerOptions.Web),
+            Weeks = WeeksJson(draft),
+            WarmUp = draft.WarmUp,
             CreatedAt = now,
             UpdatedAt = now,
         };
@@ -423,8 +425,12 @@ public static class PlanImportEndpoints
             return ApiResults.Error(PlanImports.NothingKept);
         }
 
+        // Compared as written again: Postgres gives jsonb back in its own spacing and key order.
+        var before = DraftOf(row);
         var workouts = JsonSerializer.Serialize(draft.Workouts, JsonSerializerOptions.Web);
-        if (row.LibraryId is not null && (workouts != row.Workouts || !draft.Weekdays.SequenceEqual(row.Weekdays)))
+        var weeks = WeeksJson(draft);
+        if (row.LibraryId is not null
+            && (workouts != JsonSerializer.Serialize(before.Workouts, JsonSerializerOptions.Web) || !draft.Weekdays.SequenceEqual(row.Weekdays) || weeks != WeeksJson(before)))
         {
             row.LibraryId = null;
         }
@@ -433,6 +439,8 @@ public static class PlanImportEndpoints
         row.Weekdays = [.. draft.Weekdays];
         row.Workouts = workouts;
         row.NotKept = JsonSerializer.Serialize(draft.NotKept ?? [], JsonSerializerOptions.Web);
+        row.Weeks = weeks;
+        row.WarmUp = draft.WarmUp;
         row.UpdatedAt = clock.GetUtcNow();
         await db.SaveChangesAsync(cancellationToken);
         return Results.Ok((await ViewsAsync(db, userId, [row], cancellationToken))[0]);
@@ -538,7 +546,13 @@ public static class PlanImportEndpoints
         row.Name,
         row.Weekdays,
         JsonSerializer.Deserialize<List<ImportedWorkout>>(row.Workouts, JsonSerializerOptions.Web) ?? [],
-        JsonSerializer.Deserialize<List<NotKept>>(row.NotKept, JsonSerializerOptions.Web) ?? []);
+        JsonSerializer.Deserialize<List<NotKept>>(row.NotKept, JsonSerializerOptions.Web) ?? [],
+        row.Weeks is { } weeks ? JsonSerializer.Deserialize<List<WrittenWeek>>(weeks, JsonSerializerOptions.Web) : null,
+        row.WarmUp);
+
+    /// <summary>A checked draft's weeks as kept on its row: null for a plan without weeks.</summary>
+    internal static string? WeeksJson(ImportDraft draft) =>
+        draft.Weeks is { Count: > 0 } weeks ? JsonSerializer.Serialize(weeks, JsonSerializerOptions.Web) : null;
 
     /// <summary>The plans as their views: fitted to the caller's Your training, with the plan in use from each.</summary>
     internal static async Task<IReadOnlyList<ImportedPlanView>> ViewsAsync(AppDbContext db, string userId, IReadOnlyList<ImportedPlan> rows, CancellationToken cancellationToken)
@@ -575,7 +589,7 @@ public static class PlanImportEndpoints
                 new ImportFit(plan.Goal, fit.Minutes, plan.Sample, fit),
                 cut,
                 row.LibraryId,
-                row.LibraryId is null ? null : plan.Weeks?.Count,
+                plan.Weeks?.Count,
                 use is null ? null : new ImportInUse(use.Id, use.StartDate));
         })];
     }

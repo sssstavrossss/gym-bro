@@ -870,6 +870,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
         imported.Property(e => e.Weekdays).HasColumnName("weekdays").HasColumnType("integer[]");
         imported.Property(e => e.Workouts).HasColumnName("workouts").HasColumnType("jsonb");
         imported.Property(e => e.NotKept).HasColumnName("not_kept").HasColumnType("jsonb");
+        imported.Property(e => e.Weeks).HasColumnName("weeks").HasColumnType("jsonb");
+        imported.Property(e => e.WarmUp).HasColumnName("warm_up");
         imported.Property(e => e.ShareId).HasColumnName("share_id");
         imported.Property(e => e.LibraryId).HasColumnName("library_id").HasMaxLength(64);
         imported.Property(e => e.Goal).HasColumnName("goal").HasMaxLength(16);

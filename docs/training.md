@@ -276,7 +276,7 @@ A written Cardio plan follows its weeks: each session is that week's run. Mocked
 - **Long runs aren't cut to your time**: the long run is what the plan builds to. The plan's page says so under Fitted to you.
 - **On the bike** (Go easy on knees, hips or ankles) a run/walk becomes hard/easy, and kilometres become minutes.
 - **Edit plan keeps the weeks.** A workout kept at its usual time keeps them, and a new one takes them from one of the same name and time; a workout given its own time (or exercises) stops following them. A change of days is fine.
-- **Only written plans have weeks**, for now. A run/walk timer (a cue for each change, screen locked) needs the native app and is an idea issue.
+- **Written plans have weeks, and imported Cardio plans** (C3c, *Importing a plan* → *Weeks from an import*). A run/walk timer (a cue for each change, screen locked) needs the native app and is an idea issue.
 
 ### Sharing a plan (step C2, agreed 2026-12-17)
 
@@ -300,7 +300,7 @@ A plan can be sent to a friend as a link, or copied as text. Signed-in people on
 A plan from somewhere else becomes one of yours: pasted, from photos or a PDF of it, or made from the workouts you repeat. Mocked as `/mock-import`; round 2 (every import saved under an Imported filter in Plans, with Use it now or Save for later) approved 2026-12-17 with both recommendations (a shared plan gets Save for later too; up to 30 saved imports each):
 
 - **Import a plan** sits in Add a plan for every kind: "Paste it, or photos or a PDF of it. Or make it from your workouts" (Cardio: "…runs and rides"). One sheet: **From your workouts** on top, **Bring one in** below (paste, up to 4 photos or one PDF). A pasted Gym Bro link opens the shared plan, with no read.
-- **One read, by Claude.** It returns the plan's ordinary week: each different workout once, in order, its name and minutes; each exercise as written, the library id it is, sets, reps (a low and a high), a hold's seconds or a distance, the rest, and whether it's in a superset with the one before; the days when named; and what it says that isn't kept (`notKept`: load, progression, deload, tempo, weeks, notes). Week 1 when the weeks differ; warm-up and cool-down sections are left out (the app adds its own). The server then keeps only library ids (a word for one, "bench", falls back to the matcher on the name, which only answers when it's sure), brings numbers within what a plan holds, gives sets that aren't said (3, or 1 for a run or in a Cardio or Mobility plan), turns a run's or ride's time in a Cardio or Mobility plan into the session's minutes, and drops days named for only some workouts. A plan's exercises take the numbers their measure takes when it's made (`PlanImports.Shape`): reps for a lift (8–12 for AMRAP), seconds for a hold (30 when read in reps), a distance or nothing for a run or a carry, so a pick on the check page that changes the exercise changes its numbers.
+- **One read, by Claude.** It returns the plan's ordinary week: each different workout once, in order, its name and minutes; each exercise as written, the library id it is, sets, reps (a low and a high), a hold's seconds or a distance, the rest, and whether it's in a superset with the one before; the days when named; and what it says that isn't kept (`notKept`: load, progression, deload, tempo, weeks, notes). Week 1 when the weeks differ, except in a Cardio plan, which gives every week (*Weeks from an import*); warm-up and cool-down sections are left out (the app adds its own). The server then keeps only library ids (a word for one, "bench", falls back to the matcher on the name, which only answers when it's sure), brings numbers within what a plan holds, gives sets that aren't said (3, or 1 for a run or in a Cardio or Mobility plan), turns a run's or ride's time in a Cardio or Mobility plan into the session's minutes, and drops days named for only some workouts. A plan's exercises take the numbers their measure takes when it's made (`PlanImports.Shape`): reps for a lift (8–12 for AMRAP), seconds for a hold (30 when read in reps), a distance or nothing for a run or a carry, so a pick on the check page that changes the exercise changes its numbers.
 - **Nothing sent is kept.** The words, photos and PDF go to Claude and nowhere else. The usage row says only what was sent ("text, 1,240 characters", "2 photos", "a PDF") and how many workouts and exercises came back. A read is one of Describe's 20 a day; a failed one isn't counted.
 - **The check page** is the library's page: each exercise as "4 × 6–8 · 2:30 · “as written”", tap to pick a match or leave it out ("Not in the library: pick one, or it's left out"), a name, the days, Fitted to you and Not kept. Both buttons save it under **Imported**: Save for later opens Plans on Imported with the new plan on top; **Use it now** starts it (Undo stops it, and it stays saved). A saved import opens on the check page again, fitted again each time, with Delete plan.
 - **Fitting.** A read plan is fitted to your kit and what you go easy on, as library plans are, but **not cut to your time**: it's what you chose, so the page says "~65 min, more than your usual 60". A plan from your workouts isn't fitted at all: it's what you already do. A plan saved from a link is fitted as its link was.
@@ -310,11 +310,31 @@ A plan from somewhere else becomes one of yours: pasted, from photos or a PDF of
 - **Saved imports** (`imported_plans`, migration `20261222090000_AddImportedPlans`): up to 30 each. A started one is `source` `imported` (or `workouts`, or `shared` from a link) with `imported_id`, and its history starts as one from the library does. Deleting a saved import keeps plans started from it.
 - **The model** is Sonnet 5.5 (`Describe:PlanModel`), the cheapest that read every plan right in the eval below.
 - **On screen** (C3b; README → *Importing a plan, on screen*). Plans gets **All · Written by us · Imported** under the kind's switch; Imported comes first, a row each with "In use" while it's running and where it came from ("Imported 17 Dec · from your text", "Made 3 Dec from your workouts", "Saved 12 Dec · from a link"), and with none says how to bring one in. A saved import opens on the check page: its name, days and picks are kept as they change, Delete plan asks in place, and the footer is Use this plan or, while it runs, "It's your Gym plan, since 17 Dec." with Open your plan. A shared plan's page has Save for later (then "In Imported"), and the toast after a Strong or Hevy import has Make a plan.
-- **Built in two PRs:** C3a the server, C3b the screens. Cardio plans that follow weeks (C1b) aren't read from imports yet (C3c).
+- **Built in two PRs:** C3a the server, C3b the screens. Cardio plans that follow their weeks came after, in C3c (below).
+
+#### Weeks from an import (step C3c, agreed 2026-12-18)
+
+An imported Cardio plan whose weeks differ (a couch to 5K, a 10K, a half marathon) keeps its weeks and follows them as Start running does (*Weeks*). Mocked as `/mock-import-weeks`, approved 2026-12-18 with all sixteen recommendations:
+
+- **Cardio plans only.** A Gym, Hybrid or Mobility plan keeps week 1 and lists the weeks as not kept, as before. A plan made from your workouts has no weeks.
+- **The read gives every week**, up to `imports.maxWeeks` (26). Later weeks get a line to import them as their own plan ("Weeks 27 to 30", kind `later`). The plan's workouts are one per session of its fullest week. A cross-training or walking day is one of them; rest days aren't. The brisk walk every session starts with is read once as the plan's `warmUp` (up to 15 minutes), and cool-downs are left out.
+- **What a session is.**
+  - One run/walk piece repeated is `reps` of `on` and `off` minutes, as the library writes them.
+  - One piece with no walk is steady `minutes`.
+  - Pieces in turn ("run 3, walk 1½, run 5") are `parts` (new; up to 12, to a quarter minute), with `reps` when the whole set repeats.
+  - A distance is `km` (miles × 1.609) with the plan's time, else `imports.kmMinutes` (6.5) a km, worded "about N min at your pace".
+  - Anything else is the plan's own `words` with its time ("10 min easy, 25 min at half-marathon pace, 10 min easy", up to 80 characters).
+  - A session with no time, distance or runs isn't one.
+- **Uneven weeks.** The plan's days are the most sessions it has in a week. A week with fewer gets an easy run of `imports.addedMinutes` (15), or the week's shortest if that's shorter, marked `added`. A week with more loses its shortest, and a line says which ("Week 5's Shakeout, 10 min", kind `extra`). A week with nothing that can be done is skipped.
+- **Easier weeks** (cutback, recovery, taper) are kept as `easier`. **The race** the plan ends with is that week's run with `race` and its distance; the check page offers to add it to Life happens (C3c-b).
+- **Saved with the import** (`imported_plans.weeks` and `warm_up`, migration `20261225090000_AddImportedWeeks`) and checked on every save (`PlanImports.Check`): a run for each workout each week, each within a session's limits. Started, each workout carries its weeks (`RunWeeks.Targets`, as for the library) and week 1's time. A week is done, repeated or kept up as in C1b. An import has no `next`, so What next offers Pick a plan (C3c-b).
+- **Shared, then saved for later**, a Cardio plan keeps its weeks: they are rebuilt from its workouts' sessions (`RunWeeks.Written`). A plan started straight from a link already kept them.
+- **No switch to turn them off.** A misread is fixed by reading again (‹ on the check page). Weeks aren't edited there.
+- **Built in two PRs:** C3c-a the server, C3c-b the screens. The screens add the check page's Week by week, the race row, Up next's "added" line, What next's Pick a plan, and race day keeping the plan's own taper.
 
 #### Measuring accuracy
 
-`tools/plan-eval` reads 13 plans written for it (none copied from a book or a site) through the real read and `PlanReader.Resolve`, and scores the draft: workouts, the library exercise for each, their numbers, the days and what isn't kept. Shorthand push/pull/legs, a pasted table with an RPE column, a %-based block with a deload week, Swedish, Greek, A1/A2 supersets with tempo, a 5k plan, daily mobility, a Hyrox week with an EMOM, a screenshot of a table, a two-page PDF, loose notes with a warm-up, and a recipe, which should read as no plan. It calls the real API, so it runs only by hand, with the key in a file passed to the container (`--env-file`), never in CI:
+`tools/plan-eval` reads 17 plans written for it (none copied from a book or a site) through the real read and `PlanReader.Resolve`, and scores the draft: workouts, the library exercise for each, their numbers, the days, what isn't kept and, for a Cardio plan with weeks, every week's sessions (minutes within 1, km within 0.15, the easier weeks, the race and the runs added). Shorthand push/pull/legs, a pasted table with an RPE column, a %-based block with a deload week, Swedish, Greek, A1/A2 supersets with tempo, a 5k plan, a couch-to-5K with run/walk mixes and a brisk walk first, a 10K in miles with a cross-training day, a 12-week half marathon with cutback weeks and a race, a 10K whose first weeks have a run fewer, daily mobility, a Hyrox week with an EMOM, a screenshot of a table, a two-page PDF, loose notes with a warm-up, and a recipe, which should read as no plan. It calls the real API, so it runs only by hand, with the key in a file passed to the container (`--env-file`), never in CI:
 
 ```sh
 docker run --rm --env-file <file with ANTHROPIC_API_KEY> -e PLAN_MODEL=claude-haiku-5-5 \
@@ -322,18 +342,20 @@ docker run --rm --env-file <file with ANTHROPIC_API_KEY> -e PLAN_MODEL=claude-ha
   dotnet run tools/plan-eval/eval.cs -- --runs 2 --verbose
 ```
 
-Run 2026-12-17, 2 runs each:
+Run 2026-12-18 (with C3c's weeks), 2 runs each:
 
 | | Sonnet 5.5 | Haiku 5.5 |
 |---|---|---|
-| Plans read right | 24/24 | 21/24 |
-| Exercises found | 206/206 | 203/206 |
-| Numbers right | 692/692 | 679/679 |
+| Plans read right | 32/32 | 31/32 |
+| Exercises found | 234/234 | 233/234 |
+| Numbers right | 800/800 | 796/796 |
+| Weeks right | 8/8 | 8/8 |
 | Days, not kept, not a plan | all | all |
-| Tokens a read (in / out) | ~12.8k / ~0.8k | ~12.8k / ~1.3k |
-| Median time | 4.1 s | 5.4 s |
+| Tokens a read (in / out) | ~14.3k / ~1.2k | ~14.3k / ~2.0k |
+| Median time | 6.5 s | 5.6 s |
+| A plan with weeks | 13 to 25 s | 11 to 21 s |
 
-Haiku missed Swedish *utfallssteg* (lunges) and a rope overhead triceps extension, which the check page would ask you to pick. The first run found a 30-minute run cut to a 10-minute hold and runs read as 3 sets, fixed before this one.
+Haiku missed Swedish *utfallssteg* (lunges) once, which the check page would ask you to pick. A plan with weeks takes longer to read, since every week is written out; the page says "Reading the plan…" until it's done. The run before (2026-12-17, 13 plans) had Sonnet 24/24 and Haiku 21/24; its first run found a 30-minute run cut to a 10-minute hold and runs read as 3 sets, fixed before it.
 
 ## Plans side by side (step E, agreed 2026-12-17)
 

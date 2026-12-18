@@ -16,8 +16,28 @@ public sealed record ReadExercise(string Name, string? ExerciseId, bool Superset
 /// <summary>One workout as a model read it.</summary>
 public sealed record ReadWorkout(string Name, int? Minutes, IReadOnlyList<ReadExercise> Exercises);
 
-/// <summary>A plan as a model read it, before <see cref="PlanReader.Resolve"/> checks it against the library and the limits.</summary>
-public sealed record PlanReading(string Name, IReadOnlyList<int> Weekdays, IReadOnlyList<ReadWorkout> Workouts, IReadOnlyList<NotKept> NotKept);
+/// <summary>
+/// One session of a Cardio plan's week as a model read it: the workout it is (its place in the workouts), its name,
+/// minutes and km when the plan says, runs and walks in turn (<paramref name="Reps"/> times), the plan's own words
+/// when they say more, and whether it's the race the plan builds to.
+/// </summary>
+public sealed record ReadSession(int Workout, string Name, int? Minutes, decimal? Km, int? Reps, IReadOnlyList<RunPart> Parts, string Words, bool Race);
+
+/// <summary>One week of a Cardio plan as a model read it: an easier week (cutback or taper) or not, and its sessions in order.</summary>
+public sealed record ReadWeek(bool Easier, IReadOnlyList<ReadSession> Sessions);
+
+/// <summary>
+/// A plan as a model read it, before <see cref="PlanReader.Resolve"/> checks it against the library and the limits. A
+/// Cardio plan whose weeks differ has them (<paramref name="Weeks"/>) and the brisk walk before every run
+/// (<paramref name="WarmUp"/> minutes).
+/// </summary>
+public sealed record PlanReading(
+    string Name,
+    IReadOnlyList<int> Weekdays,
+    IReadOnlyList<ReadWorkout> Workouts,
+    IReadOnlyList<NotKept> NotKept,
+    int? WarmUp = null,
+    IReadOnlyList<ReadWeek>? Weeks = null);
 
 /// <summary>
 /// Import a plan's read (docs/training.md → Importing a plan): one question to a model, which workouts a plan has,
@@ -88,9 +108,157 @@ public static partial class PlanReader
             days = [];
         }
 
-        var draft = new ImportDraft(kind, reading.Name ?? "", days, workouts, reading.NotKept);
+        var notKept = reading.NotKept;
+        IReadOnlyList<WrittenWeek>? weeks = null;
+        int? warmUp = null;
+        if (kind == PlanKinds.Cardio && reading.Weeks is { Count: > 1 } read)
+        {
+            List<NotKept> lines;
+            (weeks, lines) = Weeks(read, workouts, settings);
+            if (weeks.Count > 1)
+            {
+                // Its weeks are kept: the model's "weeks" line isn't so.
+                notKept = [.. lines, .. notKept.Where(item => item.Kind != NotKeptKinds.Weeks)];
+                warmUp = reading.WarmUp is > 0 ? Math.Min(reading.WarmUp.Value, PlanImports.MaxWarmUp) : null;
+            }
+            else
+            {
+                weeks = null;
+            }
+        }
+
+        var draft = new ImportDraft(kind, reading.Name ?? "", days, workouts, notKept, weeks, warmUp);
         var (checkedDraft, _) = PlanImports.Check(draft, library, settings);
         return checkedDraft;
+    }
+
+    /// <summary>
+    /// A Cardio plan's weeks as the plan's workouts hold them, up to <see cref="ImportSettings.MaxWeeks"/> (a line says
+    /// which weeks aren't kept). Each session goes to its workout, else one of its name, else the next free one. A week
+    /// with more sessions than workouts loses its shortest (a line says which); one with fewer gets an easy session of
+    /// <see cref="ImportSettings.AddedMinutes"/> (or the week's shortest, if shorter), marked added. A week with no
+    /// session that can be done isn't a week.
+    /// </summary>
+    public static (List<WrittenWeek> Weeks, List<NotKept> Lines) Weeks(IReadOnlyList<ReadWeek> read, IReadOnlyList<ImportedWorkout> workouts, ImportSettings settings)
+    {
+        var weeks = new List<WrittenWeek>();
+        var lines = new List<NotKept>();
+        var count = workouts.Count;
+        foreach (var (week, at) in read.Select((item, index) => (item, index + 1)))
+        {
+            if (at > settings.MaxWeeks)
+            {
+                lines.Add(new NotKept(NotKeptKinds.Later, at == read.Count ? $"Week {at}" : $"Weeks {at} to {read.Count}"));
+                break;
+            }
+
+            var sessions = (week.Sessions ?? [])
+                .Select(item => (Read: item, Run: Run(item, workouts, settings)))
+                .Where(item => item.Run is not null)
+                .Select(item => (item.Read, Run: item.Run!))
+                .ToList();
+            if (sessions.Count == 0)
+            {
+                continue;
+            }
+
+            while (sessions.Count > count)
+            {
+                var shortest = sessions.Select((item, index) => (item, index)).OrderBy(item => RunWeeks.MainMinutes(item.item.Run)).ThenByDescending(item => item.index).First();
+                sessions.RemoveAt(shortest.index);
+                var name = Cut(shortest.item.Read.Name) is { Length: > 0 } named ? named : "a run";
+                lines.Add(new NotKept(NotKeptKinds.Extra, $"Week {weeks.Count + 1}'s {name}, {RunWeeks.MainMinutes(shortest.item.Run)} min"));
+            }
+
+            var slots = new WrittenRun?[count];
+            var left = new List<(ReadSession Read, WrittenRun Run)>();
+            foreach (var item in sessions)
+            {
+                if (item.Read.Workout >= 0 && item.Read.Workout < count && slots[item.Read.Workout] is null)
+                {
+                    slots[item.Read.Workout] = item.Run;
+                }
+                else
+                {
+                    left.Add(item);
+                }
+            }
+
+            foreach (var item in left.ToList())
+            {
+                var same = Enumerable.Range(0, count).FirstOrDefault(index => slots[index] is null && string.Equals(workouts[index].Name, item.Read.Name?.Trim(), StringComparison.OrdinalIgnoreCase), -1);
+                if (same >= 0)
+                {
+                    slots[same] = item.Run;
+                    left.Remove(item);
+                }
+            }
+
+            foreach (var item in left)
+            {
+                slots[Array.IndexOf(slots, null)] = item.Run;
+            }
+
+            var added = Math.Min(settings.AddedMinutes, sessions.Min(item => RunWeeks.MainMinutes(item.Run)));
+            var runs = slots.Select(slot => slot ?? new WrittenRun(added, Added: true)).ToList();
+            weeks.Add(new WrittenWeek(runs, week.Easier));
+        }
+
+        return (weeks, lines.Take(PlanImports.MaxNotKept).ToList());
+    }
+
+    /// <summary>
+    /// A session as a week's run: one piece of running and walking repeated is reps of the two; one piece with no walk
+    /// is steady; more pieces are kept in turn; a distance takes <see cref="ImportSettings.KmMinutes"/> a km when no
+    /// time is given; words are kept when the plan says more. Null when it says nothing that can be done.
+    /// </summary>
+    public static WrittenRun? Run(ReadSession session, IReadOnlyList<ImportedWorkout> workouts, ImportSettings settings)
+    {
+        var parts = (session.Parts ?? [])
+            .Where(part => part is not null && part.Run > 0)
+            .Take(PlanImports.MaxParts)
+            .Select(part => new RunPart(Quarter(part.Run), part.Walk is > 0 ? Quarter(part.Walk.Value) : null))
+            .ToList();
+        var reps = session.Reps is > 1 ? Math.Min(session.Reps.Value, PlanImports.MaxRunReps) : (int?)null;
+        decimal? km = session.Km is > 0 ? Math.Min(Math.Round(session.Km.Value, 1), PlanImports.MaxKm) : null;
+        var words = Cut(session.Words) is { Length: > 0 } said ? said : null;
+        int? minutes = session.Minutes is > 0 ? Math.Min(session.Minutes.Value, PlanImports.MaxMinutes) : null;
+        WrittenRun run;
+        if (parts is [{ Walk: { } walk } only] && reps is not null)
+        {
+            run = new WrittenRun(Reps: reps, On: only.Run, Off: walk);
+        }
+        else if (parts is [{ Walk: null } steady])
+        {
+            run = new WrittenRun(minutes ?? (int)Math.Round(steady.Run * (reps ?? 1)));
+        }
+        else if (parts.Count > 0)
+        {
+            run = new WrittenRun(Reps: reps, Parts: parts);
+        }
+        else
+        {
+            var workout = session.Workout >= 0 && session.Workout < workouts.Count ? workouts[session.Workout].Minutes : null;
+            minutes ??= km is { } distance ? (int)Math.Round(distance * settings.KmMinutes, MidpointRounding.AwayFromZero) : words is not null ? workout ?? PlanImports.SessionMinutes : null;
+            if (minutes is null)
+            {
+                return null;
+            }
+
+            run = new WrittenRun(minutes);
+        }
+
+        // Runs and walks say it all; a time or distance may say more in the plan's words.
+        run = run with { Km = km, Words = run.Parts is null && run.Reps is null ? words : null, Race = session.Race && km is not null };
+        return PlanImports.Run(run);
+    }
+
+    private static decimal Quarter(decimal minutes) => Math.Clamp(Math.Round(minutes * 4, MidpointRounding.AwayFromZero) / 4, 0.25m, PlanImports.MaxPiece);
+
+    private static string Cut(string? text)
+    {
+        var words = string.Join(' ', (text ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        return words.Length <= PlanImports.MaxWords ? words : words[..PlanImports.MaxWords].TrimEnd();
     }
 
     /// <summary>A run, a ride, a row or a swim: done for a distance or a time, not held.</summary>
