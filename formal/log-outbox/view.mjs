@@ -1,0 +1,42 @@
+// Plain-English labels for LogOutbox.tla's states and steps: the view to give /statechart.
+const seq = (s) => (Array.isArray(s) ? s : Object.keys(s ?? {}).sort((a, b) => a - b).map((k) => s[k]));
+const name = (x) => ({ k1: "new entry A", k2: "new entry B", e1: "the old entry" }[x] ?? x);
+const op = (o) => {
+  const who = name(o.ent);
+  if (o.kind === "add") return `add ${who}`;
+  if (o.kind === "patch") return `edit ${who} to ${o.val}${o.loc ? " (by local id)" : ""}`;
+  if (o.kind === "delete") return `delete ${who}${o.loc ? " (by local id)" : ""}`;
+  return `restore ${who}`;
+};
+
+export const title = "Log outbox: the path that breaks the promise";
+
+export const state = (v) => {
+  const queue = seq(v.ops).map(op);
+  const flying = v.fly.st === "idle" ? "" : `; ${op(v.fly.op)} ${v.fly.st === "req" ? "on its way" : "done, answer on its way"}`;
+  return `${v.online ? "Online" : "Offline"}; queue: ${queue.length ? queue.join(", ") : "empty"}${flying}`;
+};
+
+const changed = (from, to) => Object.keys(to).find((x) => JSON.stringify(from[x]) !== JSON.stringify(to[x]));
+
+export const step = (action, from, to) => {
+  const a = action.replace(/\(.*$/, "").replace(/One$/, "");
+  const x = changed(from.want, to.want);
+  switch (a) {
+    case "YouAdd": return `you add ${name(x)}`;
+    case "YouEdit": return `you edit ${name(x)} to ${to.want[x].val}`;
+    case "YouDelete": return `you delete ${name(x)}`;
+    case "YouUndo": return `you tap Undo on ${name(x)}`;
+    case "DayLoads": return "the day loads";
+    case "DayLoadFails": return "the day load fails (offline)";
+    case "ServerAnswersAgain": return "the server answers again";
+    case "ConnectionDrops": return "the connection drops";
+    case "SendStarts": return "sending starts";
+    case "SendPicks": return `the phone sends: ${op(to.fly.op)}`;
+    case "SendEnds": return "sending stops";
+    case "ServerTakes": return `the server does it${to.fly.ok ? "" : " (refused)"}`;
+    case "AnswerArrives": return "the answer arrives";
+    case "AnswerLost": return "the answer is lost";
+    default: return a;
+  }
+};
