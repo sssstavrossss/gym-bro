@@ -100,6 +100,8 @@ test("Home's This week and Train's Up next: a line per plan, its days and its se
   const tilesBottom = await week.locator("[data-week-tiles]").evaluate((el) => el.getBoundingClientRect().bottom);
   const linesTop = await week.locator("[data-plan-lines]").evaluate((el) => el.getBoundingClientRect().top);
   expect(linesTop).toBeGreaterThanOrEqual(tilesBottom);
+  // Log it says what it shows first, then the workout (WCAG 2.5.3, label in name).
+  await expect(page.locator("[data-today-log]")).toHaveAccessibleName("Log it, Long run");
 
   // Train: the same lines under Up next's week; the Running row says its week, not a count.
   await page.goto("/train");
@@ -108,10 +110,11 @@ test("Home's This week and Train's Up next: a line per plan, its days and its se
   await expect(next.locator('[data-plan-line="Running"] [data-plan-amount]')).toHaveText("0 of 70 min");
   await expect(next.locator('[data-up-next-plan="Running"] [data-next-place]')).toContainText("Running · Week 1");
   await expect(next.locator('[data-up-next-plan="Running"]')).not.toContainText("this week");
+  await expect(next.locator('[data-up-next-plan="Running"] [data-up-next-log]')).toHaveAccessibleName("Log it, Long run");
   const strip = await next.locator("[data-week]").evaluate((el) => el.getBoundingClientRect().bottom);
   const under = await next.locator("[data-plan-lines]").evaluate((el) => el.getBoundingClientRect().top);
   expect(under).toBeGreaterThanOrEqual(strip);
-  const results = await new AxeBuilder({ page }).include("[data-up-next] [data-plan-lines]").analyze();
+  const results = await new AxeBuilder({ page }).include("[data-up-next]").analyze();
   expect(results.violations).toEqual([]);
 });
 
