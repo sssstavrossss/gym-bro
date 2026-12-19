@@ -979,6 +979,39 @@ it("copy-chain (#384): a copy of a queued copy keeps its numbers when the origin
   expect(fake.rows.get("id-c2")?.kcal).toBe(80);
 });
 
+it.fails("copy-undo (#385): Undo of a deleted queued copy keeps its numbers when the original is edited since", async () => {
+  fake.rows.set("id-egg", seedRow("egg"));
+  await loadToday();
+  connection.offline = true;
+  await copySelected([shown("egg")], today, { "id-egg": "c1" });
+  await removeEntries([shown("c1")]);
+  await updateQuickAdd(shown("egg").id, quick(200));
+  tapUndo();
+  await settled();
+  expect(shown("c1").kcal).toBe(80);
+  backOnline();
+  await sendQueue();
+  await settled();
+
+  expect(fake.rows.get("id-c1")?.kcal).toBe(80);
+});
+
+it.fails("copy-undo (#385): Undo of a deleted queued copy keeps it when the original is moved since", async () => {
+  fake.rows.set("id-egg", seedRow("egg"));
+  await loadToday();
+  connection.offline = true;
+  await copySelected([shown("egg")], today, { "id-egg": "c1" });
+  await removeEntries([shown("c1")]);
+  expect((await moveSelected([shown("egg")], addDays(today, 1), { "id-egg": "m1" })).ok).toBe(true);
+  tapUndo();
+  await settled();
+  backOnline();
+  await sendQueue();
+  await settled();
+
+  expect(onServer("c1")).toBe(true);
+});
+
 it.fails("stale-local-id: deleting a just-sent entry before the day reloads deletes it on the server", async () => {
   connection.offline = true;
   await saveQuickAdd(input("shake"));
