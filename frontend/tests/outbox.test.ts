@@ -44,6 +44,11 @@ function add(key: string, time: string, extra: Partial<Row> = {}): OutboxOp<Row>
 
 const date = "2026-11-19";
 
+/** The queue as its first op goes out. */
+function sendFirst(ops: OutboxOp<Row>[]): OutboxOp<Row>[] {
+  return markSent(ops, ops[0])!;
+}
+
 /** The entry the server made, as it answers. */
 function made(id: string, values: Partial<Shown> = {}): { id: string } & Shown {
   return { id, ...shown, ...values };
@@ -83,6 +88,14 @@ describe("outbox queue", () => {
     expect(deleted.ops).toEqual([{ kind: "delete", id: "s1", entry }]);
     expect(queueRestore(deleted.ops, entry, deleted.undo)).toEqual([]);
     expect(queueRestore([], entry, [])).toEqual([{ kind: "restore", id: "s1", entry }]);
+  });
+
+  it("queues a restore behind a delete that went out, whose answer may be lost or on its way", () => {
+    const entry = row("s1", "08:00");
+    const sent = sendFirst(queueDelete<Row>([], entry).ops);
+    expect(sent).toEqual([{ kind: "delete", id: "s1", entry, sent: true }]);
+    expect(queueRestore(sent, entry, [])).toEqual([...sent, { kind: "restore", id: "s1", entry }]);
+    expect(queueDelete<Row>([], entry, true).ops).toEqual(sent);
   });
 
   it("folds an edit of a copy into it, sent as an edit of the entry once the server has the copy", () => {
@@ -200,7 +213,7 @@ describe("outbox queue", () => {
   });
 
   it("folds an edit of a sent add into it, marked changed, so copies carry it and the answer edits the entry", () => {
-    const sent = markSent([add("a", "16:00"), add("b", "18:40")], "a");
+    const sent = sendFirst([add("a", "16:00"), add("b", "18:40")]);
     let ops = queuePatch(sent, localId("a"), { kcal: 250 }, row(localId("a"), "16:00", { idempotencyKey: "a", kcal: 250 }));
     ops = queuePatch(ops, localId("a"), { time: "17:00" }, row(localId("a"), "17:00", { idempotencyKey: "a", kcal: 250 }));
     expect(ops).toHaveLength(2);
@@ -225,7 +238,7 @@ describe("outbox queue", () => {
   });
 
   it("queues a delete of a sent add behind it; undo takes the delete back, or puts the add back once it left the queue", () => {
-    const sent = markSent([add("a", "16:00"), add("b", "18:40")], "a");
+    const sent = sendFirst([add("a", "16:00"), add("b", "18:40")]);
     const removed = queueDelete(sent, sent[0].entry);
     expect(removed.undo).toEqual(sent.slice(0, 1));
     expect(removed.ops.map((op) => op.kind)).toEqual(["add", "add", "delete"]);
@@ -237,15 +250,20 @@ describe("outbox queue", () => {
   });
 
   it("drops a sent add the server refused on delete, as an unsent one", () => {
-    const refused = markFailed(markSent([add("a", "16:00")], "a"), "a", "Food not found.");
+    const refused = markFailed(sendFirst([add("a", "16:00")]), "a", "Food not found.");
     expect(queueDelete(refused, refused[0].entry)).toEqual({ ops: [], undo: refused });
     expect(queuePatch(refused, localId("a"), { kcal: 250 }, row(localId("a"), "16:00", { idempotencyKey: "a", kcal: 250 }))).toMatchObject([{ kind: "add", body: { kcal: 250 } }]);
   });
 
-  it("marks only the create that goes out, once", () => {
-    const ops = markSent([add("a", "16:00"), add("b", "18:40")], "a");
+  it("marks only the create or delete that goes out, once", () => {
+    const ops = sendFirst([add("a", "16:00"), add("b", "18:40")]);
     expect(ops.map((op) => op.kind === "add" && op.sent)).toEqual([true, undefined]);
-    expect(markSent(ops, "a")[0]).toBe(ops[0]);
+    expect(markSent(ops, ops[0])).toBeNull();
+    const entry = row("s1", "08:00");
+    const patch: OutboxOp<Row> = { kind: "patch", id: "s1", body: { kcal: 200 }, entry };
+    const restore: OutboxOp<Row> = { kind: "restore", id: "s1", entry };
+    expect(markSent([patch], patch)).toBeNull();
+    expect(markSent([restore], restore)).toBeNull();
   });
 
   it("replaces an add with the same key instead of queueing it twice", () => {
@@ -304,7 +322,7 @@ describe("outbox summary", () => {
   });
 
   it("leaves a sent add deleted since out of the add times, while its delete waits", () => {
-    const sent = markSent([add("a", "16:00"), add("b", "18:40")], "a");
+    const sent = sendFirst([add("a", "16:00"), add("b", "18:40")]);
     expect(summarize(queueDelete(sent, sent[0].entry).ops)).toEqual({ waiting: 2, failed: 0, addedAt: ["18:40"] });
   });
 });

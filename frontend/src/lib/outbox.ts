@@ -63,7 +63,7 @@ export function backToShown(shown: Shown, made: Shown): LogPatchBody | null {
 
 export type ChangeOp<E> =
   | { kind: "patch"; id: string; body: LogPatchBody; entry: E }
-  | { kind: "delete"; id: string; entry: E }
+  | { kind: "delete"; id: string; entry: E; sent?: true }
   | { kind: "restore"; id: string; entry: E };
 
 export type OutboxOp<E> = CreateOp<E> | ChangeOp<E>;
@@ -170,22 +170,26 @@ export function queuePatch<E extends QueuedRow>(ops: readonly OutboxOp<E>[], id:
 
 /**
  * A delete. An entry the server can't have just leaves the queue. `undo` is a local entry's ops as
- * they were, for queueRestore to put back if they have left the queue by then.
+ * they were, for queueRestore to put back if they have left the queue by then. `sent`: it already
+ * went to the server, which may have deleted the entry.
  */
-export function queueDelete<E extends QueuedRow>(ops: readonly OutboxOp<E>[], entry: E): { ops: OutboxOp<E>[]; undo: OutboxOp<E>[] } {
+export function queueDelete<E extends QueuedRow>(ops: readonly OutboxOp<E>[], entry: E, sent = false): { ops: OutboxOp<E>[]; undo: OutboxOp<E>[] } {
   const undo = isLocalId(entry.id) ? ops.filter((op) => opEntryId(op) === entry.id) : [];
   if (isLocalId(entry.id) && !mayBeOnServer(ops, entry.id)) return { ops: ops.filter((op) => opEntryId(op) !== entry.id), undo };
-  return { ops: [...ops, { kind: "delete", id: entry.id, entry }], undo };
+  const mark = sent ? { sent: true as const } : {};
+  return { ops: [...ops, { kind: "delete", id: entry.id, entry, ...mark }], undo };
 }
 
 /**
- * Undo of a delete: a delete still queued is taken back, a server entry gets a restore, and a local
- * entry gets its ops back. Its source may have changed since, so a copy goes back `asShown`, ahead
- * of any queued delete of its source.
+ * Undo of a delete: a delete that hasn't gone out is taken back, a server entry gets a restore (behind
+ * a delete that went out, whose answer may be lost or still on its way), and a local entry gets its
+ * ops back. Its source may have changed since, so a copy goes back `asShown`, ahead of any queued
+ * delete of its source.
  */
 export function queueRestore<E extends QueuedRow>(ops: readonly OutboxOp<E>[], entry: E, undo: readonly OutboxOp<E>[]): OutboxOp<E>[] {
   const index = lastFor(ops, entry.id);
-  if (index >= 0 && ops[index].kind === "delete") return ops.filter((_, at) => at !== index);
+  const last = index >= 0 ? ops[index] : null;
+  if (last?.kind === "delete" && !last.sent) return ops.filter((_, at) => at !== index);
   if (!isLocalId(entry.id)) return [...ops, { kind: "restore", id: entry.id, entry }];
   return undo.reduce<OutboxOp<E>[]>((next, op) => (op.kind === "copy" ? queueFound(next, { ...op, asShown: true }) : [...next, op]), [...ops]);
 }
@@ -231,9 +235,13 @@ export function settle<E extends QueuedRow & Shown>(ops: readonly OutboxOp<E>[],
   return next;
 }
 
-/** The create is about to go out. */
-export function markSent<E>(ops: readonly OutboxOp<E>[], key: string): OutboxOp<E>[] {
-  return ops.map((op) => (isCreate(op) && op.key === key && !op.sent ? { ...op, sent: true } : op));
+/**
+ * The op is about to go out: from then on the server may have a create's entry, and Undo can't take a
+ * delete back. It becomes a new object. Null when there is nothing to mark.
+ */
+export function markSent<E>(ops: readonly OutboxOp<E>[], op: OutboxOp<E>): OutboxOp<E>[] | null {
+  if (op.kind === "patch" || op.kind === "restore" || op.sent) return null;
+  return ops.map((row) => (row === op ? { ...op, sent: true } : row));
 }
 
 export function markFailed<E>(ops: readonly OutboxOp<E>[], key: string, reason: string): OutboxOp<E>[] {

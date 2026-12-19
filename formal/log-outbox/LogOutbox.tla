@@ -59,9 +59,10 @@ vars == <<srv, ops, online, sending, fly, rows, undos, want, told, used, acts, d
 (* One queued op (F: OutboxOp). `cur` is object identity: TRUE only on the *)
 (* object sendOne is awaiting. A new object, from a spread like            *)
 (* `{ ...last, body }`, starts FALSE. A create's id is always local.        *)
-(* `sent` (F: CreateOp.sent) is set on a create before it first goes out, *)
-(* so from then on the server may have the entry. On other ops it is a   *)
-(* ghost: the op has gone out at least once. `changed` (F: the add's     *)
+(* `sent` (F: CreateOp.sent and a delete's `sent`) is set on a create or *)
+(* a delete before it first goes out, so from then on the server may     *)
+(* have the entry, or may have deleted it. On a patch or a restore it is *)
+(* a ghost: the op has gone out at least once. `changed` (F: the add's   *)
 (* `changed`) marks an add edited after it was sent: the server may hold *)
 (* older values.                                                         *)
 NewOp(k, x, l, v) == [kind |-> k, ent |-> x, loc |-> l, val |-> v, cur |-> FALSE, sent |-> FALSE, changed |-> FALSE]
@@ -91,11 +92,12 @@ QueuePatch(s, id, v) ==
     THEN [s EXCEPT ![i] = [@ EXCEPT !.val = v, !.cur = FALSE, !.changed = @ \/ (s[i].kind = "add" /\ s[i].sent)]]
     ELSE Append(s, NewOp("patch", id.ent, id.loc, v))
 
-(* F: queueRestore. A queued delete is taken back. A local entry whose ops *)
-(* left the queue gets them back; a server entry gets a restore.          *)
+(* F: queueRestore. A queued delete that hasn't gone out is taken back. A *)
+(* local entry whose ops left the queue gets them back; a server entry    *)
+(* gets a restore, behind a delete that went out.                         *)
 QueueRestore(s, id, undo) ==
     LET i == LastFor(s, id) IN
-    IF i > 0 /\ s[i].kind = "delete" THEN Cut(s, i)
+    IF i > 0 /\ s[i].kind = "delete" /\ ~s[i].sent THEN Cut(s, i)
     ELSE IF id.loc THEN s \o undo
     ELSE Append(s, NewOp("restore", id.ent, id.loc, v0))
 
@@ -209,8 +211,6 @@ YouDelete(r) ==
 (* with the entry's id through S: serverIdOf.                               *)
 YouUndo(u) ==
     /\ acts < MaxActs /\ u \in undos
-    /\ LET i == LastFor(ops, UndoId(u)) IN
-       (i > 0 /\ ops[i].kind = "delete" /\ ops[i].sent) => "undo-of-sent-delete" \in Races
     /\ ops' = QueueRestore(ops, UndoId(u), u.undo)
     /\ rows' = rows \cup {UndoId(u)}
     /\ want' = [want EXCEPT ![u.ent] = [on |-> TRUE, val |-> u.val]]
@@ -256,7 +256,7 @@ SendStarts ==
     /\ ops' = Fresh(ops)
     /\ UNCHANGED <<srv, online, fly, rows, undos, want, told, used, acts, drops, renamed, kept, direct, slow>>
 
-(* S: sendAll -> markSent for a create -> sendOne(nextToSend(outbox.ops)). *)
+(* S: sendAll -> markSent for a create or a delete -> sendOne(nextToSend(outbox.ops)). *)
 SendPicks ==
     /\ sending /\ fly.st = "idle" /\ HasSendable(ops)
     /\ LET i == NextAt(ops) IN

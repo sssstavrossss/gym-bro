@@ -158,7 +158,12 @@ export async function sendQueued(hooks: SendHooks): Promise<SendResult | null> {
 
 async function sendAll(hooks: SendHooks, result: SendResult, touched: Set<string>): Promise<void> {
   for (let op = nextToSend(outbox.ops); op; op = nextToSend(outbox.ops)) {
-    if (isCreate(op) && !op.sent) setOps(markSent(outbox.ops, op.key));
+    const marked = markSent(outbox.ops, op);
+    if (marked) {
+      // The marked op is a new object and goes next: sendOne takes it off the queue by identity.
+      setOps(marked);
+      continue;
+    }
     try {
       const id = await sendOne(op, hooks);
       result.answered = true;

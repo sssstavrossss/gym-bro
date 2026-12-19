@@ -662,8 +662,9 @@ export interface Removal {
   undo: QueuedOp[];
 }
 
-function queueRemoval(entry: LogEntry): Removal {
-  const { ops, undo } = queueDelete(outbox.ops, entry);
+/** `sent`: a delete made online whose answer never came back, which the server may have done. */
+function queueRemoval(entry: LogEntry, sent = false): Removal {
+  const { ops, undo } = queueDelete(outbox.ops, entry, sent);
   setOps(ops);
   return { entry, queued: true, undo };
 }
@@ -715,7 +716,7 @@ async function dropEntries(entries: LogEntry[]): Promise<Removal[] | null> {
         removed.push({ entry, queued: false, undo: [] });
       } catch (error) {
         if (!notNow(error)) throw error;
-        removed.push(queueRemoval(entry));
+        removed.push(queueRemoval(entry, true));
       }
     }
   } catch (error) {

@@ -310,7 +310,7 @@ afterEach(async () => {
   vi.clearAllMocks();
 });
 
-it.fails("undo-of-sent-delete: Undo after a delete whose answer was lost brings the entry back", async () => {
+it("undo-of-sent-delete: Undo after a delete whose answer was lost brings the entry back", async () => {
   fake.rows.set("id-egg", seedRow("egg"));
   await loadToday();
   connection.offline = true;
@@ -324,6 +324,44 @@ it.fails("undo-of-sent-delete: Undo after a delete whose answer was lost brings 
   await settled();
 
   expect(onServer("egg")).toBe(true);
+  expect(keys()).toEqual(["egg"]);
+  expect(outbox.ops).toEqual([]);
+});
+
+it("undo-of-sent-delete: Undo of a delete made online whose answer was lost brings the entry back", async () => {
+  fake.rows.set("id-egg", seedRow("egg"));
+  await loadToday();
+  loseNext("delete");
+  await removeEntries([shown("egg")]);
+  tapUndo();
+  backOnline();
+  await sendQueue();
+  await settled();
+
+  expect(onServer("egg")).toBe(true);
+  expect(keys()).toEqual(["egg"]);
+  expect(outbox.ops).toEqual([]);
+});
+
+it("undo-of-sent-delete: Undo while the delete is on its way brings the entry back", async () => {
+  fake.rows.set("id-egg", seedRow("egg"));
+  await loadToday();
+  connection.offline = true;
+  await removeEntries([shown("egg")]);
+  connection.offline = false;
+  const release = holdNext("delete");
+  const sending = sendQueue();
+  await vi.waitFor(() => expect(api.deleteLogEntry).toHaveBeenCalled());
+  tapUndo();
+  release();
+  await sending;
+  await settled();
+
+  expect(onServer("egg")).toBe(true);
+  expect(keys()).toEqual(["egg"]);
+  expect(outbox.ops).toEqual([]);
+  expect(api.deleteLogEntry).toHaveBeenCalledTimes(1);
+  expect(api.restoreLogEntry).toHaveBeenCalledTimes(1);
 });
 
 it("undo-after-delete-during-add: Undo after deleting an entry while its add was on its way brings it back", async () => {

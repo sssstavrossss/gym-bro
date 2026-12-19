@@ -284,3 +284,43 @@ test("offline: Undo of a deleted copy that hadn't sent keeps the amount it showe
   await expect(page.locator("[data-offline-line]")).toHaveCount(0);
   await expect.poll(entries).toEqual(["100 g 250", "200 g 500"]);
 });
+
+test("offline: Undo of a delete whose answer was lost brings the entry back on the server", async ({ page, context }) => {
+  const oid = `e2e-undo-lost-delete-${Date.now()}-${test.info().project.name}`;
+  await page.setViewportSize({ width: 390, height: 844 });
+  const when = await setUp(page, oid);
+  const logged = await page.request.post("/api/log-entries", {
+    headers: headers(oid),
+    data: { idempotencyKey: `rye-${oid}`, localDate: when.today, timeZone: when.zone, time: "08:00", foodId: when.foodId, amount: 100, unit: "g" },
+  });
+  expect(logged.ok(), await logged.text()).toBeTruthy();
+  const entries = async () => {
+    const listed = await page.request.get(`/api/log-entries?date=${when.today}`, { headers: headers(oid) });
+    return (await listed.json()).entries.length;
+  };
+  const rows = page.locator("main button.frow").filter({ hasText: "Fictional rye bread" });
+  await page.goto("/log");
+  await expect(rows).toHaveCount(1);
+
+  // The server deletes the entry, but its answer is lost.
+  let lost = false;
+  await page.route((url) => url.pathname.startsWith("/api/log-entries/"), async (route) => {
+    if (route.request().method() !== "DELETE" || lost) return route.continue();
+    lost = true;
+    await route.fetch();
+    await context.setOffline(true);
+    await route.abort();
+  });
+  await rows.click();
+  await foodSheet(page).getByRole("button", { name: "Delete", exact: true }).click();
+  await expect(rows).toHaveCount(0);
+  await expect.poll(() => lost).toBe(true);
+  expect(await entries()).toBe(0);
+  await page.locator(".toast").filter({ hasText: "Deleted Fictional rye bread" }).getByRole("button", { name: "Undo" }).click();
+  await expect(rows).toHaveCount(1);
+
+  await context.setOffline(false);
+  await expect(page.locator("[data-offline-line]")).toHaveCount(0);
+  await expect.poll(entries).toBe(1);
+  await expect(rows).toHaveCount(1);
+});
