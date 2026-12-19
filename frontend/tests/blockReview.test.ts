@@ -200,4 +200,9 @@ describe("leftBehind", () => {
     expect(leftBehind({ muscle: "hamstrings", sets: 3, under: true, blocks: 1 })).toBe(false);
     expect(leftBehind({ muscle: "hamstrings", sets: 3, under: true })).toBe(false);
   });
+
+  it("marks the review's bar of a muscle left behind", () => {
+    const bars = muscleBars({ aim: { low: 10, high: 14 }, muscles: [{ muscle: "chest", sets: 13, under: false, blocks: 0 }, { muscle: "hamstrings", sets: 3, under: true, blocks: 2 }] });
+    expect(bars.map((bar) => [bar.muscle, bar.behind])).toEqual([["chest", false], ["hamstrings", true]]);
+  });
 });

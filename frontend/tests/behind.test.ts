@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { CardWeek, LiftPoint, TrainingNumbersResponse } from "../src/api";
 import {
-  behindIds, behindInfo, behindLine, behindOf, behindSub, behindWeeks, growLabel, notYetLine, pairLine, pairName, pairSets, pickLine, setsText, tagOf,
+  behindIds, behindInfo, behindLine, behindOf, behindScale, behindSub, behindWeeks, growLabel, notYetLine, pairLine, pairName, pairSets, pickLine, rowIdOf,
+  setsText, tagOf,
 } from "../src/lib/behind";
 import { addDays } from "../src/lib/dates";
 
@@ -54,6 +55,14 @@ describe("behindOf", () => {
     expect(behindLine(row("calves"), behind.weeks)).toBe("About 4 sets a week for 8 weeks");
   });
 
+  it("draws each muscle on a bar past the aim's top, with the aim as a band", () => {
+    const behind = behindOf(weeksOf(LIKE_MOCK), WEEKS, AIM, [])!;
+    // The aim's top and 2 more (16) is past the most sets (11).
+    expect(behindScale(behind)).toEqual({ scale: 16, left: 10 / 16, width: 4 / 16 });
+    const big = behindOf(weeksOf({ ...LIKE_MOCK, chest: 20 }), WEEKS, AIM, [])!;
+    expect(behindScale(big).scale).toBe(20);
+  });
+
   it("flags nothing when every muscle is a little under the aim", () => {
     const even = Object.fromEntries(Object.keys(LIKE_MOCK).map((muscle) => [muscle, 7]));
     const behind = behindOf(weeksOf(even), WEEKS, AIM, [])!;
@@ -103,6 +112,15 @@ describe("behindWeeks", () => {
   it("are your usual's: whole weeks before this one, stepping over a break and days away", () => {
     expect(behindWeeks(answer, [])).toEqual(["2026-11-16", "2026-11-09", "2026-11-02", "2026-10-26", "2026-09-28", "2026-09-21", "2026-09-14", "2026-09-07"]);
     expect(behindWeeks(answer, [{ start: "2026-11-10", end: "2026-11-12", days: 3 }])).toEqual(["2026-11-16", "2026-11-02", "2026-10-26", "2026-09-28", "2026-09-21", "2026-09-14", "2026-09-07"]);
+  });
+});
+
+describe("rowIdOf", () => {
+  it("finds the muscle a row of Home's grid is, by its library muscles", () => {
+    expect(rowIdOf(["lats", "middle-back"])).toBe("back");
+    expect(rowIdOf(["middle-back", "lats"])).toBe("back");
+    expect(rowIdOf(["quadriceps"])).toBe("quads");
+    expect(rowIdOf(["lats"])).toBeNull();
   });
 });
 

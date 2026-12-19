@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
+import BehindRing from "./BehindRing.vue";
 import BottomSheet from "./BottomSheet.vue";
 import Icon from "./Icon.vue";
 import Segmented from "./Segmented.vue";
@@ -7,7 +8,9 @@ import SwitchRow from "./SwitchRow.vue";
 import { EQUIPMENT, EXPERIENCES, JOINTS, MAX_MINUTES, MIN_MINUTES, MINUTE_STEP, stepMinutes, toggled, type Experience } from "../lib/plan";
 import { MOBILITY_MINUTES, planName } from "../lib/plan";
 import { AREA_HINT, canSave, choicesOf, countLine, coveredBy, effectLine, headLine, isPicked, pickLabel, picksOf, prioritiesSummary, PRIORITY_KINDS, togglePick, type PriorityKind, type PriorityPick } from "../lib/priorities";
+import { behindLine, type BehindRow } from "../lib/behind";
 import { planBehindLine, plansBehind, type TrainingSettings } from "../lib/training";
+import { behind as lagging, behindLoaded, loadBehind } from "../state/behind";
 import { loadPlan, plan } from "../state/plan";
 import { saveTraining, training } from "../state/training";
 import { closeTraining, openPlanUpdate, toast, toastError, ui } from "../ui";
@@ -21,9 +24,18 @@ const open = computed(() => ui.sheet === "training" || (ui.trainingOver && ui.sh
 // The sheet under it closed or changed, so this goes with it.
 watch(() => ui.sheet, () => { ui.trainingOver = false; });
 // Opened away from Train, the plan may not have loaded yet: its answers stand in until these are saved.
-watch(open, (shown) => {
-  if (shown && plan.state === "idle") void loadPlan();
-  view.value = "main";
+// "Grow hamstrings first" (ui.ts `openGrowFirst`) opens it straight on Priorities with the muscle picked.
+watch(() => [open.value, ui.trainingPick] as const, ([shown, muscle], [was]) => {
+  if (shown !== was) {
+    if (shown && plan.state === "idle") void loadPlan();
+    if (shown && !behindLoaded.value) void loadBehind();
+    view.value = "main";
+  }
+  if (shown && muscle) {
+    ui.trainingPick = null;
+    openPriorities();
+    pickBehind(muscle);
+  }
 });
 
 const answers = computed(() => training.value);
@@ -67,10 +79,20 @@ const MODES = [{ value: "balanced", label: "Balanced" }, { value: "pick", label:
 const chips = computed(() => choicesOf(kind.value));
 const savable = computed(() => canSave(mode.value, draft.value));
 
+/**
+ * Left behind lately (docs/training.md → Muscles left behind): as it was when Priorities opened, so numbers coming in
+ * later move nothing. A ring marks them on the muscle chips too.
+ */
+const lagged = ref<BehindRow[]>([]);
+const lagWeeks = ref(0);
+const laggedIds = computed(() => lagged.value.map((row) => row.id));
+
 function openPriorities() {
   draft.value = [...answers.value.priorities];
   mode.value = draft.value.length ? "pick" : "balanced";
   kind.value = picksOf(draft.value)[0]?.kind ?? "group";
+  lagged.value = lagging.value?.rows.filter((row) => row.behind) ?? [];
+  lagWeeks.value = lagging.value?.weeks ?? 0;
   view.value = "priorities";
 }
 
@@ -89,6 +111,20 @@ function tapChip(pick: PriorityPick) {
 }
 
 const covering = (pick: PriorityPick) => (isPicked(draft.value, pick) ? null : coveredBy(draft.value, pick));
+
+const muscleOf = (id: string): PriorityPick => ({ kind: "muscle", id });
+/** On when it's picked, or inside a bigger pick (Legs has hamstrings). */
+const pickedBehind = (id: string) => mode.value === "pick" && (isPicked(draft.value, muscleOf(id)) || !!coveredBy(draft.value, muscleOf(id)));
+
+/** Pick on a left-behind muscle: picks it as a muscle (Pick priorities, the muscles shown); Picked takes it off. */
+function pickBehind(id: string) {
+  kind.value = "muscle";
+  if (mode.value !== "pick") {
+    mode.value = "pick";
+    if (isPicked(draft.value, muscleOf(id))) return;
+  }
+  tapChip(muscleOf(id));
+}
 </script>
 
 <template>
@@ -107,6 +143,21 @@ const covering = (pick: PriorityPick) => (isPicked(draft.value, pick) ? null : c
 
     <!-- Priorities: Balanced, or picks. The box keeps its height either way, so switching moves nothing. -->
     <div v-if="view === 'priorities'" class="col setup" data-priorities>
+      <div v-if="lagged.length" class="col well lbwell" data-behind-prio>
+        <span class="t-label c2">Left behind lately</span>
+        <ul class="list">
+          <li v-for="row in lagged" :key="row.id" class="row lbrow" :data-behind-prio-muscle="row.id">
+            <span class="col g2 grow">
+              <span class="row lbname"><BehindRing /><span class="t-bodys">{{ row.name }}</span></span>
+              <span class="t-capn c2">{{ behindLine(row, lagWeeks) }}{{ row.helping ? ", only from other lifts" : "" }}</span>
+            </span>
+            <button
+              type="button" class="btn sm t-label lbbtn" :class="pickedBehind(row.id) ? 'secondary' : 'primary'"
+              :aria-label="`${pickedBehind(row.id) ? 'Picked' : 'Pick'} ${row.name.toLowerCase()}`" data-behind-pick @click="pickBehind(row.id)"
+            >{{ pickedBehind(row.id) ? "Picked" : "Pick" }}</button>
+          </li>
+        </ul>
+      </div>
       <Segmented :model-value="mode" label="Priorities" :options="MODES" data-priorities-mode @update:model-value="mode = $event as 'balanced' | 'pick'" />
       <div class="col g8 pbox">
         <template v-if="mode === 'balanced'">
@@ -121,7 +172,7 @@ const covering = (pick: PriorityPick) => (isPicked(draft.value, pick) ? null : c
               v-for="chip in chips" :key="chip.id" type="button" class="chip t-label"
               :class="{ on: isPicked(draft, chip) || covering(chip), dim: covering(chip) }"
               :aria-pressed="isPicked(draft, chip)" :data-priority="`${chip.kind}:${chip.id}`" @click="tapChip(chip)"
-            ><span>{{ pickLabel(chip) }}</span></button>
+            ><span class="row chipin"><span>{{ pickLabel(chip) }}</span><BehindRing v-if="chip.kind === 'muscle' && laggedIds.includes(chip.id)" class="cring" :on="isPicked(draft, chip) || !!covering(chip)" /></span></button>
           </div>
           <span class="t-capn c3 note1">{{ kind === "area" ? AREA_HINT : "" }}</span>
           <span class="row g8 headrow"><span class="t-label clip" data-priorities-head>{{ headLine(draft, kind) }}</span><span class="t-capn c3 tnum">{{ countLine(draft, kind) }}</span></span>
@@ -221,6 +272,15 @@ const covering = (pick: PriorityPick) => (isPicked(draft.value, pick) ? null : c
 .pbox { min-height: 330px; }
 .chipbox { min-height: calc(4 * var(--control-hit)); align-content: flex-start; }
 .chip.dim { opacity: 0.55; }
+.chipin { gap: 0; align-items: center; flex-wrap: nowrap; }
+.cring { margin-left: 5px; }
+.list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.lbwell { gap: var(--space-s); padding: var(--space-m); }
+.lbrow { gap: var(--space-s); align-items: center; flex-wrap: nowrap; padding-block: var(--space-2xs); }
+/* The ring stays by the name at every text size; at the largest the button goes under the words. */
+.lbname { gap: 6px; align-items: center; flex-wrap: nowrap; }
+/* Wide enough for Picked, so the tap moves nothing. */
+.lbbtn { flex: none; min-width: 6.5em; justify-content: center; }
 .note1 { min-height: 1.35em; }
 /* Three lines kept, so picking moves nothing under it. */
 .note3 { min-height: calc(1.35em * 3); }

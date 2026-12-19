@@ -317,10 +317,11 @@ export function withLine(names: readonly string[]): string {
 }
 
 /** Each muscle's sets a week on a bar, with the aim as a band over it: where it starts and how wide, in shares. */
-export function muscleBars(review: Pick<BlockReview, "muscles" | "aim">): { muscle: string; label: string; value: string; under: boolean; pct: number; hit: boolean }[] {
+export function muscleBars(review: Pick<BlockReview, "muscles" | "aim">): { muscle: string; label: string; value: string; under: boolean; pct: number; hit: boolean; behind: boolean }[] {
   return review.muscles.map((item) => ({
     muscle: item.muscle,
     label: muscleLabel(item.muscle),
+    behind: leftBehind(item),
     value: item.under ? `${UPTO1.format(item.sets)} · under` : UPTO1.format(item.sets),
     under: item.under,
     pct: item.sets / aimScale(review),

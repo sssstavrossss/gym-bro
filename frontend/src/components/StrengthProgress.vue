@@ -2,6 +2,7 @@
 import { computed, onMounted, ref, watch } from "vue";
 import Icon from "./Icon.vue";
 import MuscleWeek from "./MuscleWeek.vue";
+import MusclesBehind from "./MusclesBehind.vue";
 import { ApiError, getStrength, ServerUnreachable, type StrengthResponse } from "../api";
 import { dayMonth, spanLabel } from "../lib/dates";
 import { maxText } from "../lib/records";
@@ -113,6 +114,7 @@ const up = computed(() => liftsUp(data.value?.lifts ?? []));
       </section>
 
       <MuscleWeek />
+      <MusclesBehind />
 
       <div class="sr-only">
         <table>

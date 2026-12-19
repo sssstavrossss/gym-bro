@@ -132,6 +132,18 @@ function pickOf(rows: readonly BehindRow[], pairs: readonly BehindPair[]): Behin
   return apart ? { id: apart.pair.ids[apart.side], name: apart.pair.names[apart.side], why: "pair", pair: apart.pair } : null;
 }
 
+/** The bars' full length (past the aim's top and the most sets), and where the aim's band sits on it, as 0–1. */
+export function behindScale(behind: Pick<Behind, "rows" | "aim">): { scale: number; left: number; width: number } {
+  const { low, high } = behind.aim;
+  const scale = Math.max(high + 2, ...behind.rows.map((row) => row.sets));
+  return { scale, left: low / scale, width: (high - low) / scale };
+}
+
+/** The priorities.muscles id of one of Home's grid rows (card.week.gridRows), by its library muscles. */
+export function rowIdOf(muscles: readonly string[], numbers: TrainingNumbers = NUMBERS): string | null {
+  return numbers.priorities.muscles.find((item) => item.muscles.length === muscles.length && item.muscles.every((muscle) => muscles.includes(muscle)))?.id ?? null;
+}
+
 /** The ids left behind, for the rings on Priorities' chips and Home's grid. */
 export const behindIds = (behind: Behind | null): string[] => behind?.rows.filter((row) => row.behind).map((row) => row.id) ?? [];
 

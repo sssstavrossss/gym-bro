@@ -153,6 +153,8 @@ export const ui = reactive({
   fanPagesOver: false,
   /** Your training is open over Settings, so closing it goes back there. */
   trainingOver: false,
+  /** Your training opens on Priorities with this muscle picked ("Grow hamstrings first"), then it's cleared. */
+  trainingPick: null as string | null,
   /** Import opened over Settings: closing it goes back there. */
   importOver: false,
   /** Life happens' Race opened over an import's check page (Add the race to Life happens): closing it goes back there. */
@@ -264,6 +266,15 @@ export function openTraining(): void {
   }
   ui.trainingOver = false;
   ui.sheet = "training";
+}
+
+/**
+ * Grow a muscle first (docs/training.md → Muscles left behind): Your training opens straight on Priorities with the
+ * muscle picked. Done keeps it, as any pick, and Update plan takes it into the plan.
+ */
+export function openGrowFirst(muscle: string): void {
+  ui.trainingPick = muscle;
+  openTraining();
 }
 
 export function closeTraining(): void {
