@@ -93,11 +93,11 @@ test("a Cardio plan from scratch runs beside the gym plan, Up next counts its we
   const cardio = saved.plans[1];
   expect([cardio.kind, cardio.name, cardio.log, cardio.workouts.map((item: { name: string }) => item.name)]).toEqual(["cardio", "Half marathon", "session", ["Easy run", "Long run"]]);
 
-  // Your plans: its week and what's next, no blocks. Up next: this week's count and Log it.
+  // Your plans: its week and what's next, no blocks. Up next: its week by the calendar and Log it.
   await expect(card.locator('[data-plan-open="Half marathon"]')).toContainText("Cardio · 2 days · ~60 min");
   await expect(card.locator('[data-plan-open="Half marathon"] [data-plan-where]')).toHaveText("Week 1 · Easy run next");
   const row = page.locator('[data-up-next] [data-up-next-plan="Half marathon"]');
-  await expect(row).toContainText("Half marathon · 0 of 2 this week");
+  await expect(row).toContainText("Half marathon · Week 1");
   await expect(row.locator("[data-up-next-log]")).toBeVisible();
 
   // Edit plan opens the same setup, with the plan's days, workouts and End plan.
@@ -137,5 +137,5 @@ test("a Mobility plan on Every set starts each workout with holds for the whole 
   expect(mobility.log).toBe("sets");
   // 20 minutes: 20 holds of 45 s, one set each.
   expect(mobility.workouts.map((item: { exercises: unknown[] }) => item.exercises.length)).toEqual([20, 20]);
-  await expect(page.locator('[data-up-next] [data-up-next-plan="Mobility"]')).toContainText("Mobility · 0 of 2 this week");
+  await expect(page.locator('[data-up-next] [data-up-next-plan="Mobility"]')).toContainText("Mobility · Week 1");
 });
