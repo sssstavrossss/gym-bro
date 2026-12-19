@@ -693,6 +693,62 @@ it("a retry the server answers with an error still takes an entry deleted elsewh
   expect(keys()).toEqual([]);
 });
 
+/**
+ * The server does the next `call`. Then a load of today is asked, and the day pager moves on to
+ * tomorrow before it lands, so that load is dropped. Then the call's answer is lost.
+ */
+function droppedLoadThenLose(call: Call) {
+  const listsBefore = api.listLogEntries.mock.calls.length;
+  const release = slowNextList(async (made) => {
+    if (made !== call) return;
+    const dropped = loadDay(today);
+    await vi.waitFor(() => expect(api.listLogEntries).toHaveBeenCalledTimes(listsBefore + 1));
+    await loadDay(addDays(today, 1));
+    release();
+    await dropped;
+    fake.down = true;
+    connection.offline = true;
+    throw new ServerUnreachable();
+  });
+}
+
+it("lost-add-answer: an add made online whose answer was lost shows on Today when a dropped day load saw it", async () => {
+  await loadDay(today);
+  await loadToday();
+  droppedLoadThenLose("add");
+  await saveQuickAdd(input("shake"));
+
+  expect(keys()).toEqual(["shake"]);
+});
+
+it("lost-add-answer: a copy made online whose answer was lost shows on Today when a dropped day load saw it", async () => {
+  fake.rows.set("id-egg", seedRow("egg"));
+  await loadDay(today);
+  await loadToday();
+  droppedLoadThenLose("copy");
+  await copySelected([shown("egg")], today, { "id-egg": "copy" });
+
+  expect(keys()).toEqual(["copy", "egg"]);
+});
+
+it("lost-add-answer: deleting a queued add whose answer was lost after a dropped day load saw it deletes it on the server", async () => {
+  await loadDay(today);
+  await loadToday();
+  connection.offline = true;
+  await saveQuickAdd(input("shake"));
+  connection.offline = false;
+  droppedLoadThenLose("add");
+  await sendQueue();
+  fake.after = null;
+  await removeEntries([shown("shake")]); // still offline
+  backOnline();
+  await catchUp();
+  await settled();
+
+  expect(onServer("shake")).toBe(false);
+  expect(keys()).toEqual([]);
+});
+
 it("a change made while the queue is sending doesn't bring back an entry the queue just deleted", async () => {
   fake.rows.set("id-egg", seedRow("egg"));
   fake.rows.set("id-toast", seedRow("toast"));

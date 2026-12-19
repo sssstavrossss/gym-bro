@@ -355,16 +355,16 @@ async function orOffline<T>(job: Promise<T>, fallback: T): Promise<T> {
   }
 }
 
+/** The day as the server has it. The queue goes on top when it is shown (showCached), and only a shown day settles it. */
 async function fetchDay(date: string, zone: string): Promise<CachedDay> {
   const [list, targets, status] = await Promise.all([
     listLogEntries(date),
     orOffline(getTargets(date), { date, targets: viewed.date === date ? viewed.target : null, firstTargetDate: viewed.firstTargetDate }),
     orOffline(getDayStatus(date, zone), { localDate: date, complete: false, fasting: viewed.date === date && viewed.fasting }),
   ]);
-  settleOps(list.entries);
   return {
     date: list.localDate,
-    entries: withQueue(list.entries.map(fromResponse), list.localDate),
+    entries: list.entries.map(fromResponse),
     target: targets.targets,
     firstTargetDate: targets.firstTargetDate,
     complete: status.complete,
@@ -416,6 +416,8 @@ export async function loadDay(date: string): Promise<void> {
     const day = asked > lastPlanDate(today) ? lastPlanDate(today) : setupDate && asked < setupDate ? setupDate : asked;
     const snap = await fetchDay(day, zone);
     if (gen !== viewGeneration) return;
+    // Only now: a dropped load that settled would answer adds its rows never showed.
+    settleOps(snap.entries);
     viewed.setupDate = setupDate;
     viewed.today = today;
     if (week) viewed.loggedDates = week.loggedDates;
