@@ -1,19 +1,25 @@
+using System.Text.Json.Serialization;
+
 namespace GymBro.Api.Training;
 
 /// <summary>A done workout as the week totals read it. <see cref="Seconds"/> is start to end, null without both.</summary>
 public sealed record WeekWorkout(DateOnly Date, int? Seconds, decimal Sets, int Reps, decimal VolumeKg, decimal Metres);
 
 /// <summary>
-/// A plan's training days (0 = Monday), the day it began, the plan (for a Busy week's fewer days) and its kind (for
-/// the days around a race it waits). Several plans run at once, one per kind.
+/// A plan's training days (0 = Monday), the day it began, the plan (for a Busy week's fewer days), its kind (for the
+/// days around a race it waits) and, for one that ended, the day it ended (no day from then is one of its days).
+/// Several plans run at once, one per kind.
 /// </summary>
-public sealed record PlanDays(IReadOnlyList<int> Weekdays, DateOnly StartDate, Guid? Id = null, string? Kind = null);
+public sealed record PlanDays(IReadOnlyList<int> Weekdays, DateOnly StartDate, Guid? Id = null, string? Kind = null, DateOnly? EndedOn = null);
 
 /// <summary>
 /// One week, from <see cref="Start"/>: workouts done, the plan's days in it (null before a plan or with none), the
-/// workouts it needs to count, whether it has them (this week: so far), and its totals.
+/// workouts it needs to count, whether it has them (this week: so far), and its totals. <see cref="Plans"/> is each
+/// plan's own week (<see cref="PlanWeeks"/>), null in a week no plan ran.
 /// </summary>
-public sealed record TrainingWeek(DateOnly Start, int Workouts, int? Planned, int Needed, bool Met, decimal Sets, int Reps, decimal VolumeKg, decimal Metres, int Seconds);
+public sealed record TrainingWeek(
+    DateOnly Start, int Workouts, int? Planned, int Needed, bool Met, decimal Sets, int Reps, decimal VolumeKg, decimal Metres, int Seconds,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<PlanWeekLine>? Plans = null);
 
 /// <summary>
 /// Weeks on plan (<see cref="Kind"/> "plan"), or active weeks with no plan ("free"): how many weeks in a row counted,
@@ -106,17 +112,21 @@ public static class TrainingWeeks
     /// The plan's days in the week from <paramref name="start"/> on or after the plan began, leaving out the days life
     /// makes it wait, and no more than a Busy week keeps; null with no plan or before it.
     /// </summary>
-    public static int? Planned(DateOnly start, PlanDays? plan, TrainingNumbers numbers, LifeCalendar? life = null)
-    {
-        if (plan is null || start.AddDays(6) < plan.StartDate)
-        {
-            return null;
-        }
+    public static int? Planned(DateOnly start, PlanDays? plan, TrainingNumbers numbers, LifeCalendar? life = null) =>
+        plan is null || start.AddDays(6) < plan.StartDate ? null : PlannedDays(start, plan, numbers, life).Count;
 
+    /// <summary>
+    /// The plan's days in the week from <paramref name="start"/>, in order: its weekdays on or after it began and
+    /// before it ended, leaving out the days life makes it wait, and the first ones a Busy week keeps.
+    /// </summary>
+    public static IReadOnlyList<DateOnly> PlannedDays(DateOnly start, PlanDays plan, TrainingNumbers numbers, LifeCalendar? life = null)
+    {
         var days = plan.Weekdays.Distinct()
             .Select(weekday => start.AddDays((weekday - numbers.WeekStartsOn + 7) % 7))
-            .Count(day => day >= plan.StartDate && life?.Waits(day, plan.Kind) != true);
-        return life?.BusyDays(plan.Id, start) is { } busy ? Math.Min(days, busy) : days;
+            .Where(day => day >= plan.StartDate && (plan.EndedOn is not { } ended || day < ended) && life?.Waits(day, plan.Kind) != true)
+            .Order()
+            .ToList();
+        return life?.BusyDays(plan.Id, start) is { } busy && busy < days.Count ? days[..busy] : days;
     }
 
     /// <summary>Every active plan's days in the week, added up; null with no plan, or before any of them began.</summary>
