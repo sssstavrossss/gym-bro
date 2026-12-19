@@ -294,7 +294,7 @@ async function skip() {
       <p v-if="workout.active && !running && !session" class="t-capn c2 m0 indent">End the workout in progress to start this one.</p>
       <div class="row g8 nbtns indent">
         <span v-if="running" class="t-label c2" data-up-next-running>In progress</span>
-        <button v-else-if="session" type="button" class="btn sm t-label" :class="backDay ? 'secondary' : 'primary'" :aria-label="`Log ${next.workout.name}`" data-up-next-log @click="openSessionLog(plan.id, !!next.life?.bike)"><Icon name="check" :size="14" /> {{ backDay ? "Log anyway" : "Log it" }}</button>
+        <button v-else-if="session" type="button" class="btn sm t-label" :class="backDay ? 'secondary' : 'primary'" :aria-label="`${backDay ? 'Log anyway' : 'Log it'}, ${next.workout.name}`" data-up-next-log @click="openSessionLog(plan.id, !!next.life?.bike)"><Icon name="check" :size="14" /> {{ backDay ? "Log anyway" : "Log it" }}</button>
         <button v-else-if="!next.workout.exercises.length && !bare" type="button" class="btn sm primary t-label" :aria-label="`Add exercises to ${next.workout.name}`" data-up-next-fill @click="openPlanWorkout(next.workout.id)"><Icon name="plus" :size="14" /> Add exercises</button>
         <button v-else-if="!workout.active" type="button" class="btn sm t-label" :class="backDay ? 'secondary' : 'primary'" :aria-label="`${backDay ? 'Train anyway' : 'Start'} ${next.workout.name}`" data-up-next-start @click="start"><Icon name="play" :size="14" /> {{ backDay ? "Train anyway" : "Start" }}</button>
         <button v-if="offer && !running" type="button" class="btn sm secondary t-label" :disabled="plans.saving" data-go-lighter @click="goLighter(next.position)"><Icon name="feather" :size="14" /> Go lighter</button>

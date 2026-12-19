@@ -26,6 +26,7 @@ Every rule below serves these three. A new screen or control is checked against 
 - **Every tap target is at least 44px** (`--control-hit`). A small control gets there with a 44px hit area around its 30px face, never by drawing the face bigger. The first Home add pill did that: its face was 34px with 18px icons, and it looked heavier than every button around it.
 - **A small control beside a card title** is centred on the title and overhangs the title row, so the row stays as tall as the title (see `.chead`).
 - Sheets close with an ×. Actions use the shared icon set (`Icon`), not new drawings.
+- **A button's `aria-label` starts with the words on it**, then adds what it acts on: "Log it, Long run" or "Start Upper A", not "Log Long run". Someone using voice control says what they see, and axe flags a mismatch (`label-content-name-mismatch`).
 
 ## Nothing jumps
 

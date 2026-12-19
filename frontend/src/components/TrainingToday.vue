@@ -144,7 +144,7 @@ function start(item: PlanToday) {
           <span class="t-capn c2">{{ item.session ? `${sessionLine(item.next.workout)}${lifeTag(item.next)}` : emptyScratch(item.kind, item.next.workout) ? usualLine(item.next.workout) : `${workoutLine(item.next.workout)}${lifeTag(item.next)}` }}</span>
           <span class="t-capn c2">{{ several ? `${item.name} · ` : "" }}{{ item.place }}</span>
         </span>
-        <button v-if="item.session" type="button" class="btn sm primary t-label" :aria-label="`Log ${item.next.workout.name}`" data-today-log @click="start(item)"><Icon name="check" :size="14" /> Log it</button>
+        <button v-if="item.session" type="button" class="btn sm primary t-label" :aria-label="`Log it, ${item.next.workout.name}`" data-today-log @click="start(item)"><Icon name="check" :size="14" /> Log it</button>
         <button v-else-if="!item.next.workout.exercises.length && !emptyScratch(item.kind, item.next.workout)" type="button" class="btn sm primary t-label" :aria-label="`Add exercises to ${item.next.workout.name}`" @click="openPlanWorkout(item.next.workout.id)"><Icon name="plus" :size="14" /> Add</button>
         <button v-else type="button" class="btn sm primary t-label" :aria-label="`Start ${item.next.workout.name}`" @click="start(item)"><Icon name="play" :size="14" /> Start</button>
       </template>
