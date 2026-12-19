@@ -24,10 +24,10 @@ The tool is TLA+ with the TLC model checker. The question is about the order of 
 
 ## Does your change touch the verified code?
 
-The model was last confirmed against the code at the **sync commit `6393476`** (2026-12-19). To see what has changed since then, committed or not:
+The model was last confirmed against the code at the **sync commit `3a4c9e1`** (2026-12-19). To see what has changed since then, committed or not:
 
 ```sh
-git diff --stat 6393476 -- frontend/src/lib/outbox.ts frontend/src/state/outbox.ts frontend/src/state/log.ts frontend/src/state/connection.ts frontend/src/state/sync.ts frontend/src/api.ts backend/GymBro.Api/Endpoints/LogEntryEndpoints.cs
+git diff --stat 3a4c9e1 -- frontend/src/lib/outbox.ts frontend/src/state/outbox.ts frontend/src/state/log.ts frontend/src/state/connection.ts frontend/src/state/sync.ts frontend/src/api.ts backend/GymBro.Api/Endpoints/LogEntryEndpoints.cs
 ```
 
 Any change to a function in the coverage record below means the model needs another look. Changes elsewhere in `state/log.ts` (totals, targets, the day cache) and in `api.ts` (everything but `cachedJson` and `listLogEntries`) do not.
