@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from "vue";
 import Bar from "./Bar.vue";
+import BehindRing from "./BehindRing.vue";
 import BottomSheet from "./BottomSheet.vue";
 import Icon from "./Icon.vue";
 import InfoTip from "./InfoTip.vue";
@@ -391,7 +392,10 @@ async function answerWith(value: AnswerValue) {
         <p v-if="withText" class="t-capn c3 m0 withline" data-review-with>{{ withText }}</p>
         <div class="col well mwell">
           <div v-for="item in muscles" :key="item.muscle" class="col g2" :data-review-muscle="item.muscle">
-            <div class="row g8 wline"><span class="t-label grow">{{ item.label }}</span><span class="t-capn num" :class="item.under ? 'c1' : 'c2'">{{ item.value }}</span></div>
+            <div class="row g8 wline">
+              <span class="t-label grow">{{ item.label }}<span v-if="item.behind" class="t-capn c2 rtag" data-review-behind><BehindRing class="rring" />left behind</span></span>
+              <span class="t-capn num" :class="item.under ? 'c1' : 'c2'">{{ item.value }}</span>
+            </div>
             <div class="mbar">
               <Bar :pct="item.pct" :hit="item.hit" />
               <span class="aimband" aria-hidden="true" :style="{ left: `${band.left * 100}%`, width: `${band.width * 100}%` }" />
@@ -488,6 +492,9 @@ html.dt-xl .lname { white-space: normal; }
 .row.wline { flex-wrap: nowrap; align-items: baseline; }
 html.dt-xl .row.wline { flex-wrap: wrap; }
 .mbar { position: relative; }
+/* Under the aim block after block (docs/training.md → Muscles left behind): the ring and its words by the name. */
+.rtag { white-space: nowrap; margin-left: var(--space-xs); }
+.rring { margin-right: 4px; vertical-align: 0; }
 .aimband { position: absolute; top: calc(-1 * var(--space-2xs)); bottom: calc(-1 * var(--space-2xs)); border-left: 1px solid var(--text-tertiary); border-right: 1px solid var(--text-tertiary); pointer-events: none; }
 .brow { min-height: var(--control-hit); gap: var(--space-s); flex-wrap: nowrap; align-items: center; }
 .bk { flex: none; width: 4.6em; }

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import BehindRing from "./BehindRing.vue";
 import ChartCard, { type ChartStat } from "./ChartCard.vue";
 import Icon from "./Icon.vue";
 import InfoTip from "./InfoTip.vue";
@@ -9,6 +10,7 @@ import SeriesChart from "./SeriesChart.vue";
 import StripRow from "./StripRow.vue";
 import WeekBarsChart from "./WeekBarsChart.vue";
 import { ApiError, getTrainingNumbers, type TrainingNumbersResponse } from "../api";
+import { RING_INFO, rowIdOf } from "../lib/behind";
 import { followPage, visiblePages } from "../lib/cardPages";
 import { addDays, dayMonth, diffDays, weekdayShort } from "../lib/dates";
 import { muscleLabel } from "../lib/exercises";
@@ -21,8 +23,8 @@ import { foldCut, liftingPlans, planBands, STRIP_INFO, type StripSeg } from "../
 import { linesRoom } from "../lib/planLines";
 import type { StripShape } from "../lib/progressWindow";
 import {
-  axisText, cardDays, hasData, lineEdges, seriesStrip, TRAINING_INFO, TRAINING_PAGES, TRAINING_TITLES, weekStrip, weekWords, type CardDay,
-  type TrainingPage,
+  axisText, cardDays, hasData, lineEdges, seriesStrip, trainedDay as trained, TRAINING_INFO, TRAINING_PAGES, TRAINING_TITLES, weekStrip, weekWords,
+  type CardDay, type TrainingPage,
 } from "../lib/trainingCard";
 import { NUMBERS, weekStart } from "../lib/trainingNumbers";
 import {
@@ -33,6 +35,7 @@ import {
 import { useChartHold } from "../lib/useChartHold";
 import { useChartWindow } from "../lib/useChartWindow";
 import { usePlanStrip } from "../lib/usePlanStrip";
+import { behindMuscles, keepNumbers } from "../state/behind";
 import { cardPages, pageOrder } from "../state/cardPages";
 import { connection } from "../state/connection";
 import { life, loadLife } from "../state/life";
@@ -89,8 +92,7 @@ const failed = ref(false);
 const had = ref(read(hasKey) === "1");
 const card = ref<{ go: (index: number, behavior?: ScrollBehavior) => void } | null>(null);
 
-/** A day the ranges count: a lift or a run (the API's VO2 max is on run days). 14 days or more without one fold. */
-const trained = (day: CardDay) => Object.keys(day.lifts).length > 0 || !!day.vo2;
+// A day the ranges count is a lift or a run (lib/trainingCard.ts `trainedDay`). 14 days or more without one fold.
 const raw = computed(() => (data.value ? cardDays(data.value) : []));
 const folded = computed(() => {
   const n = COUNTS[range.value];
@@ -135,6 +137,7 @@ async function load() {
     const next = await getTrainingNumbers("all");
     if (id !== requestId) return;
     data.value = next;
+    keepNumbers(next);
     had.value = next.earliest != null;
     write(hasKey, had.value ? "1" : null);
   } catch (error) {
@@ -260,6 +263,8 @@ const toDay = computed(() => (today.value && shown.value === weekStart(today.val
 const tiles = computed(() => weekTiles(data.value?.weeks ?? [], shown.value, usual.value, toDay.value != null));
 const usualCount = computed(() => usual.value.length);
 const grid = computed(() => muscleGrid(data.value?.weeks ?? [], shown.value, folded.value.folds));
+/** A ring by a muscle left behind lately (docs/training.md → Muscles left behind), in a column kept for it. */
+const ringed = computed(() => NUMBERS.card.week.gridRows.map((muscles) => behindMuscles.value.includes(rowIdOf(muscles) ?? "")));
 const gridTemplate = computed(() => grid.value.cols.map((col) => (col.kind === "gap" ? "14px" : "minmax(0, 1fr)")).join(" "));
 const tileAxis = (value: number) => axisText(tile.value, value);
 /**
@@ -396,7 +401,7 @@ onBeforeUnmount(() => {
       </button>
     </template>
     <template #info="{ page: item }">
-      <InfoTip :label="`About ${TRAINING_TITLES[item]}`">{{ TRAINING_INFO[item] }}{{ bands.length ? ` ${STRIP_INFO}` : "" }}</InfoTip>
+      <InfoTip :label="`About ${TRAINING_TITLES[item]}`">{{ TRAINING_INFO[item] }}{{ bands.length ? ` ${STRIP_INFO}` : "" }}{{ item === "week" && behindMuscles.length ? ` ${RING_INFO}` : "" }}</InfoTip>
     </template>
 
     <template #top="{ page: item }">
@@ -507,8 +512,9 @@ onBeforeUnmount(() => {
           <span class="t-capn c2 grow">Sets per muscle · {{ grid.cols.length > 1 ? `${NUMBERS.card.week.gridWeeks} weeks` : "this week" }}</span>
           <span class="t-capn c3 days">days</span>
         </div>
-        <div v-for="row in grid.rows" :key="row.name" class="grow-row row" :data-grid-row="row.name">
+        <div v-for="(row, at) in grid.rows" :key="row.name" class="grow-row row" :data-grid-row="row.name" :data-behind="ringed[at] ? 'yes' : undefined">
           <span class="t-capn gname">{{ row.name }}</span>
+          <span class="gmark"><template v-if="ringed[at]"><BehindRing /><span class="sr-only">, left behind</span></template></span>
           <span class="cells" :style="{ gridTemplateColumns: gridTemplate }">
             <template v-for="(sets, index) in row.cells" :key="index">
               <i v-if="sets != null" :class="heatOf(sets)" :title="`${sets} sets`" />
@@ -519,6 +525,7 @@ onBeforeUnmount(() => {
         </div>
         <div class="row gfoot">
           <span class="gname" />
+          <span class="gmark" />
           <span class="cells labels" :style="{ gridTemplateColumns: gridTemplate }">
             <span v-for="(col, index) in grid.cols" :key="index" class="t-capn c3">{{ col.kind === "gap" ? col.short : index === 0 || index === grid.cols.length - 1 ? dayMonth(col.start) : "" }}</span>
           </span>
@@ -581,6 +588,8 @@ onBeforeUnmount(() => {
 .ghead { align-items: baseline; gap: var(--space-s); margin-bottom: 2px; }
 .grow-row { align-items: center; gap: var(--space-s); flex-wrap: nowrap; }
 .gname { width: 72px; flex: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* The ring's column, kept on every row so a ring coming or going moves nothing. */
+.gmark { width: 8px; flex: none; display: flex; margin-left: calc(-1 * var(--space-xs)); }
 .cells { flex: 1; display: grid; gap: 3px; min-width: 0; }
 .cells i { height: 13px; border-radius: 3px; display: block; }
 .cells i.gapcell { border-inline: 1px dashed color-mix(in srgb, var(--text-tertiary) 60%, transparent); border-radius: 0; height: 17px; margin-block: -2px; }
