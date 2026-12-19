@@ -37,7 +37,10 @@ export const outbox = reactive({
 
 let account = "";
 
-/** Server ids the queued adds got, by local id, for an undo of a delete made before the id came back. */
+/**
+ * Server ids by local id: what the queued adds got, and every keyed row a day load brought. Lets an undo of a delete
+ * made before the id came back find the entry, and keeps an add the server already has from being queued again.
+ */
 const serverIds = new Map<string, string>();
 
 function storageKey(): string {
@@ -82,12 +85,11 @@ export function serverIdOf(id: string): string {
   return serverIds.get(id) ?? id;
 }
 
-/** A day's rows came back: adds the server already has (an answer lost, or still on its way) are answered. */
+/** A day's rows came back: their server ids are kept, and adds the server already has (an answer lost, or still on its way) are answered. */
 export function settleOps(rows: readonly QueuedRow[]): void {
+  for (const row of rows) serverIds.set(localId(row.idempotencyKey), row.id);
   const answered = rows.filter((row) => outbox.ops.some((op) => isCreate(op) && op.key === row.idempotencyKey));
-  if (!answered.length) return;
-  for (const row of answered) serverIds.set(localId(row.idempotencyKey), row.id);
-  setOps(settle(outbox.ops, answered));
+  if (answered.length) setOps(settle(outbox.ops, answered));
 }
 
 export function hasSendable(): boolean {

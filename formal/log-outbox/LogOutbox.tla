@@ -50,9 +50,10 @@ VARIABLES
     acts,     \* ghost: user actions so far
     drops,    \* ghost: requests or answers lost so far
     renamed,  \* S: serverIds, the keys whose local id now has a server id
-    kept      \* frontend/src/api.ts cachedJson: the rows the last answered day load returned
+    kept,     \* frontend/src/api.ts cachedJson: the rows the last answered day load returned
+    direct    \* L: the key of an add saveQuickAdd sent itself, done by the server, its answer not back yet
 
-vars == <<srv, ops, online, sending, fly, rows, undos, want, told, used, acts, drops, renamed, kept>>
+vars == <<srv, ops, online, sending, fly, rows, undos, want, told, used, acts, drops, renamed, kept, direct>>
 
 (* One queued op (F: OutboxOp). `cur` is object identity: TRUE only on the *)
 (* object sendOne is awaiting. A new object, from a spread like            *)
@@ -155,6 +156,7 @@ Init ==
     /\ drops = 0
     /\ renamed = {}
     /\ kept = {Id(e, FALSE) : e \in Olds}
+    /\ direct = {}
 
 (***************************************************************************)
 (* The user. Every change goes through the queue (L: queueing() is true,   *)
@@ -170,7 +172,7 @@ YouAdd(k) ==
     /\ want' = [want EXCEPT ![k] = [on |-> TRUE, val |-> v0]]
     /\ used' = used \cup {k}
     /\ acts' = acts + 1
-    /\ UNCHANGED <<srv, online, sending, fly, undos, told, drops, renamed, kept>>
+    /\ UNCHANGED <<srv, online, sending, fly, undos, told, drops, renamed, kept, direct>>
 
 (* L: updateFoodAmount/updateQuickAdd -> patchOrQueue -> queueChange -> F: queuePatch. *)
 YouEdit(r, v) ==
@@ -180,7 +182,7 @@ YouEdit(r, v) ==
     /\ ops' = QueuePatch(ops, r, v)
     /\ want' = [want EXCEPT ![r.ent] = [on |-> TRUE, val |-> v]]
     /\ acts' = acts + 1
-    /\ UNCHANGED <<srv, online, sending, fly, rows, undos, told, used, drops, renamed, kept>>
+    /\ UNCHANGED <<srv, online, sending, fly, rows, undos, told, used, drops, renamed, kept, direct>>
 
 (* L: removeEntries -> dropEntries -> queueRemoval -> F: queueDelete.  *)
 (* An entry whose add never went out leaves the queue with its ops. Any *)
@@ -199,7 +201,7 @@ YouDelete(r) ==
     /\ rows' = rows \ {r}
     /\ want' = [want EXCEPT ![r.ent].on = FALSE]
     /\ acts' = acts + 1
-    /\ UNCHANGED <<srv, online, sending, fly, told, used, drops, renamed, kept>>
+    /\ UNCHANGED <<srv, online, sending, fly, told, used, drops, renamed, kept, direct>>
 
 (* L: undoDeletes -> putBack, item.queued -> F: queueRestore; place(entry), *)
 (* with the entry's id through S: serverIdOf.                               *)
@@ -212,7 +214,7 @@ YouUndo(u) ==
     /\ want' = [want EXCEPT ![u.ent] = [on |-> TRUE, val |-> u.val]]
     /\ undos' = undos \ {u}
     /\ acts' = acts + 1
-    /\ UNCHANGED <<srv, online, sending, fly, told, used, drops, renamed, kept>>
+    /\ UNCHANGED <<srv, online, sending, fly, told, used, drops, renamed, kept, direct>>
 
 (* L: loadToday/fetchDay online: S: settleOps, then withQueue (F: settle, overlay). *)
 (* The list can come back while an add is on its way: settle takes the add off   *)
@@ -223,33 +225,34 @@ DayLoads ==
            s == SettleAll(ops, ks) IN
        /\ ops' = s
        /\ rows' = Overlay(LiveRows, s)
-       /\ renamed' = renamed \cup ks
+       \* S: settleOps keeps the server id of every keyed row the load brought.
+       /\ renamed' = renamed \cup {k \in Keys : srv[k].live}
        \* Only kept-list reads it back, so other configs don't count it as state.
        /\ kept' = IF "kept-list" \in Races THEN LiveRows ELSE kept
-    /\ UNCHANGED <<srv, online, sending, fly, undos, want, told, used, acts, drops>>
+    /\ UNCHANGED <<srv, online, sending, fly, undos, want, told, used, acts, drops, direct>>
 
 (* L: loadToday's catch, with no kept list: withQueue on the rows already shown (local ones dropped first). *)
 DayLoadFails ==
     /\ ~online
     /\ (\E r \in rows : Stale(r)) => "stale-local-id" \in Races
     /\ rows' = Overlay({r \in rows : ~r.loc}, ops)
-    /\ UNCHANGED <<srv, ops, online, sending, fly, undos, want, told, used, acts, drops, renamed, kept>>
+    /\ UNCHANGED <<srv, ops, online, sending, fly, undos, want, told, used, acts, drops, renamed, kept, direct>>
 
 (***************************************************************************)
 (* The network and the sender.                                             *)
 (***************************************************************************)
 
 ServerAnswersAgain == ~online /\ online' = TRUE
-    /\ UNCHANGED <<srv, ops, sending, fly, rows, undos, want, told, used, acts, drops, renamed, kept>>
+    /\ UNCHANGED <<srv, ops, sending, fly, rows, undos, want, told, used, acts, drops, renamed, kept, direct>>
 ConnectionDrops == online /\ online' = FALSE
-    /\ UNCHANGED <<srv, ops, sending, fly, rows, undos, want, told, used, acts, drops, renamed, kept>>
+    /\ UNCHANGED <<srv, ops, sending, fly, rows, undos, want, told, used, acts, drops, renamed, kept, direct>>
 
 (* S: sendQueued; with the lock, outbox.ops = read() (fresh objects). *)
 SendStarts ==
     /\ online /\ ~sending /\ fly.st = "idle" /\ HasSendable(ops)
     /\ sending' = TRUE
     /\ ops' = Fresh(ops)
-    /\ UNCHANGED <<srv, online, fly, rows, undos, want, told, used, acts, drops, renamed, kept>>
+    /\ UNCHANGED <<srv, online, fly, rows, undos, want, told, used, acts, drops, renamed, kept, direct>>
 
 (* S: sendAll -> markSent for a create -> sendOne(nextToSend(outbox.ops)). *)
 SendPicks ==
@@ -257,13 +260,13 @@ SendPicks ==
     /\ LET i == NextAt(ops) IN
        /\ ops' = [ops EXCEPT ![i].cur = TRUE, ![i].sent = TRUE]
        /\ fly' = [st |-> "req", op |-> [ops[i] EXCEPT !.cur = TRUE, !.sent = TRUE], gone |-> FALSE, ok |-> FALSE]
-    /\ UNCHANGED <<srv, online, sending, rows, undos, want, told, used, acts, drops, renamed, kept>>
+    /\ UNCHANGED <<srv, online, sending, rows, undos, want, told, used, acts, drops, renamed, kept, direct>>
 
 (* S: sendAll's loop ends: nothing left that can go. *)
 SendEnds ==
     /\ sending /\ fly.st = "idle" /\ ~HasSendable(ops)
     /\ sending' = FALSE
-    /\ UNCHANGED <<srv, ops, online, fly, rows, undos, want, told, used, acts, drops, renamed, kept>>
+    /\ UNCHANGED <<srv, ops, online, fly, rows, undos, want, told, used, acts, drops, renamed, kept, direct>>
 
 (* B: the server handles the request. *)
 ServerTakes ==
@@ -289,7 +292,7 @@ ServerTakes ==
                  \* Restore: any row of the caller, deleted or not
                  /\ srv' = IF srv[x].made THEN [srv EXCEPT ![x].live = TRUE] ELSE srv
                  /\ fly' = [fly EXCEPT !.st = "resp", !.ok = srv[x].made]
-    /\ UNCHANGED <<ops, online, sending, rows, undos, want, told, used, acts, drops, renamed, kept>>
+    /\ UNCHANGED <<ops, online, sending, rows, undos, want, told, used, acts, drops, renamed, kept, direct>>
 
 (* S: the request or its answer is lost: sendAll stops (result.stopped), *)
 (* the op stays queued, and connection marks the app offline.            *)
@@ -301,7 +304,7 @@ AnswerLost ==
     /\ sending' = FALSE
     /\ online' = FALSE
     /\ drops' = drops + 1
-    /\ UNCHANGED <<srv, rows, want, told, used, acts, renamed, kept>>
+    /\ UNCHANGED <<srv, rows, want, told, used, acts, renamed, kept, direct>>
 
 (* S: the answer arrives: finishCreate for a create; for a change, the op *)
 (* object leaves the queue (an op merged into since stays and goes again). *)
@@ -323,23 +326,35 @@ AnswerArrives ==
             /\ renamed' = renamed
     /\ fly' = IdleFly
     /\ undos' = {[u EXCEPT !.undo = Fresh(u.undo)] : u \in undos}
-    /\ UNCHANGED <<srv, online, sending, rows, want, used, acts, drops, kept>>
+    /\ UNCHANGED <<srv, online, sending, rows, want, used, acts, drops, kept, direct>>
 
 (* L: saveQuickAdd's direct call (online, nothing queued). The server makes  *)
-(* the entry and its answer is lost (ServerUnreachable, a 5xx), so the catch *)
-(* queues it with queueAdd(input, true): sent, as the server may have it.    *)
-(* A request lost before the server is the queued add's first send failing. *)
-YouAddDirectLost(k) ==
+(* the entry; the phone awaits its answer. A request lost before the server  *)
+(* is the queued add's first send failing.                                    *)
+YouAddDirect(k) ==
     /\ acts < MaxActs /\ k \in Keys \ used /\ ~Queueing /\ fly.st = "idle" /\ drops < MaxDrops
+    /\ direct = {}
     /\ srv' = [srv EXCEPT ![k] = [made |-> TRUE, live |-> TRUE, val |-> v0]]
-    /\ ops' = Append(ops, [NewOp("add", k, TRUE, v0) EXCEPT !.sent = TRUE])
-    /\ rows' = rows \cup {Id(k, TRUE)}
     /\ want' = [want EXCEPT ![k] = [on |-> TRUE, val |-> v0]]
     /\ used' = used \cup {k}
     /\ acts' = acts + 1
+    /\ direct' = {k}
+    /\ UNCHANGED <<ops, online, sending, fly, rows, undos, told, drops, renamed, kept>>
+
+(* L: the answer to that call is lost (ServerUnreachable, a 5xx). The catch  *)
+(* calls queueAdd(input, true): queued as sent, as the server may have it,   *)
+(* unless a day load during the call brought it (S: serverIdOf knows it),    *)
+(* so the screen shows it already and nothing is queued.                     *)
+DirectAnswerLost ==
+    /\ direct # {}
+    /\ LET k == CHOOSE k \in direct : TRUE IN
+       IF k \in renamed THEN UNCHANGED <<ops, rows>>
+       ELSE /\ ops' = Append(ops, [NewOp("add", k, TRUE, v0) EXCEPT !.sent = TRUE])
+            /\ rows' = rows \cup {Id(k, TRUE)}
     /\ drops' = drops + 1
     /\ online' = FALSE
-    /\ UNCHANGED <<sending, fly, undos, told, renamed, kept>>
+    /\ direct' = {}
+    /\ UNCHANGED <<srv, sending, fly, undos, want, told, used, acts, renamed, kept>>
 
 (* L: loadToday/fetchDay offline, when cachedJson has a kept list: the       *)
 (* success path runs on the rows of the last answered load (S: settleOps,   *)
@@ -351,18 +366,19 @@ DayLoadsKept ==
            s == SettleAll(ops, ks) IN
        /\ ops' = s
        /\ rows' = Overlay(kept, s)
-       /\ renamed' = renamed \cup ks
-    /\ UNCHANGED <<srv, online, sending, fly, undos, want, told, used, acts, drops, kept>>
+       /\ renamed' = renamed \cup {k \in Keys : Id(k, FALSE) \in kept}
+    /\ UNCHANGED <<srv, online, sending, fly, undos, want, told, used, acts, drops, kept, direct>>
 
 (* Named so TLC reports each step by its action, not as "Next". *)
 YouAddOne == \E k \in Keys : YouAdd(k)
-YouAddDirectLostOne == \E k \in Keys : YouAddDirectLost(k)
+YouAddDirectOne == \E k \in Keys : YouAddDirect(k)
 YouEditOne == \E r \in rows, v \in Vals : YouEdit(r, v)
 YouDeleteOne == \E r \in rows : YouDelete(r)
 YouUndoOne == \E u \in undos : YouUndo(u)
 
 Next ==
-    \/ YouAddOne \/ YouAddDirectLostOne \/ YouEditOne \/ YouDeleteOne \/ YouUndoOne
+    \/ YouAddOne \/ YouAddDirectOne \/ YouEditOne \/ YouDeleteOne \/ YouUndoOne
+    \/ DirectAnswerLost
     \/ DayLoads \/ DayLoadFails \/ DayLoadsKept
     \/ ServerAnswersAgain \/ ConnectionDrops
     \/ SendStarts \/ SendPicks \/ SendEnds
@@ -387,9 +403,10 @@ ServerMatches ==
 (* Nothing waits forever: when nothing more can be sent, the queue is empty. *)
 NothingStuck == (fly.st = "idle" /\ ~HasSendable(ops)) => ops = <<>>
 
-(* The day on screen shows exactly the entries the user expects. *)
+(* The day on screen shows exactly the entries the user expects. An add    *)
+(* whose direct call is still waiting for its answer is excused.            *)
 ScreenMatches ==
-    \A x \in X \ told : want[x].on <=> \E l \in BOOLEAN : Id(x, l) \in rows
+    \A x \in X \ (told \cup direct) : want[x].on <=> \E l \in BOOLEAN : Id(x, l) \in rows
 
 (* No entry shows twice (once local, once by its server id). *)
 OneRowEach == \A x \in X : ~(Id(x, TRUE) \in rows /\ Id(x, FALSE) \in rows)

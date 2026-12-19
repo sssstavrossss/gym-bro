@@ -483,6 +483,9 @@ function queueAdd(input: NewEntry, sent = false): SaveResult {
   // Sent later, so "now" is stamped here, not when the server finally gets it.
   const time = input.time ?? timeInZone(input.timeZone);
   const entry = localEntry(input, time);
+  // A day load during the lost call already brought the entry: it is on screen under its server id.
+  const known = serverIdOf(entry.id);
+  if (known !== entry.id) return { ok: true, entry: { ...entry, id: known, queued: undefined } };
   const body: LogCreateBody = {
     idempotencyKey: input.idempotencyKey,
     localDate: input.localDate,
@@ -748,17 +751,25 @@ function deletedToast(items: Removal[]): void {
 function queueCopies(entries: LogEntry[], localDate: string, keys: Record<string, string>, sent = false): { ok: true; copies: LogEntry[] } {
   const zone = deviceTimeZone();
   const copies: LogEntry[] = [];
+  const queued: LogEntry[] = [];
   let ops = outbox.ops;
   for (const entry of entries) {
     const key = keys[entry.id] ?? crypto.randomUUID();
     const copy: LogEntry = { ...entry, id: localId(key), idempotencyKey: key, localDate, timeZone: zone, queued: "waiting", queuedNote: undefined };
+    // A day load during the lost call already brought this copy, as in queueAdd.
+    const known = serverIdOf(copy.id);
+    if (known !== copy.id) {
+      copies.push({ ...copy, id: known, queued: undefined });
+      continue;
+    }
     const op = copyOp(ops, entry.id, key, localDate, zone, copy);
     if (!op) continue;
     ops = queueCreate(ops, sent ? { ...op, sent: true } : op);
     copies.push(copy);
+    queued.push(copy);
   }
   setOps(ops);
-  for (const copy of copies) place(copy);
+  for (const copy of queued) place(copy);
   sendSoon();
   return { ok: true, copies };
 }
@@ -849,8 +860,8 @@ async function reloadShown(): Promise<void> {
 /** Sends what the phone queued, then shows the server's numbers. */
 export async function sendQueue(): Promise<void> {
   const result = await sendQueued({ created: followId });
-  // No answer, so nothing changed on the server. Offline, a day load would show the list kept from before.
-  if (!result.answered) return;
+  // Offline with no answer, nothing changed on the server, and a day load would only bring the list kept from before.
+  if (!result.answered && connection.offline) return;
   await reloadShown();
   const text = sentToast(result);
   if (text) toast(text, undefined, { error: result.failed > 0 || result.dropped.length > 0 });

@@ -24,7 +24,8 @@ export const step = (action, from, to) => {
   const x = changed(from.want, to.want);
   switch (a) {
     case "YouAdd": return `you add ${name(x)}`;
-    case "YouAddDirectLost": return `you add ${name(x)} online; the server saves it, its answer is lost`;
+    case "YouAddDirect": return `you add ${name(x)} online; the server saves it, its answer is on its way`;
+    case "DirectAnswerLost": return `the answer to that add is lost${JSON.stringify(to.ops) === JSON.stringify(from.ops) ? " (a day load already showed the entry, so nothing is queued)" : "; the phone queues it as sent"}`;
     case "YouEdit": return `you edit ${name(x)} to ${to.want[x].val}`;
     case "YouDelete": return `you delete ${name(x)}`;
     case "YouUndo": return `you tap Undo on ${name(x)}`;
