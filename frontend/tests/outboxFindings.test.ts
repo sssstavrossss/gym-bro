@@ -59,7 +59,7 @@ vi.mock("../src/api", async (importOriginal) => ({
 
 const { ApiError, ServerUnreachable } = await import("../src/api");
 const { addDays, todayIso } = await import("../src/lib/dates");
-const { catchUp, copySelected, loadDay, loadToday, log, moveSelected, removeEntries, saveQuickAdd, sendQueue, undoMove, updateQuickAdd, viewed } = await import("../src/state/log");
+const { catchUp, copySelected, forgetDays, loadDay, loadToday, log, moveSelected, removeEntries, saveQuickAdd, sendQueue, undoMove, updateQuickAdd, viewed } = await import("../src/state/log");
 const { connection } = await import("../src/state/connection");
 const { outbox, setOps, useOutboxAccount } = await import("../src/state/outbox");
 const { ui, clearToasts } = await import("../src/ui");
@@ -286,7 +286,9 @@ beforeEach(() => {
   log.date = today;
 });
 
-afterEach(() => {
+afterEach(async () => {
+  await settled(); // prefetches still on their way land before the days are dropped
+  forgetDays();
   useOutboxAccount("");
   setOps([]);
   log.entries = [];
@@ -749,6 +751,116 @@ it("lost-add-answer: deleting a queued add whose answer was lost after a dropped
   expect(keys()).toEqual([]);
 });
 
+/** Swipes the day pager to `date`, which a prefetch put in the cache. Its fresh list waits until the returned function runs. */
+function swipeToCached(date: string): () => Promise<void> {
+  const release = holdNext("list");
+  const opening = loadDay(date);
+  return async () => {
+    release();
+    await opening;
+  };
+}
+
+/** A queued add of the shake goes out, and the server's answer waits until the returned function runs. */
+async function sendShakeHeld(): Promise<() => Promise<void>> {
+  connection.offline = true;
+  await saveQuickAdd(input("shake"));
+  connection.offline = false;
+  const release = holdNext("add");
+  const sending = sendQueue();
+  await vi.waitFor(() => expect(api.addLogEntry).toHaveBeenCalled());
+  return async () => {
+    release();
+    await sending;
+    await settled();
+  };
+}
+
+it("an entry deleted while its add was on its way stays off a day shown from the cache", async () => {
+  await loadToday();
+  const answer = await sendShakeHeld();
+  await removeEntries([shown("shake")]);
+  await loadDay(addDays(today, -1)); // prefetches today
+  await settled();
+  const land = swipeToCached(today);
+  const onSwipe = { open: viewedKeys(), today: keys() };
+  await land();
+  await answer();
+
+  expect(onSwipe).toEqual({ open: [], today: [] });
+});
+
+it("an entry edited while its add was on its way shows the edit on a day shown from the cache", async () => {
+  await loadToday();
+  const answer = await sendShakeHeld();
+  await updateQuickAdd(shown("shake").id, quick(120));
+  await loadDay(addDays(today, -1));
+  await settled();
+  const land = swipeToCached(today);
+  const onSwipe = { open: viewed.entries.map((entry) => entry.kcal), today: log.entries.map((entry) => entry.kcal) };
+  await land();
+  await answer();
+
+  expect(onSwipe).toEqual({ open: [120], today: [120] });
+});
+
+it("Undo of that delete shows the entry once on a day shown from the cache", async () => {
+  await loadToday();
+  const answer = await sendShakeHeld();
+  await removeEntries([shown("shake")]);
+  await loadDay(addDays(today, -1));
+  await settled();
+  const land = swipeToCached(today);
+  tapUndo();
+  await settled();
+  const afterUndo = { open: viewedKeys(), today: keys() };
+  await land();
+  await answer();
+
+  expect(afterUndo).toEqual({ open: ["shake"], today: ["shake"] });
+});
+
+it("an undone Move to stays off its target day shown from the cache", async () => {
+  fake.rows.set("id-egg", seedRow("egg"));
+  const target = addDays(today, 2);
+  await loadToday();
+  connection.offline = true;
+  const moved = await moveSelected([shown("egg")], target, { "id-egg": "moved" });
+  if (!moved.ok) throw new Error(moved.message);
+  connection.offline = false;
+  const release = holdNext("copy");
+  const sending = sendQueue();
+  await vi.waitFor(() => expect(api.copyLogEntries).toHaveBeenCalled());
+  await undoMove(moved.move); // the toast's Undo, while the copy is on its way
+  await settled();
+  await loadDay(addDays(today, 1)); // prefetches the target day
+  await settled();
+  const land = swipeToCached(target);
+  const onSwipe = viewedKeys();
+  await land();
+  release();
+  await sending;
+  await settled();
+
+  expect(onSwipe).toEqual([]);
+});
+
+it("a queued add stays queued when its day shows again from the cache", async () => {
+  await loadDay(today);
+  await loadToday();
+  connection.offline = true;
+  fake.down = true;
+  await saveQuickAdd(input("shake")); // the open day is kept with the shake under its local id
+  await loadDay(addDays(today, 1));
+  await loadDay(today);
+  backOnline();
+  await catchUp();
+  await settled();
+
+  expect(onServer("shake")).toBe(true);
+  expect(keys()).toEqual(["shake"]);
+});
+
 it("a change made while the queue is sending doesn't bring back an entry the queue just deleted", async () => {
   fake.rows.set("id-egg", seedRow("egg"));
   fake.rows.set("id-toast", seedRow("toast"));
@@ -885,6 +997,23 @@ it.fails("stale-local-id: Undo of a Move to whose queued copy was sent since lea
 
   expect(onServer("egg")).toBe(true);
   expect(onServer("moved")).toBe(false);
+});
+
+it.fails("stale-local-id: deleting the open day's row after Today's load answered its add deletes it on the server", async () => {
+  await loadDay(today);
+  await loadToday();
+  connection.offline = true;
+  await saveQuickAdd(input("shake"));
+  connection.offline = false;
+  loseNext("add");
+  await sendQueue();
+  backOnline();
+  await loadToday(); // answers the add; the open day still shows it under its local id
+  await removeEntries([viewed.entries.find((entry) => entry.idempotencyKey === "shake")!]);
+  await catchUp();
+  await settled();
+
+  expect(onServer("shake")).toBe(false);
 });
 
 /** The next day list reaches the server now, but its answer waits until the returned function runs. */

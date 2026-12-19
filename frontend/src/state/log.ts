@@ -299,6 +299,12 @@ const dayCache = new Map<string, CachedDay>();
 const prefetching = new Map<string, Promise<void>>();
 let dimTimer = 0;
 
+/** Drops every kept day, so the next visit to each loads it afresh. */
+export function forgetDays(): void {
+  dayCache.clear();
+  prefetching.clear();
+}
+
 function rememberViewed(): void {
   if (!viewed.loaded || !viewed.date) return;
   dayCache.set(viewed.date, {
@@ -313,6 +319,8 @@ function rememberViewed(): void {
 
 function showCached(snap: CachedDay): void {
   window.clearTimeout(dimTimer);
+  // A shown day answers the adds its rows hold. Rows rememberViewed kept under a local id are the queue's own.
+  settleOps(snap.entries.filter((row) => !isLocalId(row.id)));
   viewed.date = snap.date;
   viewed.entries = withQueue(snap.entries, snap.date);
   viewed.missing = false;
@@ -355,7 +363,7 @@ async function orOffline<T>(job: Promise<T>, fallback: T): Promise<T> {
   }
 }
 
-/** The day as the server has it. The queue goes on top when it is shown (showCached), and only a shown day settles it. */
+/** The day as the server has it. Only showCached settles the queue and puts it on top, so a dropped load or a prefetch changes nothing. */
 async function fetchDay(date: string, zone: string): Promise<CachedDay> {
   const [list, targets, status] = await Promise.all([
     listLogEntries(date),
@@ -416,8 +424,6 @@ export async function loadDay(date: string): Promise<void> {
     const day = asked > lastPlanDate(today) ? lastPlanDate(today) : setupDate && asked < setupDate ? setupDate : asked;
     const snap = await fetchDay(day, zone);
     if (gen !== viewGeneration) return;
-    // Only now: a dropped load that settled would answer adds its rows never showed.
-    settleOps(snap.entries);
     viewed.setupDate = setupDate;
     viewed.today = today;
     if (week) viewed.loggedDates = week.loggedDates;
