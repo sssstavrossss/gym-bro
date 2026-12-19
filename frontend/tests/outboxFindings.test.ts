@@ -948,6 +948,37 @@ it.fails("copy-edit (#382): Save on a refused copy that was edited sends the num
   expect(outbox.ops).toEqual([]);
 });
 
+it.fails("copy-chain (#384): Move to of an entry moved offline lands it on the last day", async () => {
+  fake.rows.set("id-egg", seedRow("egg"));
+  await loadToday();
+  connection.offline = true;
+  const first = await moveSelected([shown("egg")], addDays(today, 1), { "id-egg": "m1" });
+  if (!first.ok) throw new Error(first.message);
+  const moved = first.move.copies[0];
+  expect((await moveSelected([moved], addDays(today, 2), { [moved.id]: "m2" })).ok).toBe(true);
+  backOnline();
+  await sendQueue();
+  await settled();
+
+  expect([onServer("egg"), onServer("m1")]).toEqual([false, false]);
+  expect(fake.rows.get("id-m2")).toMatchObject({ localDate: addDays(today, 2), kcal: 80, deletedAt: null });
+});
+
+it.fails("copy-chain (#384): a copy of a queued copy keeps its numbers when the original is edited since", async () => {
+  fake.rows.set("id-egg", seedRow("egg"));
+  await loadToday();
+  connection.offline = true;
+  await copySelected([shown("egg")], today, { "id-egg": "c1" });
+  await updateQuickAdd(shown("egg").id, quick(200));
+  await copySelected([shown("c1")], today, { [shown("c1").id]: "c2" });
+  backOnline();
+  await sendQueue();
+  await settled();
+
+  expect(fake.rows.get("id-egg")?.kcal).toBe(200);
+  expect(fake.rows.get("id-c2")?.kcal).toBe(80);
+});
+
 it.fails("stale-local-id: deleting a just-sent entry before the day reloads deletes it on the server", async () => {
   connection.offline = true;
   await saveQuickAdd(input("shake"));
