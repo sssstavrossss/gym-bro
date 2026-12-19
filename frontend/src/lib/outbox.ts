@@ -74,9 +74,10 @@ export function queueCreate<E>(ops: readonly OutboxOp<E>[], op: CreateOp<E>, at 
 
 /**
  * A copy made offline. A server entry is copied by the server. A copy of an unsent add is an add of
- * its own. A copy of an unsent copy copies the same server entry with the same edits, queued right
+ * its own. A copy of a queued copy copies the same server entry with the same edits, queued right
  * behind that copy, so it copies the entry as that copy will find it, before any later edit, move or
- * delete of it. No op waits on another. Null when `sourceId` is local and has no create queued.
+ * delete of it. A refused copy waits for the user while what is behind it goes, so a copy of one
+ * goes at the end. No op waits on another. Null when `sourceId` is local and has no create queued.
  */
 export function queueCopy<E extends QueuedRow>(
   ops: readonly OutboxOp<E>[],
@@ -94,7 +95,7 @@ export function queueCopy<E extends QueuedRow>(
   if (origin?.kind === "add") return queueCreate(ops, { kind: "add", key, body: { ...origin.body, idempotencyKey: key, localDate, timeZone }, entry, ...mark });
   if (origin?.kind !== "copy") return null;
   const edits = origin.patch ? { patch: origin.patch } : {};
-  return queueCreate(ops, { kind: "copy", key, sourceId: origin.sourceId, localDate, timeZone, entry, ...edits, ...mark }, at + 1);
+  return queueCreate(ops, { kind: "copy", key, sourceId: origin.sourceId, localDate, timeZone, entry, ...edits, ...mark }, origin.failed === undefined ? at + 1 : ops.length);
 }
 
 /** The fields of an add, as an edit of the entry it made. */
@@ -109,10 +110,14 @@ function mayBeOnServer<E>(ops: readonly OutboxOp<E>[], id: string): boolean {
   return ops.some((op) => isCreate(op) && localId(op.key) === id && op.sent === true && op.failed === undefined);
 }
 
-/** An edit. On an add it changes the add itself, on a copy it rides with it; otherwise it follows any earlier edit. */
+/**
+ * An edit. On an add it changes the add itself, on a copy it rides with it. Otherwise it joins the
+ * entry's earlier edit, unless a copy of the entry is queued since: that copy must find it as it was.
+ */
 export function queuePatch<E extends QueuedRow>(ops: readonly OutboxOp<E>[], id: string, body: LogPatchBody, entry: E): OutboxOp<E>[] {
   const index = lastFor(ops, id);
   const last = index >= 0 ? ops[index] : null;
+  const copiedSince = ops.slice(index + 1).some((op) => op.kind === "copy" && op.sourceId === id);
   if (last?.kind === "add") {
     const changed = last.sent ? { changed: true as const } : {};
     return ops.map((row, at) => (at === index ? { ...last, ...changed, body: { ...last.body, ...body }, entry } : row));
@@ -120,7 +125,7 @@ export function queuePatch<E extends QueuedRow>(ops: readonly OutboxOp<E>[], id:
   if (last?.kind === "copy") {
     return ops.map((row, at) => (at === index ? { ...last, patch: { ...last.patch, ...body }, entry } : row));
   }
-  if (last?.kind === "patch") {
+  if (last?.kind === "patch" && !copiedSince) {
     return ops.map((row, at) => (at === index ? { ...last, body: { ...last.body, ...body }, entry } : row));
   }
   return [...ops, { kind: "patch", id, body, entry }];

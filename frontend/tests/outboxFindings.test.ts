@@ -979,6 +979,69 @@ it("copy-chain (#384): a copy of a queued copy keeps its numbers when the origin
   expect(fake.rows.get("id-c2")?.kcal).toBe(80);
 });
 
+it("copy-chain (#384): a copy keeps its numbers when the original, edited before it, is edited again", async () => {
+  fake.rows.set("id-egg", seedRow("egg"));
+  await loadToday();
+  connection.offline = true;
+  await updateQuickAdd(shown("egg").id, quick(200));
+  await copySelected([shown("egg")], today, { "id-egg": "c1" });
+  expect(shown("c1").kcal).toBe(200);
+  await updateQuickAdd(shown("egg").id, quick(300));
+  backOnline();
+  await sendQueue();
+  await settled();
+
+  expect(fake.rows.get("id-egg")?.kcal).toBe(300);
+  expect(fake.rows.get("id-c1")?.kcal).toBe(200);
+});
+
+it("copy-chain (#384): a copy of a refused copy goes behind an Undo of the original's delete queued since", async () => {
+  fake.rows.set("id-egg", seedRow("egg"));
+  await loadToday();
+  connection.offline = true;
+  await copySelected([shown("egg")], today, { "id-egg": "c1" });
+  api.copyLogEntries.mockRejectedValueOnce(new ApiError("Pick a day from setup to a year ahead.", 400));
+  backOnline();
+  await sendQueue();
+  await settled();
+  expect(shown("c1").queued).toBe("failed");
+  await removeEntries([shown("egg")]); // online with nothing to send first, so it goes straight to the server
+  expect(onServer("egg")).toBe(false);
+  connection.offline = true;
+  fake.down = true;
+  tapUndo();
+  await settled();
+  const copied = await copySelected([shown("c1")], addDays(today, 1), { [shown("c1").id]: "c2" });
+  if (!copied.ok) throw new Error(copied.message);
+  backOnline();
+  await sendQueue();
+  await settled();
+
+  expect(onServer("egg")).toBe(true);
+  expect(fake.rows.get("id-c2")).toMatchObject({ kcal: 80, localDate: addDays(today, 1), deletedAt: null });
+});
+
+it.fails("copy-refused (#387): a copy of a refused copy keeps the numbers it shows when the original is edited since", async () => {
+  fake.rows.set("id-egg", seedRow("egg"));
+  await loadToday();
+  connection.offline = true;
+  await copySelected([shown("egg")], today, { "id-egg": "c1" });
+  api.copyLogEntries.mockRejectedValueOnce(new ApiError("Pick a day from setup to a year ahead.", 400));
+  backOnline();
+  await sendQueue();
+  await settled();
+  expect(shown("c1")).toMatchObject({ queued: "failed", kcal: 80 });
+  await updateQuickAdd(shown("egg").id, quick(200));
+  expect(fake.rows.get("id-egg")?.kcal).toBe(200);
+  const copied = await copySelected([shown("c1")], addDays(today, 1), { [shown("c1").id]: "c2" });
+  if (!copied.ok) throw new Error(copied.message);
+  expect(copied.copies[0].kcal).toBe(80);
+  await sendQueue();
+  await settled();
+
+  expect(fake.rows.get("id-c2")?.kcal).toBe(80);
+});
+
 it.fails("copy-undo (#385): Undo of a deleted queued copy keeps its numbers when the original is edited since", async () => {
   fake.rows.set("id-egg", seedRow("egg"));
   await loadToday();

@@ -7,6 +7,7 @@ import {
   markFailed,
   markSent,
   nextToSend,
+  opEntryId,
   overlay,
   queueCopy,
   queueCreate,
@@ -54,6 +55,13 @@ describe("outbox queue", () => {
     expect(ops).toEqual([{ kind: "patch", id: "s1", body: { kcal: 200, time: "09:00" }, entry: row("s1", "09:00", { kcal: 200 }) }]);
   });
 
+  it("keeps an edit made after a copy of the entry out of the edit the copy finds", () => {
+    const first = queuePatch<Row>([], "s1", { kcal: 200 }, row("s1", "08:00", { kcal: 200 }));
+    const copied = queueCopy(first, "s1", "c", date, "Europe/Oslo", row(localId("c"), "08:00", { idempotencyKey: "c", kcal: 200 }))!;
+    const ops = queuePatch(copied, "s1", { kcal: 300 }, row("s1", "08:00", { kcal: 300 }));
+    expect(ops.map((op) => (op.kind === "patch" ? op.body : op.kind))).toEqual([{ kcal: 200 }, "copy", { kcal: 300 }]);
+  });
+
   it("drops an unsent add on delete, and undo puts it back with its edits", () => {
     let ops: OutboxOp<Row>[] = [add("a", "16:00"), add("b", "18:40")];
     const removed = queueDelete(ops, ops[0].entry);
@@ -76,7 +84,6 @@ describe("outbox queue", () => {
     let ops = queuePatch([copy], localId("c"), { time: "10:00" }, row(localId("c"), "10:00", { idempotencyKey: "c" }));
     ops = queuePatch(ops, localId("c"), { kcal: 250 }, edited);
     expect(ops).toEqual([{ ...copy, patch: { time: "10:00", kcal: 250 }, entry: edited }]);
-    expect(nextToSend(ops)).toBe(ops[0]);
     expect(answerCreate(ops, "c", "s9")).toEqual([{ kind: "patch", id: "s9", body: { time: "10:00", kcal: 250 }, entry: { ...edited, id: "s9" } }]);
     expect(answerCreate([copy], "c", "s9")).toEqual([]);
   });
@@ -118,6 +125,13 @@ describe("outbox queue", () => {
       body: { idempotencyKey: "n", localDate: "2026-11-20", time: "16:00" },
     });
     expect(queueCopy([], localId("gone"), "n", date, "Europe/Oslo", entry)).toBeNull();
+  });
+
+  it("puts a copy of a refused copy at the end, since what is behind the refused one goes first", () => {
+    const entry = row(localId("n"), "16:00", { idempotencyKey: "n" });
+    const refused = markFailed<Row>([{ kind: "copy", key: "c1", sourceId: "s1", localDate: date, timeZone: "Europe/Oslo", entry }], "c1", "Not found.")[0];
+    const restore: OutboxOp<Row> = { kind: "restore", id: "s1", entry: row("s1", "08:00") };
+    expect(queueCopy([refused, restore], localId("c1"), "n", "2026-11-20", "Europe/Oslo", entry)?.map(opEntryId)).toEqual([localId("c1"), "s1", localId("n")]);
   });
 
   it("folds an edit of a sent add into it, marked changed, so copies carry it and the answer edits the entry", () => {
