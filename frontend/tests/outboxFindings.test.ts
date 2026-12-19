@@ -1,9 +1,10 @@
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 
 // The ways the formal model of the offline outbox (formal/log-outbox) found to lose an entry,
-// replayed on the real stores against a fake server. Each is `it.fails`: the test asserts what the
-// user expects, and passes while the bug is there. Once a fix lands, its test fails here: turn it
-// into a plain `it` and take the finding out of .claude/skills/log-outbox/SKILL.md.
+// replayed on the real stores against a fake server. Each test asserts what the user expects.
+// An open finding is `it.fails`, so it passes while the bug is there. Once a fix lands, its test
+// fails here: turn it into a plain `it` and take the finding out of .claude/skills/log-outbox/SKILL.md.
+// The plain `it`s are fixed findings and the timings their fix had to keep working.
 // `it.fails` also passes on a broken setup, so after editing a replay, run it once as plain `it`:
 // it must fail on an expect after its last step, never earlier.
 
@@ -203,7 +204,7 @@ it.fails("undo-of-sent-delete: Undo after a delete whose answer was lost brings 
   expect(onServer("egg")).toBe(true);
 });
 
-it.fails("undo-after-delete-during-add: Undo after deleting an entry while its add was on its way brings it back", async () => {
+it("undo-after-delete-during-add: Undo after deleting an entry while its add was on its way brings it back", async () => {
   connection.offline = true;
   await saveQuickAdd(input("shake"));
   connection.offline = false;
@@ -219,7 +220,7 @@ it.fails("undo-after-delete-during-add: Undo after deleting an entry while its a
   expect(onServer("shake")).toBe(true);
 });
 
-it.fails("lost-add-answer: deleting an entry whose add reached the server but whose answer was lost deletes it there", async () => {
+it("lost-add-answer: deleting an entry whose add reached the server but whose answer was lost deletes it there", async () => {
   connection.offline = true;
   await saveQuickAdd(input("shake"));
   connection.offline = false;
@@ -233,7 +234,7 @@ it.fails("lost-add-answer: deleting an entry whose add reached the server but wh
   expect(onServer("shake")).toBe(false);
 });
 
-it.fails("load-during-add: a day load that lands while an add's answer is on its way keeps the entry", async () => {
+it("load-during-add: a day load that lands while an add's answer is on its way keeps the entry", async () => {
   connection.offline = true;
   await saveQuickAdd(input("shake"));
   connection.offline = false;
@@ -246,6 +247,108 @@ it.fails("load-during-add: a day load that lands while an add's answer is on its
   await settled();
 
   expect(onServer("shake")).toBe(true);
+});
+
+it("undo-after-delete-during-add: Undo before the add's answer arrives keeps the entry", async () => {
+  connection.offline = true;
+  await saveQuickAdd(input("shake"));
+  connection.offline = false;
+  const release = holdNext("add");
+  const sending = sendQueue();
+  await vi.waitFor(() => expect(api.addLogEntry).toHaveBeenCalled());
+  await removeEntries([shown("shake")]);
+  tapUndo();
+  release();
+  await sending;
+  await settled();
+
+  expect(onServer("shake")).toBe(true);
+  expect(outbox.ops).toEqual([]);
+});
+
+it("deleting an entry while its add is on its way deletes it on the server", async () => {
+  connection.offline = true;
+  await saveQuickAdd(input("shake"));
+  connection.offline = false;
+  const release = holdNext("add");
+  const sending = sendQueue();
+  await vi.waitFor(() => expect(api.addLogEntry).toHaveBeenCalled());
+  await removeEntries([shown("shake")]);
+  release();
+  await sending;
+  await settled();
+
+  expect(onServer("shake")).toBe(false);
+  expect(outbox.ops).toEqual([]);
+});
+
+it("editing an entry while its add is on its way saves the edit", async () => {
+  connection.offline = true;
+  await saveQuickAdd(input("shake"));
+  connection.offline = false;
+  const release = holdNext("add");
+  const sending = sendQueue();
+  await vi.waitFor(() => expect(api.addLogEntry).toHaveBeenCalled());
+  await updateQuickAdd(shown("shake").id, { name: "Fictional shake", kcal: 120, protein: 4, fat: 2, carbs: 10, time: null });
+  release();
+  await sending;
+  await settled();
+
+  expect(fake.rows.get("id-shake")?.kcal).toBe(120);
+  expect(outbox.ops).toEqual([]);
+});
+
+it("lost-add-answer: editing an entry whose add reached the server but whose answer was lost saves the edit there", async () => {
+  connection.offline = true;
+  await saveQuickAdd(input("shake"));
+  connection.offline = false;
+  loseNext("add");
+  await sendQueue();
+  await updateQuickAdd(shown("shake").id, { name: "Fictional shake", kcal: 120, protein: 4, fat: 2, carbs: 10, time: null });
+  connection.offline = false;
+  await sendQueue();
+  await settled();
+
+  expect(fake.rows.get("id-shake")?.kcal).toBe(120);
+  expect(outbox.ops).toEqual([]);
+});
+
+it("load-during-add: an entry deleted while its add was unanswered stays deleted after a day load", async () => {
+  connection.offline = true;
+  await saveQuickAdd(input("shake"));
+  connection.offline = false;
+  loseNext("add");
+  await sendQueue();
+  await removeEntries([shown("shake")]);
+  connection.offline = false;
+  await loadToday();
+  expect(log.entries).toEqual([]);
+  await sendQueue();
+  await settled();
+
+  expect(onServer("shake")).toBe(false);
+  expect(outbox.ops).toEqual([]);
+});
+
+it("an entry deleted while its add was unanswered leaves nothing behind when the resend is refused", async () => {
+  connection.offline = true;
+  await saveQuickAdd(input("shake"));
+  connection.offline = false;
+  fake.after = async () => {
+    fake.after = null;
+    fake.rows.clear();
+    connection.offline = true;
+    throw new ServerUnreachable();
+  };
+  await sendQueue();
+  await removeEntries([shown("shake")]);
+  api.addLogEntry.mockRejectedValueOnce(new ApiError("Food not found.", 400));
+  connection.offline = false;
+  await sendQueue();
+  await settled();
+
+  expect(outbox.ops).toEqual([]);
+  expect(log.entries).toEqual([]);
 });
 
 it.fails("stale-local-id: deleting a just-sent entry before the day reloads deletes it on the server", async () => {

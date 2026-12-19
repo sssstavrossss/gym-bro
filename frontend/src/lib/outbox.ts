@@ -4,8 +4,10 @@ import type { LogCreateBody, LogPatchBody } from "../api";
  * Log changes made while the server can't be reached, kept in order until they can be sent.
  * Pure: every call returns a new list. state/outbox.ts persists it and sends it.
  *
- * A new entry has no server id yet, so it goes by `local:<idempotency key>`. Changes to it
- * fold into its add where they can; a delete drops it and everything queued for it.
+ * A new entry has no server id yet, so it goes by `local:<idempotency key>`. Until its add first
+ * goes out, an edit folds into the add and a delete drops it with everything queued for it. Once
+ * sent, the server may have the entry even if no answer came back, so changes queue behind the
+ * add under the local id and follow the server id when the add is answered.
  */
 
 export type QueueMark = "waiting" | "failed";
@@ -21,9 +23,10 @@ export interface QueuedRow {
   queuedNote?: string;
 }
 
+/** `sent`: it went to the server at least once, so the server may have made the entry. */
 export type CreateOp<E> =
-  | { kind: "add"; key: string; body: LogCreateBody; entry: E; failed?: string }
-  | { kind: "copy"; key: string; sourceId: string; localDate: string; timeZone: string; entry: E; failed?: string };
+  | { kind: "add"; key: string; body: LogCreateBody; entry: E; failed?: string; sent?: true }
+  | { kind: "copy"; key: string; sourceId: string; localDate: string; timeZone: string; entry: E; failed?: string; sent?: true };
 
 export type ChangeOp<E> =
   | { kind: "patch"; id: string; body: LogPatchBody; entry: E }
@@ -82,18 +85,16 @@ export function copyOp<E extends QueuedRow>(
   return null;
 }
 
-/** The fields of an add, as an edit of the entry it made. For an add that changed while it was being sent. */
-export function createAsPatch(body: LogCreateBody): LogPatchBody {
-  const where = { localDate: body.localDate, timeZone: body.timeZone, ...(body.time ? { time: body.time } : {}) };
-  if (body.foodId) return { amount: body.amount, unit: body.unit, ...where };
-  return { name: body.name, kcal: body.kcal, protein: body.protein, fat: body.fat, carbs: body.carbs, ...where };
+/** True when the server may have this local entry: its add went out and wasn't refused. */
+function mayBeOnServer<E>(ops: readonly OutboxOp<E>[], id: string): boolean {
+  return ops.some((op) => isCreate(op) && localId(op.key) === id && op.sent === true && op.failed === undefined);
 }
 
-/** An edit. On an unsent add it changes the add itself; on a server entry it follows any earlier edit. */
+/** An edit. On an add the server can't have it changes the add itself; otherwise it follows any earlier edit. */
 export function queuePatch<E extends QueuedRow>(ops: readonly OutboxOp<E>[], id: string, body: LogPatchBody, entry: E): OutboxOp<E>[] {
   const index = lastFor(ops, id);
   const last = index >= 0 ? ops[index] : null;
-  if (last?.kind === "add") {
+  if (last?.kind === "add" && !mayBeOnServer(ops, id)) {
     return ops.map((row, at) => (at === index ? { ...last, body: { ...last.body, ...body }, entry } : row));
   }
   if (last?.kind === "patch") {
@@ -102,9 +103,9 @@ export function queuePatch<E extends QueuedRow>(ops: readonly OutboxOp<E>[], id:
   return [...ops, { kind: "patch", id, body, entry }];
 }
 
-/** A delete. An unsent entry just leaves the queue; `undo` is what queueRestore needs to bring it back. */
+/** A delete. An entry the server can't have just leaves the queue; `undo` is what queueRestore needs to bring it back. */
 export function queueDelete<E extends QueuedRow>(ops: readonly OutboxOp<E>[], entry: E): { ops: OutboxOp<E>[]; undo: OutboxOp<E>[] } {
-  if (isLocalId(entry.id)) {
+  if (isLocalId(entry.id) && !mayBeOnServer(ops, entry.id)) {
     return {
       ops: ops.filter((op) => opEntryId(op) !== entry.id),
       undo: ops.filter((op) => opEntryId(op) === entry.id),
@@ -145,6 +146,11 @@ export function settle<E extends QueuedRow>(ops: readonly OutboxOp<E>[], rows: r
     next = rewriteId(next.filter((_, at) => at !== index), localId(op.key), row.id);
   }
   return next;
+}
+
+/** The create is about to go out. */
+export function markSent<E>(ops: readonly OutboxOp<E>[], key: string): OutboxOp<E>[] {
+  return ops.map((op) => (isCreate(op) && op.key === key && !op.sent ? { ...op, sent: true } : op));
 }
 
 export function markFailed<E>(ops: readonly OutboxOp<E>[], key: string, reason: string): OutboxOp<E>[] {
@@ -225,7 +231,7 @@ export interface QueueSummary {
   waiting: number;
   /** Adds the server refused. */
   failed: number;
-  /** Times of the waiting adds, earliest first. */
+  /** Times of the waiting adds, earliest first, leaving out ones deleted since. */
   addedAt: string[];
 }
 
@@ -233,6 +239,7 @@ export function summarize<E extends QueuedRow>(ops: readonly OutboxOp<E>[]): Que
   const waiting = new Set<string>();
   const failed = new Set<string>();
   const addedAt: string[] = [];
+  const deleted = new Set(ops.filter((op) => op.kind === "delete").map(opEntryId));
   for (const op of ops) {
     const id = opEntryId(op);
     if (isCreate(op) && op.failed) {
@@ -241,7 +248,7 @@ export function summarize<E extends QueuedRow>(ops: readonly OutboxOp<E>[]): Que
     }
     if (failed.has(id)) continue;
     waiting.add(id);
-    if (isCreate(op)) addedAt.push(op.entry.time);
+    if (isCreate(op) && !deleted.has(id)) addedAt.push(op.entry.time);
   }
   return { waiting: waiting.size, failed: failed.size, addedAt: addedAt.sort() };
 }

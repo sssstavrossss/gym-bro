@@ -31,12 +31,10 @@ import {
   queueDelete,
   queuePatch,
   queueRestore,
-  settle,
   type QueueMark,
-  type QueuedRow,
 } from "../lib/outbox";
 import { connection } from "./connection";
-import { hasSendable, outbox, sendQueued, setOps, type QueuedOp } from "./outbox";
+import { hasSendable, outbox, sendQueued, serverIdOf, setOps, settleOps, type QueuedOp } from "./outbox";
 import { deviceTimeZone } from "./profile";
 import { toast, toastError, ui } from "../ui";
 
@@ -241,13 +239,6 @@ function withQueue(entries: readonly LogEntry[], date: string): LogEntry[] {
   return byTime(overlay(entries, date, outbox.ops));
 }
 
-/** Adds the server already has (an answer lost on the way back) leave the queue. */
-function settleQueue(rows: readonly QueuedRow[]): void {
-  if (!outbox.ops.length) return;
-  const next = settle(outbox.ops, rows);
-  if (next.length !== outbox.ops.length) setOps(next);
-}
-
 /** Changes go to the queue while the server can't be reached, and behind anything already waiting, so order holds. */
 function queueing(): boolean {
   return connection.offline || hasSendable();
@@ -280,7 +271,7 @@ export async function loadToday(): Promise<void> {
   try {
     const body = await listLogEntries(date);
     if (gen !== generation) return;
-    settleQueue(body.entries);
+    settleOps(body.entries);
     log.date = body.localDate;
     log.entries = withQueue(body.entries.map(fromResponse), body.localDate);
     log.loaded = true;
@@ -370,7 +361,7 @@ async function fetchDay(date: string, zone: string): Promise<CachedDay> {
     orOffline(getTargets(date), { date, targets: viewed.date === date ? viewed.target : null, firstTargetDate: viewed.firstTargetDate }),
     orOffline(getDayStatus(date, zone), { localDate: date, complete: false, fasting: viewed.date === date && viewed.fasting }),
   ]);
-  settleQueue(list.entries);
+  settleOps(list.entries);
   return {
     date: list.localDate,
     entries: withQueue(list.entries.map(fromResponse), list.localDate),
@@ -673,8 +664,10 @@ async function putBack(item: Removal): Promise<boolean> {
     return true;
   };
   if (item.queued) {
-    setOps(queueRestore(outbox.ops, item.entry, item.undo));
-    place(item.entry);
+    // An entry deleted while its add was unanswered may have its server id by now.
+    const entry = { ...item.entry, id: serverIdOf(item.entry.id) };
+    setOps(queueRestore(outbox.ops, entry, item.undo));
+    place(entry);
     return true;
   }
   if (queueing()) return queueRestoreOf();

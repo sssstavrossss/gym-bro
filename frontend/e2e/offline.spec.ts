@@ -130,3 +130,44 @@ test("offline: an add the server refuses shows couldn't send and can be deleted"
   const listed = await page.request.get(`/api/log-entries?date=${when.today}`, { headers: headers(oid) });
   expect((await listed.json()).entries).toHaveLength(0);
 });
+
+test("offline: an entry deleted after its add's answer was lost stays deleted", async ({ page, context }) => {
+  const oid = `e2e-lost-answer-${Date.now()}-${test.info().project.name}`;
+  await page.setViewportSize({ width: 390, height: 844 });
+  const when = await setUp(page, oid);
+  await page.goto("/today");
+  await expect(page.getByRole("main", { name: "Today" })).toBeVisible();
+  await openAddFood(page);
+  await expect(foodSheet(page).getByRole("button", { name: /My foods 1/ })).toBeVisible();
+  await foodSheet(page).getByRole("button", { name: "Close", exact: true }).click();
+
+  await context.setOffline(true);
+  await addRyeOffline(page);
+  // The server makes the entry, then the connection drops before its answer reaches the phone.
+  let lost = false;
+  await page.route((url) => url.pathname === "/api/log-entries", async (route) => {
+    if (route.request().method() !== "POST" || lost) return route.continue();
+    lost = true;
+    await route.fetch();
+    await context.setOffline(true);
+    await route.abort();
+  });
+  await context.setOffline(false);
+  await expect.poll(() => lost).toBe(true);
+  const line = page.locator("[data-offline-line]");
+  await expect(line).toContainText("Offline");
+
+  const row = page.locator("main button.frow").filter({ hasText: "Fictional rye bread" });
+  await row.click();
+  await foodSheet(page).getByRole("button", { name: "Delete", exact: true }).click();
+  await expect(row).toHaveCount(0);
+
+  // Back online: the add goes again (the server answers with the entry it made), then the delete.
+  await context.setOffline(false);
+  await expect(line).toHaveCount(0);
+  await expect.poll(async () => {
+    const listed = await page.request.get(`/api/log-entries?date=${when.today}`, { headers: headers(oid) });
+    return (await listed.json()).entries.length;
+  }).toBe(0);
+  await expect(row).toHaveCount(0);
+});
