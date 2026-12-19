@@ -27,10 +27,10 @@ The tool is TLA+ with the TLC model checker. The question is about the order of 
 The model was last confirmed against the code at the **sync commit `d4dac0e`** (2026-12-19). To see what has changed since then, committed or not:
 
 ```sh
-git diff --stat d4dac0e -- frontend/src/lib/outbox.ts frontend/src/state/outbox.ts frontend/src/state/log.ts frontend/src/state/connection.ts frontend/src/state/sync.ts backend/GymBro.Api/Endpoints/LogEntryEndpoints.cs
+git diff --stat d4dac0e -- frontend/src/lib/outbox.ts frontend/src/state/outbox.ts frontend/src/state/log.ts frontend/src/state/connection.ts frontend/src/state/sync.ts frontend/src/api.ts backend/GymBro.Api/Endpoints/LogEntryEndpoints.cs
 ```
 
-Any change to a function in the coverage record below means the model needs another look. Changes elsewhere in `state/log.ts` (totals, targets, the day cache) do not.
+Any change to a function in the coverage record below means the model needs another look. Changes elsewhere in `state/log.ts` (totals, targets, the day cache) and in `api.ts` (everything but `cachedJson` and `listLogEntries`) do not.
 
 ### Coverage record
 
@@ -40,11 +40,13 @@ Each action in `LogOutbox.tla` has a comment that names the code it stands for.
 |---|---|
 | `QueuePatch`, `QueueRestore`, `RewriteId`, `DropCreate`, `Answer`, `SettleAll`, `Overlay`, `Held`, `NextAt`, `SentAdd` | `lib/outbox.ts`: `queuePatch`, `queueRestore`, `rewriteId`, `dropCreate`, `answerCreate`, `settle`, `overlay`, `isHeld`, `nextToSend`, `mayBeOnServer` |
 | `YouAdd` | `state/log.ts`: `saveQuickAdd` → `queueAdd`; `lib/outbox.ts`: `queueCreate` |
+| `YouAddDirectLost` | `state/log.ts`: `saveQuickAdd`'s direct `addLogEntry`, whose `notNow` catch calls `queueAdd(input, true)` |
 | `YouEdit` | `state/log.ts`: `updateFoodAmount`/`updateQuickAdd` → `patchOrQueue` → `queueChange` |
 | `YouDelete` | `state/log.ts`: `removeEntries` → `dropEntries` → `queueRemoval`; `lib/outbox.ts`: `queueDelete` (its `undo` keeps a local entry's ops) |
 | `YouUndo`, `UndoId` | `state/log.ts`: `deletedToast` Undo → `undoDeletes` → `putBack` (the `item.queued` path); `state/outbox.ts`: `serverIdOf` |
 | `DayLoads` | `state/log.ts`: `loadToday`, `fetchDay` (from `loadDay`, `reloadShown`) → `withQueue`; `state/outbox.ts`: `settleOps` (fills `serverIds`, the model's `renamed`) |
 | `DayLoadFails` | `state/log.ts`: `loadToday`'s catch |
+| `DayLoadsKept`, `kept` | `api.ts`: `listLogEntries` → `cachedJson`, which gives back the last answered list when the server can't be reached; `state/log.ts`: `loadToday`, `fetchDay` |
 | `SendStarts`, `SendPicks`, `SendEnds` | `state/outbox.ts`: `sendQueued` (the lock, `outbox.ops = read()`), `sendAll` (`markSent` before a create goes out) |
 | `ServerTakes` | `LogEntryEndpoints.cs`: `Add` (a repeated key returns its row, even a deleted one), `Edit` and `Delete` (404 on a deleted row), `Restore` (any of the caller's rows) |
 | `AnswerArrives`, `FinishCreate` | `state/outbox.ts`: `sendOne` (`row !== op` removal), `finishCreate` (`answerCreate`, fills `serverIds`), `sendAll`'s catch for a refused change |
@@ -114,6 +116,8 @@ To tell what a path means, read the action names and the comment above each acti
 - **Object identity matters.** `sendOne` removes its op with `row !== op`. In the model, `cur` marks the one object `sendOne` is waiting on. Every spread in the code makes a new object, so the matching model step must set `cur` to FALSE. Examples of such spreads: `{ ...last, body }` in `queuePatch`, `rewriteId`, and `outbox.ops = read()` in `sendQueued`.
 - **`sent` is real on a create and a ghost elsewhere.** On an add it is `CreateOp.sent`, which `queuePatch` (to mark the add `changed`) and `queueDelete` read. On a change op it only records that the op went out, for the `undo-of-sent-delete` gate. `changed` is the add's `changed`, which `answerCreate` reads. `renamed` is `serverIds` in `state/outbox.ts`.
 - **The model can't see why edits fold.** An edit of a sent add folds into the add instead of queueing as its own patch. Both pass `Baseline`, because the model has no copies and no refused adds. The fold is what lets a copy, a move and Save on a refused add carry the edit, and the Vitest replays in `outboxFindings.test.ts` check those.
+- **A day load can happen at any moment in the model.** The code's triggers are not modeled: `sendQueue` reloads only when `result.answered`, plus `whenBack` → `catchUp` and opening a day. Vitest checks `sendQueue`'s rule in the two "a retry that can't reach the server" replays.
+- **A direct add whose answer was lost adds no states.** Queued with `sent`, it is the same state a queued add reaches when its first answer is lost, so `YouAddDirectLost` leaves the distinct state count unchanged. Queued without `sent` (the bug), it breaks `ServerMatches`.
 - **Await points.** A model step is everything the code does between two `await`s. If a change adds or removes an `await` in a covered function, split or merge the matching actions.
 - **The server's rules come from `LogEntryEndpoints.cs`.** If `Add`, `Edit`, `Delete`, `Restore` or `List` changes how it treats a deleted row or a repeated idempotency key, change `ServerTakes` or `LiveRows`.
 
@@ -127,7 +131,7 @@ To tell what a path means, read the action names and the comment above each acti
 
 ## Known findings
 
-The code at the sync commit breaks the promise in two ways. Each finding has three things:
+The code at the sync commit breaks the promise in three ways. Each finding has three things:
 
 - a `Races` name that gates its first step in the model;
 - configs in `findings/`;
@@ -145,16 +149,17 @@ The code at the sync commit breaks the promise in two ways. Each finding has thr
    - **An offline load in that moment** hides the entry.
 
    Breaks `ServerMatches`, `NothingStuck` and `OneRowEach`. `serverIdOf` already knows the new id, so passing the id through it in `queueRemoval` and `queueChange` is a likely fix.
+3. **`kept-list`: a day load while the server can't be reached.** `listLogEntries` goes through `cachedJson`, which gives back the list from the last answered load. `loadToday` and `fetchDay` take their success path on it, so an entry added or deleted online since then drops off the screen or comes back. Opening Today offline does it. So does `sendQueue` after a pass that got some answers and then lost the server. Breaks `ScreenMatches`.
 
-Fixed: `lost-add-answer`, `load-during-add` and `undo-after-delete-during-add`, by `CreateOp.sent`, the add's `changed`, `answerCreate` and `serverIds`. Their replays are plain `it`s.
+Fixed: `lost-add-answer`, `load-during-add` and `undo-after-delete-during-add`, by `CreateOp.sent`, the add's `changed`, `answerCreate` and `serverIds`. A direct add or copy whose answer was lost is queued as sent. Their replays are plain `it`s.
 
 ## What it does not cover
 
 These are outside the model. A pass says nothing about them:
 
-- **Copies:** copy ops (`copyOp`, Copy a day) and Move to. Vitest replays a copy and a move of an entry edited after its add went out.
+- **Copies:** copy ops (`copyOp`, Copy a day) and Move to. Vitest replays a copy and a move of an entry edited after its add went out, and a direct copy or move whose answer was lost. An edit of a queued copy is lost by Copy to, Move to and Save on a refused copy (#382, `copy-edit` replays).
 - **Refused adds:** `markFailed`, `sendAll` dropping a refused add that has a delete queued behind it, Undo putting that add back from `undo`, `resendAsQuickAdd`, and any 4xx other than a 404. Vitest replays the drop, the Undo and Save on a refused add.
-- **Direct online calls:** the `patchOrQueue` and `dropEntries` paths that call the server directly when nothing is queued, and `putBack`'s `restoreLogEntry`.
+- **Direct online calls:** a direct add that succeeds, the `patchOrQueue` and `dropEntries` paths that call the server directly when nothing is queued, and `putBack`'s `restoreLogEntry`. Only a direct add whose answer was lost is in the model.
 - **Two tabs:** each tab's own queue in memory, the `storage` event, and `navigator.locks`. `serverIds` lives in one tab's memory, so an Undo in another tab can't follow an add's server id.
 - **The app itself:** an app restart in the middle of a send, the day cache (`dayCache`, `showCached`), entries on other dates, and the retry timers in `state/connection.ts`.
 - **Other queues:** workout logs, rests, and the set, food and exercise pickers.

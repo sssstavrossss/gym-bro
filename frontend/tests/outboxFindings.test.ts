@@ -36,6 +36,8 @@ const fake = vi.hoisted(() => ({
   down: false,
   /** Runs after the server has done a call and before its answer reaches the phone. */
   after: null as null | ((call: Call) => Promise<void>),
+  /** api.ts cachedJson: the last list each day got, given back while the server can't be reached. */
+  kept: new Map<string, unknown>(),
 }));
 
 const api = vi.hoisted(() => ({
@@ -54,7 +56,7 @@ vi.mock("../src/api", async (importOriginal) => ({
 
 const { ApiError, ServerUnreachable } = await import("../src/api");
 const { addDays, todayIso } = await import("../src/lib/dates");
-const { copySelected, loadToday, log, moveSelected, removeEntries, saveQuickAdd, sendQueue, updateQuickAdd } = await import("../src/state/log");
+const { copySelected, loadToday, log, moveSelected, removeEntries, saveQuickAdd, sendQueue, undoMove, updateQuickAdd } = await import("../src/state/log");
 const { connection } = await import("../src/state/connection");
 const { outbox, setOps, useOutboxAccount } = await import("../src/state/outbox");
 const { ui, clearToasts } = await import("../src/ui");
@@ -94,10 +96,17 @@ function serve() {
     });
     return answer("copy", { localDate: body.localDate, entries });
   });
-  api.listLogEntries.mockImplementation(async () => {
+  api.listLogEntries.mockImplementation(async (date: string) => {
+    const kept = fake.kept.get(date);
+    if (fake.down && kept) {
+      connection.offline = true;
+      return structuredClone(kept);
+    }
     reach();
-    const entries = [...fake.rows.values()].filter((row) => !row.deletedAt);
-    return answer("list", { localDate: today, entries });
+    const entries = [...fake.rows.values()].filter((row) => !row.deletedAt && row.localDate === date);
+    const body = await answer("list", { localDate: date, entries });
+    fake.kept.set(date, structuredClone(body));
+    return body;
   });
   api.patchLogEntry.mockImplementation(async (id: string, body: Partial<Row>) => {
     reach();
@@ -205,6 +214,11 @@ function tapUndo() {
   action.run();
 }
 
+/** The keys of the entries on screen, sorted. */
+function keys(): (string | null)[] {
+  return log.entries.map((entry) => entry.idempotencyKey).sort();
+}
+
 function shown(key: string) {
   const found = log.entries.find((entry) => entry.idempotencyKey === key);
   if (!found) throw new Error(`${key} isn't on screen.`);
@@ -217,6 +231,7 @@ beforeAll(() => {
 
 beforeEach(() => {
   fake.rows.clear();
+  fake.kept.clear();
   fake.down = false;
   fake.after = null;
   serve();
@@ -480,6 +495,143 @@ it("Save on a refused add edited while it was on its way sends the numbers saved
   await settled();
 
   expect(fake.rows.get("id-shake")?.kcal).toBe(150);
+  expect(outbox.ops).toEqual([]);
+});
+
+it("lost-add-answer: an entry added online whose answer was lost, then deleted, stays deleted", async () => {
+  loseNext("add");
+  expect(await saveQuickAdd(input("shake"))).toMatchObject({ ok: true, queued: true });
+  await removeEntries([shown("shake")]);
+  backOnline();
+  await sendQueue();
+  await loadToday();
+  await settled();
+
+  expect(onServer("shake")).toBe(false);
+  expect(log.entries).toEqual([]);
+});
+
+it("lost-add-answer: an entry added online whose answer was lost, then edited, saves the edit", async () => {
+  loseNext("add");
+  await saveQuickAdd(input("shake"));
+  await updateQuickAdd(shown("shake").id, quick(120));
+  backOnline();
+  await sendQueue();
+  await settled();
+
+  expect(fake.rows.get("id-shake")?.kcal).toBe(120);
+});
+
+it("lost-add-answer: a copy made online whose answer was lost, then deleted, stays deleted", async () => {
+  fake.rows.set("id-egg", seedRow("egg"));
+  await loadToday();
+  loseNext("copy");
+  expect((await copySelected([shown("egg")], today, { "id-egg": "copy" })).ok).toBe(true);
+  await removeEntries([shown("copy")]);
+  backOnline();
+  await sendQueue();
+  await loadToday();
+  await settled();
+
+  expect(onServer("copy")).toBe(false);
+  expect(keys()).toEqual(["egg"]);
+});
+
+it("lost-add-answer: Undo of a Move to made online whose answer was lost leaves one entry, on its day", async () => {
+  fake.rows.set("id-egg", seedRow("egg"));
+  await loadToday();
+  loseNext("copy");
+  const moved = await moveSelected([shown("egg")], addDays(today, 1), { "id-egg": "moved" });
+  if (!moved.ok) throw new Error(moved.message);
+  await undoMove(moved.move);
+  backOnline();
+  await sendQueue();
+  await settled();
+
+  expect(onServer("egg")).toBe(true);
+  expect(onServer("moved")).toBe(false);
+});
+
+it("a retry that can't reach the server keeps an entry added online on the day", async () => {
+  await loadToday();
+  await saveQuickAdd(input("toast"));
+  fake.down = true;
+  connection.offline = true;
+  await saveQuickAdd(input("shake"));
+  await sendQueue();
+  await settled();
+
+  expect(keys()).toEqual(["shake", "toast"]);
+});
+
+it("a retry that can't reach the server keeps an entry deleted online off the day", async () => {
+  fake.rows.set("id-egg", seedRow("egg"));
+  await loadToday();
+  await removeEntries([shown("egg")]);
+  fake.down = true;
+  connection.offline = true;
+  await saveQuickAdd(input("shake"));
+  await sendQueue();
+  await settled();
+
+  expect(keys()).toEqual(["shake"]);
+});
+
+it.fails("kept-list: an entry added online stays on the day when today loads offline", async () => {
+  await loadToday();
+  await saveQuickAdd(input("toast"));
+  fake.down = true;
+  await loadToday();
+
+  expect(keys()).toEqual(["toast"]);
+});
+
+it.fails("copy-edit (#382): a copy of an edited queued copy carries the edit", async () => {
+  fake.rows.set("id-egg", seedRow("egg"));
+  await loadToday();
+  connection.offline = true;
+  await copySelected([shown("egg")], today, { "id-egg": "c1" });
+  await updateQuickAdd(shown("c1").id, quick(120));
+  await copySelected([shown("c1")], today, { [shown("c1").id]: "c2" });
+  backOnline();
+  await sendQueue();
+  await settled();
+
+  expect(fake.rows.get("id-c1")?.kcal).toBe(120);
+  expect(fake.rows.get("id-c2")?.kcal).toBe(120);
+});
+
+it.fails("copy-edit (#382): Move to of an edited queued copy lands the edit on the new day", async () => {
+  fake.rows.set("id-egg", seedRow("egg"));
+  await loadToday();
+  connection.offline = true;
+  await copySelected([shown("egg")], today, { "id-egg": "c1" });
+  await updateQuickAdd(shown("c1").id, quick(120));
+  expect((await moveSelected([shown("c1")], addDays(today, 1), { [shown("c1").id]: "moved" })).ok).toBe(true);
+  backOnline();
+  await sendQueue();
+  await settled();
+
+  expect(onServer("c1")).toBe(false);
+  expect(fake.rows.get("id-moved")?.kcal).toBe(120);
+});
+
+it.fails("copy-edit (#382): Save on a refused copy that was edited sends the numbers saved last", async () => {
+  fake.rows.set("id-egg", seedRow("egg"));
+  await loadToday();
+  connection.offline = true;
+  await copySelected([shown("egg")], today, { "id-egg": "c1" });
+  await updateQuickAdd(shown("c1").id, quick(120));
+  fake.rows.get("id-egg")!.deletedAt = "2026-12-19T09:00:00Z"; // deleted on another device, so the copy is refused
+  backOnline();
+  await sendQueue();
+  await settled();
+  expect(shown("c1").queued).toBe("failed");
+  await updateQuickAdd(shown("c1").id, quick(150));
+  await sendQueue();
+  await settled();
+
+  expect(fake.rows.get("id-c1")?.kcal).toBe(150);
   expect(outbox.ops).toEqual([]);
 });
 

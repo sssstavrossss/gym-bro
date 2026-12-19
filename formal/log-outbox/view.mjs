@@ -24,11 +24,13 @@ export const step = (action, from, to) => {
   const x = changed(from.want, to.want);
   switch (a) {
     case "YouAdd": return `you add ${name(x)}`;
+    case "YouAddDirectLost": return `you add ${name(x)} online; the server saves it, its answer is lost`;
     case "YouEdit": return `you edit ${name(x)} to ${to.want[x].val}`;
     case "YouDelete": return `you delete ${name(x)}`;
     case "YouUndo": return `you tap Undo on ${name(x)}`;
     case "DayLoads": return "the day loads";
     case "DayLoadFails": return "the day load fails (offline)";
+    case "DayLoadsKept": return "the day loads from the kept list (offline)";
     case "ServerAnswersAgain": return "the server answers again";
     case "ConnectionDrops": return "the connection drops";
     case "SendStarts": return "sending starts";

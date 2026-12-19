@@ -108,6 +108,8 @@ export interface SendResult {
   failed: number;
   /** The server stopped answering part way. */
   stopped: boolean;
+  /** The server answered at least one request, so the shown days may be out of date. */
+  answered: boolean;
 }
 
 export interface SendHooks {
@@ -117,7 +119,7 @@ export interface SendHooks {
 
 /** Sends queued changes in order until the queue is empty, held, or the server stops answering. */
 export async function sendQueued(hooks: SendHooks): Promise<SendResult> {
-  const result: SendResult = { sent: 0, dropped: [], failed: 0, stopped: false };
+  const result: SendResult = { sent: 0, dropped: [], failed: 0, stopped: false, answered: false };
   if (outbox.sending || !hasSendable()) return result;
   outbox.sending = true;
   const touched = new Set<string>();
@@ -147,12 +149,14 @@ async function sendAll(hooks: SendHooks, result: SendResult, touched: Set<string
     if (isCreate(op) && !op.sent) setOps(markSent(outbox.ops, op.key));
     try {
       const id = await sendOne(op, hooks);
+      result.answered = true;
       if (id) touched.add(id);
     } catch (error) {
       if (!refused(error)) {
         result.stopped = true;
         return;
       }
+      result.answered = true;
       if (isCreate(op) && outbox.ops.some((row) => row.kind === "delete" && row.id === localId(op.key))) {
         // Refused, so the server never made it: the delete queued behind it has nothing to delete.
         setOps(dropCreate(outbox.ops, op.key));

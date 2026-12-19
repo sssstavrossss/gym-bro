@@ -478,7 +478,8 @@ function localEntry(input: NewEntry, time: string): LogEntry {
   };
 }
 
-function queueAdd(input: NewEntry): SaveResult {
+/** `sent`: the server may already have it (a direct call whose answer was lost). */
+function queueAdd(input: NewEntry, sent = false): SaveResult {
   // Sent later, so "now" is stamped here, not when the server finally gets it.
   const time = input.time ?? timeInZone(input.timeZone);
   const entry = localEntry(input, time);
@@ -494,7 +495,7 @@ function queueAdd(input: NewEntry): SaveResult {
     carbs: input.carbs,
     ...(input.foodId ? { foodId: input.foodId, amount: input.amount, unit: input.unit } : {}),
   };
-  setOps(queueCreate(outbox.ops, { kind: "add", key: input.idempotencyKey, body, entry }));
+  setOps(queueCreate(outbox.ops, { kind: "add", key: input.idempotencyKey, body, entry, ...(sent ? { sent: true as const } : {}) }));
   place(entry);
   sendSoon();
   return { ok: true, entry, queued: true };
@@ -524,7 +525,7 @@ export async function saveQuickAdd(input: NewEntry): Promise<SaveResult> {
     place(entry);
     return { ok: true, entry };
   } catch (error) {
-    if (notNow(error)) return queueAdd(input);
+    if (notNow(error)) return queueAdd(input, true);
     const message = error instanceof ApiError ? error.message : "Couldn't save that entry.";
     return { ok: false, message };
   }
@@ -743,7 +744,8 @@ function deletedToast(items: Removal[]): void {
   }, { merge: { kind: "delete", count: items.length } });
 }
 
-function queueCopies(entries: LogEntry[], localDate: string, keys: Record<string, string>): { ok: true; copies: LogEntry[] } {
+/** `sent`: the server may already have them (a direct call whose answer was lost). */
+function queueCopies(entries: LogEntry[], localDate: string, keys: Record<string, string>, sent = false): { ok: true; copies: LogEntry[] } {
   const zone = deviceTimeZone();
   const copies: LogEntry[] = [];
   let ops = outbox.ops;
@@ -752,7 +754,7 @@ function queueCopies(entries: LogEntry[], localDate: string, keys: Record<string
     const copy: LogEntry = { ...entry, id: localId(key), idempotencyKey: key, localDate, timeZone: zone, queued: "waiting", queuedNote: undefined };
     const op = copyOp(ops, entry.id, key, localDate, zone, copy);
     if (!op) continue;
-    ops = queueCreate(ops, op);
+    ops = queueCreate(ops, sent ? { ...op, sent: true } : op);
     copies.push(copy);
   }
   setOps(ops);
@@ -778,7 +780,7 @@ export async function copySelected(
     for (const entry of copies) place(entry);
     return { ok: true, copies };
   } catch (error) {
-    if (notNow(error)) return queueCopies(entries, localDate, keys);
+    if (notNow(error)) return queueCopies(entries, localDate, keys, true);
     return { ok: false, message: error instanceof ApiError ? error.message : "Couldn't copy those entries." };
   }
 }
@@ -846,10 +848,9 @@ async function reloadShown(): Promise<void> {
 
 /** Sends what the phone queued, then shows the server's numbers. */
 export async function sendQueue(): Promise<void> {
-  const before = outbox.ops;
   const result = await sendQueued({ created: followId });
-  // Nothing went and nothing came off the queue (an add whose entry was deleted elsewhere does).
-  if (outbox.ops === before) return;
+  // No answer, so nothing changed on the server. Offline, a day load would show the list kept from before.
+  if (!result.answered) return;
   await reloadShown();
   const text = sentToast(result);
   if (text) toast(text, undefined, { error: result.failed > 0 || result.dropped.length > 0 });
