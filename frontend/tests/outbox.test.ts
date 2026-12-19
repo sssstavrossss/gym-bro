@@ -23,13 +23,13 @@ import {
   type Shown,
 } from "../src/lib/outbox";
 
-interface Row extends QueuedRow {
-  name: string;
-  kcal: number;
-}
+/** What a row shows, as the server made it unless a test says otherwise. */
+const shown: Shown = { source: "food", name: "Oats", amount: 100, unit: "g", grams: 100, kcal: 380, protein: 13, fat: 7, carbs: 60, time: "08:00" };
+
+interface Row extends QueuedRow, Shown {}
 
 function row(id: string, time: string, extra: Partial<Row> = {}): Row {
-  return { id, idempotencyKey: `key-${id}`, localDate: "2026-11-19", time, name: id, kcal: 100, ...extra };
+  return { ...shown, id, idempotencyKey: `key-${id}`, localDate: "2026-11-19", time, name: id, kcal: 100, ...extra };
 }
 
 function add(key: string, time: string, extra: Partial<Row> = {}): OutboxOp<Row> {
@@ -43,8 +43,6 @@ function add(key: string, time: string, extra: Partial<Row> = {}): OutboxOp<Row>
 }
 
 const date = "2026-11-19";
-/** What a row shows, which a copy goes back to once made when its source may have changed. */
-const shown: Shown = { source: "food", name: "Oats", amount: 100, unit: "g", grams: 100, kcal: 380, protein: 13, fat: 7, carbs: 60, time: "08:00" };
 
 /** The entry the server made, as it answers. */
 function made(id: string, values: Partial<Shown> = {}): { id: string } & Shown {
@@ -66,7 +64,7 @@ describe("outbox queue", () => {
 
   it("keeps an edit made after a copy of the entry out of the edit the copy finds", () => {
     const first = queuePatch<Row>([], "s1", { kcal: 200 }, row("s1", "08:00", { kcal: 200 }));
-    const copied = queueCopy(first, "s1", "c", date, "Europe/Oslo", row(localId("c"), "08:00", { idempotencyKey: "c", kcal: 200 }), shown)!;
+    const copied = queueCopy(first, "s1", "c", date, "Europe/Oslo", row(localId("c"), "08:00", { idempotencyKey: "c", kcal: 200 }))!;
     const ops = queuePatch(copied, "s1", { kcal: 300 }, row("s1", "08:00", { kcal: 300 }));
     expect(ops.map((op) => (op.kind === "patch" ? op.body : op.kind))).toEqual([{ kcal: 200 }, "copy", { kcal: 300 }]);
   });
@@ -75,7 +73,7 @@ describe("outbox queue", () => {
     let ops: OutboxOp<Row>[] = [add("a", "16:00"), add("b", "18:40")];
     const removed = queueDelete(ops, ops[0].entry);
     expect(removed.ops.map((op) => op.kind === "add" && op.key)).toEqual(["b"]);
-    ops = queueRestore(removed.ops, ops[0].entry, removed.undo, shown);
+    ops = queueRestore(removed.ops, ops[0].entry, removed.undo);
     expect(ops.map((op) => op.kind === "add" && op.key)).toEqual(["b", "a"]);
   });
 
@@ -83,8 +81,8 @@ describe("outbox queue", () => {
     const entry = row("s1", "08:00");
     const deleted = queueDelete<Row>([], entry);
     expect(deleted.ops).toEqual([{ kind: "delete", id: "s1", entry }]);
-    expect(queueRestore(deleted.ops, entry, deleted.undo, shown)).toEqual([]);
-    expect(queueRestore([], entry, [], shown)).toEqual([{ kind: "restore", id: "s1", entry }]);
+    expect(queueRestore(deleted.ops, entry, deleted.undo)).toEqual([]);
+    expect(queueRestore([], entry, [])).toEqual([{ kind: "restore", id: "s1", entry }]);
   });
 
   it("folds an edit of a copy into it, sent as an edit of the entry once the server has the copy", () => {
@@ -119,42 +117,42 @@ describe("outbox queue", () => {
     const entry = row(localId("n"), "16:00", { idempotencyKey: "n" });
     const queued: OutboxOp<Row> = { kind: "copy", key: "c1", sourceId: "s1", localDate: date, timeZone: "Europe/Oslo", entry, patch: { kcal: 250 } };
     const later: OutboxOp<Row> = { kind: "delete", id: "s1", entry: row("s1", "08:00") };
-    expect(queueCopy([later], "s1", "n", "2026-11-20", "Europe/Oslo", entry, shown, true)).toEqual([
+    expect(queueCopy([later], "s1", "n", "2026-11-20", "Europe/Oslo", entry, true)).toEqual([
       later,
       { kind: "copy", key: "n", sourceId: "s1", localDate: "2026-11-20", timeZone: "Europe/Oslo", entry, sent: true },
     ]);
-    expect(queueCopy([queued, later], localId("c1"), "n", "2026-11-20", "Europe/Oslo", entry, shown)).toEqual([
+    expect(queueCopy([queued, later], localId("c1"), "n", "2026-11-20", "Europe/Oslo", entry)).toEqual([
       queued,
       { kind: "copy", key: "n", sourceId: "s1", localDate: "2026-11-20", timeZone: "Europe/Oslo", entry, patch: { kcal: 250 } },
       later,
     ]);
-    expect(queueCopy([add("a", "16:00"), later], localId("a"), "n", "2026-11-20", "Europe/Oslo", entry, shown)?.[2]).toMatchObject({
+    expect(queueCopy([add("a", "16:00"), later], localId("a"), "n", "2026-11-20", "Europe/Oslo", entry)?.[2]).toMatchObject({
       kind: "add",
       key: "n",
       body: { idempotencyKey: "n", localDate: "2026-11-20", time: "16:00" },
     });
-    expect(queueCopy([], localId("gone"), "n", date, "Europe/Oslo", entry, shown)).toBeNull();
+    expect(queueCopy([], localId("gone"), "n", date, "Europe/Oslo", entry)).toBeNull();
   });
 
   it("puts a copy of a refused copy behind what is behind the refused one, with the values it shows, ahead of a delete of its source", () => {
     const entry = row(localId("n"), "16:00", { idempotencyKey: "n" });
     const refused = markFailed<Row>([{ kind: "copy", key: "c1", sourceId: "s1", localDate: date, timeZone: "Europe/Oslo", entry, patch: { name: "Egg" } }], "c1", "Not found.")[0];
     const restore: OutboxOp<Row> = { kind: "restore", id: "s1", entry: row("s1", "08:00") };
-    const ops = queueCopy([refused, restore], localId("c1"), "n", "2026-11-20", "Europe/Oslo", entry, shown);
+    const ops = queueCopy([refused, restore], localId("c1"), "n", "2026-11-20", "Europe/Oslo", entry);
     expect(ops?.map(opEntryId)).toEqual([localId("c1"), "s1", localId("n")]);
-    expect(ops?.[2]).toMatchObject({ kind: "copy", sourceId: "s1", patch: { name: "Egg" }, shown });
+    expect(ops?.[2]).toMatchObject({ kind: "copy", sourceId: "s1", patch: { name: "Egg" }, asShown: true });
     expect(ops?.[2]).not.toHaveProperty("failed");
     const moved: OutboxOp<Row>[] = [refused, { kind: "copy", key: "m", sourceId: "s1", localDate: "2026-11-20", timeZone: "Europe/Oslo", entry: row(localId("m"), "08:00") }, { kind: "delete", id: "s1", entry: row("s1", "08:00") }];
-    expect(queueCopy(moved, localId("c1"), "n", "2026-11-21", "Europe/Oslo", entry, shown)?.map(opEntryId)).toEqual([localId("c1"), localId("m"), localId("n"), "s1"]);
+    expect(queueCopy(moved, localId("c1"), "n", "2026-11-21", "Europe/Oslo", entry)?.map(opEntryId)).toEqual([localId("c1"), localId("m"), localId("n"), "s1"]);
   });
 
-  it("keeps the values a queued copy with shown values shows on a copy of it", () => {
+  it("makes a copy of a copy that goes as shown go as shown too", () => {
     const entry = row(localId("n"), "16:00", { idempotencyKey: "n" });
-    const pinned: OutboxOp<Row> = { kind: "copy", key: "c1", sourceId: "s1", localDate: date, timeZone: "Europe/Oslo", entry: row(localId("c1"), "08:00"), shown };
-    expect(queueCopy([pinned], localId("c1"), "n", date, "Europe/Oslo", entry, shown)?.[1]).toMatchObject({ kind: "copy", sourceId: "s1", shown });
+    const pinned: OutboxOp<Row> = { kind: "copy", key: "c1", sourceId: "s1", localDate: date, timeZone: "Europe/Oslo", entry: row(localId("c1"), "08:00"), asShown: true };
+    expect(queueCopy([pinned], localId("c1"), "n", date, "Europe/Oslo", entry)?.[1]).toMatchObject({ kind: "copy", sourceId: "s1", asShown: true });
   });
 
-  it("puts a deleted copy back on undo ahead of a delete of its source, with the values it shows", () => {
+  it("puts a deleted copy back on undo ahead of a delete of its source, to go as shown", () => {
     const entry = row(localId("c"), "08:00", { idempotencyKey: "c" });
     const copy: OutboxOp<Row> = { kind: "copy", key: "c", sourceId: "s1", localDate: date, timeZone: "Europe/Oslo", entry };
     const removed = queueDelete<Row>([copy], entry);
@@ -163,18 +161,24 @@ describe("outbox queue", () => {
       { kind: "patch", id: "s1", body: { kcal: 300 }, entry: row("s1", "08:00", { kcal: 300 }) },
       { kind: "delete", id: "s1", entry: row("s1", "08:00") },
     ];
-    expect(queueRestore(later, entry, removed.undo, shown)).toEqual([later[0], { ...copy, shown }, later[1]]);
-    expect(queueRestore(later.slice(0, 1), entry, removed.undo, shown)).toEqual([later[0], { ...copy, shown }]);
+    expect(queueRestore(later, entry, removed.undo)).toEqual([later[0], { ...copy, asShown: true }, later[1]]);
+    expect(queueRestore(later.slice(0, 1), entry, removed.undo)).toEqual([later[0], { ...copy, asShown: true }]);
   });
 
-  it("takes a copy with shown values back to them once the server made it, under its own edits", () => {
-    const pinned: OutboxOp<Row> = { kind: "copy", key: "c", sourceId: "s1", localDate: date, timeZone: "Europe/Oslo", entry: row(localId("c"), "08:00", { idempotencyKey: "c" }), shown };
+  it("sets a copy that goes as shown to its row once the server made it, its own edits included", () => {
+    const entry = row(localId("c"), "08:00", { idempotencyKey: "c" });
+    const pinned: OutboxOp<Row> = { kind: "copy", key: "c", sourceId: "s1", localDate: date, timeZone: "Europe/Oslo", entry, asShown: true };
+    const body = (ops: OutboxOp<Row>[]) => ops.map((op) => op.kind === "patch" && op.body);
     expect(answerCreate([pinned], "c", made("s9"))).toEqual([]);
-    expect(answerCreate([pinned], "c", made("s9", { amount: 200, grams: 200, kcal: 760 }))).toMatchObject([{ kind: "patch", id: "s9", body: { amount: 100, unit: "g" } }]);
-    const edited = { ...pinned, patch: { amount: 150, unit: "g" } };
-    expect(answerCreate([edited], "c", made("s9", { amount: 200, grams: 200 }))[0]).toMatchObject({ body: { amount: 150, unit: "g" } });
-    const timed = { ...pinned, patch: { time: "10:00" } };
-    expect(answerCreate([timed], "c", made("s9", { amount: 200, grams: 200 }))[0]).toMatchObject({ body: { amount: 100, unit: "g", time: "10:00" } });
+    expect(answerCreate([pinned], "c", made("s9", { amount: 200, grams: 200, kcal: 760 }))).toMatchObject([{ kind: "patch", id: "s9" }]);
+    expect(body(answerCreate([pinned], "c", made("s9", { amount: 200, grams: 200 })))).toEqual([{ amount: 100, unit: "g" }]);
+    // Its own edit in pieces goes as the weight it shows, since the server made it from a gram entry.
+    const pieces = queuePatch([pinned], localId("c"), { amount: 3, unit: "piece" }, { ...entry, amount: 3, unit: "piece", grams: 180 });
+    expect(body(answerCreate(pieces, "c", made("s9", { amount: 200, grams: 200 })))).toEqual([{ amount: 180, unit: "g" }]);
+    const timed = queuePatch([pinned], localId("c"), { time: "10:00" }, { ...entry, time: "10:00" });
+    expect(body(answerCreate(timed, "c", made("s9", { amount: 200, grams: 200 })))).toEqual([{ amount: 100, unit: "g", time: "10:00" }]);
+    // A copy not going as shown sends its own edits.
+    expect(body(answerCreate([{ ...pinned, asShown: undefined, patch: { time: "10:00" } }], "c", made("s9")))).toEqual([{ time: "10:00" }]);
   });
 
   it("catches a copy up in a form the server takes", () => {
@@ -186,6 +190,7 @@ describe("outbox queue", () => {
     expect(backToShown(pieces, made("s9", { amount: 180, unit: "g", grams: 180 }))).toEqual({ amount: 120, unit: "g" });
     expect(backToShown(pieces, made("s9", { amount: 1, unit: "serving", grams: 150 }))).toEqual({ amount: 120, unit: "g" });
     expect(backToShown(pieces, made("s9", { amount: 120, unit: "g", grams: 120 }))).toBeNull();
+    expect(backToShown({ ...pieces, amount: 120, unit: "g" }, made("s9", pieces))).toEqual({ amount: 120, unit: "g" });
     expect(backToShown({ ...shown, amount: 250, unit: "ml", grams: null }, made("s9", { amount: 1, unit: "serving", grams: null }))).toBeNull();
     const quick: Shown = { ...shown, source: "quick", name: "Pear", amount: 1, unit: "serving", grams: null, kcal: 90 };
     expect(backToShown(quick, { ...quick, name: "Big pear", kcal: 120, time: "09:00" })).toEqual({ name: "Pear", kcal: 90, time: "08:00" });
@@ -197,7 +202,7 @@ describe("outbox queue", () => {
     ops = queuePatch(ops, localId("a"), { time: "17:00" }, row(localId("a"), "17:00", { idempotencyKey: "a", kcal: 250 }));
     expect(ops).toHaveLength(2);
     expect(ops[0]).toMatchObject({ kind: "add", sent: true, changed: true, body: { kcal: 250, time: "17:00" } });
-    expect(queueCopy(ops, localId("a"), "n", date, "Europe/Oslo", ops[0].entry, shown)?.at(-1)).toMatchObject({ kind: "add", key: "n", body: { kcal: 250, time: "17:00" } });
+    expect(queueCopy(ops, localId("a"), "n", date, "Europe/Oslo", ops[0].entry)?.at(-1)).toMatchObject({ kind: "add", key: "n", body: { kcal: 250, time: "17:00" } });
     const answered = answerCreate(ops, "a", made("s5"));
     expect(answered).toMatchObject([{ kind: "patch", id: "s5", entry: { id: "s5", kcal: 250 } }, ops[1]]);
     expect(answered[0]).toMatchObject({ body: { name: localId("a"), kcal: 250, protein: 1, fat: 1, carbs: 1, localDate: date, timeZone: "Europe/Oslo", time: "17:00" } });
@@ -222,10 +227,10 @@ describe("outbox queue", () => {
     expect(removed.undo).toEqual(sent.slice(0, 1));
     expect(removed.ops.map((op) => op.kind)).toEqual(["add", "add", "delete"]);
     expect(removed.ops[2]).toMatchObject({ id: localId("a") });
-    expect(queueRestore(removed.ops, sent[0].entry, removed.undo, shown)).toEqual(sent);
+    expect(queueRestore(removed.ops, sent[0].entry, removed.undo)).toEqual(sent);
     const answered = answerCreate(removed.ops, "a", made("s5"));
-    expect(queueRestore(answered, { ...sent[0].entry, id: "s5" }, removed.undo, shown)).toEqual(sent.slice(1));
-    expect(queueRestore(dropCreate(removed.ops, "a"), sent[0].entry, removed.undo, shown)).toEqual([sent[1], sent[0]]);
+    expect(queueRestore(answered, { ...sent[0].entry, id: "s5" }, removed.undo)).toEqual(sent.slice(1));
+    expect(queueRestore(dropCreate(removed.ops, "a"), sent[0].entry, removed.undo)).toEqual([sent[1], sent[0]]);
   });
 
   it("drops a sent add the server refused on delete, as an unsent one", () => {
