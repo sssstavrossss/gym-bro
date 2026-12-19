@@ -1,4 +1,4 @@
-import type { LogCreateBody, LogPatchBody } from "../api";
+import type { LogCreateBody, LogEntryResponse, LogPatchBody } from "../api";
 
 /**
  * Log changes made while the server can't be reached, kept in order until they can be sent.
@@ -27,12 +27,43 @@ export interface QueuedRow {
 /**
  * `sent`: it went to the server at least once, so the server may have made the entry.
  * `changed`: edited since it was sent, so the server may hold older values.
- * `patch`: a copy's edits. The server copies the source's values, so they go once it has the copy. A copy
- * whose source may change before it goes also carries the values it shows here.
+ * `patch`: a copy's edits. The server copies the source's values, so they go once it has the copy.
+ * `shown`: what the row of a copy that may go after its source changed shows. Once the server has
+ * made the copy, the difference goes as an edit of it (`backToShown`).
  */
 export type CreateOp<E> =
   | { kind: "add"; key: string; body: LogCreateBody; entry: E; failed?: string; sent?: true; changed?: true }
-  | { kind: "copy"; key: string; sourceId: string; localDate: string; timeZone: string; entry: E; failed?: string; sent?: true; patch?: LogPatchBody };
+  | { kind: "copy"; key: string; sourceId: string; localDate: string; timeZone: string; entry: E; failed?: string; sent?: true; patch?: LogPatchBody; shown?: Shown };
+
+/** The values a row shows, as the server keeps them. */
+export type Shown = Pick<LogEntryResponse, "source" | "name" | "amount" | "unit" | "grams" | "kcal" | "protein" | "fat" | "carbs" | "time">;
+
+export function shownOf(row: Shown): Shown {
+  const { source, name, amount, unit, grams, kcal, protein, fat, carbs, time } = row;
+  return { source, name, amount, unit, grams, kcal, protein, fat, carbs, time };
+}
+
+/**
+ * The edit that takes a copy the server made (`made`) back to what its row showed, in a form the
+ * server takes: a quick add's numbers, otherwise the amount in its unit, or in grams when the unit
+ * differs, since the server keeps a count unit only while it is unchanged. Null when they match.
+ */
+export function backToShown(shown: Shown, made: Shown): LogPatchBody | null {
+  const edit: LogPatchBody = made.time === shown.time ? {} : { time: shown.time };
+  const sameUnit = made.unit.toLowerCase() === shown.unit.toLowerCase();
+  if (shown.source === "quick") {
+    if (made.name !== shown.name) edit.name = shown.name;
+    if (made.kcal !== shown.kcal) edit.kcal = shown.kcal;
+    if (made.protein !== shown.protein) edit.protein = shown.protein;
+    if (made.fat !== shown.fat) edit.fat = shown.fat;
+    if (made.carbs !== shown.carbs) edit.carbs = shown.carbs;
+  } else if (sameUnit && made.amount !== shown.amount) {
+    Object.assign(edit, { amount: shown.amount, unit: shown.unit });
+  } else if (!sameUnit && shown.grams && made.grams && made.grams !== shown.grams) {
+    Object.assign(edit, { amount: shown.grams, unit: "g" });
+  }
+  return Object.keys(edit).length ? edit : null;
+}
 
 export type ChangeOp<E> =
   | { kind: "patch"; id: string; body: LogPatchBody; entry: E }
@@ -78,8 +109,9 @@ export function queueCreate<E>(ops: readonly OutboxOp<E>[], op: CreateOp<E>, at 
  * its own. A copy of a queued copy copies the same server entry with the same edits, queued right
  * behind that copy, so it copies the entry as that copy will find it, before any later edit, move or
  * delete of it. A refused copy waits for the user while what is behind it goes, so a copy of one
- * goes at the end with the values it shows (`shown`). No op waits on another. Null when `sourceId`
- * is local and has no create queued.
+ * goes with the values it shows (`shown`), ahead of any queued delete of its source. A copy of a copy
+ * with `shown` keeps them too. No op waits on another. Null when `sourceId` is local and has no
+ * create queued.
  */
 export function queueCopy<E extends QueuedRow>(
   ops: readonly OutboxOp<E>[],
@@ -88,7 +120,7 @@ export function queueCopy<E extends QueuedRow>(
   localDate: string,
   timeZone: string,
   entry: E,
-  shown: LogPatchBody,
+  shown: Shown,
   sent = false,
 ): OutboxOp<E>[] | null {
   const mark = sent ? { sent: true as const } : {};
@@ -97,11 +129,16 @@ export function queueCopy<E extends QueuedRow>(
   const origin = at < 0 ? null : ops[at];
   if (origin?.kind === "add") return queueCreate(ops, { kind: "add", key, body: { ...origin.body, idempotencyKey: key, localDate, timeZone }, entry, ...mark });
   if (origin?.kind !== "copy") return null;
-  if (origin.failed !== undefined) {
-    return queueCreate(ops, { kind: "copy", key, sourceId: origin.sourceId, localDate, timeZone, entry, patch: { ...origin.patch, ...shown }, ...mark });
-  }
   const edits = origin.patch ? { patch: origin.patch } : {};
-  return queueCreate(ops, { kind: "copy", key, sourceId: origin.sourceId, localDate, timeZone, entry, ...edits, ...mark }, at + 1);
+  const copy: CreateOp<E> = { kind: "copy", key, sourceId: origin.sourceId, localDate, timeZone, entry, ...edits, ...mark };
+  if (origin.failed !== undefined) return queueFound(ops, { ...copy, shown });
+  return queueCreate(ops, origin.shown ? { ...copy, shown } : copy, at + 1);
+}
+
+/** A copy with `shown` that may go after its source changed: ahead of any queued delete of its source. */
+function queueFound<E>(ops: readonly OutboxOp<E>[], copy: CreateOp<E> & { kind: "copy" }): OutboxOp<E>[] {
+  const gone = ops.findIndex((row) => row.kind === "delete" && row.id === copy.sourceId);
+  return queueCreate(ops, copy, gone < 0 ? ops.length : gone);
 }
 
 /** The fields of an add, as an edit of the entry it made. */
@@ -152,15 +189,11 @@ export function queueDelete<E extends QueuedRow>(ops: readonly OutboxOp<E>[], en
  * entry gets its ops back. Its source may have changed since, so a copy goes back with the values it
  * shows (`shown`), ahead of any queued delete of its source.
  */
-export function queueRestore<E extends QueuedRow>(ops: readonly OutboxOp<E>[], entry: E, undo: readonly OutboxOp<E>[], shown: LogPatchBody): OutboxOp<E>[] {
+export function queueRestore<E extends QueuedRow>(ops: readonly OutboxOp<E>[], entry: E, undo: readonly OutboxOp<E>[], shown: Shown): OutboxOp<E>[] {
   const index = lastFor(ops, entry.id);
   if (index >= 0 && ops[index].kind === "delete") return ops.filter((_, at) => at !== index);
   if (!isLocalId(entry.id)) return [...ops, { kind: "restore", id: entry.id, entry }];
-  return undo.reduce<OutboxOp<E>[]>((next, op) => {
-    if (op.kind !== "copy") return [...next, op];
-    const gone = next.findIndex((row) => row.kind === "delete" && row.id === op.sourceId);
-    return queueCreate(next, { ...op, patch: { ...op.patch, ...shown } }, gone < 0 ? next.length : gone);
-  }, [...ops]);
+  return undo.reduce<OutboxOp<E>[]>((next, op) => (op.kind === "copy" ? queueFound(next, { ...op, shown }) : [...next, op]), [...ops]);
 }
 
 /** The server gave a local entry its id: later ops follow it. */
@@ -178,23 +211,29 @@ export function dropCreate<E>(ops: readonly OutboxOp<E>[], key: string): OutboxO
 }
 
 /**
- * The server has the entry a create made: the create leaves the queue, or becomes an edit of the
- * entry when it is an add changed after it was sent or a copy with edits, and later ops follow the server id.
+ * The server has made the entry (`made`): the create leaves the queue, or becomes an edit of the
+ * entry when it is an add changed after it was sent or a copy with edits or with `shown` that differ
+ * from what the server made, and later ops follow the server id.
  */
-export function answerCreate<E extends QueuedRow>(ops: readonly OutboxOp<E>[], key: string, serverId: string): OutboxOp<E>[] {
+export function answerCreate<E extends QueuedRow>(ops: readonly OutboxOp<E>[], key: string, made: { id: string } & Shown): OutboxOp<E>[] {
   const next = ops.flatMap((op): OutboxOp<E>[] => {
     if (!isCreate(op) || op.key !== key) return [op];
-    const edit = op.kind === "copy" ? op.patch : op.changed ? createAsPatch(op.body) : undefined;
-    return edit ? [{ kind: "patch", id: serverId, body: edit, entry: { ...op.entry, id: serverId } }] : [];
+    const edit = op.kind === "copy" ? copyEdit(op.shown ? backToShown(op.shown, made) : null, op.patch) : op.changed ? createAsPatch(op.body) : undefined;
+    return edit ? [{ kind: "patch", id: made.id, body: edit, entry: { ...op.entry, id: made.id } }] : [];
   });
-  return rewriteId(next, localId(key), serverId);
+  return rewriteId(next, localId(key), made.id);
+}
+
+/** A copy's own edits, made on top of what it showed. */
+function copyEdit(back: LogPatchBody | null, patch: LogPatchBody | undefined): LogPatchBody | undefined {
+  return back || patch ? { ...back, ...patch } : undefined;
 }
 
 /** Adds the server already has (an answer lost, or still on its way) are answered from a day's rows. */
-export function settle<E extends QueuedRow>(ops: readonly OutboxOp<E>[], rows: readonly QueuedRow[]): OutboxOp<E>[] {
+export function settle<E extends QueuedRow>(ops: readonly OutboxOp<E>[], rows: readonly (QueuedRow & Shown)[]): OutboxOp<E>[] {
   let next = [...ops];
   for (const row of rows) {
-    if (next.some((op) => isCreate(op) && op.key === row.idempotencyKey)) next = answerCreate(next, row.idempotencyKey, row.id);
+    if (next.some((op) => isCreate(op) && op.key === row.idempotencyKey)) next = answerCreate(next, row.idempotencyKey, row);
   }
   return next;
 }

@@ -1092,6 +1092,162 @@ it("copy-undo (#385): Undo of a deleted queued copy keeps it when the original i
   expect(onServer("c1")).toBe(true);
 });
 
+/** A fillet logged as 2 pieces of 60 g, as the server keeps a counted food with a weight. */
+function fillet(key: string): Row {
+  return { ...seedRow(key), name: "Fictional fillet", amount: 2, unit: "piece", grams: 120, kcal: 240, protein: 36, fat: 4.8, carbs: 0, source: "mvt", foodId: "food-fillet" };
+}
+
+/**
+ * The server's edit of a food's amount (LogEntryEndpoints.Edit, LogEntryRules.ScaleStored): it scales the
+ * stored numbers, and an entry in grams with a weight can't go back to a count.
+ */
+function scaleLikeTheServer() {
+  api.patchLogEntry.mockImplementation(async (id: string, body: Partial<Row>) => {
+    if (fake.down) {
+      connection.offline = true;
+      throw new ServerUnreachable();
+    }
+    const row = fake.rows.get(id);
+    if (!row || row.deletedAt) throw new ApiError("Not found.", 404);
+    const measure = (unit: string) => unit === "g" || unit === "ml";
+    if (row.source !== "quick" && body.amount !== undefined && body.unit !== undefined) {
+      if ((row.grams ?? 0) > 0 && !measure(body.unit) && measure(row.unit)) throw new ApiError("Keep the unit it was logged in, or change the amount in grams.", 400);
+      const factor = measure(body.unit) && !measure(row.unit) ? body.amount / row.grams! : body.amount / row.amount;
+      for (const field of ["kcal", "protein", "fat", "carbs"] as const) row[field] = Math.round(row[field] * factor * 100) / 100;
+      row.grams = measure(body.unit) ? body.amount : row.grams! * factor;
+    }
+    Object.assign(row, body);
+    return structuredClone(row);
+  });
+}
+
+function unsaved(): string[] {
+  return ui.toasts.map((item) => item.text).filter((text) => text.includes("wasn't saved"));
+}
+
+it("copy-undo (#385): Undo of a deleted queued copy of a food in pieces keeps its numbers, in grams, when the original is saved in grams since", async () => {
+  fake.rows.set("id-fillet", fillet("fillet"));
+  scaleLikeTheServer();
+  await loadToday();
+  connection.offline = true;
+  await copySelected([shown("fillet")], today, { "id-fillet": "c1" });
+  await removeEntries([shown("c1")]);
+  // The edit sheet saves a counted entry with a weight in grams: 3 fillets.
+  await updateFoodAmount(shown("fillet").id, { amount: 180, unit: "g", time: null });
+  tapUndo();
+  await settled();
+  expect(shown("c1")).toMatchObject({ amount: 2, unit: "piece", kcal: 240 });
+  backOnline();
+  await sendQueue();
+  await settled();
+
+  expect(fake.rows.get("id-fillet")).toMatchObject({ amount: 180, unit: "g", kcal: 360 });
+  expect(fake.rows.get("id-c1")).toMatchObject({ amount: 120, unit: "g", kcal: 240, deletedAt: null });
+  expect(unsaved()).toEqual([]);
+});
+
+it("copy-undo (#385): Undo of a deleted queued copy of a food in pieces keeps its time when only the original's time is saved since", async () => {
+  fake.rows.set("id-fillet", fillet("fillet"));
+  scaleLikeTheServer();
+  await loadToday();
+  connection.offline = true;
+  await copySelected([shown("fillet")], today, { "id-fillet": "c1" });
+  await removeEntries([shown("c1")]);
+  // Only the time changes, and the sheet saves the 2 pieces as 120 g.
+  await updateFoodAmount(shown("fillet").id, { amount: 120, unit: "g", time: "09:30" });
+  tapUndo();
+  await settled();
+  backOnline();
+  await sendQueue();
+  await settled();
+
+  expect(fake.rows.get("id-c1")).toMatchObject({ time: "08:00", kcal: 240, deletedAt: null });
+  expect(unsaved()).toEqual([]);
+});
+
+it("copy-undo (#385): Undo of a deleted copy made online whose answer was lost keeps its numbers when the original is edited since", async () => {
+  fake.rows.set("id-egg", seedRow("egg"));
+  await loadToday();
+  loseNext("copy");
+  expect((await copySelected([shown("egg")], today, { "id-egg": "c1" })).ok).toBe(true);
+  await removeEntries([shown("c1")]);
+  await updateQuickAdd(shown("egg").id, quick(200));
+  tapUndo();
+  await settled();
+  backOnline();
+  await sendQueue();
+  await settled();
+
+  expect(fake.rows.get("id-egg")?.kcal).toBe(200);
+  expect(fake.rows.get("id-c1")).toMatchObject({ kcal: 80, deletedAt: null });
+  expect(outbox.ops).toEqual([]);
+});
+
+it("copy-refused (#387): a copy of a refused copy of a food in pieces keeps its numbers, in grams, when the original is saved in grams since", async () => {
+  fake.rows.set("id-fillet", fillet("fillet"));
+  scaleLikeTheServer();
+  await loadToday();
+  connection.offline = true;
+  await copySelected([shown("fillet")], today, { "id-fillet": "c1" });
+  api.copyLogEntries.mockRejectedValueOnce(new ApiError("Pick a day from setup to a year ahead.", 400));
+  backOnline();
+  await sendQueue();
+  await settled();
+  expect(shown("c1")).toMatchObject({ queued: "failed", amount: 2, unit: "piece" });
+  await updateFoodAmount(shown("fillet").id, { amount: 180, unit: "g", time: null });
+  const copied = await copySelected([shown("c1")], addDays(today, 1), { [shown("c1").id]: "c2" });
+  if (!copied.ok) throw new Error(copied.message);
+  await sendQueue();
+  await settled();
+
+  expect(fake.rows.get("id-c2")).toMatchObject({ amount: 120, unit: "g", kcal: 240, deletedAt: null });
+  expect(unsaved()).toEqual([]);
+});
+
+it("copy-refused (#387): a copy of a refused copy made after the original's Move to was queued is made", async () => {
+  fake.rows.set("id-egg", seedRow("egg"));
+  await loadToday();
+  connection.offline = true;
+  await copySelected([shown("egg")], today, { "id-egg": "c1" });
+  api.copyLogEntries.mockRejectedValueOnce(new ApiError("Pick a day from setup to a year ahead.", 400));
+  backOnline();
+  await sendQueue();
+  await settled();
+  expect(shown("c1").queued).toBe("failed");
+  connection.offline = true;
+  fake.down = true;
+  expect((await moveSelected([shown("egg")], addDays(today, 1), { "id-egg": "m1" })).ok).toBe(true);
+  const copied = await copySelected([shown("c1")], addDays(today, 2), { [shown("c1").id]: "c2" });
+  if (!copied.ok) throw new Error(copied.message);
+  backOnline();
+  await sendQueue();
+  await settled();
+
+  expect(fake.rows.get("id-m1")).toMatchObject({ localDate: addDays(today, 1), deletedAt: null });
+  expect(onServer("c2")).toBe(true);
+});
+
+it.fails("copy-gone (#392): Undo of a deleted queued copy keeps it when the original's Move to went out before the Undo", async () => {
+  fake.rows.set("id-egg", seedRow("egg"));
+  await loadToday();
+  connection.offline = true;
+  fake.down = true;
+  await copySelected([shown("egg")], today, { "id-egg": "c1" });
+  await removeEntries([shown("c1")]);
+  expect((await moveSelected([shown("egg")], addDays(today, 1), { "id-egg": "m1" })).ok).toBe(true);
+  // Back online while the Deleted toast is still up: the move goes out.
+  backOnline();
+  await sendQueue();
+  await settled();
+  expect(onServer("egg")).toBe(false);
+  tapUndo();
+  await settled();
+  await sendQueue();
+  await settled();
+
+  expect(onServer("c1")).toBe(true);
+});
+
 it.fails("stale-local-id: deleting a just-sent entry before the day reloads deletes it on the server", async () => {
   connection.offline = true;
   await saveQuickAdd(input("shake"));

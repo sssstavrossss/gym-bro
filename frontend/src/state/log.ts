@@ -31,6 +31,7 @@ import {
   queueDelete,
   queuePatch,
   queueRestore,
+  shownOf,
   type QueueMark,
 } from "../lib/outbox";
 import { connection } from "./connection";
@@ -542,15 +543,6 @@ export async function saveQuickAdd(input: NewEntry): Promise<SaveResult> {
   }
 }
 
-/**
- * A row's numbers as an edit, in the form its sheet edits them: a copy sets them once the server has
- * made it, since its source may change before it goes.
- */
-function shownValues(entry: LogEntry): LogPatchBody {
-  if (entry.source === "quick") return { name: entry.name, kcal: entry.kcal, protein: entry.protein, fat: entry.fat, carbs: entry.carbs, time: entry.time };
-  return entry.unit ? { amount: entry.amount, unit: entry.unit, time: entry.time } : { time: entry.time };
-}
-
 function queueChange(id: string, body: LogPatchBody, entry: LogEntry | null): SaveResult {
   if (!entry) return { ok: false, message: "That entry isn't on this phone." };
   const shown: LogEntry = { ...entry, queued: entry.queued === "failed" ? "failed" : "waiting" };
@@ -680,14 +672,14 @@ function queueRemoval(entry: LogEntry): Removal {
 /** Brings one removed entry back. False only when the server refused. */
 async function putBack(item: Removal): Promise<boolean> {
   const queueRestoreOf = () => {
-    setOps(queueRestore(outbox.ops, item.entry, item.undo, shownValues(item.entry)));
+    setOps(queueRestore(outbox.ops, item.entry, item.undo, shownOf(item.entry)));
     place({ ...item.entry, queued: item.entry.queued ?? "waiting" });
     return true;
   };
   if (item.queued) {
     // An entry deleted while its add was unanswered may have its server id by now.
     const entry = { ...item.entry, id: serverIdOf(item.entry.id) };
-    setOps(queueRestore(outbox.ops, entry, item.undo, shownValues(item.entry)));
+    setOps(queueRestore(outbox.ops, entry, item.undo, shownOf(item.entry)));
     place(entry);
     return true;
   }
@@ -779,7 +771,7 @@ function queueCopies(entries: LogEntry[], localDate: string, keys: Record<string
       copies.push({ ...copy, id: known, queued: undefined });
       continue;
     }
-    const next = queueCopy(ops, entry.id, key, localDate, zone, copy, shownValues(copy), sent);
+    const next = queueCopy(ops, entry.id, key, localDate, zone, copy, shownOf(copy), sent);
     if (!next) continue;
     ops = next;
     copies.push(copy);

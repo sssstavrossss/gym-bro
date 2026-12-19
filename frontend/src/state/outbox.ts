@@ -21,6 +21,7 @@ import {
   type CreateOp,
   type OutboxOp,
   type QueuedRow,
+  type Shown,
 } from "../lib/outbox";
 import type { LogEntry } from "./log";
 
@@ -86,7 +87,7 @@ export function serverIdOf(id: string): string {
 }
 
 /** A day's rows came back: their server ids are kept, and adds the server already has (an answer lost, or still on its way) are answered. */
-export function settleOps(rows: readonly QueuedRow[]): void {
+export function settleOps(rows: readonly (QueuedRow & Shown)[]): void {
   for (const row of rows) serverIds.set(localId(row.idempotencyKey), row.id);
   const answered = rows.filter((row) => outbox.ops.some((op) => isCreate(op) && op.key === row.idempotencyKey));
   if (answered.length) setOps(settle(outbox.ops, answered));
@@ -219,7 +220,7 @@ function finishCreate(op: CreateOp<LogEntry>, row: LogEntryResponse | null, hook
     return null;
   }
   // No add left means a day load already found the entry and answered it.
-  setOps(answerCreate(outbox.ops, op.key, row.id));
+  setOps(answerCreate(outbox.ops, op.key, row));
   serverIds.set(local, row.id);
   hooks.created(local, row.id);
   return row.id;
