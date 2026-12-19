@@ -1,0 +1,348 @@
+using GymBro.Api.Data;
+using Microsoft.EntityFrameworkCore;
+
+namespace GymBro.Api.Training;
+
+/// <summary>What a plan's week counts (<see cref="PlanWeekLine.Unit"/>).</summary>
+public static class PlanWeekUnits
+{
+    /// <summary>Hard sets, as the Hard sets tile counts them: a Gym plan that logs its sets.</summary>
+    public const string Sets = "sets";
+
+    /// <summary>Minutes of the workouts: Hybrid, Cardio and Mobility plans, and a Gym plan that logs just the session.</summary>
+    public const string Minutes = "min";
+
+    public static string Of(string kind, string log) => kind == PlanKinds.Gym && log == PlanLogs.Sets ? Sets : Minutes;
+}
+
+/// <summary>
+/// A plan's own week (docs/training.md → Workout numbers → Your plans this week): the days it planned (in order),
+/// its workouts done in the week (<see cref="Done"/>) and the ones linked to it as extra (<see cref="Extra"/>), and
+/// what it planned against what got done (<see cref="Amount"/>), in <see cref="Unit"/>s (<see cref="PlanWeekUnits"/>).
+/// <see cref="Name"/> and <see cref="Split"/> name it as the app does; <see cref="Main"/> is the plan the others give
+/// way to.
+/// </summary>
+public sealed record PlanWeekLine(
+    Guid PlanId,
+    string? Name,
+    string Split,
+    string Kind,
+    bool Main,
+    string Unit,
+    IReadOnlyList<DateOnly> Days,
+    int Done,
+    int Extra,
+    int Planned,
+    decimal Amount);
+
+/// <summary>A version of a plan as its weeks read it: its number, its first day and place, and what it held.</summary>
+public sealed record PlanWeekVersion(int Number, DateOnly FromDate, int FromPosition, PlanContent Content);
+
+/// <summary>
+/// A plan as its weeks are read: what it holds now, when it ran, whether it's the main plan, its Go lighter place now
+/// and every place a lighter week was taken early, its versions (oldest first), and each block's "How was this
+/// block?" answer (for the steps of the block after).
+/// </summary>
+public sealed record PlanWeekPlan(
+    Guid Id,
+    string Kind,
+    bool Main,
+    DateOnly StartDate,
+    DateOnly? EndedOn,
+    PlanContent Current,
+    int? LighterFrom = null,
+    IReadOnlyList<int>? LighterAt = null,
+    IReadOnlyList<PlanWeekVersion>? Versions = null,
+    IReadOnlyDictionary<int, int?>? Answers = null);
+
+/// <summary>
+/// A workout stamped with a plan, as its weeks read it: done or skipped, how it was linked, its stamp (plan workout,
+/// place, block, week, version), and what it counted: hard sets (<see cref="WorkoutRules.Worth"/>) and seconds
+/// (start to end, or its timed sets').
+/// </summary>
+public sealed record PlanWeekSession(
+    Guid PlanId,
+    DateOnly Date,
+    string Status,
+    string? Link = null,
+    Guid? WorkoutId = null,
+    int? Position = null,
+    int? Block = null,
+    int? Week = null,
+    int? Version = null,
+    decimal Sets = 0,
+    int Seconds = 0);
+
+/// <summary>
+/// Planned against done, plan by plan, week by week (docs/training.md → Workout numbers → Your plans this week).
+/// A plan's days are its weekdays in the week (as the version it had then says), less the days life makes it wait
+/// and no more than a Busy week keeps (<see cref="TrainingWeeks.PlannedDays"/>). Each day takes a place in the
+/// sequence: the places done or skipped that week first, then the places after the last one. What a place plans is
+/// its workout's sets for its week of the block (a lighter week halves them, growth adds, warm-up moves and stretches
+/// one each, <see cref="Growth.SetsFor"/>) or its usual minutes. What got done counts every workout from the plan done
+/// that week, and the extras.
+/// </summary>
+public static class PlanWeeks
+{
+    /// <summary>Each week's plan lines by week start, the main plan first, then by kind; weeks no plan ran have none.</summary>
+    public static IReadOnlyDictionary<DateOnly, IReadOnlyList<PlanWeekLine>> Of(
+        IEnumerable<DateOnly> starts,
+        IReadOnlyList<PlanWeekPlan> plans,
+        IReadOnlyList<PlanWeekSession> sessions,
+        DateOnly today,
+        TrainingNumbers numbers,
+        LifeCalendar? life = null,
+        IReadOnlyList<DietPhase>? phases = null)
+    {
+        var byPlan = sessions.ToLookup(row => row.PlanId);
+        var ordered = plans
+            .OrderByDescending(plan => plan.Main)
+            .ThenBy(plan => PlanKinds.Rank(plan.Kind))
+            .ThenBy(plan => plan.StartDate)
+            .ToList();
+        var weeks = new Dictionary<DateOnly, IReadOnlyList<PlanWeekLine>>();
+        foreach (var start in starts)
+        {
+            var lines = ordered
+                .Select(plan => Line(plan, start, [.. byPlan[plan.Id]], today, numbers, life, phases))
+                .OfType<PlanWeekLine>()
+                .ToList();
+            if (lines.Count > 0)
+            {
+                weeks[start] = lines;
+            }
+        }
+
+        return weeks;
+    }
+
+    /// <summary>One plan's week from <paramref name="start"/>, or null when it planned nothing then and nothing was done from it.</summary>
+    public static PlanWeekLine? Line(
+        PlanWeekPlan plan,
+        DateOnly start,
+        IReadOnlyList<PlanWeekSession> mine,
+        DateOnly today,
+        TrainingNumbers numbers,
+        LifeCalendar? life = null,
+        IReadOnlyList<DietPhase>? phases = null)
+    {
+        var end = start.AddDays(6);
+        if (end < plan.StartDate || start > today)
+        {
+            return null;
+        }
+
+        var seen = end < today ? end : today;
+        var (fromPosition, content) = ContentAt(plan, seen);
+        var days = TrainingWeeks.PlannedDays(start, new PlanDays(content.Weekdays, plan.StartDate, plan.Id, plan.Kind, plan.EndedOn), numbers, life);
+        var inWeek = mine.Where(row => row.Date >= start && row.Date <= end).ToList();
+        var places = inWeek
+            .Where(row => row.Link != PlanLinks.Extra && row.Position is not null && row.Status is WorkoutStatuses.Done or WorkoutStatuses.Skipped)
+            .OrderBy(row => row.Position)
+            .ToList();
+        var done = places.Where(row => row.Status == WorkoutStatuses.Done).ToList();
+        var extras = inWeek.Where(row => row.Link == PlanLinks.Extra && row.Status == WorkoutStatuses.Done).ToList();
+        if (days.Count == 0 && done.Count == 0 && extras.Count == 0)
+        {
+            return null;
+        }
+
+        var unit = PlanWeekUnits.Of(plan.Kind, content.Log);
+        decimal PlannedAt(PlanWorkout? workout, int position, int? block, int? week, PlanContent shape)
+        {
+            if (workout is null)
+            {
+                return 0;
+            }
+
+            if (unit == PlanWeekUnits.Minutes)
+            {
+                return workout.SessionMinutes ?? workout.Minutes;
+            }
+
+            var at = block is { } b && week is { } w
+                ? new BlockWeek(b, w, false)
+                : PlanRecord.BlockAt(position, shape.Weekdays.Count, shape.BlockWeeks, plan.LighterFrom);
+            var lighter = at.Early || LighterEarly(plan, position, shape.Weekdays.Count) || (shape.LighterWeek && at.Week >= Math.Max(1, shape.BlockWeeks));
+            IReadOnlyList<int> steps = workout.Exercises.Any(exercise => exercise.Grow > 0) ? StepsOf(plan, mine, at.Block, seen, phases, numbers) : [];
+            return workout.Exercises.Sum(exercise => Growth.SetsFor(exercise, at.Week, steps, lighter, numbers.Priorities))
+                + (workout.WarmUp?.Sum(move => move.Sets) ?? 0)
+                + (workout.CoolDown?.Sum(move => move.Sets) ?? 0);
+        }
+
+        // The days take the week's places first (each as its workout was then), then the places after the last one.
+        var taken = places.Take(days.Count).ToList();
+        var planned = taken.Sum(row =>
+        {
+            var shape = VersionContent(plan, row.Version) ?? content;
+            var workout = shape.Workouts.FirstOrDefault(item => item.Id == row.WorkoutId) ?? WorkoutOf(plan, row.WorkoutId);
+            return PlannedAt(workout, row.Position!.Value, row.Block, row.Week, shape);
+        });
+        var ids = content.Workouts.Select(item => item.Id).ToHashSet();
+        var last = places.Count > 0
+            ? places.Max(row => row.Position!.Value)
+            : mine.Where(row => row.Date < start && row.Link != PlanLinks.Extra && row.Position is not null && row.WorkoutId is { } id && ids.Contains(id))
+                .Select(row => (int?)row.Position!.Value)
+                .Max() ?? fromPosition - 1;
+        for (var place = 1; place <= days.Count - taken.Count && content.Workouts.Count > 0; place++)
+        {
+            var position = last + place;
+            planned += PlannedAt(content.Workouts[position % content.Workouts.Count], position, null, null, content);
+        }
+
+        var counted = done.Concat(extras).ToList();
+        var amount = unit == PlanWeekUnits.Sets
+            ? counted.Sum(row => row.Sets)
+            : Math.Round(counted.Sum(row => row.Seconds) / 60m, MidpointRounding.AwayFromZero);
+        return new PlanWeekLine(
+            plan.Id, plan.Current.Name, plan.Current.Split, plan.Kind, plan.Main, unit, days, done.Count, extras.Count,
+            (int)Math.Round(planned, MidpointRounding.AwayFromZero), amount);
+    }
+
+    /// <summary>
+    /// The plan as it was on <paramref name="day"/>: the latest version saved by then (and the place it began at), or
+    /// the plan as it is when it has none from then.
+    /// </summary>
+    public static (int FromPosition, PlanContent Content) ContentAt(PlanWeekPlan plan, DateOnly day)
+    {
+        var version = plan.Versions?.Where(row => row.FromDate <= day).MaxBy(row => row.Number);
+        return version is null ? (0, plan.Current) : (version.FromPosition, version.Content);
+    }
+
+    /// <summary>The seconds a workout counts: start to end when it has both, else its ticked-off timed sets'.</summary>
+    public static int SecondsOf(DateTimeOffset? started, DateTimeOffset? ended, int setSeconds) =>
+        started is { } from && ended is { } to && to > from ? (int)(to - from).TotalSeconds : setSeconds;
+
+    private static PlanContent? VersionContent(PlanWeekPlan plan, int? number) =>
+        number is { } n ? plan.Versions?.FirstOrDefault(row => row.Number == n)?.Content : null;
+
+    /// <summary>A plan workout by id: in the plan now, else in its latest version holding it.</summary>
+    private static PlanWorkout? WorkoutOf(PlanWeekPlan plan, Guid? id) =>
+        id is not { } workoutId ? null
+            : plan.Current.Workouts.FirstOrDefault(item => item.Id == workoutId)
+                ?? plan.Versions?.OrderByDescending(row => row.Number).SelectMany(row => row.Content.Workouts).FirstOrDefault(item => item.Id == workoutId);
+
+    /// <summary>A week of workouts from a place where a lighter week was taken early (Go lighter).</summary>
+    private static bool LighterEarly(PlanWeekPlan plan, int position, int perWeek) =>
+        plan.LighterAt?.Any(from => position >= from && position < from + Math.Max(1, perWeek)) == true;
+
+    /// <summary>
+    /// The weeks of <paramref name="block"/> that add a step, as the plan has them (Plans that grow): by the block
+    /// before's answer, and the diet when growth follows it (<paramref name="phases"/> null when it doesn't).
+    /// </summary>
+    private static IReadOnlyList<int> StepsOf(PlanWeekPlan plan, IReadOnlyList<PlanWeekSession> mine, int block, DateOnly upTo, IReadOnlyList<DietPhase>? phases, TrainingNumbers numbers)
+    {
+        var steps = Growth.StepWeeks(plan.Answers?.GetValueOrDefault(block - 1), numbers.Priorities);
+        var rows = mine
+            .Where(row => row.Block == block && row.Date <= upTo && row.Status is WorkoutStatuses.Done or WorkoutStatuses.Skipped)
+            .Select(row => (row.Date, row.Week ?? 1))
+            .ToList();
+        return Growth.DietSteps(steps, phases is null ? null : Growth.DietOf(phases, rows, upTo), numbers.Priorities).Steps;
+    }
+
+    /// <summary>
+    /// Every plan's weeks from <paramref name="from"/>'s to today's, for the caller: the plans that ran in them (active,
+    /// or ended since), their versions and events, and the workouts stamped with them. Every query is scoped by the
+    /// caller's id.
+    /// </summary>
+    public static async Task<IReadOnlyDictionary<DateOnly, IReadOnlyList<PlanWeekLine>>> ReadAsync(
+        AppDbContext db, string userId, DateOnly from, DateOnly today, TrainingNumbers numbers, LifeCalendar life, CancellationToken cancellationToken)
+    {
+        var rows = await db.TrainingPlans.AsNoTracking()
+            .Where(row => row.UserId == userId && row.StartDate <= today && (row.Status == PlanStatuses.Active || row.EndedOn >= from))
+            .ToListAsync(cancellationToken);
+        if (rows.Count == 0)
+        {
+            return new Dictionary<DateOnly, IReadOnlyList<PlanWeekLine>>();
+        }
+
+        var ids = rows.Select(row => row.Id).ToList();
+        var versions = (await db.TrainingPlanVersions.AsNoTracking()
+                .Where(row => row.UserId == userId && ids.Contains(row.PlanId))
+                .Select(row => new { row.PlanId, row.Number, row.FromDate, row.FromPosition, row.Content })
+                .ToListAsync(cancellationToken))
+            .Select(row => (row.PlanId, Version: PlanRecord.Parse(row.Content) is { } content ? new PlanWeekVersion(row.Number, row.FromDate, row.FromPosition, content) : null))
+            .Where(row => row.Version is not null)
+            .ToLookup(row => row.PlanId, row => row.Version!);
+        var events = (await db.TrainingPlanEvents.AsNoTracking()
+                .Where(row => row.UserId == userId && ids.Contains(row.PlanId) && row.Position != null && (row.Kind == PlanEventKinds.Lighter || row.Kind == ReviewEvents.Review))
+                .Select(row => new { row.PlanId, row.Kind, row.Position, row.Detail })
+                .ToListAsync(cancellationToken))
+            .ToLookup(row => row.PlanId);
+        var main = SideBySide.MainOf(rows.Where(row => row.Status == PlanStatuses.Active))?.Id;
+        var plans = rows.Select(row => new PlanWeekPlan(
+            row.Id,
+            row.Kind,
+            row.Id == main,
+            row.StartDate,
+            row.Status == PlanStatuses.Ended ? row.EndedOn : null,
+            PlanRecord.ContentOf(row),
+            row.LighterFrom,
+            [.. events[row.Id].Where(item => item.Kind == PlanEventKinds.Lighter).Select(item => item.Position!.Value)],
+            [.. versions[row.Id].OrderBy(item => item.Number)],
+            events[row.Id]
+                .Where(item => item.Kind == ReviewEvents.Review)
+                .GroupBy(item => item.Position!.Value)
+                .ToDictionary(group => group.Key, group => int.TryParse(group.First().Detail, out var answer) ? answer : (int?)null))).ToList();
+
+        // Every workout stamped with them (stamps only), and what the ones in the weeks counted.
+        var weekFrom = numbers.WeekStart(from);
+        var stamped = await db.WorkoutSessions.AsNoTracking()
+            .Where(row => row.UserId == userId && row.PlanId != null && ids.Contains(row.PlanId.Value) && row.LocalDate <= today)
+            .Select(row => new
+            {
+                row.Id,
+                PlanId = row.PlanId!.Value,
+                row.LocalDate,
+                row.Status,
+                row.PlanLink,
+                row.PlanWorkoutId,
+                row.SequencePosition,
+                row.PlanBlock,
+                row.PlanWeek,
+                row.PlanVersion,
+                row.StartedAt,
+                row.EndedAt,
+            })
+            .ToListAsync(cancellationToken);
+        var counted = stamped.Where(row => row.LocalDate >= weekFrom && row.Status == WorkoutStatuses.Done).Select(row => row.Id).ToList();
+        var sets = (await db.WorkoutSets.AsNoTracking()
+                .Where(set => set.UserId == userId && set.DoneAt != null && set.Type != SetTypes.Warmup && counted.Contains(set.SessionId))
+                .Select(set => new { set.SessionId, set.Type, set.Seconds })
+                .ToListAsync(cancellationToken))
+            .ToLookup(set => set.SessionId);
+        var sessions = stamped.Select(row => new PlanWeekSession(
+            row.PlanId,
+            row.LocalDate,
+            row.Status,
+            row.PlanLink,
+            row.PlanWorkoutId,
+            row.SequencePosition,
+            row.PlanBlock,
+            row.PlanWeek,
+            row.PlanVersion,
+            sets[row.Id].Sum(set => WorkoutRules.Worth(set.Type)),
+            SecondsOf(row.StartedAt, row.EndedAt, sets[row.Id].Sum(set => set.Seconds ?? 0)))).ToList();
+
+        // Growth that follows your diet reads the diet phases, from the targets' history.
+        IReadOnlyList<DietPhase>? phases = null;
+        if (plans.Any(plan => plan.Current.Priorities is { Count: > 0 } || plan.Versions!.Any(item => item.Content.Priorities is { Count: > 0 }))
+            && await BlockReviews.FollowsDietAsync(db, userId, cancellationToken))
+        {
+            var targets = await db.TargetHistories.AsNoTracking()
+                .Where(row => row.UserId == userId && row.EffectiveDate <= today)
+                .OrderBy(row => row.EffectiveDate)
+                .Select(row => new { row.EffectiveDate, row.Kcal, row.Tdee })
+                .ToListAsync(cancellationToken);
+            phases = TrainingCard.Phases([.. targets.Select(row => (row.EffectiveDate, row.Kcal, row.Tdee))], today, numbers.Card.Phases);
+        }
+
+        var starts = new List<DateOnly>();
+        for (var start = weekFrom; start <= today; start = start.AddDays(7))
+        {
+            starts.Add(start);
+        }
+
+        return Of(starts, plans, sessions, today, numbers, life, phases);
+    }
+}

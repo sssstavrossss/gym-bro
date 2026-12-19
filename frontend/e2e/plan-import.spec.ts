@@ -210,11 +210,14 @@ test("From your workouts: a plan made of the workouts you repeat, used now", asy
   await page.goto("/");
   const oid = await setup(page, "workouts", true);
   const { zone, today } = await when(page);
-  // Push and Pull, four times each in the last four weeks.
+  // Push and Pull, four times each in the last four weeks. The plan lists them in the order of the week, so Push
+  // goes on whichever of the two weekdays comes first (Monday first), whatever day the test runs.
   const day = (back: number) => new Date(Date.parse(`${today}T12:00:00Z`) - back * 86_400_000).toISOString().slice(0, 10);
+  const weekday = (back: number) => (new Date(`${day(back)}T12:00:00Z`).getUTCDay() + 6) % 7;
+  const pushFirst = weekday(2) < weekday(5);
   const sets = (id: string, count: number, reps: number, kg: number) => Array.from({ length: count }, () => ({ exerciseId: id, block: 0, type: "working", reps, kg, rir: null, seconds: null, metres: null, doneAt: null }));
   const workouts = [2, 5, 9, 12, 16, 19, 23, 26].map((back, at) => {
-    const push = at % 2 === 0;
+    const push = (at % 2 === 0) === pushFirst;
     const exercises = push
       ? [...sets("barbell-bench-press-medium-grip", 4, 8, 60), ...sets("side-lateral-raise", 3, 12, 8)]
       : [...sets("pullups", 4, 8, 0), ...sets("bent-over-barbell-row", 3, 10, 50)];

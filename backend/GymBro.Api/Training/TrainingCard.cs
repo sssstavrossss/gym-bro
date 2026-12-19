@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace GymBro.Api.Training;
 
 /// <summary>A set as the Training numbers card reads it: its exercise and the set. Pass them oldest first.</summary>
@@ -33,11 +35,12 @@ public sealed record Vo2Point(DateOnly Date, decimal Value, decimal Likely, Date
 /// A week of the card: <see cref="TrainingWeek"/>'s, the cardio time in it, the records its workouts set, the average
 /// RIR of its working sets that logged one (null with none), its hard sets per muscle (<see cref="CardMuscle"/>), and
 /// its totals up to today's weekday (<see cref="WeekSoFar"/>), so a week still going can be held against your usual
-/// to the same day.
+/// to the same day, and each plan's own week (<see cref="PlanWeeks"/>), none in a week no plan ran.
 /// </summary>
 public sealed record CardWeek(
     DateOnly Start, int Workouts, int? Planned, int Needed, bool Met, decimal Sets, decimal VolumeKg, int Seconds, int CardioSeconds, int Records,
-    decimal? Rir, IReadOnlyDictionary<string, CardMuscle> Muscles, WeekSoFar? SoFar = null);
+    decimal? Rir, IReadOnlyDictionary<string, CardMuscle> Muscles, WeekSoFar? SoFar = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<PlanWeekLine>? Plans = null);
 
 /// <summary>A week's totals from its first day to the weekday today is (on a Wednesday: Monday to Wednesday).</summary>
 public sealed record WeekSoFar(int Workouts, decimal Sets, decimal VolumeKg, int Seconds, int CardioSeconds)
@@ -312,7 +315,8 @@ public static class TrainingCard
                 return new CardWeek(
                     week.Start, week.Workouts, week.Planned, week.Needed, week.Met, week.Sets, week.VolumeKg, week.Seconds,
                     Sum(cardioByDay, week.Start), Sum(recordsByDay, week.Start), effort?.Rir, effort?.Muscles ?? none,
-                    soFarByWeek is null ? null : soFarByWeek.GetValueOrDefault(week.Start) ?? WeekSoFar.None);
+                    soFarByWeek is null ? null : soFarByWeek.GetValueOrDefault(week.Start) ?? WeekSoFar.None,
+                    week.Plans);
             })
             .ToList();
     }

@@ -36,7 +36,10 @@ public static class PlanKinds
     private static readonly string[] Order = [Gym, Hybrid, Cardio, Mobility];
 
     public static IEnumerable<TrainingPlan> Ordered(IEnumerable<TrainingPlan> plans) =>
-        plans.OrderBy(plan => Array.IndexOf(Order, plan.Kind) is var index and >= 0 ? index : Order.Length).ThenBy(plan => plan.CreatedAt);
+        plans.OrderBy(plan => Rank(plan.Kind)).ThenBy(plan => plan.CreatedAt);
+
+    /// <summary>Where a kind sorts: Gym, Hybrid, Cardio, Mobility, then any other.</summary>
+    public static int Rank(string? kind) => Array.IndexOf(Order, kind) is var index and >= 0 ? index : Order.Length;
 }
 
 /// <summary>What a plan's workouts log by default: every set, or just the session (time, effort, a note).</summary>

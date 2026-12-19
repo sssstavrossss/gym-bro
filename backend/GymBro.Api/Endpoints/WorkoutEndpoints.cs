@@ -647,6 +647,7 @@ public static class WorkoutEndpoints
             .Select(row => new PlanDays(row.Weekdays, row.StartDate, row.Id, row.Kind))
             .ToListAsync(cancellationToken);
         var life = await LifeCalendar.ReadAsync(db, userId, cancellationToken);
+        var lines = await PlanWeeks.ReadAsync(db, userId, from, today, numbers, life, cancellationToken);
 
         return Results.Ok(new
         {
@@ -654,7 +655,7 @@ public static class WorkoutEndpoints
             from,
             to = today,
             plan = plans.Count == 0 ? null : new { days = plans.Sum(item => item.Weekdays.Distinct().Count()), startDate = plans.Min(item => item.StartDate) },
-            weeks = TrainingWeeks.Of(workouts, from, today, plans, numbers, life),
+            weeks = TrainingWeeks.Of(workouts, from, today, plans, numbers, life).Select(week => week with { Plans = lines.GetValueOrDefault(week.Start) }).ToList(),
             run = TrainingWeeks.Run(sessions.Select(row => row.LocalDate), today, plans, numbers, life),
         });
     }
@@ -762,8 +763,9 @@ public static class WorkoutEndpoints
             })
             .ToList();
         var cardioByDay = TrainingCard.CardioByDay(sets, id => library.Find(id)?.Category == "cardio");
+        var lines = await PlanWeeks.ReadAsync(db, userId, weekFrom, today, numbers, life, cancellationToken);
         var weeks = TrainingCard.Weeks(
-            TrainingWeeks.Of(workouts, weekFrom, today, plans, numbers, life),
+            TrainingWeeks.Of(workouts, weekFrom, today, plans, numbers, life).Select(week => week with { Plans = lines.GetValueOrDefault(week.Start) }).ToList(),
             cardioByDay,
             TrainingCard.RecordsByDay(sets, MeasureOf, numbers),
             numbers,
