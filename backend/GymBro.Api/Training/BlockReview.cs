@@ -78,8 +78,12 @@ public sealed record BlockFacts(
 /// <summary>A lift over the block: its best est. max in the first weeks and the last working weeks.</summary>
 public sealed record ReviewLift(string ExerciseId, decimal? From, decimal? To, decimal? Change, string Tone, int Days, bool Main);
 
-/// <summary>A muscle's sets a week over the block's working weeks, and whether that's under its aim.</summary>
-public sealed record ReviewMuscle(string Muscle, decimal Sets, bool Under);
+/// <summary>
+/// A muscle's sets a week over the block's working weeks, and whether that's under its aim. <see cref="Blocks"/> is
+/// how many blocks running it's been under by <see cref="ReviewSettings.UnderBy"/> or more, this one included (0 when
+/// it isn't): two or more is left behind (docs/training.md → Muscles left behind).
+/// </summary>
+public sealed record ReviewMuscle(string Muscle, decimal Sets, bool Under, int Blocks = 0);
 
 /// <summary>
 /// Body and food over the block: the trend weight at its start and end and the change a week, the aim's (from the
@@ -194,7 +198,8 @@ public sealed record ReviewInput(
     IReadOnlyDictionary<Guid, CircuitScore>? Circuits = null,
     IReadOnlyList<int>? StepWeeks = null,
     IReadOnlyList<OtherSet>? Others = null,
-    IReadOnlyList<RaceWindow>? Races = null);
+    IReadOnlyList<RaceWindow>? Races = null,
+    IReadOnlyDictionary<string, int>? Streaks = null);
 
 /// <summary>
 /// A set done in another plan's workout (ticked off, not a warm-up): sets a week per muscle count them too, over the
@@ -613,9 +618,13 @@ public static class BlockReview
 
                 case ReviewTips.UnderAim when verdict != ReviewVerdicts.Little:
                 {
+                    // A muscle left behind block after block first (the longest run of blocks under), then the
+                    // furthest under (docs/training.md → Muscles left behind).
+                    var streaks = input.Streaks ?? new Dictionary<string, int>();
                     var under = muscles
-                        .Where(muscle => aim.Low - muscle.Sets >= settings.UnderBy)
-                        .OrderBy(muscle => muscle.Sets - aim.Low)
+                        .Where(muscle => UnderBy(muscle, aim, settings))
+                        .OrderByDescending(muscle => streaks.GetValueOrDefault(muscle.Muscle))
+                        .ThenBy(muscle => muscle.Sets - aim.Low)
                         .ThenBy(muscle => muscle.Muscle, StringComparer.Ordinal)
                         .FirstOrDefault();
                     if (under is not null)
@@ -627,7 +636,9 @@ public static class BlockReview
                             .SelectMany(workout => workout.Exercises)
                             .Select(item => item.ExerciseId)
                             .FirstOrDefault(id => library.Find(id)?.PrimaryMuscles.Contains(under.Muscle, StringComparer.Ordinal) == true);
-                        return new ReviewTip(kind, ExerciseId: exercise, Muscle: under.Muscle, Value: under.Sets);
+                        // Count: the blocks running it's been under, this one too, once it's two or more.
+                        var running = streaks.GetValueOrDefault(under.Muscle);
+                        return new ReviewTip(kind, ExerciseId: exercise, Muscle: under.Muscle, Value: under.Sets, Count: running > 0 ? running + 1 : null);
                     }
 
                     break;
@@ -642,4 +653,16 @@ public static class BlockReview
     }
 
     private static decimal Round1(decimal value) => Math.Round(value, 1, MidpointRounding.AwayFromZero);
+
+    /// <summary>Under its aim by <see cref="ReviewSettings.UnderBy"/> sets a week or more: what the tip and a streak count.</summary>
+    public static bool UnderBy(ReviewMuscle muscle, VolumeTarget aim, ReviewSettings settings) => aim.Low - muscle.Sets >= settings.UnderBy;
+
+    /// <summary>
+    /// The streaks after a block: each muscle under its aim by <see cref="ReviewSettings.UnderBy"/> in it, with the
+    /// blocks running it has been (one more than before); a muscle that wasn't drops out.
+    /// </summary>
+    public static IReadOnlyDictionary<string, int> StreaksAfter(BlockReviewView review, IReadOnlyDictionary<string, int> before, ReviewSettings settings) =>
+        review.Muscles
+            .Where(muscle => UnderBy(muscle, review.Aim, settings))
+            .ToDictionary(muscle => muscle.Muscle, muscle => before.GetValueOrDefault(muscle.Muscle) + 1, StringComparer.Ordinal);
 }

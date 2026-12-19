@@ -125,22 +125,34 @@ public static class BlockReviews
             .OfType<BlockFacts>(),
     ];
 
-    /// <summary>The reviews of the blocks asked for, reading the sets, weigh-ins and food once for all of them.</summary>
+    /// <summary>
+    /// The reviews of the blocks asked for, reading the sets, weigh-ins and food once for all of them. The blocks over
+    /// before them are reviewed too, in order, for each muscle's run of blocks under its aim (the under-aim tip's
+    /// streak, docs/training.md → Muscles left behind); only the asked ones come back, in the order asked.
+    /// </summary>
     public static async Task<IReadOnlyList<BlockReviewView>> ReviewsAsync(
-        AppDbContext db, TrainingPlan plan, PlanBlocks data, IReadOnlyList<BlockFacts> blocks, DateOnly today, CancellationToken cancellationToken)
+        AppDbContext db, TrainingPlan plan, PlanBlocks data, IReadOnlyList<BlockFacts> asked, DateOnly today, CancellationToken cancellationToken)
     {
-        if (blocks.Count == 0)
+        if (asked.Count == 0)
         {
             return [];
         }
 
+        var askedBlocks = asked.Select(facts => facts.Block).ToHashSet();
+        var lastAsked = askedBlocks.Max();
+        IReadOnlyList<BlockFacts> blocks =
+        [
+            .. AllFacts(plan, data, today).Where(facts => facts.Over && facts.Block < lastAsked && !askedBlocks.Contains(facts.Block))
+                .Concat(asked)
+                .OrderBy(facts => facts.Block),
+        ];
         var userId = plan.UserId;
         var numbers = TrainingNumbers.Current;
         var library = ExerciseCatalog.Current;
         var from = blocks.Min(block => block.From);
         var to = blocks.Max(block => block.To);
-        var asked = blocks.Select(block => (int?)block.Block).ToList();
-        var ids = data.Sessions.Where(row => asked.Contains(row.Block) && row.Status == WorkoutStatuses.Done).Select(row => row.Id).ToList();
+        var reviewed = blocks.Select(block => (int?)block.Block).ToList();
+        var ids = data.Sessions.Where(row => reviewed.Contains(row.Block) && row.Status == WorkoutStatuses.Done).Select(row => row.Id).ToList();
 
         var rows = await db.WorkoutSets.AsNoTracking()
             .Where(set => set.UserId == userId && ids.Contains(set.SessionId))
@@ -224,40 +236,69 @@ public static class BlockReviews
 
         var lastBlock = data.Sessions.Max(row => row.Block) ?? 0;
         var followDiet = await FollowsDietAsync(db, userId, cancellationToken);
-        return
-        [
-            .. blocks.Select(facts =>
+        var reviews = InOrder(blocks, Review, numbers.Review);
+        return [.. asked.Select(facts => reviews[facts.Block])];
+
+        BlockReviewView Review(BlockFacts facts, IReadOnlyDictionary<string, int> before)
+        {
+            var nextStarts = data.Sessions.Where(row => row.Block == facts.Block + 1).Select(row => (DateOnly?)row.Date).Min();
+            // The next block: begun, or still to come while the plan runs.
+            var next = nextStarts is not null || (plan.Status == PlanStatuses.Active && facts.Block >= lastBlock)
+                ? new ReviewNext(facts.Block + 1, nextStarts)
+                : null;
+            var input = new ReviewInput(
+                facts.Block,
+                facts,
+                ShapeOf(plan, data, facts.Block),
+                plan.Experience,
+                data.Sessions,
+                sets,
+                workouts,
+                bodyData.WeightOn,
+                bodyData.Phases,
+                bodyData.Food,
+                bodyData.AimRateKg,
+                next,
+                data.Answers.GetValueOrDefault(facts.Block),
+                plan.Kind,
+                circuits,
+                Growth.DietSteps(
+                    Growth.StepWeeks(data.Answers.GetValueOrDefault(facts.Block - 1), numbers.Priorities),
+                    followDiet ? Growth.DietOf(bodyData.Phases, BlockRows(data.Sessions, facts.Block), facts.To) : null,
+                    numbers.Priorities).Steps,
+                others,
+                data.Races,
+                before);
+            return BlockReview.Review(input, plan.Id, plan.Name, plan.Split, numbers, library, MeasureOf);
+        }
+    }
+
+    /// <summary>
+    /// Reviews blocks oldest first, each with the muscles under their aim in the blocks right before it and for how
+    /// many blocks running (<see cref="BlockReview.StreaksAfter"/>), and each muscle's own run (<see cref="ReviewMuscle.Blocks"/>).
+    /// A gap in the block numbers starts the runs again.
+    /// </summary>
+    public static IReadOnlyDictionary<int, BlockReviewView> InOrder(
+        IEnumerable<BlockFacts> blocks, Func<BlockFacts, IReadOnlyDictionary<string, int>, BlockReviewView> review, ReviewSettings settings)
+    {
+        var reviews = new Dictionary<int, BlockReviewView>();
+        IReadOnlyDictionary<string, int> streaks = new Dictionary<string, int>(StringComparer.Ordinal);
+        var previous = 0;
+        foreach (var facts in blocks.OrderBy(facts => facts.Block))
+        {
+            if (facts.Block != previous + 1)
             {
-                var nextStarts = data.Sessions.Where(row => row.Block == facts.Block + 1).Select(row => (DateOnly?)row.Date).Min();
-                // The next block: begun, or still to come while the plan runs.
-                var next = nextStarts is not null || (plan.Status == PlanStatuses.Active && facts.Block >= lastBlock)
-                    ? new ReviewNext(facts.Block + 1, nextStarts)
-                    : null;
-                var input = new ReviewInput(
-                    facts.Block,
-                    facts,
-                    ShapeOf(plan, data, facts.Block),
-                    plan.Experience,
-                    data.Sessions,
-                    sets,
-                    workouts,
-                    bodyData.WeightOn,
-                    bodyData.Phases,
-                    bodyData.Food,
-                    bodyData.AimRateKg,
-                    next,
-                    data.Answers.GetValueOrDefault(facts.Block),
-                    plan.Kind,
-                    circuits,
-                    Growth.DietSteps(
-                        Growth.StepWeeks(data.Answers.GetValueOrDefault(facts.Block - 1), numbers.Priorities),
-                        followDiet ? Growth.DietOf(bodyData.Phases, BlockRows(data.Sessions, facts.Block), facts.To) : null,
-                        numbers.Priorities).Steps,
-                    others,
-                    data.Races);
-                return BlockReview.Review(input, plan.Id, plan.Name, plan.Split, numbers, library, MeasureOf);
-            }),
-        ];
+                streaks = new Dictionary<string, int>(StringComparer.Ordinal);
+            }
+
+            var done = review(facts, streaks);
+            streaks = BlockReview.StreaksAfter(done, streaks, settings);
+            previous = facts.Block;
+            var after = streaks;
+            reviews[facts.Block] = done with { Muscles = [.. done.Muscles.Select(muscle => muscle with { Blocks = after.GetValueOrDefault(muscle.Muscle) })] };
+        }
+
+        return reviews;
     }
 
     /// <summary>Growth follows your diet, a Your training switch: on until switched off.</summary>

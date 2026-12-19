@@ -307,6 +307,21 @@ export interface TrainingNumbers {
   volume: {
     aims: Record<string, { low: number; high: number }>;
   };
+  /** Muscles left behind (lib/behind.ts; docs/training.md → Muscles left behind). */
+  behind: {
+    /** Shown once your usual has this many weeks. */
+    minWeeks: number;
+    /** Left behind needs under the aim in this share of the weeks or more. */
+    mostWeeks: number;
+    /** ...and an average under this share of the middle muscle's. */
+    share: number;
+    /** Muscles (priorities.muscles ids) never flagged. */
+    never: string[];
+    /** Pairs that should stay close, two priorities.muscles ids each. */
+    pairs: string[][];
+    /** A pair drifts when its smaller side is under this share of the bigger. */
+    pairWithin: number;
+  };
   /** Race day (lib/race.ts; docs/training.md → Plans side by side → Race day). */
   race: {
     /** By type: its distance (null for none), the taper's days, the days before with no heavy legs, the easy days after. */
