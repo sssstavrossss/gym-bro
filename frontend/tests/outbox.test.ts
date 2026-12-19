@@ -41,6 +41,8 @@ function add(key: string, time: string, extra: Partial<Row> = {}): OutboxOp<Row>
 }
 
 const date = "2026-11-19";
+/** What a row shows, which a copy sets once made when its source may have changed. */
+const shown = { kcal: 90, time: "08:00" };
 
 describe("outbox queue", () => {
   it("folds an edit of an unsent add into the add itself", () => {
@@ -57,7 +59,7 @@ describe("outbox queue", () => {
 
   it("keeps an edit made after a copy of the entry out of the edit the copy finds", () => {
     const first = queuePatch<Row>([], "s1", { kcal: 200 }, row("s1", "08:00", { kcal: 200 }));
-    const copied = queueCopy(first, "s1", "c", date, "Europe/Oslo", row(localId("c"), "08:00", { idempotencyKey: "c", kcal: 200 }))!;
+    const copied = queueCopy(first, "s1", "c", date, "Europe/Oslo", row(localId("c"), "08:00", { idempotencyKey: "c", kcal: 200 }), shown)!;
     const ops = queuePatch(copied, "s1", { kcal: 300 }, row("s1", "08:00", { kcal: 300 }));
     expect(ops.map((op) => (op.kind === "patch" ? op.body : op.kind))).toEqual([{ kcal: 200 }, "copy", { kcal: 300 }]);
   });
@@ -66,7 +68,7 @@ describe("outbox queue", () => {
     let ops: OutboxOp<Row>[] = [add("a", "16:00"), add("b", "18:40")];
     const removed = queueDelete(ops, ops[0].entry);
     expect(removed.ops.map((op) => op.kind === "add" && op.key)).toEqual(["b"]);
-    ops = queueRestore(removed.ops, ops[0].entry, removed.undo);
+    ops = queueRestore(removed.ops, ops[0].entry, removed.undo, shown);
     expect(ops.map((op) => op.kind === "add" && op.key)).toEqual(["b", "a"]);
   });
 
@@ -74,8 +76,8 @@ describe("outbox queue", () => {
     const entry = row("s1", "08:00");
     const deleted = queueDelete<Row>([], entry);
     expect(deleted.ops).toEqual([{ kind: "delete", id: "s1", entry }]);
-    expect(queueRestore(deleted.ops, entry, deleted.undo)).toEqual([]);
-    expect(queueRestore([], entry, [])).toEqual([{ kind: "restore", id: "s1", entry }]);
+    expect(queueRestore(deleted.ops, entry, deleted.undo, shown)).toEqual([]);
+    expect(queueRestore([], entry, [], shown)).toEqual([{ kind: "restore", id: "s1", entry }]);
   });
 
   it("folds an edit of a copy into it, sent as an edit of the entry once the server has the copy", () => {
@@ -110,28 +112,44 @@ describe("outbox queue", () => {
     const entry = row(localId("n"), "16:00", { idempotencyKey: "n" });
     const queued: OutboxOp<Row> = { kind: "copy", key: "c1", sourceId: "s1", localDate: date, timeZone: "Europe/Oslo", entry, patch: { kcal: 250 } };
     const later: OutboxOp<Row> = { kind: "delete", id: "s1", entry: row("s1", "08:00") };
-    expect(queueCopy([later], "s1", "n", "2026-11-20", "Europe/Oslo", entry, true)).toEqual([
+    expect(queueCopy([later], "s1", "n", "2026-11-20", "Europe/Oslo", entry, shown, true)).toEqual([
       later,
       { kind: "copy", key: "n", sourceId: "s1", localDate: "2026-11-20", timeZone: "Europe/Oslo", entry, sent: true },
     ]);
-    expect(queueCopy([queued, later], localId("c1"), "n", "2026-11-20", "Europe/Oslo", entry)).toEqual([
+    expect(queueCopy([queued, later], localId("c1"), "n", "2026-11-20", "Europe/Oslo", entry, shown)).toEqual([
       queued,
       { kind: "copy", key: "n", sourceId: "s1", localDate: "2026-11-20", timeZone: "Europe/Oslo", entry, patch: { kcal: 250 } },
       later,
     ]);
-    expect(queueCopy([add("a", "16:00"), later], localId("a"), "n", "2026-11-20", "Europe/Oslo", entry)?.[2]).toMatchObject({
+    expect(queueCopy([add("a", "16:00"), later], localId("a"), "n", "2026-11-20", "Europe/Oslo", entry, shown)?.[2]).toMatchObject({
       kind: "add",
       key: "n",
       body: { idempotencyKey: "n", localDate: "2026-11-20", time: "16:00" },
     });
-    expect(queueCopy([], localId("gone"), "n", date, "Europe/Oslo", entry)).toBeNull();
+    expect(queueCopy([], localId("gone"), "n", date, "Europe/Oslo", entry, shown)).toBeNull();
   });
 
-  it("puts a copy of a refused copy at the end, since what is behind the refused one goes first", () => {
+  it("puts a copy of a refused copy at the end with the values it shows, since what is behind the refused one goes first", () => {
     const entry = row(localId("n"), "16:00", { idempotencyKey: "n" });
-    const refused = markFailed<Row>([{ kind: "copy", key: "c1", sourceId: "s1", localDate: date, timeZone: "Europe/Oslo", entry }], "c1", "Not found.")[0];
+    const refused = markFailed<Row>([{ kind: "copy", key: "c1", sourceId: "s1", localDate: date, timeZone: "Europe/Oslo", entry, patch: { name: "Egg" } }], "c1", "Not found.")[0];
     const restore: OutboxOp<Row> = { kind: "restore", id: "s1", entry: row("s1", "08:00") };
-    expect(queueCopy([refused, restore], localId("c1"), "n", "2026-11-20", "Europe/Oslo", entry)?.map(opEntryId)).toEqual([localId("c1"), "s1", localId("n")]);
+    const ops = queueCopy([refused, restore], localId("c1"), "n", "2026-11-20", "Europe/Oslo", entry, shown);
+    expect(ops?.map(opEntryId)).toEqual([localId("c1"), "s1", localId("n")]);
+    expect(ops?.[2]).toMatchObject({ kind: "copy", sourceId: "s1", patch: { name: "Egg", ...shown } });
+    expect(ops?.[2]).not.toHaveProperty("failed");
+  });
+
+  it("puts a deleted copy back on undo ahead of a delete of its source, with the values it shows", () => {
+    const entry = row(localId("c"), "08:00", { idempotencyKey: "c" });
+    const copy: OutboxOp<Row> = { kind: "copy", key: "c", sourceId: "s1", localDate: date, timeZone: "Europe/Oslo", entry };
+    const removed = queueDelete<Row>([copy], entry);
+    expect(removed.ops).toEqual([]);
+    const later: OutboxOp<Row>[] = [
+      { kind: "patch", id: "s1", body: { kcal: 300 }, entry: row("s1", "08:00", { kcal: 300 }) },
+      { kind: "delete", id: "s1", entry: row("s1", "08:00") },
+    ];
+    expect(queueRestore(later, entry, removed.undo, shown)).toEqual([later[0], { ...copy, patch: shown }, later[1]]);
+    expect(queueRestore(later.slice(0, 1), entry, removed.undo, shown)).toEqual([later[0], { ...copy, patch: shown }]);
   });
 
   it("folds an edit of a sent add into it, marked changed, so copies carry it and the answer edits the entry", () => {
@@ -140,7 +158,7 @@ describe("outbox queue", () => {
     ops = queuePatch(ops, localId("a"), { time: "17:00" }, row(localId("a"), "17:00", { idempotencyKey: "a", kcal: 250 }));
     expect(ops).toHaveLength(2);
     expect(ops[0]).toMatchObject({ kind: "add", sent: true, changed: true, body: { kcal: 250, time: "17:00" } });
-    expect(queueCopy(ops, localId("a"), "n", date, "Europe/Oslo", ops[0].entry)?.at(-1)).toMatchObject({ kind: "add", key: "n", body: { kcal: 250, time: "17:00" } });
+    expect(queueCopy(ops, localId("a"), "n", date, "Europe/Oslo", ops[0].entry, shown)?.at(-1)).toMatchObject({ kind: "add", key: "n", body: { kcal: 250, time: "17:00" } });
     const answered = answerCreate(ops, "a", "s5");
     expect(answered).toMatchObject([{ kind: "patch", id: "s5", entry: { id: "s5", kcal: 250 } }, ops[1]]);
     expect(answered[0]).toMatchObject({ body: { name: localId("a"), kcal: 250, protein: 1, fat: 1, carbs: 1, localDate: date, timeZone: "Europe/Oslo", time: "17:00" } });
@@ -165,10 +183,10 @@ describe("outbox queue", () => {
     expect(removed.undo).toEqual(sent.slice(0, 1));
     expect(removed.ops.map((op) => op.kind)).toEqual(["add", "add", "delete"]);
     expect(removed.ops[2]).toMatchObject({ id: localId("a") });
-    expect(queueRestore(removed.ops, sent[0].entry, removed.undo)).toEqual(sent);
+    expect(queueRestore(removed.ops, sent[0].entry, removed.undo, shown)).toEqual(sent);
     const answered = answerCreate(removed.ops, "a", "s5");
-    expect(queueRestore(answered, { ...sent[0].entry, id: "s5" }, removed.undo)).toEqual(sent.slice(1));
-    expect(queueRestore(dropCreate(removed.ops, "a"), sent[0].entry, removed.undo)).toEqual([sent[1], sent[0]]);
+    expect(queueRestore(answered, { ...sent[0].entry, id: "s5" }, removed.undo, shown)).toEqual(sent.slice(1));
+    expect(queueRestore(dropCreate(removed.ops, "a"), sent[0].entry, removed.undo, shown)).toEqual([sent[1], sent[0]]);
   });
 
   it("drops a sent add the server refused on delete, as an unsent one", () => {

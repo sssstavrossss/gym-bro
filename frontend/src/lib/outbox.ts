@@ -27,7 +27,8 @@ export interface QueuedRow {
 /**
  * `sent`: it went to the server at least once, so the server may have made the entry.
  * `changed`: edited since it was sent, so the server may hold older values.
- * `patch`: a copy's edits. The server copies the source's values, so they go once it has the copy.
+ * `patch`: a copy's edits. The server copies the source's values, so they go once it has the copy. A copy
+ * whose source may change before it goes also carries the values it shows here.
  */
 export type CreateOp<E> =
   | { kind: "add"; key: string; body: LogCreateBody; entry: E; failed?: string; sent?: true; changed?: true }
@@ -77,7 +78,8 @@ export function queueCreate<E>(ops: readonly OutboxOp<E>[], op: CreateOp<E>, at 
  * its own. A copy of a queued copy copies the same server entry with the same edits, queued right
  * behind that copy, so it copies the entry as that copy will find it, before any later edit, move or
  * delete of it. A refused copy waits for the user while what is behind it goes, so a copy of one
- * goes at the end. No op waits on another. Null when `sourceId` is local and has no create queued.
+ * goes at the end with the values it shows (`shown`). No op waits on another. Null when `sourceId`
+ * is local and has no create queued.
  */
 export function queueCopy<E extends QueuedRow>(
   ops: readonly OutboxOp<E>[],
@@ -86,6 +88,7 @@ export function queueCopy<E extends QueuedRow>(
   localDate: string,
   timeZone: string,
   entry: E,
+  shown: LogPatchBody,
   sent = false,
 ): OutboxOp<E>[] | null {
   const mark = sent ? { sent: true as const } : {};
@@ -94,8 +97,11 @@ export function queueCopy<E extends QueuedRow>(
   const origin = at < 0 ? null : ops[at];
   if (origin?.kind === "add") return queueCreate(ops, { kind: "add", key, body: { ...origin.body, idempotencyKey: key, localDate, timeZone }, entry, ...mark });
   if (origin?.kind !== "copy") return null;
+  if (origin.failed !== undefined) {
+    return queueCreate(ops, { kind: "copy", key, sourceId: origin.sourceId, localDate, timeZone, entry, patch: { ...origin.patch, ...shown }, ...mark });
+  }
   const edits = origin.patch ? { patch: origin.patch } : {};
-  return queueCreate(ops, { kind: "copy", key, sourceId: origin.sourceId, localDate, timeZone, entry, ...edits, ...mark }, origin.failed === undefined ? at + 1 : ops.length);
+  return queueCreate(ops, { kind: "copy", key, sourceId: origin.sourceId, localDate, timeZone, entry, ...edits, ...mark }, at + 1);
 }
 
 /** The fields of an add, as an edit of the entry it made. */
@@ -141,12 +147,20 @@ export function queueDelete<E extends QueuedRow>(ops: readonly OutboxOp<E>[], en
   return { ops: [...ops, { kind: "delete", id: entry.id, entry }], undo };
 }
 
-/** Undo of a delete: a delete still queued is taken back, a local entry gets its ops back, a server entry a restore. */
-export function queueRestore<E extends QueuedRow>(ops: readonly OutboxOp<E>[], entry: E, undo: readonly OutboxOp<E>[]): OutboxOp<E>[] {
+/**
+ * Undo of a delete: a delete still queued is taken back, a server entry gets a restore, and a local
+ * entry gets its ops back. Its source may have changed since, so a copy goes back with the values it
+ * shows (`shown`), ahead of any queued delete of its source.
+ */
+export function queueRestore<E extends QueuedRow>(ops: readonly OutboxOp<E>[], entry: E, undo: readonly OutboxOp<E>[], shown: LogPatchBody): OutboxOp<E>[] {
   const index = lastFor(ops, entry.id);
   if (index >= 0 && ops[index].kind === "delete") return ops.filter((_, at) => at !== index);
-  if (isLocalId(entry.id)) return [...ops, ...undo];
-  return [...ops, { kind: "restore", id: entry.id, entry }];
+  if (!isLocalId(entry.id)) return [...ops, { kind: "restore", id: entry.id, entry }];
+  return undo.reduce<OutboxOp<E>[]>((next, op) => {
+    if (op.kind !== "copy") return [...next, op];
+    const gone = next.findIndex((row) => row.kind === "delete" && row.id === op.sourceId);
+    return queueCreate(next, { ...op, patch: { ...op.patch, ...shown } }, gone < 0 ? next.length : gone);
+  }, [...ops]);
 }
 
 /** The server gave a local entry its id: later ops follow it. */

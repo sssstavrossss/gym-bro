@@ -59,7 +59,7 @@ vi.mock("../src/api", async (importOriginal) => ({
 
 const { ApiError, ServerUnreachable } = await import("../src/api");
 const { addDays, todayIso } = await import("../src/lib/dates");
-const { catchUp, copySelected, forgetDays, loadDay, loadToday, log, moveSelected, removeEntries, saveQuickAdd, sendQueue, undoMove, updateQuickAdd, viewed } = await import("../src/state/log");
+const { catchUp, copySelected, forgetDays, loadDay, loadToday, log, moveSelected, removeEntries, saveQuickAdd, sendQueue, undoMove, updateFoodAmount, updateQuickAdd, viewed } = await import("../src/state/log");
 const { connection } = await import("../src/state/connection");
 const { outbox, setOps, useOutboxAccount } = await import("../src/state/outbox");
 const { ui, clearToasts } = await import("../src/ui");
@@ -1021,7 +1021,7 @@ it("copy-chain (#384): a copy of a refused copy goes behind an Undo of the origi
   expect(fake.rows.get("id-c2")).toMatchObject({ kcal: 80, localDate: addDays(today, 1), deletedAt: null });
 });
 
-it.fails("copy-refused (#387): a copy of a refused copy keeps the numbers it shows when the original is edited since", async () => {
+it("copy-refused (#387): a copy of a refused copy keeps the numbers it shows when the original is edited since", async () => {
   fake.rows.set("id-egg", seedRow("egg"));
   await loadToday();
   connection.offline = true;
@@ -1042,7 +1042,7 @@ it.fails("copy-refused (#387): a copy of a refused copy keeps the numbers it sho
   expect(fake.rows.get("id-c2")?.kcal).toBe(80);
 });
 
-it.fails("copy-undo (#385): Undo of a deleted queued copy keeps its numbers when the original is edited since", async () => {
+it("copy-undo (#385): Undo of a deleted queued copy keeps its numbers when the original is edited since", async () => {
   fake.rows.set("id-egg", seedRow("egg"));
   await loadToday();
   connection.offline = true;
@@ -1059,7 +1059,24 @@ it.fails("copy-undo (#385): Undo of a deleted queued copy keeps its numbers when
   expect(fake.rows.get("id-c1")?.kcal).toBe(80);
 });
 
-it.fails("copy-undo (#385): Undo of a deleted queued copy keeps it when the original is moved since", async () => {
+it("copy-undo (#385): Undo of a deleted queued copy of a food keeps its amount when the original's amount is edited since", async () => {
+  fake.rows.set("id-oats", { ...seedRow("oats"), name: "Fictional oats", amount: 100, unit: "g", grams: 100, source: "food", foodId: "food-oats" });
+  await loadToday();
+  connection.offline = true;
+  await copySelected([shown("oats")], today, { "id-oats": "c1" });
+  await removeEntries([shown("c1")]);
+  await updateFoodAmount(shown("oats").id, { amount: 150, unit: "g", time: null });
+  tapUndo();
+  await settled();
+  backOnline();
+  await sendQueue();
+  await settled();
+
+  expect(fake.rows.get("id-oats")?.amount).toBe(150);
+  expect(fake.rows.get("id-c1")).toMatchObject({ amount: 100, unit: "g", deletedAt: null });
+});
+
+it("copy-undo (#385): Undo of a deleted queued copy keeps it when the original is moved since", async () => {
   fake.rows.set("id-egg", seedRow("egg"));
   await loadToday();
   connection.offline = true;

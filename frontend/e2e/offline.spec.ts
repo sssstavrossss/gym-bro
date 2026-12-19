@@ -243,3 +243,44 @@ test("offline: an entry moved, then moved again before it sent, lands on the las
   await expect.poll(() => entriesOn(when.today)).toEqual(["16:00 Fictional pear 90"]);
   expect(await entriesOn(tomorrow)).toEqual([]);
 });
+
+test("offline: Undo of a deleted copy that hadn't sent keeps the amount it showed, though the original changed since", async ({ page, context }) => {
+  const oid = `e2e-copy-undo-${Date.now()}-${test.info().project.name}`;
+  await page.setViewportSize({ width: 390, height: 844 });
+  const when = await setUp(page, oid);
+  const logged = await page.request.post("/api/log-entries", {
+    headers: headers(oid),
+    data: { idempotencyKey: `rye-${oid}`, localDate: when.today, timeZone: when.zone, time: "08:00", foodId: when.foodId, amount: 100, unit: "g" },
+  });
+  expect(logged.ok(), await logged.text()).toBeTruthy();
+  const entries = async () => {
+    const listed = await page.request.get(`/api/log-entries?date=${when.today}`, { headers: headers(oid) });
+    return (await listed.json()).entries.map((entry: { amount: number; unit: string; kcal: number }) => `${entry.amount} ${entry.unit} ${entry.kcal}`).sort();
+  };
+  const rows = page.locator("main button.frow").filter({ hasText: "Fictional rye bread" });
+  await page.goto("/log");
+  await expect(rows).toHaveCount(1);
+
+  await context.setOffline(true);
+  await expect(page.locator("[data-offline-line]")).toContainText("Offline");
+  await rows.click();
+  await foodSheet(page).getByRole("button", { name: "Copy to another day", exact: true }).click();
+  const copyTo = page.getByRole("dialog", { name: "Copy to" }).getByRole("button", { name: "Copy to today" });
+  await stopped(copyTo);
+  await copyTo.click();
+  const copy = rows.filter({ has: page.locator('[data-queued="waiting"]') });
+  await expect(copy).toHaveCount(1);
+  // The copy is deleted before it sends, the original becomes 200 g, and then the delete is undone.
+  await copy.click();
+  await foodSheet(page).getByRole("button", { name: "Delete", exact: true }).click();
+  await expect(rows).toHaveCount(1);
+  await rows.click();
+  await foodSheet(page).getByRole("button", { name: "200 g" }).click();
+  await foodSheet(page).getByRole("button", { name: /^Save · 500 kcal/ }).click();
+  await page.locator(".toast").filter({ hasText: "Deleted Fictional rye bread" }).getByRole("button", { name: "Undo" }).click();
+  await expect(rows).toHaveCount(2);
+
+  await context.setOffline(false);
+  await expect(page.locator("[data-offline-line]")).toHaveCount(0);
+  await expect.poll(entries).toEqual(["100 g 250", "200 g 500"]);
+});
