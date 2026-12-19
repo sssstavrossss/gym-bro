@@ -2,13 +2,13 @@ import { describe, expect, it } from "vitest";
 import {
   answerCreate,
   asQuickAdd,
-  copyOp,
   dropCreate,
   localId,
   markFailed,
   markSent,
   nextToSend,
   overlay,
+  queueCopy,
   queueCreate,
   queueDelete,
   queuePatch,
@@ -70,14 +70,15 @@ describe("outbox queue", () => {
     expect(queueRestore([], entry, [])).toEqual([{ kind: "restore", id: "s1", entry }]);
   });
 
-  it("holds an edit of a copy until the copy has its server id", () => {
+  it("folds an edit of a copy into it, sent as an edit of the entry once the server has the copy", () => {
     const copy: OutboxOp<Row> = { kind: "copy", key: "c", sourceId: "s1", localDate: date, timeZone: "Europe/Oslo", entry: row(localId("c"), "08:00", { idempotencyKey: "c" }) };
+    const edited = row(localId("c"), "10:00", { idempotencyKey: "c", kcal: 250 });
     let ops = queuePatch([copy], localId("c"), { time: "10:00" }, row(localId("c"), "10:00", { idempotencyKey: "c" }));
-    expect(ops).toHaveLength(2);
-    expect(nextToSend(ops)).toBe(copy);
-    expect(nextToSend(ops.slice(1))).toBeNull();
-    ops = rewriteId(ops.slice(1), localId("c"), "s9");
-    expect(nextToSend(ops)).toMatchObject({ kind: "patch", id: "s9", entry: { id: "s9" } });
+    ops = queuePatch(ops, localId("c"), { kcal: 250 }, edited);
+    expect(ops).toEqual([{ ...copy, patch: { time: "10:00", kcal: 250 }, entry: edited }]);
+    expect(nextToSend(ops)).toBe(ops[0]);
+    expect(answerCreate(ops, "c", "s9")).toEqual([{ kind: "patch", id: "s9", body: { time: "10:00", kcal: 250 }, entry: { ...edited, id: "s9" } }]);
+    expect(answerCreate([copy], "c", "s9")).toEqual([]);
   });
 
   it("skips a refused add so the rest still send", () => {
@@ -98,17 +99,25 @@ describe("outbox queue", () => {
     expect(ops).toEqual([{ kind: "patch", id: "s5", body: { time: "17:00" }, entry: { ...row(localId("a"), "17:00"), id: "s5" } }]);
   });
 
-  it("copies an unsent entry without waiting on it", () => {
+  it("copies an unsent entry without waiting on it, and a queued copy right behind it with its edits", () => {
     const entry = row(localId("n"), "16:00", { idempotencyKey: "n" });
-    const server: OutboxOp<Row> = { kind: "copy", key: "c1", sourceId: "s1", localDate: date, timeZone: "Europe/Oslo", entry };
-    expect(copyOp([], "s1", "n", "2026-11-20", "Europe/Oslo", entry)).toMatchObject({ kind: "copy", sourceId: "s1" });
-    expect(copyOp([server], localId("c1"), "n", "2026-11-20", "Europe/Oslo", entry)).toMatchObject({ kind: "copy", sourceId: "s1", localDate: "2026-11-20" });
-    expect(copyOp([add("a", "16:00")], localId("a"), "n", "2026-11-20", "Europe/Oslo", entry)).toMatchObject({
+    const queued: OutboxOp<Row> = { kind: "copy", key: "c1", sourceId: "s1", localDate: date, timeZone: "Europe/Oslo", entry, patch: { kcal: 250 } };
+    const later: OutboxOp<Row> = { kind: "delete", id: "s1", entry: row("s1", "08:00") };
+    expect(queueCopy([later], "s1", "n", "2026-11-20", "Europe/Oslo", entry, true)).toEqual([
+      later,
+      { kind: "copy", key: "n", sourceId: "s1", localDate: "2026-11-20", timeZone: "Europe/Oslo", entry, sent: true },
+    ]);
+    expect(queueCopy([queued, later], localId("c1"), "n", "2026-11-20", "Europe/Oslo", entry)).toEqual([
+      queued,
+      { kind: "copy", key: "n", sourceId: "s1", localDate: "2026-11-20", timeZone: "Europe/Oslo", entry, patch: { kcal: 250 } },
+      later,
+    ]);
+    expect(queueCopy([add("a", "16:00"), later], localId("a"), "n", "2026-11-20", "Europe/Oslo", entry)?.[2]).toMatchObject({
       kind: "add",
       key: "n",
       body: { idempotencyKey: "n", localDate: "2026-11-20", time: "16:00" },
     });
-    expect(copyOp([], localId("gone"), "n", date, "Europe/Oslo", entry)).toBeNull();
+    expect(queueCopy([], localId("gone"), "n", date, "Europe/Oslo", entry)).toBeNull();
   });
 
   it("folds an edit of a sent add into it, marked changed, so copies carry it and the answer edits the entry", () => {
@@ -117,7 +126,7 @@ describe("outbox queue", () => {
     ops = queuePatch(ops, localId("a"), { time: "17:00" }, row(localId("a"), "17:00", { idempotencyKey: "a", kcal: 250 }));
     expect(ops).toHaveLength(2);
     expect(ops[0]).toMatchObject({ kind: "add", sent: true, changed: true, body: { kcal: 250, time: "17:00" } });
-    expect(copyOp(ops, localId("a"), "n", date, "Europe/Oslo", ops[0].entry)).toMatchObject({ kind: "add", key: "n", body: { kcal: 250, time: "17:00" } });
+    expect(queueCopy(ops, localId("a"), "n", date, "Europe/Oslo", ops[0].entry)?.at(-1)).toMatchObject({ kind: "add", key: "n", body: { kcal: 250, time: "17:00" } });
     const answered = answerCreate(ops, "a", "s5");
     expect(answered).toMatchObject([{ kind: "patch", id: "s5", entry: { id: "s5", kcal: 250 } }, ops[1]]);
     expect(answered[0]).toMatchObject({ body: { name: localId("a"), kcal: 250, protein: 1, fat: 1, carbs: 1, localDate: date, timeZone: "Europe/Oslo", time: "17:00" } });

@@ -1,4 +1,4 @@
-import { expect, test, type BrowserContext, type Page } from "@playwright/test";
+import { expect, test, type BrowserContext, type Locator, type Page } from "@playwright/test";
 
 function headers(oid: string): Record<string, string> {
   return { "X-Test-Oid": oid, "X-Test-Name": "Test User", "Content-Type": "application/json" };
@@ -191,4 +191,55 @@ test("offline: an entry deleted after its add's answer was lost stays deleted", 
     return (await listed.json()).entries.length;
   }).toBe(0);
   await expect(row).toHaveCount(0);
+});
+
+/** Waits for a sheet to stop sliding: the same top twice, 150ms apart. */
+async function stopped(locator: Locator) {
+  await expect.poll(async () => {
+    const first = (await locator.boundingBox())?.y;
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    return first !== undefined && first === (await locator.boundingBox())?.y;
+  }).toBe(true);
+}
+
+/** Moves the one entry on the open day with the edit tray's Move, to the day the sheet starts on. */
+async function moveTo(page: Page, day: "today" | "tomorrow") {
+  await page.locator("main button.frow").filter({ hasText: "Fictional pear" }).click();
+  await page.getByRole("button", { name: "Move to another day", exact: true }).click();
+  const button = page.getByRole("dialog", { name: "Move to" }).getByRole("button", { name: `Move to ${day}` });
+  await stopped(button);
+  await button.click();
+  await expect(page.getByText(new RegExp(`Moved 1 item · 90 kcal to ${day}`))).toBeVisible();
+}
+
+test("offline: an entry moved, then moved again before it sent, lands on the last day", async ({ page, context }) => {
+  const oid = `e2e-move-twice-${Date.now()}-${test.info().project.name}`;
+  await page.setViewportSize({ width: 390, height: 844 });
+  const when = await setUp(page, oid);
+  const [y, m, d] = when.today.split("-").map(Number);
+  const tomorrow = new Date(Date.UTC(y, m - 1, d + 1)).toISOString().slice(0, 10);
+  const logged = await page.request.post("/api/log-entries", {
+    headers: headers(oid),
+    data: { idempotencyKey: `pear-${oid}`, localDate: when.today, timeZone: when.zone, name: "Fictional pear", time: "16:00", kcal: 90, protein: 1, fat: 0, carbs: 22 },
+  });
+  expect(logged.ok(), await logged.text()).toBeTruthy();
+  const entriesOn = async (date: string) => {
+    const listed = await page.request.get(`/api/log-entries?date=${date}`, { headers: headers(oid) });
+    return (await listed.json()).entries.map((entry: { time: string; name: string; kcal: number }) => `${entry.time} ${entry.name} ${entry.kcal}`);
+  };
+  await page.goto("/log");
+  await expect(page.locator("main button.frow").filter({ hasText: "Fictional pear" })).toBeVisible();
+
+  await context.setOffline(true);
+  await expect(page.locator("[data-offline-line]")).toContainText("Offline");
+  await moveTo(page, "tomorrow");
+  await expect(page).toHaveURL(new RegExp(`/log/${tomorrow}$`));
+  // The copy on tomorrow is still waiting to send when it moves on.
+  await expect(page.locator("main button.frow").filter({ hasText: "Fictional pear" }).locator('[data-queued="waiting"]')).toBeVisible();
+  await moveTo(page, "today");
+
+  await context.setOffline(false);
+  await expect(page.locator("[data-offline-line]")).toHaveCount(0);
+  await expect.poll(() => entriesOn(when.today)).toEqual(["16:00 Fictional pear 90"]);
+  expect(await entriesOn(tomorrow)).toEqual([]);
 });

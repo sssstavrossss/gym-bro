@@ -5,10 +5,10 @@ import type { LogCreateBody, LogPatchBody } from "../api";
  * Pure: every call returns a new list. state/outbox.ts persists it and sends it.
  *
  * A new entry has no server id yet, so it goes by `local:<idempotency key>`. An edit folds into
- * its add. Until the add first goes out, a delete drops it with everything queued for it. Once
+ * its add or copy. Until the add first goes out, a delete drops it with everything queued for it. Once
  * sent, the server may have the entry even if no answer came back, so a delete queues behind the
  * add, and an edit marks the add `changed`. When the add is answered, later ops follow the
- * server id and a changed add becomes an edit of the entry it made.
+ * server id and a changed add, or a copy with edits, becomes an edit of the entry it made.
  */
 
 export type QueueMark = "waiting" | "failed";
@@ -27,10 +27,11 @@ export interface QueuedRow {
 /**
  * `sent`: it went to the server at least once, so the server may have made the entry.
  * `changed`: edited since it was sent, so the server may hold older values.
+ * `patch`: a copy's edits. The server copies the source's values, so they go once it has the copy.
  */
 export type CreateOp<E> =
   | { kind: "add"; key: string; body: LogCreateBody; entry: E; failed?: string; sent?: true; changed?: true }
-  | { kind: "copy"; key: string; sourceId: string; localDate: string; timeZone: string; entry: E; failed?: string; sent?: true };
+  | { kind: "copy"; key: string; sourceId: string; localDate: string; timeZone: string; entry: E; failed?: string; sent?: true; patch?: LogPatchBody };
 
 export type ChangeOp<E> =
   | { kind: "patch"; id: string; body: LogPatchBody; entry: E }
@@ -64,29 +65,36 @@ function lastFor<E>(ops: readonly OutboxOp<E>[], id: string): number {
   return -1;
 }
 
-export function queueCreate<E>(ops: readonly OutboxOp<E>[], op: CreateOp<E>): OutboxOp<E>[] {
+/** Queues a create at `at` (the end by default), or in place of the create with its key. */
+export function queueCreate<E>(ops: readonly OutboxOp<E>[], op: CreateOp<E>, at = ops.length): OutboxOp<E>[] {
   const index = ops.findIndex((row) => isCreate(row) && row.key === op.key);
-  if (index < 0) return [...ops, op];
-  return ops.map((row, at) => (at === index ? op : row));
+  if (index < 0) return [...ops.slice(0, at), op, ...ops.slice(at)];
+  return ops.map((row, place) => (place === index ? op : row));
 }
 
 /**
  * A copy made offline. A server entry is copied by the server. A copy of an unsent add is an add of
- * its own, and a copy of an unsent copy copies the same server entry, so no op waits on another.
+ * its own. A copy of an unsent copy copies the same server entry with the same edits, queued right
+ * behind that copy, so it copies the entry as that copy will find it, before any later edit, move or
+ * delete of it. No op waits on another. Null when `sourceId` is local and has no create queued.
  */
-export function copyOp<E extends QueuedRow>(
+export function queueCopy<E extends QueuedRow>(
   ops: readonly OutboxOp<E>[],
   sourceId: string,
   key: string,
   localDate: string,
   timeZone: string,
   entry: E,
-): CreateOp<E> | null {
-  if (!isLocalId(sourceId)) return { kind: "copy", key, sourceId, localDate, timeZone, entry };
-  const origin = ops.find((op): op is CreateOp<E> => isCreate(op) && localId(op.key) === sourceId);
-  if (origin?.kind === "copy") return { kind: "copy", key, sourceId: origin.sourceId, localDate, timeZone, entry };
-  if (origin?.kind === "add") return { kind: "add", key, body: { ...origin.body, idempotencyKey: key, localDate, timeZone }, entry };
-  return null;
+  sent = false,
+): OutboxOp<E>[] | null {
+  const mark = sent ? { sent: true as const } : {};
+  if (!isLocalId(sourceId)) return queueCreate(ops, { kind: "copy", key, sourceId, localDate, timeZone, entry, ...mark });
+  const at = ops.findIndex((op) => isCreate(op) && localId(op.key) === sourceId);
+  const origin = at < 0 ? null : ops[at];
+  if (origin?.kind === "add") return queueCreate(ops, { kind: "add", key, body: { ...origin.body, idempotencyKey: key, localDate, timeZone }, entry, ...mark });
+  if (origin?.kind !== "copy") return null;
+  const edits = origin.patch ? { patch: origin.patch } : {};
+  return queueCreate(ops, { kind: "copy", key, sourceId: origin.sourceId, localDate, timeZone, entry, ...edits, ...mark }, at + 1);
 }
 
 /** The fields of an add, as an edit of the entry it made. */
@@ -101,13 +109,16 @@ function mayBeOnServer<E>(ops: readonly OutboxOp<E>[], id: string): boolean {
   return ops.some((op) => isCreate(op) && localId(op.key) === id && op.sent === true && op.failed === undefined);
 }
 
-/** An edit. On an add it changes the add itself; otherwise it follows any earlier edit. */
+/** An edit. On an add it changes the add itself, on a copy it rides with it; otherwise it follows any earlier edit. */
 export function queuePatch<E extends QueuedRow>(ops: readonly OutboxOp<E>[], id: string, body: LogPatchBody, entry: E): OutboxOp<E>[] {
   const index = lastFor(ops, id);
   const last = index >= 0 ? ops[index] : null;
   if (last?.kind === "add") {
     const changed = last.sent ? { changed: true as const } : {};
     return ops.map((row, at) => (at === index ? { ...last, ...changed, body: { ...last.body, ...body }, entry } : row));
+  }
+  if (last?.kind === "copy") {
+    return ops.map((row, at) => (at === index ? { ...last, patch: { ...last.patch, ...body }, entry } : row));
   }
   if (last?.kind === "patch") {
     return ops.map((row, at) => (at === index ? { ...last, body: { ...last.body, ...body }, entry } : row));
@@ -149,13 +160,13 @@ export function dropCreate<E>(ops: readonly OutboxOp<E>[], key: string): OutboxO
 
 /**
  * The server has the entry a create made: the create leaves the queue, or becomes an edit of the
- * entry when it changed after it was sent, and later ops follow the server id.
+ * entry when it is an add changed after it was sent or a copy with edits, and later ops follow the server id.
  */
 export function answerCreate<E extends QueuedRow>(ops: readonly OutboxOp<E>[], key: string, serverId: string): OutboxOp<E>[] {
   const next = ops.flatMap((op): OutboxOp<E>[] => {
     if (!isCreate(op) || op.key !== key) return [op];
-    if (op.kind !== "add" || !op.changed) return [];
-    return [{ kind: "patch", id: serverId, body: createAsPatch(op.body), entry: { ...op.entry, id: serverId } }];
+    const edit = op.kind === "copy" ? op.patch : op.changed ? createAsPatch(op.body) : undefined;
+    return edit ? [{ kind: "patch", id: serverId, body: edit, entry: { ...op.entry, id: serverId } }] : [];
   });
   return rewriteId(next, localId(key), serverId);
 }

@@ -23,10 +23,10 @@ import { addDays, timeInZone, todayInZone, todayIso, weekStart } from "../lib/da
 import { sentToast } from "../lib/offline";
 import {
   asQuickAdd,
-  copyOp,
   isLocalId,
   localId,
   overlay,
+  queueCopy,
   queueCreate,
   queueDelete,
   queuePatch,
@@ -770,9 +770,9 @@ function queueCopies(entries: LogEntry[], localDate: string, keys: Record<string
       copies.push({ ...copy, id: known, queued: undefined });
       continue;
     }
-    const op = copyOp(ops, entry.id, key, localDate, zone, copy);
-    if (!op) continue;
-    ops = queueCreate(ops, sent ? { ...op, sent: true } : op);
+    const next = queueCopy(ops, entry.id, key, localDate, zone, copy, sent);
+    if (!next) continue;
+    ops = next;
     copies.push(copy);
     queued.push(copy);
   }

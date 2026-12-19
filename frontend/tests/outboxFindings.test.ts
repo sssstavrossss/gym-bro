@@ -899,7 +899,7 @@ it.fails("kept-list: an entry added online stays on the day when today loads off
   expect(keys()).toEqual(["toast"]);
 });
 
-it.fails("copy-edit (#382): a copy of an edited queued copy carries the edit", async () => {
+it("copy-edit (#382): a copy of an edited queued copy carries the edit", async () => {
   fake.rows.set("id-egg", seedRow("egg"));
   await loadToday();
   connection.offline = true;
@@ -914,7 +914,7 @@ it.fails("copy-edit (#382): a copy of an edited queued copy carries the edit", a
   expect(fake.rows.get("id-c2")?.kcal).toBe(120);
 });
 
-it.fails("copy-edit (#382): Move to of an edited queued copy lands the edit on the new day", async () => {
+it("copy-edit (#382): Move to of an edited queued copy lands the edit on the new day", async () => {
   fake.rows.set("id-egg", seedRow("egg"));
   await loadToday();
   connection.offline = true;
@@ -929,7 +929,7 @@ it.fails("copy-edit (#382): Move to of an edited queued copy lands the edit on t
   expect(fake.rows.get("id-moved")?.kcal).toBe(120);
 });
 
-it.fails("copy-edit (#382): Save on a refused copy that was edited sends the numbers saved last", async () => {
+it("copy-edit (#382): Save on a refused copy that was edited sends the numbers saved last", async () => {
   fake.rows.set("id-egg", seedRow("egg"));
   await loadToday();
   connection.offline = true;
@@ -948,7 +948,7 @@ it.fails("copy-edit (#382): Save on a refused copy that was edited sends the num
   expect(outbox.ops).toEqual([]);
 });
 
-it.fails("copy-chain (#384): Move to of an entry moved offline lands it on the last day", async () => {
+it("copy-chain (#384): Move to of an entry moved offline lands it on the last day", async () => {
   fake.rows.set("id-egg", seedRow("egg"));
   await loadToday();
   connection.offline = true;
@@ -964,7 +964,7 @@ it.fails("copy-chain (#384): Move to of an entry moved offline lands it on the l
   expect(fake.rows.get("id-m2")).toMatchObject({ localDate: addDays(today, 2), kcal: 80, deletedAt: null });
 });
 
-it.fails("copy-chain (#384): a copy of a queued copy keeps its numbers when the original is edited since", async () => {
+it("copy-chain (#384): a copy of a queued copy keeps its numbers when the original is edited since", async () => {
   fake.rows.set("id-egg", seedRow("egg"));
   await loadToday();
   connection.offline = true;
