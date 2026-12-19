@@ -9,16 +9,18 @@ import {
   type LogEntryResponse,
 } from "../api";
 import {
-  createAsPatch,
+  answerCreate,
   dropCreate,
   isCreate,
   localId,
   markFailed,
+  markSent,
   nextToSend,
   opEntryId,
-  rewriteId,
+  settle,
   type CreateOp,
   type OutboxOp,
+  type QueuedRow,
 } from "../lib/outbox";
 import type { LogEntry } from "./log";
 
@@ -34,6 +36,9 @@ export const outbox = reactive({
 });
 
 let account = "";
+
+/** Server ids the queued adds got, by local id, for an undo of a delete made before the id came back. */
+const serverIds = new Map<string, string>();
 
 function storageKey(): string {
   return `gymbro-outbox:${account}`;
@@ -52,6 +57,7 @@ function read(): QueuedOp[] {
 export function useOutboxAccount(id: string): void {
   account = id;
   outbox.ops = read();
+  serverIds.clear();
 }
 
 export function setOps(ops: QueuedOp[]): void {
@@ -70,6 +76,18 @@ if (typeof window !== "undefined") {
   window.addEventListener("storage", (event) => {
     if (account && event.key === storageKey()) outbox.ops = read();
   });
+}
+
+export function serverIdOf(id: string): string {
+  return serverIds.get(id) ?? id;
+}
+
+/** A day's rows came back: adds the server already has (an answer lost, or still on its way) are answered. */
+export function settleOps(rows: readonly QueuedRow[]): void {
+  const answered = rows.filter((row) => outbox.ops.some((op) => isCreate(op) && op.key === row.idempotencyKey));
+  if (!answered.length) return;
+  for (const row of answered) serverIds.set(localId(row.idempotencyKey), row.id);
+  setOps(settle(outbox.ops, answered));
 }
 
 export function hasSendable(): boolean {
@@ -126,6 +144,7 @@ export async function sendQueued(hooks: SendHooks): Promise<SendResult> {
 
 async function sendAll(hooks: SendHooks, result: SendResult, touched: Set<string>): Promise<void> {
   for (let op = nextToSend(outbox.ops); op; op = nextToSend(outbox.ops)) {
+    if (isCreate(op) && !op.sent) setOps(markSent(outbox.ops, op.key));
     try {
       const id = await sendOne(op, hooks);
       if (id) touched.add(id);
@@ -134,7 +153,10 @@ async function sendAll(hooks: SendHooks, result: SendResult, touched: Set<string
         result.stopped = true;
         return;
       }
-      if (isCreate(op)) {
+      if (isCreate(op) && outbox.ops.some((row) => row.kind === "delete" && row.id === localId(op.key))) {
+        // Refused, so the server never made it: the delete queued behind it has nothing to delete.
+        setOps(dropCreate(outbox.ops, op.key));
+      } else if (isCreate(op)) {
         setOps(markFailed(outbox.ops, op.key, error.message));
         result.failed += 1;
       } else {
@@ -181,18 +203,9 @@ function finishCreate(op: CreateOp<LogEntry>, row: LogEntryResponse | null, hook
     setOps(dropCreate(outbox.ops, op.key));
     return null;
   }
-  const current = outbox.ops.find((item) => isCreate(item) && item.key === op.key);
-  let ops = outbox.ops;
-  if (!current) {
-    // Deleted on the phone while the add was on its way.
-    ops = [...ops, { kind: "delete", id: row.id, entry: { ...op.entry, id: row.id } }];
-  } else if (current !== op && current.kind === "add") {
-    // Edited on the phone while the add was on its way.
-    ops = ops.map((item) => (item === current ? { kind: "patch", id: row.id, body: createAsPatch(current.body), entry: { ...current.entry, id: row.id } } : item));
-  } else {
-    ops = ops.filter((item) => item !== current);
-  }
-  setOps(rewriteId(ops, local, row.id));
+  // No add left means a day load already found the entry and answered it.
+  setOps(answerCreate(outbox.ops, op.key, row.id));
+  serverIds.set(local, row.id);
   hooks.created(local, row.id);
   return row.id;
 }

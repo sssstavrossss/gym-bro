@@ -3,7 +3,7 @@ const seq = (s) => (Array.isArray(s) ? s : Object.keys(s ?? {}).sort((a, b) => a
 const name = (x) => ({ k1: "new entry A", k2: "new entry B", e1: "the old entry" }[x] ?? x);
 const op = (o) => {
   const who = name(o.ent);
-  if (o.kind === "add") return `add ${who}`;
+  if (o.kind === "add") return `add ${who}${o.changed ? ` (sent, then edited to ${o.val})` : o.sent ? " (sent)" : ""}`;
   if (o.kind === "patch") return `edit ${who} to ${o.val}${o.loc ? " (by local id)" : ""}`;
   if (o.kind === "delete") return `delete ${who}${o.loc ? " (by local id)" : ""}`;
   return `restore ${who}`;

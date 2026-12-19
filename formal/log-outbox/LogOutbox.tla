@@ -9,9 +9,10 @@
 (*                                                                         *)
 (* Every action names the code it stands for. Files:                       *)
 (*   F  = frontend/src/lib/outbox.ts      (queue rules, pure)              *)
-(*   S  = frontend/src/state/outbox.ts    (sendQueued, sendOne, finishCreate) *)
+(*   S  = frontend/src/state/outbox.ts    (sendQueued, sendOne,            *)
+(*        finishCreate, settleOps, serverIdOf)                             *)
 (*   L  = frontend/src/state/log.ts       (queueAdd, queueChange,          *)
-(*        queueRemoval, putBack, settleQueue, withQueue, loadToday/fetchDay) *)
+(*        queueRemoval, putBack, withQueue, loadToday/fetchDay)            *)
 (*   B  = backend/GymBro.Api/Endpoints/LogEntryEndpoints.cs                *)
 (*        (Add, Edit, Delete, Restore)                                     *)
 (*                                                                         *)
@@ -46,16 +47,20 @@ VARIABLES
     told,     \* ghost: entries a "couldn't send" toast named (S: result.dropped)
     used,     \* ghost: keys already added
     acts,     \* ghost: user actions so far
-    drops     \* ghost: requests or answers lost so far
+    drops,    \* ghost: requests or answers lost so far
+    renamed   \* S: serverIds, the keys whose local id now has a server id
 
-vars == <<srv, ops, online, sending, fly, rows, undos, want, told, used, acts, drops>>
+vars == <<srv, ops, online, sending, fly, rows, undos, want, told, used, acts, drops, renamed>>
 
 (* One queued op (F: OutboxOp). `cur` is object identity: TRUE only on the *)
 (* object sendOne is awaiting. A new object, from a spread like            *)
 (* `{ ...last, body }`, starts FALSE. A create's id is always local.        *)
-(* `tried` is a ghost: this op (or the op it was merged from) has gone out *)
-(* at least once, so the server may have done it.                          *)
-NewOp(k, x, l, v) == [kind |-> k, ent |-> x, loc |-> l, val |-> v, cur |-> FALSE, tried |-> FALSE]
+(* `sent` (F: CreateOp.sent) is set on a create before it first goes out, *)
+(* so from then on the server may have the entry. On other ops it is a   *)
+(* ghost: the op has gone out at least once. `changed` (F: the add's     *)
+(* `changed`) marks an add edited after it was sent: the server may hold *)
+(* older values.                                                         *)
+NewOp(k, x, l, v) == [kind |-> k, ent |-> x, loc |-> l, val |-> v, cur |-> FALSE, sent |-> FALSE, changed |-> FALSE]
 NoOp == NewOp("none", CHOOSE x \in X : TRUE, FALSE, v0)
 IdleFly == [st |-> "idle", op |-> NoOp, gone |-> FALSE, ok |-> FALSE]
 
@@ -74,19 +79,21 @@ CreatesOf(s, k) == {i \in 1..Len(s) : IsCreate(s[i]) /\ s[i].ent = k}
 Cut(s, i) == SubSeq(s, 1, i - 1) \o SubSeq(s, i + 1, Len(s))
 Fresh(s) == [i \in 1..Len(s) |-> [s[i] EXCEPT !.cur = FALSE]]
 
-(* F: queuePatch. On an unsent add or patch it changes that op (a new object). *)
+(* F: queuePatch. On an add or a patch it changes that op (a new object); *)
+(* an add that was sent is marked changed.                                *)
 QueuePatch(s, id, v) ==
     LET i == LastFor(s, id) IN
     IF i > 0 /\ s[i].kind \in {"add", "patch"}
-    THEN [s EXCEPT ![i] = [@ EXCEPT !.val = v, !.cur = FALSE]]
+    THEN [s EXCEPT ![i] = [@ EXCEPT !.val = v, !.cur = FALSE, !.changed = @ \/ (s[i].kind = "add" /\ s[i].sent)]]
     ELSE Append(s, NewOp("patch", id.ent, id.loc, v))
 
-(* F: queueRestore. *)
+(* F: queueRestore. A queued delete is taken back. A local entry whose ops *)
+(* left the queue gets them back; a server entry gets a restore.          *)
 QueueRestore(s, id, undo) ==
-    IF undo # <<>> THEN s \o undo
-    ELSE LET i == LastFor(s, id) IN
-         IF i > 0 /\ s[i].kind = "delete" THEN Cut(s, i)
-         ELSE Append(s, NewOp("restore", id.ent, id.loc, v0))
+    LET i == LastFor(s, id) IN
+    IF i > 0 /\ s[i].kind = "delete" THEN Cut(s, i)
+    ELSE IF id.loc THEN s \o undo
+    ELSE Append(s, NewOp("restore", id.ent, id.loc, v0))
 
 (* F: rewriteId(ops, local:k, server id). New objects for the ops it changes. *)
 RewriteId(s, k) ==
@@ -98,14 +105,19 @@ RewriteId(s, k) ==
 (* F: dropCreate. *)
 DropCreate(s, k) == SelectSeq(s, LAMBDA o : OpId(o) # Id(k, TRUE))
 
+(* F: answerCreate. The server has the entry: its add leaves the queue, or *)
+(* becomes an edit of it when changed, and later ops follow the server id.  *)
+Answer(s, k) ==
+    LET c == CreatesOf(s, k) IN
+    IF c = {} THEN RewriteId(s, k)
+    ELSE LET i == CHOOSE i \in c : TRUE IN
+         RewriteId(IF s[i].changed THEN [s EXCEPT ![i] = NewOp("patch", k, FALSE, s[i].val)] ELSE Cut(s, i), k)
+
 (* F: settle, for the live rows a day load returned (B: List skips deleted rows). *)
-SettleOne(s, k) ==
-    IF CreatesOf(s, k) = {} THEN s
-    ELSE RewriteId(Cut(s, CHOOSE i \in CreatesOf(s, k) : TRUE), k)
 RECURSIVE SettleAll(_, _)
 SettleAll(s, ks) ==
     IF ks = {} THEN s
-    ELSE LET k == CHOOSE k \in ks : TRUE IN SettleAll(SettleOne(s, k), ks \ {k})
+    ELSE LET k == CHOOSE k \in ks : TRUE IN SettleAll(Answer(s, k), ks \ {k})
 
 (* F: overlay. Server rows, then each queued op in order. *)
 OverlayStep(r, o) ==
@@ -121,10 +133,10 @@ LiveRows == {Id(x, FALSE) : x \in {y \in X : srv[y].live}}
 
 (* A row the phone still calls local:<key> after its add left the queue. *)
 Stale(r) == r.loc /\ CreatesOf(ops, r.ent) = {}
-InFlight(kind, x) == fly.st # "idle" /\ fly.op.kind = kind /\ fly.op.ent = x
-(* The entry's add went out and its answer never came back: the server may have it.  *)
-(* (The add is still queued, so a resend, or a day load's settle, finishes it.)     *)
-AddUnanswered(x) == \E i \in CreatesOf(ops, x) : ops[i].tried /\ ~InFlight("add", x)
+(* The queued add of a local entry went out at least once: the server may have it. *)
+SentAdd(r) == r.loc /\ \E i \in CreatesOf(ops, r.ent) : ops[i].sent
+(* S: serverIdOf. The id an undo puts back: the server id once the add was answered. *)
+UndoId(u) == Id(u.ent, u.loc /\ u.ent \notin renamed)
 
 Init ==
     /\ srv = [x \in X |-> [made |-> x \in Olds, live |-> x \in Olds, val |-> v0]]
@@ -139,6 +151,7 @@ Init ==
     /\ used = {}
     /\ acts = 0
     /\ drops = 0
+    /\ renamed = {}
 
 (***************************************************************************)
 (* The user. Every change goes through the queue (L: queueing() is true,   *)
@@ -153,57 +166,60 @@ YouAdd(k) ==
     /\ want' = [want EXCEPT ![k] = [on |-> TRUE, val |-> v0]]
     /\ used' = used \cup {k}
     /\ acts' = acts + 1
-    /\ UNCHANGED <<srv, online, sending, fly, undos, told, drops>>
+    /\ UNCHANGED <<srv, online, sending, fly, undos, told, drops, renamed>>
 
 (* L: updateFoodAmount/updateQuickAdd -> patchOrQueue -> queueChange -> F: queuePatch. *)
 YouEdit(r, v) ==
     /\ acts < MaxActs /\ r \in rows /\ v # want[r.ent].val
     /\ r.loc \/ Queueing
     /\ Stale(r) => "stale-local-id" \in Races
-    /\ AddUnanswered(r.ent) => "lost-add-answer" \in Races
     /\ ops' = QueuePatch(ops, r, v)
     /\ want' = [want EXCEPT ![r.ent] = [on |-> TRUE, val |-> v]]
     /\ acts' = acts + 1
-    /\ UNCHANGED <<srv, online, sending, fly, rows, undos, told, used, drops>>
+    /\ UNCHANGED <<srv, online, sending, fly, rows, undos, told, used, drops, renamed>>
 
-(* L: removeEntries -> dropEntries -> queueRemoval -> F: queueDelete. *)
+(* L: removeEntries -> dropEntries -> queueRemoval -> F: queueDelete.  *)
+(* An entry whose add never went out leaves the queue with its ops. Any *)
+(* other entry gets a delete queued, held behind a sent add until the   *)
+(* add is answered. For a local entry the undo keeps its ops as they    *)
+(* were, to put back if they have left the queue by then.               *)
 YouDelete(r) ==
     /\ acts < MaxActs /\ r \in rows
     /\ r.loc \/ Queueing
     /\ Stale(r) => "stale-local-id" \in Races
-    /\ AddUnanswered(r.ent) => "lost-add-answer" \in Races
-    /\ LET undo == IF r.loc THEN SelectSeq(ops, LAMBDA o : OpId(o) = r) ELSE <<>> IN
-       /\ ops' = IF r.loc THEN SelectSeq(ops, LAMBDA o : OpId(o) # r)
-                 ELSE Append(ops, NewOp("delete", r.ent, FALSE, v0))
-       /\ undos' = undos \cup {[ent |-> r.ent, loc |-> r.loc, val |-> want[r.ent].val, undo |-> undo,
-                                 during |-> InFlight("add", r.ent)]}
+    /\ LET drop == r.loc /\ ~SentAdd(r)
+           undo == IF r.loc THEN SelectSeq(ops, LAMBDA o : OpId(o) = r) ELSE <<>> IN
+       /\ ops' = IF drop THEN SelectSeq(ops, LAMBDA o : OpId(o) # r)
+                 ELSE Append(ops, NewOp("delete", r.ent, r.loc, v0))
+       /\ undos' = undos \cup {[ent |-> r.ent, loc |-> r.loc, val |-> want[r.ent].val, undo |-> undo]}
     /\ rows' = rows \ {r}
     /\ want' = [want EXCEPT ![r.ent].on = FALSE]
     /\ acts' = acts + 1
-    /\ UNCHANGED <<srv, online, sending, fly, told, used, drops>>
+    /\ UNCHANGED <<srv, online, sending, fly, told, used, drops, renamed>>
 
-(* L: undoDeletes -> putBack, item.queued -> F: queueRestore; place(item.entry). *)
+(* L: undoDeletes -> putBack, item.queued -> F: queueRestore; place(entry), *)
+(* with the entry's id through S: serverIdOf.                               *)
 YouUndo(u) ==
     /\ acts < MaxActs /\ u \in undos
-    /\ LET i == LastFor(ops, Id(u.ent, u.loc)) IN
-       (u.undo = <<>> /\ i > 0 /\ ops[i].kind = "delete" /\ ops[i].tried) => "undo-of-sent-delete" \in Races
-    /\ (u.during /\ ~InFlight("add", u.ent)) => "undo-after-delete-during-add" \in Races
-    /\ ops' = QueueRestore(ops, Id(u.ent, u.loc), u.undo)
-    /\ rows' = rows \cup {Id(u.ent, u.loc)}
+    /\ LET i == LastFor(ops, UndoId(u)) IN
+       (i > 0 /\ ops[i].kind = "delete" /\ ops[i].sent) => "undo-of-sent-delete" \in Races
+    /\ ops' = QueueRestore(ops, UndoId(u), u.undo)
+    /\ rows' = rows \cup {UndoId(u)}
     /\ want' = [want EXCEPT ![u.ent] = [on |-> TRUE, val |-> u.val]]
     /\ undos' = undos \ {u}
     /\ acts' = acts + 1
-    /\ UNCHANGED <<srv, online, sending, fly, told, used, drops>>
+    /\ UNCHANGED <<srv, online, sending, fly, told, used, drops, renamed>>
 
-(* L: loadToday/fetchDay online: settleQueue, then withQueue (F: settle, overlay). *)
-(* The gate: the list comes back while an add is on its way and the server already *)
-(* has that entry (it took this send, or an earlier one whose answer was lost).   *)
+(* L: loadToday/fetchDay online: S: settleOps, then withQueue (F: settle, overlay). *)
+(* The list can come back while an add is on its way: settle takes the add off   *)
+(* the queue, and finishCreate then finds none.                                  *)
 DayLoads ==
     /\ online
-    /\ (fly.st # "idle" /\ IsCreate(fly.op) /\ srv[fly.op.ent].made) => "load-during-add" \in Races
-    /\ LET s == SettleAll(ops, {k \in Keys : srv[k].live}) IN
+    /\ LET ks == {k \in Keys : srv[k].live /\ CreatesOf(ops, k) # {}}
+           s == SettleAll(ops, ks) IN
        /\ ops' = s
        /\ rows' = Overlay(LiveRows, s)
+       /\ renamed' = renamed \cup ks
     /\ UNCHANGED <<srv, online, sending, fly, undos, want, told, used, acts, drops>>
 
 (* L: loadToday's catch: withQueue on the rows already shown (local ones dropped first). *)
@@ -211,37 +227,37 @@ DayLoadFails ==
     /\ ~online
     /\ (\E r \in rows : Stale(r)) => "stale-local-id" \in Races
     /\ rows' = Overlay({r \in rows : ~r.loc}, ops)
-    /\ UNCHANGED <<srv, ops, online, sending, fly, undos, want, told, used, acts, drops>>
+    /\ UNCHANGED <<srv, ops, online, sending, fly, undos, want, told, used, acts, drops, renamed>>
 
 (***************************************************************************)
 (* The network and the sender.                                             *)
 (***************************************************************************)
 
 ServerAnswersAgain == ~online /\ online' = TRUE
-    /\ UNCHANGED <<srv, ops, sending, fly, rows, undos, want, told, used, acts, drops>>
+    /\ UNCHANGED <<srv, ops, sending, fly, rows, undos, want, told, used, acts, drops, renamed>>
 ConnectionDrops == online /\ online' = FALSE
-    /\ UNCHANGED <<srv, ops, sending, fly, rows, undos, want, told, used, acts, drops>>
+    /\ UNCHANGED <<srv, ops, sending, fly, rows, undos, want, told, used, acts, drops, renamed>>
 
 (* S: sendQueued; with the lock, outbox.ops = read() (fresh objects). *)
 SendStarts ==
     /\ online /\ ~sending /\ fly.st = "idle" /\ HasSendable(ops)
     /\ sending' = TRUE
     /\ ops' = Fresh(ops)
-    /\ UNCHANGED <<srv, online, fly, rows, undos, want, told, used, acts, drops>>
+    /\ UNCHANGED <<srv, online, fly, rows, undos, want, told, used, acts, drops, renamed>>
 
-(* S: sendAll -> sendOne(nextToSend(outbox.ops)). *)
+(* S: sendAll -> markSent for a create -> sendOne(nextToSend(outbox.ops)). *)
 SendPicks ==
     /\ sending /\ fly.st = "idle" /\ HasSendable(ops)
     /\ LET i == NextAt(ops) IN
-       /\ ops' = [ops EXCEPT ![i].cur = TRUE, ![i].tried = TRUE]
-       /\ fly' = [st |-> "req", op |-> [ops[i] EXCEPT !.cur = TRUE, !.tried = TRUE], gone |-> FALSE, ok |-> FALSE]
-    /\ UNCHANGED <<srv, online, sending, rows, undos, want, told, used, acts, drops>>
+       /\ ops' = [ops EXCEPT ![i].cur = TRUE, ![i].sent = TRUE]
+       /\ fly' = [st |-> "req", op |-> [ops[i] EXCEPT !.cur = TRUE, !.sent = TRUE], gone |-> FALSE, ok |-> FALSE]
+    /\ UNCHANGED <<srv, online, sending, rows, undos, want, told, used, acts, drops, renamed>>
 
 (* S: sendAll's loop ends: nothing left that can go. *)
 SendEnds ==
     /\ sending /\ fly.st = "idle" /\ ~HasSendable(ops)
     /\ sending' = FALSE
-    /\ UNCHANGED <<srv, ops, online, fly, rows, undos, want, told, used, acts, drops>>
+    /\ UNCHANGED <<srv, ops, online, fly, rows, undos, want, told, used, acts, drops, renamed>>
 
 (* B: the server handles the request. *)
 ServerTakes ==
@@ -267,34 +283,26 @@ ServerTakes ==
                  \* Restore: any row of the caller, deleted or not
                  /\ srv' = IF srv[x].made THEN [srv EXCEPT ![x].live = TRUE] ELSE srv
                  /\ fly' = [fly EXCEPT !.st = "resp", !.ok = srv[x].made]
-    /\ UNCHANGED <<ops, online, sending, rows, undos, want, told, used, acts, drops>>
+    /\ UNCHANGED <<ops, online, sending, rows, undos, want, told, used, acts, drops, renamed>>
 
 (* S: the request or its answer is lost: sendAll stops (result.stopped), *)
 (* the op stays queued, and connection marks the app offline.            *)
 AnswerLost ==
     /\ fly.st \in {"req", "resp"} /\ drops < MaxDrops
-    \* An add's answer is lost after the server made the entry (on this send or an
-    \* earlier one), and the user edited or deleted it while the add was on its way.
-    /\ (IsCreate(fly.op) /\ srv[fly.op.ent].made /\ ~\E i \in CreatesOf(ops, fly.op.ent) : ops[i].cur)
-         => "lost-add-answer" \in Races
     /\ fly' = IdleFly
     /\ ops' = Fresh(ops)
     /\ undos' = {[u EXCEPT !.undo = Fresh(u.undo)] : u \in undos}
     /\ sending' = FALSE
     /\ online' = FALSE
     /\ drops' = drops + 1
-    /\ UNCHANGED <<srv, rows, want, told, used, acts>>
+    /\ UNCHANGED <<srv, rows, want, told, used, acts, renamed>>
 
 (* S: the answer arrives: finishCreate for a create; for a change, the op *)
 (* object leaves the queue (an op merged into since stays and goes again). *)
+(* No add left in the queue means a day load already settled it.          *)
 FinishCreate(s, k) ==
     IF fly.gone THEN DropCreate(s, k)   \* "The key was saved before and deleted since"
-    ELSE LET c == CreatesOf(s, k) IN
-         LET t == IF c = {} THEN Append(s, NewOp("delete", k, FALSE, v0))  \* deleted on the phone while on its way
-                  ELSE LET i == CHOOSE i \in c : TRUE IN
-                       IF ~s[i].cur THEN [s EXCEPT ![i] = NewOp("patch", k, FALSE, s[i].val)]  \* edited while on its way
-                       ELSE Cut(s, i)
-         IN RewriteId(t, k)
+    ELSE Answer(s, k)
 
 AnswerArrives ==
     /\ fly.st = "resp"
@@ -302,9 +310,11 @@ AnswerArrives ==
        IF IsCreate(o)
        THEN /\ ops' = Fresh(FinishCreate(ops, o.ent))
             /\ told' = told
+            /\ renamed' = IF fly.gone THEN renamed ELSE renamed \cup {o.ent}
        ELSE /\ ops' = Fresh(SelectSeq(ops, LAMBDA p : ~p.cur))
             \* A refused edit or restore is dropped and named in a toast; a 404 delete counts as done.
             /\ told' = IF fly.ok \/ o.kind = "delete" THEN told ELSE told \cup {o.ent}
+            /\ renamed' = renamed
     /\ fly' = IdleFly
     /\ undos' = {[u EXCEPT !.undo = Fresh(u.undo)] : u \in undos}
     /\ UNCHANGED <<srv, online, sending, rows, want, used, acts, drops>>

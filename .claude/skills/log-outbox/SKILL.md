@@ -24,10 +24,10 @@ The tool is TLA+ with the TLC model checker. The question is about the order of 
 
 ## Does your change touch the verified code?
 
-The model was last confirmed against the code at the **sync commit `9e4d352`** (2026-12-19). To see what has changed since then, committed or not:
+The model was last confirmed against the code at the **sync commit `d4dac0e`** (2026-12-19). To see what has changed since then, committed or not:
 
 ```sh
-git diff --stat 9e4d352 -- frontend/src/lib/outbox.ts frontend/src/state/outbox.ts frontend/src/state/log.ts frontend/src/state/connection.ts frontend/src/state/sync.ts backend/GymBro.Api/Endpoints/LogEntryEndpoints.cs
+git diff --stat d4dac0e -- frontend/src/lib/outbox.ts frontend/src/state/outbox.ts frontend/src/state/log.ts frontend/src/state/connection.ts frontend/src/state/sync.ts backend/GymBro.Api/Endpoints/LogEntryEndpoints.cs
 ```
 
 Any change to a function in the coverage record below means the model needs another look. Changes elsewhere in `state/log.ts` (totals, targets, the day cache) do not.
@@ -38,16 +38,16 @@ Each action in `LogOutbox.tla` has a comment that names the code it stands for.
 
 | Model | Code |
 |---|---|
-| `QueuePatch`, `QueueRestore`, `RewriteId`, `DropCreate`, `SettleOne`/`SettleAll`, `Overlay`, `Held`, `NextAt` | `lib/outbox.ts`: `queuePatch`, `queueRestore`, `rewriteId`, `dropCreate`, `settle`, `overlay`, `isHeld`, `nextToSend` |
+| `QueuePatch`, `QueueRestore`, `RewriteId`, `DropCreate`, `Answer`, `SettleAll`, `Overlay`, `Held`, `NextAt`, `SentAdd` | `lib/outbox.ts`: `queuePatch`, `queueRestore`, `rewriteId`, `dropCreate`, `answerCreate`, `settle`, `overlay`, `isHeld`, `nextToSend`, `mayBeOnServer` |
 | `YouAdd` | `state/log.ts`: `saveQuickAdd` → `queueAdd`; `lib/outbox.ts`: `queueCreate` |
 | `YouEdit` | `state/log.ts`: `updateFoodAmount`/`updateQuickAdd` → `patchOrQueue` → `queueChange` |
-| `YouDelete` | `state/log.ts`: `removeEntries` → `dropEntries` → `queueRemoval`; `lib/outbox.ts`: `queueDelete` |
-| `YouUndo` | `state/log.ts`: `deletedToast` Undo → `undoDeletes` → `putBack` (the `item.queued` path) |
-| `DayLoads` | `state/log.ts`: `loadToday`, `fetchDay` (from `loadDay`, `reloadShown`) → `settleQueue`, `withQueue` |
+| `YouDelete` | `state/log.ts`: `removeEntries` → `dropEntries` → `queueRemoval`; `lib/outbox.ts`: `queueDelete` (its `undo` keeps a local entry's ops) |
+| `YouUndo`, `UndoId` | `state/log.ts`: `deletedToast` Undo → `undoDeletes` → `putBack` (the `item.queued` path); `state/outbox.ts`: `serverIdOf` |
+| `DayLoads` | `state/log.ts`: `loadToday`, `fetchDay` (from `loadDay`, `reloadShown`) → `withQueue`; `state/outbox.ts`: `settleOps` (fills `serverIds`, the model's `renamed`) |
 | `DayLoadFails` | `state/log.ts`: `loadToday`'s catch |
-| `SendStarts`, `SendPicks`, `SendEnds` | `state/outbox.ts`: `sendQueued` (the lock, `outbox.ops = read()`), `sendAll` |
+| `SendStarts`, `SendPicks`, `SendEnds` | `state/outbox.ts`: `sendQueued` (the lock, `outbox.ops = read()`), `sendAll` (`markSent` before a create goes out) |
 | `ServerTakes` | `LogEntryEndpoints.cs`: `Add` (a repeated key returns its row, even a deleted one), `Edit` and `Delete` (404 on a deleted row), `Restore` (any of the caller's rows) |
-| `AnswerArrives`, `FinishCreate` | `state/outbox.ts`: `sendOne` (`row !== op` removal), `finishCreate`, `sendAll`'s catch for a refused change |
+| `AnswerArrives`, `FinishCreate` | `state/outbox.ts`: `sendOne` (`row !== op` removal), `finishCreate` (`answerCreate`, fills `serverIds`), `sendAll`'s catch for a refused change |
 | `AnswerLost` | `state/outbox.ts`: `sendAll` stops on `ServerUnreachable`; `state/connection.ts`: `noteNoAnswer` |
 | `ServerAnswersAgain`, `ConnectionDrops` | `state/connection.ts`: `noteAnswer`, `noteNoAnswer`; `state/sync.ts`: `whenBack` → `catchUp` |
 
@@ -56,7 +56,7 @@ Move the sync commit forward only after you have checked that every row still de
 ## Run the check
 
 ```sh
-formal/log-outbox/check.sh                       # every config, about 20 s
+formal/log-outbox/check.sh                       # every config, about 25 s
 formal/log-outbox/check.sh Baseline.cfg          # one config (the path is relative to formal/log-outbox)
 ```
 
@@ -67,7 +67,7 @@ The check needs Docker, which runs a pinned Java image, or Java 11+ on PATH. On 
 
 The script prints one row per config and exits 1 if any config did something other than what it expects. TLC's full output for each config is in `formal/log-outbox/out/<name>.txt`. Each finding config runs on one worker, so TLC reports the shortest path to the break.
 
-**Bounds of `Baseline.cfg`:** 2 entries added on the phone, 1 entry already on the server, 2 values, 6 user actions and 2 lost requests or answers. Checking this explores about 670k distinct states in about 12 s. Raise `MaxActs` to 7 for a deeper run (about 1.7M states, about 35 s). A pass says nothing about longer runs.
+**Bounds of `Baseline.cfg`:** 2 entries added on the phone, 1 entry already on the server, 2 values, 6 user actions and 2 lost requests or answers. Checking this explores about 990k distinct states in about 20 s. A deeper run (`MaxActs` 7) takes a few times longer. A pass says nothing about longer runs.
 
 The replays of the findings on the real code are Vitest tests:
 
@@ -111,8 +111,9 @@ To tell what a path means, read the action names and the comment above each acti
 
 ### Modeling traps in this code
 
-- **Object identity matters.** `sendOne` removes its op with `row !== op`, and `finishCreate` checks `current !== op`. In the model, `cur` marks the one object `sendOne` is waiting on. Every spread in the code makes a new object, so the matching model step must set `cur` to FALSE. Examples of such spreads: `{ ...last, body }` in `queuePatch`, `rewriteId`, and `outbox.ops = read()` in `sendQueued`.
-- **`tried` and `during` are ghosts.** They record history for the `Races` gates and for nothing else. No code reads them.
+- **Object identity matters.** `sendOne` removes its op with `row !== op`. In the model, `cur` marks the one object `sendOne` is waiting on. Every spread in the code makes a new object, so the matching model step must set `cur` to FALSE. Examples of such spreads: `{ ...last, body }` in `queuePatch`, `rewriteId`, and `outbox.ops = read()` in `sendQueued`.
+- **`sent` is real on a create and a ghost elsewhere.** On an add it is `CreateOp.sent`, which `queuePatch` (to mark the add `changed`) and `queueDelete` read. On a change op it only records that the op went out, for the `undo-of-sent-delete` gate. `changed` is the add's `changed`, which `answerCreate` reads. `renamed` is `serverIds` in `state/outbox.ts`.
+- **The model can't see why edits fold.** An edit of a sent add folds into the add instead of queueing as its own patch. Both pass `Baseline`, because the model has no copies and no refused adds. The fold is what lets a copy, a move and Save on a refused add carry the edit, and the Vitest replays in `outboxFindings.test.ts` check those.
 - **Await points.** A model step is everything the code does between two `await`s. If a change adds or removes an `await` in a covered function, split or merge the matching actions.
 - **The server's rules come from `LogEntryEndpoints.cs`.** If `Add`, `Edit`, `Delete`, `Restore` or `List` changes how it treats a deleted row or a repeated idempotency key, change `ServerTakes` or `LiveRows`.
 
@@ -126,7 +127,7 @@ To tell what a path means, read the action names and the comment above each acti
 
 ## Known findings
 
-The code at the sync commit breaks the promise in five ways. Each finding has three things:
+The code at the sync commit breaks the promise in two ways. Each finding has three things:
 
 - a `Races` name that gates its first step in the model;
 - configs in `findings/`;
@@ -138,38 +139,23 @@ The code at the sync commit breaks the promise in five ways. Each finding has th
    3. You tap Undo, either while the delete is on its way or after its answer was lost.
 
    `queueRestore` takes the queued delete back as if it had never been sent, so no restore is queued. The server keeps the entry deleted while the screen shows it. Breaks `ServerMatches`.
-2. **`undo-after-delete-during-add`: Undo after deleting an entry while its add was on its way.** Example:
-   1. Your add is on its way.
-   2. You delete the entry, and `finishCreate` queues a delete for its new server id.
-   3. You tap Undo, which puts back the old add.
-
-   The delete goes out. The add then gets the deleted row back, and `finishCreate` (`row.deletedAt`) or a day load's `settle` drops it. The entry is gone. Breaks `ServerMatches`.
-3. **`lost-add-answer`: a change to an entry whose add reached the server but whose answer was lost.** The phone still thinks the entry never reached the server:
-   - **A delete** only takes the add out of the queue, so the server keeps the entry.
-   - **An edit** merges into the add. The resent add then gets the old row back, and the edit is lost.
-   - **Either change during a resend** whose answer is also lost ends the same way.
-
-   Breaks `ServerMatches`.
-4. **`load-during-add`: a day load that lands while an add is on its way, after the server already has the entry.** It can happen in the moment before the add's answer arrives, or during the whole resend after an earlier lost answer. Examples of such a load: switching days, or `loadToday`.
-   1. `settleQueue` sees the entry in the list and takes the in-flight add out of the queue.
-   2. When the add's answer arrives, `finishCreate` finds no add in the queue, reads that as "deleted on the phone while on its way", and queues a delete.
-
-   Your entry is deleted with no action from you. Breaks `ServerMatches`. If you had deleted the entry during the add, the same load also shows it again until the queue drains, which breaks `ScreenMatches`.
-5. **`stale-local-id`: changing an entry in the moment after its add went out and before the day reloads.** During that moment the row on screen still has its `local:<key>` id. `followId` moves only the sheet and selection to the new id, not `log.entries`.
+2. **`stale-local-id`: changing an entry in the moment after its add went out and before the day reloads.** During that moment the row on screen still has its `local:<key>` id. `followId` moves only the sheet and selection to the new id, not `log.entries`.
    - **A delete** does nothing on the server.
    - **An edit** queues a patch for `local:<key>`, which `isHeld` holds forever. After the next load, `overlay` also shows the entry twice.
    - **An offline load in that moment** hides the entry.
 
-   Breaks `ServerMatches`, `NothingStuck` and `OneRowEach`.
+   Breaks `ServerMatches`, `NothingStuck` and `OneRowEach`. `serverIdOf` already knows the new id, so passing the id through it in `queueRemoval` and `queueChange` is a likely fix.
+
+Fixed: `lost-add-answer`, `load-during-add` and `undo-after-delete-during-add`, by `CreateOp.sent`, the add's `changed`, `answerCreate` and `serverIds`. Their replays are plain `it`s.
 
 ## What it does not cover
 
 These are outside the model. A pass says nothing about them:
 
-- **Copies:** copy ops (`copyOp`, Copy a day) and Move to.
-- **Refused adds:** `markFailed`, `resendAsQuickAdd`, and any 4xx other than a 404.
+- **Copies:** copy ops (`copyOp`, Copy a day) and Move to. Vitest replays a copy and a move of an entry edited after its add went out.
+- **Refused adds:** `markFailed`, `sendAll` dropping a refused add that has a delete queued behind it, Undo putting that add back from `undo`, `resendAsQuickAdd`, and any 4xx other than a 404. Vitest replays the drop, the Undo and Save on a refused add.
 - **Direct online calls:** the `patchOrQueue` and `dropEntries` paths that call the server directly when nothing is queued, and `putBack`'s `restoreLogEntry`.
-- **Two tabs:** each tab's own queue in memory, the `storage` event, and `navigator.locks`.
+- **Two tabs:** each tab's own queue in memory, the `storage` event, and `navigator.locks`. `serverIds` lives in one tab's memory, so an Undo in another tab can't follow an add's server id.
 - **The app itself:** an app restart in the middle of a send, the day cache (`dayCache`, `showCached`), entries on other dates, and the retry timers in `state/connection.ts`.
 - **Other queues:** workout logs, rests, and the set, food and exercise pickers.
 - **One number per entry:** `val` stands in for every field.
