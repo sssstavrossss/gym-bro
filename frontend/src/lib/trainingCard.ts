@@ -49,6 +49,9 @@ export interface CardDay {
   vo2: Vo2Point | null;
 }
 
+/** A day the card's ranges count: a lift or a run (the API's VO2 max is on run days). 14 days or more without one fold. */
+export const trainedDay = (day: CardDay) => Object.keys(day.lifts).length > 0 || !!day.vo2;
+
 /** Every day from the answer's first to today, oldest first: the history the card's window slides over. */
 export function cardDays(answer: TrainingNumbersResponse): CardDay[] {
   const byDate = new Map<string, CardDay>();

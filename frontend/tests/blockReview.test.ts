@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  aimBand, answerNote, answerValue, bodyRows, doneCard, dueLine, endsBlock, historyWell, liftRow, liftsHeader, muscleBars, nextLine, reasonLine,
+  aimBand, answerNote, answerValue, bodyRows, doneCard, dueLine, endsBlock, historyWell, leftBehind, liftRow, liftsHeader, muscleBars, nextLine, reasonLine,
   reviewSub, setsHeader, statTiles, tipLine, verdictIcon, verdictLabel, type BlockReview, type ReviewBody, type ReviewLift,
 } from "../src/lib/blockReview";
 import { historyRows, type PlanHistory } from "../src/lib/planHistory";
@@ -129,6 +129,9 @@ describe("the next block and the tip", () => {
     const tip = (kind: string, over: object = {}) => tipLine(review({ tip: { kind, ...over } }), nameOf);
     expect(tip("underAim", { muscle: "hamstrings", value: 8, exerciseId: "curl" })).toEqual({ line: "Hamstrings got 8 sets a week, under the 10–14 aim. 2 sets more of Leg Curl a week would close it.", edit: true });
     expect(tip("underAim", { muscle: "hamstrings", value: 9.2, exerciseId: "curl" })?.line).toContain("A set more of Leg Curl a week");
+    // Under block after block: the server counts the blocks running.
+    expect(tip("underAim", { muscle: "hamstrings", value: 3, exerciseId: "curl", count: 2 })?.line).toBe("Hamstrings got 3 sets a week, under the 10–14 aim, for the 2nd block running. 7 sets more of Leg Curl a week would close it.");
+    expect(tip("underAim", { muscle: "hamstrings", value: 3, count: 3 })?.line).toBe("Hamstrings got 3 sets a week, under the 10–14 aim, for the 3rd block running.");
     expect(tip("fewerDays", { value: 2, count: 4 })).toEqual({ line: "About 2 of your 4 days a week happened. A 2-day plan would fit those weeks.", edit: true });
     expect(tip("dropMissed", { exerciseId: "bench", count: 3 })).toEqual({ line: "Bench Press dropped while you missed 3 workouts with it. It usually comes back once the days do.", edit: false });
     expect(tip("furtherFromFailure", { value: 1.2 })?.line).toBe("Sets ended about 1 rep further from failure than planned. Next block, push the last set of each lift to its reps in reserve.");
@@ -188,5 +191,13 @@ describe("where it opens from", () => {
     // Before its verdict, a block is summed up as before.
     const plain = historyRows({ ...history, blocks: [{ ...history.blocks[0], verdict: null }, history.blocks[1]] }, { nameOf });
     expect(plain.find((row) => row.key === "b2")?.well).toBe("Block 1 · 2 Nov – 13 Dec · 23 done, 1 skipped");
+  });
+});
+
+describe("leftBehind", () => {
+  it("is two blocks running under the aim or more", () => {
+    expect(leftBehind({ muscle: "hamstrings", sets: 3, under: true, blocks: 2 })).toBe(true);
+    expect(leftBehind({ muscle: "hamstrings", sets: 3, under: true, blocks: 1 })).toBe(false);
+    expect(leftBehind({ muscle: "hamstrings", sets: 3, under: true })).toBe(false);
   });
 });

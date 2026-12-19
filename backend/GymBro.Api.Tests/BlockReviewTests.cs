@@ -265,6 +265,53 @@ public sealed class BlockReviewRulesTests
     }
 
     [Fact]
+    public void A_muscle_under_its_aim_block_after_block_says_for_how_many_blocks_running()
+    {
+        // Chest gets 2 sets a week in both blocks: block 2's tip says it's the 2nd block running.
+        var sessions = Block(1, 6).Concat(Block(2, 6, first: 24)).ToList();
+        var sets = Sets(sessions, (lift, week) => week == 6 ? 50 : 100 + (week - 1) * 5m, benchSets: 1);
+        var facts = new[] { 1, 2 }.Select(block => BlockReview.Facts(block, sessions, FourDays, [], false, Monday.AddDays(100), Numbers)!).ToList();
+        BlockReviewView ReviewOf(BlockFacts block, IReadOnlyDictionary<string, int> before) =>
+            Review(Input(sessions, sets) with { Block = block.Block, Facts = block, Streaks = before });
+
+        var reviews = BlockReviews.InOrder(facts, ReviewOf, Settings);
+        Assert.Equal((ReviewTips.UnderAim, "chest", (int?)null), (reviews[1].Tip?.Kind, reviews[1].Tip?.Muscle, reviews[1].Tip?.Count));
+        Assert.Equal((ReviewTips.UnderAim, "chest", (int?)2), (reviews[2].Tip?.Kind, reviews[2].Tip?.Muscle, reviews[2].Tip?.Count));
+        Assert.Equal((1, 2), (reviews[1].Muscles.Single(muscle => muscle.Muscle == "chest").Blocks, reviews[2].Muscles.Single(muscle => muscle.Muscle == "chest").Blocks));
+
+        // Without the block before it, the run starts again.
+        Assert.Null(BlockReviews.InOrder([facts[1]], ReviewOf, Settings)[2].Tip?.Count);
+    }
+
+    [Fact]
+    public void A_muscle_under_block_after_block_comes_before_one_further_under_in_this_block()
+    {
+        var sessions = Block(1, 6);
+        var sets = Sets(sessions, (lift, week) => week == 6 ? 50 : 100 + (week - 1) * 5m, benchSets: 1);
+        var plain = Review(Input(sessions, sets));
+        Assert.Equal("chest", plain.Tip?.Muscle);
+
+        // Another muscle under its aim, by less than chest, but for the 3rd block running: it's the tip.
+        var other = plain.Muscles.First(muscle => muscle.Muscle != "chest" && BlockReview.UnderBy(muscle, plain.Aim, Settings));
+        var streaked = Review(Input(sessions, sets) with { Streaks = new Dictionary<string, int> { [other.Muscle] = 2, ["chest"] = 0 } });
+        Assert.Equal((other.Muscle, (int?)3), (streaked.Tip?.Muscle, streaked.Tip?.Count));
+    }
+
+    [Fact]
+    public void Streaks_carry_the_muscles_still_under_and_drop_the_rest()
+    {
+        var aim = new VolumeTarget(10, 14);
+        var review = Review(Input(Block(1, 6), Sets(Block(1, 6), (lift, week) => 100m))) with
+        {
+            Aim = aim,
+            Muscles = [new ReviewMuscle("chest", 4, true), new ReviewMuscle("quadriceps", 9, true), new ReviewMuscle("hamstrings", 7.5m, true)],
+        };
+        var after = BlockReview.StreaksAfter(review, new Dictionary<string, int> { ["chest"] = 1, ["quadriceps"] = 2, ["glutes"] = 1 }, Settings);
+        // Chest under again (2 blocks), hamstrings new (1); quads only 1 under, glutes not listed: both drop.
+        Assert.Equal(new Dictionary<string, int> { ["chest"] = 2, ["hamstrings"] = 1 }, after);
+    }
+
+    [Fact]
     public void Another_plans_sets_count_toward_sets_a_week_over_the_working_weeks()
     {
         var sessions = Block(1, 6);

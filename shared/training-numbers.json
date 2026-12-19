@@ -252,6 +252,15 @@
       "experienced": { "low": 14, "high": 18 }
     }
   },
+  "behind": {
+    "_about": "Muscles left behind (docs/training.md → Muscles left behind): Progress → Strength's Last 8 weeks card, Priorities' Left behind lately and the rings on Home's grid. The weeks are your usual's (card.week.usual): whole weeks before this one, stepping over breaks and days away; it shows with minWeeks of them. Each priorities.muscles row's sets a week is the most of its muscles' (as Home's grid), averaged over those weeks. A row is left behind when it isn't one of never, isn't grown first by a plan, was under its aim (volume.aims) in mostWeeks of the weeks or more, and its average is under the aim and under share of the middle row's (the median of those that aren't never). A row with sets but no day as a main muscle is only from other lifts. A pair drifts when its smaller side's average is under pairWithin of the bigger's. The suggestion is the row furthest behind (the least share of the middle), else the smaller side of the pair furthest apart, when that side isn't grown first.",
+    "minWeeks": 4,
+    "mostWeeks": 0.75,
+    "share": 0.6,
+    "never": ["traps", "forearms", "lower-back"],
+    "pairs": [["chest", "back"], ["quads", "hamstrings"]],
+    "pairWithin": 0.7
+  },
   "race": {
     "_about": "Race day (docs/training.md → Plans side by side → Race day), a life event every running plan follows. By type (5k, 10k, half, marathon, hyrox, other): its distance in km (null for none), the taper's days before the race, the days before it with no heavy legs, and the easy days after it. A Cardio plan's runs in the taper step down from taperFrom of their length at its first day to taperTo two days out, by the day; intervals keep their pace and lose repeats; the day before, a run is dayBeforeMinutes easy; in the easy days, every run is easy at easyShare. Gym and Hybrid plans lift at half the sets (weights kept) in race week, the weekDays to the race; it's the block's lighter week, a new block after, when that's due within earlyWithin weeks. Heavy-legs workouts are left out from the race's legs days to the easy days' end, and after a type in backLighter the first one back within backDays of them is lighter (life.lighterSets and life.lighterRir). Every plan waits on the race day and the day after (Mobility only on the race day); Gym and Hybrid wait the day before. A race inside another race's taper or easy days has no taper, race week or legs days of its own. The time is minSeconds to maxSeconds; a name up to nameMax characters. Runs round to roundMinutes, at least minMinutes.",
     "types": {

@@ -4,6 +4,7 @@ import { paceText, paceUnit } from "./cardio";
 import { addDays, dayMonth, spanLabel } from "./dates";
 import { muscleLabel } from "./exercises";
 import { blockAt, type Plan } from "./plan";
+import { ordinal } from "./runWeeks";
 import type { ReviewSwaps } from "./swaps";
 import { NUMBERS } from "./trainingNumbers";
 import { clock, shortDay } from "./workout";
@@ -30,7 +31,15 @@ export interface ReviewMuscle {
   /** Sets a week over the working weeks. */
   sets: number;
   under: boolean;
+  /**
+   * Blocks running it's been under its aim by `review.underBy` or more, this one included (0 when it isn't). Two or
+   * more is left behind (docs/training.md → Muscles left behind). Absent from a review cached before it was sent.
+   */
+  blocks?: number;
 }
+
+/** Under its aim block after block: two blocks running or more. The review's rows ring it. */
+export const leftBehind = (muscle: ReviewMuscle) => (muscle.blocks ?? 0) >= 2;
 
 export interface ReviewBody {
   fromKg: number | null;
@@ -378,7 +387,9 @@ export function tipLine(review: Pick<BlockReview, "tip" | "aim">, nameOf: (id: s
       const muscle = tip.muscle ? muscleLabel(tip.muscle) : "A muscle";
       const need = Math.max(1, Math.ceil(review.aim.low - value));
       const fix = name ? ` ${need === 1 ? "A set" : `${need} sets`} more of ${name} a week would close it.` : "";
-      return { line: `${muscle} got ${UPTO1.format(value)} sets a week, under the ${review.aim.low}–${review.aim.high} aim.${fix}`, edit: true };
+      // Under block after block: how many blocks running (the server prefers such a muscle for the tip).
+      const running = tip.count != null && tip.count >= 2 ? `, for the ${ordinal(tip.count)} block running` : "";
+      return { line: `${muscle} got ${UPTO1.format(value)} sets a week, under the ${review.aim.low}–${review.aim.high} aim${running}.${fix}`, edit: true };
     }
     case "protein":
       return { line: `Protein was hit on ${count} of the ${plural(value, "day")} you logged food. Hitting it most days helps the lifts climb.`, edit: false };
