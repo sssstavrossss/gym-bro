@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 
 function headers(oid: string): Record<string, string> {
   return { "X-Test-Oid": oid, "X-Test-Name": "Test User", "Content-Type": "application/json" };
@@ -131,8 +131,8 @@ test("offline: an add the server refuses shows couldn't send and can be deleted"
   expect((await listed.json()).entries).toHaveLength(0);
 });
 
-test("offline: an entry deleted after its add's answer was lost stays deleted", async ({ page, context }) => {
-  const oid = `e2e-lost-answer-${Date.now()}-${test.info().project.name}`;
+/** Adds rye offline, then comes back: the server makes the entry and the connection drops before its answer arrives. */
+async function addRyeAndLoseTheAnswer(page: Page, context: BrowserContext, oid: string) {
   await page.setViewportSize({ width: 390, height: 844 });
   const when = await setUp(page, oid);
   await page.goto("/today");
@@ -143,7 +143,6 @@ test("offline: an entry deleted after its add's answer was lost stays deleted", 
 
   await context.setOffline(true);
   await addRyeOffline(page);
-  // The server makes the entry, then the connection drops before its answer reaches the phone.
   let lost = false;
   await page.route((url) => url.pathname === "/api/log-entries", async (route) => {
     if (route.request().method() !== "POST" || lost) return route.continue();
@@ -154,9 +153,31 @@ test("offline: an entry deleted after its add's answer was lost stays deleted", 
   });
   await context.setOffline(false);
   await expect.poll(() => lost).toBe(true);
-  const line = page.locator("[data-offline-line]");
-  await expect(line).toContainText("Offline");
+  await expect(page.locator("[data-offline-line]")).toContainText("Offline");
+  return { ...when, oid };
+}
 
+test("offline: an entry edited after its add's answer was lost keeps the edit", async ({ page, context }) => {
+  const when = await addRyeAndLoseTheAnswer(page, context, `e2e-lost-edit-${Date.now()}-${test.info().project.name}`);
+  await page.locator("main button.frow").filter({ hasText: "Fictional rye bread" }).click();
+  await expect(page.getByRole("dialog", { name: "Edit food" })).toBeVisible();
+  await foodSheet(page).getByRole("textbox", { name: "Amount in g" }).fill("150");
+  await foodSheet(page).getByRole("button", { name: "Save · 375 kcal" }).click();
+  await expect(foodSheet(page)).toBeHidden();
+
+  // Back online: the add goes again (the server answers with the entry it made), then the edit.
+  await context.setOffline(false);
+  await expect(page.locator("[data-offline-line]")).toHaveCount(0);
+  await expect.poll(async () => {
+    const listed = await page.request.get(`/api/log-entries?date=${when.today}`, { headers: headers(when.oid) });
+    return (await listed.json()).entries.map((entry: { amount: number }) => entry.amount);
+  }).toEqual([150]);
+});
+
+test("offline: an entry deleted after its add's answer was lost stays deleted", async ({ page, context }) => {
+  const oid = `e2e-lost-answer-${Date.now()}-${test.info().project.name}`;
+  const when = await addRyeAndLoseTheAnswer(page, context, oid);
+  const line = page.locator("[data-offline-line]");
   const row = page.locator("main button.frow").filter({ hasText: "Fictional rye bread" });
   await row.click();
   await foodSheet(page).getByRole("button", { name: "Delete", exact: true }).click();

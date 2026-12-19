@@ -646,7 +646,7 @@ export interface Removal {
   entry: LogEntry;
   /** Deleted in the queue, not on the server. */
   queued: boolean;
-  /** For an entry that never reached the server: its queued ops, which undo puts back. */
+  /** For a local entry: its queued ops as they were, which undo puts back if they have left the queue. */
   undo: QueuedOp[];
 }
 

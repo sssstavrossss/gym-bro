@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  answerCreate,
   asQuickAdd,
   copyOp,
   dropCreate,
@@ -110,26 +111,41 @@ describe("outbox queue", () => {
     expect(copyOp([], localId("gone"), "n", date, "Europe/Oslo", entry)).toBeNull();
   });
 
-  it("queues an edit of a sent add behind it, held until the add has its server id", () => {
-    const sent = markSent([add("a", "16:00")], "a");
+  it("folds an edit of a sent add into it, marked changed, so copies carry it and the answer edits the entry", () => {
+    const sent = markSent([add("a", "16:00"), add("b", "18:40")], "a");
     let ops = queuePatch(sent, localId("a"), { kcal: 250 }, row(localId("a"), "16:00", { idempotencyKey: "a", kcal: 250 }));
     ops = queuePatch(ops, localId("a"), { time: "17:00" }, row(localId("a"), "17:00", { idempotencyKey: "a", kcal: 250 }));
     expect(ops).toHaveLength(2);
-    expect(ops[0]).toMatchObject({ kind: "add", sent: true, body: { kcal: 100 } });
-    expect(ops[1]).toMatchObject({ kind: "patch", id: localId("a"), body: { kcal: 250, time: "17:00" } });
-    expect(nextToSend(ops.slice(1))).toBeNull();
-    expect(nextToSend(rewriteId(ops.slice(1), localId("a"), "s5"))).toMatchObject({ kind: "patch", id: "s5" });
+    expect(ops[0]).toMatchObject({ kind: "add", sent: true, changed: true, body: { kcal: 250, time: "17:00" } });
+    expect(copyOp(ops, localId("a"), "n", date, "Europe/Oslo", ops[0].entry)).toMatchObject({ kind: "add", key: "n", body: { kcal: 250, time: "17:00" } });
+    const answered = answerCreate(ops, "a", "s5");
+    expect(answered).toMatchObject([{ kind: "patch", id: "s5", entry: { id: "s5", kcal: 250 } }, ops[1]]);
+    expect(answered[0]).toMatchObject({ body: { name: localId("a"), kcal: 250, protein: 1, fat: 1, carbs: 1, localDate: date, timeZone: "Europe/Oslo", time: "17:00" } });
+    expect(answerCreate(sent, "a", "s5")).toEqual(sent.slice(1));
   });
 
-  it("queues a delete of a sent add behind it, and undo takes the delete back", () => {
+  it("turns a changed food add into an amount edit", () => {
+    const food: OutboxOp<Row> = {
+      kind: "add",
+      key: "f",
+      sent: true,
+      changed: true,
+      body: { idempotencyKey: "f", localDate: date, timeZone: "Europe/Oslo", time: "08:00", kcal: 1, protein: 1, fat: 1, carbs: 1, foodId: "food", amount: 40, unit: "g" },
+      entry: row(localId("f"), "08:00", { idempotencyKey: "f" }),
+    };
+    expect(answerCreate([food], "f", "s7")[0]).toMatchObject({ kind: "patch", id: "s7", body: { amount: 40, unit: "g", localDate: date, timeZone: "Europe/Oslo", time: "08:00" } });
+  });
+
+  it("queues a delete of a sent add behind it; undo takes the delete back, or puts the add back once it left the queue", () => {
     const sent = markSent([add("a", "16:00"), add("b", "18:40")], "a");
     const removed = queueDelete(sent, sent[0].entry);
-    expect(removed.undo).toEqual([]);
+    expect(removed.undo).toEqual(sent.slice(0, 1));
     expect(removed.ops.map((op) => op.kind)).toEqual(["add", "add", "delete"]);
     expect(removed.ops[2]).toMatchObject({ id: localId("a") });
     expect(queueRestore(removed.ops, sent[0].entry, removed.undo)).toEqual(sent);
-    const settled = rewriteId(removed.ops.slice(1), localId("a"), "s5");
-    expect(queueRestore(settled, { ...sent[0].entry, id: "s5" }, [])).toEqual(settled.slice(0, 1));
+    const answered = answerCreate(removed.ops, "a", "s5");
+    expect(queueRestore(answered, { ...sent[0].entry, id: "s5" }, removed.undo)).toEqual(sent.slice(1));
+    expect(queueRestore(dropCreate(removed.ops, "a"), sent[0].entry, removed.undo)).toEqual([sent[1], sent[0]]);
   });
 
   it("drops a sent add the server refused on delete, as an unsent one", () => {
