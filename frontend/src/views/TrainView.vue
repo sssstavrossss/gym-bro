@@ -1,9 +1,11 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { getTrainingWeeks, type PlanWeekLine } from "../api";
 import CappedList from "../components/CappedList.vue";
 import Icon from "../components/Icon.vue";
 import LifeCard from "../components/LifeCard.vue";
 import OfflineLine from "../components/OfflineLine.vue";
+import PlanLines from "../components/PlanLines.vue";
 import TrainBadge from "../components/TrainBadge.vue";
 import UpNextPlan from "../components/UpNextPlan.vue";
 import { addDays, todayInZone, weekStart } from "../lib/dates";
@@ -42,6 +44,7 @@ onMounted(() => {
   void loadLife();
   void loadPastPlans();
   void loadDescribe();
+  void loadLines();
   timer = window.setInterval(() => (now.value = Date.now()), 1000);
 });
 onBeforeUnmount(() => window.clearInterval(timer));
@@ -156,6 +159,37 @@ const week = computed(() => {
   return weekDiscs(today.value, coming, done, skipped, waitWords(life.events, Array.from({ length: 7 }, (_, at) => addDays(monday, at))), { races: raceOn, out });
 });
 const anyOut = computed(() => week.value.some((day) => day.out));
+// Your plans this week (docs/training.md → Your plans this week): a line per plan under the week, as the server counts
+// it, loaded again when a workout, a plan or a life event changes. Until it loads, its room is kept as the last visit
+// had it (or a line a plan), so Up next's rows don't move.
+const linesKey = "gymbro-train-plan-lines";
+const weekLines = ref<PlanWeekLine[] | null>(null);
+const linesKept = (() => {
+  try {
+    return Number(localStorage.getItem(linesKey)) || 0;
+  } catch {
+    return 0;
+  }
+})();
+let linesId = 0;
+async function loadLines() {
+  const id = ++linesId;
+  try {
+    const got = await getTrainingWeeks("7d");
+    if (id !== linesId) return;
+    const lines = got.weeks.find((item) => item.start === weekStart(got.to))?.plans ?? [];
+    weekLines.value = lines;
+    try {
+      localStorage.setItem(linesKey, String(lines.length));
+    } catch {
+      // It still shows.
+    }
+  } catch {
+    if (id === linesId && weekLines.value == null) weekLines.value = [];
+  }
+}
+watch([() => workoutHistory.rows, () => plan.plans, () => life.events], () => void loadLines());
+const linesRoom = computed(() => (weekLines.value ? weekLines.value.length : linesKept || plan.plans.length));
 const badges = computed(() => (several.value ? trainingDays(today.value) : {}));
 // Plans side by side (docs/training.md → Plans side by side): the clashes between plans this week, from today on, a
 // line each (two at most) with Fix, and a bar under their days; with none, a tip for days with legs and an easy run.
@@ -276,6 +310,8 @@ function logPast() {
           <span class="sr-only">{{ day.label }}</span>
         </li>
       </ol>
+      <!-- Each plan's own week: its days, and what got done against what it planned. -->
+      <PlanLines :lines="weekLines" :today="today" :room="linesRoom" />
       <!-- Plans side by side: a clash a line, two rows tall, with Fix; with none, the order for a day of legs and a run. -->
       <div v-if="clashLines.length || tip" class="col clashes">
         <div v-for="clash in clashLines" :key="clash.key" class="row well clash" data-clash>
@@ -292,7 +328,7 @@ function logPast() {
       <ul class="list nrows">
         <UpNextPlan
           v-for="row in upNexts" :key="row.plan.id"
-          :plan="row.plan" :next="row.next" :day="row.day" :today="today" :several="several" :week-done="row.weekDone"
+          :plan="row.plan" :next="row.next" :day="row.day" :today="today" :several="several"
           :asking="asker?.plan.id === row.plan.id" :waiting-on="waitingOn(row.plan.id)" :back-day="backDay" :busy-keep="row.busyKeep" :moved-from="row.coming[0]?.from ?? null"
           :race-note="row.note"
         />

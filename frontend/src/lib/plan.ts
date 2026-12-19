@@ -1011,14 +1011,12 @@ export function doneThisWeek(
   return done.filter((row) => row.planWorkoutId != null && ids.has(row.planWorkoutId) && row.status !== "skipped" && row.date >= monday && row.date <= today).length;
 }
 
-/** "0 of 2 this week"; "3 of 2 this week" when there were extras. */
-export function weekCountLine(done: number, daysAWeek: number): string {
-  return `${done} of ${daysAWeek} this week`;
-}
-
-/** Up next's place line: "Week 2 of 6 · 3 reps in reserve" for a plan in blocks, "1 of 2 this week" for one without. */
-export function placeLine(plan: Pick<Plan, "blockWeeks" | "weekdays"> & { kind?: string | null }, next: UpNext, done: number): string {
-  return scratchKind(plan.kind) ? weekCountLine(done, plan.weekdays.length) : weekLine(next, plan.blockWeeks);
+/**
+ * Up next's place line: "Week 2 of 6 · 3 reps in reserve" for a plan in blocks, "Week 4" by the calendar for one
+ * without. How its week is going is its line under the week (docs/training.md → Your plans this week).
+ */
+export function placeLine(plan: Pick<Plan, "blockWeeks" | "weekdays" | "startDate"> & { kind?: string | null }, next: UpNext, today: string): string {
+  return scratchKind(plan.kind) ? `Week ${planWeek(plan.startDate, today)}` : weekLine(next, plan.blockWeeks);
 }
 
 /**

@@ -830,6 +830,26 @@ export interface TrainingWeek {
   volumeKg: number;
   metres: number;
   seconds: number;
+  /** Each plan's own week, when a plan ran in it (docs/training.md → Your plans this week). */
+  plans?: PlanWeekLine[];
+}
+
+/**
+ * A plan's own week (docs/training.md → Your plans this week): its planned days in order, its workouts done that week
+ * and the ones linked as extra, and what it planned against what got done, in hard sets or minutes.
+ */
+export interface PlanWeekLine {
+  planId: string;
+  name: string | null;
+  split: string;
+  kind: string;
+  main: boolean;
+  unit: "sets" | "min";
+  days: string[];
+  done: number;
+  extra: number;
+  planned: number;
+  amount: number;
 }
 
 /** Training by the week (`GET /api/workouts/weeks`) and the run of weeks on plan, or active weeks with no plan. */
@@ -889,6 +909,8 @@ export interface CardWeek {
    * against your usual by the same day. Absent from an answer cached before it was sent.
    */
   soFar?: { workouts: number; sets: number; volumeKg: number; seconds: number; cardioSeconds: number } | null;
+  /** Each plan's own week, as `TrainingWeek` has it. Absent from an answer cached before it was sent. */
+  plans?: PlanWeekLine[];
 }
 
 /** A run of days on one diet phase, from the targets' calories against their burn. */

@@ -106,12 +106,13 @@ describe("the setup", () => {
 });
 
 describe("Up next without blocks", () => {
-  it("counts the week instead of the block", () => {
+  it("says the plan's week by the calendar instead of the block", () => {
+    // How the week is going is its line under the week (docs/training.md → Your plans this week).
     const next = upNext(cardio)!;
-    expect(placeLine(cardio, next, 0)).toBe("0 of 2 this week");
-    expect(placeLine(cardio, next, 3)).toBe("3 of 2 this week");
+    expect(placeLine(cardio, next, "2026-12-01")).toBe("Week 1");
+    expect(placeLine(cardio, next, "2026-12-21")).toBe("Week 4");
     const gymNext = upNext({ ...gym, workouts: [workout("a", "Upper A", 50, [{ exerciseId: "x", sets: 3, repMin: 8, repMax: 12, seconds: null, restSeconds: 90 }])] })!;
-    expect(placeLine(gym, gymNext, 0)).toBe("Week 1 of 6 · 3 reps in reserve");
+    expect(placeLine(gym, gymNext, "2026-12-21")).toBe("Week 1 of 6 · 3 reps in reserve");
   });
 
   it("says the plan's own week on Your plans", () => {

@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue"
 import ChartCard, { type ChartStat } from "./ChartCard.vue";
 import Icon from "./Icon.vue";
 import InfoTip from "./InfoTip.vue";
+import PlanLines from "./PlanLines.vue";
 import PlanTints from "./PlanTints.vue";
 import SeriesChart from "./SeriesChart.vue";
 import StripRow from "./StripRow.vue";
@@ -17,6 +18,7 @@ import { awaySpans } from "../lib/life";
 import type { Edges } from "../lib/linesChart";
 import { MUSCLE_SHAPES, type MuscleView } from "../lib/muscleMap";
 import { foldCut, liftingPlans, planBands, STRIP_INFO, type StripSeg } from "../lib/planBands";
+import { linesRoom } from "../lib/planLines";
 import type { StripShape } from "../lib/progressWindow";
 import {
   axisText, cardDays, hasData, lineEdges, seriesStrip, TRAINING_INFO, TRAINING_PAGES, TRAINING_TITLES, weekStrip, weekWords, type CardDay,
@@ -56,6 +58,8 @@ const tileKey = "gymbro-home-training-tile";
 const hasKey = "gymbro-home-training-has";
 /** Set once the plans had a Gym or Hybrid one, so the plan strip keeps its row while they load. */
 const plansKey = "gymbro-home-training-plans";
+/** The most plan lines a week had at the last load, so This week keeps their room while the next load comes. */
+const linesKey = "gymbro-home-training-plan-lines";
 const ranges = ["30d", "90d", "6m", "all"] as const;
 type Range = (typeof ranges)[number];
 /** Each range counts workouts (a run counts), not calendar days. The keys stay the old ones, so a saved range carries over. */
@@ -258,6 +262,17 @@ const usualCount = computed(() => usual.value.length);
 const grid = computed(() => muscleGrid(data.value?.weeks ?? [], shown.value, folded.value.folds));
 const gridTemplate = computed(() => grid.value.cols.map((col) => (col.kind === "gap" ? "14px" : "minmax(0, 1fr)")).join(" "));
 const tileAxis = (value: number) => axisText(tile.value, value);
+/**
+ * Your plans this week (docs/training.md → Your plans this week): the shown week's line per plan, under the tiles.
+ * Their room is the most lines any week has, so moving the strip moves nothing below; until the numbers load, as the
+ * last load had it.
+ */
+const weekLines = computed(() => (data.value ? data.value.weeks.find((week) => week.start === shown.value)?.plans ?? [] : null));
+const linesKept = Number(read(linesKey)) || 0;
+const planRoom = computed(() => (data.value ? linesRoom(data.value.weeks) : linesKept));
+watch(() => (data.value ? planRoom.value : null), (room) => {
+  if (room != null) write(linesKey, room ? String(room) : null);
+});
 
 // ---- Plans: a strip under both pages' charts and the tint behind them (docs/training.md → Plans on the charts) ----
 /** Your Gym and Hybrid plans, a band a block. */
@@ -412,12 +427,16 @@ onBeforeUnmount(() => {
           </span>
         </div>
       </div>
-      <div v-else-if="item === 'week'" class="tiles" data-week-tiles>
-        <button v-for="row in tiles" :key="row.tile" type="button" class="tile col" :aria-pressed="tile === row.tile" :data-tile="row.tile" @click="pickTile(row.tile)">
-          <span class="t-capn c2">{{ row.label }}</span>
-          <span class="tval tnum" data-num>{{ row.value }}</span>
-          <span class="t-capn c2 tnum tus"><span v-if="row.trend !== 'same'" aria-hidden="true">{{ row.trend === "up" ? "▲" : "▼" }} </span>{{ row.sub }}</span>
-        </button>
+      <div v-else-if="item === 'week'" class="col weektop">
+        <div class="tiles" data-week-tiles>
+          <button v-for="row in tiles" :key="row.tile" type="button" class="tile col" :aria-pressed="tile === row.tile" :data-tile="row.tile" @click="pickTile(row.tile)">
+            <span class="t-capn c2">{{ row.label }}</span>
+            <span class="tval tnum" data-num>{{ row.value }}</span>
+            <span class="t-capn c2 tnum tus"><span v-if="row.trend !== 'same'" aria-hidden="true">{{ row.trend === "up" ? "▲" : "▼" }} </span>{{ row.sub }}</span>
+          </button>
+        </div>
+        <!-- Each plan's own week: its days, and what got done against what it planned. -->
+        <PlanLines :lines="weekLines" :today="today" :room="planRoom" />
       </div>
     </template>
 
@@ -548,7 +567,8 @@ onBeforeUnmount(() => {
 .lift { gap: var(--space-s); align-items: center; flex-wrap: nowrap; min-height: var(--control-hit); min-width: 0; padding: 0; background: none; border: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .lname { gap: 0; min-width: 0; }
 
-/* This week: six tiles, the grid. */
+/* This week: six tiles, your plans' lines, the grid. */
+.weektop { gap: var(--space-s); }
 .tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-xs); }
 .tile {
   gap: 0; align-items: flex-start; text-align: left; min-height: 64px; padding: var(--space-xs) var(--space-s);

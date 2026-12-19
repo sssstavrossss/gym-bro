@@ -35,8 +35,6 @@ const props = defineProps<{
   asking: boolean;
   /** Back after a break too, but another plan asks first: its name. */
   waitingOn: string | null;
-  /** Its workouts done this week, for a plan without blocks (Cardio, Mobility): "1 of 2 this week". */
-  weekDone?: number;
   /** The plans wait today (Life happens: Away, Not 100% resting): the day they pick up again. */
   backDay?: string | null;
   /** A busy week with fewer days: the days this plan keeps. */
@@ -89,7 +87,7 @@ const bikeJoint = computed(() => {
   const joint = props.plan.goEasy.find((item) => NUMBERS.life.bikeFor.includes(item));
   return joint ? jointWords([joint]) : null;
 });
-const place = computed(() => (weeks.value ? weeksPlace(weeks.value, target.value, bikeJoint.value) : placeLine(props.plan, props.next, props.weekDone ?? 0)));
+const place = computed(() => (weeks.value ? weeksPlace(weeks.value, target.value, bikeJoint.value) : placeLine(props.plan, props.next, props.today)));
 const hardWeek = computed(() => (props.backDay || !weeks.value ? null : weeks.value.hard));
 const repeating = computed(() => (weeks.value && repeatPending(weeks.value) ? weeks.value.week : null));
 // The offer and the line after it swap in one slot, as tall as the taller, so the buttons stay put.

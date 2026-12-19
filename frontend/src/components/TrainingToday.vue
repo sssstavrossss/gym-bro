@@ -68,7 +68,7 @@ const plans = computed<PlanToday[]>(() => {
     const coming = projectDays(current, next, today.value, !!done, 1, planSkip(current, today.value, weekDone), weekOf(current.id, today.value))[0] ?? null;
     const state = done ? "done" : coming?.date === today.value ? "today" : "rest";
     const session = logsSession(current, next);
-    const place = placeLine(current, next, weekDone);
+    const place = placeLine(current, next, today.value);
     return [{ id: current.id, name: planName(current), kind: kindOfPlan(current), blockWeeks: current.blockWeeks, place, next, session, done, coming, state } satisfies PlanToday];
   });
 });
