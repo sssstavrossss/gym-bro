@@ -175,6 +175,9 @@ describe("outbox queue", () => {
     // Its own edit in pieces goes as the weight it shows, since the server made it from a gram entry.
     const pieces = queuePatch([pinned], localId("c"), { amount: 3, unit: "piece" }, { ...entry, amount: 3, unit: "piece", grams: 180 });
     expect(body(answerCreate(pieces, "c", made("s9", { amount: 200, grams: 200 })))).toEqual([{ amount: 180, unit: "g" }]);
+    // Its row then reads grams, so a later edit of it goes in a unit the server takes.
+    expect(answerCreate(pieces, "c", made("s9", { amount: 200, grams: 200 }))).toMatchObject([{ entry: { id: "s9", amount: 180, unit: "g", grams: 180 } }]);
+    expect(answerCreate(pieces, "c", made("s9", { amount: 2, unit: "piece", grams: 120 }))).toMatchObject([{ body: { amount: 3, unit: "piece" }, entry: { amount: 3, unit: "piece" } }]);
     const timed = queuePatch([pinned], localId("c"), { time: "10:00" }, { ...entry, time: "10:00" });
     expect(body(answerCreate(timed, "c", made("s9", { amount: 200, grams: 200 })))).toEqual([{ amount: 100, unit: "g", time: "10:00" }]);
     // A copy not going as shown sends its own edits.

@@ -207,13 +207,17 @@ export function dropCreate<E>(ops: readonly OutboxOp<E>[], key: string): OutboxO
 /**
  * The server has made the entry (`made`): the create leaves the queue, or becomes an edit of the
  * entry when it is an add changed after it was sent, a copy with edits, or a copy `asShown` whose row
- * differs from what the server made. Later ops follow the server id.
+ * differs from what the server made. A copy set back by its weight reads grams from then on, so an
+ * edit made before that edit goes is in a unit the server takes. Later ops follow the server id.
  */
 export function answerCreate<E extends QueuedRow & Shown>(ops: readonly OutboxOp<E>[], key: string, made: { id: string } & Shown): OutboxOp<E>[] {
   const next = ops.flatMap((op): OutboxOp<E>[] => {
     if (!isCreate(op) || op.key !== key) return [op];
     const edit = op.kind === "add" ? (op.changed ? createAsPatch(op.body) : null) : op.asShown ? backToShown(op.entry, made) : op.patch;
-    return edit ? [{ kind: "patch", id: made.id, body: edit, entry: { ...op.entry, id: made.id } }] : [];
+    if (!edit) return [];
+    const byWeight = op.kind === "copy" && op.asShown && edit.unit === "g" && op.entry.unit.toLowerCase() !== "g";
+    const entry = byWeight ? { ...op.entry, amount: edit.amount ?? op.entry.amount, unit: "g" } : op.entry;
+    return [{ kind: "patch", id: made.id, body: edit, entry: { ...entry, id: made.id } }];
   });
   return rewriteId(next, localId(key), made.id);
 }

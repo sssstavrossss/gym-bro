@@ -190,6 +190,15 @@ function loseNext(call: Call) {
   };
 }
 
+/** The server does the next `call` and answers, then can't be reached: what goes after it waits. */
+function downAfter(call: Call) {
+  fake.after = async (made) => {
+    if (made !== call) return;
+    fake.after = null;
+    fake.down = true;
+  };
+}
+
 /** The server does the next `call`, a day load lands, then the call's answer is lost. */
 function loadThenLoseNext(call: Call) {
   fake.after = async (made) => {
@@ -1479,4 +1488,69 @@ it("copy-undo (#385): a day load that answers a restored copy whose answer was l
   expect(fake.rows.get("id-c1")).toMatchObject({ amount: 120, unit: "g", kcal: 240, time: "08:00", deletedAt: null });
   expect(unsaved()).toEqual([]);
   expect(outbox.ops).toEqual([]);
+});
+
+/** Offline, a fillet logged as 2 pieces is copied, the copy deleted, the original saved as 200 g, and the copy put back by Undo. */
+async function restoreCopyAfterGrams() {
+  fake.rows.set("id-fillet", fillet("fillet"));
+  scaleLikeTheServer();
+  await loadToday();
+  connection.offline = true;
+  await copySelected([shown("fillet")], today, { "id-fillet": "c1" });
+  await removeEntries([shown("c1")]);
+  await updateFoodAmount(shown("fillet").id, { amount: 200, unit: "g", time: null });
+  tapUndo();
+  await settled();
+}
+
+/** Back online, the server makes the copy and answers, then can't be reached before the copy is set back. */
+async function makeCopyThenDrop() {
+  backOnline();
+  downAfter("copy");
+  await sendQueue();
+  await settled();
+  expect(onServer("c1")).toBe(true);
+  expect(outbox.ops).toMatchObject([{ kind: "patch", id: "id-c1", body: { amount: 120, unit: "g" } }]);
+}
+
+it("copy-undo (#385): a restored copy made by the server reads grams before it is set back, so an edit of it then is kept", async () => {
+  await restoreCopyAfterGrams();
+  await makeCopyThenDrop();
+  // One more fillet, in the unit the row now shows.
+  expect(shown("c1")).toMatchObject({ amount: 120, unit: "g", kcal: 240 });
+  await updateFoodAmount(shown("c1").id, { amount: 180, unit: "g", time: null }, { kcal: 360, protein: 54, fat: 7.2, carbs: 0 });
+  backOnline();
+  await sendQueue();
+  await settled();
+
+  expect(fake.rows.get("id-c1")).toMatchObject({ kcal: 360, deletedAt: null });
+  expect(unsaved()).toEqual([]);
+});
+
+it("copy-undo (#385): a time-only edit of a restored copy made by the server, before it is set back, keeps both", async () => {
+  await restoreCopyAfterGrams();
+  await makeCopyThenDrop();
+  // The sheet saves the amount and unit it shows with the new time.
+  await updateFoodAmount(shown("c1").id, { amount: shown("c1").amount, unit: shown("c1").unit, time: "12:00" });
+  backOnline();
+  await sendQueue();
+  await settled();
+
+  expect(fake.rows.get("id-c1")).toMatchObject({ kcal: 240, time: "12:00", deletedAt: null });
+  expect(unsaved()).toEqual([]);
+});
+
+it("copy-undo (#385): a copy of a restored copy made by the server, before it is set back, reads grams and keeps its edit", async () => {
+  await restoreCopyAfterGrams();
+  await makeCopyThenDrop();
+  const copied = await copySelected([shown("c1")], today, { "id-c1": "c3" });
+  if (!copied.ok) throw new Error(copied.message);
+  expect(shown("c3")).toMatchObject({ amount: 120, unit: "g" });
+  await updateFoodAmount(shown("c3").id, { amount: 180, unit: "g", time: null });
+  backOnline();
+  await sendQueue();
+  await settled();
+
+  expect(fake.rows.get("id-c3")).toMatchObject({ kcal: 360, deletedAt: null });
+  expect(unsaved()).toEqual([]);
 });
