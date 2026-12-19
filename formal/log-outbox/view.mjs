@@ -32,6 +32,8 @@ export const step = (action, from, to) => {
     case "DayLoads": return "the day loads";
     case "DayLoadFails": return "the day load fails (offline)";
     case "DayLoadsKept": return "the day loads from the kept list (offline)";
+    case "DayLoadAsked": return "a day list is asked; its answer is slow";
+    case "DayLoadLands": return "that older day list lands and is shown";
     case "ServerAnswersAgain": return "the server answers again";
     case "ConnectionDrops": return "the connection drops";
     case "SendStarts": return "sending starts";

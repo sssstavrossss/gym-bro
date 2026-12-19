@@ -47,6 +47,9 @@ const api = vi.hoisted(() => ({
   patchLogEntry: vi.fn(),
   deleteLogEntry: vi.fn(),
   restoreLogEntry: vi.fn(),
+  listLogDays: vi.fn(),
+  getTargets: vi.fn(),
+  getDayStatus: vi.fn(),
 }));
 
 vi.mock("../src/api", async (importOriginal) => ({
@@ -56,7 +59,7 @@ vi.mock("../src/api", async (importOriginal) => ({
 
 const { ApiError, ServerUnreachable } = await import("../src/api");
 const { addDays, todayIso } = await import("../src/lib/dates");
-const { catchUp, copySelected, loadToday, log, moveSelected, removeEntries, saveQuickAdd, sendQueue, undoMove, updateQuickAdd } = await import("../src/state/log");
+const { catchUp, copySelected, loadDay, loadToday, log, moveSelected, removeEntries, saveQuickAdd, sendQueue, undoMove, updateQuickAdd, viewed } = await import("../src/state/log");
 const { connection } = await import("../src/state/connection");
 const { outbox, setOps, useOutboxAccount } = await import("../src/state/outbox");
 const { ui, clearToasts } = await import("../src/ui");
@@ -124,6 +127,19 @@ function serve() {
     if (!found) throw new ApiError("Not found.", 404);
     found.deletedAt = null;
     return answer("restore", found);
+  });
+  // The rest of what opening a day (loadDay) asks for.
+  api.listLogDays.mockImplementation(async (from: string, to: string) => {
+    reach();
+    return { from, to, setupDate: "2020-01-01", today, loggedDates: [] };
+  });
+  api.getTargets.mockImplementation(async (date: string) => {
+    reach();
+    return { date, targets: null, firstTargetDate: null };
+  });
+  api.getDayStatus.mockImplementation(async (date: string) => {
+    reach();
+    return { localDate: date, complete: false, fasting: false };
   });
 }
 
@@ -203,6 +219,21 @@ function holdNext(call: Call): () => void {
   return release;
 }
 
+/** From now on, `hold(call, n)` keeps the answer to the nth `call` back until the function it returns runs. */
+function gates(): (call: Call, nth: number) => () => void {
+  const seen: Partial<Record<Call, number>> = {};
+  const held = new Map<string, Promise<void>>();
+  fake.after = async (made) => {
+    seen[made] = (seen[made] ?? 0) + 1;
+    await held.get(`${made}#${seen[made]}`);
+  };
+  return (call, nth) => {
+    let release = () => {};
+    held.set(`${call}#${nth}`, new Promise<void>((resolve) => { release = resolve; }));
+    return release;
+  };
+}
+
 /** The next add waits until the returned function runs, then is refused (a food deleted since). */
 function refuseNextAdd(): () => void {
   let release = () => {};
@@ -231,6 +262,11 @@ function keys(): (string | null)[] {
   return log.entries.map((entry) => entry.idempotencyKey).sort();
 }
 
+/** The keys of the entries on the open day (the day pager), sorted. */
+function viewedKeys(): (string | null)[] {
+  return viewed.entries.map((entry) => entry.idempotencyKey).sort();
+}
+
 function shown(key: string) {
   const found = log.entries.find((entry) => entry.idempotencyKey === key);
   if (!found) throw new Error(`${key} isn't on screen.`);
@@ -255,6 +291,9 @@ afterEach(() => {
   setOps([]);
   log.entries = [];
   log.date = "";
+  viewed.date = "";
+  viewed.today = "";
+  viewed.entries = [];
   connection.offline = false;
   clearToasts();
   vi.clearAllMocks();
@@ -654,6 +693,35 @@ it("a retry the server answers with an error still takes an entry deleted elsewh
   expect(keys()).toEqual([]);
 });
 
+it("a change made while the queue is sending doesn't bring back an entry the queue just deleted", async () => {
+  fake.rows.set("id-egg", seedRow("egg"));
+  fake.rows.set("id-toast", seedRow("toast"));
+  fake.rows.set("id-jam", seedRow("jam"));
+  await loadToday();
+  connection.offline = true;
+  await updateQuickAdd(shown("toast").id, quick(120));
+  await removeEntries([shown("egg")]);
+  await updateQuickAdd(shown("jam").id, quick(130));
+  connection.offline = false;
+  const hold = gates();
+  const firstEdit = hold("patch", 1);
+  const dayList = hold("list", 1);
+  const lastEdit = hold("patch", 2);
+  const sending = sendQueue();
+  await vi.waitFor(() => expect(api.patchLogEntry).toHaveBeenCalledTimes(1));
+  await saveQuickAdd(input("shake")); // queued behind the pass, and sendSoon calls sendQueue
+  firstEdit();
+  await vi.waitFor(() => expect(api.patchLogEntry).toHaveBeenCalledTimes(2)); // egg's delete went and was answered
+  dayList();
+  await settled();
+  const shownMidPass = keys();
+  lastEdit();
+  await sending;
+  await settled();
+
+  expect(shownMidPass).not.toContain("egg");
+});
+
 it.fails("kept-list: an entry added online stays on the day when today loads offline", async () => {
   await loadToday();
   await saveQuickAdd(input("toast"));
@@ -761,4 +829,77 @@ it.fails("stale-local-id: Undo of a Move to whose queued copy was sent since lea
 
   expect(onServer("egg")).toBe(true);
   expect(onServer("moved")).toBe(false);
+});
+
+/** The next day list reaches the server now, but its answer waits until the returned function runs. */
+function slowNextList(then: (call: Call) => Promise<void>): () => void {
+  let release = () => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  let lists = 0;
+  fake.after = async (call) => {
+    if (call === "list" && lists++ === 0) await held;
+    else await then(call);
+  };
+  return release;
+}
+
+it.fails("late-list: an entry added online whose answer was lost stays on the day when an older day list lands last", async () => {
+  await loadDay(today);
+  await loadToday();
+  const release = slowNextList(async (call) => {
+    if (call !== "add") return;
+    // The server made the entry. A day list asked after it lands with it; then the add's answer is lost.
+    await loadDay(today);
+    fake.down = true;
+    connection.offline = true;
+    throw new ServerUnreachable();
+  });
+  const older = loadToday(); // asked before the add, so its list has no shake
+  await saveQuickAdd(input("shake"));
+  expect(viewedKeys()).toEqual(["shake"]);
+  release();
+  await older;
+  await loadDay(today); // still offline: the list kept for offline use is the older one
+  fake.after = null;
+
+  expect(viewedKeys()).toEqual(["shake"]);
+  expect(keys()).toEqual(["shake"]);
+});
+
+it.fails("late-list: a queued add a newer day list answered stays on the day when an older one lands last", async () => {
+  await loadDay(today);
+  await loadToday();
+  connection.offline = true;
+  await saveQuickAdd(input("shake"));
+  connection.offline = false;
+  const release = slowNextList(async (call) => {
+    if (call !== "add") return;
+    await loadDay(today);
+    fake.down = true;
+    connection.offline = true;
+    throw new ServerUnreachable();
+  });
+  const older = loadToday();
+  await sendQueue();
+  expect(outbox.ops).toEqual([]);
+  release();
+  await older;
+  await loadDay(today);
+  fake.after = null;
+
+  expect(viewedKeys()).toEqual(["shake"]);
+  expect(keys()).toEqual(["shake"]);
+});
+
+it.fails("late-list: an entry deleted online stays off the day when a day list asked before lands after", async () => {
+  fake.rows.set("id-egg", seedRow("egg"));
+  await loadToday();
+  const release = slowNextList(async () => {});
+  const older = loadToday();
+  await removeEntries([shown("egg")]);
+  release();
+  await older;
+  fake.after = null;
+
+  expect(keys()).toEqual([]);
 });

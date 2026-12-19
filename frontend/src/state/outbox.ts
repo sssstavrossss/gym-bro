@@ -119,14 +119,22 @@ export interface SendHooks {
   created(localId: string, serverId: string): void;
 }
 
-/** Sends queued changes in order until the queue is empty, held, or the server stops answering. */
-export async function sendQueued(hooks: SendHooks): Promise<SendResult> {
-  const result: SendResult = { sent: 0, dropped: [], failed: 0, stopped: false, answered: false };
-  if (outbox.sending || !hasSendable()) return result;
+/**
+ * Sends queued changes in order until the queue is empty, held, or the server stops answering.
+ * Null when no pass ran: one was already running (it sends what was queued since), another tab
+ * held the queue, or nothing could go.
+ */
+export async function sendQueued(hooks: SendHooks): Promise<SendResult | null> {
+  if (outbox.sending || !hasSendable()) return null;
   outbox.sending = true;
+  const result: SendResult = { sent: 0, dropped: [], failed: 0, stopped: false, answered: false };
   const touched = new Set<string>();
+  let ran = false;
   try {
-    const run = () => sendAll(hooks, result, touched);
+    const run = () => {
+      ran = true;
+      return sendAll(hooks, result, touched);
+    };
     if (typeof navigator !== "undefined" && navigator.locks) {
       // Two tabs must not send the same queue at once.
       await navigator.locks.request("gymbro-outbox", { ifAvailable: true }, async (lock) => {
@@ -141,6 +149,7 @@ export async function sendQueued(hooks: SendHooks): Promise<SendResult> {
   } finally {
     outbox.sending = false;
   }
+  if (!ran) return null;
   const waiting = new Set(outbox.ops.map(opEntryId));
   result.sent = [...touched].filter((id) => !waiting.has(id)).length;
   return result;

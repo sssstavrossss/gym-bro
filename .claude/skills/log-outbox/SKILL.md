@@ -47,7 +47,8 @@ Each action in `LogOutbox.tla` has a comment that names the code it stands for.
 | `DayLoads` | `state/log.ts`: `loadToday`, `fetchDay` (from `loadDay`, `reloadShown`) → `withQueue`; `state/outbox.ts`: `settleOps` (puts every keyed row it gets in `serverIds`, the model's `renamed`) |
 | `DayLoadFails` | `state/log.ts`: `loadToday`'s catch |
 | `DayLoadsKept`, `kept` | `api.ts`: `listLogEntries` → `cachedJson`, which gives back the last answered list when the server can't be reached; `state/log.ts`: `loadToday`, `fetchDay` |
-| `SendStarts`, `SendPicks`, `SendEnds` | `state/outbox.ts`: `sendQueued` (the lock, `outbox.ops = read()`), `sendAll` (`markSent` before a create goes out) |
+| `DayLoadAsked`, `DayLoadLands`, `slow` (`late-list` only) | `state/log.ts`: `loadToday` and `loadDay` awaiting their list. Each drops its own older answers (`generation`, `viewGeneration`), not the other's, and neither drops a list asked before a change; `api.ts`: `cachedJson` keeps the answer that came last |
+| `SendStarts`, `SendPicks`, `SendEnds` | `state/outbox.ts`: `sendQueued` (the lock, `outbox.ops = read()`; null when no pass ran), `sendAll` (`markSent` before a create goes out) |
 | `ServerTakes` | `LogEntryEndpoints.cs`: `Add` (a repeated key returns its row, even a deleted one), `Edit` and `Delete` (404 on a deleted row), `Restore` (any of the caller's rows) |
 | `AnswerArrives`, `FinishCreate` | `state/outbox.ts`: `sendOne` (`row !== op` removal), `finishCreate` (`answerCreate`, fills `serverIds`), `sendAll`'s catch for a refused change |
 | `AnswerLost` | `state/outbox.ts`: `sendAll` stops on `ServerUnreachable`; `state/connection.ts`: `noteNoAnswer` |
@@ -116,7 +117,8 @@ To tell what a path means, read the action names and the comment above each acti
 - **Object identity matters.** `sendOne` removes its op with `row !== op`. In the model, `cur` marks the one object `sendOne` is waiting on. Every spread in the code makes a new object, so the matching model step must set `cur` to FALSE. Examples of such spreads: `{ ...last, body }` in `queuePatch`, `rewriteId`, and `outbox.ops = read()` in `sendQueued`.
 - **`sent` is real on a create and a ghost elsewhere.** On an add it is `CreateOp.sent`, which `queuePatch` (to mark the add `changed`) and `queueDelete` read. On a change op it only records that the op went out, for the `undo-of-sent-delete` gate. `changed` is the add's `changed`, which `answerCreate` reads. `renamed` is `serverIds` in `state/outbox.ts`.
 - **The model can't see why edits fold.** An edit of a sent add folds into the add instead of queueing as its own patch. Both pass `Baseline`, because the model has no copies and no refused adds. The fold is what lets a copy, a move and Save on a refused add carry the edit, and the Vitest replays in `outboxFindings.test.ts` check those.
-- **A day load can happen at any moment in the model.** The code's triggers are not modeled: `sendQueue` skips its reload only when nothing was answered and the app is offline, plus `whenBack` → `catchUp` and opening a day. Vitest checks `sendQueue`'s rule in the "a retry that can't reach the server" and "a retry the server answers with an error" replays.
+- **A day load can happen at any moment in the model.** The code's triggers are not modeled: `sendQueue` skips its reload when no pass ran (one was already running, another tab held the queue, or nothing could go) or when nothing was answered and the app is offline, plus `whenBack` → `catchUp` and opening a day. Vitest checks `sendQueue`'s rules in the "a retry that can't reach the server", "a retry the server answers with an error" and "a change made while the queue is sending" replays.
+- **`DayLoads` is one step.** Its list is asked and shown at once, so in `Baseline` no list lands after a change made since it was asked. The code awaits the list, so it can. `late-list` turns on `DayLoadAsked` and `DayLoadLands`, which split it at that `await`. Keep the split out of `Baseline` until the `late-list` fix lands, then make it part of every config.
 - **A direct add is two steps.** `saveQuickAdd` awaits `addLogEntry`, so `YouAddDirect` (the server makes the entry) and `DirectAnswerLost` (the catch queues it) are separate, and a day load can land between them. As one step, the model missed that this load already shows the entry and the catch added a second row. The split is why `Baseline` went from about 990k to 2.3 million distinct states. Putting every keyed row in `renamed` adds none.
 - **Await points.** A model step is everything the code does between two `await`s. If a change adds or removes an `await` in a covered function, split or merge the matching actions.
 - **The server's rules come from `LogEntryEndpoints.cs`.** If `Add`, `Edit`, `Delete`, `Restore` or `List` changes how it treats a deleted row or a repeated idempotency key, change `ServerTakes` or `LiveRows`.
@@ -131,7 +133,7 @@ To tell what a path means, read the action names and the comment above each acti
 
 ## Known findings
 
-The code at the sync commit breaks the promise in three ways. Each finding has three things:
+The code at the sync commit breaks the promise in four ways. Each finding has three things:
 
 - a `Races` name that gates its first step in the model;
 - configs in `findings/`;
@@ -152,8 +154,14 @@ The code at the sync commit breaks the promise in three ways. Each finding has t
 
    Breaks `ServerMatches`, `NothingStuck` and `OneRowEach`. `serverIdOf` already knows the new id, so passing the id through it in `queueRemoval` and `queueChange` is a likely fix.
 3. **`kept-list`: a day load while the server can't be reached.** `listLogEntries` goes through `cachedJson`, which gives back the list from the last answered load. `loadToday` and `fetchDay` take their success path on it, so an entry added or deleted online since then drops off the screen or comes back. Opening Today offline does it. So does `sendQueue` after a pass that got some answers and then lost the server. Breaks `ScreenMatches`.
+4. **`late-list`: a day list that lands after a change made since it was asked.** The screen shows the server as it was when the list was asked, and `cachedJson` keeps that list for offline loads. Examples:
+   - You delete an entry online while a day list is on its way. The entry comes back.
+   - A `loadToday` list is slow. Meanwhile you add an entry online, a `loadDay` of the same day shows it, and the add's answer is lost, so nothing is queued. The older list lands and the entry drops off, also from later offline loads. The model's shortest path is this one.
+   - The same with a queued add that the newer list answered.
 
-Fixed: `lost-add-answer`, `load-during-add` and `undo-after-delete-during-add`, by `CreateOp.sent`, the add's `changed`, `answerCreate` and `serverIds`. A direct add or copy whose answer was lost is queued as sent, or not at all when a day load during the call already brought it (`settleOps` keeps every keyed row's server id). `sendQueue` reloads after any pass made online, even one whose first answer was an error. Their replays are plain `it`s.
+   Every case but the lost add puts itself right at the next day load. Before #381 the lost add was queued, so it stayed on screen, but a day load during the call showed it twice. Breaks `ScreenMatches`. A likely fix: a list asked before the latest change (`log.revision`) is asked again instead of shown, and `cachedJson` keeps only the newest-asked answer (#383).
+
+Fixed: `lost-add-answer`, `load-during-add` and `undo-after-delete-during-add`, by `CreateOp.sent`, the add's `changed`, `answerCreate` and `serverIds`. A direct add or copy whose answer was lost is queued as sent, or not at all when a day load during the call already brought it (`settleOps` keeps every keyed row's server id). `sendQueue` reloads after any pass made online, even one whose first answer was an error, and not when no pass ran, so a list asked mid-pass can't bring back what the pass then deleted. Their replays are plain `it`s.
 
 ## What it does not cover
 

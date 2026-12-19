@@ -860,6 +860,8 @@ async function reloadShown(): Promise<void> {
 /** Sends what the phone queued, then shows the server's numbers. */
 export async function sendQueue(): Promise<void> {
   const result = await sendQueued({ created: followId });
+  // No pass ran. One already running reloads when it ends, and a day list asked now could miss what it has yet to send.
+  if (!result) return;
   // Offline with no answer, nothing changed on the server, and a day load would only bring the list kept from before.
   if (!result.answered && connection.offline) return;
   await reloadShown();
