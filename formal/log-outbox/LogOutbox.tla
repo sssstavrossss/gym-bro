@@ -368,9 +368,9 @@ ServerTakes ==
                  /\ srv' = IF srv[x].live THEN [srv EXCEPT ![x].val = o.val] ELSE srv
                  /\ fly' = [fly EXCEPT !.st = "resp", !.ok = srv[x].live]
             [] o.kind = "delete" ->
-                 \* Delete: 404 on a deleted row
+                 \* Delete: a deleted row is answered as it is
                  /\ srv' = IF srv[x].live THEN [srv EXCEPT ![x].live = FALSE] ELSE srv
-                 /\ fly' = [fly EXCEPT !.st = "resp", !.ok = srv[x].live]
+                 /\ fly' = [fly EXCEPT !.st = "resp", !.ok = srv[x].made]
             [] OTHER ->
                  \* Restore: any row of the caller, deleted or not
                  /\ srv' = IF srv[x].made THEN [srv EXCEPT ![x].live = TRUE] ELSE srv

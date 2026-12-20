@@ -24,10 +24,10 @@ The tool is TLA+ with the TLC model checker. The question is about the order of 
 
 ## Does your change touch the verified code?
 
-The model was last confirmed against the code at the **sync commit `65edf40`** (2026-12-20). To see what has changed since then, committed or not:
+The model was last confirmed against the code at the **sync commit `f117039`** (2026-12-20). To see what has changed since then, committed or not:
 
 ```sh
-git diff --stat 65edf40 -- frontend/src/lib/outbox.ts frontend/src/state/outbox.ts frontend/src/state/log.ts frontend/src/state/dayLists.ts frontend/src/state/connection.ts frontend/src/state/sync.ts frontend/src/api.ts backend/GymBro.Api/Endpoints/LogEntryEndpoints.cs
+git diff --stat f117039 -- frontend/src/lib/outbox.ts frontend/src/state/outbox.ts frontend/src/state/log.ts frontend/src/state/dayLists.ts frontend/src/state/connection.ts frontend/src/state/sync.ts frontend/src/api.ts backend/GymBro.Api/Endpoints/LogEntryEndpoints.cs
 ```
 
 Any change to a function in the coverage record below means the model needs another look. Changes elsewhere in `state/log.ts` (totals, targets, the day cache) and in `api.ts` (everything but `listLogEntries`) do not.
@@ -50,7 +50,7 @@ Each action in `LogOutbox.tla` has a comment that names the code it stands for.
 | `DayLoadReadsKept`, `DayLoadShowsRead`, `readKept` | `state/dayLists.ts`: `dayList`'s catch stamps the kept list it reads with `newest` at that moment (`asOf`), so `outdated` is true once a list is kept or an answer heard after the read. `state/log.ts`: `loadToday` checks `outdated` right after the read, and `loadDay` after `fetchDay`'s targets and day status, and each asks again for the list only. The steps that stale `slow` drop `readKept` (`NoRead`) |
 | `DayLoadAsked`, `DayListTaken`, `DayLoadLands`, `DayLoadShown`, `DayLoadDropped`, `DayListLost`, `slow`, `Staled` | `state/dayLists.ts`: `dayList` and its `asOf`/`newest` clock: a list asked before an answer was heard for its day, or before a list asked later was kept, is asked again, not kept; a list whose request or answer is lost gives back the kept list. `state/log.ts`: `loadToday`, and `loadDay` after `fetchDay`'s targets and day status, check `outdated` after their last `await` and ask again instead of showing an out-of-date list (`DayLoadShown`); each drops its own older answers (`generation`, `viewGeneration`), as in `DayLoadDropped`. `LogEntryEndpoints.cs`: `List` takes the rows when the request arrives |
 | `SendStarts`, `SendPicks`, `SendEnds` | `state/outbox.ts`: `sendQueued` (the lock, `outbox.ops = read()`; null when no pass ran), `sendAll` (`markSent` before a create or a delete goes out, then the marked op is taken again, since `sendOne` removes by identity) |
-| `ServerTakes` | `LogEntryEndpoints.cs`: `Add` (a repeated key returns its row, even a deleted one), `Edit` and `Delete` (404 on a deleted row), `Restore` (any of the caller's rows) |
+| `ServerTakes` | `LogEntryEndpoints.cs`: `Add` (a repeated key returns its row, even a deleted one), `Edit` (404 on a deleted row), `Delete` (a deleted row is answered as it is), `Restore` (any of the caller's rows) |
 | `AnswerArrives`, `FinishCreate` | `state/outbox.ts`: `sendOne` (`row !== op` removal; `heardRows` for an edit or a restore, `heardDeleted` for a delete, a 404 too), `finishCreate` (`answerCreate`, fills `serverIds`, `heardRows`, calls the `created` hook), `sendAll`'s catch for a refused change; `state/log.ts`: `followServerIds`, the `created` hook, which gives rows shown under the local id the server id |
 | `AnswerLost` | `state/outbox.ts`: `sendAll` stops on `ServerUnreachable`; `state/connection.ts`: `noteNoAnswer` |
 | `ServerAnswersAgain`, `ConnectionDrops` | `state/connection.ts`: `noteAnswer`, `noteNoAnswer`; `state/sync.ts`: `whenBack` → `catchUp` |
@@ -71,7 +71,7 @@ The check needs Docker, which runs a pinned Java image, or Java 11+ on PATH. On 
 
 The script prints one row per config and exits 1 if any config did something other than what it expects. TLC's full output for each config is in `formal/log-outbox/out/<name>.txt`. Each finding config runs on one worker, so TLC reports the shortest path to the break.
 
-**Bounds of `Baseline.cfg`:** 2 entries added on the phone, 1 entry already on the server, 2 values, 6 user actions and 2 lost requests or answers. Checking this explores about 78 million distinct states in about 26 min. While you iterate, run a copy with `MaxActs = 4` (about 4.6 million distinct states, about 4 min on the one worker `check.sh` gives it), then the full `Baseline` once before you commit. A deeper run (`MaxActs` 7) takes a few times longer. A pass says nothing about longer runs.
+**Bounds of `Baseline.cfg`:** 2 entries added on the phone, 1 entry already on the server, 2 values, 6 user actions and 2 lost requests or answers. Checking this explores about 74 million distinct states in about 26 min. While you iterate, run a copy with `MaxActs = 4` (about 4.6 million distinct states, about 4 min on the one worker `check.sh` gives it), then the full `Baseline` once before you commit. A deeper run (`MaxActs` 7) takes a few times longer. A pass says nothing about longer runs.
 
 The replays of the findings on the real code are Vitest tests:
 
