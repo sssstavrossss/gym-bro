@@ -82,6 +82,20 @@ describe("undoKeeping", () => {
     expect(undoKeeping(before, after, now)![0].sets).toEqual([set(100, 5), set(90, 5, { doneAt: DONE }), set(80, 5)]);
   });
 
+  it("keeps the weights picked on the working sets after a warm-up made a working set went after the warm-ups", () => {
+    // Warm-up 1 made a working set goes after warm-up 2: three working sets with the same numbers, one of them moved.
+    const before = [ex("squat", [set(100, 5, { type: "warmup" }), set(80, 5, { type: "warmup" }), set(100, 5), set(100, 5)])];
+    const { after, now } = story(before, (list) => moved(list[0].sets, 0, 1, "working"), (list) => [2, 3].forEach((at) => (list[0].sets[at].kg = 77)));
+    const back = undoKeeping(before, after, now, { key: "squat", index: 0, at: 1 })!;
+    expect(back[0].sets).toEqual([set(100, 5, { type: "warmup" }), set(80, 5, { type: "warmup" }), set(77, 5), set(77, 5)]);
+  });
+
+  it("won't undo a warm-up made a working set and moved, when it was ticked off since", () => {
+    const before = [ex("squat", [set(100, 5, { type: "warmup" }), set(80, 5, { type: "warmup" }), set(100, 5)])];
+    const { after, now } = story(before, (list) => moved(list[0].sets, 0, 1, "working"), (list) => (list[0].sets[1].doneAt = DONE));
+    expect(undoKeeping(before, after, now, { key: "squat", index: 0, at: 1 })).toBeNull();
+  });
+
   it("reads a move that leaves one set changed as a move, not as an edit in place", () => {
     // Set 1 made a second drop set of set 2: the list differs from before in one place only. Read in place, the tick
     // on the drop set would land on set 3; read as a move, it could be on the set moved, so Undo refuses.

@@ -3,10 +3,14 @@
 // between the change and the Undo: a set ticked off, a number picked, a rest set, a clock started.
 import type { DraftExercise, DraftSet } from "./workout";
 
-/** The one set a change edited where it is (its type, its RIR): its exercise and index. Only the change knows it. */
-export interface InPlace {
+/**
+ * The one set a change edited (its type, its RIR): its exercise, where it was, and where it is after when the change
+ * also moved it (`at`: a warm-up made a working set goes after the warm-ups). Only the change knows it.
+ */
+export interface EditedSet {
   key: string;
   index: number;
+  at?: number;
 }
 
 /**
@@ -14,9 +18,9 @@ export interface InPlace {
  * sets. Null when that can't be done safely: exercises or sets were added, removed or moved since; something the
  * change changed was changed again since; a set the change made was ticked off since (or, on an exercise it made, its
  * clock started); a join, a split or a clock set since on exercises the change reordered; or a set changed since can't
- * be told from another with different numbers. `inPlace` is the one set the change edited where it is, when it did.
+ * be told from another with different numbers. `edited` is the one set the change edited, when it did.
  */
-export function undoKeeping(before: readonly DraftExercise[], after: readonly DraftExercise[], now: readonly DraftExercise[], inPlace: InPlace | null = null): DraftExercise[] | null {
+export function undoKeeping(before: readonly DraftExercise[], after: readonly DraftExercise[], now: readonly DraftExercise[], edited: EditedSet | null = null): DraftExercise[] | null {
   const order = (list: readonly DraftExercise[]) => list.map((each) => each.key).join();
   if (order(now) !== order(after)) return null;
   const reordered = order(before) !== order(after);
@@ -36,7 +40,7 @@ export function undoKeeping(before: readonly DraftExercise[], after: readonly Dr
       continue;
     }
     if (!carry(into, mine, own, changed(original, was))) return null;
-    const same = matchSets(original.sets, was.sets, inPlace?.key === mine.key ? inPlace.index : null);
+    const same = matchSets(original.sets, was.sets, edited?.key === mine.key ? { from: edited.index, at: edited.at ?? edited.index } : null);
     for (const [at, fields] of sets.entries()) {
       const to = same[at];
       if (!fields.length) continue;
@@ -61,14 +65,20 @@ function carry(into: object, from: object, since: readonly string[], byChange: r
 
 /**
  * For each set of `after`, the set of `before` it is (its index), "new" for one the change made, or "unsure" when it
- * could be either of two sets with different numbers. A change that edited one set where it is (its type, its RIR) is
- * matched in place, but only when the change says so (`inPlace`): a move can leave the same shape. Otherwise sets are
- * matched by their numbers.
+ * could be either of two sets with different numbers. When the change says which set it edited (`edited`), the others
+ * are where they were around it: by their numbers alone, an edited set can read as a move, and a move as an edit. One it
+ * moved as well reads as one it made. Otherwise sets are matched by their numbers.
  */
-function matchSets(before: readonly DraftSet[], after: readonly DraftSet[], edited: number | null): (number | "new" | "unsure")[] {
+function matchSets(before: readonly DraftSet[], after: readonly DraftSet[], edited: { from: number; at: number } | null): (number | "new" | "unsure")[] {
   const a = before.map(canon);
   const b = after.map(canon);
-  if (edited != null && a.length === b.length && a.every((set, at) => at === edited || set === b[at])) return b.map((_, at) => at);
+  if (edited) {
+    const order = a.map((_, i) => i).filter((i) => i !== edited.from);
+    order.splice(edited.at, 0, edited.from);
+    if (order.length === b.length && order.every((i, j) => j === edited.at || a[i] === b[j])) {
+      return order.map((i, j) => (j === edited.at && edited.at !== edited.from ? "new" : i));
+    }
+  }
   const first = byNumbers(a, b, true);
   const last = byNumbers(a, b, false);
   return first.map((i, j) => {

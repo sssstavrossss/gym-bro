@@ -44,7 +44,7 @@ import { warmupRamp, workingKg } from "../lib/warmup";
 import { carryOn, nextSet } from "../lib/timeline";
 import { workingAt } from "../lib/timelineMove";
 import { NUMBERS } from "../lib/trainingNumbers";
-import { undoKeeping, type InPlace } from "../lib/undoKeeping";
+import { undoKeeping, type EditedSet } from "../lib/undoKeeping";
 import type { ToastAction } from "../lib/toastQueue";
 import { fitSets, MAX_EVERY, MAX_EXTRA_REPS, MAX_MINUTES, MIN_MINUTES, newTimed, nextRoundSet, plannedRounds, stopped, type BlockFormat, type TimedState } from "../lib/timed";
 import { exercises } from "./exercises";
@@ -649,11 +649,14 @@ export function restoreSet(key: string, index: number, set: DraftSet): void {
   exercise.sets.splice(Math.min(index, exercise.sets.length), 0, set);
   save();
 }
-/** From a set's menu on the timeline: make it a warm-up, a drop set or a working set again (after the warm-ups, `workingAt`). */
-export function setSetType(key: string, index: number, type: SetType): void {
+/**
+ * From a set's menu on the timeline: make it a warm-up, a drop set or a working set again (after the warm-ups,
+ * `workingAt`). Returns where the set is after it.
+ */
+export function setSetType(key: string, index: number, type: SetType): number {
   const exercise = find(key);
   const set = exercise?.sets[index];
-  if (!exercise || !set || set.type === type) return;
+  if (!exercise || !set || set.type === type) return index;
   const at = type === "working" ? workingAt(exercise.sets, index) : index;
   set.type = type;
   // Numbers a set not done yet carried from a working set don't fit a drop set: without them it shows the drop's hints.
@@ -663,6 +666,7 @@ export function setSetType(key: string, index: number, type: SetType): void {
   }
   if (at !== index) exercise.sets.splice(at, 0, ...exercise.sets.splice(index, 1));
   save();
+  return at;
 }
 /** A set dragged in from the tools (lib/workoutTools.ts): `set` goes in at `index`, not ticked off. */
 export function insertSet(key: string, index: number, set: DraftSet): void {
@@ -876,7 +880,7 @@ let undosMade = 0;
  * done between the change and the Undo, a tick or a number picked (lib/undoKeeping.ts). When that isn't safe, or a
  * newer change has its own Undo, it says so and changes nothing. Made right after the change, which it keeps a copy of.
  */
-export function undoTo(before: readonly DraftExercise[], inPlace: InPlace | null = null): ToastAction {
+export function undoTo(before: readonly DraftExercise[], edited: EditedSet | null = null): ToastAction {
   const made = editing();
   const mine = ++undosMade;
   const clone = (list: readonly DraftExercise[]) => JSON.parse(JSON.stringify(list)) as DraftExercise[];
@@ -888,7 +892,7 @@ export function undoTo(before: readonly DraftExercise[], inPlace: InPlace | null
     run: () => {
       flushDock();
       const active = editing();
-      const back = mine === undosMade && active && active.id === made?.id ? undoKeeping(was, after, active.exercises, inPlace) : null;
+      const back = mine === undosMade && active && active.id === made?.id ? undoKeeping(was, after, active.exercises, edited) : null;
       if (back) setExercises(back);
       else toastError("Not undone: the workout has changed since.");
     },
