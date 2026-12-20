@@ -68,6 +68,25 @@ describe("a set held", () => {
   });
 });
 
+describe("a set held with its drop sets (#413)", () => {
+  const held = (sets: DraftSet[], index: number) => timelineGhosts([ex("row", sets)], { kind: "set", key: "row", index }, context);
+
+  it("Delete takes its drop sets with it, so none is left with nothing to drop from", () => {
+    const one = byId(held([todo(60, 10), todo(48, 10, "drop"), todo(60, 10)], 0), "delete");
+    expect(one.label).toBe("Delete set 1 and its drop set");
+    expect(one.action).toEqual({ do: "delete-set", key: "row", index: 0, count: 2 });
+    expect(byId(held([todo(60, 10), todo(48, 10, "drop"), todo(40, 10, "drop"), todo(60, 10)], 0), "delete").label).toBe("Delete set 1 and its drop sets");
+    // The drop set alone goes alone; a set and its drop sets that are all the exercise has take the exercise.
+    expect(byId(held([todo(60, 10), todo(48, 10, "drop"), todo(60, 10)], 1), "delete").action).toEqual({ do: "delete-set", key: "row", index: 1, count: 1 });
+    expect(byId(held([todo(60, 10), todo(48, 10, "drop")], 0), "delete").action).toEqual({ do: "remove", keys: ["row"] });
+  });
+
+  it("can't be made a warm-up too: a drop set never follows a warm-up", () => {
+    expect(ghostsOf(held([todo(40, 10, "warmup"), todo(60, 10), todo(48, 10, "drop"), todo(60, 10)], 1)).has("warmup")).toBe(false);
+    expect(byId(held([todo(40, 10, "warmup"), todo(60, 10), todo(60, 10)], 1), "warmup").label).toBe("Make it a warm-up too");
+  });
+});
+
 describe("a set held in a superset", () => {
   it("Copy repeats the whole round, a set each", () => {
     const superset = [ex("press", [todo(20, 10, "warmup"), todo(40, 10)]), ex("pull", [todo(50, 10)], { superset: true })];

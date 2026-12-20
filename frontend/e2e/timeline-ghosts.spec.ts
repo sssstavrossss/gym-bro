@@ -180,6 +180,39 @@ test("tools that add: a drop set and one more warm-up on a workout not started, 
   await expect(heading).toHaveAccessibleName(`Barbell Bench Press - Medium Grip ${count + 2} sets`);
 });
 
+test("a drop set stays with its set: made one, it shows the drop's hints, and deleting its set takes it too", async ({ page }) => {
+  const workout = await benchWorkout(page);
+  const sets = workout.locator(`[data-set][data-exercise="${BENCH}"]`);
+  const ghosts = page.locator("[data-ghosts]");
+  // 80 kg × 8 on every set, as a weight picked on set 1 carries on to the sets after it.
+  await page.evaluate(() => {
+    const key = Object.keys(localStorage).find((each) => each.startsWith("gymbro-workout:"))!;
+    const draft = JSON.parse(localStorage.getItem(key)!);
+    draft.exercises[0].sets = [0, 1, 2].map(() => ({ type: "working", kg: 80, reps: 8, rir: null, seconds: null, metres: null, doneAt: null }));
+    localStorage.setItem(key, JSON.stringify(draft));
+  });
+  await page.reload();
+  await page.getByRole("button", { name: /^(Open|Resume)$/ }).first().click();
+  await expect(sets).toHaveCount(3);
+
+  // Set 2 made a drop set of set 1: its 80 kg goes, and it hints about 80% of set 1.
+  await toTools(page);
+  await page.locator('[data-tool="drop"]').click();
+  await ghosts.locator('[data-ghost^="todrop:"]').first().click();
+  await expect(sets.nth(1).locator('[data-set-tag="drop"]')).toBeVisible();
+  const kg = sets.nth(1).locator('[data-cell$="-1-kg"]');
+  await expect(kg).toHaveClass(/hinted/);
+  await expect(kg).toContainText("65");
+
+  // Set 1 held: Delete takes its drop set with it.
+  await hold(page, workout.locator('[data-row^="set:"]').first());
+  const remove = ghosts.locator('[data-ghost="delete"]');
+  await expect(remove).toHaveAttribute("aria-label", "Delete, Delete set 1 and its drop set");
+  await remove.click();
+  await expect(sets).toHaveCount(1);
+  await expect(workout.locator('[data-set-tag="drop"]')).toHaveCount(0);
+});
+
 test("the Exercise tool with a cool-down has a place at the end of the workout itself, and the cool-down's own", async ({ page }) => {
   const workout = await benchWorkout(page);
   const STRETCH = "hamstring-stretch";

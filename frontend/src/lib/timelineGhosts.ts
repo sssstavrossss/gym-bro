@@ -29,7 +29,8 @@ export type GhostAction =
   | { do: "set-type"; key: string; index: number; type: SetType }
   | { do: "failure"; key: string; index: number }
   | { do: "numbers"; key: string; index: number }
-  | { do: "delete-set"; key: string; index: number }
+  /** `count` sets from `index`: a working set goes with its drop sets. */
+  | { do: "delete-set"; key: string; index: number; count: number }
   | { do: "remove"; keys: string[] }
   | { do: "add-set"; keys: string[] }
   | { do: "warmups"; key: string }
@@ -218,6 +219,8 @@ class Builder {
     const key = exercise.key;
     const own = `set:${key}:${index}`;
     const word = setWord(exercise.sets, index);
+    // A working set and its drop sets go together: a drop set is never left with nothing to drop from.
+    const unit = setUnit(exercise.sets, index).end - index;
     const out: Ghost[] = [{ id: "copy", tone: "act", icon: "copy", label: this.copyLabel(exercise, index, word), action: { do: "copy-set", key, index }, focus: this.copyFocus(key, index) }];
     // A working set with no drop set after it can have one, its reps as the hint; not where the set after it is done.
     const after = exercise.sets[index + 1];
@@ -231,15 +234,16 @@ class Builder {
         out.push({ id: "drop", tone: "act", icon: "stairs", label: `Make it a drop set of set ${setLabels(exercise.sets)[parent]}`, action: { do: "set-type", key, index, type: "drop" }, focus: own });
       }
       if (set.type !== "working") out.push({ id: "working", tone: "act", icon: "dumbbell", label: "Make it a working set", action: { do: "set-type", key, index, type: "working" }, focus: own });
-      if (set.type === "working" && exercise.sets.slice(0, index).every((each) => each.type === "warmup") && exercise.sets.some((each) => each.type === "warmup")) {
+      if (set.type === "working" && unit === 1 && exercise.sets.slice(0, index).every((each) => each.type === "warmup") && exercise.sets.some((each) => each.type === "warmup")) {
         out.push({ id: "warmup", tone: "act", icon: "flame", label: "Make it a warm-up too", action: { do: "set-type", key, index, type: "warmup" }, focus: own });
       }
       if (set.type !== "warmup" && set.rir !== 0) out.push({ id: "failure", tone: "act", icon: "bolt", label: "Taken to failure · RIR 0", action: { do: "failure", key, index }, focus: own });
     }
     out.push({ id: "numbers", tone: "act", icon: "edit", label: "Its numbers, on the dock", action: { do: "numbers", key, index }, focus: own });
-    out.push(exercise.sets.length < 2
+    const drops = unit > 1 ? ` and its ${unit > 2 ? "drop sets" : "drop set"}` : "";
+    out.push(unit === exercise.sets.length
       ? { id: "delete", tone: "away", icon: "trash", label: "Delete · the exercise goes too", action: { do: "remove", keys: [key] } }
-      : { id: "delete", tone: "away", icon: "trash", label: `Delete ${word}`, action: { do: "delete-set", key, index }, focus: `set:${key}:${Math.max(0, index - 1)}` });
+      : { id: "delete", tone: "away", icon: "trash", label: `Delete ${word}${drops}`, action: { do: "delete-set", key, index, count: unit }, focus: `set:${key}:${Math.max(0, index - 1)}` });
     return out;
   }
 

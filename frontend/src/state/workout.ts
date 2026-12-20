@@ -630,10 +630,11 @@ export function addWarmups(key: string): { count: number; workKg: number } | nul
   return { count: ramp.length, workKg: workKg! };
 }
 
-export function removeSet(key: string, index: number): DraftSet | null {
+/** Deletes `count` sets from `index` (a working set with its drop sets), and returns the first. */
+export function removeSet(key: string, index: number, count = 1): DraftSet | null {
   const exercise = find(key);
   if (!exercise) return null;
-  const [removed] = exercise.sets.splice(index, 1);
+  const [removed] = exercise.sets.splice(index, count);
   save();
   return removed ?? null;
 }
@@ -649,6 +650,11 @@ export function setSetType(key: string, index: number, type: SetType): void {
   const set = find(key)?.sets[index];
   if (!set || set.type === type) return;
   set.type = type;
+  // Numbers a set not done yet carried from a working set don't fit a drop set: without them it shows the drop's hints.
+  if (type === "drop" && !set.doneAt) {
+    set.kg = null;
+    set.reps = null;
+  }
   save();
 }
 /** A set dragged in from the tools (lib/workoutTools.ts): `set` goes in at `index`, not ticked off. */
