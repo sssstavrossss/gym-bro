@@ -2,9 +2,9 @@ import { expect, it } from "vitest";
 import { liveEntries, mergeDays, type KeptDay, type Revised } from "../src/lib/dayMerge";
 
 /**
- * Random server histories (adds, edits, deletes, restores, moves, copies, data resets) and day lists read along the
- * way, merged in random subsets, orders and groupings, as tabs, the store and a tab's memory merge them. Whatever
- * arrives, the merged day shows what the newest thing heard about each entry says.
+ * Random server histories (rows from before revisions, adds, edits, deletes, restores, moves, copies, data resets) and
+ * day lists read along the way, merged in random subsets, orders and groupings, as tabs, the store and a tab's memory
+ * merge them. Whatever arrives, the merged day shows what the newest thing heard about each entry says.
  */
 type Row = Revised & { localDate: string; kcal: number };
 type Day = KeptDay<Row>;
@@ -21,7 +21,10 @@ function rng(seed: number) {
   };
 }
 
-/** One server history: every write's answer and a list of each date read now and then (some after a hard reset). */
+/**
+ * One server history: rows from before revisions at 0, then every write's answer and a list of each date read now and
+ * then (some after a hard reset).
+ */
 function history(seed: number) {
   const r = rng(seed);
   const pick = <T,>(xs: T[]) => xs[Math.floor(r() * xs.length)];
@@ -35,6 +38,10 @@ function history(seed: number) {
     heard.push({ localDate: written.localDate, revision: null, entries: [structuredClone(written)] });
   };
   const list = (date: string) => heard.push({ localDate: date, revision, entries: structuredClone([...rows.values()].filter((row) => row.localDate === date && !row.deletedAt)) });
+  for (let n = Math.floor(r() * 3); n > 0; n--) {
+    const row = { id: `e${next++}`, localDate: pick(DATES), revision: 0, deletedAt: null, kcal: 80 };
+    rows.set(row.id, row);
+  }
   for (let step = 0; step < 14; step++) {
     const all = [...rows.values()];
     const liveRows = all.filter((row) => !row.deletedAt);
