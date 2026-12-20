@@ -1863,6 +1863,27 @@ it("late-list (#383): Today read from its kept list without a server isn't shown
   expect(keys()).toEqual(["egg", "shake"]);
 });
 
+it("late-list (#383): an edit made online while Today reads its kept list behind a slow write stays", async () => {
+  fake.rows.set("id-egg", seedRow("egg"));
+  fake.rows.set("id-toast", seedRow("toast"));
+  await loadDay(today);
+  await loadToday();
+  // A delete made online is heard; its kept-list write is slow.
+  const releaseWrite = holdNextRead();
+  await removeEntries([shown("toast")]);
+  // Today's list can't reach the server: it reads the kept list once the writes before it are done.
+  api.listLogEntries.mockImplementationOnce(async () => {
+    throw new ServerUnreachable();
+  });
+  const todayLoad = loadToday();
+  await settled(); // Today waits for the delete's write
+  await updateQuickAdd("id-egg", quick(120)); // an edit made online, heard while Today waits
+  releaseWrite();
+  await todayLoad;
+
+  expect(log.entries.map((entry) => [entry.idempotencyKey, entry.kcal])).toEqual([["egg", 120]]);
+});
+
 it("copy-undo (#385): Undo of a deleted queued copy edited to 3 pieces keeps 3 pieces' numbers when the original is saved in grams since", async () => {
   fake.rows.set("id-fillet", fillet("fillet"));
   scaleLikeTheServer();
