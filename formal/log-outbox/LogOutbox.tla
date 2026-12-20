@@ -14,6 +14,8 @@
 (*   L  = frontend/src/state/log.ts       (saveQuickAdd, queueAdd,         *)
 (*        queueChange, queueRemoval, putBack, withQueue,                   *)
 (*        loadToday/fetchDay)                                              *)
+(*   D  = frontend/src/state/dayLists.ts  (dayList, heardRows,            *)
+(*        heardDeleted)                                                    *)
 (*   B  = backend/GymBro.Api/Endpoints/LogEntryEndpoints.cs                *)
 (*        (Add, Edit, Delete, Restore)                                     *)
 (*                                                                         *)
@@ -50,9 +52,10 @@ VARIABLES
     acts,     \* ghost: user actions so far
     drops,    \* ghost: requests or answers lost so far
     renamed,  \* S: serverIds, the keys whose local id now has a server id
-    kept,     \* frontend/src/api.ts cachedJson: the rows the last answered day load returned
+    kept,     \* D: the day's kept list, the rows the phone last heard the server hold
     direct,   \* L: the key of an add saveQuickAdd sent itself, done by the server, its answer not back yet
-    slow      \* L: a day list the server answered whose answer hasn't reached the phone (late-list only)
+    slow      \* D: a day list on its way. st: "req" (not taken yet), "resp" (taken, answer on its way).
+              \* stale: a change was answered, or a list asked later taken, since it was asked.
 
 vars == <<srv, ops, online, sending, fly, rows, undos, want, told, used, acts, drops, renamed, kept, direct, slow>>
 
@@ -137,6 +140,10 @@ Overlay(base, s) == OverlayFrom(base, s, 1)
 
 LiveRows == {Id(x, FALSE) : x \in {y \in X : srv[y].live}}
 
+NoList == [st |-> "none", live |-> {}, stale |-> FALSE]
+(* D: a change answered, or a list taken: a list still on its way is out of date. *)
+Staled == IF slow.st = "none" THEN slow ELSE [slow EXCEPT !.stale = TRUE]
+
 (* The queued add of a local entry went out at least once: the server may have it. *)
 SentAdd(r) == r.loc /\ \E i \in CreatesOf(ops, r.ent) : ops[i].sent
 (* S: serverIdOf. The id an undo puts back: the server id once the add was answered. *)
@@ -158,7 +165,7 @@ Init ==
     /\ renamed = {}
     /\ kept = {Id(e, FALSE) : e \in Olds}
     /\ direct = {}
-    /\ slow = [out |-> FALSE, live |-> {}]
+    /\ slow = NoList
 
 (***************************************************************************)
 (* The user. Every change goes through the queue (L: queueing() is true,   *)
@@ -214,9 +221,11 @@ YouUndo(u) ==
     /\ acts' = acts + 1
     /\ UNCHANGED <<srv, online, sending, fly, told, used, drops, renamed, kept, direct, slow>>
 
-(* L: loadToday/fetchDay online: S: settleOps, then withQueue (F: settle, overlay). *)
-(* The list can come back while an add is on its way: settle takes the add off   *)
-(* the queue, and finishCreate then finds none.                                  *)
+(* L: loadToday/fetchDay online, a list asked and taken at once: D: dayList  *)
+(* keeps it, then S: settleOps and withQueue (F: settle, overlay). The list   *)
+(* can come back while an add is on its way: settle takes the add off the     *)
+(* queue, and finishCreate then finds none. A list still on its way was asked *)
+(* before this one, so it is out of date.                                     *)
 DayLoads ==
     /\ online
     /\ LET ks == {k \in Keys : srv[k].live /\ CreatesOf(ops, k) # {}}
@@ -225,15 +234,74 @@ DayLoads ==
        /\ rows' = Overlay(LiveRows, s)
        \* S: settleOps keeps the server id of every keyed row the load brought.
        /\ renamed' = renamed \cup {k \in Keys : srv[k].live}
-       \* Only kept-list reads it back, so other configs don't count it as state.
-       /\ kept' = IF "kept-list" \in Races THEN LiveRows ELSE kept
-    /\ UNCHANGED <<srv, online, sending, fly, undos, want, told, used, acts, drops, direct, slow>>
+       /\ kept' = LiveRows
+       /\ slow' = Staled
+    /\ UNCHANGED <<srv, online, sending, fly, undos, want, told, used, acts, drops, direct>>
+
+(* D: dayList without a server gives back the kept list; L: settleOps, then withQueue. *)
+ShowKept ==
+    LET ks == {k \in Keys : Id(k, FALSE) \in kept /\ CreatesOf(ops, k) # {}}
+        s == SettleAll(ops, ks) IN
+    /\ ops' = s
+    /\ rows' = Overlay(kept, s)
+    /\ renamed' = renamed \cup {k \in Keys : Id(k, FALSE) \in kept}
+
+DayLoadsKept ==
+    /\ ~online
+    /\ ShowKept
+    /\ UNCHANGED <<srv, online, sending, fly, undos, want, told, used, acts, drops, kept, direct, slow>>
 
 (* L: loadToday's catch, with no kept list: withQueue on the rows already shown (local ones dropped first). *)
 DayLoadFails ==
     /\ ~online
     /\ rows' = Overlay({r \in rows : ~r.loc}, ops)
     /\ UNCHANGED <<srv, ops, online, sending, fly, undos, want, told, used, acts, drops, renamed, kept, direct, slow>>
+
+(* D: dayList asks for a day list whose answer reaches the phone after other steps. *)
+DayLoadAsked ==
+    /\ online /\ slow.st = "none"
+    /\ slow' = [st |-> "req", live |-> {}, stale |-> FALSE]
+    /\ UNCHANGED <<srv, ops, online, sending, fly, rows, undos, want, told, used, acts, drops, renamed, kept, direct>>
+
+(* B: the server takes the list: it returns the rows live now. *)
+DayListTaken ==
+    /\ slow.st = "req"
+    /\ slow' = [slow EXCEPT !.st = "resp", !.live = {x \in X : srv[x].live}]
+    /\ UNCHANGED <<srv, ops, online, sending, fly, rows, undos, want, told, used, acts, drops, renamed, kept, direct>>
+
+(* D: the list lands. Up to date, it is kept, then settleOps and withQueue on  *)
+(* its rows. Out of date, dayList asks again.                                  *)
+DayLoadLands ==
+    /\ slow.st = "resp"
+    /\ IF ~slow.stale
+       THEN LET ks == {k \in Keys : k \in slow.live /\ CreatesOf(ops, k) # {}}
+                s == SettleAll(ops, ks) IN
+            /\ ops' = s
+            /\ rows' = Overlay({Id(x, FALSE) : x \in slow.live}, s)
+            /\ renamed' = renamed \cup (slow.live \cap Keys)
+            /\ kept' = {Id(x, FALSE) : x \in slow.live}
+            /\ slow' = NoList
+       ELSE /\ slow' = [st |-> "req", live |-> {}, stale |-> FALSE]
+            /\ UNCHANGED <<ops, rows, renamed, kept>>
+    /\ UNCHANGED <<srv, online, sending, fly, undos, want, told, used, acts, drops, direct>>
+
+(* L: the same list for a load dropped since (the pager swiped past) or a    *)
+(* prefetch: dayList keeps it up to date, and nothing shows or settles it.     *)
+DayListKeptOnly ==
+    /\ slow.st = "resp" /\ ~slow.stale
+    /\ kept' = {Id(x, FALSE) : x \in slow.live}
+    /\ slow' = NoList
+    /\ UNCHANGED <<srv, ops, online, sending, fly, rows, undos, want, told, used, acts, drops, renamed, direct>>
+
+(* The list's request or answer is lost: dayList gives back the kept list, and *)
+(* connection marks the app offline.                                          *)
+DayListLost ==
+    /\ slow.st # "none" /\ drops < MaxDrops
+    /\ ShowKept
+    /\ slow' = NoList
+    /\ online' = FALSE
+    /\ drops' = drops + 1
+    /\ UNCHANGED <<srv, sending, fly, undos, want, told, used, acts, kept, direct>>
 
 (***************************************************************************)
 (* The network and the sender.                                             *)
@@ -320,14 +388,22 @@ AnswerArrives ==
             \* L: followServerIds, the created hook. A row shown under the local id takes the server id.
             /\ rows' = IF fly.gone \/ Id(o.ent, TRUE) \notin rows THEN rows
                        ELSE (rows \ {Id(o.ent, TRUE)}) \cup {Id(o.ent, FALSE)}
+            \* D: heardRows, for the row made (S: finishCreate).
+            /\ kept' = IF fly.gone THEN kept ELSE kept \cup {Id(o.ent, FALSE)}
+            /\ slow' = IF fly.gone THEN slow ELSE Staled
        ELSE /\ ops' = Fresh(SelectSeq(ops, LAMBDA p : ~p.cur))
             \* A refused edit or restore is dropped and named in a toast; a 404 delete counts as done.
             /\ told' = IF fly.ok \/ o.kind = "delete" THEN told ELSE told \cup {o.ent}
             /\ renamed' = renamed
             /\ rows' = rows
+            \* D: heardDeleted for a delete, even a 404; heardRows for an edit or a restore the server took.
+            /\ kept' = CASE o.kind = "delete" -> kept \ {Id(o.ent, FALSE)}
+                         [] o.kind = "restore" /\ fly.ok -> kept \cup {Id(o.ent, FALSE)}
+                         [] OTHER -> kept
+            /\ slow' = IF fly.ok \/ o.kind = "delete" THEN Staled ELSE slow
     /\ fly' = IdleFly
     /\ undos' = {[u EXCEPT !.undo = Fresh(u.undo)] : u \in undos}
-    /\ UNCHANGED <<srv, online, sending, want, used, acts, drops, kept, direct, slow>>
+    /\ UNCHANGED <<srv, online, sending, want, used, acts, drops, direct>>
 
 (* L: saveQuickAdd's direct call (online, nothing queued). The server makes  *)
 (* the entry; the phone awaits its answer. A request lost before the server  *)
@@ -357,41 +433,6 @@ DirectAnswerLost ==
     /\ direct' = {}
     /\ UNCHANGED <<srv, sending, fly, undos, want, told, used, acts, renamed, kept, slow>>
 
-(* L: loadToday/fetchDay offline, when cachedJson has a kept list: the       *)
-(* success path runs on the rows of the last answered load (S: settleOps,   *)
-(* then withQueue). Changes the server took since are missing from them.    *)
-DayLoadsKept ==
-    /\ "kept-list" \in Races
-    /\ ~online
-    /\ LET ks == {k \in Keys : Id(k, FALSE) \in kept /\ CreatesOf(ops, k) # {}}
-           s == SettleAll(ops, ks) IN
-       /\ ops' = s
-       /\ rows' = Overlay(kept, s)
-       /\ renamed' = renamed \cup {k \in Keys : Id(k, FALSE) \in kept}
-    /\ UNCHANGED <<srv, online, sending, fly, undos, want, told, used, acts, drops, kept, direct, slow>>
-
-(* L: a day list asked now whose answer reaches the phone after other steps.  *)
-(* loadToday and loadDay each drop their own older answers (generation,      *)
-(* viewGeneration), but nothing drops a list asked before a change the       *)
-(* server took since, or an older loadToday list landing after a newer       *)
-(* loadDay of the same day. cachedJson keeps whichever answer came last.     *)
-DayLoadAsked ==
-    /\ "late-list" \in Races
-    /\ online /\ ~slow.out
-    /\ slow' = [out |-> TRUE, live |-> {x \in X : srv[x].live}]
-    /\ UNCHANGED <<srv, ops, online, sending, fly, rows, undos, want, told, used, acts, drops, renamed, kept, direct>>
-
-(* L: that answer lands: settleOps, then withQueue, on the rows of back then. *)
-DayLoadLands ==
-    /\ slow.out
-    /\ LET ks == {k \in Keys : k \in slow.live /\ CreatesOf(ops, k) # {}}
-           s == SettleAll(ops, ks) IN
-       /\ ops' = s
-       /\ rows' = Overlay({Id(x, FALSE) : x \in slow.live}, s)
-       /\ renamed' = renamed \cup (slow.live \cap Keys)
-    /\ slow' = [out |-> FALSE, live |-> {}]
-    /\ UNCHANGED <<srv, online, sending, fly, undos, want, told, used, acts, drops, kept, direct>>
-
 (* Named so TLC reports each step by its action, not as "Next". *)
 YouAddOne == \E k \in Keys : YouAdd(k)
 YouAddDirectOne == \E k \in Keys : YouAddDirect(k)
@@ -402,7 +443,7 @@ YouUndoOne == \E u \in undos : YouUndo(u)
 Next ==
     \/ YouAddOne \/ YouAddDirectOne \/ YouEditOne \/ YouDeleteOne \/ YouUndoOne
     \/ DirectAnswerLost
-    \/ DayLoads \/ DayLoadFails \/ DayLoadsKept \/ DayLoadAsked \/ DayLoadLands
+    \/ DayLoads \/ DayLoadFails \/ DayLoadsKept \/ DayLoadAsked \/ DayListTaken \/ DayLoadLands \/ DayListKeptOnly \/ DayListLost
     \/ ServerAnswersAgain \/ ConnectionDrops
     \/ SendStarts \/ SendPicks \/ SendEnds
     \/ ServerTakes \/ AnswerArrives \/ AnswerLost

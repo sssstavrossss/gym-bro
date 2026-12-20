@@ -36,8 +36,6 @@ const fake = vi.hoisted(() => ({
   down: false,
   /** Runs after the server has done a call and before its answer reaches the phone. */
   after: null as null | ((call: Call) => Promise<void>),
-  /** api.ts cachedJson: the last list each day got, given back while the server can't be reached. */
-  kept: new Map<string, unknown>(),
 }));
 
 const api = vi.hoisted(() => ({
@@ -59,10 +57,15 @@ vi.mock("../src/api", async (importOriginal) => ({
 
 const { ApiError, ServerUnreachable } = await import("../src/api");
 const { addDays, todayIso } = await import("../src/lib/dates");
-const { catchUp, copySelected, findEntry, forgetDays, loadDay, loadToday, log, moveSelected, removeEntries, saveQuickAdd, sendQueue, undoMove, updateFoodAmount, updateQuickAdd, viewed } = await import("../src/state/log");
+const { catchUp, copySelected, findEntry, forgetDays, loadDay, loadToday, log, moveSelected, rememberEntries, removeEntries, saveQuickAdd, sendQueue, undoMove, updateFoodAmount, updateQuickAdd, viewed } = await import("../src/state/log");
 const { connection } = await import("../src/state/connection");
 const { outbox, setOps, useOutboxAccount } = await import("../src/state/outbox");
 const { ui, clearToasts } = await import("../src/ui");
+const { boot } = await import("../src/state/boot");
+const { forgetAnswers } = await import("../src/offline/cache");
+
+/** Day lists are kept per account (state/dayLists.ts), in a Map here since there is no IndexedDB. */
+const ACCOUNT = "account-a";
 
 const today = todayIso();
 
@@ -100,16 +103,9 @@ function serve() {
     return answer("copy", { localDate: body.localDate, entries });
   });
   api.listLogEntries.mockImplementation(async (date: string) => {
-    const kept = fake.kept.get(date);
-    if (fake.down && kept) {
-      connection.offline = true;
-      return structuredClone(kept);
-    }
     reach();
     const entries = [...fake.rows.values()].filter((row) => !row.deletedAt && row.localDate === date);
-    const body = await answer("list", { localDate: date, entries });
-    fake.kept.set(date, structuredClone(body));
-    return body;
+    return answer("list", { localDate: date, entries });
   });
   api.patchLogEntry.mockImplementation(async (id: string, body: Partial<Row>) => {
     reach();
@@ -288,7 +284,7 @@ beforeAll(() => {
 
 beforeEach(() => {
   fake.rows.clear();
-  fake.kept.clear();
+  boot.accountId = ACCOUNT;
   fake.down = false;
   fake.after = null;
   serve();
@@ -298,6 +294,8 @@ beforeEach(() => {
 afterEach(async () => {
   await settled(); // prefetches still on their way land before the days are dropped
   forgetDays();
+  await forgetAnswers(ACCOUNT);
+  boot.accountId = "";
   useOutboxAccount("");
   setOps([]);
   log.entries = [];
@@ -975,13 +973,91 @@ it("a change made while the queue is sending doesn't bring back an entry the que
   expect(shownMidPass).not.toContain("egg");
 });
 
-it.fails("kept-list: an entry added online stays on the day when today loads offline", async () => {
+it("kept-list (#390): an entry added online stays on the day when today loads offline", async () => {
   await loadToday();
   await saveQuickAdd(input("toast"));
   fake.down = true;
   await loadToday();
 
   expect(keys()).toEqual(["toast"]);
+});
+
+/** Back online, the queue sends; the server answers what was queued, then can't be reached before the day reloads. */
+async function sendThenDrop(call: Call) {
+  backOnline();
+  downAfter(call);
+  await sendQueue();
+  await settled();
+  expect(outbox.ops).toEqual([]);
+}
+
+const onlineChanges = [
+  ["an edit", () => updateQuickAdd("id-egg", quick(120)), () => expect(shown("egg").kcal).toBe(120)],
+  ["a delete", () => removeEntries([shown("egg")]), () => expect(keys()).toEqual([])],
+  ["an Undo of a delete", async () => {
+    await removeEntries([shown("egg")]);
+    tapUndo();
+    await settled();
+  }, () => expect(keys()).toEqual(["egg"])],
+  ["a copy", () => copySelected([shown("egg")], today, { "id-egg": "c1" }), () => expect(keys()).toEqual(["c1", "egg"])],
+  ["a group logged again", async () => rememberEntries([{ ...seedRow("bowl"), idempotencyKey: "bowl", loggedAt: `${today}T08:00:00Z`, saturatedFat: null, sugars: null, fiber: null, salt: null }]), () => expect(keys()).toEqual(["bowl", "egg"])],
+] as const;
+
+for (const [what, change, check] of onlineChanges) {
+  it(`kept-list (#390): ${what} made online stays when today loads offline`, async () => {
+    fake.rows.set("id-egg", seedRow("egg"));
+    await loadToday();
+    await change();
+    fake.down = true;
+    await loadToday();
+
+    check();
+  });
+}
+
+it("kept-list (#390): an add sent from the queue stays on the day when today loads offline", async () => {
+  await loadToday();
+  connection.offline = true;
+  await saveQuickAdd(input("toast"));
+  await sendThenDrop("add");
+  await loadToday();
+
+  expect(keys()).toEqual(["toast"]);
+});
+
+it("kept-list (#390): an edit sent from the queue stays when today loads offline", async () => {
+  fake.rows.set("id-egg", seedRow("egg"));
+  await loadToday();
+  connection.offline = true;
+  await updateQuickAdd(shown("egg").id, quick(120));
+  await sendThenDrop("patch");
+  await loadToday();
+
+  expect(shown("egg").kcal).toBe(120);
+});
+
+it("kept-list (#390): a delete sent from the queue stays when today loads offline", async () => {
+  fake.rows.set("id-egg", seedRow("egg"));
+  await loadToday();
+  connection.offline = true;
+  await removeEntries([shown("egg")]);
+  await sendThenDrop("delete");
+  await loadToday();
+
+  expect(keys()).toEqual([]);
+});
+
+it("kept-list (#390): an Undo sent from the queue brings the entry back when today loads offline", async () => {
+  fake.rows.set("id-egg", seedRow("egg"));
+  await loadToday();
+  await removeEntries([shown("egg")]);
+  connection.offline = true;
+  tapUndo();
+  await settled();
+  await sendThenDrop("restore");
+  await loadToday();
+
+  expect(keys()).toEqual(["egg"]);
 });
 
 it("copy-edit (#382): a copy of an edited queued copy carries the edit", async () => {
@@ -1600,7 +1676,7 @@ function slowNextList(then: (call: Call) => Promise<void>): () => void {
   return release;
 }
 
-it.fails("late-list: an entry added online whose answer was lost stays on the day when an older day list lands last", async () => {
+it("late-list (#383): an entry added online whose answer was lost stays on the day when an older day list lands last", async () => {
   await loadDay(today);
   await loadToday();
   const release = slowNextList(async (call) => {
@@ -1623,7 +1699,7 @@ it.fails("late-list: an entry added online whose answer was lost stays on the da
   expect(keys()).toEqual(["shake"]);
 });
 
-it.fails("late-list: a queued add a newer day list answered stays on the day when an older one lands last", async () => {
+it("late-list (#383): a queued add a newer day list answered stays on the day when an older one lands last", async () => {
   await loadDay(today);
   await loadToday();
   connection.offline = true;
@@ -1648,7 +1724,7 @@ it.fails("late-list: a queued add a newer day list answered stays on the day whe
   expect(keys()).toEqual(["shake"]);
 });
 
-it.fails("late-list: an entry deleted online stays off the day when a day list asked before lands after", async () => {
+it("late-list (#383): an entry deleted online stays off the day when a day list asked before lands after", async () => {
   fake.rows.set("id-egg", seedRow("egg"));
   await loadToday();
   const release = slowNextList(async () => {});

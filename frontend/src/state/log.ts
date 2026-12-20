@@ -7,7 +7,6 @@ import {
   getDayStatus,
   getTargets,
   listLogDays,
-  listLogEntries,
   patchLogEntry,
   putDayStatus,
   restoreLogEntry,
@@ -35,6 +34,7 @@ import {
   type QueueMark,
 } from "../lib/outbox";
 import { connection } from "./connection";
+import { dayList, heardDeleted, heardRows } from "./dayLists";
 import { hasSendable, outbox, sendQueued, serverIdOf, setOps, settleOps, type QueuedOp } from "./outbox";
 import { deviceTimeZone } from "./profile";
 import { toast, toastError, ui } from "../ui";
@@ -157,6 +157,7 @@ function fromResponse(row: LogEntryResponse): LogEntry {
 
 /** Puts log rows from a group re-add onto the open day. Does not touch day complete. */
 export function rememberEntries(rows: LogEntryResponse[]): LogEntry[] {
+  heardRows(rows);
   const entries = rows.filter((row) => !row.deletedAt).map(fromResponse);
   for (const entry of entries) place(entry);
   return entries;
@@ -277,7 +278,7 @@ export async function loadToday(): Promise<void> {
   const date = todayIso();
   log.loading = true;
   try {
-    const body = await listLogEntries(date);
+    const body = await dayList(date);
     if (gen !== generation) return;
     settleOps(body.entries);
     log.date = body.localDate;
@@ -373,10 +374,10 @@ async function orOffline<T>(job: Promise<T>, fallback: T): Promise<T> {
   }
 }
 
-/** The day as the server has it. Only showCached settles the queue and puts it on top, so a dropped load or a prefetch changes nothing. */
+/** The day as the server has it. Only showCached settles the queue and puts it on top, so a dropped load or a prefetch only keeps the list. */
 async function fetchDay(date: string, zone: string): Promise<CachedDay> {
   const [list, targets, status] = await Promise.all([
-    listLogEntries(date),
+    dayList(date),
     orOffline(getTargets(date), { date, targets: viewed.date === date ? viewed.target : null, firstTargetDate: viewed.firstTargetDate }),
     orOffline(getDayStatus(date, zone), { localDate: date, complete: false, fasting: viewed.date === date && viewed.fasting }),
   ]);
@@ -538,6 +539,7 @@ export async function saveQuickAdd(input: NewEntry): Promise<SaveResult> {
       carbs: input.carbs,
       ...(input.foodId ? { foodId: input.foodId, amount: input.amount, unit: input.unit } : {}),
     });
+    heardRows([saved]);
     if (saved.deletedAt) {
       // This key was saved before and that entry has since been deleted. Sending again cannot bring it back.
       return { ok: false, message: "That entry was already deleted." };
@@ -564,7 +566,9 @@ function queueChange(id: string, body: LogPatchBody, entry: LogEntry | null): Sa
 async function patchOrQueue(id: string, body: LogPatchBody, estimate: () => LogEntry | null): Promise<SaveResult> {
   if (isLocalId(id) || queueing()) return queueChange(id, body, estimate());
   try {
-    const entry = fromResponse(await patchLogEntry(id, body));
+    const saved = await patchLogEntry(id, body);
+    heardRows([saved]);
+    const entry = fromResponse(saved);
     place(entry);
     return { ok: true, entry };
   } catch (error) {
@@ -699,7 +703,9 @@ async function putBack(item: Removal): Promise<boolean> {
   }
   if (queueing()) return queueRestoreOf();
   try {
-    place(fromResponse(await restoreLogEntry(item.entry.id)));
+    const row = await restoreLogEntry(item.entry.id);
+    heardRows([row]);
+    place(fromResponse(row));
     return true;
   } catch (error) {
     if (notNow(error)) return queueRestoreOf();
@@ -728,6 +734,7 @@ async function dropEntries(entries: LogEntry[]): Promise<Removal[] | null> {
       }
       try {
         await deleteLogEntry(entry.id);
+        heardDeleted(entry.id, entry.localDate);
         removed.push({ entry, queued: false, undo: [] });
       } catch (error) {
         if (!notNow(error)) throw error;
@@ -816,6 +823,7 @@ export async function copySelected(
       timeZone: deviceTimeZone(),
       items: entries.map((entry) => ({ id: serverIdOf(entry.id), idempotencyKey: keys[entry.id] })),
     });
+    heardRows(saved.entries);
     const copies = saved.entries.filter((row) => !row.deletedAt).map(fromResponse);
     for (const entry of copies) place(entry);
     return { ok: true, copies };

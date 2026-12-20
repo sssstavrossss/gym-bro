@@ -1,5 +1,7 @@
 import { reactive } from "vue";
-import { getTargets, listLogEntries } from "../api";
+import { getTargets } from "../api";
+import { dayList } from "./dayLists";
+import { totalsOf } from "./log";
 import type { DayTarget, MacroTotals } from "../lib/weekCard";
 
 export interface WeekDayData {
@@ -31,13 +33,9 @@ export async function loadWeekDays(dates: readonly string[], logged: ReadonlySet
         };
       }
       if (logged.has(date)) {
-        const list = await listLogEntries(date);
-        data.eaten = {
-          kcal: list.totals.kcal,
-          protein: list.totals.protein,
-          fat: list.totals.fat,
-          carbs: list.totals.carbs,
-        };
+        const list = await dayList(date);
+        const eaten = totalsOf(list.entries);
+        data.eaten = { kcal: eaten.kcal, protein: eaten.p, fat: eaten.f, carbs: eaten.c };
         data.logged = list.entries.length > 0 || data.logged;
       }
     } catch {

@@ -30,7 +30,7 @@ if [ "$(sha256 "$JAR")" != "$JAR_SHA256" ]; then
   exit 2
 fi
 
-if [ "$#" -gt 0 ]; then CONFIGS="$*"; else CONFIGS="Baseline.cfg $(ls findings/*.cfg | tr '\n' ' ')"; fi
+if [ "$#" -gt 0 ]; then CONFIGS="$*"; else CONFIGS="Baseline.cfg $(ls findings/*.cfg 2>/dev/null | tr '\n' ' ')"; fi
 for cfg in $CONFIGS; do
   [ -f "$cfg" ] || { echo "No config $cfg" >&2; exit 2; }
 done

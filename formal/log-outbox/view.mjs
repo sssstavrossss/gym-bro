@@ -33,7 +33,10 @@ export const step = (action, from, to) => {
     case "DayLoadFails": return "the day load fails (offline)";
     case "DayLoadsKept": return "the day loads from the kept list (offline)";
     case "DayLoadAsked": return "a day list is asked; its answer is slow";
-    case "DayLoadLands": return "that older day list lands and is shown";
+    case "DayListTaken": return "the server takes that day list";
+    case "DayLoadLands": return to.slow.st === "req" ? "that day list lands out of date and is asked again" : "that day list lands, is kept and shown";
+    case "DayListKeptOnly": return "that day list lands for a load dropped since; it is kept, not shown";
+    case "DayListLost": return "that day list is lost; the day shows the kept list (offline)";
     case "ServerAnswersAgain": return "the server answers again";
     case "ConnectionDrops": return "the connection drops";
     case "SendStarts": return "sending starts";

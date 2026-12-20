@@ -1319,8 +1319,9 @@ export async function listLogDays(from: string, to: string, timeZone: string): P
   return cachedJson(`/api/log-days?${query}`);
 }
 
+/** Kept for offline use by state/dayLists.ts, which keeps each day's list in step with the changes since. */
 export async function listLogEntries(date: string): Promise<LogListResponse> {
-  return cachedJson(`/api/log-entries?date=${encodeURIComponent(date)}`);
+  return jsonOrThrow(await request(`/api/log-entries?date=${encodeURIComponent(date)}`));
 }
 
 export async function addLogEntry(body: LogCreateBody): Promise<LogEntryResponse> {
