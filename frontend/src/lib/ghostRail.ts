@@ -2,8 +2,7 @@
 // can happen; this says where it is drawn: a ghost that adds or moves something is a row of its own on the branch
 // where it would land, and one that changes a row where it is (a set made a drop set, to failure, an exercise's rest,
 // Swap…) is a chip on that row. components/GhostRail.vue draws them over the timeline's own rows.
-import { exerciseGroups, formatSet, setRounds, type DraftExercise, type DraftSet } from "./workout";
-import type { ExerciseMeasure } from "./exercises";
+import { exerciseGroups, setRounds, type DraftExercise } from "./workout";
 import type { Ghost, GhostHeld, GhostItem } from "./timelineGhosts";
 import type { Lane } from "./timeline";
 
@@ -142,21 +141,4 @@ export function chipWord(ghost: Ghost): string {
 export function chipName(ghost: Ghost): string {
   const word = chipWord(ghost);
   return word === ghost.label ? word : `${word}, ${ghost.label}`;
-}
-
-const num = (value: number) => String(Math.round(value * 100) / 100);
-
-/**
- * A set's numbers as its row shows them, by what the exercise measures: "80 kg × 8 · RIR 2", "— kg × —" with nothing
- * typed, a body-weight set "8 reps · RIR 2", a stretch "0:30", a run "5 km · 25:00".
- */
-export function setLine(set: DraftSet, measure: ExerciseMeasure, exerciseId?: string): string {
-  if (measure === "weight_reps") {
-    if (set.seconds != null && set.kg == null && set.reps == null) return `${set.seconds} s`;
-    if (set.metres != null && set.kg == null && set.reps == null) return `${set.metres} m`;
-    const kg = set.kg != null ? `${num(set.kg)} kg` : "— kg";
-    return `${kg} × ${set.reps != null ? set.reps : "—"}${set.rir != null ? ` · RIR ${set.rir}` : ""}`;
-  }
-  const text = formatSet(set, measure, exerciseId);
-  return measure === "reps" && set.rir != null ? `${text} · RIR ${set.rir}` : text;
 }

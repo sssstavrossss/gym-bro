@@ -164,6 +164,22 @@ describe("an exercise moved into the cool-down (#419)", () => {
   });
 });
 
+describe("a move that asks says where it goes (#417)", () => {
+  it("out of a superset: Take it out, at each place", () => {
+    const items = timelineGhosts(workout(), { kind: "exercise", key: "pull" }, context);
+    const gaps = all(items).filter((ghost) => ghost.id.startsWith("gap:"));
+    expect(gaps.map((ghost) => ghost.label)).toEqual(["Take it out · 1st", "Take it out · 2nd", "Take it out · 3rd"]);
+    expect(gaps[0].action).toMatchObject({ said: "Took Pulldown out" });
+  });
+
+  it("into another part: To the cool-down, at its place", () => {
+    const list = [ex("bench", [todo(80, 8)]), ex("row", [todo(60, 8)]), ex("stretch", [todo()], { part: "cooldown" })];
+    const end = byId(timelineGhosts(list, { kind: "exercise", key: "bench" }, context), "gap:2");
+    expect(end.label).toBe("To the cool-down · 3rd");
+    expect(end.action).toMatchObject({ said: "Moved Bench Press to the cool-down" });
+  });
+});
+
 describe("a set held in a superset", () => {
   it("Copy repeats the whole round, a set each", () => {
     const superset = [ex("press", [todo(20, 10, "warmup"), todo(40, 10)]), ex("pull", [todo(50, 10)], { superset: true })];

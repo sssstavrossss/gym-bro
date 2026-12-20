@@ -216,7 +216,8 @@ export function runPlaces(exercises: readonly DraftExercise[]): RunPlace[] {
   }));
 }
 
-const PART_NAMES: Record<WorkoutPart | "main", string> = { warmup: "the warm-up", main: "the workout", cooldown: "the cool-down" };
+/** A part of the workout as a move names it: "Move Row to the cool-down?". */
+export const PART_NAMES: Record<WorkoutPart | "main", string> = { warmup: "the warm-up", main: "the workout", cooldown: "the cool-down" };
 
 /** Lays runs back out as the exercise list: each run's first exercise starts it, the others join it. */
 function flatten(runs: readonly DraftExercise[][]): DraftExercise[] {

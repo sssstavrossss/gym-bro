@@ -443,6 +443,43 @@ test("the Superset tool splits one off the middle of a circuit on its own, and t
   expect(order).toEqual([BENCH, PRESS, ROW]);
 });
 
+test("a set not filled in shows its grey hints on the ghosts' rail, and a move out of a superset says where it goes", async ({ page }) => {
+  const workout = await benchWorkout(page);
+  const ROW = "bent-over-barbell-row";
+  // Bench and Row a superset; Bench's second set has nothing typed yet.
+  await page.evaluate((row) => {
+    const key = Object.keys(localStorage).find((each) => each.startsWith("gymbro-workout:"))!;
+    const draft = JSON.parse(localStorage.getItem(key)!);
+    const set = (kg: number | null, reps: number | null) => ({ type: "working", kg, reps, rir: null, seconds: null, metres: null, doneAt: null });
+    draft.exercises = [
+      { ...draft.exercises[0], key: "bench", sets: [set(40, 10), set(null, null)] },
+      { key: "row", exerciseId: row, sets: [set(40, 10), set(40, 10)], superset: true },
+    ];
+    localStorage.setItem(key, JSON.stringify(draft));
+  }, ROW);
+  await page.reload();
+  await page.getByRole("button", { name: /^(Open|Resume)$/ }).first().click();
+  const ghosts = page.locator("[data-ghosts]");
+  const rail = ghosts.locator("[data-ghost-rail]");
+
+  // As on the timeline: the typed numbers plain, the ones not picked yet (its RIR, the empty set's all) grey.
+  await hold(page, workout.locator('[data-row="set:bench:1"]'));
+  await expect(rail).toBeVisible();
+  await expect(rail.locator('[data-row="set:bench:0"] .setnum .hinted')).toHaveCount(1);
+  await expect(rail.locator('[data-row="set:bench:1"] .setnum .hinted')).toHaveCount(3);
+  await page.keyboard.press("Escape");
+  await expect(ghosts).toHaveCount(0);
+
+  // Row's ⋯: the place before the superset takes it out, and says so.
+  await workout.locator(`[data-timeline] [data-exercise-menu="${ROW}"]`).click();
+  const out = rail.locator('li[data-ghost="gap:0"]');
+  await expect(out).toContainText("Take it out · 1st");
+  await out.click();
+  await expect(toast(page, "Took Bent Over Barbell Row out")).toBeVisible();
+  const order = await workout.locator("[data-timeline] [data-exercise-menu]").evaluateAll((list) => list.map((each) => each.getAttribute("data-exercise-menu")));
+  expect(order).toEqual([ROW, BENCH]);
+});
+
 test("a tray pick can join an exercise as a superset, from the frame round it", async ({ page }) => {
   const workout = await benchWorkout(page);
   const pick = page.locator("[data-tray-pick]").first();

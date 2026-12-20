@@ -9,7 +9,8 @@
 // on one branch with its exercises lettered. An exercise, or a superset, folds to its heading and opens in place.
 // This file lays it out; components/WorkoutTimeline.vue measures where the nodes landed and draws the rail.
 
-import { exerciseGroups, partHeading, setRounds, type DraftExercise, type DraftSet, type SetField } from "./workout";
+import type { ExerciseMeasure } from "./exercises";
+import { exerciseGroups, measureFields, partHeading, setRounds, type DraftExercise, type DraftSet, type SetField, type WorkoutSetValues } from "./workout";
 
 export type RowState = "done" | "now" | "next";
 export type Lane = 0 | 1 | 2;
@@ -277,6 +278,30 @@ export function fieldParts(field: SetField, value: number | null): { n: string; 
   }
 }
 const FIELD_UNITS: Record<SetField, string> = { kg: "kg", reps: "reps", rir: "RIR", seconds: "", metres: "m" };
+
+/** One number on a set's row: what goes before it, the number and its unit, and whether it's only a hint (grey). */
+export interface SetCell {
+  field: SetField;
+  /** "×" between a weight and its reps, "·" before the others, "" first. */
+  between: string;
+  n: string;
+  unit: string;
+  hint: boolean;
+}
+
+/**
+ * A set's row, number by number, as the timeline shows it (SetRow, and the ghosts' rail): "60 kg × 10 · RIR 2", a
+ * number not picked yet as its hint, marked. A done set shows only what was logged: no "RIR —" after it.
+ */
+export function setCells(set: DraftSet, measure: ExerciseMeasure, hints: WorkoutSetValues): SetCell[] {
+  const fields = measureFields(measure).filter((field) => !set.doneAt || set[field] != null || field !== "rir");
+  // "60 kg × 10": reps after a weight need no word; reps on their own do ("12 reps").
+  const afterKg = (field: SetField) => field === "reps" && fields.includes("kg");
+  return fields.map((field, at) => {
+    const { n, unit } = fieldParts(field, set[field] ?? hints[field]);
+    return { field, between: at === 0 ? "" : afterKg(field) ? "×" : "·", n, unit: field === "rir" || afterKg(field) ? "" : unit, hint: set[field] == null && !set.doneAt };
+  });
+}
 /** The scoreboard's caption over each number. */
 export const FIELD_CAPTIONS: Record<SetField, string> = { kg: "kg", reps: "Reps", rir: "RIR", seconds: "Time", metres: "Distance" };
 

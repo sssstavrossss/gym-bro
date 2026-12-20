@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref } from "vue";
 import Icon from "./Icon.vue";
-import { clockTime, FIELD_LABELS, measureFields, setHints, type DraftExercise, type SetField } from "../lib/workout";
+import { clockTime, FIELD_LABELS, setHints, type DraftExercise, type SetField } from "../lib/workout";
 import { setName } from "../lib/setEntry";
-import { fieldParts, type RowState } from "../lib/timeline";
+import { setCells, type RowState } from "../lib/timeline";
 import { plateLine, SHOW_PLATES } from "../lib/plates";
 import { paceLine } from "../lib/cardio";
 import { exerciseItem, hintsFor, toggleDone, workout } from "../state/workout";
@@ -26,17 +26,13 @@ const emit = defineEmits<{ menu: [Element]; hold: [Element, { x: number; y: numb
 
 const item = computed(() => exerciseItem(props.exercise.exerciseId));
 const measure = computed(() => item.value?.measure ?? "weight_reps");
-const fields = computed(() => measureFields(measure.value));
 const set = computed(() => props.exercise.sets[props.index]);
 /** The grey numbers: the dock's own, so a log takes what the row shows. History's timeline has none. */
 const hints = computed(() => (props.still ? setHints(props.exercise, props.index, [], null) : hintsFor(props.exercise, props.index)));
 const name = computed(() => setName(props.exercise.sets, props.index));
 const shown = (field: SetField) => set.value[field] ?? hints.value[field];
-const typed = (field: SetField) => set.value[field] != null;
-const parts = (field: SetField) => fieldParts(field, shown(field));
 const isNow = computed(() => props.state === "now");
-/** A done set shows only what was logged: no "RIR —" after it. */
-const showing = computed(() => fields.value.filter((field) => !set.value.doneAt || set.value[field] != null || field !== "rir"));
+const cells = computed(() => setCells(set.value, measure.value, hints.value));
 
 /** A barbell lift says what to load a side (hidden for now, see SHOW_PLATES); a run, ride or row its pace. */
 const plates = computed(() => (SHOW_PLATES && isNow.value && !props.past && item.value?.equipment === "barbell" && measure.value === "weight_reps" ? plateLine(shown("kg")) : ""));
@@ -50,10 +46,6 @@ function tapRow(event: MouseEvent) {
   tapSet(props.exercise.key, props.index);
 }
 const valueLabel = (field: SetField) => `${name.value}, ${FIELD_LABELS[field]}`;
-/** Between kg and reps a ×, as a set is said: 60 × 10; before reps in reserve a dot. */
-/** "60 kg × 10": reps after a weight need no word; reps on their own do ("12 reps"). */
-const unitOf = (field: SetField) => (field === "rir" || (field === "reps" && showing.value.includes("kg")) ? "" : parts(field).unit);
-const between = (field: SetField, at: number) => (at === 0 ? "" : measure.value === "weight_reps" && field === "reps" && showing.value.includes("kg") ? "×" : "·");
 
 // ---- A long press: the set lifts ----
 const root = ref<HTMLElement | null>(null);
@@ -104,17 +96,17 @@ onBeforeUnmount(() => window.clearTimeout(timer));
     <span v-if="isNow && title" class="t-capn c2 btitle">{{ title }}</span>
     <div class="row line">
       <span class="row nums" :class="isNow ? 't-head' : 't-body'">
-        <template v-for="(field, at) in showing" :key="field">
-          <span v-if="between(field, at)" class="x t-capn" aria-hidden="true">{{ between(field, at) }}</span>
+        <template v-for="{ field, between, n, unit, hint } in cells" :key="field">
+          <span v-if="between" class="x t-capn" aria-hidden="true">{{ between }}</span>
           <component
-            :is="still ? 'span' : 'button'" :type="still ? undefined : 'button'" class="nv" :class="{ hinted: !typed(field) && !set.doneAt, still }" :aria-label="still ? undefined : valueLabel(field)"
+            :is="still ? 'span' : 'button'" :type="still ? undefined : 'button'" class="nv" :class="{ hinted: hint, still }" :aria-label="still ? undefined : valueLabel(field)"
             :data-cell="`${exercise.key}-${index}-${field}`"
           >
             <span v-if="failure(field)" class="in fail" data-failure><Icon name="bolt" :size="12" /><span class="n t-label">Failure</span></span>
             <span v-else class="in">
               <span v-if="field === 'rir'" class="u t-capn rir">RIR</span>
-              <span class="n tnum">{{ parts(field).n }}</span>
-              <span v-if="unitOf(field)" class="u t-capn">{{ unitOf(field) }}</span>
+              <span class="n tnum">{{ n }}</span>
+              <span v-if="unit" class="u t-capn">{{ unit }}</span>
             </span>
           </component>
         </template>

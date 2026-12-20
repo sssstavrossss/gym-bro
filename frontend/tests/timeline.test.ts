@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { carryOn, fieldParts, nextSet, pastRests, roundOrder, timelineEdges, timelineRows, type TimelineInput } from "../src/lib/timeline";
+import { carryOn, fieldParts, nextSet, pastRests, roundOrder, setCells, timelineEdges, timelineRows, type SetCell, type TimelineInput } from "../src/lib/timeline";
 import { emptySet, type DraftExercise, type DraftSet } from "../src/lib/workout";
 
 const done = (kg: number, reps: number, type: DraftSet["type"] = "working"): DraftSet => ({ ...emptySet(type), kg, reps, doneAt: "2026-11-28T18:00:00Z" });
@@ -280,6 +280,24 @@ describe("a set's numbers", () => {
     expect(fieldParts("metres", 400)).toEqual({ n: "400", unit: "m" });
     expect(fieldParts("metres", 5250)).toEqual({ n: "5.25", unit: "km" });
     expect(fieldParts("kg", null)).toEqual({ n: "—", unit: "kg" });
+  });
+
+  it("read as the row shows them, by what the exercise measures, a number not picked yet its hint (#417)", () => {
+    const line = (cells: SetCell[]) => cells.map((cell) => `${cell.between ? ` ${cell.between} ` : ""}${cell.field === "rir" ? "RIR " : ""}${cell.n}${cell.unit ? ` ${cell.unit}` : ""}`).join("");
+    const none = { kg: null, reps: null, rir: null, seconds: null, metres: null };
+    // 80 kg picked; the reps and reps in reserve are hints, to show grey.
+    const hinted = setCells(todo(80), "weight_reps", { ...none, kg: 75, reps: 8, rir: 2 });
+    expect(line(hinted)).toBe("80 kg × 8 · RIR 2");
+    expect(hinted.map((cell) => cell.hint)).toEqual([false, true, true]);
+    expect(line(setCells(todo(), "weight_reps", none))).toBe("— kg × — · RIR —");
+    // Done: only what was logged, none of it a hint.
+    const logged = setCells(done(80, 8), "weight_reps", { ...none, rir: 2 });
+    expect(line(logged)).toBe("80 kg × 8");
+    expect(logged.some((cell) => cell.hint)).toBe(false);
+    expect(line(setCells({ ...emptySet(), reps: 8 }, "reps", none))).toBe("8 reps · RIR —");
+    expect(line(setCells({ ...emptySet(), metres: 5000, seconds: 1500 }, "distance_time", none))).toBe("5 km · 25:00");
+    expect(line(setCells({ ...emptySet(), seconds: 30 }, "time", none))).toBe("0:30");
+    expect(line(setCells({ ...emptySet(), kg: 20, metres: 40 }, "weight_distance", none))).toBe("20 kg · 40 m");
   });
 
   it("carry a picked number on to the later sets still showing the old one", () => {

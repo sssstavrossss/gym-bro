@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { ExerciseMeasure } from "../src/lib/exercises";
-import { chipName, chipWord, railPlaces, setLine, type RailGhost } from "../src/lib/ghostRail";
+import { chipName, chipWord, railPlaces, type RailGhost } from "../src/lib/ghostRail";
 import { timelineGhosts, type Ghost, type GhostContext, type GhostHeld } from "../src/lib/timelineGhosts";
 import { emptySet, type DraftExercise, type DraftSet } from "../src/lib/workout";
 
@@ -116,15 +115,5 @@ describe("what a row says", () => {
     expect(chipWord(remove)).toBe("Delete");
     const rest = places(workout(), { kind: "exercise", key: "row" }).chips.get("ex:row")!.find((ghost) => ghost.id === "rest")!;
     expect(chipWord(rest)).toBe("Rest 2:30");
-  });
-
-  it("a set reads by what the exercise measures, not always as kg × reps", () => {
-    const m = (measure: ExerciseMeasure, set: Partial<DraftSet>, id = "x") => setLine({ ...emptySet(), ...set }, measure, id);
-    expect(m("weight_reps", { kg: 80, reps: 8, rir: 2 })).toBe("80 kg × 8 · RIR 2");
-    expect(m("weight_reps", {})).toBe("— kg × —");
-    expect(m("reps", { reps: 8, rir: 2 })).toBe("8 reps · RIR 2");
-    expect(m("reps", { reps: 10 })).toBe("10 reps");
-    expect(m("time", { seconds: 30 })).toBe("0:30");
-    expect(m("weight_distance", { kg: 20, metres: 40 })).toBe("20 kg · 40 m");
   });
 });

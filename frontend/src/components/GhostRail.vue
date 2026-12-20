@@ -7,13 +7,13 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import Icon from "./Icon.vue";
 import { ghostFolds, type GhostHeld, type GhostItem } from "../lib/timelineGhosts";
-import { chipName, chipWord, railPlaces, setLine, type RailGhost } from "../lib/ghostRail";
-import { LANE_X, timelineEdges, timelineRows, type Lane, type TimelineRow } from "../lib/timeline";
+import { chipName, chipWord, railPlaces, type RailGhost } from "../lib/ghostRail";
+import { LANE_X, setCells, timelineEdges, timelineRows, type Lane, type TimelineRow } from "../lib/timeline";
 import { exerciseGroups, exerciseSummary, type DraftExercise } from "../lib/workout";
 import { setLabels } from "../lib/setEntry";
 import { kindIcon, photoUrl } from "../lib/exercises";
 import { exercises as library } from "../state/exercises";
-import { exerciseItem } from "../state/workout";
+import { exerciseItem, hintsFor } from "../state/workout";
 
 const props = defineProps<{ exercises: DraftExercise[]; held: GhostHeld; items: GhostItem[]; picked: string | null }>();
 const emit = defineEmits<{ pick: [id: string] }>();
@@ -116,7 +116,8 @@ function line(exercise: DraftExercise) {
   if (summary) return ticked === n ? summary : `${ticked} of ${n} · ${summary}`;
   return `${n} ${n === 1 ? "set" : "sets"}`;
 }
-const setText = (exercise: DraftExercise, index: number) => setLine(exercise.sets[index], exerciseItem(exercise.exerciseId)?.measure ?? "weight_reps", exercise.exerciseId);
+/** A set's numbers in the timeline's own words, its hints grey where none is picked yet (#417). */
+const cellsOf = (exercise: DraftExercise, index: number) => setCells(exercise.sets[index], exerciseItem(exercise.exerciseId)?.measure ?? "weight_reps", hintsFor(exercise, index));
 const nodeLabel = (exercise: DraftExercise, index: number) => `${letterOf(exercise)}${setLabels(exercise.sets)[index]}`;
 const chipsOf = (key: string) => places.value.chips.get(key) ?? [];
 const isHeld = (row: GhostRow) => places.value.heldRow === row.key;
@@ -185,7 +186,12 @@ const rowClass = (row: GhostRow) => ["ev", row.ghostOf ? "gh" : row.type, row.st
               <span class="ell" :class="isHeld(row) ? 't-bodys' : 't-body'"><span v-if="row.letter" class="t-capn c3 letter">{{ row.letter }}</span>{{ nameOf(ex(row.exercise)) }}</span>
               <span class="t-capn c2 ell">{{ line(ex(row.exercise)) }}</span>
             </span>
-            <span v-else-if="row.type === 'set'" class="t-bodys tnum setnum grow ell">{{ setText(ex(row.exercise), row.index) }}</span>
+            <span v-else-if="row.type === 'set'" class="t-bodys tnum setnum grow ell">
+              <template v-for="cell in cellsOf(ex(row.exercise), row.index)" :key="cell.field">
+                <span v-if="cell.between" class="x t-capn"> {{ cell.between }} </span>
+                <span v-if="cell.field === 'rir'" class="u t-capn">RIR </span><span :class="{ hinted: cell.hint }">{{ cell.n }}</span><span v-if="cell.unit" class="u t-capn"> {{ cell.unit }}</span>
+              </template>
+            </span>
             <!-- One change for this row: a chip at its end -->
             <span v-if="!chipLine(row)" class="row g2 tail">
               <button
@@ -268,6 +274,9 @@ const rowClass = (row: GhostRow) => ["ev", row.ghostOf ? "gh" : row.type, row.st
 .chips { flex-wrap: wrap; gap: 0 var(--space-xs); margin-top: calc(var(--space-2xs) * -1); }
 .letter { margin-right: var(--space-xs); }
 .setnum { color: var(--text-primary); }
+.setnum .u { color: var(--text-secondary); }
+.setnum .x, .setnum .hinted { color: var(--text-tertiary); }
+.ev.set.now .setnum .hinted { color: var(--text-secondary); }
 
 .tie { position: absolute; left: calc(var(--lx) + var(--nr) + 3px); width: calc(var(--tie-end) - var(--lx) - var(--nr) - 3px); top: 50%; height: calc(50% - .5px); overflow: visible; pointer-events: none; }
 .tie path { fill: none; stroke: var(--color-border); stroke-width: 1px; }
