@@ -11,6 +11,11 @@ export interface DayList {
   entries: LogEntryResponse[];
 }
 
+/** A day list and the moment it was asked on the clock below. */
+export interface AskedList extends DayList {
+  asked: number;
+}
+
 /** Where api.ts cachedJson kept day lists, so lists kept before carry over. */
 function keyOf(date: string): string {
   return `/api/log-entries?date=${encodeURIComponent(date)}`;
@@ -30,7 +35,7 @@ const newest = new Map<string, number>();
  * The day's list from the server, kept for later. A list that comes back after a change of the day was answered, or
  * after a list asked later was taken, may miss what changed: it is asked again. Without a server, the kept list.
  */
-export async function dayList(date: string): Promise<DayList> {
+export async function dayList(date: string): Promise<AskedList> {
   for (;;) {
     const asked = ++clock;
     let body: DayList;
@@ -41,14 +46,19 @@ export async function dayList(date: string): Promise<DayList> {
       await writes;
       const kept = await recallAnswer<DayList>(keyOf(date));
       if (!kept) throw error;
-      return { localDate: kept.localDate, entries: kept.entries };
+      return { localDate: kept.localDate, entries: kept.entries, asked };
     }
     if ((newest.get(date) ?? 0) > asked) continue;
     newest.set(date, asked);
     const list = { localDate: body.localDate, entries: body.entries };
     write(() => rememberAnswer(keyOf(date), list));
-    return list;
+    return { ...list, asked };
   }
+}
+
+/** An answer for the list's day was heard after it was asked, or a list asked later was kept: ask again before showing it. */
+export function outdated(list: AskedList): boolean {
+  return (newest.get(list.localDate) ?? 0) > list.asked;
 }
 
 /** The server answered with these rows: an add, an edit, a restore, a copy, a recipe or group logged. */

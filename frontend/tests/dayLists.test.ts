@@ -147,3 +147,17 @@ it("a change heard for a day with no kept list keeps none, and a load without a 
 
   await expect(dayList(DAY)).rejects.toBeInstanceOf(api.ServerUnreachable);
 });
+
+it("a list is out of date once a change of its day is heard or a later list is kept, and only for that day", async () => {
+  const { dayList, heardRows, outdated } = await freshModule();
+  server.rows = [row("egg"), row("rice", "2026-12-21")];
+  const today = await dayList(DAY);
+  const tomorrow = await dayList("2026-12-21");
+  expect([outdated(today), outdated(tomorrow)]).toEqual([false, false]);
+
+  heardRows([row("toast")]);
+  expect([outdated(today), outdated(tomorrow)]).toEqual([true, false]);
+
+  const later = await dayList("2026-12-21");
+  expect([outdated(tomorrow), outdated(later)]).toEqual([true, false]);
+});

@@ -1737,6 +1737,34 @@ it("late-list (#383): an entry deleted online stays off the day when a day list 
   expect(keys()).toEqual([]);
 });
 
+const whileTargetsWait = [
+  ["deleted", () => removeEntries([shown("egg")]), () => [[], []]],
+  ["edited", () => updateQuickAdd("id-egg", quick(120)), () => [[120], [120]]],
+] as const;
+
+for (const [what, change, expected] of whileTargetsWait) {
+  it(`late-list (#383): an entry ${what} online while the open day's targets are on their way stays that way on the day`, async () => {
+    fake.rows.set("id-egg", seedRow("egg"));
+    await loadDay(today);
+    await loadToday();
+    const targets = api.getTargets.getMockImplementation()!;
+    let releaseTargets = () => {};
+    const targetsHeld = new Promise<void>((resolve) => { releaseTargets = resolve; });
+    api.getTargets.mockImplementationOnce(async (date: string) => {
+      await targetsHeld;
+      return targets(date);
+    });
+    const load = loadDay(today);
+    await settled(); // the day's list has landed and is kept; its targets are still on their way
+    await change();
+    releaseTargets();
+    await load;
+
+    const kcal = (entries: { idempotencyKey: string | null; kcal: number }[]) => entries.filter((entry) => entry.idempotencyKey === "egg").map((entry) => entry.kcal);
+    expect([kcal(viewed.entries), kcal(log.entries)]).toEqual(expected());
+  });
+}
+
 it("copy-undo (#385): Undo of a deleted queued copy edited to 3 pieces keeps 3 pieces' numbers when the original is saved in grams since", async () => {
   fake.rows.set("id-fillet", fillet("fillet"));
   scaleLikeTheServer();

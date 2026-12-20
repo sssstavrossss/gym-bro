@@ -54,7 +54,8 @@ VARIABLES
     renamed,  \* S: serverIds, the keys whose local id now has a server id
     kept,     \* D: the day's kept list, the rows the phone last heard the server hold
     direct,   \* L: the key of an add saveQuickAdd sent itself, done by the server, its answer not back yet
-    slow      \* D: a day list on its way. st: "req" (not taken yet), "resp" (taken, answer on its way).
+    slow      \* D: a day list on its way. st: "req" (not taken yet), "resp" (taken, answer on its way),
+              \* "landed" (kept; L: loadToday and loadDay not past their last await yet).
               \* stale: a change was answered, or a list asked later taken, since it was asked.
 
 vars == <<srv, ops, online, sending, fly, rows, undos, want, told, used, acts, drops, renamed, kept, direct, slow>>
@@ -269,34 +270,43 @@ DayListTaken ==
     /\ slow' = [slow EXCEPT !.st = "resp", !.live = {x \in X : srv[x].live}]
     /\ UNCHANGED <<srv, ops, online, sending, fly, rows, undos, want, told, used, acts, drops, renamed, kept, direct>>
 
-(* D: the list lands. Up to date, it is kept, then settleOps and withQueue on  *)
-(* its rows. Out of date, dayList asks again.                                  *)
+(* D: the list lands. Up to date, dayList keeps it. Out of date, it asks again. *)
 DayLoadLands ==
     /\ slow.st = "resp"
+    /\ IF ~slow.stale
+       THEN /\ kept' = {Id(x, FALSE) : x \in slow.live}
+            /\ slow' = [slow EXCEPT !.st = "landed"]
+       ELSE /\ slow' = [st |-> "req", live |-> {}, stale |-> FALSE]
+            /\ UNCHANGED kept
+    /\ UNCHANGED <<srv, ops, online, sending, fly, rows, undos, want, told, used, acts, drops, renamed, direct>>
+
+(* L: loadToday, or loadDay once fetchDay's targets and day status are back.  *)
+(* Still up to date (outdated), settleOps and withQueue on its rows. Out of    *)
+(* date, the load asks again.                                                 *)
+DayLoadShown ==
+    /\ slow.st = "landed"
     /\ IF ~slow.stale
        THEN LET ks == {k \in Keys : k \in slow.live /\ CreatesOf(ops, k) # {}}
                 s == SettleAll(ops, ks) IN
             /\ ops' = s
             /\ rows' = Overlay({Id(x, FALSE) : x \in slow.live}, s)
             /\ renamed' = renamed \cup (slow.live \cap Keys)
-            /\ kept' = {Id(x, FALSE) : x \in slow.live}
             /\ slow' = NoList
        ELSE /\ slow' = [st |-> "req", live |-> {}, stale |-> FALSE]
-            /\ UNCHANGED <<ops, rows, renamed, kept>>
-    /\ UNCHANGED <<srv, online, sending, fly, undos, want, told, used, acts, drops, direct>>
+            /\ UNCHANGED <<ops, rows, renamed>>
+    /\ UNCHANGED <<srv, online, sending, fly, undos, want, told, used, acts, drops, kept, direct>>
 
-(* L: the same list for a load dropped since (the pager swiped past) or a    *)
-(* prefetch: dayList keeps it up to date, and nothing shows or settles it.     *)
-DayListKeptOnly ==
-    /\ slow.st = "resp" /\ ~slow.stale
-    /\ kept' = {Id(x, FALSE) : x \in slow.live}
+(* L: the load was dropped since (the pager swiped past), or was a prefetch:   *)
+(* the list stays kept, and nothing shows or settles it.                      *)
+DayLoadDropped ==
+    /\ slow.st = "landed"
     /\ slow' = NoList
-    /\ UNCHANGED <<srv, ops, online, sending, fly, rows, undos, want, told, used, acts, drops, renamed, direct>>
+    /\ UNCHANGED <<srv, ops, online, sending, fly, rows, undos, want, told, used, acts, drops, renamed, kept, direct>>
 
 (* The list's request or answer is lost: dayList gives back the kept list, and *)
 (* connection marks the app offline.                                          *)
 DayListLost ==
-    /\ slow.st # "none" /\ drops < MaxDrops
+    /\ slow.st \in {"req", "resp"} /\ drops < MaxDrops
     /\ ShowKept
     /\ slow' = NoList
     /\ online' = FALSE
@@ -443,7 +453,7 @@ YouUndoOne == \E u \in undos : YouUndo(u)
 Next ==
     \/ YouAddOne \/ YouAddDirectOne \/ YouEditOne \/ YouDeleteOne \/ YouUndoOne
     \/ DirectAnswerLost
-    \/ DayLoads \/ DayLoadFails \/ DayLoadsKept \/ DayLoadAsked \/ DayListTaken \/ DayLoadLands \/ DayListKeptOnly \/ DayListLost
+    \/ DayLoads \/ DayLoadFails \/ DayLoadsKept \/ DayLoadAsked \/ DayListTaken \/ DayLoadLands \/ DayLoadShown \/ DayLoadDropped \/ DayListLost
     \/ ServerAnswersAgain \/ ConnectionDrops
     \/ SendStarts \/ SendPicks \/ SendEnds
     \/ ServerTakes \/ AnswerArrives \/ AnswerLost

@@ -34,7 +34,7 @@ import {
   type QueueMark,
 } from "../lib/outbox";
 import { connection } from "./connection";
-import { dayList, heardDeleted, heardRows } from "./dayLists";
+import { dayList, heardDeleted, heardRows, outdated, type AskedList } from "./dayLists";
 import { hasSendable, outbox, sendQueued, serverIdOf, setOps, settleOps, type QueuedOp } from "./outbox";
 import { deviceTimeZone } from "./profile";
 import { toast, toastError, ui } from "../ui";
@@ -278,7 +278,8 @@ export async function loadToday(): Promise<void> {
   const date = todayIso();
   log.loading = true;
   try {
-    const body = await dayList(date);
+    let body = await dayList(date);
+    while (gen === generation && outdated(body)) body = await dayList(date);
     if (gen !== generation) return;
     settleOps(body.entries);
     log.date = body.localDate;
@@ -374,14 +375,14 @@ async function orOffline<T>(job: Promise<T>, fallback: T): Promise<T> {
   }
 }
 
-/** The day as the server has it. Only showCached settles the queue and puts it on top, so a dropped load or a prefetch only keeps the list. */
-async function fetchDay(date: string, zone: string): Promise<CachedDay> {
+/** The day as the server has it, and the list it came from. Only showCached settles the queue and puts it on top, so a dropped load or a prefetch only keeps the list. */
+async function fetchDay(date: string, zone: string): Promise<{ snap: CachedDay; list: AskedList }> {
   const [list, targets, status] = await Promise.all([
     dayList(date),
     orOffline(getTargets(date), { date, targets: viewed.date === date ? viewed.target : null, firstTargetDate: viewed.firstTargetDate }),
     orOffline(getDayStatus(date, zone), { localDate: date, complete: false, fasting: viewed.date === date && viewed.fasting }),
   ]);
-  return {
+  const snap = {
     date: list.localDate,
     entries: list.entries.map(fromResponse),
     target: targets.targets,
@@ -389,6 +390,7 @@ async function fetchDay(date: string, zone: string): Promise<CachedDay> {
     complete: status.complete,
     fasting: status.fasting,
   };
+  return { snap, list };
 }
 
 /** Offline on a day this phone never loaded: the day shows with only its queued entries. */
@@ -406,7 +408,7 @@ function showMissing(date: string): void {
 function prefetchDay(date: string, zone: string, today: string, setupDate: string | null): void {
   // Before setup or past the plan window the server refuses the day (400), so there is nothing to fetch.
   if (!date || date > lastPlanDate(today) || (setupDate && date < setupDate) || dayCache.has(date) || prefetching.has(date)) return;
-  const job = fetchDay(date, zone).then((snap) => {
+  const job = fetchDay(date, zone).then(({ snap }) => {
     if (!dayCache.has(snap.date)) dayCache.set(snap.date, snap);
   }).catch(() => {
     // The next visit loads it itself.
@@ -433,8 +435,11 @@ export async function loadDay(date: string): Promise<void> {
     const setupDate = week?.setupDate ?? viewed.setupDate;
     const today = week?.today || clientToday;
     const day = asked > lastPlanDate(today) ? lastPlanDate(today) : setupDate && asked < setupDate ? setupDate : asked;
-    const snap = await fetchDay(day, zone);
+    // An answer heard while the targets and the day's status were on their way may be missing from the list.
+    let fetched = await fetchDay(day, zone);
+    while (gen === viewGeneration && outdated(fetched.list)) fetched = await fetchDay(day, zone);
     if (gen !== viewGeneration) return;
+    const { snap } = fetched;
     viewed.setupDate = setupDate;
     viewed.today = today;
     if (week) viewed.loggedDates = week.loggedDates;
