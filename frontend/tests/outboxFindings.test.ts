@@ -117,11 +117,11 @@ function serve() {
   });
   api.copyLogEntries.mockImplementation(async (body: { localDate: string; items: { id: string; idempotencyKey: string }[] }) => {
     reach();
+    const fresh = body.items.filter((item) => !fake.rows.has(`id-${item.idempotencyKey}`));
+    if (fresh.some((item) => !fake.rows.has(item.id))) throw new ApiError("Not found.", 404);
     const entries = body.items.map((item) => {
       const id = `id-${item.idempotencyKey}`;
-      const source = fake.rows.get(item.id);
-      if (!source) throw new ApiError("Not found.", 404);
-      if (!fake.rows.has(id)) fake.rows.set(id, { ...source, id, idempotencyKey: item.idempotencyKey, localDate: body.localDate, deletedAt: null });
+      if (!fake.rows.has(id)) fake.rows.set(id, { ...fake.rows.get(item.id)!, id, idempotencyKey: item.idempotencyKey, localDate: body.localDate, deletedAt: null });
       return fake.rows.get(id)!;
     });
     return answer("copy", { localDate: body.localDate, entries });
