@@ -1431,6 +1431,22 @@ it.fails("copy-gone (#392): Undo of a deleted queued copy keeps it when the orig
   expect(onServer("c1")).toBe(true);
 });
 
+it("undo-mark (#397): Undo of a delete queued behind a sent add, after a day load answered the add, leaves no waiting mark", async () => {
+  connection.offline = true;
+  await saveQuickAdd(input("shake"));
+  backOnline();
+  loseNext("add");
+  await sendQueue(); // the add reached the server; its answer was lost
+  await removeEntries([shown("shake")]); // offline: queued behind the sent add
+  backOnline();
+  await loadToday(); // answers the add; the delete is still queued
+  tapUndo();
+  await settled();
+
+  expect({ ops: outbox.ops, onServer: onServer("shake"), row: log.entries.map((entry) => [entry.id, entry.queued]) })
+    .toEqual({ ops: [], onServer: true, row: [["id-shake", undefined]] });
+});
+
 it("stale-local-id (#389): deleting a just-sent entry before the day reloads deletes it on the server", async () => {
   connection.offline = true;
   await saveQuickAdd(input("shake"));
