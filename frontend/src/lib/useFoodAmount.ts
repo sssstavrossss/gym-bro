@@ -1,4 +1,4 @@
-import { computed, ref, type Ref } from "vue";
+import { computed, ref, watch, type Ref } from "vue";
 import { ApiError, createServing, deleteServing, ServerUnreachable, updateServing, type FoodSearchRow } from "../api";
 import {
   convertAmount,
@@ -222,6 +222,15 @@ export function useFoodAmount(options: FoodAmountOptions) {
     placeWeighed(String(amount), next);
     fresh.value = true;
   }
+
+  // The entry being edited can change under the sheet, as a restored copy set back by its weight then reads grams. An
+  // amount in a unit it no longer offers moves to its weight, so Save sends a unit the server takes.
+  watch(entry, (now, before) => {
+    if (!now || !before || now.idempotencyKey !== before.idempotencyKey) return;
+    if (units.value.some((item) => item.unit === unit.value)) return;
+    const grams = scaleStored(before, amountNumber.value, unit.value).grams;
+    if (grams != null && units.value.some((item) => item.unit === "g")) showStored(grams, "g");
+  });
 
   function setUnit(next: UnitChoice) {
     if (next.unit === unit.value) return;

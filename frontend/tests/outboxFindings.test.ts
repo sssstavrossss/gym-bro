@@ -1,4 +1,5 @@
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
+import { nextTick, ref } from "vue";
 
 // The ways the formal model of the offline outbox (formal/log-outbox) found to lose an entry,
 // replayed on the real stores against a fake server. Each test asserts what the user expects.
@@ -79,6 +80,7 @@ const { ApiError, ServerUnreachable } = await import("../src/api");
 const { addDays, todayIso } = await import("../src/lib/dates");
 const { catchUp, copySelected, findEntry, forgetDays, loadDay, loadToday, log, moveSelected, rememberEntries, removeEntries, saveQuickAdd, sendQueue, undoMove, updateFoodAmount, updateQuickAdd, viewed } = await import("../src/state/log");
 const { connection } = await import("../src/state/connection");
+const { useFoodAmount } = await import("../src/lib/useFoodAmount");
 const { outbox, setOps, useOutboxAccount } = await import("../src/state/outbox");
 const { ui, clearToasts } = await import("../src/ui");
 const { boot } = await import("../src/state/boot");
@@ -2067,6 +2069,30 @@ for (const [how, save] of originalSaves) {
     expect(unsaved()).toEqual([]);
   });
 }
+
+it("restored-copy-sheet (#396): a sheet open on a restored copy moves an amount in pieces to grams once the copy reads grams, and Save keeps it", async () => {
+  await restoreCopyAfterGrams();
+  // The sheet opens on the copy (2 pieces of 60 g, shown as 120 g), and the user picks pieces and types 3.
+  ui.editEntryId = shown("c1").id;
+  const sheet = useFoodAmount({ entry: () => findEntry(ui.editEntryId), formError: ref(""), saveError: ref(false) });
+  const opened = findEntry(ui.editEntryId)!;
+  sheet.showStored(opened.amount, opened.unit);
+  sheet.setUnit(sheet.units.value.find((choice) => choice.unit === "piece")!);
+  sheet.key("3");
+  expect([sheet.amountNumber.value, sheet.unit.value]).toEqual([3, "piece"]);
+  backOnline();
+  downAfter("copy");
+  await sendQueue(); // the server makes the copy; its set-back to 120 g waits
+  await settled();
+  await nextTick();
+  expect([sheet.amountNumber.value, sheet.unit.value]).toEqual([180, "g"]);
+  const saved = await updateFoodAmount(findEntry(ui.editEntryId)!.id, { amount: sheet.amountNumber.value, unit: sheet.unit.value, time: null }, sheet.preview.value);
+  backOnline();
+  await sendQueue();
+  await settled();
+
+  expect({ saved: saved.ok, copy: fake.rows.get("id-c1")?.kcal, unsaved: unsaved() }).toEqual({ saved: true, copy: 360, unsaved: [] });
+});
 
 for (const [where, rows, dayOpen] of [["Today", () => log.entries, false], ["the open day", () => viewed.entries, true]] as const) {
   it(`stale-local-id (#389): a restored copy a send answered reads grams under its server id on ${where} before the day reloads, so an edit then is kept`, async () => {
