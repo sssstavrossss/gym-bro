@@ -244,7 +244,7 @@ public sealed class FoodLoggingTests(ApiFactory factory)
         var id = body.GetProperty("id").GetGuid();
         Assert.Equal("09:15", body.GetProperty("time").GetString());
 
-        Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync($"/api/log-entries/{id}")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await client.DeleteAsync($"/api/log-entries/{id}")).StatusCode);
         var hidden = await client.GetFromJsonAsync<JsonElement>("/api/log-entries?date=2026-10-24");
         Assert.Equal(0, hidden.GetProperty("entries").GetArrayLength());
         var restored = await client.PostAsync($"/api/log-entries/{id}/restore", new StringContent("{}", Encoding.UTF8, "application/json"));

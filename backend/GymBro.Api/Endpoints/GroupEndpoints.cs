@@ -343,7 +343,7 @@ public static class GroupEndpoints
         var payload = new GroupLogResponse(
             draft.LocalDate,
             time.ToString("HH:mm"),
-            ordered.Select(ToResponse).ToList(),
+            ordered.Select(LogEntryEndpoints.ToResponse).ToList(),
             skipped,
             GroupRules.JoinNotices(skipped.Select(row => row.Notice)));
         return created.Count > 0
@@ -425,32 +425,6 @@ public static class GroupEndpoints
         return new GroupResponse(group.Id, group.Name, group.CreatedAt, rows.Sum(row => row.Kcal), rows);
     }
 
-    private static LoggedRow ToResponse(LogEntry entry) => new(
-        entry.Id,
-        entry.LocalDate,
-        entry.LoggedAt,
-        TimeOnly.FromDateTime(entry.LoggedAt).ToString("HH:mm"),
-        entry.TimeZone,
-        entry.FoodId,
-        entry.GroupId,
-        entry.Source,
-        entry.SourceId,
-        entry.Grams,
-        entry.Name,
-        entry.Amount,
-        entry.Unit,
-        entry.Kcal,
-        entry.Protein,
-        entry.Fat,
-        entry.Carbs,
-        entry.IdempotencyKey,
-        entry.DeletedAt,
-        entry.SaturatedFat,
-        entry.Sugars,
-        entry.Fiber,
-        entry.Salt,
-        NutrientPanel.Amount(entry));
-
     private sealed record GroupListResponse(IReadOnlyList<GroupResponse> Groups);
 
     private sealed record GroupResponse(
@@ -483,35 +457,9 @@ public static class GroupEndpoints
     private sealed record GroupLogResponse(
         DateOnly LocalDate,
         string Time,
-        IReadOnlyList<LoggedRow> Entries,
+        IReadOnlyList<object> Entries,
         IReadOnlyList<SkippedItemResponse> Skipped,
         string Notice);
-
-    private sealed record LoggedRow(
-        Guid Id,
-        DateOnly LocalDate,
-        DateTime LoggedAt,
-        string Time,
-        string TimeZone,
-        Guid? FoodId,
-        Guid? GroupId,
-        string? Source,
-        string? SourceId,
-        decimal? Grams,
-        string Name,
-        decimal Amount,
-        string Unit,
-        decimal Kcal,
-        decimal Protein,
-        decimal Fat,
-        decimal Carbs,
-        string IdempotencyKey,
-        DateTimeOffset? DeletedAt,
-        decimal? SaturatedFat = null,
-        decimal? Sugars = null,
-        decimal? Fiber = null,
-        decimal? Salt = null,
-        Dictionary<string, decimal?>? Nutrients = null);
 
     /// <summary>The group's foods and the person's own servings for them. <paramref name="home"/> names foods as the log does.</summary>
     private sealed class PlanContext(Dictionary<Guid, Food> foods, List<UserServing> servings, string home)

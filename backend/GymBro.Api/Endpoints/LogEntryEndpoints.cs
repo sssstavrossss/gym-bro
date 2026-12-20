@@ -1,3 +1,4 @@
+using System.Data;
 using System.Security.Claims;
 using System.Text.Json;
 using GymBro.Api.Data;
@@ -213,14 +214,22 @@ public static class LogEntryEndpoints
         }
 
         var userId = Caller.Id(principal);
+        // The stamp and the rows from one snapshot: the list holds exactly the writes up to its revision.
+        await using var snapshot = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, cancellationToken);
+        var revision = await db.LogRevisions.AsNoTracking()
+            .Where(row => row.UserId == userId)
+            .Select(row => row.Value)
+            .FirstOrDefaultAsync(cancellationToken);
         var rows = await db.LogEntries.AsNoTracking()
             .Where(row => row.UserId == userId && row.LocalDate == localDate && row.DeletedAt == null)
             .OrderBy(row => row.LoggedAt)
             .ThenBy(row => row.Id)
             .ToListAsync(cancellationToken);
+        await snapshot.CommitAsync(cancellationToken);
         return Results.Ok(new
         {
             localDate,
+            revision,
             totals = Totals(rows),
             entries = rows.Select(ToResponse).ToList(),
         });
@@ -363,6 +372,10 @@ public static class LogEntryEndpoints
         return Results.Ok(ToResponse(entry));
     }
 
+    /// <summary>
+    /// Soft-deletes the caller's row and answers it, with its <c>deletedAt</c> and <c>revision</c>. A row already
+    /// deleted is answered as it is, so a delete sent again gets the same answer.
+    /// </summary>
     private static async Task<IResult> Delete(
         ClaimsPrincipal principal,
         Guid id,
@@ -377,16 +390,20 @@ public static class LogEntryEndpoints
 
         var userId = Caller.Id(principal);
         var entry = await db.LogEntries.FirstOrDefaultAsync(
-            row => row.Id == id && row.UserId == userId && row.DeletedAt == null,
+            row => row.Id == id && row.UserId == userId,
             cancellationToken);
         if (entry is null)
         {
             return ApiResults.Error(MissingEntry, StatusCodes.Status404NotFound);
         }
 
-        entry.DeletedAt = clock.GetUtcNow();
-        await db.SaveChangesAsync(cancellationToken);
-        return Results.NoContent();
+        if (entry.DeletedAt is null)
+        {
+            entry.DeletedAt = clock.GetUtcNow();
+            await db.SaveChangesAsync(cancellationToken);
+        }
+
+        return Results.Ok(ToResponse(entry));
     }
 
     private static async Task<IResult> Restore(
@@ -603,7 +620,11 @@ public static class LogEntryEndpoints
         nutrients = NutrientPanel.Day(rows),
     };
 
-    private static object ToResponse(LogEntry entry) => new
+    /// <summary>
+    /// A food log row as every endpoint answers it: adds, copies, edits, deletes, restores, lists, and group and
+    /// recipe adds.
+    /// </summary>
+    internal static object ToResponse(LogEntry entry) => new
     {
         id = entry.Id,
         localDate = entry.LocalDate,
@@ -629,6 +650,7 @@ public static class LogEntryEndpoints
         nutrients = NutrientPanel.Amount(entry),
         idempotencyKey = entry.IdempotencyKey,
         deletedAt = entry.DeletedAt,
+        revision = entry.Revision,
     };
 
     private sealed class CreateDraft

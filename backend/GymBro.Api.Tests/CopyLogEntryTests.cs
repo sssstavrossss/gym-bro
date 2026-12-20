@@ -224,7 +224,7 @@ public sealed class CopyLogEntryTests(ApiFactory factory)
         var dropped = await client.PostAsync("/api/log-entries", Json(Quick("dropped", "2026-10-24", "99", "\"time\":\"09:00\"")));
         var liveId = (await live.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
         var droppedId = (await dropped.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
-        Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync($"/api/log-entries/{droppedId}")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await client.DeleteAsync($"/api/log-entries/{droppedId}")).StatusCode);
 
         var missing = await Copy(client, "2026-10-25", (liveId, "copy-live"), (Guid.NewGuid(), "copy-missing"));
         Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);

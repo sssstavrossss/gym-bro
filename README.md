@@ -109,9 +109,9 @@ Sign-in settings are not baked into the JavaScript bundle. The API reads them fr
 | `POST` | `/api/foods/{id}/basis` | bearer | `{ "basis": "g" }` or `"ml"`. Stores this person's reading of an `unconfirmed` Kassalapp food. A food that does not need it is 404. |
 | `POST` `/PUT` `/DELETE` | `/api/foods/{id}/servings` and `/api/foods/{id}/servings/{servingId}` | bearer | The caller's own named servings for a food (`name`, `grams`). A name is unique per food, at most 16 characters, and cannot be a unit such as `g` or `serving`. |
 | `POST` | `/api/log-entries` | bearer | Logs one entry. Needs `idempotencyKey`, `localDate`, and `timeZone`; `time` defaults to now. With `foodId`, `amount`, and `unit` the server computes the nutrients from the food and ignores any sent. Without a food it is a quick add from `name`, `kcal`, `protein`, `fat`, and `carbs`. A repeated key returns the stored row with 200. A later day plans food: it works like any other day, up to a year ahead of the caller's today. A date more than a year ahead is 400 (`Plan at most a year ahead.`), and so is a date before setup or a time zone more than a day from the server. |
-| `GET` | `/api/log-entries?date=` | bearer | That day's entries, in time order, with day totals. Deleted entries are left out. |
+| `GET` | `/api/log-entries?date=` | bearer | That day's entries, in time order, with day totals. Deleted entries are left out. `revision` is the caller's revision count, read with the entries from one snapshot: the list holds every write up to it and none after. |
 | `PATCH` | `/api/log-entries/{id}` | bearer | Edits name, date, time, amount, unit, or the numbers. A new date follows the same window as adding: setup through a year ahead. An amount or unit change scales the stored snapshot; it does not read the food again. Another person's entry is 404. |
-| `DELETE` | `/api/log-entries/{id}` | bearer | Soft delete (`deleted_at`). |
+| `DELETE` | `/api/log-entries/{id}` | bearer | Soft delete (`deleted_at`). Answers the entry with 200, `deletedAt` set. An entry already deleted is answered as it is, so a delete sent twice gets the same answer. A missing entry or another person's is 404. |
 | `POST` | `/api/log-entries/{id}/restore` | bearer | Undo for a delete. |
 | `GET` | `/api/day-status?date=&timeZone=` | bearer | `{ fasting, complete }` for that day, including a planned later day. `complete` is no longer written. |
 | `PUT` | `/api/day-status/{date}` | bearer | `{ "fasting": true, "timeZone": "..." }` sets or clears the fasting mark. Logging food does not clear it, and recalculate does not treat it differently. A later day can't be marked until it comes (400). |
@@ -182,6 +182,8 @@ Sign-in settings are not baked into the JavaScript bundle. The API reads them fr
 | `GET` | `/api/about` | bearer | Food-data credits: the Matvaretabellen citation and “Data from Open Food Facts.”, plus `sources`: one `{ source, name, country, citation, importedAt, foodCount }` per imported food table. |
 | `GET` | `/config.json` | anonymous | Runtime Entra settings for the SPA. `Cache-Control: no-store`. |
 | other `/api/*` | | same as `/api/me` | Unknown routes are not anonymous. |
+
+Every food log entry the API answers (an add, a copy, an edit, a delete, an undo, a day list, a group or recipe add) has a `revision`. It comes from one counter per person (`log_revisions`), which a database trigger raises on every insert and update of the person's entries (migration `AddLogRevisions`). So of two answers about an entry, the one with the higher revision is newer. A raise waits for the write before it to commit, so revisions follow commit order, and a day list reads the counter and its entries from one snapshot: it holds exactly the writes up to its revision. Entries from before revisions are 0. A data reset keeps the counter, so revisions never go back.
 
 `firstSeenAt` is set on the first request and left alone after that. A later token updates `lastSeenAt`, and updates the name and email when the token actually contains them.
 

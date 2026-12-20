@@ -53,13 +53,13 @@ public sealed class RecentFoodTests(ApiFactory factory)
         Assert.Equal("g", rowB.GetProperty("unit").GetString());
         Assert.DoesNotContain("250", rowB.ToString(), StringComparison.Ordinal);
 
-        Assert.Equal(HttpStatusCode.NoContent, (await clientA.DeleteAsync("/api/log-entries/" + later.GetProperty("id").GetGuid())).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await clientA.DeleteAsync("/api/log-entries/" + later.GetProperty("id").GetGuid())).StatusCode);
         var afterDelete = await clientA.GetFromJsonAsync<JsonElement>("/api/foods/recents");
         var oatsAgain = afterDelete.GetProperty("foods").EnumerateArray().Single(row => row.GetProperty("id").GetGuid() == oats);
         Assert.Equal(100, oatsAgain.GetProperty("amount").GetDecimal());
         Assert.Equal("g", oatsAgain.GetProperty("unit").GetString());
 
-        Assert.Equal(HttpStatusCode.NoContent, (await clientA.DeleteAsync("/api/log-entries/" + first.GetProperty("id").GetGuid())).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await clientA.DeleteAsync("/api/log-entries/" + first.GetProperty("id").GetGuid())).StatusCode);
         var gone = await clientA.GetFromJsonAsync<JsonElement>("/api/foods/recents");
         Assert.DoesNotContain(gone.GetProperty("foods").EnumerateArray(), row => row.GetProperty("id").GetGuid() == oats);
         var stillB = Assert.Single((await clientB.GetFromJsonAsync<JsonElement>("/api/foods/recents")).GetProperty("foods").EnumerateArray());

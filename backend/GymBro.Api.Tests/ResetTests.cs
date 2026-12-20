@@ -122,7 +122,7 @@ public sealed class ResetTests(ApiFactory factory)
         var first = await Log(client, "a", $$"""{"foodId":"{{foodId}}","amount":60,"unit":"g","time":"07:30"}""");
         var second = await Log(client, "b", """{"name":"Fictional reset snack","kcal":99,"protein":1,"fat":1,"carbs":1,"time":"12:00"}""");
         var gone = await Log(client, "c", """{"name":"Fictional reset deleted","kcal":99,"protein":1,"fat":1,"carbs":1,"time":"13:00"}""");
-        Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync("/api/log-entries/" + gone)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await client.DeleteAsync("/api/log-entries/" + gone)).StatusCode);
         var group = await client.PostAsync("/api/groups", Json($$"""{"name":"Fictional reset breakfast","entryIds":["{{first}}","{{second}}"]}"""));
         Assert.True(group.IsSuccessStatusCode, await group.Content.ReadAsStringAsync());
         Assert.True((await client.PostAsync("/api/recipes", Json($$"""{"name":"Fictional reset porridge","portions":2,"ingredients":[{"foodId":"{{foodId}}","amount":120,"unit":"g"}]}"""))).IsSuccessStatusCode);

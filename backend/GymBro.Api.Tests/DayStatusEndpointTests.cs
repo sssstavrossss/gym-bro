@@ -114,7 +114,7 @@ public sealed class DayStatusEndpointTests(ApiFactory factory)
 
         var second = await client.PostAsync("/api/log-entries", Json(Quick("stay-2", "2026-10-24", "50", "\"time\":\"13:00\"")));
         Assert.Equal(HttpStatusCode.Created, second.StatusCode);
-        Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync($"/api/log-entries/{firstId}")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await client.DeleteAsync($"/api/log-entries/{firstId}")).StatusCode);
 
         var status = await client.GetFromJsonAsync<JsonElement>("/api/day-status?date=2026-10-24&timeZone=UTC");
         Assert.False(status.GetProperty("complete").GetBoolean());
@@ -182,7 +182,7 @@ public sealed class DayStatusEndpointTests(ApiFactory factory)
         var noon = await client.PostAsync("/api/log-entries", Json(Quick("ord-2", "2026-10-24", "20", "\"time\":\"12:00\"")));
         var dropped = await client.PostAsync("/api/log-entries", Json(Quick("ord-x", "2026-10-24", "99", "\"time\":\"09:00\"")));
         var droppedId = (await dropped.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
-        Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync($"/api/log-entries/{droppedId}")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await client.DeleteAsync($"/api/log-entries/{droppedId}")).StatusCode);
 
         var list = await client.GetFromJsonAsync<JsonElement>("/api/log-entries?date=2026-10-24");
         var entries = list.GetProperty("entries");

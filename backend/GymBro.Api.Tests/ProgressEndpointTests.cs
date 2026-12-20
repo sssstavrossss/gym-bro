@@ -44,7 +44,7 @@ public sealed class ProgressEndpointTests(ApiFactory factory)
         var removed = await client.PostAsync("/api/log-entries", Json(Quick("p-gone", "2026-11-09", "9999", "999")));
         Assert.Equal(HttpStatusCode.Created, removed.StatusCode);
         var removedId = (await removed.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
-        Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync($"/api/log-entries/{removedId}")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await client.DeleteAsync($"/api/log-entries/{removedId}")).StatusCode);
 
         var body = await client.GetFromJsonAsync<JsonElement>("/api/progress?range=7d");
         Assert.Equal("7d", body.GetProperty("range").GetString());

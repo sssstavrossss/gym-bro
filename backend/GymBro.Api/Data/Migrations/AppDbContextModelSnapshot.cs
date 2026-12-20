@@ -1178,6 +1178,12 @@ namespace GymBro.Api.Data.Migrations
                         .HasColumnType("numeric(8,2)")
                         .HasColumnName("protein");
 
+                    b.Property<long>("Revision")
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("bigint")
+                        .HasDefaultValue(0L)
+                        .HasColumnName("revision");
+
                     b.Property<decimal?>("Riboflavin")
                         .HasPrecision(8, 2)
                         .HasColumnType("numeric(8,2)")
@@ -1301,6 +1307,22 @@ namespace GymBro.Api.Data.Migrations
                         {
                             t.HasCheckConstraint("ck_log_entries_food_owner", "food_owner_key = '' OR food_owner_key = user_id");
                         });
+                });
+
+            modelBuilder.Entity("GymBro.Api.Data.LogRevision", b =>
+                {
+                    b.Property<string>("UserId")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("user_id");
+
+                    b.Property<long>("Value")
+                        .HasColumnType("bigint")
+                        .HasColumnName("value");
+
+                    b.HasKey("UserId");
+
+                    b.ToTable("log_revisions", (string)null);
                 });
 
             modelBuilder.Entity("GymBro.Api.Data.MealDescription", b =>
@@ -3185,6 +3207,15 @@ namespace GymBro.Api.Data.Migrations
                         .HasPrincipalKey("UserId", "Id")
                         .OnDelete(DeleteBehavior.NoAction)
                         .HasConstraintName("fk_log_entries_group_owner");
+                });
+
+            modelBuilder.Entity("GymBro.Api.Data.LogRevision", b =>
+                {
+                    b.HasOne("GymBro.Api.Data.AppUser", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("GymBro.Api.Data.MealDescription", b =>

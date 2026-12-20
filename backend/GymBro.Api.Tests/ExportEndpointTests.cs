@@ -25,7 +25,7 @@ public sealed class ExportEndpointTests(ApiFactory factory)
         var first = await Log(client, "a", $$"""{"foodId":"{{odd}}","amount":50,"unit":"g","time":"08:05"}""");
         var second = await Log(client, "b", $$"""{"foodId":"{{oats}}","amount":60,"unit":"g","time":"07:30"}""");
         var gone = await Log(client, "c", """{"name":"Fictional deleted snack","kcal":99,"protein":1,"fat":1,"carbs":1,"time":"12:00"}""");
-        Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync("/api/log-entries/" + gone)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await client.DeleteAsync("/api/log-entries/" + gone)).StatusCode);
         Assert.True((await client.PostAsync("/api/groups", Json($$"""{"name":"Fictional breakfast","entryIds":["{{second}}","{{first}}"]}"""))).IsSuccessStatusCode);
         Assert.True((await client.PostAsync("/api/recipes", Json($$"""{"name":"Fictional porridge","portions":2,"ingredients":[{"foodId":"{{oats}}","amount":120,"unit":"g"}]}"""))).IsSuccessStatusCode);
         Assert.True((await client.PutAsync("/api/day-status/2026-10-24", Json("""{"complete":false,"fasting":true,"timeZone":"UTC"}"""))).IsSuccessStatusCode);

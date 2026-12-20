@@ -132,7 +132,7 @@ public sealed class LogEntryEndpointTests(ApiFactory factory)
         var body = await created.Content.ReadFromJsonAsync<JsonElement>();
         var id = body.GetProperty("id").GetGuid();
 
-        Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync($"/api/log-entries/{id}")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await client.DeleteAsync($"/api/log-entries/{id}")).StatusCode);
         var hidden = await client.GetFromJsonAsync<JsonElement>("/api/log-entries?date=2026-10-24");
         Assert.Equal(0, hidden.GetProperty("entries").GetArrayLength());
         Assert.Equal(0, hidden.GetProperty("totals").GetProperty("kcal").GetDecimal());
@@ -231,7 +231,7 @@ public sealed class LogEntryEndpointTests(ApiFactory factory)
         Assert.Equal(0, otherList.GetProperty("entries").GetArrayLength());
         Assert.Equal(HttpStatusCode.NotFound, (await stranger.PatchAsync($"/api/log-entries/{id}", Json("""{"kcal":1}"""))).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await stranger.DeleteAsync($"/api/log-entries/{id}")).StatusCode);
-        Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync($"/api/log-entries/{id}")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await client.DeleteAsync($"/api/log-entries/{id}")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await stranger.PostAsync($"/api/log-entries/{id}/restore", Json("{}"))).StatusCode);
 
         var still = await client.GetFromJsonAsync<JsonElement>("/api/log-entries?date=2026-10-24");

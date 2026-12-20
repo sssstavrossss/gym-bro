@@ -25,6 +25,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
 
     public DbSet<LogEntry> LogEntries => Set<LogEntry>();
 
+    public DbSet<LogRevision> LogRevisions => Set<LogRevision>();
+
     public DbSet<EntryGroup> EntryGroups => Set<EntryGroup>();
 
     public DbSet<EntryGroupItem> EntryGroupItems => Set<EntryGroupItem>();
@@ -314,6 +316,13 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
         serving.HasOne<AppUser>().WithMany().HasForeignKey(s => s.UserId).OnDelete(DeleteBehavior.Cascade);
         serving.HasOne<Food>().WithMany().HasForeignKey(s => s.FoodId).OnDelete(DeleteBehavior.Cascade);
 
+        var revision = modelBuilder.Entity<LogRevision>();
+        revision.ToTable("log_revisions");
+        revision.HasKey(e => e.UserId);
+        revision.Property(e => e.UserId).HasColumnName("user_id").HasMaxLength(64);
+        revision.Property(e => e.Value).HasColumnName("value");
+        revision.HasOne<AppUser>().WithMany().HasForeignKey(e => e.UserId).OnDelete(DeleteBehavior.Cascade);
+
         var entry = modelBuilder.Entity<LogEntry>();
         entry.ToTable("log_entries", table =>
         {
@@ -376,6 +385,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
 
         entry.Property(e => e.IdempotencyKey).HasColumnName("idempotency_key").HasMaxLength(64);
         entry.Property(e => e.DeletedAt).HasColumnName("deleted_at");
+        // Set by the log_entries_revision trigger (migration AddLogRevisions), read back after every insert and update.
+        entry.Property(e => e.Revision).HasColumnName("revision").HasDefaultValue(0L).ValueGeneratedOnAddOrUpdate();
         entry.HasIndex(e => new { e.UserId, e.IdempotencyKey }).IsUnique();
         entry.HasIndex(e => new { e.UserId, e.LocalDate });
         entry.HasOne<AppUser>().WithMany().HasForeignKey(e => e.UserId).OnDelete(DeleteBehavior.Cascade);

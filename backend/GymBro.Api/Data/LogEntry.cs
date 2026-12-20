@@ -71,4 +71,10 @@ public sealed partial class LogEntry
 
     /// <summary>Set when the entry is soft-deleted. Null means it still counts.</summary>
     public DateTimeOffset? DeletedAt { get; set; }
+
+    /// <summary>
+    /// The caller's change count when this row was last written, set by the database on every insert and update
+    /// (<see cref="LogRevision"/>). A row with a higher revision is newer. Rows from before revisions are 0.
+    /// </summary>
+    public long Revision { get; set; }
 }

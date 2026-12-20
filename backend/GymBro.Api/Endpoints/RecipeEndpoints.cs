@@ -269,7 +269,7 @@ public static class RecipeEndpoints
             cancellationToken);
         if (existing is not null)
         {
-            return Results.Ok(ToLog(existing));
+            return Results.Ok(LogEntryEndpoints.ToResponse(existing));
         }
 
         var recipe = await db.Recipes.AsNoTracking().FirstOrDefaultAsync(
@@ -351,10 +351,10 @@ public static class RecipeEndpoints
                 throw;
             }
 
-            return Results.Ok(ToLog(raced));
+            return Results.Ok(LogEntryEndpoints.ToResponse(raced));
         }
 
-        return Results.Json(ToLog(entry), statusCode: StatusCodes.Status201Created);
+        return Results.Json(LogEntryEndpoints.ToResponse(entry), statusCode: StatusCodes.Status201Created);
     }
 
     private static void AddIngredients(AppDbContext db, string userId, Guid recipeId, IReadOnlyList<RecipeRules.BuiltLine> lines, IReadOnlyDictionary<Guid, Food>? foods)
@@ -583,34 +583,6 @@ public static class RecipeEndpoints
 
     private static MacroResponse Macro(RecipeRules.Totals totals) =>
         new(totals.Kcal, totals.Protein, totals.Fat, totals.Carbs, totals.SaturatedFat, totals.Sugars, totals.Fiber, totals.Salt);
-
-    private static object ToLog(LogEntry entry) => new
-    {
-        id = entry.Id,
-        localDate = entry.LocalDate,
-        loggedAt = entry.LoggedAt,
-        time = TimeOnly.FromDateTime(entry.LoggedAt).ToString("HH:mm"),
-        timeZone = entry.TimeZone,
-        foodId = entry.FoodId,
-        groupId = entry.GroupId,
-        source = entry.Source,
-        sourceId = entry.SourceId,
-        grams = entry.Grams,
-        name = entry.Name,
-        amount = entry.Amount,
-        unit = entry.Unit,
-        kcal = entry.Kcal,
-        protein = entry.Protein,
-        fat = entry.Fat,
-        carbs = entry.Carbs,
-        saturatedFat = entry.SaturatedFat,
-        sugars = entry.Sugars,
-        fiber = entry.Fiber,
-        salt = entry.Salt,
-        nutrients = NutrientPanel.Amount(entry),
-        idempotencyKey = entry.IdempotencyKey,
-        deletedAt = entry.DeletedAt,
-    };
 
     private sealed record RecipeListResponse(IReadOnlyList<RecipeResponse> Recipes);
 

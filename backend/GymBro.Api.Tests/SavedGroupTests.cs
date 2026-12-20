@@ -279,7 +279,7 @@ public sealed class SavedGroupTests(ApiFactory factory)
         var kept = await LogQuick(client, "kept", "2026-10-24", "Fictional kept", 10, 1, 1, 1, "08:00");
         var also = await LogQuick(client, "also", "2026-10-24", "Fictional also", 20, 1, 1, 1, "09:00");
         var gone = await LogQuick(client, "gone", "2026-10-24", "Fictional gone", 99, 1, 1, 1, "10:00");
-        Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync($"/api/log-entries/{gone}")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await client.DeleteAsync($"/api/log-entries/{gone}")).StatusCode);
 
         var saved = await Save(client, "   ", kept, gone, also);
         Assert.Equal(HttpStatusCode.Created, saved.StatusCode);
