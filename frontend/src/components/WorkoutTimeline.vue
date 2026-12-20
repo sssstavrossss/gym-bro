@@ -1209,7 +1209,7 @@ const infoLines = (exercise: DraftExercise) => Object.entries(info(exercise)).so
         </span>
       </button>
       <button
-        v-else-if="row.type === 'pause' && row.state === 'next' && live" type="button" class="nodehit" :style="laneAt(row.lane)"
+        v-else-if="row.type === 'pause' && row.state !== 'done' && live" type="button" class="nodehit" :style="laneAt(row.lane)"
         aria-hidden="true" tabindex="-1" @click="editRest(ex(row.exercise), $event.currentTarget as Element)"
       >
         <span class="node" :data-node="row.key"><Icon name="timer" :size="10" /></span>
@@ -1272,9 +1272,9 @@ const infoLines = (exercise: DraftExercise) => Object.entries(info(exercise)).so
       />
 
       <!-- A rest between sets: how long it was, or will be -->
-      <span v-else-if="row.type === 'pause' && row.state === 'next' && live && afterWarmup(ex(row.exercise), row.index)" class="t-capn c3 tnum" data-pause="next" data-pause-warmup>{{ clock(REST.warmup) }}</span>
+      <span v-else-if="row.type === 'pause' && row.state !== 'done' && live && afterWarmup(ex(row.exercise), row.index)" class="t-capn c3 tnum" data-pause="next" data-pause-warmup>{{ clock(REST.warmup) }}</span>
       <button
-        v-else-if="row.type === 'pause' && row.state === 'next' && live" type="button" class="len t-capn c3 tnum" data-pause="next"
+        v-else-if="row.type === 'pause' && row.state !== 'done' && live" type="button" class="len t-capn c3 tnum" data-pause="next"
         :aria-label="`Rest ${clock(exerciseRest(ex(row.exercise)))}, change`" data-rest-setting @click="editRest(ex(row.exercise), $event.currentTarget as Element)"
       >{{ clock(exerciseRest(ex(row.exercise))) }}</button>
       <span v-else-if="row.type === 'pause'" class="t-capn c3 tnum" :data-pause="row.state">{{ row.seconds != null ? clock(row.seconds) : "" }}</span>

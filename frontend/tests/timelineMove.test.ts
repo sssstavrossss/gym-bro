@@ -232,12 +232,12 @@ describe("moving an exercise", () => {
 describe("what moving done sets would break", () => {
   const rows = (exercises: DraftExercise[]) => timelineRows({ exercises, live: true, started: true, resting: false, isOpen: () => true });
 
-  it("the rests between sets are read from the order: swapped, a 4-minute rest shows as none", () => {
+  it("the rests between sets are read from the order: swapped, a 4-minute rest has no time to show", () => {
     const inOrder = ex("press", [done(100, 8, 0), done(100, 8, 4), todo()]);
     const swapped = ex("press", [inOrder.sets[1], inOrder.sets[0], todo()]);
     const pause = (exercise: DraftExercise) => rows([exercise]).find((row) => row.type === "pause");
     expect(pause(inOrder)).toMatchObject({ seconds: 240 });
-    expect(pause(swapped)).toMatchObject({ seconds: 0 });
+    expect(pause(swapped)).toMatchObject({ seconds: null });
   });
 
   it("a set not done above done ones becomes the set to do, behind the sets already done", () => {

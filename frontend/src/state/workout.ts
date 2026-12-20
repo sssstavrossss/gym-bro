@@ -117,8 +117,14 @@ export function useWorkoutAccount(id: string): void {
   if (workout.active) for (const exercise of workout.active.exercises) void loadPrevious(exercise.exerciseId);
 }
 
+/**
+ * Writes the live workout, after every edit. So one rule on its rest holds for all of them: with no set left to do
+ * there is nothing to rest for, and a rest still running ends (README *Logging a workout*, the rest).
+ */
 function save(): void {
-  writeJson(activeKey(), workout.active);
+  const active = workout.active;
+  if (active?.restEndsAt && !nextSet(active.exercises)) active.restEndsAt = null;
+  writeJson(activeKey(), active);
 }
 
 function newId(): string {
@@ -994,14 +1000,14 @@ export function toggleDone(key: string, index: number, now = new Date()): void {
     active.exercises[active.exercises.indexOf(group[0])] = { ...group[0], timed: stopped(timed, now) };
   }
   const endsRound = roundDone(active.exercises, key, index);
-  // After the last set to do there is nothing to rest for, so no rest starts (and none is left running).
+  // After the last set to do there is nothing to rest for, so no rest starts (and save() ends one still running).
   const left = !!nextSet(active.exercises);
   const rest = next.doneAt && endsRound && !timed && left ? roundRest(group, roundOf(active.exercises, key, index)) : 0;
   if (rest) {
     active.restFor = rest;
     active.restEndsAt = new Date(now.getTime() + rest * 1000).toISOString();
-  } else if (!next.doneAt || !left || !endsRound || group.length > 1 || timed || restOver(active, now)) {
-    // Unticked, mid-round (a superset's, or a set before its drop set), on the clock or the last set: no rest. One that
+  } else if (!next.doneAt || !endsRound || group.length > 1 || timed || restOver(active, now)) {
+    // Unticked, mid-round (a superset's, or a set before its drop set) or on the clock: no rest. One that
     // already ran out is done with once the next set is.
     active.restEndsAt = null;
   }
@@ -1053,17 +1059,23 @@ export function setExerciseRest(key: string, seconds: number): void {
 export function setRunningRest(seconds: number, now = new Date()): void {
   const active = workout.active;
   if (!active?.restEndsAt) return;
+  const at = restClock(active, now);
   const length = Math.max(0, Math.round(seconds));
   const ends = Date.parse(active.restEndsAt) + (length - active.restFor) * 1000;
   active.restFor = length;
   // Shorter than it's run already: it's over now, in place (README *Logging a workout*). Longer: it runs again.
-  active.restEndsAt = new Date(Math.max(ends, Math.min(now.getTime(), Date.parse(active.restEndsAt)))).toISOString();
+  active.restEndsAt = new Date(Math.max(ends, Math.min(at.getTime(), Date.parse(active.restEndsAt)))).toISOString();
   save();
 }
 
 /** The rest ran out (or was ended): it stays on the rail, done, until the next set is ticked off. */
 function restOver(active: DraftWorkout, now: Date): boolean {
   return !!active.restEndsAt && Date.parse(active.restEndsAt) <= now.getTime();
+}
+
+/** Where the rest is measured from: now, or while paused the moment it paused, where the rest holds. */
+function restClock(active: DraftWorkout, now: Date): Date {
+  return active.pausedAt ? new Date(active.pausedAt) : now;
 }
 
 /**
@@ -1073,10 +1085,11 @@ function restOver(active: DraftWorkout, now: Date): boolean {
 export function shiftRest(seconds: number | null, now = new Date()): void {
   const active = workout.active;
   if (!active?.restEndsAt) return;
+  const at = restClock(active, now);
   if (seconds == null) {
-    if (!restOver(active, now)) active.restEndsAt = now.toISOString();
+    if (!restOver(active, at)) active.restEndsAt = at.toISOString();
   } else {
-    const ends = Math.max(now.getTime(), Date.parse(active.restEndsAt) + seconds * 1000);
+    const ends = Math.max(at.getTime(), Date.parse(active.restEndsAt) + seconds * 1000);
     active.restEndsAt = new Date(ends).toISOString();
     active.restFor = Math.max(1, active.restFor + seconds);
   }

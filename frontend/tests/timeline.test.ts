@@ -119,9 +119,18 @@ describe("the timeline's rows", () => {
     const rows = timelineRows(input([bench]));
     const pause = (key: string) => rows.find((row) => row.key === key);
     expect(pause("pause:bench:0")).toMatchObject({ type: "pause", state: "done", seconds: 124 });
-    // Ticked, and the next set came without a rest running: over, with no length to show.
-    expect(pause("pause:bench:1")).toMatchObject({ state: "done", seconds: null });
+    // The set before it ticked but not the one after (a set unticked, with no rest running): on the way to the set to
+    // do, its length still to come.
+    expect(pause("pause:bench:1")).toMatchObject({ state: "now", seconds: null });
     expect(pause("pause:bench:2")).toMatchObject({ state: "next", seconds: null });
+  });
+
+  it("show no time for a rest between sets ticked the other way round", () => {
+    const at = (time: string): DraftSet => ({ ...done(80, 6), doneAt: `2026-11-28T${time}Z` });
+    // Set 3, ticked at 18:06, made the first: it comes before sets ticked at 18:00 and 18:03.
+    const bench = ex("bench", [{ ...at("18:06:00"), type: "warmup" }, at("18:00:00"), at("18:03:00")]);
+    const pauses = timelineRows(input([bench], { isOpen: () => true })).filter((row) => row.type === "pause");
+    expect(pauses.map((row) => row.type === "pause" && [row.state, row.seconds])).toEqual([["done", null], ["done", 180]]);
   });
 
   it("put no rest between a set and its drop set", () => {

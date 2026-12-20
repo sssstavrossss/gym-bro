@@ -144,10 +144,12 @@ export function timelineRows(input: TimelineInput): TimelineRow[] {
       } else if (between && pauses) {
         const from = between.exercise.sets[between.index].doneAt;
         const to = exercise.sets[index].doneAt;
-        const seconds = from && to ? Math.max(0, Math.round((Date.parse(to) - Date.parse(from)) / 1000)) : null;
+        // Done once the sets on both sides are; on the way to the set to do once the set before it is (as after an
+        // untick), still to come with its length. Ticked the other way round, it has no time to show.
+        const gap = from && to ? Date.parse(to) - Date.parse(from) : NaN;
         rows.push({
           key: `pause:${between.exercise.key}:${between.index}`, type: "pause", lane: 1, wide: pair || undefined,
-          state: from ? "done" : "next", exercise: between.exercise.key, index: between.index, seconds: Number.isNaN(seconds) ? null : seconds,
+          state: from && to ? "done" : from && isNow ? "now" : "next", exercise: between.exercise.key, index: between.index, seconds: gap >= 0 ? Math.round(gap / 1000) : null,
         });
       }
       rows.push({

@@ -279,3 +279,16 @@ test("a rest stays with the set it leads to: deleting the set after it opens the
   await expect(next.locator(`[data-set="0"][data-exercise="${ROW}"]`)).toHaveCount(1);
   await expect(workout.locator(`[data-set="0"][data-exercise="${ROW}"]`)).toHaveAttribute("data-set-state", "now");
 });
+
+test("a set unticked leaves the rest before it still to come, with its length to change", async ({ page }) => {
+  const workout = await benchWorkout(page);
+  const sets = workout.locator(`[data-set][data-exercise="${BENCH}"]`);
+  await workout.getByRole("button", { name: "Set 1 done" }).click();
+  await workout.getByRole("button", { name: "Set 2 done" }).click();
+  await expect(sets.nth(1)).toHaveAttribute("data-done", "");
+  await workout.getByRole("button", { name: "Set 2 done" }).click();
+  await expect(sets.nth(1)).not.toHaveAttribute("data-done", "");
+  const rest = workout.locator('[data-row^="pause:"]').first();
+  await expect(rest.locator('[data-pause="next"][data-rest-setting]')).toHaveText(/^\d:\d\d$/);
+  await expect(workout.locator('[data-pause="done"]')).toHaveCount(0);
+});
