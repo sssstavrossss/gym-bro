@@ -3,7 +3,9 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 // The Undo on a ghost's, a tool's or a move's toast (state/workout.ts `undoTo`), on the real store.
 vi.mock("../src/device/restCue", () => ({ prepareRestCue: () => {}, restEndCue: () => {}, scheduleRestEnd: () => {}, cancelRestEnd: () => {} }));
 
-import { discardWorkout, removeSet, startWorkout, toggleDone, undoTo, workout } from "../src/state/workout";
+import {
+  addSet, discardWorkout, pickValue, removeExercise, removeSet, setBlockFormat, setExercises, setValue, startClock, startWorkout, toggleDone, undoTo, workout,
+} from "../src/state/workout";
 import { ui } from "../src/ui";
 import { emptySet, type DraftExercise, type DraftSet } from "../src/lib/workout";
 
@@ -14,6 +16,7 @@ const lift = (key: string, sets: number): DraftExercise => ({ key, exerciseId: k
 const active = () => workout.active!;
 const sets = (key: string) => active().exercises.find((each) => each.key === key)!.sets;
 const copy = () => JSON.parse(JSON.stringify(active().exercises)) as DraftExercise[];
+const refused = () => expect(ui.toasts.at(-1)).toMatchObject({ text: "Not undone: the workout has changed since.", error: true });
 
 beforeAll(() => {
   vi.stubGlobal("window", globalThis);
@@ -44,6 +47,55 @@ describe("Undo after a change to the workout", () => {
     removeSet("squat", 2);
     undo.run();
     expect([sets("squat").length, sets("row").length]).toEqual([2, 1]);
-    expect(ui.toasts.at(-1)).toMatchObject({ text: "Not undone: the workout has changed since.", error: true });
+    refused();
+  });
+
+  it("keeps the tick on set 2 after Taken to failure made it like set 3", () => {
+    active().exercises = [lift("bench", 3)];
+    sets("bench")[2].rir = 0;
+    const before = copy();
+    setValue("bench", 1, "rir", 0);
+    const undo = undoTo(before);
+    toggleDone("bench", 1, at(5));
+    undo.run();
+    expect(sets("bench").map((each) => [each.rir, !!each.doneAt])).toEqual([[null, false], [null, true], [0, false]]);
+  });
+
+  it("changes nothing, and says so, when a newer change has its own Undo", () => {
+    // Taken to failure on set 2, then a ghost's Drop set of set 1 moves set 3 up: equal sets, so only the order tells.
+    active().exercises = [lift("bench", 3)];
+    sets("bench")[2].rir = 0;
+    const before = copy();
+    setValue("bench", 1, "rir", 0);
+    const undo = undoTo(before);
+    const next = copy();
+    const [drop] = next[0].sets.splice(2, 1);
+    next[0].sets.splice(1, 0, { ...drop, type: "drop" });
+    undoTo(setExercises(next));
+    undo.run();
+    expect(sets("bench").map((each) => [each.type, each.rir])).toEqual([["working", null], ["drop", 0], ["working", 0]]);
+    refused();
+  });
+
+  it("changes nothing, and says so, when a block's clock that a removed exercise handed on was started since", () => {
+    active().exercises = [lift("a", 1), { ...lift("b", 1), superset: true }];
+    setBlockFormat("a", "amrap");
+    const before = copy();
+    removeExercise("a");
+    const undo = undoTo(before);
+    startClock("b", at(5));
+    undo.run();
+    expect(active().exercises.map((each) => [each.key, each.timed?.startedAt])).toEqual([["b", at(5).toISOString()]]);
+    refused();
+  });
+
+  it("takes away a set added and keeps a weight picked since on the others", () => {
+    active().exercises = [lift("bench", 2)];
+    const before = copy();
+    addSet("bench");
+    const undo = undoTo(before);
+    pickValue("bench", 0, "kg", 105, 100);
+    undo.run();
+    expect(sets("bench").map((each) => each.kg)).toEqual([105, 105]);
   });
 });

@@ -1,70 +1,85 @@
 // Undo for a change to a workout's exercises made by a ghost, a tool's drop or a move (README, *Logging a workout* →
 // *Ghosts*). Sets carry no id, so Undo puts back the list from before the change, and carries onto it what was done
-// between the change and the Undo: a set ticked off, a number picked, a rest set.
+// between the change and the Undo: a set ticked off, a number picked, a rest set, a clock started.
 import type { DraftExercise, DraftSet } from "./workout";
 
 /**
  * `before` the change, with what changed from `after` (just after it) to `now` carried onto the same exercises and
- * sets. Null when that would lose something: exercises or sets were added, removed or moved since, or what changed
- * since is on an exercise or a set the change made or moved.
+ * sets. Null when that can't be done safely: exercises or sets were added, removed or moved since; something the
+ * change changed was changed again since; a set the change made was ticked off since (or, on an exercise it made, its
+ * clock started); or a set changed since can't be told from another with different numbers.
  */
 export function undoKeeping(before: readonly DraftExercise[], after: readonly DraftExercise[], now: readonly DraftExercise[]): DraftExercise[] | null {
-  const shape = (list: readonly DraftExercise[]) => list.map((each) => `${each.key}:${each.sets.length}`).join();
-  if (shape(now) !== shape(after)) return null;
+  if (now.map((each) => each.key).join() !== after.map((each) => each.key).join()) return null;
   const back = JSON.parse(JSON.stringify(before)) as DraftExercise[];
   for (const [n, mine] of now.entries()) {
     const was = after[n];
-    const into = back.find((each) => each.key === mine.key);
+    if (!unmoved(was.sets.map(canon), mine.sets.map(canon))) return null;
     const own = changed(was, mine).filter((field) => field !== "sets");
     const sets = mine.sets.map((set, at) => changed(was.sets[at], set));
-    if (!own.length && sets.every((fields) => !fields.length)) continue;
-    if (!into) return null;
-    for (const field of own) put(into, field, mine);
-    const same = matchSets(into.sets, was.sets);
+    const original = before.find((each) => each.key === mine.key);
+    const into = back.find((each) => each.key === mine.key);
+    if (!original || !into) {
+      // An exercise the change made goes with it, and the numbers picked on it since with it, but not a tick or a clock.
+      if (own.includes("timed") || sets.some((fields) => fields.includes("doneAt"))) return null;
+      continue;
+    }
+    if (!carry(into, mine, own, changed(original, was))) return null;
+    const same = matchSets(original.sets, was.sets);
     for (const [at, fields] of sets.entries()) {
-      if (!fields.length) continue;
       const to = same[at];
-      if (to == null) return null;
-      for (const field of fields) put(into.sets[to], field, mine.sets[at]);
+      if (!fields.length) continue;
+      if (to === "unsure") return null;
+      if (to === "new") {
+        // A set the change made goes with it: numbers picked on it since go too, a tick can't.
+        if (fields.includes("doneAt")) return null;
+        continue;
+      }
+      if (!carry(into.sets[to], mine.sets[at], fields, changed(original.sets[to], was.sets[at]))) return null;
     }
   }
   return back;
 }
 
+/** Copies the fields changed since onto `into`; false when the change itself changed one of them too. */
+function carry(into: object, from: object, since: readonly string[], byChange: readonly string[]): boolean {
+  if (since.some((field) => byChange.includes(field))) return false;
+  for (const field of since) put(into, field, from);
+  return true;
+}
+
 /**
- * For each set of `after`, the set of `before` it is (its index), or null for one the change made. Sets the change
- * left alone are matched in order, each to the earliest it can be; a set changed where it is (its type, its RIR) to
- * the one in its place; a set moved to the same set elsewhere.
+ * For each set of `after`, the set of `before` it is (its index), "new" for one the change made, or "unsure" when it
+ * could be either of two sets with different numbers. A change that edited one set where it is (its type, its RIR) is
+ * matched in place: no change edits two. Otherwise sets are matched by their numbers.
  */
-function matchSets(before: readonly DraftSet[], after: readonly DraftSet[]): (number | null)[] {
+function matchSets(before: readonly DraftSet[], after: readonly DraftSet[]): (number | "new" | "unsure")[] {
   const a = before.map(canon);
   const b = after.map(canon);
-  const longest = Array.from({ length: a.length + 1 }, () => new Array<number>(b.length + 1).fill(0));
-  for (let i = a.length - 1; i >= 0; i--) {
-    for (let j = b.length - 1; j >= 0; j--) longest[i][j] = a[i] === b[j] ? longest[i + 1][j + 1] + 1 : Math.max(longest[i + 1][j], longest[i][j + 1]);
-  }
+  if (a.length === b.length && a.filter((set, at) => set !== b[at]).length <= 1) return b.map((_, at) => at);
+  const first = byNumbers(a, b, true);
+  const last = byNumbers(a, b, false);
+  return first.map((i, j) => {
+    const k = last[j];
+    if (i == null && k == null) return "new";
+    return i == null || k == null || a[i] !== a[k] ? "unsure" : i;
+  });
+}
+
+/**
+ * Sets with the same numbers matched in order, then the ones moved. Where two orders keep as many the same, `early`
+ * passes over a set of `a` first, else one of `b`, so a set the two match differently is one it can't be sure of.
+ */
+function byNumbers(a: readonly string[], b: readonly string[], early: boolean): (number | null)[] {
+  const longest = longestTable(a, b);
   const match: (number | null)[] = b.map(() => null);
   const used = new Set<number>();
-  const pairs: [number, number][] = [[-1, -1]];
   for (let i = 0, j = 0; i < a.length && j < b.length; ) {
     if (a[i] === b[j]) {
-      pairs.push([i, j]);
-      match[j] = i;
+      match[j++] = i;
       used.add(i++);
-      j++;
-    } else if (longest[i + 1][j] >= longest[i][j + 1]) i++;
+    } else if (longest[i + 1][j] > longest[i][j + 1] || (early && longest[i + 1][j] === longest[i][j + 1])) i++;
     else j++;
-  }
-  pairs.push([a.length, b.length]);
-  // Between two matched sets, as many on each side: changed where they are.
-  for (let k = 1; k < pairs.length; k++) {
-    const [i0, j0] = pairs[k - 1];
-    const [i1, j1] = pairs[k];
-    if (i1 - i0 !== j1 - j0) continue;
-    for (let d = 1; i0 + d < i1; d++) {
-      match[j0 + d] = i0 + d;
-      used.add(i0 + d);
-    }
   }
   b.forEach((set, j) => {
     if (match[j] != null) return;
@@ -74,6 +89,23 @@ function matchSets(before: readonly DraftSet[], after: readonly DraftSet[]): (nu
     used.add(i);
   });
   return match;
+}
+
+/**
+ * Whether `b` is `a` with no set moved: as many, and no reordering keeps more of them the same. Sets with the same
+ * numbers can't tell a move from a change in place, so those read as in place.
+ */
+function unmoved(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === b.length && longestTable(a, b)[0][0] === a.filter((set, at) => set === b[at]).length;
+}
+
+/** `[i][j]`: how many sets of `a` from i and `b` from j can be the same in order (the longest common subsequence). */
+function longestTable(a: readonly string[], b: readonly string[]): number[][] {
+  const longest = Array.from({ length: a.length + 1 }, () => new Array<number>(b.length + 1).fill(0));
+  for (let i = a.length - 1; i >= 0; i--) {
+    for (let j = b.length - 1; j >= 0; j--) longest[i][j] = a[i] === b[j] ? longest[i + 1][j + 1] + 1 : Math.max(longest[i + 1][j], longest[i][j + 1]);
+  }
+  return longest;
 }
 
 /** JSON with each object's keys in order, so two copies of a value read the same however they were built. */

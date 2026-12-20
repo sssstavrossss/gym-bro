@@ -865,13 +865,17 @@ export function setExercises(exercises: DraftExercise[]): DraftExercise[] {
   return before;
 }
 
+/** How many Undos `undoTo` has made. Only the newest can run: an older one can't tell where a newer change put its sets. */
+let undosMade = 0;
+
 /**
  * Undo for a change just made to the exercises (a ghost, a tool's drop, a move): back to `before`, keeping what was
- * done between the change and the Undo, a tick or a number picked (lib/undoKeeping.ts). When that would lose
- * something, it says so and changes nothing. Made right after the change, which it keeps a copy of.
+ * done between the change and the Undo, a tick or a number picked (lib/undoKeeping.ts). When that isn't safe, or a
+ * newer change has its own Undo, it says so and changes nothing. Made right after the change, which it keeps a copy of.
  */
 export function undoTo(before: readonly DraftExercise[]): ToastAction {
   const made = editing();
+  const mine = ++undosMade;
   const clone = (list: readonly DraftExercise[]) => JSON.parse(JSON.stringify(list)) as DraftExercise[];
   const was = clone(before);
   const after = clone(made?.exercises ?? []);
@@ -880,7 +884,7 @@ export function undoTo(before: readonly DraftExercise[]): ToastAction {
     run: () => {
       flushDock();
       const active = editing();
-      const back = active && active.id === made?.id ? undoKeeping(was, after, active.exercises) : null;
+      const back = mine === undosMade && active && active.id === made?.id ? undoKeeping(was, after, active.exercises) : null;
       if (back) setExercises(back);
       else toastError("Not undone: the workout has changed since.");
     },
