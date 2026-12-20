@@ -435,11 +435,12 @@ export async function loadDay(date: string): Promise<void> {
     const setupDate = week?.setupDate ?? viewed.setupDate;
     const today = week?.today || clientToday;
     const day = asked > lastPlanDate(today) ? lastPlanDate(today) : setupDate && asked < setupDate ? setupDate : asked;
-    // An answer heard while the targets and the day's status were on their way may be missing from the list.
-    let fetched = await fetchDay(day, zone);
-    while (gen === viewGeneration && outdated(fetched.list)) fetched = await fetchDay(day, zone);
+    // A change heard, or a newer list kept, while the targets and the day's status were on their way: only the list is asked again.
+    const fetched = await fetchDay(day, zone);
+    let { list } = fetched;
+    while (gen === viewGeneration && outdated(list)) list = await dayList(day);
     if (gen !== viewGeneration) return;
-    const { snap } = fetched;
+    const snap = { ...fetched.snap, date: list.localDate, entries: list.entries.map(fromResponse) };
     viewed.setupDate = setupDate;
     viewed.today = today;
     if (week) viewed.loggedDates = week.loggedDates;

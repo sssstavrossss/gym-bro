@@ -161,3 +161,27 @@ it("a list is out of date once a change of its day is heard or a later list is k
   const later = await dayList("2026-12-21");
   expect([outdated(tomorrow), outdated(later)]).toEqual([true, false]);
 });
+
+it("a kept list read without a server is out of date once a list asked before the read is kept", async () => {
+  const { dayList, outdated } = await freshModule();
+  server.rows = [row("egg")];
+  await dayList(DAY);
+  let releaseAsked = () => {};
+  const held = new Promise<void>((resolve) => { releaseAsked = resolve; });
+  listed.mockImplementationOnce(async (date: string) => {
+    const entries = structuredClone(server.rows.filter((entry) => entry.localDate === date));
+    await held;
+    return listOf(date, entries);
+  });
+  // Another device logs a toast; a list asked now has it, and its answer is slow.
+  server.rows.push(row("toast"));
+  const asked = dayList(DAY);
+  server.down = true;
+  const read = await dayList(DAY);
+  expect([read.entries.map((entry) => entry.idempotencyKey), outdated(read)]).toEqual([["egg"], false]);
+
+  releaseAsked();
+  await asked;
+  expect(outdated(read)).toBe(true);
+  expect(outdated(await dayList(DAY))).toBe(false);
+});

@@ -55,6 +55,26 @@ vi.mock("../src/api", async (importOriginal) => ({
   ...api,
 }));
 
+/** When set, the next read of a kept answer waits for this promise before it returns. */
+const recall = vi.hoisted(() => ({ hold: null as null | Promise<void> }));
+
+vi.mock("../src/offline/cache", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../src/offline/cache")>();
+  async function held<T>(path: string, hold: Promise<void>): Promise<T | null> {
+    const kept = await actual.recallAnswer<T>(path);
+    await hold;
+    return kept;
+  }
+  return {
+    ...actual,
+    recallAnswer: <T>(path: string) => {
+      const hold = recall.hold;
+      recall.hold = null;
+      return hold ? held<T>(path, hold) : actual.recallAnswer<T>(path);
+    },
+  };
+});
+
 const { ApiError, ServerUnreachable } = await import("../src/api");
 const { addDays, todayIso } = await import("../src/lib/dates");
 const { catchUp, copySelected, findEntry, forgetDays, loadDay, loadToday, log, moveSelected, rememberEntries, removeEntries, saveQuickAdd, sendQueue, undoMove, updateFoodAmount, updateQuickAdd, viewed } = await import("../src/state/log");
@@ -287,6 +307,7 @@ beforeEach(() => {
   boot.accountId = ACCOUNT;
   fake.down = false;
   fake.after = null;
+  recall.hold = null;
   serve();
   log.date = today;
 });
@@ -1737,6 +1758,25 @@ it("late-list (#383): an entry deleted online stays off the day when a day list 
   expect(keys()).toEqual([]);
 });
 
+/** The next read of a kept answer waits, after reading, until the returned function runs. */
+function holdNextRead(): () => void {
+  let release = () => {};
+  recall.hold = new Promise<void>((resolve) => { release = resolve; });
+  return release;
+}
+
+/** The next day's targets wait until the returned function runs. */
+function holdNextTargets(): () => void {
+  const targets = api.getTargets.getMockImplementation()!;
+  let release = () => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  api.getTargets.mockImplementationOnce(async (date: string) => {
+    await held;
+    return targets(date);
+  });
+  return release;
+}
+
 const whileTargetsWait = [
   ["deleted", () => removeEntries([shown("egg")]), () => [[], []]],
   ["edited", () => updateQuickAdd("id-egg", quick(120)), () => [[120], [120]]],
@@ -1747,13 +1787,7 @@ for (const [what, change, expected] of whileTargetsWait) {
     fake.rows.set("id-egg", seedRow("egg"));
     await loadDay(today);
     await loadToday();
-    const targets = api.getTargets.getMockImplementation()!;
-    let releaseTargets = () => {};
-    const targetsHeld = new Promise<void>((resolve) => { releaseTargets = resolve; });
-    api.getTargets.mockImplementationOnce(async (date: string) => {
-      await targetsHeld;
-      return targets(date);
-    });
+    const releaseTargets = holdNextTargets();
     const load = loadDay(today);
     await settled(); // the day's list has landed and is kept; its targets are still on their way
     await change();
@@ -1764,6 +1798,70 @@ for (const [what, change, expected] of whileTargetsWait) {
     expect([kcal(viewed.entries), kcal(log.entries)]).toEqual(expected());
   });
 }
+
+it("late-list (#383): a day read from its kept list without a server doesn't replace a newer list that landed while its targets were on their way", async () => {
+  fake.rows.set("id-egg", seedRow("egg"));
+  await loadDay(today);
+  await loadToday();
+  connection.offline = true;
+  await saveQuickAdd(input("shake"));
+  connection.offline = false;
+  loseNext("add");
+  await sendQueue(); // the server makes shake; the answer is lost, so the add stays queued
+  expect(onServer("shake")).toBe(true);
+  backOnline();
+
+  // Today's list reaches the server first; its answer is slow.
+  const list = api.listLogEntries.getMockImplementation()!;
+  let releaseList = () => {};
+  const listHeld = new Promise<void>((resolve) => { releaseList = resolve; });
+  api.listLogEntries.mockImplementationOnce(async (date: string) => {
+    const answer = await list(date);
+    await listHeld;
+    return answer;
+  });
+  // The open day's list, asked after it, can't reach the server.
+  api.listLogEntries.mockImplementationOnce(async () => {
+    connection.offline = true;
+    throw new ServerUnreachable();
+  });
+  const releaseTargets = holdNextTargets();
+  const todayLoad = loadToday();
+  const dayLoad = loadDay(today);
+  await settled(); // the open day has read its kept list (egg only) and waits for its targets
+  releaseList();
+  await todayLoad; // Today's list has shake, and answers the queued add
+  expect(outbox.ops).toEqual([]);
+  releaseTargets();
+  await dayLoad;
+
+  expect({ day: viewedKeys(), today: keys() }).toEqual({ day: ["egg", "shake"], today: ["egg", "shake"] });
+});
+
+it("late-list (#383): Today read from its kept list without a server isn't shown when a newer list lands during the read", async () => {
+  fake.rows.set("id-egg", seedRow("egg"));
+  await loadDay(today);
+  await loadToday();
+  connection.offline = true;
+  await saveQuickAdd(input("shake"));
+  connection.offline = false;
+  loseNext("add");
+  await sendQueue(); // the server makes shake; the answer is lost, so the add stays queued
+  backOnline();
+
+  api.listLogEntries.mockImplementationOnce(async () => {
+    throw new ServerUnreachable();
+  });
+  const releaseRead = holdNextRead();
+  const todayLoad = loadToday();
+  await settled(); // Today is reading its kept list (egg only)
+  await loadDay(today); // the open day's list has shake, and answers the queued add
+  expect(outbox.ops).toEqual([]);
+  releaseRead();
+  await todayLoad;
+
+  expect(keys()).toEqual(["egg", "shake"]);
+});
 
 it("copy-undo (#385): Undo of a deleted queued copy edited to 3 pieces keeps 3 pieces' numbers when the original is saved in grams since", async () => {
   fake.rows.set("id-fillet", fillet("fillet"));
