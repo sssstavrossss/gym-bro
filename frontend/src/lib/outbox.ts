@@ -41,12 +41,12 @@ export type Shown = Pick<LogEntryResponse, "source" | "name" | "amount" | "unit"
 /**
  * The edit that sets an entry the server made (`made`) to what a row shows, in a form the server
  * takes: a quick add's numbers, otherwise the amount in its unit, or the weight in grams when the
- * units differ, since the server keeps a count unit only while it is unchanged. Null when they match.
+ * units differ, even at the same weight, since the server keeps a count unit only while it is unchanged
+ * and the row then reads grams. Null when they match.
  */
 export function backToShown(shown: Shown, made: Shown): LogPatchBody | null {
   const edit: LogPatchBody = made.time === shown.time ? {} : { time: shown.time };
   const sameUnit = made.unit.toLowerCase() === shown.unit.toLowerCase();
-  const inGrams = shown.unit.toLowerCase() === "g";
   if (shown.source === "quick") {
     if (made.name !== shown.name) edit.name = shown.name;
     if (made.kcal !== shown.kcal) edit.kcal = shown.kcal;
@@ -55,7 +55,7 @@ export function backToShown(shown: Shown, made: Shown): LogPatchBody | null {
     if (made.carbs !== shown.carbs) edit.carbs = shown.carbs;
   } else if (sameUnit) {
     if (made.amount !== shown.amount) Object.assign(edit, { amount: shown.amount, unit: shown.unit });
-  } else if (shown.grams && made.grams && (made.grams !== shown.grams || inGrams)) {
+  } else if (shown.grams && made.grams) {
     Object.assign(edit, { amount: shown.grams, unit: "g" });
   }
   return Object.keys(edit).length ? edit : null;

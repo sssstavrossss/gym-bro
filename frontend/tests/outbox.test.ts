@@ -188,11 +188,11 @@ describe("outbox queue", () => {
     expect(backToShown(shown, made("s9"))).toBeNull();
     expect(backToShown(shown, made("s9", { time: "09:30" }))).toEqual({ time: "08:00" });
     const pieces: Shown = { ...shown, amount: 2, unit: "piece", grams: 120, kcal: 240 };
-    // The same unit scales; another unit goes back in grams, since the server keeps a count unit only while it is unchanged.
+    // The same unit scales; another unit goes back in grams, even at the same weight, since the server keeps a count unit only while it is unchanged.
     expect(backToShown(pieces, made("s9", { amount: 3, unit: "piece", grams: 180 }))).toEqual({ amount: 2, unit: "piece" });
     expect(backToShown(pieces, made("s9", { amount: 180, unit: "g", grams: 180 }))).toEqual({ amount: 120, unit: "g" });
     expect(backToShown(pieces, made("s9", { amount: 1, unit: "serving", grams: 150 }))).toEqual({ amount: 120, unit: "g" });
-    expect(backToShown(pieces, made("s9", { amount: 120, unit: "g", grams: 120 }))).toBeNull();
+    expect(backToShown(pieces, made("s9", { amount: 120, unit: "g", grams: 120 }))).toEqual({ amount: 120, unit: "g" });
     expect(backToShown({ ...pieces, amount: 120, unit: "g" }, made("s9", pieces))).toEqual({ amount: 120, unit: "g" });
     expect(backToShown({ ...shown, amount: 250, unit: "ml", grams: null }, made("s9", { amount: 1, unit: "serving", grams: null }))).toBeNull();
     const quick: Shown = { ...shown, source: "quick", name: "Pear", amount: 1, unit: "serving", grams: null, kcal: 90 };
