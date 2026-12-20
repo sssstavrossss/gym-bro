@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ExerciseMeasure } from "../src/lib/exercises";
-import { exerciseNumbers, ghostFolds, ghostsOf, timelineGhosts, type Ghost, type GhostContext, type GhostItem } from "../src/lib/timelineGhosts";
+import { exerciseNumbers, ghostFolds, ghostsOf, timelineGhosts, type Ghost, type GhostContext, type GhostHeld, type GhostItem } from "../src/lib/timelineGhosts";
+import { newTimed } from "../src/lib/timed";
 import { emptySet, pausedFor, resumeAt, workoutStatus, type DraftExercise, type DraftSet, type DraftWorkout } from "../src/lib/workout";
 
 const todo = (kg: number | null = null, reps: number | null = null, type: DraftSet["type"] = "working"): DraftSet => ({ ...emptySet(type), kg, reps });
@@ -84,6 +85,44 @@ describe("a set held with its drop sets (#413)", () => {
   it("can't be made a warm-up too: a drop set never follows a warm-up", () => {
     expect(ghostsOf(held([todo(40, 10, "warmup"), todo(60, 10), todo(48, 10, "drop"), todo(60, 10)], 1)).has("warmup")).toBe(false);
     expect(byId(held([todo(40, 10, "warmup"), todo(60, 10), todo(60, 10)], 1), "warmup").label).toBe("Make it a warm-up too");
+  });
+});
+
+describe("a block on a clock (#414)", () => {
+  // An EMOM of Military Press and Pulldown: only the press, the run's first, carries `timed`.
+  const emom = () => [
+    ex("press", [todo(40, 10), todo(40, 10)], { timed: newTimed("emom") }),
+    ex("pull", [todo(50, 10), todo(50, 10)], { superset: true }),
+  ];
+  const ids = (held: GhostHeld) => [...ghostsOf(timelineGhosts(emom(), held, context)).keys()];
+
+  it("its second exercise's set gets no warm-up, drop or failure, like the first's", () => {
+    expect(ids({ kind: "set", key: "pull", index: 1 })).toEqual(["copy", "numbers", "delete"]);
+    expect(ids({ kind: "set", key: "press", index: 1 })).toEqual(["copy", "numbers", "delete"]);
+  });
+
+  it("the Warm-up, Drop and Failure tools put nothing on any of its exercises", () => {
+    for (const tool of ["warmup", "drop", "failure"] as const) expect(ids({ kind: "tool", tool })).toEqual([]);
+  });
+
+  it("its second exercise's ⋯ has no warm-ups and no rest of its own", () => {
+    const own = ids({ kind: "exercise", key: "pull" });
+    expect(own).not.toContain("add-warmups");
+    expect(own).not.toContain("rest");
+  });
+
+  it("so no ghost adds a drop or warm-up set, which would throw off its rounds", () => {
+    const held: GhostHeld[] = [
+      ...(["warmup", "drop", "failure", "set"] as const).map((tool) => ({ kind: "tool" as const, tool })),
+      { kind: "set", key: "pull", index: 0 }, { kind: "set", key: "pull", index: 1 }, { kind: "exercise", key: "pull" },
+    ];
+    for (const each of held) {
+      for (const ghost of all(timelineGhosts(emom(), each, context))) {
+        if (ghost.action.do !== "take") continue;
+        const run = ghost.action.exercises.filter((exercise) => exercise.key === "press" || exercise.key === "pull");
+        expect(run.flatMap((exercise) => exercise.sets.map((set) => set.type)).filter((type) => type !== "working")).toEqual([]);
+      }
+    }
   });
 });
 

@@ -143,9 +143,11 @@ class Builder {
   private nameOf = (exercise: DraftExercise) => this.context.nameOf(exercise.exerciseId);
   /** "Barbell Bench Press", for a join's label, which names every exercise it joins. */
   private shortOf = (exercise: DraftExercise) => shortExercise(this.nameOf(exercise));
-  private weights = (exercise: DraftExercise) => this.context.measureOf(exercise.exerciseId) === "weight_reps" && !exercise.timed;
+  /** On a clock: only a run's first exercise carries `timed`, so the others ask it (#414). */
+  private clocked = (exercise: DraftExercise) => !!this.runs.find((run) => run.includes(exercise))?.[0].timed;
+  private weights = (exercise: DraftExercise) => this.context.measureOf(exercise.exerciseId) === "weight_reps" && !this.clocked(exercise);
   /** Pull-ups, dips: reps with no weight, still taken to a RIR. */
-  private bodyweight = (exercise: DraftExercise) => this.context.measureOf(exercise.exerciseId) === "reps" && !exercise.timed;
+  private bodyweight = (exercise: DraftExercise) => this.context.measureOf(exercise.exerciseId) === "reps" && !this.clocked(exercise);
 
   private runHead(run: DraftExercise[], held = false): GhostItem[] {
     return run.length > 1 ? [{ kind: "run", id: `run:${run[0].key}`, names: run.length > 2 ? "Circuit" : "Superset", held }] : [];
@@ -311,7 +313,7 @@ class Builder {
       out.push({ id: "add-warmups", tone: "act", icon: "flame", label: "Warm-up sets before it", action: { do: "warmups", key }, focus: own });
     }
     if (run.length > 1 && run[0].key !== key) out.push({ id: "split", tone: "act", icon: "link", label: `Split from ${this.nameOf(run[run.indexOf(exercise) - 1])}`, action: { do: "superset", key }, focus: own });
-    if (!exercise.timed) out.push({ id: "rest", tone: "act", icon: "timer", label: `${run.length > 1 ? "Rest between rounds" : "Rest between sets"} · ${this.context.restOf(exercise)}`, action: { do: "rest", key }, focus: own });
+    if (!run[0].timed) out.push({ id: "rest", tone: "act", icon: "timer", label: `${run.length > 1 ? "Rest between rounds" : "Rest between sets"} · ${this.context.restOf(exercise)}`, action: { do: "rest", key }, focus: own });
     out.push({ id: "swap", tone: "act", icon: "swap", label: "Swap for another exercise", action: { do: "swap", key }, focus: own });
     const ease = this.context.easeOf?.(exercise);
     if (ease) {
