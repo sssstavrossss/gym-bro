@@ -89,7 +89,7 @@ export function serverIdOf(id: string): string {
 /** A day's rows came back: their server ids are kept, and adds the server already has (an answer lost, or still on its way) are answered. */
 export function settleOps(rows: readonly (QueuedRow & Shown)[]): void {
   for (const row of rows) serverIds.set(localId(row.idempotencyKey), row.id);
-  const answered = rows.filter((row) => outbox.ops.some((op) => isCreate(op) && op.key === row.idempotencyKey));
+  const answered = rows.filter((row) => outbox.ops.some((op) => opEntryId(op) === localId(row.idempotencyKey)));
   if (answered.length) setOps(settle(outbox.ops, answered));
 }
 

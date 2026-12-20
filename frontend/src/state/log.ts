@@ -778,7 +778,7 @@ function queueCopies(entries: LogEntry[], localDate: string, keys: Record<string
   const queued: LogEntry[] = [];
   let ops = outbox.ops;
   for (const entry of entries) {
-    const key = keys[entry.id] ?? crypto.randomUUID();
+    const key = keys[entry.id];
     const copy: LogEntry = { ...entry, id: localId(key), idempotencyKey: key, localDate, timeZone: zone, queued: "waiting", queuedNote: undefined };
     // A day load during the lost call already brought this copy, as in queueAdd.
     const known = serverIdOf(copy.id);
@@ -801,15 +801,20 @@ function queueCopies(entries: LogEntry[], localDate: string, keys: Record<string
 export async function copySelected(
   entries: LogEntry[],
   localDate: string,
-  keys: Record<string, string>,
+  shownKeys: Record<string, string>,
 ): Promise<{ ok: true; copies: LogEntry[] } | { ok: false; message: string }> {
+  // One key per entry for every try. A sheet opened before an add was answered keyed the row by its local id.
+  const keys = Object.fromEntries(entries.map((entry) => [
+    entry.id,
+    shownKeys[entry.id] ?? shownKeys[localId(entry.idempotencyKey)] ?? crypto.randomUUID(),
+  ]));
   // The server can't copy an entry it doesn't have yet.
   if (queueing() || entries.some((entry) => isLocalId(serverIdOf(entry.id)))) return queueCopies(entries, localDate, keys);
   try {
     const saved = await copyLogEntries({
       localDate,
       timeZone: deviceTimeZone(),
-      items: entries.map((entry) => ({ id: serverIdOf(entry.id), idempotencyKey: keys[entry.id] ?? crypto.randomUUID() })),
+      items: entries.map((entry) => ({ id: serverIdOf(entry.id), idempotencyKey: keys[entry.id] })),
     });
     const copies = saved.entries.filter((row) => !row.deletedAt).map(fromResponse);
     for (const entry of copies) place(entry);
@@ -871,11 +876,14 @@ export async function undoMove(move: Move): Promise<void> {
 function followServerIds(): void {
   const follow = (id: string | null) => (id === null ? null : serverIdOf(id));
   const moved = (ids: readonly (string | null)[]) => ids.some((id) => follow(id) !== id);
-  if (moved(log.entries.map((row) => row.id))) log.entries = log.entries.map(followed);
-  if (moved(viewed.entries.map((row) => row.id))) viewed.entries = viewed.entries.map(followed);
-  for (const day of dayCache.values()) day.entries = day.entries.map(followed);
+  // The queue may hold changes of a renamed row, as a copy's set-back: they show again under its server id.
+  const renamed = (rows: LogEntry[], date: string) => (moved(rows.map((row) => row.id)) ? withQueue(rows.map(followed), date) : rows);
+  log.entries = renamed(log.entries, log.date);
+  viewed.entries = renamed(viewed.entries, viewed.date);
+  for (const day of dayCache.values()) day.entries = renamed(day.entries, day.date);
   ui.editEntryId = follow(ui.editEntryId);
   if (moved(ui.selected)) ui.selected = ui.selected.map(serverIdOf);
+  if (moved(ui.groupEntryIds)) ui.groupEntryIds = ui.groupEntryIds.map(serverIdOf);
   ui.anchor = follow(ui.anchor);
   const pick = ui.addedPick;
   if (moved([...pick.selected, pick.anchor])) ui.addedPick = { ...pick, selected: pick.selected.map(serverIdOf), anchor: follow(pick.anchor) };

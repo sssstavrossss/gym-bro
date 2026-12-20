@@ -59,7 +59,7 @@ vi.mock("../src/api", async (importOriginal) => ({
 
 const { ApiError, ServerUnreachable } = await import("../src/api");
 const { addDays, todayIso } = await import("../src/lib/dates");
-const { catchUp, copySelected, forgetDays, loadDay, loadToday, log, moveSelected, removeEntries, saveQuickAdd, sendQueue, undoMove, updateFoodAmount, updateQuickAdd, viewed } = await import("../src/state/log");
+const { catchUp, copySelected, findEntry, forgetDays, loadDay, loadToday, log, moveSelected, removeEntries, saveQuickAdd, sendQueue, undoMove, updateFoodAmount, updateQuickAdd, viewed } = await import("../src/state/log");
 const { connection } = await import("../src/state/connection");
 const { outbox, setOps, useOutboxAccount } = await import("../src/state/outbox");
 const { ui, clearToasts } = await import("../src/ui");
@@ -307,6 +307,7 @@ afterEach(async () => {
   viewed.entries = [];
   ui.editEntryId = null;
   ui.selected = [];
+  ui.groupEntryIds = [];
   connection.offline = false;
   clearToasts();
   vi.clearAllMocks();
@@ -1201,6 +1202,7 @@ function scaleLikeTheServer() {
       row.grams = measure(body.unit) ? body.amount : row.grams! * factor;
     }
     Object.assign(row, body);
+    await fake.after?.("patch");
     return structuredClone(row);
   });
 }
@@ -1522,7 +1524,7 @@ it("stale-local-id (#389): a day kept from before an add was answered shows the 
 });
 
 for (const [how, load] of [["Today's load", () => loadToday()], ["the open day's load", () => loadDay(today)]] as const) {
-  it(`stale-local-id (#389): an open sheet and a selection follow an add ${how} answered`, async () => {
+  it(`stale-local-id (#389): an open sheet, a selection and a group follow an add ${how} answered`, async () => {
     connection.offline = true;
     await saveQuickAdd(input("shake"));
     connection.offline = false;
@@ -1531,11 +1533,60 @@ for (const [how, load] of [["Today's load", () => loadToday()], ["the open day's
     backOnline();
     ui.editEntryId = shown("shake").id;
     ui.selected = [shown("shake").id];
+    ui.groupEntryIds = [shown("shake").id];
     await load();
 
-    expect({ sheet: ui.editEntryId, selected: ui.selected }).toEqual({ sheet: "id-shake", selected: ["id-shake"] });
+    expect({ sheet: ui.editEntryId, selected: ui.selected, group: ui.groupEntryIds }).toEqual({ sheet: "id-shake", selected: ["id-shake"], group: ["id-shake"] });
   });
 }
+
+/** The copies on the server for a date, by key, deleted ones left out. */
+function copiesOn(date: string): string[] {
+  return [...fake.rows.values()].filter((row) => row.localDate === date && !row.deletedAt).map((row) => row.idempotencyKey ?? "");
+}
+
+for (const [when, beforeReload] of [["before the day reloads", true], ["after the day reloads", false]] as const) {
+  it(`stale-local-id (#389): Copy to from a sheet opened before the add was answered makes one copy when its answer is lost ${when}`, async () => {
+    connection.offline = true;
+    await saveQuickAdd(input("shake"));
+    // The sheet makes its keys on open, one per row it shows, by the row's id then.
+    ui.selected = [shown("shake").id];
+    const sheetKeys = { [shown("shake").id]: "again" };
+    backOnline();
+    const release = holdNext("list");
+    const sending = sendQueue();
+    if (beforeReload) await vi.waitFor(() => expect(api.listLogEntries).toHaveBeenCalled());
+    else {
+      release();
+      await sending;
+    }
+    // Its Copy takes the rows it shows now.
+    const rows = ui.selected.map(findEntry).filter((entry) => entry !== null);
+    expect(rows.map((row) => row.id)).toEqual(["id-shake"]);
+    loseNext("copy");
+    const copied = await copySelected(rows, addDays(today, 1), sheetKeys);
+    release();
+    await sending;
+    backOnline();
+    await sendQueue();
+    await settled();
+
+    expect(copied.ok).toBe(true);
+    expect(copiesOn(addDays(today, 1))).toEqual(["again"]);
+  });
+}
+
+it("stale-local-id (#389): an edit queued under a local id by an older version, its add long answered, goes once a day load brings the entry", async () => {
+  fake.rows.set("id-shake", seedRow("shake"));
+  const { deletedAt: _deletedAt, ...row } = seedRow("shake");
+  const left = { ...row, id: "local:shake", idempotencyKey: "shake", kcal: 120, queued: "waiting" as const };
+  setOps([{ kind: "patch", id: "local:shake", body: { kcal: 120 }, entry: left }]);
+  await loadToday();
+  await sendQueue();
+  await settled();
+
+  expect({ ops: outbox.ops, kcal: fake.rows.get("id-shake")?.kcal, rows: keys() }).toEqual({ ops: [], kcal: 120, rows: ["shake"] });
+});
 
 /** The next day list reaches the server now, but its answer waits until the returned function runs. */
 function slowNextList(then: (call: Call) => Promise<void>): () => void {
@@ -1775,5 +1826,35 @@ for (const [how, save] of originalSaves) {
 
     expect(fake.rows.get("id-c3")).toMatchObject({ kcal: 360, deletedAt: null });
     expect(unsaved()).toEqual([]);
+  });
+}
+
+for (const [where, rows, dayOpen] of [["Today", () => log.entries, false], ["the open day", () => viewed.entries, true]] as const) {
+  it(`stale-local-id (#389): a restored copy a send answered reads grams under its server id on ${where} before the day reloads, so an edit then is kept`, async () => {
+    if (dayOpen) await loadDay(today);
+    await restoreCopyAfterGrams();
+    backOnline();
+    // The copy's set-back (after the original's save) and the send's reload of the days are on their way.
+    const hold = gates();
+    const setBack = hold("patch", 2);
+    const lists = [hold("list", 1), hold("list", 2)];
+    const sending = sendQueue();
+    const copy = () => rows().find((entry) => entry.idempotencyKey === "c1");
+    await vi.waitFor(() => expect(copy()?.id).toBe("id-c1"));
+    const whileSettingBack = [copy()?.amount, copy()?.unit];
+    // The reload shows a kept day at once, before its list lands.
+    const asked = api.listLogEntries.mock.calls.length;
+    setBack();
+    await vi.waitFor(() => expect(api.listLogEntries.mock.calls.length).toBeGreaterThan(asked));
+    expect({ whileSettingBack, reloading: [copy()?.amount, copy()?.unit] }).toEqual({ whileSettingBack: [120, "g"], reloading: [120, "g"] });
+    // One more fillet, in the unit the row shows.
+    const saved = await updateFoodAmount("id-c1", { amount: 180, unit: "g", time: null });
+    for (const release of lists) release();
+    await sending;
+    await sendQueue();
+    await settled();
+
+    expect(saved.ok).toBe(true);
+    expect(fake.rows.get("id-c1")).toMatchObject({ kcal: 360, deletedAt: null });
   });
 }

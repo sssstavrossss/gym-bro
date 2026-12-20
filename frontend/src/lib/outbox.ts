@@ -226,11 +226,15 @@ export function answerCreate<E extends QueuedRow & Shown>(ops: readonly OutboxOp
   return rewriteId(next, localId(key), made.id);
 }
 
-/** Adds the server already has (an answer lost, or still on its way) are answered from a day's rows. */
+/**
+ * Adds the server already has (an answer lost, or still on its way) are answered from a day's rows. Changes left
+ * under a row's local id with no add before them (queued by an older version) take its server id.
+ */
 export function settle<E extends QueuedRow & Shown>(ops: readonly OutboxOp<E>[], rows: readonly (QueuedRow & Shown)[]): OutboxOp<E>[] {
   let next = [...ops];
   for (const row of rows) {
     if (next.some((op) => isCreate(op) && op.key === row.idempotencyKey)) next = answerCreate(next, row.idempotencyKey, row);
+    else next = rewriteId(next, localId(row.idempotencyKey), row.id);
   }
   return next;
 }

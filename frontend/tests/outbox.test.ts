@@ -126,6 +126,11 @@ describe("outbox queue", () => {
     expect(ops).toEqual([{ kind: "patch", id: "s5", body: { time: "17:00" }, entry: { ...row(localId("a"), "17:00"), id: "s5" } }]);
   });
 
+  it("moves an edit left under a local id with no add before it onto the server id", () => {
+    const ops = settle([{ kind: "patch", id: localId("a"), body: { time: "17:00" }, entry: row(localId("a"), "17:00") }] as OutboxOp<Row>[], [{ ...shown, ...row("s5", "16:00", { idempotencyKey: "a" }) }]);
+    expect(ops).toEqual([{ kind: "patch", id: "s5", body: { time: "17:00" }, entry: { ...row(localId("a"), "17:00"), id: "s5" } }]);
+  });
+
   it("copies an unsent entry without waiting on it, and a queued copy right behind it with its edits", () => {
     const entry = row(localId("n"), "16:00", { idempotencyKey: "n" });
     const queued: OutboxOp<Row> = { kind: "copy", key: "c1", sourceId: "s1", localDate: date, timeZone: "Europe/Oslo", entry, patch: { kcal: 250 } };
