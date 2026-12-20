@@ -27,12 +27,15 @@ type Row = {
   groupId: string | null;
   idempotencyKey: string | null;
   deletedAt: string | null;
+  revision: number;
 };
 
 type Call = "add" | "copy" | "list" | "patch" | "delete" | "restore";
 
 const fake = vi.hoisted(() => ({
   rows: new Map<string, Row>(),
+  /** The person's revision count (LogRevision.cs): every write raises it and stamps the row. */
+  revision: 0,
   /** The server can't be reached: every call fails before it does anything. */
   down: false,
   /** Runs after the server has done a call and before its answer reaches the phone. */
@@ -98,9 +101,11 @@ function serve() {
     connection.offline = true;
     throw new ServerUnreachable();
   };
+  // The answer is what the server held when it did the call, whatever happens while it is on its way.
   const answer = async <T>(call: Call, value: T): Promise<T> => {
+    const sent = structuredClone(value);
     await fake.after?.(call);
-    return structuredClone(value);
+    return sent;
   };
   const live = (id: string) => {
     const found = fake.rows.get(id);
@@ -111,7 +116,7 @@ function serve() {
     reach();
     const id = `id-${body.idempotencyKey}`;
     if (!fake.rows.has(id)) {
-      fake.rows.set(id, { ...seedRow(body.idempotencyKey), ...body, id, deletedAt: null } as Row);
+      fake.rows.set(id, written({ ...seedRow(body.idempotencyKey), ...body, id, deletedAt: null } as Row));
     }
     return answer("add", fake.rows.get(id)!);
   });
@@ -121,7 +126,7 @@ function serve() {
     if (fresh.some((item) => !fake.rows.has(item.id))) throw new ApiError("Not found.", 404);
     const entries = body.items.map((item) => {
       const id = `id-${item.idempotencyKey}`;
-      if (!fake.rows.has(id)) fake.rows.set(id, { ...fake.rows.get(item.id)!, id, idempotencyKey: item.idempotencyKey, localDate: body.localDate, deletedAt: null });
+      if (!fake.rows.has(id)) fake.rows.set(id, written({ ...fake.rows.get(item.id)!, id, idempotencyKey: item.idempotencyKey, localDate: body.localDate, deletedAt: null }));
       return fake.rows.get(id)!;
     });
     return answer("copy", { localDate: body.localDate, entries });
@@ -129,23 +134,25 @@ function serve() {
   api.listLogEntries.mockImplementation(async (date: string) => {
     reach();
     const entries = [...fake.rows.values()].filter((row) => !row.deletedAt && row.localDate === date);
-    return answer("list", { localDate: date, entries });
+    return answer("list", { localDate: date, revision: fake.revision, entries });
   });
   api.patchLogEntry.mockImplementation(async (id: string, body: Partial<Row>) => {
     reach();
-    Object.assign(live(id), body);
-    return answer("patch", fake.rows.get(id)!);
+    return answer("patch", written(Object.assign(live(id), body)));
   });
   api.deleteLogEntry.mockImplementation(async (id: string) => {
     reach();
-    live(id).deletedAt = "2026-12-19T09:00:00Z";
-    return answer("delete", undefined);
+    const found = fake.rows.get(id);
+    if (!found) throw new ApiError("Not found.", 404);
+    // An entry deleted before is answered as it is.
+    if (!found.deletedAt) written(Object.assign(found, { deletedAt: "2026-12-19T09:00:00Z" }));
+    return answer("delete", found);
   });
   api.restoreLogEntry.mockImplementation(async (id: string) => {
     reach();
     const found = fake.rows.get(id);
     if (!found) throw new ApiError("Not found.", 404);
-    found.deletedAt = null;
+    if (found.deletedAt) written(Object.assign(found, { deletedAt: null }));
     return answer("restore", found);
   });
   // The rest of what opening a day (loadDay) asks for.
@@ -163,6 +170,13 @@ function serve() {
   });
 }
 
+/** A write on the server: the row takes the next revision. */
+function written(row: Row): Row {
+  row.revision = ++fake.revision;
+  return row;
+}
+
+/** An entry the server holds, written now (on another device, or before the test): it takes the next revision. */
 function seedRow(key: string): Row {
   return {
     id: `id-${key}`,
@@ -182,6 +196,7 @@ function seedRow(key: string): Row {
     groupId: null,
     idempotencyKey: key,
     deletedAt: null,
+    revision: ++fake.revision,
   };
 }
 
@@ -308,6 +323,7 @@ beforeAll(() => {
 
 beforeEach(() => {
   fake.rows.clear();
+  fake.revision = 0;
   boot.accountId = ACCOUNT;
   fake.down = false;
   fake.after = null;
@@ -794,7 +810,7 @@ it("a retry the server answers with an error still takes an entry deleted elsewh
   fake.down = true;
   connection.offline = true;
   await removeEntries([shown("egg")]);
-  fake.rows.get("id-toast")!.deletedAt = "2026-12-19T09:00:00Z"; // deleted on another device meanwhile
+  written(Object.assign(fake.rows.get("id-toast")!, { deletedAt: "2026-12-19T09:00:00Z" })); // deleted on another device meanwhile
   backOnline();
   api.deleteLogEntry.mockRejectedValueOnce(new ApiError("Request failed (500).", 500));
   await catchUp();
@@ -1809,14 +1825,18 @@ function holdNextRead(): () => void {
   return release;
 }
 
-/** The next day's targets wait until the returned function runs. */
-function holdNextTargets(): () => void {
+/** The next day's targets (of `date`, when given) wait until the returned function runs. */
+function holdNextTargets(date?: string): () => void {
   const targets = api.getTargets.getMockImplementation()!;
   let release = () => {};
   const held = new Promise<void>((resolve) => { release = resolve; });
-  api.getTargets.mockImplementationOnce(async (date: string) => {
-    await held;
-    return targets(date);
+  let waiting = true;
+  api.getTargets.mockImplementation(async (asked: string) => {
+    if (waiting && (date === undefined || asked === date)) {
+      waiting = false;
+      await held;
+    }
+    return targets(asked);
   });
   return release;
 }
@@ -2149,3 +2169,138 @@ for (const [where, rows, dayOpen] of [["Today", () => log.entries, false], ["the
     expect(fake.rows.get("id-c1")).toMatchObject({ kcal: 360, deletedAt: null });
   });
 }
+
+for (const [what, lead] of [
+  ["always on the server", async () => {
+    fake.rows.set("id-egg", seedRow("egg"));
+    await loadToday();
+    await loadDay(today); // the pager keeps today
+    await loadDay(addDays(today, -1)); // and moves on; Today's column stays
+  }],
+  ["added offline and since answered", async () => {
+    await loadToday();
+    await loadDay(today);
+    connection.offline = true;
+    await saveQuickAdd(input("egg"));
+    await loadDay(addDays(today, -1));
+    backOnline();
+    await sendQueue();
+  }],
+] as const) {
+  it(`kept-days (#398): an entry ${what}, deleted from Today's column, stays off the kept today when the pager swipes back`, async () => {
+    await lead();
+    await settled();
+    await removeEntries([shown("egg")]);
+    expect(onServer("egg")).toBe(false);
+    const land = swipeToCached(today);
+    const onSwipe = viewedKeys();
+    await land();
+
+    expect(onSwipe).toEqual([]);
+  });
+}
+
+it("kept-days (#398): a copy made online to a day the pager kept shows there at once", async () => {
+  fake.rows.set("id-egg", seedRow("egg"));
+  await loadToday();
+  await loadDay(today); // prefetches tomorrow
+  await settled();
+  const tomorrow = addDays(today, 1);
+  await copySelected([shown("egg")], tomorrow, { "id-egg": "c1" });
+  const land = swipeToCached(tomorrow);
+  const onSwipe = viewedKeys();
+  await land();
+
+  expect(onSwipe).toEqual(["c1"]);
+});
+
+it("kept-days (#398): Move to of an add on its way shows the entry once on the kept target day", async () => {
+  const target = addDays(today, 1);
+  await loadToday();
+  await loadDay(target);
+  await loadDay(today);
+  const answer = await sendShakeHeld();
+  const moved = await moveSelected([shown("shake")], target, { [shown("shake").id]: "moved" });
+  if (!moved.ok) throw new Error(moved.message);
+  await answer();
+  const land = swipeToCached(target);
+  const onSwipe = viewedKeys();
+  await land();
+  await settled();
+
+  expect({ onSwipe, after: viewedKeys(), today: keys(), server: [onServer("shake"), onServer("moved")] })
+    .toEqual({ onSwipe: ["moved"], after: ["moved"], today: [], server: [false, true] });
+});
+
+/** The app restarts: the pager's days and this tab's kept days are in memory, the queue and the store are kept. */
+function restart() {
+  forgetDays();
+  viewed.date = "";
+  viewed.entries = [];
+}
+
+for (const [when, hold] of [
+  ["while its targets are on their way", (date: string) => holdNextTargets(date)],
+  ["after it landed", () => () => {}],
+] as const) {
+  it(`kept-days (#403): a day prefetched before its delete was answered shows without the entry on the next visit (delete answered ${when})`, async () => {
+    const yesterday = addDays(today, -1);
+    fake.rows.set("id-egg", { ...seedRow("egg"), localDate: yesterday });
+    await loadDay(yesterday);
+    connection.offline = true;
+    await removeEntries([viewed.entries.find((entry) => entry.idempotencyKey === "egg")!]);
+    backOnline();
+    restart();
+    const releaseTargets = hold(yesterday);
+    await loadDay(today); // shows today, then prefetches yesterday
+    await settled();
+    await sendQueue();
+    expect(onServer("egg")).toBe(false);
+    releaseTargets();
+    await settled();
+
+    const visit = loadDay(yesterday); // the pager shows the kept day at once
+    const atOnce = viewedKeys();
+    await visit;
+    expect({ atOnce, after: viewedKeys() }).toEqual({ atOnce: [], after: [] });
+  });
+}
+
+it("kept-days (#403): Today keeps no deleted entry after the pager passes a kept today whose load was dropped", async () => {
+  fake.rows.set("id-egg", seedRow("egg"));
+  await loadDay(today);
+  await loadToday();
+  connection.offline = true;
+  await removeEntries([shown("egg")]);
+  backOnline();
+  restart();
+  await loadDay(addDays(today, 1)); // prefetches today, which lands with egg (the delete is still queued)
+  await loadToday();
+  await settled();
+  await sendQueue(); // the delete goes; Today reloads without egg
+  expect(keys()).toEqual([]);
+
+  const through = loadDay(today); // swiping back through today...
+  const past = loadDay(addDays(today, -1)); // ...and on to yesterday before today's list lands
+  await Promise.all([through, past]);
+  await settled();
+
+  expect(keys()).toEqual([]);
+});
+
+it("re-asks (#401): a day load during a send pass asks the day's list once", async () => {
+  await loadDay(today);
+  await loadToday();
+  connection.offline = true;
+  for (const key of ["a", "b", "c", "d", "e", "f"]) await saveQuickAdd(input(key));
+  backOnline();
+  api.listLogEntries.mockClear();
+  const pass = sendQueue();
+  await loadDay(today);
+  const asked = api.listLogEntries.mock.calls.filter(([date]) => date === today).length;
+  await pass;
+  await settled();
+
+  expect({ asked, day: viewedKeys(), today: keys(), queued: outbox.ops.length })
+    .toEqual({ asked: 1, day: ["a", "b", "c", "d", "e", "f"], today: ["a", "b", "c", "d", "e", "f"], queued: 0 });
+});

@@ -312,10 +312,14 @@ export interface LogEntryResponse {
   nutrients?: Record<string, number | null> | null;
   idempotencyKey: string;
   deletedAt: string | null;
+  /** Raised on every write of the person's entries: of two answers about an entry, the higher is newer. */
+  revision: number;
 }
 
 export interface LogListResponse {
   localDate: string;
+  /** The person's revision the list was read at: it holds every write up to it and none after. */
+  revision: number;
   totals: {
     kcal: number;
     protein: number;
@@ -1766,10 +1770,9 @@ export async function savePushSubscription(subscription: { endpoint: string; key
   }));
 }
 
-export async function deleteLogEntry(id: string): Promise<void> {
-  const response = await request(`/api/log-entries/${id}`, { method: "DELETE" });
-  if (response.status === 204) return;
-  await jsonOrThrow(response);
+/** The entry as deleted, also when it was deleted before. */
+export async function deleteLogEntry(id: string): Promise<LogEntryResponse> {
+  return jsonOrThrow(await request(`/api/log-entries/${id}`, { method: "DELETE" }));
 }
 
 export async function restoreLogEntry(id: string): Promise<LogEntryResponse> {

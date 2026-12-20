@@ -1,6 +1,6 @@
 import { reactive } from "vue";
 import { getTargets } from "../api";
-import { dayList } from "./dayLists";
+import { dayList, keptEntries } from "./dayLists";
 import { totalsOf } from "./log";
 import type { DayTarget, MacroTotals } from "../lib/weekCard";
 
@@ -33,10 +33,11 @@ export async function loadWeekDays(dates: readonly string[], logged: ReadonlySet
         };
       }
       if (logged.has(date)) {
-        const list = await dayList(date);
-        const eaten = totalsOf(list.entries);
+        await dayList(date);
+        const entries = keptEntries(date) ?? [];
+        const eaten = totalsOf(entries);
         data.eaten = { kcal: eaten.kcal, protein: eaten.p, fat: eaten.f, carbs: eaten.c };
-        data.logged = list.entries.length > 0 || data.logged;
+        data.logged = entries.length > 0 || data.logged;
       }
     } catch {
       // Leave target empty. The open day still uses the figures already on screen.

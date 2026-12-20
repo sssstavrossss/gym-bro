@@ -13,7 +13,7 @@ vi.mock("../src/api", async (importOriginal) => ({
 
 const { ApiError, ServerUnreachable } = await import("../src/api");
 const { todayIso } = await import("../src/lib/dates");
-const { dayTotals, loadToday, log, saveQuickAdd, sendQueue } = await import("../src/state/log");
+const { dayTotals, forgetDays, loadToday, log, saveQuickAdd, sendQueue } = await import("../src/state/log");
 const { connection } = await import("../src/state/connection");
 const { outbox, setOps } = await import("../src/state/outbox");
 const { ui, clearToasts } = await import("../src/ui");
@@ -44,6 +44,9 @@ function input(key: string) {
   };
 }
 
+/** The server's revision count: every row it answers was written after the last. */
+let revision = 0;
+
 function row(key: string, deletedAt: string | null = null) {
   return {
     id: `id-${key}`,
@@ -63,10 +66,17 @@ function row(key: string, deletedAt: string | null = null) {
     groupId: null,
     idempotencyKey: key,
     deletedAt,
+    revision: ++revision,
   };
 }
 
+/** Today's list as the server reads it now, after every row it holds was written. */
+function listOf(...entries: ReturnType<typeof row>[]) {
+  return { localDate: today, revision: ++revision, entries };
+}
+
 afterEach(() => {
+  forgetDays();
   setOps([]);
   log.entries = [];
   log.date = "";
@@ -103,7 +113,7 @@ it("sends the queue under the same key once the server answers, and says so", as
   await saveQuickAdd(input("later"));
   connection.offline = false;
   api.addLogEntry.mockResolvedValue(row("later"));
-  api.listLogEntries.mockResolvedValue({ localDate: today, entries: [row("later")] });
+  api.listLogEntries.mockResolvedValue(listOf(row("later")));
 
   await sendQueue();
 
@@ -119,7 +129,7 @@ it("keeps an add the server refuses as couldn't send, out of the totals", async 
   await saveQuickAdd(input("refused"));
   connection.offline = false;
   api.addLogEntry.mockRejectedValue(new ApiError("That food was deleted.", 400));
-  api.listLogEntries.mockResolvedValue({ localDate: today, entries: [] });
+  api.listLogEntries.mockResolvedValue(listOf());
 
   await sendQueue();
 
@@ -135,7 +145,7 @@ it("stops when the server goes away again and keeps the rest", async () => {
   await saveQuickAdd(input("second"));
   connection.offline = false;
   api.addLogEntry.mockResolvedValueOnce(row("first")).mockRejectedValueOnce(new ServerUnreachable());
-  api.listLogEntries.mockResolvedValue({ localDate: today, entries: [row("first")] });
+  api.listLogEntries.mockResolvedValue(listOf(row("first")));
 
   await sendQueue();
 
@@ -148,7 +158,7 @@ it("drops a queued add once today's list from the server has it", async () => {
   await saveQuickAdd(input("landed"));
   await saveQuickAdd(input("still-waiting"));
   connection.offline = false;
-  api.listLogEntries.mockResolvedValue({ localDate: today, entries: [row("landed")] });
+  api.listLogEntries.mockResolvedValue(listOf(row("landed")));
 
   await loadToday();
 
@@ -161,7 +171,7 @@ it("drops a queued add whose key the server already deleted", async () => {
   await saveQuickAdd(input("gone"));
   connection.offline = false;
   api.addLogEntry.mockResolvedValue(row("gone", "2026-11-14T09:00:00Z"));
-  api.listLogEntries.mockResolvedValue({ localDate: today, entries: [] });
+  api.listLogEntries.mockResolvedValue(listOf());
 
   await sendQueue();
 

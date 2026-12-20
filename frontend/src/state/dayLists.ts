@@ -1,87 +1,79 @@
 import { listLogEntries, ServerUnreachable, type LogEntryResponse } from "../api";
-import { recallAnswer, rememberAnswer } from "../offline/cache";
+import { recallAnswer, updateAnswer } from "../offline/cache";
+import { liveEntries, mergeDays, withoutEntry, type KeptDay } from "../lib/dayMerge";
 
 /**
- * A day's entries as the phone last heard the server hold them: the newest day list, then every answer since that
- * added, edited, deleted, restored or copied an entry of that day. A day load without a server gets it back, so it
- * is never older than the screen, also after a restart.
+ * A day's entries as the phone last heard the server hold them: every day list and every answer that added, edited,
+ * deleted, restored or copied an entry of that day, merged by revision (lib/dayMerge). A day load without a server
+ * gets it back, also after a restart.
  */
-export interface DayList {
-  localDate: string;
-  entries: LogEntryResponse[];
-}
-
-/**
- * A day list and how new it is on the clock below: the moment it was asked, or for a kept list read without a server,
- * the newest change or list it holds.
- */
-export interface AskedList extends DayList {
-  asOf: number;
-}
+type Day = KeptDay<LogEntryResponse>;
 
 /** Where api.ts cachedJson kept day lists, so lists kept before carry over. */
 function keyOf(date: string): string {
   return `/api/log-entries?date=${encodeURIComponent(date)}`;
 }
 
-/** Kept lists are written in the order the answers came. A write that fails doesn't hold up the next. */
-let writes: Promise<void> = Promise.resolve();
-function write(job: () => Promise<void>): void {
-  writes = writes.then(job).catch(() => undefined);
+/** A day as the store holds it. Days kept before revisions were whole lists, older than any revision. */
+function stored(day: Partial<Day> & { entries: LogEntryResponse[] }, date: string): Day {
+  return {
+    localDate: day.localDate ?? date,
+    revision: day.revision === undefined ? 0 : day.revision,
+    entries: day.entries.map((row) => ({ ...row, revision: row.revision ?? 0 })),
+  };
 }
 
-/** Per day, the moment of the latest change heard or the ask of the newest list taken. A list asked before is out of date. */
-let clock = 0;
-const newest = new Map<string, number>();
+/** This tab's days: all it heard, and what other tabs kept as of its last read or write of the store. */
+const days = new Map<string, Day>();
 
-/**
- * The day's list from the server, kept for later. A list that comes back after a change of the day was answered, or
- * after a list asked later was taken, may miss what changed: it is asked again. Without a server, the kept list.
- */
-export async function dayList(date: string): Promise<AskedList> {
-  for (;;) {
-    const asked = ++clock;
-    let body: DayList;
-    try {
-      body = await listLogEntries(date);
-    } catch (error) {
-      if (!(error instanceof ServerUnreachable)) throw error;
-      // Everything up to this moment is written before the read; a list kept or a change heard later makes it out of date.
-      const asOf = newest.get(date) ?? 0;
-      await writes;
-      const kept = await recallAnswer<DayList>(keyOf(date));
-      if (!kept) throw error;
-      return { localDate: kept.localDate, entries: kept.entries, asOf };
-    }
-    if ((newest.get(date) ?? 0) > asked) continue;
-    newest.set(date, asked);
-    const list = { localDate: body.localDate, entries: body.entries };
-    write(() => rememberAnswer(keyOf(date), list));
-    return { ...list, asOf: asked };
+function take(heard: Day): Day {
+  const held = days.get(heard.localDate);
+  const day = held ? mergeDays(held, heard) : heard;
+  days.set(day.localDate, day);
+  return day;
+}
+
+/** Into this tab's day at once, and into the store's in one transaction, so two tabs never undo each other. */
+function keep(heard: Day): void {
+  take(heard);
+  void updateAnswer<Day>(keyOf(heard.localDate), (old) => (old ? mergeDays(stored(old, heard.localDate), heard) : heard))
+    .then((day) => { if (day) take(day); });
+}
+
+/** Merges the day's list from the server into the kept day, or without a server reads the kept day. Read the entries
+ * with keptEntries when they show, so answers heard during later awaits are in them. */
+export async function dayList(date: string): Promise<void> {
+  try {
+    const body = await listLogEntries(date);
+    keep({ localDate: date, revision: body.revision, entries: body.entries });
+  } catch (error) {
+    if (!(error instanceof ServerUnreachable)) throw error;
+    const old = await recallAnswer<Day>(keyOf(date));
+    if (old) take(stored(old, date));
+    // Only answers, no list: the day was never loaded here.
+    if (days.get(date)?.revision == null) throw error;
   }
 }
 
-/** A change of the list's day was heard, or a newer list kept, since the list was asked or read: ask again before showing it. */
-export function outdated(list: AskedList): boolean {
-  return (newest.get(list.localDate) ?? 0) > list.asOf;
+/** The live entries of a day a list was merged into, as heard up to now. Null for a day never listed here. */
+export function keptEntries(date: string): LogEntryResponse[] | null {
+  const day = days.get(date);
+  return day && day.revision !== null ? liveEntries(day) : null;
 }
 
-/** The server answered with these rows: an add, an edit, a restore, a copy, a recipe or group logged. */
+/** The server answered with these rows: an add, an edit, a delete, a restore, a copy, a recipe or group logged. */
 export function heardRows(rows: readonly LogEntryResponse[]): void {
-  for (const row of rows) {
-    heard(row.localDate, (entries) => [...entries.filter((entry) => entry.id !== row.id), ...(row.deletedAt ? [] : [row])]);
-  }
+  for (const row of rows) keep({ localDate: row.localDate, revision: null, entries: [row] });
 }
 
-/** The server deleted the entry, or answered that it was gone. */
-export function heardDeleted(id: string, date: string): void {
-  heard(date, (entries) => entries.filter((entry) => entry.id !== id));
+/** The server holds no such entry (a data reset took it). */
+export function heardGone(id: string, date: string): void {
+  const day = days.get(date);
+  if (day) days.set(date, withoutEntry(day, id));
+  void updateAnswer<Day>(keyOf(date), (old) => (old ? withoutEntry(stored(old, date), id) : null));
 }
 
-function heard(date: string, change: (entries: LogEntryResponse[]) => LogEntryResponse[]): void {
-  newest.set(date, ++clock);
-  write(async () => {
-    const kept = await recallAnswer<DayList>(keyOf(date));
-    if (kept) await rememberAnswer(keyOf(date), { localDate: kept.localDate, entries: change(kept.entries) });
-  });
+/** Drops this tab's days, so the next load starts from the store. */
+export function forgetKeptDays(): void {
+  days.clear();
 }

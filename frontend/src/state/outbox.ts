@@ -23,7 +23,7 @@ import {
   type QueuedRow,
   type Shown,
 } from "../lib/outbox";
-import { heardDeleted, heardRows } from "./dayLists";
+import { heardGone, heardRows } from "./dayLists";
 import type { LogEntry } from "./log";
 
 export type QueuedOp = OutboxOp<LogEntry>;
@@ -203,12 +203,12 @@ async function sendOne(op: QueuedOp, hooks: SendHooks): Promise<string | null> {
       break;
     case "delete":
       try {
-        await deleteLogEntry(op.id);
+        heardRows([await deleteLogEntry(op.id)]);
       } catch (error) {
-        // Already gone on the server is what the delete wanted.
+        // Gone from the server for good (a data reset) is what the delete wanted.
         if (!(error instanceof ApiError && error.status === 404)) throw error;
+        heardGone(op.id, op.entry.localDate);
       }
-      heardDeleted(op.id, op.entry.localDate);
       break;
     case "restore":
       heardRows([await restoreLogEntry(op.id)]);
@@ -221,12 +221,12 @@ async function sendOne(op: QueuedOp, hooks: SendHooks): Promise<string | null> {
 
 function finishCreate(op: CreateOp<LogEntry>, row: LogEntryResponse | null, hooks: SendHooks): string | null {
   const local = localId(op.key);
+  if (row) heardRows([row]);
   if (!row || row.deletedAt) {
     // The key was saved before and deleted since: there is nothing to bring back.
     setOps(dropCreate(outbox.ops, op.key));
     return null;
   }
-  heardRows([row]);
   // No add left means a day load already found the entry and answered it.
   setOps(answerCreate(outbox.ops, op.key, row));
   serverIds.set(local, row.id);

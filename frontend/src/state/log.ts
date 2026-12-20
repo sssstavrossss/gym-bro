@@ -34,7 +34,7 @@ import {
   type QueueMark,
 } from "../lib/outbox";
 import { connection } from "./connection";
-import { dayList, heardDeleted, heardRows, outdated, type AskedList } from "./dayLists";
+import { dayList, forgetKeptDays, keptEntries, heardRows } from "./dayLists";
 import { hasSendable, outbox, sendQueued, serverIdOf, setOps, settleOps, type QueuedOp } from "./outbox";
 import { deviceTimeZone } from "./profile";
 import { toast, toastError, ui } from "../ui";
@@ -278,12 +278,12 @@ export async function loadToday(): Promise<void> {
   const date = todayIso();
   log.loading = true;
   try {
-    let body = await dayList(date);
-    while (gen === generation && outdated(body)) body = await dayList(date);
+    await dayList(date);
     if (gen !== generation) return;
-    settleOps(body.entries);
-    log.date = body.localDate;
-    log.entries = withQueue(body.entries.map(fromResponse), body.localDate);
+    const rows = keptEntries(date) ?? [];
+    settleOps(rows);
+    log.date = date;
+    log.entries = withQueue(rows.map(fromResponse), date);
     log.loaded = true;
     followServerIds();
   } catch {
@@ -297,9 +297,9 @@ export async function loadToday(): Promise<void> {
   }
 }
 
+/** A day the pager has shown or fetched. Its entries are the kept day's (state/dayLists), as heard up to now. */
 interface CachedDay {
   date: string;
-  entries: LogEntry[];
   target: TargetsResponse | null;
   firstTargetDate: string | null;
   complete: boolean;
@@ -314,13 +314,13 @@ let dimTimer = 0;
 export function forgetDays(): void {
   dayCache.clear();
   prefetching.clear();
+  forgetKeptDays();
 }
 
 function rememberViewed(): void {
   if (!viewed.loaded || !viewed.date) return;
   dayCache.set(viewed.date, {
     date: viewed.date,
-    entries: viewed.entries,
     target: viewed.target,
     firstTargetDate: viewed.firstTargetDate,
     complete: viewed.complete,
@@ -330,11 +330,12 @@ function rememberViewed(): void {
 
 function showCached(snap: CachedDay): void {
   window.clearTimeout(dimTimer);
-  // A shown day answers the adds its rows hold. Rows rememberViewed kept under a local id are the queue's own.
-  settleOps(snap.entries.filter((row) => !isLocalId(row.id)));
+  const rows = keptEntries(snap.date) ?? [];
+  // A shown day answers the adds its rows hold.
+  settleOps(rows);
   followServerIds();
   viewed.date = snap.date;
-  viewed.entries = withQueue(snap.entries, snap.date);
+  viewed.entries = withQueue(rows.map(fromResponse), snap.date);
   viewed.missing = false;
   viewed.target = snap.target;
   viewed.firstTargetDate = snap.firstTargetDate;
@@ -375,22 +376,20 @@ async function orOffline<T>(job: Promise<T>, fallback: T): Promise<T> {
   }
 }
 
-/** The day as the server has it, and the list it came from. Only showCached settles the queue and puts it on top, so a dropped load or a prefetch only keeps the list. */
-async function fetchDay(date: string, zone: string): Promise<{ snap: CachedDay; list: AskedList }> {
-  const [list, targets, status] = await Promise.all([
+/** The day's targets and status, with its list merged into the kept day. Only showCached settles the queue and shows it, so a dropped load or a prefetch only keeps it. */
+async function fetchDay(date: string, zone: string): Promise<CachedDay> {
+  const [, targets, status] = await Promise.all([
     dayList(date),
     orOffline(getTargets(date), { date, targets: viewed.date === date ? viewed.target : null, firstTargetDate: viewed.firstTargetDate }),
     orOffline(getDayStatus(date, zone), { localDate: date, complete: false, fasting: viewed.date === date && viewed.fasting }),
   ]);
-  const snap = {
-    date: list.localDate,
-    entries: list.entries.map(fromResponse),
+  return {
+    date,
     target: targets.targets,
     firstTargetDate: targets.firstTargetDate,
     complete: status.complete,
     fasting: status.fasting,
   };
-  return { snap, list };
 }
 
 /** Offline on a day this phone never loaded: the day shows with only its queued entries. */
@@ -408,7 +407,7 @@ function showMissing(date: string): void {
 function prefetchDay(date: string, zone: string, today: string, setupDate: string | null): void {
   // Before setup or past the plan window the server refuses the day (400), so there is nothing to fetch.
   if (!date || date > lastPlanDate(today) || (setupDate && date < setupDate) || dayCache.has(date) || prefetching.has(date)) return;
-  const job = fetchDay(date, zone).then(({ snap }) => {
+  const job = fetchDay(date, zone).then((snap) => {
     if (!dayCache.has(snap.date)) dayCache.set(snap.date, snap);
   }).catch(() => {
     // The next visit loads it itself.
@@ -435,12 +434,8 @@ export async function loadDay(date: string): Promise<void> {
     const setupDate = week?.setupDate ?? viewed.setupDate;
     const today = week?.today || clientToday;
     const day = asked > lastPlanDate(today) ? lastPlanDate(today) : setupDate && asked < setupDate ? setupDate : asked;
-    // A change heard, or a newer list kept, while the targets and the day's status were on their way: only the list is asked again.
-    const fetched = await fetchDay(day, zone);
-    let { list } = fetched;
-    while (gen === viewGeneration && outdated(list)) list = await dayList(day);
+    const snap = await fetchDay(day, zone);
     if (gen !== viewGeneration) return;
-    const snap = { ...fetched.snap, date: list.localDate, entries: list.entries.map(fromResponse) };
     viewed.setupDate = setupDate;
     viewed.today = today;
     if (week) viewed.loggedDates = week.loggedDates;
@@ -740,8 +735,7 @@ async function dropEntries(entries: LogEntry[]): Promise<Removal[] | null> {
         continue;
       }
       try {
-        await deleteLogEntry(entry.id);
-        heardDeleted(entry.id, entry.localDate);
+        heardRows([await deleteLogEntry(entry.id)]);
         removed.push({ entry, queued: false, undo: [] });
       } catch (error) {
         if (!notNow(error)) throw error;
@@ -885,8 +879,8 @@ export async function undoMove(move: Move): Promise<void> {
 }
 
 /**
- * Adds the server answered (a send, or a day load) got their ids: rows shown under a local id, kept days, an open
- * sheet and a selection follow them, so a change made before the day reloads goes to the entry.
+ * Adds the server answered (a send, or a day load) got their ids: rows shown under a local id, an open sheet and a
+ * selection follow them, so a change made before the day reloads goes to the entry.
  */
 function followServerIds(): void {
   const follow = (id: string | null) => (id === null ? null : serverIdOf(id));
@@ -895,7 +889,6 @@ function followServerIds(): void {
   const renamed = (rows: LogEntry[], date: string) => (moved(rows.map((row) => row.id)) ? withQueue(rows.map(followed), date) : rows);
   log.entries = renamed(log.entries, log.date);
   viewed.entries = renamed(viewed.entries, viewed.date);
-  for (const day of dayCache.values()) day.entries = renamed(day.entries, day.date);
   ui.editEntryId = follow(ui.editEntryId);
   if (moved(ui.selected)) ui.selected = ui.selected.map(serverIdOf);
   if (moved(ui.groupEntryIds)) ui.groupEntryIds = ui.groupEntryIds.map(serverIdOf);

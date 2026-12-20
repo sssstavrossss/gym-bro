@@ -1,7 +1,7 @@
 /**
  * Where the phone keeps the server's last answers, so the app can open and show them offline.
  * IndexedDB in a browser; a Map when IndexedDB is missing (tests, some private windows). A
- * native build can swap in its own store behind the same three calls.
+ * native build can swap in its own store behind the same calls.
  */
 export interface Saved<T> {
   /** When the server sent it, in ms. */
@@ -12,6 +12,8 @@ export interface Saved<T> {
 export interface OfflineStore {
   get<T>(key: string): Promise<Saved<T> | null>;
   put(key: string, value: Saved<unknown>): Promise<void>;
+  /** Reads and writes the key in one transaction, so changes from two tabs both hold. Null from `change` writes nothing. */
+  update<T>(key: string, change: (old: Saved<T> | null) => Saved<T> | null): Promise<Saved<T> | null>;
   /** Removes every key that starts with `prefix`. */
   clear(prefix: string): Promise<void>;
 }
@@ -27,6 +29,11 @@ function memoryStore(): OfflineStore {
     },
     async put(key, value) {
       map.set(key, value);
+    },
+    async update<T>(key: string, change: (old: Saved<T> | null) => Saved<T> | null) {
+      const next = change((map.get(key) as Saved<T> | undefined) ?? null);
+      if (next) map.set(key, next);
+      return (map.get(key) as Saved<T> | undefined) ?? null;
     },
     async clear(prefix) {
       for (const key of [...map.keys()]) if (key.startsWith(prefix)) map.delete(key);
@@ -63,6 +70,22 @@ function indexedStore(factory: IDBFactory): OfflineStore {
     async put(key, value) {
       await done((await store("readwrite")).put(value, key));
     },
+    async update<T>(key: string, change: (old: Saved<T> | null) => Saved<T> | null) {
+      const target = await store("readwrite");
+      return new Promise<Saved<T> | null>((resolve, reject) => {
+        let after: Saved<T> | null = null;
+        const read = target.get(key);
+        // The put goes in from the read's own callback, so nothing runs between the two.
+        read.onsuccess = () => {
+          const old = (read.result as Saved<T> | undefined) ?? null;
+          const next = change(old);
+          after = next ?? old;
+          if (next) target.put(next, key);
+        };
+        target.transaction.oncomplete = () => resolve(after);
+        target.transaction.onabort = () => reject(target.transaction.error);
+      });
+    },
     async clear(prefix) {
       await done((await store("readwrite")).delete(IDBKeyRange.bound(prefix, `${prefix}￿`)));
     },
@@ -77,6 +100,9 @@ function quiet(inner: OfflineStore): OfflineStore {
     },
     async put(key, value) {
       try { await inner.put(key, value); } catch { /* full or blocked: the next answer tries again */ }
+    },
+    async update<T>(key: string, change: (old: Saved<T> | null) => Saved<T> | null) {
+      try { return await inner.update(key, change); } catch { return null; }
     },
     async clear(prefix) {
       try { await inner.clear(prefix); } catch { /* nothing to clear */ }
