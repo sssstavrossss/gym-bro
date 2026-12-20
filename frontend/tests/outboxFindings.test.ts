@@ -119,7 +119,9 @@ function serve() {
     reach();
     const entries = body.items.map((item) => {
       const id = `id-${item.idempotencyKey}`;
-      if (!fake.rows.has(id)) fake.rows.set(id, { ...live(item.id), id, idempotencyKey: item.idempotencyKey, localDate: body.localDate });
+      const source = fake.rows.get(item.id);
+      if (!source) throw new ApiError("Not found.", 404);
+      if (!fake.rows.has(id)) fake.rows.set(id, { ...source, id, idempotencyKey: item.idempotencyKey, localDate: body.localDate, deletedAt: null });
       return fake.rows.get(id)!;
     });
     return answer("copy", { localDate: body.localDate, entries });
@@ -1119,7 +1121,7 @@ it("copy-edit (#382): Save on a refused copy that was edited sends the numbers s
   connection.offline = true;
   await copySelected([shown("egg")], today, { "id-egg": "c1" });
   await updateQuickAdd(shown("c1").id, quick(120));
-  fake.rows.get("id-egg")!.deletedAt = "2026-12-19T09:00:00Z"; // deleted on another device, so the copy is refused
+  fake.rows.delete("id-egg"); // gone from the server (data deleted on another device), so the copy is refused
   backOnline();
   await sendQueue();
   await settled();
@@ -1412,7 +1414,7 @@ it("copy-refused (#387): a copy of a refused copy made after the original's Move
   expect(onServer("c2")).toBe(true);
 });
 
-it.fails("copy-gone (#392): Undo of a deleted queued copy keeps it when the original's Move to went out before the Undo", async () => {
+it("copy-gone (#392): Undo of a deleted queued copy keeps it when the original's Move to went out before the Undo", async () => {
   fake.rows.set("id-egg", seedRow("egg"));
   await loadToday();
   connection.offline = true;
@@ -1430,7 +1432,31 @@ it.fails("copy-gone (#392): Undo of a deleted queued copy keeps it when the orig
   await sendQueue();
   await settled();
 
-  expect(onServer("c1")).toBe(true);
+  expect({ c1: onServer("c1"), kcal: fake.rows.get("id-c1")?.kcal, ops: outbox.ops, row: log.entries.map((entry) => [entry.id, entry.queued]) })
+    .toEqual({ c1: true, kcal: seedRow("egg").kcal, ops: [], row: [["id-c1", undefined]] });
+});
+
+it("copy-gone (#392): Undo of a merged Deleted toast while the original's delete is on its way keeps the copy and the original", async () => {
+  fake.rows.set("id-egg", seedRow("egg"));
+  await loadToday();
+  connection.offline = true;
+  fake.down = true;
+  await copySelected([shown("egg")], today, { "id-egg": "c1" });
+  await removeEntries([shown("c1")]);
+  await removeEntries([shown("egg")]);
+  backOnline();
+  const release = holdNext("delete");
+  const sending = sendQueue();
+  await vi.waitFor(() => expect(onServer("egg")).toBe(false));
+  tapUndo();
+  release();
+  await sending;
+  await settled();
+  await sendQueue();
+  await settled();
+
+  expect({ egg: onServer("egg"), c1: onServer("c1"), ops: outbox.ops, failed: log.entries.filter((entry) => entry.queued === "failed").length })
+    .toEqual({ egg: true, c1: true, ops: [], failed: 0 });
 });
 
 it("undo-mark (#397): Undo of a delete queued behind a sent add, after a day load answered the add, leaves no waiting mark", async () => {

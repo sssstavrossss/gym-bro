@@ -214,7 +214,7 @@ public sealed class CopyLogEntryTests(ApiFactory factory)
     }
 
     [Fact]
-    public async Task A_deleted_entry_cannot_be_copied()
+    public async Task A_deleted_entry_copies_with_its_values_and_a_missing_one_is_404()
     {
         factory.Clock.UtcNow = new DateTimeOffset(2026, 10, 24, 9, 0, 0, TimeSpan.Zero);
         var user = TestData.NewUser("copy-deleted");
@@ -226,22 +226,30 @@ public sealed class CopyLogEntryTests(ApiFactory factory)
         var droppedId = (await dropped.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
         Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync($"/api/log-entries/{droppedId}")).StatusCode);
 
-        var alone = await Copy(client, "2026-10-24", (droppedId, "copy-dead"));
-        Assert.Equal(HttpStatusCode.NotFound, alone.StatusCode);
+        var missing = await Copy(client, "2026-10-25", (liveId, "copy-live"), (Guid.NewGuid(), "copy-missing"));
+        Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
 
-        var mixed = await Copy(client, "2026-10-24", (liveId, "copy-live"), (droppedId, "copy-mixed"));
-        Assert.Equal(HttpStatusCode.NotFound, mixed.StatusCode);
+        var copied = await Copy(client, "2026-10-25", (droppedId, "copy-dead"));
+        Assert.Equal(HttpStatusCode.Created, copied.StatusCode);
+        var copy = Assert.Single((await copied.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("entries").EnumerateArray());
+        Assert.NotEqual(droppedId, copy.GetProperty("id").GetGuid());
+        Assert.Equal(99, copy.GetProperty("kcal").GetDecimal());
 
-        var listed = await client.GetFromJsonAsync<JsonElement>("/api/log-entries?date=2026-10-24");
-        Assert.Equal(liveId, Assert.Single(listed.GetProperty("entries").EnumerateArray()).GetProperty("id").GetGuid());
-        Assert.Equal(10, listed.GetProperty("totals").GetProperty("kcal").GetDecimal());
+        var source = await client.GetFromJsonAsync<JsonElement>("/api/log-entries?date=2026-10-24");
+        Assert.Equal(liveId, Assert.Single(source.GetProperty("entries").EnumerateArray()).GetProperty("id").GetGuid());
+        var target = await client.GetFromJsonAsync<JsonElement>("/api/log-entries?date=2026-10-25");
+        var listed = Assert.Single(target.GetProperty("entries").EnumerateArray());
+        Assert.Equal(copy.GetProperty("id").GetGuid(), listed.GetProperty("id").GetGuid());
+        Assert.Equal("09:00", listed.GetProperty("time").GetString());
+        Assert.Equal(99, target.GetProperty("totals").GetProperty("kcal").GetDecimal());
 
         await using var scope = factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var rows = await db.LogEntries.AsNoTracking().Where(row => row.UserId == user).ToListAsync();
-        Assert.Equal(2, rows.Count);
+        Assert.Equal(3, rows.Count);
         Assert.Contains(rows, row => row.Id == droppedId && row.DeletedAt != null);
-        Assert.DoesNotContain(rows, row => row.IdempotencyKey == "copy-dead" || row.IdempotencyKey == "copy-live");
+        Assert.Contains(rows, row => row.IdempotencyKey == "copy-dead" && row.DeletedAt == null);
+        Assert.DoesNotContain(rows, row => row.IdempotencyKey == "copy-live" || row.IdempotencyKey == "copy-missing");
     }
 
     [Fact]

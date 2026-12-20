@@ -417,7 +417,8 @@ public static class LogEntryEndpoints
     /// <summary>
     /// Copies stored rows onto <c>localDate</c>. Each copy is a new id and key,
     /// with no group link. Times of day stay. Day complete is not touched.
-    /// A missing, deleted, or someone else's row is 404 and nothing new is written.
+    /// A deleted row of the caller's still copies with the values it had, as a copy queued offline can reach the
+    /// server after its original was deleted. A missing or someone else's row is 404 and nothing new is written.
     /// </summary>
     private static async Task<IResult> Copy(
         ClaimsPrincipal principal,
@@ -468,7 +469,7 @@ public static class LogEntryEndpoints
         var sources = sourceIds.Count == 0
             ? new List<LogEntry>()
             : await db.LogEntries.AsNoTracking()
-                .Where(row => row.UserId == userId && sourceIds.Contains(row.Id) && row.DeletedAt == null)
+                .Where(row => row.UserId == userId && sourceIds.Contains(row.Id))
                 .ToListAsync(cancellationToken);
         if (sources.Count != sourceIds.Count)
         {
