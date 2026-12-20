@@ -219,6 +219,29 @@ describe("tools tapped", () => {
     expect(labelsNow).toEqual(["Superset · Bench Press + Row", "Circuit · Row + Military Press + Pulldown", "Split Pulldown off"]);
   });
 
+  it("Superset: no join that would do nothing, with itself or across parts (#415)", () => {
+    const twice = [ex("bench", [todo()]), ex("bench2", [todo()], { exerciseId: "bench" }), ex("row", [todo()])];
+    expect([...ghostsOf(timelineGhosts(twice, { kind: "tool", tool: "superset" }, context)).keys()]).toEqual(["join:row"]);
+    const cool = [ex("row", [todo()]), ex("stretch", [todo()], { part: "cooldown" })];
+    expect([...ghostsOf(timelineGhosts(cool, { kind: "tool", tool: "superset" }, context)).keys()]).toEqual([]);
+  });
+
+  it("Superset: one split off the middle of a circuit goes after it on its own, and the rest stay joined (#415)", () => {
+    const circuit = () => [ex("press", [todo()]), ex("pull", [todo()], { superset: true }), ex("row", [todo()], { superset: true }), ex("bench", [todo()])];
+    const tool = timelineGhosts(circuit(), { kind: "tool", tool: "superset" }, context);
+    expect(order(taken(byId(tool, "split:pull")))).toBe("press +row pull bench");
+    // The last one splits off where it is.
+    expect(byId(tool, "split:row").action).toEqual({ do: "superset", key: "row" });
+    // Its ⋯ does the same.
+    const held = timelineGhosts(circuit(), { kind: "exercise", key: "pull" }, context);
+    expect(byId(held, "split").label).toBe("Split from Military Press");
+    expect(order(taken(byId(held, "split")))).toBe("press +row pull bench");
+    // Started, it stays where it was done: no split off the middle.
+    const started = circuit();
+    started[1].sets[0].doneAt = "2026-12-09T10:00:00Z";
+    expect(ghostsOf(timelineGhosts(started, { kind: "tool", tool: "superset" }, context)).has("split:pull")).toBe(false);
+  });
+
   it("Drop: after a set with a weight, at about 80%", () => {
     const items = timelineGhosts([ex("row", [todo(60, 10), todo(60, 10)])], { kind: "tool", tool: "drop" }, context);
     expect(labels(items)).toEqual(["Drop set of set 1 · 47.5 kg", "Set 2 becomes a drop set of set 1", "Drop set of set 2 · 47.5 kg"]);

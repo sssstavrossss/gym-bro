@@ -5,7 +5,7 @@
 // What a press can do is limited on purpose: a set stays in its exercise (delete it there and add one in the other
 // instead), and moves within it only as what it becomes (a warm-up first, a drop set after a set), never as a plain
 // reorder. An exercise moves between the others, joins a superset, or changes where it is.
-import { copySet, emptySet, exerciseGroups, roundOf, setRounds, type DraftExercise, type DraftSet, type SetType, type WorkoutPart } from "./workout";
+import { canJoin, copySet, emptySet, exerciseGroups, roundOf, samePart, setRounds, type DraftExercise, type DraftSet, type SetType, type WorkoutPart } from "./workout";
 import { setLabels } from "./setEntry";
 import { shortExercise } from "./copyDay";
 import { moveExercise, setUnit, type MoveContext } from "./timelineMove";
@@ -312,7 +312,8 @@ class Builder {
     if (this.canWarmUp(exercise)) {
       out.push({ id: "add-warmups", tone: "act", icon: "flame", label: "Warm-up sets before it", action: { do: "warmups", key }, focus: own });
     }
-    if (run.length > 1 && run[0].key !== key) out.push({ id: "split", tone: "act", icon: "link", label: `Split from ${this.nameOf(run[run.indexOf(exercise) - 1])}`, action: { do: "superset", key }, focus: own });
+    const split = run[0].key !== key ? this.splitOff(run, exercise) : null;
+    if (split) out.push({ id: "split", tone: "act", icon: "link", label: `Split from ${this.nameOf(run[run.indexOf(exercise) - 1])}`, action: split, focus: own });
     if (!run[0].timed) out.push({ id: "rest", tone: "act", icon: "timer", label: `${run.length > 1 ? "Rest between rounds" : "Rest between sets"} · ${this.context.restOf(exercise)}`, action: { do: "rest", key }, focus: own });
     out.push({ id: "swap", tone: "act", icon: "swap", label: "Swap for another exercise", action: { do: "swap", key }, focus: own });
     const ease = this.context.easeOf?.(exercise);
@@ -325,6 +326,15 @@ class Builder {
     out.push({ id: "how-to", tone: "act", icon: "info", label: "How to do it", action: { do: "how-to", exerciseId: exercise.exerciseId }, focus: own });
     out.push({ id: "remove", tone: "away", icon: "trash", label: `Remove ${this.nameOf(exercise)}`, action: { do: "remove", keys: [key] } });
     return out;
+  }
+  /**
+   * Splitting an exercise off its superset: the last one splits off where it is; one from the middle of a circuit goes
+   * after it, on its own, so the rest stay joined (#415). That one has none once started or on a clock, as it can't move.
+   */
+  private splitOff(run: DraftExercise[], exercise: DraftExercise): GhostAction | null {
+    if (run.at(-1) === exercise) return { do: "superset", key: exercise.key };
+    const verdict = moveExercise(this.exercises, { key: exercise.key, whole: false, at: this.runs.indexOf(run) + 1 }, this.context);
+    return verdict.ok ? { do: "take", exercises: verdict.exercises, said: "Split apart" } : null;
   }
   /** A whole superset, by its own heading. */
   private runInPlace(run: DraftExercise[]): Ghost[] {
@@ -441,7 +451,9 @@ class Builder {
     const runs = this.runs;
     const ghost = (lane: boolean, each: Ghost) => out.push(this.item(each, lane));
     runs.forEach((run, r) => {
-      if (tool === "superset" && r > 0 && !run[0].timed && !runs[r - 1][0].timed) {
+      // Only where `toggleSuperset` would join them: not across parts, and not an exercise with itself (#415).
+      const above = runs[r - 1]?.at(-1);
+      if (tool === "superset" && above && !run[0].timed && !runs[r - 1][0].timed && samePart(above, run[0]) && canJoin(above, run[0])) {
         const joined = [...runs[r - 1], ...run];
         ghost(false, { id: `join:${run[0].key}`, tone: "join", icon: "link", label: `${joined.length > 2 ? "Circuit" : "Superset"} · ${joined.map(this.shortOf).join(" + ")}`, action: { do: "superset", key: run[0].key }, focus: `ex:${run[0].key}` });
       }
@@ -451,7 +463,8 @@ class Builder {
         out.push(this.head(exercise));
         const weights = this.weights(exercise);
         const toFailure = weights || this.bodyweight(exercise);
-        if (tool === "superset" && k > 0) ghost(lane, { id: `split:${exercise.key}`, tone: "act", icon: "link", label: `Split ${this.nameOf(exercise)} off`, action: { do: "superset", key: exercise.key }, focus: `ex:${exercise.key}` });
+        const split = tool === "superset" && k > 0 ? this.splitOff(run, exercise) : null;
+        if (split) ghost(lane, { id: `split:${exercise.key}`, tone: "act", icon: "link", label: `Split ${this.nameOf(exercise)} off`, action: split, focus: `ex:${exercise.key}` });
         if (tool === "warmup" && this.canWarmUp(exercise)) {
           ghost(lane, { id: `warm:${exercise.key}`, tone: "act", icon: "flame", label: `Warm-ups before ${this.nameOf(exercise)}`, action: { do: "warmups", key: exercise.key }, focus: `ex:${exercise.key}` });
         }

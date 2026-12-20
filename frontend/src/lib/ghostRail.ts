@@ -63,7 +63,7 @@ export function railPlaces(items: readonly GhostItem[], exercises: readonly Draf
     if ((inFrame?.own || held.kind === "set") && IN_PLACE.has(action.do) && heldRow) return chip(heldRow, ghost);
     if (action.do === "set-type" || action.do === "failure") return chip(`set:${action.key}:${action.index}`, ghost);
     if (action.do === "warmups" || action.do === "rest") return chip(`ex:${action.key}`, ghost);
-    if (action.do === "superset" && ghost.id.startsWith("split:")) return chip(`ex:${action.key}`, ghost);
+    if (ghost.id.startsWith("split:")) return chip(`ex:${ghost.id.slice("split:".length)}`, ghost);
     if (IN_PLACE.has(action.do) && heldRow) return chip(heldRow, ghost);
     // The cool-down's first place: a node on the main line, under its heading.
     if (ghost.id.startsWith("cool:")) return rows.push({ id: item.id, ghost, after: `part:${runs[Number(ghost.id.slice(5))][0].key}`, lane: 0, main: true });
@@ -132,6 +132,8 @@ export function chipWord(ghost: Ghost): string {
     case "how-to": return "How to";
     case "split-all": return "Split";
     case "superset": return "Split off";
+    // A split off the middle of a circuit moves it out (`take`); it reads as any other split.
+    case "take": return ghost.id.startsWith("split:") ? "Split off" : ghost.label;
     default: return ghost.label;
   }
 }

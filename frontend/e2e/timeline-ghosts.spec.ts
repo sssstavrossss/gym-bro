@@ -362,6 +362,40 @@ test("in a superset the sets take turns, and Copy on one copies its whole round"
   await expect(sets.nth(3)).toHaveAttribute("data-exercise", ROW);
 });
 
+test("the Superset tool splits one off the middle of a circuit on its own, and the other two stay a superset", async ({ page }) => {
+  const workout = await benchWorkout(page);
+  const ROW = "bent-over-barbell-row";
+  const PRESS = "standing-military-press";
+  // A circuit of Bench, Row and Military Press.
+  await page.evaluate(([row, press]) => {
+    const key = Object.keys(localStorage).find((each) => each.startsWith("gymbro-workout:"))!;
+    const draft = JSON.parse(localStorage.getItem(key)!);
+    const sets = () => [0, 1].map(() => ({ type: "working", kg: 40, reps: 10, rir: null, seconds: null, metres: null, doneAt: null }));
+    draft.exercises = [
+      { ...draft.exercises[0], key: "bench", sets: sets() },
+      { key: "row", exerciseId: row, sets: sets(), superset: true },
+      { key: "press", exerciseId: press, sets: sets(), superset: true },
+    ];
+    localStorage.setItem(key, JSON.stringify(draft));
+  }, [ROW, PRESS]);
+  await page.reload();
+  await page.getByRole("button", { name: /^(Open|Resume)$/ }).first().click();
+  await expect(workout.locator('[data-row="run:bench"]')).toHaveAttribute("data-superset", "3");
+
+  await toTools(page);
+  await page.locator('[data-tool="superset"]').click();
+  const ghosts = page.locator("[data-ghosts]");
+  const split = ghosts.locator('[data-ghost="split:row"]');
+  await expect(split).toHaveText("Split off");
+  await split.click();
+  await expect(ghosts).toHaveCount(0);
+  await expect(toast(page, "Split apart")).toBeVisible();
+  // Row goes after them on its own; Bench and Military Press stay joined.
+  await expect(workout.locator('[data-row="run:bench"]')).toHaveAttribute("data-superset", "2");
+  const order = await workout.locator("[data-timeline] [data-exercise-menu]").evaluateAll((list) => list.map((each) => each.getAttribute("data-exercise-menu")));
+  expect(order).toEqual([BENCH, PRESS, ROW]);
+});
+
 test("a tray pick can join an exercise as a superset, from the frame round it", async ({ page }) => {
   const workout = await benchWorkout(page);
   const pick = page.locator("[data-tray-pick]").first();

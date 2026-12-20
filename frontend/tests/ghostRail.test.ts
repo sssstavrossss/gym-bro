@@ -94,6 +94,13 @@ describe("tools", () => {
     expect(chipIds(chips, "ex:pull")).toEqual(["split:pull"]);
     expect(chipIds(places(workout(), { kind: "tool", tool: "rest" }).chips, "ex:bench")).toEqual(["rest:bench"]);
   });
+
+  it("the Superset tool's split off the middle of a circuit is a chip on that exercise, like any split (#415)", () => {
+    const circuit = [ex("press", [todo()]), ex("pull", [todo()], { superset: true }), ex("row", [todo()], { superset: true })];
+    const { chips } = places(circuit, { kind: "tool", tool: "superset" });
+    expect(chipIds(chips, "ex:pull")).toEqual(["split:pull"]);
+    expect(chipWord(chips.get("ex:pull")![0])).toBe("Split off");
+  });
 });
 
 describe("what a row says", () => {
