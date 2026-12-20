@@ -17,6 +17,7 @@ const workout = () => [
   ex("press", [todo(40, 10), todo(40, 10)]),
   ex("pull", [todo(50, 10), todo(50, 10)], { superset: true }),
 ];
+const ticked = (set: DraftSet): DraftSet => ({ ...set, doneAt: "2026-12-09T10:00:00Z" });
 const all = (items: GhostItem[]) => [...ghostsOf(items).values()];
 const labels = (items: GhostItem[]) => all(items).map((ghost) => ghost.label);
 const byId = (items: GhostItem[], id: string): Ghost => {
@@ -194,12 +195,109 @@ describe("tools tapped", () => {
 
   it("Set: a set with a drop set gets its ghost after the drop", () => {
     const items = timelineGhosts([ex("row", [todo(60, 10), todo(48, 10, "drop"), todo(60, 10)])], { kind: "tool", tool: "set" }, context);
-    expect(labels(items)).toEqual(["A drop set here · a copy of the drop set", "One more set of Row"]);
+    expect(labels(items)).toEqual(["A set here · a copy of set 1", "One more set of Row"]);
   });
 
   it("opens the sets for Set, Drop and Failure, and folds them for the others", () => {
     expect(ghostFolds(workout(), { kind: "tool", tool: "drop" }).every(([, open]) => open)).toBe(true);
     expect(ghostFolds(workout(), { kind: "tool", tool: "rest" }).every(([, open]) => !open)).toBe(true);
+  });
+});
+
+describe("ghosts that add (#419)", () => {
+  const withPullups: GhostContext = { ...context, measureOf: (id) => (id === "pullups" ? "reps" : MEASURES[id] ?? "weight_reps") };
+  const ids = (items: GhostItem[], prefix: string) => all(items).filter((ghost) => ghost.id.startsWith(prefix)).map((ghost) => ghost.id);
+
+  it("a done set held can't be placed anywhere, nor can a set into a drop chain or before a set already done", () => {
+    const sets = [ticked(todo(60, 10)), ticked(todo(60, 10)), todo(60, 10), todo(60, 10)];
+    // Held set 2, done: no place to put it, only what changes it.
+    expect(ids(timelineGhosts([ex("row", sets)], { kind: "set", key: "row", index: 1 }, context), "drop:")).toEqual([]);
+    // Held set 3, to do, with 1 and 2 done: the only place is after set 2 (before 4 is not done, so it can go there).
+    const going = timelineGhosts([ex("row", sets)], { kind: "set", key: "row", index: 2 }, context);
+    expect(ids(going, "drop:")).toEqual(["drop:3"]);
+    expect(ids(going, "warmup-first")).toEqual([]);
+    // Held set 4 after a drop chain: a place after set 1, none between set 2 and its drop set.
+    const chain = [todo(60, 10), todo(60, 10), todo(48, 10, "drop"), todo(60, 10)];
+    expect(ids(timelineGhosts([ex("row", chain)], { kind: "set", key: "row", index: 3 }, context), "drop:")).toEqual(["drop:1"]);
+  });
+
+  it("a held working set can have a drop set added after it, unless it has one or the set after it is done", () => {
+    const add = (sets: DraftSet[], index = 1) => ghostsOf(timelineGhosts([ex("row", sets)], { kind: "set", key: "row", index }, context)).get("add-drop");
+    const ghost = add([todo(60, 10), todo(60, 8)])!;
+    expect(ghost.label).toBe("Add a drop set after it");
+    expect(shape(taken(ghost)[0])).toBe("w60 w60 d");
+    expect(taken(ghost)[0].sets[2].reps).toBe(8);
+    expect(ghost.focus).toBe("set:row:2");
+    expect(add([todo(60, 10), todo(60, 8), todo(48, 8, "drop")])).toBeUndefined();
+    expect(add([ticked(todo(60, 10)), ticked(todo(60, 8)), todo(60, 8)], 0)).toBeUndefined();
+    expect(add([todo(40, 10, "warmup"), todo(60, 8)], 0)).toBeUndefined();
+  });
+
+  it("Drop: a drop set after every working set or chain, with no weight typed too, none ahead of a set done", () => {
+    const sets = [ticked(todo(60, 10)), ticked(todo(60, 10)), todo(null, 10), todo(null, 10)];
+    const items = timelineGhosts([ex("row", sets)], { kind: "tool", tool: "drop" }, context);
+    expect(ids(items, "drop:")).toEqual(["drop:row:1", "drop:row:2", "drop:row:3"]);
+    expect(byId(items, "drop:row:2").label).toBe("Drop set of set 3");
+    expect(shape(taken(byId(items, "drop:row:2"))[0])).toBe("w60 w60 w d w");
+    expect(taken(byId(items, "drop:row:2"))[0].sets[3].reps).toBe(10);
+    // After a drop chain's end, not inside it.
+    const chain = timelineGhosts([ex("row", [todo(60, 10), todo(48, 10, "drop"), todo(40, 10, "drop")])], { kind: "tool", tool: "drop" }, context);
+    expect(labels(chain).filter((label) => label.startsWith("Drop set of"))).toEqual(["Drop set of set 1 · 32.5 kg"]);
+  });
+
+  it("Drop: not between two sets done", () => {
+    const sets = [ticked(todo(60, 10)), ticked(todo(60, 10)), ticked(todo(60, 10))];
+    expect(ids(timelineGhosts([ex("row", sets)], { kind: "tool", tool: "drop" }, context), "drop:")).toEqual(["drop:row:2"]);
+  });
+
+  it("Set: after a drop chain a copy of the set it hangs off, none inside the chain or between sets done", () => {
+    const chain = timelineGhosts([ex("row", [todo(60, 10), todo(48, 10, "drop"), todo(40, 10, "drop")])], { kind: "tool", tool: "set" }, context);
+    expect(labels(chain)).toEqual(["One more set · a copy of set 1"]);
+    expect(byId(chain, "add:row:2").action).toEqual({ do: "copy-set", key: "row", index: 0 });
+    expect(byId(chain, "add:row:2").focus).toBe("set:row:3");
+    const between = timelineGhosts([ex("row", [todo(60, 10), todo(48, 10, "drop"), todo(60, 10)])], { kind: "tool", tool: "set" }, context);
+    expect(labels(between)).toEqual(["A set here · a copy of set 1", "One more set of Row"]);
+    const done = [ticked(todo(60, 10)), ticked(todo(60, 10)), todo(60, 10)];
+    expect(ids(timelineGhosts([ex("row", done)], { kind: "tool", tool: "set" }, context), "add:")).toEqual(["add:row:1", "add:row:2"]);
+  });
+
+  it("Exercise, with a cool-down: the end of the workout itself, the cool-down's first place, and its last", () => {
+    const list = [ex("bench", [todo(80, 8)]), ex("row", [todo(60, 8)]), ex("stretch", [todo()], { part: "cooldown" })];
+    const tool = timelineGhosts(list, { kind: "tool", tool: "exercise" }, context);
+    expect(all(tool).map((ghost) => ghost.id).filter((id) => !id.startsWith("join"))).toEqual(["new:0", "new:1", "new:2", "cool:2", "new:3"]);
+    expect(byId(tool, "new:2").label).toBe("New exercise here, last of the workout");
+    expect(byId(tool, "new:2").action).toEqual({ do: "add-exercise", before: "stretch", part: null });
+    expect(byId(tool, "cool:2").label).toBe("First of the cool-down");
+    expect(byId(tool, "cool:2").action).toEqual({ do: "add-exercise", before: "stretch", part: "cooldown" });
+    expect(byId(tool, "new:3").label).toBe("Last of the cool-down");
+    expect(byId(tool, "new:3").action).toEqual({ do: "add-exercise", before: null, part: "cooldown" });
+    const picked = timelineGhosts(list, { kind: "tool", tool: "exercise", pick: "curl" }, context);
+    expect(byId(picked, "new:2").label).toBe("Add it here, last of the workout");
+    expect(byId(picked, "new:2").action).toEqual({ do: "add-exercise", before: "stretch", part: null, pick: "curl" });
+    expect(byId(picked, "cool:2").action).toEqual({ do: "add-exercise", before: "stretch", part: "cooldown", pick: "curl" });
+    // Without a cool-down nothing changes: the last place is last.
+    expect(byId(timelineGhosts(list.slice(0, 2), { kind: "tool", tool: "exercise" }, context), "new:2").label).toBe("New exercise here, last");
+  });
+
+  it("Warm-up: one more warm-up after the last, not on an exercise with none or ahead of a set done", () => {
+    const items = timelineGhosts(workout(), { kind: "tool", tool: "warmup" }, context);
+    expect(all(items).map((ghost) => ghost.id)).toEqual(["warmmore:bench", "warm:row", "warm:press", "warm:pull"]);
+    expect(shape(taken(byId(items, "warmmore:bench")).find((each) => each.key === "bench"))).toBe("w40 w w80 w80 w80");
+    expect(byId(items, "warmmore:bench").focus).toBe("set:bench:1");
+    const going = [ex("bench", [ticked(todo(40, 10, "warmup")), todo(80, 8), todo(80, 8)])];
+    expect(ids(timelineGhosts(going, { kind: "tool", tool: "warmup" }, context), "warmmore:")).toEqual(["warmmore:bench"]);
+    const done = [ex("bench", [ticked(todo(40, 10, "warmup")), ticked(todo(80, 8))])];
+    expect(ids(timelineGhosts(done, { kind: "tool", tool: "warmup" }, context), "warmmore:")).toEqual([]);
+  });
+
+  it("Failure: a body-weight lift too, its added set with the reps and a +", () => {
+    const pulls = [ex("pullups", [todo(null, 8), todo(null, 8)])];
+    const items = timelineGhosts(pulls, { kind: "tool", tool: "failure" }, withPullups);
+    expect(ids(items, "fail:")).toEqual(["fail:pullups:0", "fail:pullups:1"]);
+    expect(byId(items, "addfail:pullups").label).toBe("Add a set to failure · 8+ reps");
+    expect(shape(taken(byId(items, "addfail:pullups"))[0])).toBe("w w w!");
+    // A timed one still has none.
+    expect(all(timelineGhosts([ex("plank", [todo()])], { kind: "tool", tool: "failure" }, context))).toEqual([]);
   });
 });
 

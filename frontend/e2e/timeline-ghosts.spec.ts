@@ -140,6 +140,82 @@ test("the ghosts are drawn on the timeline's rail: a place is a dashed row on it
   await expect(ghosts).toHaveCount(0);
 });
 
+test("tools that add: a drop set and one more warm-up on a workout not started, and a held set's own drop set", async ({ page }) => {
+  const workout = await benchWorkout(page);
+  const sets = workout.locator(`[data-set][data-exercise="${BENCH}"]`);
+  const count = await sets.count();
+  const ghosts = page.locator("[data-ghosts]");
+
+  // No weight typed, nothing ticked: the Drop tool still has a place after each set, with its reps as the hint.
+  await toTools(page);
+  await page.locator('[data-tool="drop"]').click();
+  const drop = ghosts.locator('li[data-ghost^="drop:"]').first();
+  await expect(drop).toContainText("Drop set of set 1");
+  await drop.click();
+  await expect(sets).toHaveCount(count + 1);
+  await expect(toast(page, "Drop set added")).toBeVisible();
+  await toast(page, "Drop set added").getByRole("button", { name: "Undo" }).click();
+  await expect(sets).toHaveCount(count);
+  await expect(toast(page, "Drop set added")).toHaveCount(0);
+
+  // A held set offers its own drop set, right under Copy.
+  await hold(page, workout.locator('[data-row^="set:"]').first());
+  await expect(ghosts.locator('li[data-ghost="add-drop"]')).toContainText("Add a drop set after it");
+  await ghosts.locator('li[data-ghost="add-drop"]').click();
+  await expect(sets).toHaveCount(count + 1);
+  await toast(page, "Drop set added").getByRole("button", { name: "Undo" }).click();
+  await expect(toast(page, "Drop set added")).toHaveCount(0);
+
+  // Warm-ups (the tool leaves the exercise folded, its heading counting the sets): one for an exercise with none,
+  // then one more after the last.
+  const heading = workout.getByRole("button", { name: /^Barbell Bench Press - Medium Grip \d+ sets$/ });
+  await toTools(page);
+  await page.locator('[data-tool="warmup"]').click();
+  await ghosts.locator('[data-ghost^="warm:"]').click();
+  await expect(heading).toHaveAccessibleName(`Barbell Bench Press - Medium Grip ${count + 1} sets`);
+  await toTools(page);
+  await page.locator('[data-tool="warmup"]').click();
+  await expect(ghosts.locator('li[data-ghost^="warmmore:"]')).toContainText("One more warm-up");
+  await ghosts.locator('li[data-ghost^="warmmore:"]').click();
+  await expect(heading).toHaveAccessibleName(`Barbell Bench Press - Medium Grip ${count + 2} sets`);
+});
+
+test("the Exercise tool with a cool-down has a place at the end of the workout itself, and the cool-down's own", async ({ page }) => {
+  const workout = await benchWorkout(page);
+  const STRETCH = "hamstring-stretch";
+  await addToWorkout(page, "add-exercise");
+  const adding = page.getByRole("dialog", { name: "Add exercise" });
+  await adding.getByLabel("Search exercises").fill("hamstring stretch");
+  await adding.getByRole("button", { name: /^Add Hamstring Stretch/ }).first().click();
+  const ghosts = page.locator("[data-ghosts]");
+  if (await ghosts.isVisible()) await ghosts.locator('[data-ghost^="new:"]').last().click();
+  await expect(workout.locator(`[data-set][data-exercise="${STRETCH}"]`).first()).toBeVisible();
+  // The stretch is the cool-down.
+  await page.evaluate((id) => {
+    const key = Object.keys(localStorage).find((each) => each.startsWith("gymbro-workout:"))!;
+    const draft = JSON.parse(localStorage.getItem(key)!);
+    draft.exercises.find((each: { exerciseId: string }) => each.exerciseId === id).part = "cooldown";
+    localStorage.setItem(key, JSON.stringify(draft));
+  }, STRETCH);
+  await page.reload();
+  await page.getByRole("button", { name: /^(Open|Resume)$/ }).first().click();
+
+  await toTools(page);
+  await page.locator('[data-tool="exercise"]').click();
+  await expect(ghosts.locator('li[data-ghost="new:1"]')).toContainText("New exercise here, last of the workout");
+  await expect(ghosts.locator('li[data-ghost="cool:1"]')).toContainText("First of the cool-down");
+  await expect(ghosts.locator('li[data-ghost="new:2"]')).toContainText("Last of the cool-down");
+
+  // The end of the workout itself goes before the cool-down, in the main part.
+  await ghosts.locator('li[data-ghost="new:1"]').click();
+  const adding2 = page.getByRole("dialog", { name: "Add exercise" });
+  await adding2.getByLabel("Search exercises").fill("bent over barbell row");
+  await adding2.getByRole("button", { name: "Add Bent Over Barbell Row", exact: true }).click();
+  await expect(workout.locator("[data-timeline] [data-exercise-menu]")).toHaveCount(3);
+  const order = await workout.locator("[data-timeline] [data-exercise-menu]").evaluateAll((list) => list.map((each) => each.getAttribute("data-exercise-menu")));
+  expect(order).toEqual([BENCH, "bent-over-barbell-row", STRETCH]);
+});
+
 test("Pause holds the clock and the ticks; everything else can still change, and resuming says how long it was", async ({ page }) => {
   const workout = await benchWorkout(page);
   const sets = workout.locator(`[data-set][data-exercise="${BENCH}"]`);

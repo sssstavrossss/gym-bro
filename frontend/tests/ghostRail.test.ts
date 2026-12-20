@@ -80,6 +80,14 @@ describe("tools", () => {
     expect(row(rows, "new:2")).toMatchObject({ after: "merge:row", lane: 0, main: true });
   });
 
+  it("with a cool-down, the end of the workout is on the main line and the cool-down's first place is under its heading", () => {
+    const list = [ex("bench", [todo(80, 8)]), ex("stretch", [todo()], { part: "cooldown" })];
+    const { rows } = places(list, { kind: "tool", tool: "exercise" });
+    expect(row(rows, "new:1")).toMatchObject({ after: "merge:bench", lane: 0, main: true });
+    expect(row(rows, "cool:1")).toMatchObject({ after: "part:stretch", lane: 0, main: true });
+    expect(row(rows, "new:2")).toMatchObject({ after: "merge:stretch", lane: 0, main: true });
+  });
+
   it("the Superset tool's join and the Warm-up and Rest tools' changes", () => {
     const { rows, chips } = places(workout(), { kind: "tool", tool: "superset" });
     expect(row(rows, "join:row")).toMatchObject({ lane: 0, main: true });

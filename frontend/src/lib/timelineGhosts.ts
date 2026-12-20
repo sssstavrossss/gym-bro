@@ -84,6 +84,13 @@ export function exerciseNumbers(exercises: readonly DraftExercise[]): Map<string
   return map;
 }
 
+/** The working set (or warm-up) a drop set hangs off: the first set above it that isn't a drop. */
+function parentOf(sets: readonly DraftSet[], index: number): number {
+  let parent = index;
+  while (parent > 0 && sets[parent].type === "drop") parent--;
+  return parent;
+}
+
 /** "set 2", "the warm-up", "the drop set". */
 function setWord(sets: readonly DraftSet[], index: number): string {
   const set = sets[index];
@@ -136,6 +143,8 @@ class Builder {
   /** "Barbell Bench Press", for a join's label, which names every exercise it joins. */
   private shortOf = (exercise: DraftExercise) => shortExercise(this.nameOf(exercise));
   private weights = (exercise: DraftExercise) => this.context.measureOf(exercise.exerciseId) === "weight_reps" && !exercise.timed;
+  /** Pull-ups, dips: reps with no weight, still taken to a RIR. */
+  private bodyweight = (exercise: DraftExercise) => this.context.measureOf(exercise.exerciseId) === "reps" && !exercise.timed;
 
   private runHead(run: DraftExercise[], held = false): GhostItem[] {
     return run.length > 1 ? [{ kind: "run", id: `run:${run[0].key}`, names: run.length > 2 ? "Circuit" : "Superset", held }] : [];
@@ -174,14 +183,16 @@ class Builder {
             for (let i = start; i < end; i++) out.push(this.set(source, i, lane, true));
             this.setInPlace(source, index).forEach((ghost) => out.push(this.item(ghost, lane)));
           } else {
-            if (at === 0 && canPlace && !hasWarmups && set.type === "working") {
+            // A done set stays where it is, and no set goes inside a drop chain or before one already done (#412, #416).
+            const next = at < rest.length ? source.sets[rest[at]] : null;
+            const places = canPlace && !set.doneAt && next?.type !== "drop" && !next?.doneAt;
+            if (at === 0 && places && !hasWarmups && set.type === "working") {
               out.push(this.item({ id: "warmup-first", tone: "act", icon: "flame", label: "Make it a warm-up, first", action: { do: "take", exercises: placed(this.exercises, key, start, end, 0, "warmup"), said: "Made it a warm-up" }, focus: `set:${key}:0` }, lane));
             }
             // Hung off the set before it: a drop set of that one.
             const prev = at > 0 ? source.sets[rest[at - 1]] : null;
-            if (prev && canPlace && prev.type !== "warmup" && set.type !== "warmup") {
-              let parent = rest[at - 1];
-              while (parent > 0 && source.sets[parent].type === "drop") parent--;
+            if (prev && places && prev.type !== "warmup" && set.type !== "warmup") {
+              const parent = parentOf(source.sets, rest[at - 1]);
               out.push(this.item({ id: `drop:${at}`, tone: "act", icon: "stairs", slim: true, label: `Drop set of set ${labels[parent]}`, action: { do: "take", exercises: placed(this.exercises, key, start, end, at, "drop"), said: "Made it a drop set" }, focus: `set:${key}:${at}` }, lane));
             }
           }
@@ -208,11 +219,15 @@ class Builder {
     const own = `set:${key}:${index}`;
     const word = setWord(exercise.sets, index);
     const out: Ghost[] = [{ id: "copy", tone: "act", icon: "copy", label: this.copyLabel(exercise, index, word), action: { do: "copy-set", key, index }, focus: this.copyFocus(key, index) }];
+    // A working set with no drop set after it can have one, its reps as the hint; not where the set after it is done.
+    const after = exercise.sets[index + 1];
+    if (this.weights(exercise) && set.type === "working" && after?.type !== "drop" && !after?.doneAt) {
+      out.push({ id: "add-drop", tone: "act", icon: "stairs", label: "Add a drop set after it", action: { do: "take", exercises: withSet(this.exercises, key, index + 1, { ...emptySet("drop"), reps: set.reps }), said: "Drop set added" }, focus: `set:${key}:${index + 1}` });
+    }
     if (this.weights(exercise)) {
       const prev = exercise.sets[index - 1];
       if (set.type === "working" && prev && prev.type !== "warmup") {
-        let parent = index - 1;
-        while (parent > 0 && exercise.sets[parent].type === "drop") parent--;
+        const parent = parentOf(exercise.sets, index - 1);
         out.push({ id: "drop", tone: "act", icon: "stairs", label: `Make it a drop set of set ${setLabels(exercise.sets)[parent]}`, action: { do: "set-type", key, index, type: "drop" }, focus: own });
       }
       if (set.type !== "working") out.push({ id: "working", tone: "act", icon: "dumbbell", label: "Make it a working set", action: { do: "set-type", key, index, type: "working" }, focus: own });
@@ -329,14 +344,24 @@ class Builder {
   forNewExercise(pick: string | null): GhostItem[] {
     const out: GhostItem[] = [];
     const runs = this.runs;
+    const icon = pick ? "plus" : "dumbbell";
+    const coolAt = runs.findIndex((run) => run[0].part === "cooldown");
     const gap = (at: number) => {
       const before = runs[at]?.[0] ?? null;
       const part = (before ?? runs.at(-1)?.[0])?.part ?? null;
       const last = at === runs.length;
+      const go = (to: WorkoutPart | null) => ({ do: "add-exercise" as const, before: before?.key ?? null, part: to, ...(pick ? { pick } : {}) });
+      // With a cool-down: the end of the workout itself, and the cool-down's first place (#419).
+      if (at === coolAt && at > 0) {
+        out.push(this.item({ id: `new:${at}`, tone: "act", icon, label: `${pick ? "Add it here" : "New exercise here"}, last of the workout`, action: go(null) }));
+        out.push(this.item({ id: `cool:${at}`, tone: "move", icon, slim: true, label: "First of the cool-down", action: go("cooldown") }));
+        return;
+      }
+      const inCool = last && part === "cooldown";
       out.push(this.item({
-        id: `new:${at}`, tone: last ? "act" : "move", icon: pick ? "plus" : "dumbbell", slim: !last,
-        label: pick ? (last ? "Add it here, last" : `Add it here · ${ord(at + 1)}`) : last ? "New exercise here, last" : `New exercise here · ${ord(at + 1)}`,
-        action: { do: "add-exercise", before: before?.key ?? null, part, ...(pick ? { pick } : {}) },
+        id: `new:${at}`, tone: last && !inCool ? "act" : "move", icon, slim: !last || inCool,
+        label: inCool ? "Last of the cool-down" : pick ? (last ? "Add it here, last" : `Add it here · ${ord(at + 1)}`) : last ? "New exercise here, last" : `New exercise here · ${ord(at + 1)}`,
+        action: go(part),
       }));
     };
     runs.forEach((run, at) => {
@@ -372,6 +397,8 @@ class Builder {
           out.push(this.set(exercise, i, lane));
           const last = i === exercise.sets.length - 1;
           const next = exercise.sets[i + 1];
+          // Never between two sets already done (#412).
+          if (next?.doneAt) return;
           let label: string;
           // The set the ghost copies: this one, or in a superset its round's first set here (its drop sets stay).
           let from = i;
@@ -385,8 +412,12 @@ class Builder {
             from = own[0].index;
             const work = rounds.slice(0, r + 1).filter((each) => !each.warmup).length;
             label = round.warmup ? "A warm-up round here · a set each" : r === rounds.length - 1 ? "One more round · a set each" : `A round here · a copy of round ${work}`;
-          } else if (set.type === "drop") label = last ? `One more drop set of ${this.nameOf(exercise)}` : "A drop set here · a copy of the drop set";
-          else if (next?.type === "drop") return;
+          } else if (set.type === "drop") {
+            // After a drop chain, a copy of the set it hangs off, none inside the chain.
+            if (next?.type === "drop") return;
+            from = parentOf(exercise.sets, i);
+            label = `${last ? "One more set" : "A set here"} · a copy of set ${setLabels(exercise.sets)[from]}`;
+          } else if (next?.type === "drop") return;
           else label = last ? `One more set of ${this.nameOf(exercise)}` : `A set here · a copy of ${setWord(exercise.sets, i)}`;
           out.push(this.item({
             id: `add:${exercise.key}:${i}`, tone: last ? "act" : "move", icon: "plus", slim: !last,
@@ -413,9 +444,18 @@ class Builder {
         const lane = run.length > 1;
         out.push(this.head(exercise));
         const weights = this.weights(exercise);
+        const toFailure = weights || this.bodyweight(exercise);
         if (tool === "superset" && k > 0) ghost(lane, { id: `split:${exercise.key}`, tone: "act", icon: "link", label: `Split ${this.nameOf(exercise)} off`, action: { do: "superset", key: exercise.key }, focus: `ex:${exercise.key}` });
         if (tool === "warmup" && this.canWarmUp(exercise)) {
           ghost(lane, { id: `warm:${exercise.key}`, tone: "act", icon: "flame", label: `Warm-ups before ${this.nameOf(exercise)}`, action: { do: "warmups", key: exercise.key }, focus: `ex:${exercise.key}` });
+        }
+        // One more warm-up, after the last one (not into the cool-down, nor ahead of a set already done).
+        const lastWarm = exercise.sets.map((each, i) => (each.type === "warmup" ? i : -1)).filter((i) => i >= 0).at(-1);
+        if (tool === "warmup" && weights && !exercise.part && lastWarm != null && !exercise.sets[lastWarm + 1]?.doneAt) {
+          ghost(lane, {
+            id: `warmmore:${exercise.key}`, tone: "act", icon: "flame", label: "One more warm-up",
+            action: { do: "take", exercises: withSet(this.exercises, exercise.key, lastWarm + 1, emptySet("warmup")), said: "Warm-up added" }, focus: `set:${exercise.key}:${lastWarm + 1}`,
+          });
         }
         if (tool === "rest" && !exercise.timed && (k === 0 || !lane)) {
           ghost(lane, { id: `rest:${exercise.key}`, tone: "act", icon: "timer", label: `Rest for ${lane ? `the ${run.length > 2 ? "circuit" : "superset"} · after each round` : this.nameOf(exercise)} · ${this.context.restOf(exercise)}`, action: { do: "rest", key: exercise.key }, focus: `ex:${exercise.key}` });
@@ -424,36 +464,35 @@ class Builder {
         const labels = setLabels(exercise.sets);
         exercise.sets.forEach((set, i) => {
           out.push(this.set(exercise, i, lane));
-          if (tool === "failure" && weights && set.type !== "warmup" && set.rir !== 0) {
+          if (tool === "failure" && toFailure && set.type !== "warmup" && set.rir !== 0) {
             ghost(lane, { id: `fail:${exercise.key}:${i}`, tone: "act", icon: "bolt", slim: true, label: `${set.type === "drop" ? "The drop set" : `Set ${labels[i]}`} to failure · RIR 0`, action: { do: "failure", key: exercise.key, index: i }, focus: `set:${exercise.key}:${i}` });
           }
           // A working set right after another one (or its drop set) can become a drop set of it, where it is.
           const prev = exercise.sets[i - 1];
           if (tool === "drop" && weights && set.type === "working" && prev && prev.type !== "warmup") {
-            let parent = i - 1;
-            while (parent > 0 && exercise.sets[parent].type === "drop") parent--;
+            const parent = parentOf(exercise.sets, i - 1);
             ghost(lane, {
               id: `todrop:${exercise.key}:${i}`, tone: "act", icon: "stairs", slim: true, label: `Set ${labels[i]} becomes a drop set of set ${labels[parent]}`,
               action: { do: "set-type", key: exercise.key, index: i, type: "drop" }, focus: `set:${exercise.key}:${i}`,
             });
           }
-          // A drop set hangs off a working set with a weight, after the drops it has.
+          // A drop set hangs off any working set or drop chain, after the drops it has: with the weight at about 80% when
+          // one is typed, else just its reps as the hint. Never ahead of a set already done.
           const next = exercise.sets[i + 1];
-          if (tool === "drop" && weights && set.type !== "warmup" && set.kg != null && next?.type !== "drop") {
-            let parent = i;
-            while (parent > 0 && exercise.sets[parent].type === "drop") parent--;
-            const kg = dropKg(set.kg);
+          if (tool === "drop" && weights && set.type !== "warmup" && next?.type !== "drop" && !next?.doneAt) {
+            const kg = set.kg != null ? dropKg(set.kg) : null;
             ghost(lane, {
-              id: `drop:${exercise.key}:${i}`, tone: "act", icon: "stairs", slim: true, label: `Drop set of set ${labels[parent]} · ${kg} kg`,
+              id: `drop:${exercise.key}:${i}`, tone: "act", icon: "stairs", slim: true, label: `Drop set of set ${labels[parentOf(exercise.sets, i)]}${kg != null ? ` · ${kg} kg` : ""}`,
               action: { do: "take", exercises: withSet(this.exercises, exercise.key, i + 1, { ...emptySet("drop"), kg, reps: set.reps }), said: "Drop set added" },
               focus: `set:${exercise.key}:${i + 1}`,
             });
           }
           // Failure: one more set at the end, to failure, with the last working set's numbers.
-          if (tool === "failure" && weights && i === exercise.sets.length - 1) {
+          if (tool === "failure" && toFailure && i === exercise.sets.length - 1) {
             const like = [...exercise.sets].reverse().find((each) => each.type === "working");
+            const more = weights ? (like?.kg != null ? ` · ${like.kg} kg` : "") : like?.reps != null ? ` · ${like.reps}+ reps` : "";
             if (like) ghost(lane, {
-              id: `addfail:${exercise.key}`, tone: "act", icon: "plus", label: `Add a set to failure${like.kg != null ? ` · ${like.kg} kg` : ""}`,
+              id: `addfail:${exercise.key}`, tone: "act", icon: "plus", label: `Add a set to failure${more}`,
               action: { do: "take", exercises: withSet(this.exercises, exercise.key, exercise.sets.length, { ...emptySet("working"), kg: like.kg, reps: like.reps, rir: 0 }), said: "Set to failure added" },
               focus: `set:${exercise.key}:${exercise.sets.length}`,
             });
