@@ -252,6 +252,24 @@ it("a list kept before revisions carries over, and the next list takes out what 
   expect(await load(DAY)).toEqual(["egg", "toast"]);
 });
 
+it("an entry from before revisions that a day kept from before lacks shows once listed, also after a restart", async () => {
+  // Kept before jam was logged from another device; the server's rows from before revisions are at 0.
+  kept.set(`/api/log-entries?date=${DAY}`, { localDate: DAY, entries: [{ ...row("egg"), revision: undefined }] });
+  server.rows = [row("egg"), row("jam")];
+  add("toast");
+  const { load } = await freshModule();
+
+  const first = await load(DAY);
+  await stored();
+  const second = await load(DAY);
+  const { load: afterRestart } = await freshModule();
+  expect({ first, second, afterRestart: await afterRestart(DAY) }).toEqual({
+    first: ["egg", "jam", "toast"],
+    second: ["egg", "jam", "toast"],
+    afterRestart: ["egg", "jam", "toast"],
+  });
+});
+
 it("an entry the server holds no more (a data reset) leaves the kept day", async () => {
   const first = await freshModule();
   add("egg");

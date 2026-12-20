@@ -14,12 +14,15 @@ function keyOf(date: string): string {
   return `/api/log-entries?date=${encodeURIComponent(date)}`;
 }
 
-/** A day as the store holds it. Days kept before revisions were whole lists, older than any revision. */
+/**
+ * A day as the store holds it. Days kept before revisions were whole lists, older than any revision: -1, below the
+ * 0 that entries written before revisions have on the server, so the next list wins every entry they hold or lack.
+ */
 function stored(day: Partial<Day> & { entries: LogEntryResponse[] }, date: string): Day {
   return {
     localDate: day.localDate ?? date,
-    revision: day.revision === undefined ? 0 : day.revision,
-    entries: day.entries.map((row) => ({ ...row, revision: row.revision ?? 0 })),
+    revision: day.revision === undefined ? -1 : day.revision,
+    entries: day.entries.map((row) => ({ ...row, revision: row.revision ?? -1 })),
   };
 }
 
