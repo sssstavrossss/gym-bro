@@ -126,6 +126,44 @@ describe("a block on a clock (#414)", () => {
   });
 });
 
+describe("a warm-up made a working set, and set 1 made a warm-up (#416)", () => {
+  it("the first of two warm-ups made a working set lands after the second, where its ghost keeps it in view", () => {
+    const items = timelineGhosts([ex("bench", [todo(40, 10, "warmup"), todo(60, 8, "warmup"), todo(80, 8)])], { kind: "set", key: "bench", index: 0 }, context);
+    expect(byId(items, "working").action).toEqual({ do: "set-type", key: "bench", index: 0, type: "working" });
+    expect(byId(items, "working").focus).toBe("set:bench:1");
+  });
+
+  it("set 1 of an exercise with no warm-ups can become one; not with a drop set after it", () => {
+    const one = byId(timelineGhosts([ex("row", [todo(60, 10), todo(60, 10)])], { kind: "set", key: "row", index: 0 }, context), "warmup");
+    expect(one.label).toBe("Make it a warm-up");
+    expect(one.action).toEqual({ do: "set-type", key: "row", index: 0, type: "warmup" });
+    // Set 2 has its own: "Make it a warm-up, first".
+    expect(ghostsOf(timelineGhosts([ex("row", [todo(60, 10), todo(60, 10)])], { kind: "set", key: "row", index: 1 }, context)).has("warmup")).toBe(false);
+    expect(ghostsOf(timelineGhosts([ex("row", [todo(60, 10), todo(48, 10, "drop")])], { kind: "set", key: "row", index: 0 }, context)).has("warmup")).toBe(false);
+  });
+});
+
+describe("an exercise moved into the cool-down (#419)", () => {
+  const list = () => [ex("bench", [todo(80, 8)]), ex("row", [todo(60, 8)]), ex("stretch", [todo()], { part: "cooldown" })];
+  const parts = (exercises: DraftExercise[]) => exercises.map((exercise) => `${exercise.key}${exercise.part === "cooldown" ? "*" : ""}`).join(" ");
+
+  it("can be the cool-down's first, beside the place that keeps it in the workout", () => {
+    const items = timelineGhosts(list(), { kind: "exercise", key: "bench" }, context);
+    expect(parts(taken(byId(items, "gap:1")))).toBe("row bench stretch*");
+    expect(parts(taken(byId(items, "cool:2")))).toBe("row bench* stretch*");
+    expect(byId(items, "cool:2").label).toBe("To the cool-down · 2nd");
+  });
+
+  it("the workout's last exercise can go into the cool-down without moving", () => {
+    expect(parts(taken(byId(timelineGhosts(list(), { kind: "exercise", key: "row" }, context), "cool:2")))).toBe("bench row* stretch*");
+  });
+
+  it("one in the cool-down already has no such place", () => {
+    const more = [...list(), ex("hips", [todo()], { part: "cooldown" })];
+    expect(all(timelineGhosts(more, { kind: "exercise", key: "hips" }, context)).some((ghost) => ghost.id.startsWith("cool:"))).toBe(false);
+  });
+});
+
 describe("a set held in a superset", () => {
   it("Copy repeats the whole round, a set each", () => {
     const superset = [ex("press", [todo(20, 10, "warmup"), todo(40, 10)]), ex("pull", [todo(50, 10)], { superset: true })];

@@ -34,6 +34,24 @@ describe("a set made a drop set (#413)", () => {
   });
 });
 
+describe("a warm-up made a working set (#416)", () => {
+  it("goes after the last warm-up, so no working set sits between them", () => {
+    workout.active!.exercises = [{ key: "bench", exerciseId: "bench", sets: [set(40, 10, "warmup"), set(60, 8, "warmup"), set(80, 8)] }];
+    setSetType("bench", 0, "working");
+    expect(row().sets.map((each) => `${each.type} ${each.kg}`)).toEqual(["warmup 60", "working 40", "working 80"]);
+  });
+
+  it("stays where it is once done, and when the set after the warm-ups is done", () => {
+    const done = "2026-12-20T18:01:00Z";
+    workout.active!.exercises = [{ key: "bench", exerciseId: "bench", sets: [set(40, 10, "warmup", done), set(60, 8, "warmup"), set(80, 8)] }];
+    setSetType("bench", 0, "working");
+    expect(row().sets.map((each) => `${each.type} ${each.kg}`)).toEqual(["working 40", "warmup 60", "working 80"]);
+    workout.active!.exercises = [{ key: "bench", exerciseId: "bench", sets: [set(40, 10, "warmup"), set(60, 8, "warmup"), set(80, 8, "working", done)] }];
+    setSetType("bench", 0, "working");
+    expect(row().sets.map((each) => `${each.type} ${each.kg}`)).toEqual(["working 40", "warmup 60", "working 80"]);
+  });
+});
+
 describe("a set deleted with its drop sets (#413)", () => {
   it("takes as many sets as it's given, from the one given", () => {
     workout.active!.exercises = [{ key: "row", exerciseId: "row", sets: [set(80, 8), set(64, 8, "drop"), set(80, 8)] }];

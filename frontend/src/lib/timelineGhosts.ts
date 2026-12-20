@@ -8,7 +8,7 @@
 import { canJoin, copySet, emptySet, exerciseGroups, roundOf, samePart, setRounds, type DraftExercise, type DraftSet, type SetType, type WorkoutPart } from "./workout";
 import { setLabels } from "./setEntry";
 import { shortExercise } from "./copyDay";
-import { moveExercise, setUnit, type MoveContext } from "./timelineMove";
+import { moveExercise, setUnit, workingAt, type MoveContext } from "./timelineMove";
 import { dropKg, type ToolId } from "./workoutTools";
 
 /** What opened the ghosts: a set, an exercise, a whole superset (by its own heading), or a tool (with a tray pick). */
@@ -235,9 +235,11 @@ class Builder {
         const parent = parentOf(exercise.sets, index - 1);
         out.push({ id: "drop", tone: "act", icon: "stairs", label: `Make it a drop set of set ${setLabels(exercise.sets)[parent]}`, action: { do: "set-type", key, index, type: "drop" }, focus: own });
       }
-      if (set.type !== "working") out.push({ id: "working", tone: "act", icon: "dumbbell", label: "Make it a working set", action: { do: "set-type", key, index, type: "working" }, focus: own });
-      if (set.type === "working" && unit === 1 && exercise.sets.slice(0, index).every((each) => each.type === "warmup") && exercise.sets.some((each) => each.type === "warmup")) {
-        out.push({ id: "warmup", tone: "act", icon: "flame", label: "Make it a warm-up too", action: { do: "set-type", key, index, type: "warmup" }, focus: own });
+      // A warm-up made a working set goes after the warm-ups (state/workout `setSetType`), and the view follows it.
+      if (set.type !== "working") out.push({ id: "working", tone: "act", icon: "dumbbell", label: "Make it a working set", action: { do: "set-type", key, index, type: "working" }, focus: `set:${key}:${workingAt(exercise.sets, index)}` });
+      // The first set after the warm-ups, or set 1 with none (#416).
+      if (set.type === "working" && unit === 1 && exercise.sets.slice(0, index).every((each) => each.type === "warmup")) {
+        out.push({ id: "warmup", tone: "act", icon: "flame", label: index > 0 ? "Make it a warm-up too" : "Make it a warm-up", action: { do: "set-type", key, index, type: "warmup" }, focus: own });
       }
       if (set.type !== "warmup" && set.rir !== 0) out.push({ id: "failure", tone: "act", icon: "bolt", label: "Taken to failure · RIR 0", action: { do: "failure", key, index }, focus: own });
     }
@@ -256,15 +258,25 @@ class Builder {
     if (!fromRun) return out;
     const whole = wholeRun || fromRun.length === 1;
     const others = this.runs.map((run) => run.filter((each) => (whole ? !fromRun.includes(each) : each.key !== key))).filter((run) => run.length);
-    const order = (list: readonly DraftExercise[]) => list.map((each) => each.key).join(",");
+    // Where each exercise is, and in which part: a move into the cool-down may keep the order.
+    const order = (list: readonly DraftExercise[]) => list.map((each) => `${each.key}:${each.part ?? ""}`).join(",");
     const now = order(this.exercises);
     const held = fromRun.find((each) => each.key === key)!;
     const name = whole && fromRun.length > 1 ? `the ${fromRun.length > 2 ? "circuit" : "superset"}` : this.nameOf(held);
+    const coolAt = others.findIndex((run) => run[0].part === "cooldown");
     let o = 0;
     const gap = (at: number) => {
       const verdict = moveExercise(this.exercises, { key, whole, at }, this.context);
-      if (!verdict.ok || order(verdict.exercises) === now) return;
-      out.push(this.item({ id: `gap:${at}`, tone: verdict.ask ? "act" : "move", icon: "move", slim: !verdict.ask, label: verdict.ask?.action ?? `Move here · ${ord(at + 1)}`, action: { do: "take", exercises: verdict.exercises, said: verdict.ask?.action ?? `Moved ${name}` }, focus: `ex:${key}` }));
+      if (verdict.ok && order(verdict.exercises) !== now) {
+        out.push(this.item({ id: `gap:${at}`, tone: verdict.ask ? "act" : "move", icon: "move", slim: !verdict.ask, label: verdict.ask?.action ?? `Move here · ${ord(at + 1)}`, action: { do: "take", exercises: verdict.exercises, said: verdict.ask?.action ?? `Moved ${name}` }, focus: `ex:${key}` }));
+      }
+      // Where that place keeps it out of the cool-down, the cool-down's first place too, under its heading (#419).
+      const stays = verdict.ok && verdict.exercises.find((each) => each.key === key)?.part !== "cooldown";
+      if (at !== coolAt || at === 0 || !stays) return;
+      const cool = moveExercise(this.exercises, { key, whole, at, part: "cooldown" }, this.context);
+      if (!cool.ok || order(cool.exercises) === now) return;
+      const head = this.runs.findIndex((run) => run[0].part === "cooldown");
+      out.push(this.item({ id: `cool:${head}`, tone: "act", icon: "move", label: `To the cool-down · ${ord(at + 1)}`, action: { do: "take", exercises: cool.exercises, said: `Moved ${name} to the cool-down` }, focus: `ex:${key}` }));
     };
     for (const run of this.runs) {
       const isFrom = run === fromRun;

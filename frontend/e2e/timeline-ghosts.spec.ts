@@ -213,6 +213,40 @@ test("a drop set stays with its set: made one, it shows the drop's hints, and de
   await expect(workout.locator('[data-set-tag="drop"]')).toHaveCount(0);
 });
 
+test("a warm-up made a working set goes after the warm-ups, and set 1 can become a warm-up", async ({ page }) => {
+  const workout = await benchWorkout(page);
+  const sets = workout.locator(`[data-set][data-exercise="${BENCH}"]`);
+  const ghosts = page.locator("[data-ghosts]");
+  const set = (type: string, kg: number) => ({ type, kg, reps: 8, rir: null, seconds: null, metres: null, doneAt: null });
+  await page.evaluate(([warm1, warm2, work]) => {
+    const key = Object.keys(localStorage).find((each) => each.startsWith("gymbro-workout:"))!;
+    const draft = JSON.parse(localStorage.getItem(key)!);
+    draft.exercises[0].sets = [warm1, warm2, work, work];
+    localStorage.setItem(key, JSON.stringify(draft));
+  }, [set("warmup", 40), set("warmup", 60), set("working", 80)]);
+  await page.reload();
+  await page.getByRole("button", { name: /^(Open|Resume)$/ }).first().click();
+  await expect(sets).toHaveCount(4);
+
+  // The first warm-up made a working set: it goes after the second, not between it and set 1.
+  await hold(page, workout.locator('[data-row^="set:"]').first());
+  await ghosts.locator('[data-ghost="working"]').click();
+  await expect(ghosts).toHaveCount(0);
+  await expect(sets.nth(0).locator('[data-set-tag="warmup"]')).toBeVisible();
+  await expect(sets.nth(1).locator("[data-set-tag]")).toHaveCount(0);
+  await expect(sets.nth(1).locator('[data-cell$="-1-kg"]')).toContainText("40");
+
+  // Down to one warm-up, then none: set 1 can become a warm-up where it is.
+  await hold(page, workout.locator('[data-row^="set:"]').first());
+  await ghosts.locator('[data-ghost="working"]').click();
+  await expect(workout.locator('[data-set-tag="warmup"]')).toHaveCount(0);
+  await hold(page, workout.locator('[data-row^="set:"]').first());
+  const warm = ghosts.locator('[data-ghost="warmup"]');
+  await expect(warm).toHaveAttribute("aria-label", "Warm-up, Make it a warm-up");
+  await warm.click();
+  await expect(sets.nth(0).locator('[data-set-tag="warmup"]')).toBeVisible();
+});
+
 test("the Exercise tool with a cool-down has a place at the end of the workout itself, and the cool-down's own", async ({ page }) => {
   const workout = await benchWorkout(page);
   const STRETCH = "hamstring-stretch";
@@ -247,6 +281,19 @@ test("the Exercise tool with a cool-down has a place at the end of the workout i
   await expect(workout.locator("[data-timeline] [data-exercise-menu]")).toHaveCount(3);
   const order = await workout.locator("[data-timeline] [data-exercise-menu]").evaluateAll((list) => list.map((each) => each.getAttribute("data-exercise-menu")));
   expect(order).toEqual([BENCH, "bent-over-barbell-row", STRETCH]);
+
+  // The row, the workout's last, can be the cool-down's first without moving: its place under the COOL-DOWN heading.
+  await workout.locator('[data-timeline] [data-exercise-menu="bent-over-barbell-row"]').click();
+  const cool = ghosts.locator('li[data-ghost="cool:2"]');
+  await expect(cool).toContainText("To the cool-down · 2nd");
+  await cool.click();
+  await expect(ghosts).toHaveCount(0);
+  await expect(toast(page, "Moved Bent Over Barbell Row to the cool-down")).toBeVisible();
+  const parts = () => page.evaluate(() => {
+    const key = Object.keys(localStorage).find((each) => each.startsWith("gymbro-workout:"))!;
+    return JSON.parse(localStorage.getItem(key)!).exercises.map((each: { exerciseId: string; part?: string | null }) => [each.exerciseId, each.part ?? null]);
+  });
+  await expect.poll(parts).toEqual([[BENCH, null], ["bent-over-barbell-row", "cooldown"], [STRETCH, "cooldown"]]);
 });
 
 test("Pause holds the clock and the ticks; everything else can still change, and resuming says how long it was", async ({ page }) => {

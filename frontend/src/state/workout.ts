@@ -42,6 +42,7 @@ import { newBests, type NewBest } from "../lib/records";
 import { beforeFromDays, nextLine, type Before } from "../lib/workoutDone";
 import { warmupRamp, workingKg } from "../lib/warmup";
 import { carryOn, nextSet } from "../lib/timeline";
+import { workingAt } from "../lib/timelineMove";
 import { NUMBERS } from "../lib/trainingNumbers";
 import { fitSets, MAX_EVERY, MAX_EXTRA_REPS, MAX_MINUTES, MIN_MINUTES, newTimed, nextRoundSet, plannedRounds, stopped, type BlockFormat, type TimedState } from "../lib/timed";
 import { exercises } from "./exercises";
@@ -645,16 +646,19 @@ export function restoreSet(key: string, index: number, set: DraftSet): void {
   exercise.sets.splice(Math.min(index, exercise.sets.length), 0, set);
   save();
 }
-/** From a set's menu on the timeline: make it a warm-up, a drop set or a working set again. */
+/** From a set's menu on the timeline: make it a warm-up, a drop set or a working set again (after the warm-ups, `workingAt`). */
 export function setSetType(key: string, index: number, type: SetType): void {
-  const set = find(key)?.sets[index];
-  if (!set || set.type === type) return;
+  const exercise = find(key);
+  const set = exercise?.sets[index];
+  if (!exercise || !set || set.type === type) return;
+  const at = type === "working" ? workingAt(exercise.sets, index) : index;
   set.type = type;
   // Numbers a set not done yet carried from a working set don't fit a drop set: without them it shows the drop's hints.
   if (type === "drop" && !set.doneAt) {
     set.kg = null;
     set.reps = null;
   }
+  if (at !== index) exercise.sets.splice(at, 0, ...exercise.sets.splice(index, 1));
   save();
 }
 /** A set dragged in from the tools (lib/workoutTools.ts): `set` goes in at `index`, not ticked off. */

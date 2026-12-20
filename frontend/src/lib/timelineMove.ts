@@ -47,6 +47,16 @@ export function warmupCount(sets: readonly DraftSet[]): number {
   return n;
 }
 
+/**
+ * Where set `index` goes once it's made a working set: a warm-up with more after it goes after the last of them, as a
+ * drag puts it, so no working set sits between warm-ups (#416). Done, or ahead of a set done, it stays where it is.
+ */
+export function workingAt(sets: readonly DraftSet[], index: number): number {
+  let last = index;
+  while (sets[last + 1]?.type === "warmup") last++;
+  return sets[index]?.type !== "warmup" || sets[index].doneAt || sets[last + 1]?.doneAt ? index : last;
+}
+
 const anyDone = (sets: readonly DraftSet[]) => sets.some((set) => set.doneAt);
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
