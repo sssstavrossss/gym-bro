@@ -13,6 +13,9 @@ import { exerciseGroups, partHeading, setRounds, type DraftExercise, type DraftS
 
 export type RowState = "done" | "now" | "next";
 export type Lane = 0 | 1 | 2;
+/** Where each lane's line runs, in px from the rail's left: the main line, a branch, a superset's second branch. The
+ * same as `--lane0`, `--lane1` and `--lane2` in the timeline's styles. */
+export const LANE_X: Record<Lane, number> = { 0: 21, 1: 49, 2: 77 };
 
 interface RowBase {
   key: string;

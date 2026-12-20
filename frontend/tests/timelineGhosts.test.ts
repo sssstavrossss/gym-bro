@@ -157,7 +157,7 @@ describe("tools tapped", () => {
 
   it("Superset: joins a run with the one above, and splits one off", () => {
     const labelsNow = labels(timelineGhosts(workout(), { kind: "tool", tool: "superset" }, context));
-    expect(labelsNow).toEqual(["Superset these two", "Make a circuit of these 3", "Split Pulldown off"]);
+    expect(labelsNow).toEqual(["Superset · Bench Press + Row", "Circuit · Row + Military Press + Pulldown", "Split Pulldown off"]);
   });
 
   it("Drop: after a set with a weight, at about 80%", () => {

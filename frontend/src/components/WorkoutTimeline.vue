@@ -22,7 +22,7 @@ import {
   type WorkoutPart,
 } from "../lib/workout";
 import { setLabels, setName } from "../lib/setEntry";
-import { nextSet, pastRests, timelineEdges, timelineRows, type Lane, type TimelineRow } from "../lib/timeline";
+import { LANE_X, nextSet, pastRests, timelineEdges, timelineRows, type Lane, type TimelineRow } from "../lib/timeline";
 import { targetLine } from "../lib/plan";
 import { adviceIcon, FIRST_TIME_LINE, moreLine, suggestionLine } from "../lib/progression";
 import { maxText } from "../lib/records";
@@ -1046,8 +1046,6 @@ onBeforeUnmount(() => {
 
 // ---- The rail ----
 // Drawn from where the nodes landed, so it follows the rows whatever they hold and at any text size.
-// The same as --lane0, --lane1 and --lane2 in the styles: the main line, a branch, a superset's second branch.
-const LANE_X: Record<Lane, number> = { 0: 21, 1: 49, 2: 77 };
 interface Stretch { d: string; kind: "done" | "next" | "rest"; lane: Lane; x0: number; y0: number; y1: number }
 const stretches = ref<Stretch[]>([]);
 const railH = ref(0);

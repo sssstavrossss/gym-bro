@@ -62,7 +62,7 @@ export interface Ghost {
 export type GhostItem =
   | { kind: "exercise"; id: string; key: string; exerciseId: string; number: string; sets: number; held: boolean }
   | { kind: "run"; id: string; names: string; held: boolean }
-  | { kind: "set"; id: string; key: string; index: number; label: string; type: SetType; text: string; held: boolean; lane: boolean }
+  | { kind: "set"; id: string; key: string; index: number; label: string; type: SetType; held: boolean; lane: boolean }
   | { kind: "ghost"; id: string; ghost: Ghost; lane: boolean }
   /** A box round an exercise or superset: what's held (`own`), or one it can join (its join ghost at its end). */
   | { kind: "frame"; id: string; items: GhostItem[]; join: Ghost | null; own: boolean };
@@ -82,15 +82,6 @@ export function exerciseNumbers(exercises: readonly DraftExercise[]): Map<string
   const map = new Map<string, string>();
   exerciseGroups(exercises).forEach((run, r) => run.forEach((exercise, k) => map.set(exercise.key, `${r + 1}${run.length > 1 ? "abcdefghij"[k] ?? "" : ""}`)));
   return map;
-}
-
-/** "80 kg × 8 · RIR 2", a set's numbers as its row in the ghosts shows them. */
-export function setText(set: DraftSet): string {
-  if (set.seconds != null && set.kg == null && set.reps == null) return `${set.seconds} s`;
-  if (set.metres != null && set.kg == null && set.reps == null) return `${set.metres} m`;
-  const kg = set.kg != null ? `${set.kg} kg` : "— kg";
-  const reps = set.reps != null ? `${set.reps}` : "—";
-  return `${kg} × ${reps}${set.rir != null ? ` · RIR ${set.rir}` : ""}`;
 }
 
 /** "set 2", "the warm-up", "the drop set". */
@@ -154,7 +145,7 @@ class Builder {
   }
   private set(exercise: DraftExercise, index: number, lane: boolean, held = false): GhostItem {
     const set = exercise.sets[index];
-    return { kind: "set", id: `set:${exercise.key}:${index}`, key: exercise.key, index, label: setLabels(exercise.sets)[index], type: set.type, text: setText(set), held, lane };
+    return { kind: "set", id: `set:${exercise.key}:${index}`, key: exercise.key, index, label: setLabels(exercise.sets)[index], type: set.type, held, lane };
   }
   private item(ghost: Ghost, lane = false): GhostItem {
     return { kind: "ghost", id: ghost.id, ghost, lane };
@@ -414,8 +405,8 @@ class Builder {
     const ghost = (lane: boolean, each: Ghost) => out.push(this.item(each, lane));
     runs.forEach((run, r) => {
       if (tool === "superset" && r > 0 && !run[0].timed && !runs[r - 1][0].timed) {
-        const size = runs[r - 1].length + run.length;
-        ghost(false, { id: `join:${run[0].key}`, tone: "join", icon: "link", label: size > 2 ? `Make a circuit of these ${size}` : "Superset these two", action: { do: "superset", key: run[0].key }, focus: `ex:${run[0].key}` });
+        const joined = [...runs[r - 1], ...run];
+        ghost(false, { id: `join:${run[0].key}`, tone: "join", icon: "link", label: `${joined.length > 2 ? "Circuit" : "Superset"} · ${joined.map(this.shortOf).join(" + ")}`, action: { do: "superset", key: run[0].key }, focus: `ex:${run[0].key}` });
       }
       out.push(...this.runHead(run));
       run.forEach((exercise, k) => {

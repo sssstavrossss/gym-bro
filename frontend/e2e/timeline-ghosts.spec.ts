@@ -72,7 +72,7 @@ test("taps change the timeline: a held set becomes what a ghost says, a tool's g
   await hold(page, workout.locator('[data-row^="set:"]').first());
   await expect(ghosts).toBeVisible();
   await expect(page.locator("[data-ghost-say]")).toContainText("Tap what it becomes");
-  await expect(ghosts.locator(".num").first()).toHaveText("1");
+  await expect(ghosts.locator(".forkn").first()).toHaveText("1");
   await ghosts.locator('[data-ghost="copy"]').click();
   await expect(ghosts).toHaveCount(0);
   await expect(sets).toHaveCount(count + 1);
@@ -94,7 +94,7 @@ test("taps change the timeline: a held set becomes what a ghost says, a tool's g
   // The Drop tool changes a set where it is, too: set 2 becomes a drop set of set 1.
   await page.locator('[data-tool="drop"]').click();
   await expect(ghosts).toBeVisible();
-  await expect(ghosts.locator('[data-ghost^="todrop:"]').first()).toContainText("Set 2 becomes a drop set of set 1");
+  await expect(ghosts.locator('[data-ghost^="todrop:"]').first()).toHaveAttribute("aria-label", /Set 2 becomes a drop set of set 1$/);
   await ghosts.locator('[data-ghost^="todrop:"]').first().click();
   await expect(ghosts).toHaveCount(0);
   await expect(sets).toHaveCount(count + 1);
@@ -111,6 +111,33 @@ test("taps change the timeline: a held set becomes what a ghost says, a tool's g
   await page.keyboard.press("Escape");
   await expect(ghosts).toHaveCount(0);
   await expect(sets).toHaveCount(count + 1);
+});
+
+test("the ghosts are drawn on the timeline's rail: a place is a dashed row on its branch, a change to a row is a chip on it", async ({ page }) => {
+  const workout = await benchWorkout(page);
+  const ghosts = page.locator("[data-ghosts]");
+  const rail = ghosts.locator("[data-ghost-rail]");
+
+  // A set held: boxed, what changes it as chips under it (a word each, the full sentence for a screen reader), and the
+  // places it can go as dashed rows between the sets, on the same branch.
+  await hold(page, workout.locator('[data-row^="set:"]').first());
+  await expect(rail).toBeVisible();
+  const own = rail.locator('[data-own][data-row^="set:"]');
+  await expect(own.locator('[data-ghost="numbers"]')).toHaveText("Numbers");
+  await expect(own.locator('[data-ghost="numbers"]')).toHaveAttribute("aria-label", "Numbers, Its numbers, on the dock");
+  await expect(own.locator('[data-ghost="delete"]')).toHaveText("Delete");
+  await expect(rail.locator('li[data-ghost="copy"]')).toContainText("Copy set 1 right after");
+  await expect(rail.locator("svg.rail path").first()).toBeAttached();
+  await page.locator("[data-ghosts-cancel]").click();
+  await expect(ghosts).toHaveCount(0);
+
+  // An exercise held: its changes are chips on its heading, with the rest's time on its chip.
+  await workout.locator(`[data-timeline] [data-exercise-menu="${BENCH}"]`).click();
+  const heading = rail.locator("[data-own]");
+  await expect(heading.locator('[data-ghost="rest"]')).toHaveText(/^Rest \d:\d\d$/);
+  await expect(heading.locator('[data-ghost="remove"]')).toHaveText("Remove");
+  await page.keyboard.press("Escape");
+  await expect(ghosts).toHaveCount(0);
 });
 
 test("Pause holds the clock and the ticks; everything else can still change, and resuming says how long it was", async ({ page }) => {
