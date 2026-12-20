@@ -118,8 +118,9 @@ const badge = (row: TimelineRow) => (row.type === "exercise" || row.type === "ru
 const forked = (row: TimelineRow) => row.type === "exercise" && runOf(row.head).length === 1 && !runOf(row.head)[0]?.timed;
 
 // ---- Which runs are open ----
-// The run with the set to do is open, the others folded; a tap opens or folds one by hand until it is done. A past
-// workout's are all open in Edit, and all folded only to look at (`still`), so the whole workout shows at a glance.
+// The run with the set to do is open, the others folded; a tap opens or folds one by hand until it is done or the set
+// to do moves into another run. A past workout's are all open in Edit, and all folded only to look at (`still`), so
+// the whole workout shows at a glance.
 const overrides = reactive(new Map<string, boolean>());
 /** While an exercise is up, every one folds to its heading, so the whole workout is in reach. */
 const foldAll = ref(false);
@@ -138,6 +139,12 @@ const rows = computed(() => timelineRows({
   exercises: props.exercises, isOpen, live: props.live, started: !!props.startedAt || !props.live, resting: left.value != null, pastRests: restsShown.value, ended: ended.value, still: props.still,
 }));
 const nowSet = computed(() => (props.live ? nextSet(props.exercises) : null));
+// When the set to do moves into another exercise, the timeline tidies: that one opens and the others fold, whatever
+// was opened or folded by hand or left by the ghosts.
+const nowHead = computed(() => (nowSet.value ? groupOf(props.exercises, nowSet.value.key)[0]?.key ?? null : null));
+watch(nowHead, (head, before) => {
+  if (head && head !== before) overrides.clear();
+});
 
 /** Opens the run an exercise is in and brings it into view: after adding or swapping one. */
 async function openRun(key: string) {

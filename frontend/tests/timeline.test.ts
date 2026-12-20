@@ -135,10 +135,16 @@ describe("the timeline's rows", () => {
     expect(keys([timed]).some((key) => key.startsWith("pause:"))).toBe(false);
   });
 
-  it("put the rest at the end when its set is folded away, and none after the last set", () => {
+  it("keep a rest whose set is folded away under that set's exercise, never alone at the end, and none after the last set", () => {
     const squat = ex("squat", [done(100, 5)]);
     const bench = ex("bench", [todo()]);
-    expect(keys([squat, bench], { resting: true, isOpen: () => false })).toEqual(["start", "ex:squat", "merge:squat", "ex:bench", "merge:bench", "rest", "add"]);
+    const curl = ex("curl", [todo()]);
+    expect(keys([squat, bench, curl], { resting: true, isOpen: () => false })).toEqual(["start", "ex:squat", "merge:squat", "ex:bench", "rest", "merge:bench", "ex:curl", "merge:curl", "add"]);
+    expect(timelineRows(input([squat, bench], { resting: true, isOpen: () => false })).find((row) => row.key === "rest")).toMatchObject({ lane: 1 });
+    // A superset folded: under both its names, on the first branch.
+    const a = ex("a", [todo()]);
+    const b = ex("b", [todo()], { superset: true });
+    expect(keys([squat, a, b], { resting: true, isOpen: () => false })).toEqual(["start", "ex:squat", "merge:squat", "run:a", "ex:a", "ex:b", "rest", "knot:a", "merge:a", "add"]);
     expect(keys([squat], { resting: true })).not.toContain("rest");
   });
 

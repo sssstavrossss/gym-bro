@@ -243,3 +243,39 @@ test("a tray pick can join an exercise as a superset, from the frame round it", 
   await expect(sets.nth(0)).toHaveAttribute("data-exercise", BENCH);
   await expect(sets.nth(1)).toHaveAttribute("data-exercise", id!);
 });
+
+test("a rest stays with the set it leads to: deleting the set after it opens the next exercise, with the rest above its set", async ({ page }) => {
+  const workout = await benchWorkout(page);
+  const ROW = "bent-over-barbell-row";
+  await addToWorkout(page, "add-exercise");
+  const adding = page.getByRole("dialog", { name: "Add exercise" });
+  await adding.getByLabel("Search exercises").fill("bent over barbell row");
+  await adding.getByRole("button", { name: "Add Bent Over Barbell Row", exact: true }).click();
+  const ghosts = page.locator("[data-ghosts]");
+  if (await ghosts.isVisible()) await ghosts.locator('[data-ghost^="new:"]').last().click();
+  await expect(workout.locator(`[data-set][data-exercise="${ROW}"]`).first()).toBeVisible();
+
+  // Bench's sets 1 and 2 ticked off, its rest running before set 3.
+  await page.evaluate(() => {
+    const key = Object.keys(localStorage).find((each) => each.startsWith("gymbro-workout:"))!;
+    const draft = JSON.parse(localStorage.getItem(key)!);
+    const set = (doneAt: string | null) => ({ type: "working", kg: 80, reps: 8, rir: null, seconds: null, metres: null, doneAt });
+    draft.exercises[0].sets = [set(new Date(Date.now() - 300_000).toISOString()), set(new Date(Date.now() - 20_000).toISOString()), set(null)];
+    draft.startedAt = new Date(Date.now() - 600_000).toISOString();
+    draft.restEndsAt = new Date(Date.now() + 100_000).toISOString();
+    draft.restFor = 120;
+    localStorage.setItem(key, JSON.stringify(draft));
+  });
+  await page.reload();
+  await page.getByRole("button", { name: /^(Open|Resume)$/ }).first().click();
+  const rest = workout.locator('[data-row="rest"]');
+  await expect(rest).toBeVisible();
+
+  await hold(page, workout.locator('[data-row^="set:"]').filter({ has: page.locator(`[data-set="2"][data-exercise="${BENCH}"]`) }));
+  await ghosts.locator('[data-ghost="delete"]').click();
+  await expect(ghosts).toHaveCount(0);
+  // Row has the set to do now: it opens, and the rest sits just above its first set, not alone at the end.
+  const next = workout.locator('[data-row="rest"] + [data-row]');
+  await expect(next.locator(`[data-set="0"][data-exercise="${ROW}"]`)).toHaveCount(1);
+  await expect(workout.locator(`[data-set="0"][data-exercise="${ROW}"]`)).toHaveAttribute("data-set-state", "now");
+});

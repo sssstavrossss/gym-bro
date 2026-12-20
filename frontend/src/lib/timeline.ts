@@ -106,7 +106,6 @@ export function timelineRows(input: TimelineInput): TimelineRow[] {
   const runs = exerciseGroups(input.exercises);
   const now = input.live ? nextSet(input.exercises) : null;
   const rows: TimelineRow[] = [{ key: "start", type: "start", lane: 0, state: input.started ? "done" : "next" }];
-  let restShown = false;
 
   runs.forEach((run, at) => {
     const heading = partHeading(runs, at);
@@ -142,7 +141,6 @@ export function timelineRows(input: TimelineInput): TimelineRow[] {
       before = { exercise, index, round };
       if (isNow && input.resting) {
         rows.push({ key: "rest", type: "rest", lane, state: "now", wide: pair || undefined });
-        restShown = true;
       } else if (between && pauses) {
         const from = between.exercise.sets[between.index].doneAt;
         const to = exercise.sets[index].doneAt;
@@ -159,12 +157,14 @@ export function timelineRows(input: TimelineInput): TimelineRow[] {
     };
 
     const done = run.every(isDone);
+    // A rest whose next set is folded away stays with it: under its exercise's name, where the sets would be.
+    const restFolded = (): TimelineRow[] => (current && !open && input.resting ? [{ key: "rest", type: "rest", lane: 1, state: "now", wide: pair || undefined }] : []);
     const plus = (exercise: DraftExercise, k: number): TimelineRow => ({
       key: `addset:${exercise.key}`, type: "addset", lane: laneOf(k), state: "next", exercise: exercise.key, wide: pair || undefined,
     });
     if (!multi) {
       const exercise = run[0];
-      rows.push(exerciseRow(exercise, 0));
+      rows.push(exerciseRow(exercise, 0), ...restFolded());
       if (open) for (const { index, round } of roundOrder(run)) setRows(exercise, index, round, 1);
       // Its own + at the end of the branch while it's going; a finished or folded one just merges.
       if (open && input.live && !done) rows.push(plus(exercise, 0));
@@ -172,14 +172,13 @@ export function timelineRows(input: TimelineInput): TimelineRow[] {
       return;
     }
     run.forEach((exercise, k) => rows.push(exerciseRow(exercise, k)));
+    rows.push(...restFolded());
     if (open) for (const { exercise, index, round } of roundOrder(run)) setRows(exercise, index, round, laneOf(run.indexOf(exercise)));
     if (open && input.live && !done) run.forEach((exercise, k) => rows.push(plus(exercise, k)));
     if (pair) rows.push({ key: `knot:${head}`, type: "knot", lane: 1, state: done ? "done" : "next", head, wide: true });
     rows.push({ key: `merge:${head}`, type: "merge", lane: 0, state: done ? "done" : "next", head, open: input.live && !done ? true : undefined });
   });
 
-  // A rest whose next set is folded away waits at the end; with no set left to do there is no rest to show.
-  if (input.resting && !restShown && now) rows.push({ key: "rest", type: "rest", lane: 0, state: "now" });
   if (input.ended) rows.push({ key: "end", type: "end", lane: 0, state: "done" });
   if (!input.still) rows.push({ key: "add", type: "add", lane: 0, state: "next" });
   return rows;
