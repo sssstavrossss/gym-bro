@@ -121,6 +121,34 @@ describe("undoKeeping", () => {
     expect(undoKeeping(before, after, now)).toBeNull();
   });
 
+  it("keeps a join made since a move, where Undo leaves that block the same exercises", () => {
+    // D moved up between B and C, then B joined to A: undone, B still follows A.
+    const before = [ex("a", [set(50, 10)]), ex("b", [set(50, 10)]), ex("c", [set(50, 10)]), ex("d", [set(50, 10)])];
+    const { after, now } = story(before, (list) => list.splice(2, 0, ...list.splice(3, 1)), (list) => (list[1].superset = true));
+    expect(undoKeeping(before, after, now)?.map((each) => [each.key, each.superset ?? false])).toEqual([["a", false], ["b", true], ["c", false], ["d", false]]);
+  });
+
+  it("won't undo a split when the clock of the block it made was started since", () => {
+    // A circuit a + b + c (joined in this workout, so b has no clock of its own); b split from a leaves b + c, whose
+    // clock is started. Undone, b would follow a again, its clock hidden and not saved.
+    const before = [ex("a", [set(20, 10)]), ex("b", [set(20, 10)], { superset: true, timed: null }), ex("c", [set(20, 10)], { superset: true, timed: null })];
+    const { after, now } = story(before, (list) => (list[1].superset = false), (list) => (list[1].timed = { ...newTimed("amrap"), startedAt: DONE }));
+    expect(undoKeeping(before, after, now)).toBeNull();
+  });
+
+  it("won't undo a join when the clock of the block it made was started since", () => {
+    // Undone, the clock started for b + c would be b's alone.
+    const before = [ex("a", [set(20, 10)]), ex("b", [set(20, 10)], { timed: null }), ex("c", [set(20, 10)], { timed: null })];
+    const { after, now } = story(before, (list) => (list[2].superset = true), (list) => (list[1].timed = { ...newTimed("amrap"), startedAt: DONE }));
+    expect(undoKeeping(before, after, now)).toBeNull();
+  });
+
+  it("keeps a clock started since on a block the change didn't join or split", () => {
+    const before = [ex("a", [set(20, 10), set(20, 10)]), ex("b", [set(20, 10)], { timed: newTimed("amrap") }), ex("c", [set(20, 10)], { superset: true })];
+    const { after, now } = story(before, (list) => list[0].sets.splice(1, 1), (list) => (list[1].timed!.startedAt = DONE));
+    expect(undoKeeping(before, after, now)?.[1].timed?.startedAt).toBe(DONE);
+  });
+
   it("won't undo when a set ticked off since can't be told from another set with other numbers", () => {
     // Set 4 made a drop set of set 1 is like set 2's drop set: either could be the one ticked.
     const before = [ex("bench", [set(100, 5), set(90, 5), set(90, 5, { type: "drop" }), set(90, 5)])];

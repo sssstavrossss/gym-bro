@@ -1,7 +1,7 @@
 // Undo for a change to a workout's exercises made by a ghost, a tool's drop or a move (README, *Logging a workout* →
 // *Ghosts*). Sets carry no id, so Undo puts back the list from before the change, and carries onto it what was done
 // between the change and the Undo: a set ticked off, a number picked, a rest set, a clock started.
-import type { DraftExercise, DraftSet } from "./workout";
+import { groupOf, type DraftExercise, type DraftSet } from "./workout";
 
 /**
  * The one set a change edited (its type, its RIR): its exercise, where it was, and where it is after when the change
@@ -17,20 +17,18 @@ export interface EditedSet {
  * `before` the change, with what changed from `after` (just after it) to `now` carried onto the same exercises and
  * sets. Null when that can't be done safely: exercises or sets were added, removed or moved since; something the
  * change changed was changed again since; a set the change made was ticked off since (or, on an exercise it made, its
- * clock started); a join, a split or a clock set since on exercises the change reordered; or a set changed since can't
- * be told from another with different numbers. `edited` is the one set the change edited, when it did.
+ * clock started); a join, a split or a clock set since where Undo would change which exercises are in its block; or a
+ * set changed since can't be told from another with different numbers. `edited` is the one set the change edited, when
+ * it did.
  */
 export function undoKeeping(before: readonly DraftExercise[], after: readonly DraftExercise[], now: readonly DraftExercise[], edited: EditedSet | null = null): DraftExercise[] | null {
   const order = (list: readonly DraftExercise[]) => list.map((each) => each.key).join();
   if (order(now) !== order(after)) return null;
-  const reordered = order(before) !== order(after);
   const back = JSON.parse(JSON.stringify(before)) as DraftExercise[];
   for (const [n, mine] of now.entries()) {
     const was = after[n];
     if (!unmoved(was.sets.map(canon), mine.sets.map(canon))) return null;
     const own = changed(was, mine).filter((field) => field !== "sets");
-    // A join, a split or a clock set since is about the exercises around it: kept only where they are the same ones.
-    if (reordered && (own.includes("superset") || own.includes("timed"))) return null;
     const sets = mine.sets.map((set, at) => changed(was.sets[at], set));
     const original = before.find((each) => each.key === mine.key);
     const into = back.find((each) => each.key === mine.key);
@@ -53,6 +51,11 @@ export function undoKeeping(before: readonly DraftExercise[], after: readonly Dr
       if (!carry(into.sets[to], mine.sets[at], fields, changed(original.sets[to], was.sets[at]))) return null;
     }
   }
+  // A join, a split or a clock set since is its block's (a join is with the exercise above, a clock on the block's
+  // first): it stays only where Undo leaves that block the same exercises.
+  const block = (list: readonly DraftExercise[], key: string) => groupOf(list, key).map((each) => each.key).join();
+  const joinOrClock = (mine: DraftExercise, n: number) => changed(after[n], mine).some((field) => field === "superset" || field === "timed");
+  if (now.some((mine, n) => joinOrClock(mine, n) && block(now, mine.key) !== block(back, mine.key))) return null;
   return back;
 }
 
