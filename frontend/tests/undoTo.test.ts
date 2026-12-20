@@ -55,7 +55,7 @@ describe("Undo after a change to the workout", () => {
     sets("bench")[2].rir = 0;
     const before = copy();
     setValue("bench", 1, "rir", 0);
-    const undo = undoTo(before);
+    const undo = undoTo(before, { key: "bench", index: 1 });
     toggleDone("bench", 1, at(5));
     undo.run();
     expect(sets("bench").map((each) => [each.rir, !!each.doneAt])).toEqual([[null, false], [null, true], [0, false]]);
@@ -67,7 +67,7 @@ describe("Undo after a change to the workout", () => {
     sets("bench")[2].rir = 0;
     const before = copy();
     setValue("bench", 1, "rir", 0);
-    const undo = undoTo(before);
+    const undo = undoTo(before, { key: "bench", index: 1 });
     const next = copy();
     const [drop] = next[0].sets.splice(2, 1);
     next[0].sets.splice(1, 0, { ...drop, type: "drop" });

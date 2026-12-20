@@ -12,6 +12,8 @@ export const TOAST_SHOWN = 2;
 export interface ToastAction {
   label: string;
   run: () => void;
+  /** It works only while no newer one like it has been made (`undoTo` in state/workout.ts): a newer one takes its button away. */
+  onlyNewest?: boolean;
 }
 
 /** Same-kind toasts that arrive back to back become one ("Added 2 foods · 237 kcal"), and one Undo covers them all. */
@@ -57,13 +59,19 @@ function both(first?: ToastAction, second?: ToastAction): ToastAction | undefine
  * Adds a toast to the end of the queue, or folds it into the last one when both are the same kind.
  * `restart` says the front toast is new or changed, so its time starts again. A toast with Undo doesn't wait out
  * plain toasts ahead of it: they are cut short (`cut`: the front one's clock too), so the newest Undo is quickly
- * the one on screen. A toast ahead that has its own button keeps its full time, so its Undo can still be reached.
+ * the one on screen. A toast ahead that has its own button keeps its full time, so its Undo can still be reached,
+ * unless both buttons work only while newest (`onlyNewest`): then the older one loses its button and is cut short too.
  */
 export function enqueue(queue: readonly QueuedToast[], spec: ToastSpec, id: number): { queue: QueuedToast[]; restart: boolean; cut: boolean } {
   const next = place(queue, spec, id);
   const last = next.queue.length - 1;
   if (!spec.action || last < 1) return { ...next, cut: false };
-  const cutQueue = next.queue.map((item, index) => (index < last && !item.action ? { ...item, short: true } : item));
+  const newest = Boolean(spec.action.onlyNewest);
+  const cutQueue = next.queue.map((item, index): QueuedToast => {
+    if (index === last || (item.action && !(newest && item.action.onlyNewest))) return item;
+    const { action: _lapsed, ...plain } = item;
+    return { ...plain, short: true };
+  });
   return { queue: cutQueue, restart: next.restart, cut: Boolean(cutQueue[0].short) };
 }
 

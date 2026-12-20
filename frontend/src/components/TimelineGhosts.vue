@@ -10,6 +10,7 @@ import { ghostFolds, ghostsOf, timelineGhosts, type Ghost, type GhostAction, typ
 import { setName } from "../lib/setEntry";
 import { clock, copySet, exerciseGroups, type DraftExercise } from "../lib/workout";
 import { TOOLS } from "../lib/workoutTools";
+import type { InPlace } from "../lib/undoKeeping";
 import {
   addSet, addWarmups, duplicateSet, exerciseItem, removeExercise, removeSet, runRest, setEaseOff, setExercises, setSetType, setValue, toggleSuperset, undoTo,
 } from "../state/workout";
@@ -40,7 +41,7 @@ const clone = (list: readonly DraftExercise[]) => JSON.parse(JSON.stringify(list
 /** The workout's changes run here, each with Undo back to how it was; the ones that open something go to the sheet. */
 function run(action: GhostAction): GhostAction | null {
   const before = clone(props.exercises);
-  const said = (text: string) => toast(text, undoTo(before));
+  const said = (text: string, inPlace: InPlace | null = null) => toast(text, undoTo(before, inPlace));
   switch (action.do) {
     case "take": setExercises(clone(action.exercises)); said(action.said); return null;
     case "copy-set": {
@@ -51,8 +52,8 @@ function run(action: GhostAction): GhostAction | null {
       said(copied && count(copied.exercises) - count(before) > 1 ? "Round copied" : "Set copied");
       return null;
     }
-    case "set-type": setSetType(action.key, action.index, action.type); said(action.type === "warmup" ? "Made it a warm-up" : action.type === "drop" ? "Made it a drop set" : "Made it a working set"); return null;
-    case "failure": setValue(action.key, action.index, "rir", 0); said("Taken to failure"); return null;
+    case "set-type": setSetType(action.key, action.index, action.type); said(action.type === "warmup" ? "Made it a warm-up" : action.type === "drop" ? "Made it a drop set" : "Made it a working set", action); return null;
+    case "failure": setValue(action.key, action.index, "rir", 0); said("Taken to failure", action); return null;
     case "delete-set": removeSet(action.key, action.index, action.count); said("Set deleted"); return null;
     case "remove": [...action.keys].reverse().forEach((key) => removeExercise(key)); said(action.keys.length > 1 ? "Removed" : `Removed ${nameOf(before.find((each) => each.key === action.keys[0])?.exerciseId ?? "")}`); return null;
     case "add-set": action.keys.forEach((key) => addSet(key)); said(action.keys.length > 1 ? "Round added" : "Set added"); return null;

@@ -431,7 +431,7 @@ function run(action: ToolAction, anchor: Element) {
     case "failure": {
       if (!exercise) return;
       setValue(exercise.key, action.index, "rir", 0);
-      toast(`To failure · RIR 0`, undoTo(before));
+      toast(`To failure · RIR 0`, undoTo(before, { key: exercise.key, index: action.index }));
       return;
     }
     case "superset":

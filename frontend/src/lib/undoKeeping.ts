@@ -3,19 +3,30 @@
 // between the change and the Undo: a set ticked off, a number picked, a rest set, a clock started.
 import type { DraftExercise, DraftSet } from "./workout";
 
+/** The one set a change edited where it is (its type, its RIR): its exercise and index. Only the change knows it. */
+export interface InPlace {
+  key: string;
+  index: number;
+}
+
 /**
  * `before` the change, with what changed from `after` (just after it) to `now` carried onto the same exercises and
  * sets. Null when that can't be done safely: exercises or sets were added, removed or moved since; something the
  * change changed was changed again since; a set the change made was ticked off since (or, on an exercise it made, its
- * clock started); or a set changed since can't be told from another with different numbers.
+ * clock started); a join, a split or a clock set since on exercises the change reordered; or a set changed since can't
+ * be told from another with different numbers. `inPlace` is the one set the change edited where it is, when it did.
  */
-export function undoKeeping(before: readonly DraftExercise[], after: readonly DraftExercise[], now: readonly DraftExercise[]): DraftExercise[] | null {
-  if (now.map((each) => each.key).join() !== after.map((each) => each.key).join()) return null;
+export function undoKeeping(before: readonly DraftExercise[], after: readonly DraftExercise[], now: readonly DraftExercise[], inPlace: InPlace | null = null): DraftExercise[] | null {
+  const order = (list: readonly DraftExercise[]) => list.map((each) => each.key).join();
+  if (order(now) !== order(after)) return null;
+  const reordered = order(before) !== order(after);
   const back = JSON.parse(JSON.stringify(before)) as DraftExercise[];
   for (const [n, mine] of now.entries()) {
     const was = after[n];
     if (!unmoved(was.sets.map(canon), mine.sets.map(canon))) return null;
     const own = changed(was, mine).filter((field) => field !== "sets");
+    // A join, a split or a clock set since is about the exercises around it: kept only where they are the same ones.
+    if (reordered && (own.includes("superset") || own.includes("timed"))) return null;
     const sets = mine.sets.map((set, at) => changed(was.sets[at], set));
     const original = before.find((each) => each.key === mine.key);
     const into = back.find((each) => each.key === mine.key);
@@ -25,7 +36,7 @@ export function undoKeeping(before: readonly DraftExercise[], after: readonly Dr
       continue;
     }
     if (!carry(into, mine, own, changed(original, was))) return null;
-    const same = matchSets(original.sets, was.sets);
+    const same = matchSets(original.sets, was.sets, inPlace?.key === mine.key ? inPlace.index : null);
     for (const [at, fields] of sets.entries()) {
       const to = same[at];
       if (!fields.length) continue;
@@ -51,12 +62,13 @@ function carry(into: object, from: object, since: readonly string[], byChange: r
 /**
  * For each set of `after`, the set of `before` it is (its index), "new" for one the change made, or "unsure" when it
  * could be either of two sets with different numbers. A change that edited one set where it is (its type, its RIR) is
- * matched in place: no change edits two. Otherwise sets are matched by their numbers.
+ * matched in place, but only when the change says so (`inPlace`): a move can leave the same shape. Otherwise sets are
+ * matched by their numbers.
  */
-function matchSets(before: readonly DraftSet[], after: readonly DraftSet[]): (number | "new" | "unsure")[] {
+function matchSets(before: readonly DraftSet[], after: readonly DraftSet[], edited: number | null): (number | "new" | "unsure")[] {
   const a = before.map(canon);
   const b = after.map(canon);
-  if (a.length === b.length && a.filter((set, at) => set !== b[at]).length <= 1) return b.map((_, at) => at);
+  if (edited != null && a.length === b.length && a.every((set, at) => at === edited || set === b[at])) return b.map((_, at) => at);
   const first = byNumbers(a, b, true);
   const last = byNumbers(a, b, false);
   return first.map((i, j) => {

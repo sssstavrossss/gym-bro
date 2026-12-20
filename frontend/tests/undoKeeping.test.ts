@@ -48,26 +48,26 @@ describe("undoKeeping", () => {
   it("undoes a change made in place and keeps the tick made on that set since", () => {
     const before = [ex("bench", [set(80, 8), set(80, 8)])];
     const { after, now } = story(before, (list) => (list[0].sets[1].type = "drop"), (list) => (list[0].sets[1].doneAt = DONE));
-    const back = undoKeeping(before, after, now)!;
+    const back = undoKeeping(before, after, now, { key: "bench", index: 1 })!;
     expect(back[0].sets[1]).toEqual(set(80, 8, { doneAt: DONE }));
   });
 
   it("won't undo when a number the change set was changed again since", () => {
     const before = [ex("bench", [set(80, 8, { rir: 2 })])];
     const { after, now } = story(before, (list) => (list[0].sets[0].rir = 0), (list) => (list[0].sets[0].rir = 1));
-    expect(undoKeeping(before, after, now)).toBeNull();
+    expect(undoKeeping(before, after, now, { key: "bench", index: 0 })).toBeNull();
   });
 
   it("keeps the tick on set 2 after Taken to failure made it like set 3", () => {
     const before = [ex("bench", [set(100, 5), set(100, 5), set(100, 5, { rir: 0 })])];
     const { after, now } = story(before, (list) => (list[0].sets[1].rir = 0), (list) => (list[0].sets[1].doneAt = DONE));
-    expect(undoKeeping(before, after, now)![0].sets).toEqual([set(100, 5), set(100, 5, { doneAt: DONE }), set(100, 5, { rir: 0 })]);
+    expect(undoKeeping(before, after, now, { key: "bench", index: 1 })![0].sets).toEqual([set(100, 5), set(100, 5, { doneAt: DONE }), set(100, 5, { rir: 0 })]);
   });
 
   it("keeps the tick on set 1 after a warm-up was made a working set like the ones after it", () => {
     const before = [ex("squat", [emptySet("warmup"), emptySet(), emptySet()])];
     const { after, now } = story(before, (list) => (list[0].sets[0].type = "working"), (list) => (list[0].sets[0].doneAt = DONE));
-    expect(undoKeeping(before, after, now)![0].sets.map((each) => [each.type, each.doneAt])).toEqual([["warmup", DONE], ["working", null], ["working", null]]);
+    expect(undoKeeping(before, after, now, { key: "squat", index: 0 })![0].sets.map((each) => [each.type, each.doneAt])).toEqual([["warmup", DONE], ["working", null], ["working", null]]);
   });
 
   it("keeps the tick on the set it was made on after Make it a warm-up, first moved another set before it", () => {
@@ -80,6 +80,31 @@ describe("undoKeeping", () => {
     const before = [ex("bench", [set(100, 5), set(90, 5), set(80, 5)])];
     const { after, now } = story(before, (list) => moved(list[0].sets, 2, 1, "drop"), (list) => (list[0].sets[2].doneAt = DONE));
     expect(undoKeeping(before, after, now)![0].sets).toEqual([set(100, 5), set(90, 5, { doneAt: DONE }), set(80, 5)]);
+  });
+
+  it("reads a move that leaves one set changed as a move, not as an edit in place", () => {
+    // Set 1 made a second drop set of set 2: the list differs from before in one place only. Read in place, the tick
+    // on the drop set would land on set 3; read as a move, it could be on the set moved, so Undo refuses.
+    const before = [ex("press", [set(40, 8), set(40, 8), set(40, 8, { type: "drop" })])];
+    const tickBoth = (list: DraftExercise[]) => [0, 1].forEach((at) => (list[0].sets[at].doneAt = DONE));
+    const { after, now } = story(before, (list) => moved(list[0].sets, 0, 2, "drop"), tickBoth);
+    expect(undoKeeping(before, after, now)).toBeNull();
+  });
+
+  it("puts a tick on a set with the same numbers after Make it a warm-up, first on equal sets", () => {
+    // Sets carry no id: which of three equal sets was moved can't be told, only that the tick was on one like them.
+    const before = [ex("bench", [set(100, 5), set(100, 5), set(100, 5)])];
+    const { after, now } = story(before, (list) => moved(list[0].sets, 2, 0, "warmup"), (list) => (list[0].sets[1].doneAt = DONE));
+    const back = undoKeeping(before, after, now)!;
+    expect(back[0].sets.map(({ doneAt, ...numbers }) => numbers)).toEqual(before[0].sets.map(({ doneAt, ...numbers }) => numbers));
+    expect(back[0].sets.filter((each) => each.doneAt === DONE)).toHaveLength(1);
+  });
+
+  it("won't undo a reorder when a join was made since, which means the exercise above it", () => {
+    // C moved up between A and B, then B joined to the one above it, C. Undone, B would join A.
+    const before = [ex("a", [set(50, 10)]), ex("b", [set(50, 10)]), ex("c", [set(50, 10)])];
+    const { after, now } = story(before, (list) => list.splice(1, 0, ...list.splice(2, 1)), (list) => (list[2].superset = true));
+    expect(undoKeeping(before, after, now)).toBeNull();
   });
 
   it("won't undo when a set ticked off since can't be told from another set with other numbers", () => {

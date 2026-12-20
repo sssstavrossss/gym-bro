@@ -44,7 +44,7 @@ import { warmupRamp, workingKg } from "../lib/warmup";
 import { carryOn, nextSet } from "../lib/timeline";
 import { workingAt } from "../lib/timelineMove";
 import { NUMBERS } from "../lib/trainingNumbers";
-import { undoKeeping } from "../lib/undoKeeping";
+import { undoKeeping, type InPlace } from "../lib/undoKeeping";
 import type { ToastAction } from "../lib/toastQueue";
 import { fitSets, MAX_EVERY, MAX_EXTRA_REPS, MAX_MINUTES, MIN_MINUTES, newTimed, nextRoundSet, plannedRounds, stopped, type BlockFormat, type TimedState } from "../lib/timed";
 import { exercises } from "./exercises";
@@ -865,7 +865,10 @@ export function setExercises(exercises: DraftExercise[]): DraftExercise[] {
   return before;
 }
 
-/** How many Undos `undoTo` has made. Only the newest can run: an older one can't tell where a newer change put its sets. */
+/**
+ * How many Undos `undoTo` has made. Only the newest can run: an older one can't tell where a newer change put its sets.
+ * Its toast loses the button when the newer one's comes (`onlyNewest`, lib/toastQueue.ts).
+ */
 let undosMade = 0;
 
 /**
@@ -873,7 +876,7 @@ let undosMade = 0;
  * done between the change and the Undo, a tick or a number picked (lib/undoKeeping.ts). When that isn't safe, or a
  * newer change has its own Undo, it says so and changes nothing. Made right after the change, which it keeps a copy of.
  */
-export function undoTo(before: readonly DraftExercise[]): ToastAction {
+export function undoTo(before: readonly DraftExercise[], inPlace: InPlace | null = null): ToastAction {
   const made = editing();
   const mine = ++undosMade;
   const clone = (list: readonly DraftExercise[]) => JSON.parse(JSON.stringify(list)) as DraftExercise[];
@@ -881,10 +884,11 @@ export function undoTo(before: readonly DraftExercise[]): ToastAction {
   const after = clone(made?.exercises ?? []);
   return {
     label: "Undo",
+    onlyNewest: true,
     run: () => {
       flushDock();
       const active = editing();
-      const back = mine === undosMade && active && active.id === made?.id ? undoKeeping(was, after, active.exercises) : null;
+      const back = mine === undosMade && active && active.id === made?.id ? undoKeeping(was, after, active.exercises, inPlace) : null;
       if (back) setExercises(back);
       else toastError("Not undone: the workout has changed since.");
     },
