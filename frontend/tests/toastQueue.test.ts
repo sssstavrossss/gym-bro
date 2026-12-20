@@ -64,7 +64,7 @@ describe("enqueue", () => {
     expect(next.queue.map((t) => t.text)).toEqual(["Saved Plate", "Deleted 2 items"]);
   });
 
-  it("an Undo that works only while newest takes the button off an older one like it, and cuts that one short", () => {
+  it("an Undo that works only while newest takes the button off an older one like it, keeping its place, and cuts that one short", () => {
     const older = { label: "Undo", run: () => {}, onlyNewest: true };
     const plain = { label: "Undo", run: () => {} };
     let queue = enqueue([], { text: "Made it a warm-up", action: older }, 1).queue;
@@ -72,6 +72,7 @@ describe("enqueue", () => {
     const next = enqueue(queue, { text: "Taken to failure", action: { label: "Undo", run: () => {}, onlyNewest: true } }, 3);
     expect(next.cut).toBe(true);
     expect(next.queue.map((t) => [t.id, Boolean(t.action), t.short ?? false])).toEqual([[1, false, true], [2, true, false], [3, true, false]]);
+    expect(next.queue.map((t) => t.lapsed)).toEqual(["Undo", undefined, undefined]);
   });
 
   it("an Undo arriving behind others cuts the ones ahead short", () => {

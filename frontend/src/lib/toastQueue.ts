@@ -35,6 +35,8 @@ export interface QueuedToast extends ToastSpec {
   id: number;
   /** A newer Undo waits behind it, so it only gets TOAST_SHORT in front. */
   short?: boolean;
+  /** The label of the button a newer one took away: its place stays, empty, so the toast keeps its size. */
+  lapsed?: string;
 }
 
 /** How long a toast stays in front: a second when a newer Undo waits behind it, 6 s with a button, else 4 s. */
@@ -69,8 +71,8 @@ export function enqueue(queue: readonly QueuedToast[], spec: ToastSpec, id: numb
   const newest = Boolean(spec.action.onlyNewest);
   const cutQueue = next.queue.map((item, index): QueuedToast => {
     if (index === last || (item.action && !(newest && item.action.onlyNewest))) return item;
-    const { action: _lapsed, ...plain } = item;
-    return { ...plain, short: true };
+    const { action, ...plain } = item;
+    return { ...plain, short: true, ...(action ? { lapsed: action.label } : {}) };
   });
   return { queue: cutQueue, restart: next.restart, cut: Boolean(cutQueue[0].short) };
 }

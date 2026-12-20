@@ -136,6 +136,7 @@ function setFront(el: unknown, index: number) {
       <Icon v-if="item.error" name="alert" :size="16" class="erricon" />
       <span class="t-label grow msg">{{ item.text }}</span>
       <button v-if="item.action" type="button" class="btn sm primary t-label undo" :tabindex="index > 0 ? -1 : undefined" @click="runToastAction">{{ item.action.label }}</button>
+      <span v-else-if="item.lapsed" class="btn sm primary t-label undo lapsed" aria-hidden="true">{{ item.lapsed }}</span>
     </div>
   </TransitionGroup>
 </template>
@@ -159,6 +160,7 @@ function setFront(el: unknown, index: number) {
 .toast.lift { bottom: calc(140px + max(var(--sab), 12px)); }
 .is-desktop .toast.lift { bottom: 140px; }
 .undo { margin: calc((var(--control-chip) - var(--control-hit)) / 2) 0; }
+.undo.lapsed { visibility: hidden; }
 /* Over a sheet, keep it near the default size so the largest text doesn't cover the sheet. */
 html.dt-xl .toast .t-label { font-size: 15px; line-height: 1.3; }
 .toast-enter-from { opacity: 0; transform: translateY(var(--space-s)); }
