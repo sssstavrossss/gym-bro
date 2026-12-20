@@ -60,6 +60,7 @@ import {
   setRunningRest,
   shiftRest,
   toggleSuperset,
+  undoTo,
   usualRest,
   workout,
 } from "../state/workout";
@@ -961,7 +962,7 @@ async function drop(cancelled: boolean) {
   const what = current.what === "set" ? "Set" : current.whole && run.length > 1 ? groupName(run.length) : nameOf(ex(current.exercise));
   const before = setExercises(verdict.exercises);
   if (!verdict.ask) {
-    toast(`${what} moved`, { label: "Undo", run: () => void setExercises(before) });
+    toast(`${what} moved`, undoTo(before));
     return;
   }
   // It asks first, with the move already shown behind the question.
@@ -1018,7 +1019,7 @@ function keepMove(said = "Moved") {
   pending.value = null;
   asking.value = null;
   foldAll.value = false;
-  if (before) toast(said, { label: "Undo", run: () => void setExercises(before) });
+  if (before) toast(said, undoTo(before));
 }
 function putBack() {
   if (pending.value) setExercises(pending.value.before);

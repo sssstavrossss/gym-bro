@@ -11,7 +11,7 @@ import { setName } from "../lib/setEntry";
 import { clock, copySet, exerciseGroups, type DraftExercise } from "../lib/workout";
 import { TOOLS } from "../lib/workoutTools";
 import {
-  addSet, addWarmups, duplicateSet, exerciseItem, removeExercise, removeSet, runRest, setEaseOff, setExercises, setSetType, setValue, toggleSuperset,
+  addSet, addWarmups, duplicateSet, exerciseItem, removeExercise, removeSet, runRest, setEaseOff, setExercises, setSetType, setValue, toggleSuperset, undoTo,
 } from "../state/workout";
 import { openExercise, toast } from "../ui";
 
@@ -40,7 +40,7 @@ const clone = (list: readonly DraftExercise[]) => JSON.parse(JSON.stringify(list
 /** The workout's changes run here, each with Undo back to how it was; the ones that open something go to the sheet. */
 function run(action: GhostAction): GhostAction | null {
   const before = clone(props.exercises);
-  const said = (text: string) => toast(text, { label: "Undo", run: () => setExercises(before) });
+  const said = (text: string) => toast(text, undoTo(before));
   switch (action.do) {
     case "take": setExercises(clone(action.exercises)); said(action.said); return null;
     case "copy-set": {

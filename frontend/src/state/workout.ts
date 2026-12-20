@@ -44,11 +44,14 @@ import { warmupRamp, workingKg } from "../lib/warmup";
 import { carryOn, nextSet } from "../lib/timeline";
 import { workingAt } from "../lib/timelineMove";
 import { NUMBERS } from "../lib/trainingNumbers";
+import { undoKeeping } from "../lib/undoKeeping";
+import type { ToastAction } from "../lib/toastQueue";
 import { fitSets, MAX_EVERY, MAX_EXTRA_REPS, MAX_MINUTES, MIN_MINUTES, newTimed, nextRoundSet, plannedRounds, stopped, type BlockFormat, type TimedState } from "../lib/timed";
 import { exercises } from "./exercises";
 import { rememberedRest, rememberRest } from "./exerciseRests";
 import { flushDock } from "./setDock";
 import { loadPlan, plan } from "./plan";
+import { toastError } from "../ui";
 import { deviceTimeZone } from "./profile";
 
 /**
@@ -860,6 +863,28 @@ export function setExercises(exercises: DraftExercise[]): DraftExercise[] {
   active.exercises = exercises;
   save();
   return before;
+}
+
+/**
+ * Undo for a change just made to the exercises (a ghost, a tool's drop, a move): back to `before`, keeping what was
+ * done between the change and the Undo, a tick or a number picked (lib/undoKeeping.ts). When that would lose
+ * something, it says so and changes nothing. Made right after the change, which it keeps a copy of.
+ */
+export function undoTo(before: readonly DraftExercise[]): ToastAction {
+  const made = editing();
+  const clone = (list: readonly DraftExercise[]) => JSON.parse(JSON.stringify(list)) as DraftExercise[];
+  const was = clone(before);
+  const after = clone(made?.exercises ?? []);
+  return {
+    label: "Undo",
+    run: () => {
+      flushDock();
+      const active = editing();
+      const back = active && active.id === made?.id ? undoKeeping(was, after, active.exercises) : null;
+      if (back) setExercises(back);
+      else toastError("Not undone: the workout has changed since.");
+    },
+  };
 }
 
 /**

@@ -546,3 +546,21 @@ test("a set unticked leaves the rest before it still to come, with its length to
   await expect(rest.locator('[data-pause="next"][data-rest-setting]')).toHaveText(/^\d:\d\d$/);
   await expect(workout.locator('[data-pause="done"]')).toHaveCount(0);
 });
+
+test("Undo puts back what a ghost did and keeps a set ticked off since", async ({ page }) => {
+  const workout = await benchWorkout(page);
+  const sets = workout.locator(`[data-set][data-exercise="${BENCH}"]`);
+  const count = await sets.count();
+  expect(count).toBeGreaterThan(1);
+  const ghosts = page.locator("[data-ghosts]");
+
+  await hold(page, workout.locator('[data-row^="set:"]').last());
+  await ghosts.locator('[data-ghost="delete"]').click();
+  await expect(sets).toHaveCount(count - 1);
+  // While its toast shows, set 1 is ticked off; then Undo brings the set back and leaves the tick.
+  await workout.getByRole("button", { name: "Set 1 done" }).click();
+  await expect(sets.first()).toHaveAttribute("data-done", "");
+  await toast(page, "Set deleted").getByRole("button", { name: "Undo" }).click();
+  await expect(sets).toHaveCount(count);
+  await expect(sets.first()).toHaveAttribute("data-done", "");
+});

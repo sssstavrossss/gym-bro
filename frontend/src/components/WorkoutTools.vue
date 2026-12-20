@@ -15,7 +15,7 @@ import type { DraftExercise, WorkoutPart } from "../lib/workout";
 import { inferDay, shortName, trayFilter, trayPages, type PickerFilter } from "../lib/exercisePicker";
 import { carriedSpot, foldedHead, nearestSpot, opensFor, runRows, seeHint, spotsInside, SPRING_MS, TOOLS, toolMark, toolSpots, type HintSeen, type Tool, type ToolAction, type ToolContext, type ToolId, type ToolMark, type ToolSpot } from "../lib/workoutTools";
 import { exercises as library } from "../state/exercises";
-import { doneExercises, exerciseItem, runRest, addWarmups, insertSet, loadHistory, setExercises, setValue, workoutHistory } from "../state/workout";
+import { doneExercises, exerciseItem, runRest, addWarmups, insertSet, loadHistory, setValue, undoTo, workoutHistory } from "../state/workout";
 import { clearRowActs, clearToolView, rowActs, toolView } from "../state/workoutTools";
 import { ringActs, ringSpots, type RowAct } from "../lib/rowActs";
 import { toast } from "../ui";
@@ -412,7 +412,6 @@ defineExpose({ carry });
 function run(action: ToolAction, anchor: Element) {
   const exercise = "exercise" in action && action.exercise ? props.exercises.find((each) => each.key === action.exercise) : undefined;
   const before = JSON.parse(JSON.stringify(props.exercises)) as DraftExercise[];
-  const undo = { label: "Undo", run: () => void setExercises(before) };
   switch (action.type) {
     case "exercise":
       emit("exercise", action.before, action.part);
@@ -420,19 +419,19 @@ function run(action: ToolAction, anchor: Element) {
     case "insert":
       if (!exercise) return;
       insertSet(exercise.key, action.at, action.set);
-      toast(action.set.type === "drop" ? `Added a drop set · ${action.set.kg ?? "–"} kg × ${action.set.reps ?? "–"}` : `Added a set · ${nameOf(exercise)}`, undo);
+      toast(action.set.type === "drop" ? `Added a drop set · ${action.set.kg ?? "–"} kg × ${action.set.reps ?? "–"}` : `Added a set · ${nameOf(exercise)}`, undoTo(before));
       return;
     case "warmup": {
       if (!exercise) return;
       const made = addWarmups(exercise.key);
       void props.timeline?.openRun(exercise.key);
-      toast(made ? `${made.count} warm-up ${made.count === 1 ? "set" : "sets"}, building to ${made.workKg} kg` : `Added a warm-up · ${nameOf(exercise)}`, undo);
+      toast(made ? `${made.count} warm-up ${made.count === 1 ? "set" : "sets"}, building to ${made.workKg} kg` : `Added a warm-up · ${nameOf(exercise)}`, undoTo(before));
       return;
     }
     case "failure": {
       if (!exercise) return;
       setValue(exercise.key, action.index, "rir", 0);
-      toast(`To failure · RIR 0`, undo);
+      toast(`To failure · RIR 0`, undoTo(before));
       return;
     }
     case "superset":
