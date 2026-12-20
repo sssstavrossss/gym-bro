@@ -364,6 +364,41 @@ it("undo-of-sent-delete: Undo while the delete is on its way brings the entry ba
   expect(api.restoreLogEntry).toHaveBeenCalledTimes(1);
 });
 
+it("undo-of-sent-delete: after Undo of a delete whose answer was lost, the row reads waiting until the restore goes", async () => {
+  fake.rows.set("id-egg", seedRow("egg"));
+  await loadToday();
+  loseNext("delete");
+  await removeEntries([shown("egg")]);
+  tapUndo();
+  await settled();
+  expect(outbox.ops.map((op) => op.kind)).toEqual(["delete", "restore"]);
+  expect(shown("egg").queued).toBe("waiting");
+  backOnline();
+  await sendQueue();
+  await settled();
+
+  expect(shown("egg").queued).toBeUndefined();
+  expect(outbox.ops).toEqual([]);
+});
+
+it("undo-of-sent-delete: after Undo, offline, of a queued delete the server already did, the row reads waiting", async () => {
+  fake.rows.set("id-egg", seedRow("egg"));
+  await loadToday();
+  connection.offline = true;
+  await removeEntries([shown("egg")]);
+  backOnline();
+  downAfter("delete");
+  await sendQueue();
+  await settled();
+  expect(onServer("egg")).toBe(false);
+  connection.offline = true;
+  tapUndo();
+  await settled();
+
+  expect(outbox.ops.map((op) => op.kind)).toEqual(["restore"]);
+  expect(shown("egg").queued).toBe("waiting");
+});
+
 it("undo-after-delete-during-add: Undo after deleting an entry while its add was on its way brings it back", async () => {
   connection.offline = true;
   await saveQuickAdd(input("shake"));

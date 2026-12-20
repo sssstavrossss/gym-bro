@@ -25,6 +25,7 @@ import {
   asQuickAdd,
   isLocalId,
   localId,
+  opEntryId,
   overlay,
   queueCopy,
   queueCreate,
@@ -680,7 +681,9 @@ async function putBack(item: Removal): Promise<boolean> {
     // An entry deleted while its add was unanswered may have its server id by now.
     const entry = { ...item.entry, id: serverIdOf(item.entry.id) };
     setOps(queueRestore(outbox.ops, entry, item.undo));
-    place(entry);
+    // A restore queued behind a delete that went out waits like any queued change.
+    const waiting = outbox.ops.some((op) => opEntryId(op) === entry.id);
+    place(waiting ? { ...entry, queued: entry.queued ?? "waiting" } : entry);
     return true;
   }
   if (queueing()) return queueRestoreOf();
