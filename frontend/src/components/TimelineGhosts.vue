@@ -12,7 +12,7 @@ import { clock, copySet, exerciseGroups, type DraftExercise } from "../lib/worko
 import { TOOLS } from "../lib/workoutTools";
 import { exercises as library } from "../state/exercises";
 import {
-  addSet, addWarmups, duplicateSet, exerciseItem, exerciseRest, removeExercise, removeSet, setEaseOff, setExercises, setSetType, setValue, toggleSuperset,
+  addSet, addWarmups, duplicateSet, exerciseItem, removeExercise, removeSet, runRest, setEaseOff, setExercises, setSetType, setValue, toggleSuperset,
 } from "../state/workout";
 import { openExercise, toast } from "../ui";
 
@@ -32,7 +32,7 @@ const props = defineProps<{
 const emit = defineEmits<{ done: [GhostsDone]; cancel: [] }>();
 
 const nameOf = (id: string) => exerciseItem(id)?.name ?? id;
-const context = { nameOf, measureOf: (id: string) => exerciseItem(id)?.measure ?? ("weight_reps" as const), restOf: (exercise: DraftExercise) => clock(exerciseRest(exercise)), easeOf: props.easeOf };
+const context = { nameOf, measureOf: (id: string) => exerciseItem(id)?.measure ?? ("weight_reps" as const), restOf: (exercise: DraftExercise) => clock(runRest(props.exercises, exercise)), easeOf: props.easeOf };
 const items = computed(() => timelineGhosts(props.exercises, props.held, context));
 const ghosts = computed(() => ghostsOf(items.value));
 const photo = (exerciseId: string) => (exerciseItem(exerciseId)?.images && library.photos ? photoUrl(library.photos, exerciseId, 0) : "");

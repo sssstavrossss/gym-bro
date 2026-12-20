@@ -112,3 +112,42 @@ test("two exercises done as a superset rest after each round and save as one blo
   await expect(pastGroup).toHaveCount(0);
   await expect(page.getByText("Split Barbell Bench Press - Medium Grip and Bent Over Barbell Row")).toBeVisible();
 });
+
+test("a superset has one rest after each round, the longest of its exercises', and changes for the round", async ({ page }) => {
+  await page.goto("/");
+  await setup(page);
+  await page.goto("/train");
+  await page.getByRole("button", { name: "Empty workout" }).click();
+  const adding = page.getByRole("dialog", { name: "Add exercise" });
+  const workout = page.getByRole("dialog", { name: "Workout" });
+  const benchId = "barbell-bench-press-medium-grip";
+  const curlId = "barbell-curl";
+  await addToWorkout(page, "add-exercise");
+  await adding.getByLabel("Search exercises").fill("barbell bench press");
+  await adding.getByRole("button", { name: "Add Barbell Bench Press - Medium Grip", exact: true }).click();
+  await expect(workout.locator(`[data-workout-exercise="${benchId}"][data-open]`)).toBeVisible();
+  await addToWorkout(page, "add-exercise");
+  await adding.getByLabel("Search exercises").fill("barbell curl");
+  await adding.getByRole("button", { name: "Add Barbell Curl", exact: true }).click();
+  await fromExerciseMenu(page, curlId, "superset");
+
+  // The bench rests 3:00 and the curl 1:45: each rest still to come between rounds is the round's, 3:00, and the
+  // curl's menu says so too.
+  const toCome = workout.locator("[data-rest-setting]");
+  await expect(toCome.first()).toHaveText("3:00");
+  await expect(toCome.filter({ hasNotText: "3:00" })).toHaveCount(0);
+  await expect((await exerciseMenu(page, curlId)).locator('[data-menu-item="rest"]')).toHaveAccessibleName("Rest between rounds · 3:00");
+  await closeMenu(page);
+
+  // The wheel is the superset's, its chip the longest usual rest. 2:00 is the round's rest from then on.
+  await toCome.first().click();
+  const dial = page.getByRole("dialog", { name: "Rest · Superset" });
+  await expect(dial.locator("[data-dial-back]")).toHaveText("Usual 3:00");
+  await expect(dial.locator("[data-dial-track]")).toBeFocused();
+  await page.keyboard.type("200");
+  await dial.locator("[data-dial-keep]").click();
+  await expect(toCome.first()).toHaveText("2:00");
+  await setRow(workout, benchId, 0).getByRole("button", { name: "Set 1 done" }).click();
+  await setRow(workout, curlId, 0).getByRole("button", { name: "Set 1 done" }).click();
+  await expect(workout.locator("[data-rest-length]")).toHaveText("of 2:00");
+});

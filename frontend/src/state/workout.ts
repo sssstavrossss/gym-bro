@@ -1042,16 +1042,40 @@ export function exerciseRest(exercise: DraftExercise): number {
   return exercise.rest ?? rememberedRest(exercise.exerciseId) ?? usualRest(exercise);
 }
 
+/** The rest after each of an exercise's sets, or after each round of the superset it's in: one number for the run. */
+export function runRest(exercises: readonly DraftExercise[], exercise: DraftExercise): number {
+  const run = groupOf(exercises, exercise.key);
+  return run.length ? roundRest(run, null) : exerciseRest(exercise);
+}
+
+/** The usual rest of the run `key` is in (`usualRest`, the longest in a superset), and its exercise that sets it. */
+export function runUsual(exercises: readonly DraftExercise[], key: string): { rest: number; exercise: DraftExercise } | null {
+  const run = groupOf(exercises, key);
+  if (!run.length) return null;
+  const exercise = run.reduce((best, each) => (usualRest(each) > usualRest(best) ? each : best));
+  return { rest: usualRest(exercise), exercise };
+}
+
 /**
- * Sets the rest after an exercise's sets for the rest of this workout, and for the exercise from now on: set back to
- * the usual one (`usualRest`), it forgets the person's own. A rest already running keeps its length.
+ * Sets the rest after an exercise's sets, or after each round of its superset (`runRest`), for the rest of this
+ * workout and from now on. In a superset only as much changes as it takes: the exercise with the longest rest takes
+ * the new one and any longer than it come down to it, so the others keep their own for when they're done alone. Set
+ * back to the usual one (`runUsual`), every exercise in the run forgets the person's own. A rest already running
+ * keeps its length.
  */
 export function setExerciseRest(key: string, seconds: number): void {
-  const exercise = find(key);
-  if (!exercise) return;
+  const active = editing();
+  const run = active ? groupOf(active.exercises, key) : [];
+  if (!run.length) return;
   const rest = Math.max(0, Math.round(seconds));
-  exercise.rest = rest;
-  rememberRest(exercise.exerciseId, rest === usualRest(exercise) ? null : rest);
+  const usual = Math.max(...run.map(usualRest));
+  const longest = run.reduce((best, each) => (exerciseRest(each) > exerciseRest(best) ? each : best));
+  for (const exercise of run) {
+    if (rest === usual) exercise.rest = usualRest(exercise);
+    else if (exercise === longest || exerciseRest(exercise) > rest) exercise.rest = rest;
+    else continue;
+    rememberRest(exercise.exerciseId, exercise.rest === usualRest(exercise) ? null : exercise.rest);
+  }
   save();
 }
 

@@ -43,7 +43,8 @@ import {
   exerciseLoadTarget,
   exerciseMore,
   exerciseNewBest,
-  exerciseRest,
+  runRest,
+  runUsual,
   exerciseSuggestion,
   setEaseOff,
   removeExercise,
@@ -307,16 +308,19 @@ function deleteSet(exercise: DraftExercise, index: number) {
 /** A set ticked or unticked from its node; the set to do has its own ✓ beside its numbers too. */
 const setDone = (exercise: DraftExercise, index: number) => !!exercise.sets[index]?.doneAt;
 
-/** An exercise's rest on the wheel, with a chip back to the usual one: the plan's, else the group's. */
+/** An exercise's rest on the wheel, or its superset's, with a chip back to the usual one: the plan's, else the group's. */
 function restWheel(exercise: DraftExercise, value: number) {
-  const id = restDial(exerciseItem(exercise.exerciseId));
-  const usual = usualRest(exercise);
-  const back = { label: `${exercise.target?.restSeconds != null ? "Plan" : "Usual"} ${clock(usual)}`, value: usual };
-  return dialSpec(id, { label: `Rest · ${nameOf(exercise)}`, value, back });
+  const run = groupOf(props.exercises, exercise.key);
+  const usual = runUsual(props.exercises, exercise.key) ?? { rest: usualRest(exercise), exercise };
+  const back = { label: `${usual.exercise.target?.restSeconds != null ? "Plan" : "Usual"} ${clock(usual.rest)}`, value: usual.rest };
+  const label = run.length > 1 ? `Rest · ${groupName(run.length)}` : `Rest · ${nameOf(exercise)}`;
+  return dialSpec(restDial(exerciseItem(usual.exercise.exerciseId)), { label, value, back });
 }
-/** An exercise's rest, from its menu or a rest still to come: the rest after each of its sets. */
+/** The rest after each of an exercise's sets, or each round of its superset (`runRest`). */
+const restOf = (exercise: DraftExercise) => runRest(props.exercises, exercise);
+/** An exercise's rest, from its menu or a rest still to come: the rest after each of its sets, or each round. */
 function editRest(exercise: DraftExercise, from: Element) {
-  openDial(restWheel(exercise, exerciseRest(exercise)), from, (seconds) => setExerciseRest(exercise.key, seconds));
+  openDial(restWheel(exercise, restOf(exercise)), from, (seconds) => setExerciseRest(exercise.key, seconds));
 }
 /** The set that started the rest running, the last ticked off, and its exercise. */
 const restedAfter = computed(() => {
@@ -386,7 +390,7 @@ function exerciseMenu(exercise: DraftExercise, anchor: Element) {
   ];
   if (props.live && !exercise.timed) {
     const rounds = groupOf(props.exercises, exercise.key).length > 1;
-    items.push({ id: "rest", icon: "timer", label: rounds ? "Rest between rounds" : "Rest between sets", value: clock(exerciseRest(exercise)), run: (from) => editRest(exercise, from) });
+    items.push({ id: "rest", icon: "timer", label: rounds ? "Rest between rounds" : "Rest between sets", value: clock(restOf(exercise)), run: (from) => editRest(exercise, from) });
   }
   const ease = easeChoice(exercise);
   if (ease) items.push(ease.off
@@ -457,7 +461,7 @@ function exerciseActs(exercise: DraftExercise): RowAct[] {
   ];
   if (props.live && !exercise.timed) {
     const rounds = groupOf(props.exercises, exercise.key).length > 1;
-    acts.push({ id: "rest", icon: "timer", label: "Rest", about: `${rounds ? "Rest between rounds" : "Rest between sets"} · ${clock(exerciseRest(exercise))}`, run: (from) => editRest(exercise, from) });
+    acts.push({ id: "rest", icon: "timer", label: "Rest", about: `${rounds ? "Rest between rounds" : "Rest between sets"} · ${clock(restOf(exercise))}`, run: (from) => editRest(exercise, from) });
   }
   const ease = easeChoice(exercise);
   if (ease) acts.push(ease.off
@@ -1275,8 +1279,8 @@ const infoLines = (exercise: DraftExercise) => Object.entries(info(exercise)).so
       <span v-else-if="row.type === 'pause' && row.state !== 'done' && live && afterWarmup(ex(row.exercise), row.index)" class="t-capn c3 tnum" data-pause="next" data-pause-warmup>{{ clock(REST.warmup) }}</span>
       <button
         v-else-if="row.type === 'pause' && row.state !== 'done' && live" type="button" class="len t-capn c3 tnum" data-pause="next"
-        :aria-label="`Rest ${clock(exerciseRest(ex(row.exercise)))}, change`" data-rest-setting @click="editRest(ex(row.exercise), $event.currentTarget as Element)"
-      >{{ clock(exerciseRest(ex(row.exercise))) }}</button>
+        :aria-label="`Rest ${clock(restOf(ex(row.exercise)))}, change`" data-rest-setting @click="editRest(ex(row.exercise), $event.currentTarget as Element)"
+      >{{ clock(restOf(ex(row.exercise))) }}</button>
       <span v-else-if="row.type === 'pause'" class="t-capn c3 tnum" :data-pause="row.state">{{ row.seconds != null ? clock(row.seconds) : "" }}</span>
 
       <!-- The rest running: its countdown, its length to change, and a ✓ to end it early. At 0:00 it's over by itself

@@ -10,7 +10,7 @@ import { setName } from "./setEntry";
 import type { ExerciseMeasure } from "./exercises";
 import type { Lane, TimelineRow } from "./timeline";
 import { warmupCount } from "./timelineMove";
-import { canJoin, emptySet, exerciseGroups, measureFields, samePart, type DraftExercise, type DraftSet, type WorkoutPart } from "./workout";
+import { canJoin, emptySet, exerciseGroups, groupName, measureFields, samePart, type DraftExercise, type DraftSet, type WorkoutPart } from "./workout";
 
 export type ToolId = "exercise" | "set" | "warmup" | "drop" | "failure" | "superset" | "rest";
 
@@ -243,7 +243,8 @@ export function toolMark(id: ToolId, row: TimelineRow, exercises: readonly Draft
   const run = runOf(exercise.key);
   if (run[0]?.timed) return null;
   if (id === "rest") {
-    return { note: `Change the rest for ${short(exercise, context)}`, badge: `Rest ${clock(context.restOf(exercise))} ›`, action: { type: "rest", exercise: exercise.key } };
+    const whose = run.length > 1 ? `the ${groupName(run.length).toLowerCase()}` : short(exercise, context);
+    return { note: `Change the rest for ${whose}`, badge: `Rest ${clock(context.restOf(exercise))} ›`, action: { type: "rest", exercise: exercise.key } };
   }
   if (id !== "superset" || run.length > 1) return null;
   // As the exercise's menu offers it: with the one before, in the same part, never with itself.

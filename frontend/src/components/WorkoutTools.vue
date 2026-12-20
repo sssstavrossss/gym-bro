@@ -15,7 +15,7 @@ import type { DraftExercise, WorkoutPart } from "../lib/workout";
 import { inferDay, shortName, trayFilter, trayPages, type PickerFilter } from "../lib/exercisePicker";
 import { carriedSpot, foldedHead, nearestSpot, opensFor, runRows, seeHint, spotsInside, SPRING_MS, TOOLS, toolMark, toolSpots, type HintSeen, type Tool, type ToolAction, type ToolContext, type ToolId, type ToolMark, type ToolSpot } from "../lib/workoutTools";
 import { exercises as library } from "../state/exercises";
-import { doneExercises, exerciseItem, exerciseRest, addWarmups, insertSet, loadHistory, setExercises, setValue, workoutHistory } from "../state/workout";
+import { doneExercises, exerciseItem, runRest, addWarmups, insertSet, loadHistory, setExercises, setValue, workoutHistory } from "../state/workout";
 import { clearRowActs, clearToolView, rowActs, toolView } from "../state/workoutTools";
 import { ringActs, ringSpots, type RowAct } from "../lib/rowActs";
 import { toast } from "../ui";
@@ -50,7 +50,7 @@ const emit = defineEmits<{
 const context: ToolContext = {
   nameOf: (id) => exerciseItem(id)?.name ?? id,
   measureOf: (id) => exerciseItem(id)?.measure ?? "weight_reps",
-  restOf: (exercise) => exerciseRest(exercise),
+  restOf: (exercise) => runRest(props.exercises, exercise),
 };
 const nameOf = (exercise: DraftExercise) => context.nameOf(exercise.exerciseId).replace(/ - .*$/, "");
 
