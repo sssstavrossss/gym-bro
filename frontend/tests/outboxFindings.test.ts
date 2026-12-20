@@ -305,6 +305,8 @@ afterEach(async () => {
   viewed.date = "";
   viewed.today = "";
   viewed.entries = [];
+  ui.editEntryId = null;
+  ui.selected = [];
   connection.offline = false;
   clearToasts();
   vi.clearAllMocks();
@@ -1330,7 +1332,7 @@ it.fails("copy-gone (#392): Undo of a deleted queued copy keeps it when the orig
   expect(onServer("c1")).toBe(true);
 });
 
-it.fails("stale-local-id: deleting a just-sent entry before the day reloads deletes it on the server", async () => {
+it("stale-local-id (#389): deleting a just-sent entry before the day reloads deletes it on the server", async () => {
   connection.offline = true;
   await saveQuickAdd(input("shake"));
   connection.offline = false;
@@ -1338,14 +1340,16 @@ it.fails("stale-local-id: deleting a just-sent entry before the day reloads dele
   const sending = sendQueue();
   await vi.waitFor(() => expect(api.listLogEntries).toHaveBeenCalled());
   await removeEntries([shown("shake")]);
+  const onScreen = keys();
   release();
   await sending;
   await settled();
 
   expect(onServer("shake")).toBe(false);
+  expect(onScreen).toEqual([]);
 });
 
-it.fails("stale-local-id: editing a just-sent entry before the day reloads saves the edit, once", async () => {
+it("stale-local-id (#389): editing a just-sent entry before the day reloads saves the edit, once", async () => {
   connection.offline = true;
   await saveQuickAdd(input("shake"));
   connection.offline = false;
@@ -1363,7 +1367,7 @@ it.fails("stale-local-id: editing a just-sent entry before the day reloads saves
   expect(log.entries.filter((entry) => entry.idempotencyKey === "shake" || entry.name === "Fictional shake")).toHaveLength(1);
 });
 
-it.fails("stale-local-id: Undo of a Move to whose queued copy was sent since leaves one entry", async () => {
+it("stale-local-id (#389): Undo of a Move to whose queued copy was sent since leaves one entry", async () => {
   fake.rows.set("id-egg", seedRow("egg"));
   await loadToday();
   connection.offline = true;
@@ -1381,7 +1385,7 @@ it.fails("stale-local-id: Undo of a Move to whose queued copy was sent since lea
   expect(onServer("moved")).toBe(false);
 });
 
-it.fails("stale-local-id: deleting the open day's row after Today's load answered its add deletes it on the server", async () => {
+it("stale-local-id (#389): deleting the open day's row after Today's load answered its add deletes it on the server", async () => {
   await loadDay(today);
   await loadToday();
   connection.offline = true;
@@ -1390,13 +1394,148 @@ it.fails("stale-local-id: deleting the open day's row after Today's load answere
   loseNext("add");
   await sendQueue();
   backOnline();
-  await loadToday(); // answers the add; the open day still shows it under its local id
+  await loadToday(); // answers the add; the open day showed it under its local id
   await removeEntries([viewed.entries.find((entry) => entry.idempotencyKey === "shake")!]);
+  const onScreen = viewedKeys();
   await catchUp();
   await settled();
 
   expect(onServer("shake")).toBe(false);
+  expect(onScreen).toEqual([]);
 });
+
+it("stale-local-id (#389): a day load that can't reach the server right after an add was answered keeps the entry on Today", async () => {
+  connection.offline = true;
+  await saveQuickAdd(input("shake"));
+  backOnline();
+  downAfter("add");
+  await sendQueue();
+  await settled();
+
+  expect(onServer("shake")).toBe(true);
+  // Nothing of it is queued, so it no longer reads waiting.
+  expect(log.entries.map((entry) => [entry.id, entry.queued])).toEqual([["id-shake", undefined]]);
+});
+
+it("stale-local-id (#389): an entry edited while its add was on its way reads waiting after the add is answered, until its edit goes", async () => {
+  connection.offline = true;
+  await saveQuickAdd(input("shake"));
+  backOnline();
+  const release = holdNext("add");
+  const sending = sendQueue();
+  await vi.waitFor(() => expect(api.addLogEntry).toHaveBeenCalled());
+  await updateQuickAdd(shown("shake").id, quick(120));
+  release();
+  // The server can't be reached again before the edit goes.
+  fake.down = true;
+  await sending;
+  await settled();
+
+  expect(onServer("shake")).toBe(true);
+  expect(log.entries.map((entry) => [entry.id, entry.queued])).toEqual([["id-shake", "waiting"]]);
+  backOnline();
+  await sendQueue();
+  await settled();
+  expect(fake.rows.get("id-shake")?.kcal).toBe(120);
+});
+
+it("stale-local-id (#389): an edit saved from a sheet opened before the add was answered goes to the entry", async () => {
+  connection.offline = true;
+  await saveQuickAdd(input("shake"));
+  const opened = shown("shake").id;
+  backOnline();
+  await sendQueue();
+  await updateQuickAdd(opened, quick(120));
+  await sendQueue();
+  await settled();
+
+  expect(fake.rows.get("id-shake")?.kcal).toBe(120);
+  expect(outbox.ops).toEqual([]);
+});
+
+it("stale-local-id (#389): an amount saved from a food sheet opened before the add was answered goes to the entry", async () => {
+  connection.offline = true;
+  await saveQuickAdd({ ...input("rice"), foodId: "food-rice", amount: 100, unit: "g" });
+  const opened = shown("rice").id;
+  backOnline();
+  await sendQueue();
+  await updateFoodAmount(opened, { amount: 150, unit: "g", time: null });
+  await sendQueue();
+  await settled();
+
+  expect(fake.rows.get("id-rice")).toMatchObject({ amount: 150, unit: "g" });
+  expect(outbox.ops).toEqual([]);
+});
+
+it("stale-local-id (#389): copying a row picked before its add was answered copies the entry", async () => {
+  connection.offline = true;
+  await saveQuickAdd(input("shake"));
+  const picked = shown("shake");
+  backOnline();
+  const release = holdNext("list");
+  const sending = sendQueue();
+  await vi.waitFor(() => expect(api.listLogEntries).toHaveBeenCalled());
+  const copied = await copySelected([picked], addDays(today, 1), { [picked.id]: "again" });
+  release();
+  await sending;
+  await sendQueue();
+  await settled();
+
+  // The server has the entry, so the copy goes straight there and doesn't wait.
+  if (!copied.ok) throw new Error(copied.message);
+  expect(copied.copies.map((row) => [row.idempotencyKey, row.queued])).toEqual([["again", undefined]]);
+  expect(onServer("again")).toBe(true);
+  expect(onServer("shake")).toBe(true);
+});
+
+it("stale-local-id (#389): copying offline a row picked before its add was answered copies the entry once back online", async () => {
+  connection.offline = true;
+  await saveQuickAdd(input("shake"));
+  const picked = shown("shake");
+  backOnline();
+  await sendQueue();
+  await settled();
+  connection.offline = true;
+  const copied = await copySelected([picked], addDays(today, 1), { [picked.id]: "again" });
+  backOnline();
+  await sendQueue();
+  await settled();
+
+  expect(copied.ok).toBe(true);
+  expect(onServer("again")).toBe(true);
+  expect(outbox.ops).toEqual([]);
+});
+
+it("stale-local-id (#389): a day kept from before an add was answered shows the entry when the pager swipes back to it", async () => {
+  await loadDay(today);
+  connection.offline = true;
+  await saveQuickAdd(input("shake"));
+  await loadDay(addDays(today, -1));
+  backOnline();
+  await sendQueue();
+  await settled();
+  const land = swipeToCached(today);
+  const onSwipe = viewedKeys();
+  await land();
+
+  expect(onSwipe).toEqual(["shake"]);
+});
+
+for (const [how, load] of [["Today's load", () => loadToday()], ["the open day's load", () => loadDay(today)]] as const) {
+  it(`stale-local-id (#389): an open sheet and a selection follow an add ${how} answered`, async () => {
+    connection.offline = true;
+    await saveQuickAdd(input("shake"));
+    connection.offline = false;
+    loseNext("add");
+    await sendQueue();
+    backOnline();
+    ui.editEntryId = shown("shake").id;
+    ui.selected = [shown("shake").id];
+    await load();
+
+    expect({ sheet: ui.editEntryId, selected: ui.selected }).toEqual({ sheet: "id-shake", selected: ["id-shake"] });
+  });
+}
 
 /** The next day list reaches the server now, but its answer waits until the returned function runs. */
 function slowNextList(then: (call: Call) => Promise<void>): () => void {

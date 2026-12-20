@@ -324,3 +324,47 @@ test("offline: Undo of a delete whose answer was lost brings the entry back on t
   await expect.poll(entries).toBe(1);
   await expect(rows).toHaveCount(1);
 });
+
+test("offline: an entry deleted the moment after its add sent, before the day reloads, is deleted on the server", async ({ page, context }) => {
+  const oid = `e2e-followed-id-${Date.now()}-${test.info().project.name}`;
+  await page.setViewportSize({ width: 390, height: 844 });
+  const when = await setUp(page, oid);
+  await page.goto("/today");
+  await expect(page.getByRole("main", { name: "Today" })).toBeVisible();
+  // Online once, so My foods is kept on the phone.
+  await openAddFood(page);
+  await expect(foodSheet(page).getByRole("button", { name: /My foods 1/ })).toBeVisible();
+  await foodSheet(page).getByRole("button", { name: "Close", exact: true }).click();
+
+  await context.setOffline(true);
+  await addRyeOffline(page);
+  const row = page.locator("main button.frow").filter({ hasText: "Fictional rye bread" });
+  await expect(row.locator('[data-queued="waiting"]')).toContainText("waiting");
+
+  // Back online the add goes. The day list asked after it waits until the delete is done.
+  let release = () => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  let added = false;
+  await page.route((url) => url.pathname === "/api/log-entries", async (route) => {
+    if (route.request().method() === "POST") {
+      const response = await route.fetch();
+      added = true;
+      return route.fulfill({ response });
+    }
+    if (added) await held;
+    return route.continue();
+  });
+  await context.setOffline(false);
+  // The add was answered, so the row no longer waits, though the day hasn't reloaded.
+  await expect(row.locator("[data-queued]")).toHaveCount(0);
+  await row.click();
+  await foodSheet(page).getByRole("button", { name: "Delete", exact: true }).click();
+  await expect(row).toHaveCount(0);
+  release();
+
+  await expect.poll(async () => {
+    const listed = await page.request.get(`/api/log-entries?date=${when.today}`, { headers: headers(oid) });
+    return (await listed.json()).entries.length;
+  }).toBe(0);
+  await expect(row).toHaveCount(0);
+});

@@ -50,7 +50,7 @@ Each action in `LogOutbox.tla` has a comment that names the code it stands for.
 | `DayLoadAsked`, `DayLoadLands`, `slow` (`late-list` only) | `state/log.ts`: `loadToday` and `loadDay` awaiting their list. Each drops its own older answers (`generation`, `viewGeneration`), not the other's, and neither drops a list asked before a change; `api.ts`: `cachedJson` keeps the answer that came last |
 | `SendStarts`, `SendPicks`, `SendEnds` | `state/outbox.ts`: `sendQueued` (the lock, `outbox.ops = read()`; null when no pass ran), `sendAll` (`markSent` before a create or a delete goes out, then the marked op is taken again, since `sendOne` removes by identity) |
 | `ServerTakes` | `LogEntryEndpoints.cs`: `Add` (a repeated key returns its row, even a deleted one), `Edit` and `Delete` (404 on a deleted row), `Restore` (any of the caller's rows) |
-| `AnswerArrives`, `FinishCreate` | `state/outbox.ts`: `sendOne` (`row !== op` removal), `finishCreate` (`answerCreate`, fills `serverIds`), `sendAll`'s catch for a refused change |
+| `AnswerArrives`, `FinishCreate` | `state/outbox.ts`: `sendOne` (`row !== op` removal), `finishCreate` (`answerCreate`, fills `serverIds`, calls the `created` hook), `sendAll`'s catch for a refused change; `state/log.ts`: `followServerIds`, the `created` hook, which gives rows shown under the local id the server id |
 | `AnswerLost` | `state/outbox.ts`: `sendAll` stops on `ServerUnreachable`; `state/connection.ts`: `noteNoAnswer` |
 | `ServerAnswersAgain`, `ConnectionDrops` | `state/connection.ts`: `noteAnswer`, `noteNoAnswer`; `state/sync.ts`: `whenBack` → `catchUp` |
 
@@ -134,30 +134,21 @@ To tell what a path means, read the action names and the comment above each acti
 
 ## Known findings
 
-The code at the sync commit breaks the promise in three ways. Each finding has three things:
+The code at the sync commit breaks the promise in two ways. Each finding has three things:
 
 - a `Races` name that gates its first step in the model;
 - configs in `findings/`;
 - an `it.fails` replay in `frontend/tests/outboxFindings.test.ts`.
 
-1. **`stale-local-id`: changing an entry in the moment after its add went out and before the day reloads.** During that moment the row on screen still has its `local:<key>` id. `followId` moves only the sheet and selection to the new id, not `log.entries`.
-   - **A delete** does nothing on the server.
-   - **An edit** queues a patch for `local:<key>`, which `isHeld` holds forever. After the next load, `overlay` also shows the entry twice.
-   - **An offline load in that moment** hides the entry.
-   - **The open day after `loadToday`.** `loadToday` settles the add but redraws only `log.entries`. The day pager's `viewed.entries` keeps the `local:<key>` row, so deleting it there does nothing on the server. Main has it too.
-
-   - **Undo of a Move to** whose queued copy went out since deletes the copy by its `local:<key>` id, so the server keeps both entries. The model has no copies; the `stale-local-id` Move replay shows it.
-
-   Breaks `ServerMatches`, `NothingStuck` and `OneRowEach`. `serverIdOf` already knows the new id, so passing the id through it in `queueRemoval` and `queueChange` is a likely fix.
-2. **`kept-list`: a day load while the server can't be reached.** `listLogEntries` goes through `cachedJson`, which gives back the list from the last answered load. `loadToday` and `fetchDay` take their success path on it, so an entry added or deleted online since then drops off the screen or comes back. Opening Today offline does it. So does `sendQueue` after a pass that got some answers and then lost the server. Breaks `ScreenMatches`.
-3. **`late-list`: a day list that lands after a change made since it was asked.** The screen shows the server as it was when the list was asked, and `cachedJson` keeps that list for offline loads. Examples:
+1. **`kept-list`: a day load while the server can't be reached.** `listLogEntries` goes through `cachedJson`, which gives back the list from the last answered load. `loadToday` and `fetchDay` take their success path on it, so an entry added or deleted online since then drops off the screen or comes back. Opening Today offline does it. So does `sendQueue` after a pass that got some answers and then lost the server. Breaks `ScreenMatches`.
+2. **`late-list`: a day list that lands after a change made since it was asked.** The screen shows the server as it was when the list was asked, and `cachedJson` keeps that list for offline loads. Examples:
    - You delete an entry online while a day list is on its way. The entry comes back.
    - A `loadToday` list is slow. Meanwhile you add an entry online, a `loadDay` of the same day shows it, and the add's answer is lost, so nothing is queued. The older list lands and the entry drops off, also from later offline loads. The model's shortest path is this one.
    - The same with a queued add that the newer list answered.
 
    Each case stays wrong until a day load gets an answer: an offline load gets the late list back from `cachedJson`. Before #381 the lost add was queued, so a day load during the call showed it twice, and the next day load, even offline, showed it once. Since #381 it shows once, then the late list hides it. Breaks `ScreenMatches`. A likely fix: a list asked before the latest change (`log.revision`) is asked again instead of shown, and `cachedJson` keeps only the newest-asked answer (#383).
 
-Fixed: `lost-add-answer`, `load-during-add` and `undo-after-delete-during-add`, by `CreateOp.sent`, the add's `changed`, `answerCreate` and `serverIds`. A direct add or copy whose answer was lost is queued as sent, or not at all when a day load during the call already brought it (`settleOps` keeps every keyed row's server id). `sendQueue` reloads after any pass made online, even one whose first answer was an error, and not when no pass ran, so a list asked mid-pass can't bring back what the pass then deleted. Only a day that is shown settles the queue, a kept one included. `undo-of-sent-delete` (#388), by a delete's `sent`: Undo of a delete that went out, while its answer is on its way or after it was lost, queues a restore behind it instead of taking it back. Their replays are plain `it`s.
+Fixed: `lost-add-answer`, `load-during-add` and `undo-after-delete-during-add`, by `CreateOp.sent`, the add's `changed`, `answerCreate` and `serverIds`. A direct add or copy whose answer was lost is queued as sent, or not at all when a day load during the call already brought it (`settleOps` keeps every keyed row's server id). `sendQueue` reloads after any pass made online, even one whose first answer was an error, and not when no pass ran, so a list asked mid-pass can't bring back what the pass then deleted. Only a day that is shown settles the queue, a kept one included. `undo-of-sent-delete` (#388), by a delete's `sent`: Undo of a delete that went out, while its answer is on its way or after it was lost, queues a restore behind it instead of taking it back. `stale-local-id` (#389), by `followServerIds`: when an add is answered, by a send or a day load, the rows shown under its `local:<key>` id take the server id, so an edit, a delete or an offline day load in the moment before the day reloads goes to the entry. Their replays are plain `it`s.
 
 ## What it does not cover
 
@@ -167,6 +158,7 @@ These are outside the model. A pass says nothing about them:
 - **Refused adds:** `markFailed`, `sendAll` dropping a refused add that has a delete queued behind it, Undo putting that add back from `undo`, `resendAsQuickAdd`, and any 4xx other than a 404. Vitest replays the drop, the Undo and Save on a refused add.
 - **Direct online calls:** a direct add that succeeds, the `patchOrQueue` and `dropEntries` paths that call the server directly when nothing is queued, and `putBack`'s `restoreLogEntry`. Only a direct add whose answer is lost is in the model, split at its `await`. A direct delete whose answer is lost is queued as sent (`queueRemoval(entry, true)`), so Undo queues a restore behind it; Vitest replays it (#388).
 - **Two tabs:** each tab's own queue in memory, the `storage` event, and `navigator.locks`. `serverIds` lives in one tab's memory, so an Undo in another tab can't follow an add's server id.
+- **Rows held from before an add was answered:** an open sheet, a selection, the Copy sheet's rows, kept days, and a Move's Undo. `followServerIds` renames the ones in `ui` and the day cache, and `updateFoodAmount`, `updateQuickAdd`, `dropEntries` and `copySelected` pass the id through `serverIdOf`. Vitest replays each (#389, `stale-local-id`).
 - **The app itself:** an app restart in the middle of a send, the day cache (`dayCache`, `showCached`), entries on other dates, and the retry timers in `state/connection.ts`.
 - **Other queues:** workout logs, rests, and the set, food and exercise pickers.
 - **One number per entry:** `val` stands in for every field.

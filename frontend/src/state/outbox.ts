@@ -116,8 +116,8 @@ export interface SendResult {
 }
 
 export interface SendHooks {
-  /** A queued add now has its server id. Lets an open sheet or selection follow it. */
-  created(localId: string, serverId: string): void;
+  /** A queued add now has its server id (`serverIdOf`). Lets the rows, an open sheet and a selection follow it. */
+  created(): void;
 }
 
 /**
@@ -227,6 +227,6 @@ function finishCreate(op: CreateOp<LogEntry>, row: LogEntryResponse | null, hook
   // No add left means a day load already found the entry and answered it.
   setOps(answerCreate(outbox.ops, op.key, row));
   serverIds.set(local, row.id);
-  hooks.created(local, row.id);
+  hooks.created();
   return row.id;
 }

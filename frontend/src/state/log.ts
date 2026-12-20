@@ -240,6 +240,13 @@ function withQueue(entries: readonly LogEntry[], date: string): LogEntry[] {
   return byTime(overlay(entries, date, outbox.ops));
 }
 
+/** A row shown before its add was answered, under the server id it got since. It waits only while a change of it is queued. */
+function followed(entry: LogEntry): LogEntry {
+  const id = serverIdOf(entry.id);
+  if (id === entry.id) return entry;
+  return { ...entry, id, queued: outbox.ops.some((op) => opEntryId(op) === id) ? entry.queued : undefined };
+}
+
 /** Changes go to the queue while the server can't be reached, and behind anything already waiting, so order holds. */
 function queueing(): boolean {
   return connection.offline || hasSendable();
@@ -276,6 +283,7 @@ export async function loadToday(): Promise<void> {
     log.date = body.localDate;
     log.entries = withQueue(body.entries.map(fromResponse), body.localDate);
     log.loaded = true;
+    followServerIds();
   } catch {
     if (gen !== generation) return;
     // Today was never kept on this phone: show what was queued here.
@@ -322,6 +330,7 @@ function showCached(snap: CachedDay): void {
   window.clearTimeout(dimTimer);
   // A shown day answers the adds its rows hold. Rows rememberViewed kept under a local id are the queue's own.
   settleOps(snap.entries.filter((row) => !isLocalId(row.id)));
+  followServerIds();
   viewed.date = snap.date;
   viewed.entries = withQueue(snap.entries, snap.date);
   viewed.missing = false;
@@ -602,19 +611,21 @@ export async function updateFoodAmount(
   values: { amount: number; unit: string; time: string | null },
   estimate?: AmountEstimate,
 ): Promise<SaveResult> {
+  const known = serverIdOf(id);
   const body = {
     amount: values.amount,
     unit: values.unit,
     ...(values.time ? { time: values.time } : {}),
   };
-  return patchOrQueue(id, body, () => {
-    const entry = findEntry(id);
+  return patchOrQueue(known, body, () => {
+    const entry = findEntry(known);
     return entry ? amountEstimate(entry, values, estimate) : null;
   });
 }
 
 export async function updateQuickAdd(id: string, values: QuickValues): Promise<SaveResult> {
-  const entry = findEntry(id);
+  const known = serverIdOf(id);
+  const entry = findEntry(known);
   if (entry?.queued === "failed") return resendAsQuickAdd(entry, values);
   const body = {
     name: values.name,
@@ -624,7 +635,7 @@ export async function updateQuickAdd(id: string, values: QuickValues): Promise<S
     carbs: values.carbs,
     ...(values.time ? { time: values.time } : {}),
   };
-  return patchOrQueue(id, body, () => (entry ? { ...entry, ...body, time: values.time ?? entry.time } : null));
+  return patchOrQueue(known, body, () => (entry ? { ...entry, ...body, time: values.time ?? entry.time } : null));
 }
 
 /** "Couldn't send": Save sends it again as a quick add with the numbers on screen. */
@@ -709,7 +720,8 @@ export async function removeEntries(entries: LogEntry[], options?: { announce?: 
 async function dropEntries(entries: LogEntry[]): Promise<Removal[] | null> {
   const removed: Removal[] = [];
   try {
-    for (const entry of entries) {
+    // An Undo of a Move holds its copies as they were shown, maybe before their adds were answered.
+    for (const entry of entries.map(followed)) {
       if (isLocalId(entry.id) || queueing()) {
         removed.push(queueRemoval(entry));
         continue;
@@ -774,7 +786,7 @@ function queueCopies(entries: LogEntry[], localDate: string, keys: Record<string
       copies.push({ ...copy, id: known, queued: undefined });
       continue;
     }
-    const next = queueCopy(ops, entry.id, key, localDate, zone, copy, sent);
+    const next = queueCopy(ops, serverIdOf(entry.id), key, localDate, zone, copy, sent);
     if (!next) continue;
     ops = next;
     copies.push(copy);
@@ -792,12 +804,12 @@ export async function copySelected(
   keys: Record<string, string>,
 ): Promise<{ ok: true; copies: LogEntry[] } | { ok: false; message: string }> {
   // The server can't copy an entry it doesn't have yet.
-  if (queueing() || entries.some((entry) => isLocalId(entry.id))) return queueCopies(entries, localDate, keys);
+  if (queueing() || entries.some((entry) => isLocalId(serverIdOf(entry.id)))) return queueCopies(entries, localDate, keys);
   try {
     const saved = await copyLogEntries({
       localDate,
       timeZone: deviceTimeZone(),
-      items: entries.map((entry) => ({ id: entry.id, idempotencyKey: keys[entry.id] ?? crypto.randomUUID() })),
+      items: entries.map((entry) => ({ id: serverIdOf(entry.id), idempotencyKey: keys[entry.id] ?? crypto.randomUUID() })),
     });
     const copies = saved.entries.filter((row) => !row.deletedAt).map(fromResponse);
     for (const entry of copies) place(entry);
@@ -852,15 +864,21 @@ export async function undoMove(move: Move): Promise<void> {
   await removeEntries(move.copies, { announce: false });
 }
 
-/** A queued add got its server id: an open sheet or a selection follows it. */
-function followId(local: string, server: string): void {
-  if (ui.editEntryId === local) ui.editEntryId = server;
-  if (ui.selected.includes(local)) ui.selected = ui.selected.map((id) => (id === local ? server : id));
-  if (ui.anchor === local) ui.anchor = server;
+/**
+ * Adds the server answered (a send, or a day load) got their ids: rows shown under a local id, kept days, an open
+ * sheet and a selection follow them, so a change made before the day reloads goes to the entry.
+ */
+function followServerIds(): void {
+  const follow = (id: string | null) => (id === null ? null : serverIdOf(id));
+  const moved = (ids: readonly (string | null)[]) => ids.some((id) => follow(id) !== id);
+  if (moved(log.entries.map((row) => row.id))) log.entries = log.entries.map(followed);
+  if (moved(viewed.entries.map((row) => row.id))) viewed.entries = viewed.entries.map(followed);
+  for (const day of dayCache.values()) day.entries = day.entries.map(followed);
+  ui.editEntryId = follow(ui.editEntryId);
+  if (moved(ui.selected)) ui.selected = ui.selected.map(serverIdOf);
+  ui.anchor = follow(ui.anchor);
   const pick = ui.addedPick;
-  if (pick.selected.includes(local) || pick.anchor === local) {
-    ui.addedPick = { ...pick, selected: pick.selected.map((id) => (id === local ? server : id)), anchor: pick.anchor === local ? server : pick.anchor };
-  }
+  if (moved([...pick.selected, pick.anchor])) ui.addedPick = { ...pick, selected: pick.selected.map(serverIdOf), anchor: follow(pick.anchor) };
 }
 
 /** Refreshes today and the open day from the server, with what is still queued on top. */
@@ -871,7 +889,7 @@ async function reloadShown(): Promise<void> {
 
 /** Sends what the phone queued, then shows the server's numbers. */
 export async function sendQueue(): Promise<void> {
-  const result = await sendQueued({ created: followId });
+  const result = await sendQueued({ created: followServerIds });
   // No pass ran. One already running reloads when it ends, and a day list asked now could miss what it has yet to send.
   if (!result) return;
   // Offline with no answer, nothing changed on the server, and a day load would only bring the list kept from before.

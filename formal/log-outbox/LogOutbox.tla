@@ -137,8 +137,6 @@ Overlay(base, s) == OverlayFrom(base, s, 1)
 
 LiveRows == {Id(x, FALSE) : x \in {y \in X : srv[y].live}}
 
-(* A row the phone still calls local:<key> after its add left the queue. *)
-Stale(r) == r.loc /\ CreatesOf(ops, r.ent) = {}
 (* The queued add of a local entry went out at least once: the server may have it. *)
 SentAdd(r) == r.loc /\ \E i \in CreatesOf(ops, r.ent) : ops[i].sent
 (* S: serverIdOf. The id an undo puts back: the server id once the add was answered. *)
@@ -182,7 +180,6 @@ YouAdd(k) ==
 YouEdit(r, v) ==
     /\ acts < MaxActs /\ r \in rows /\ v # want[r.ent].val
     /\ r.loc \/ Queueing
-    /\ Stale(r) => "stale-local-id" \in Races
     /\ ops' = QueuePatch(ops, r, v)
     /\ want' = [want EXCEPT ![r.ent] = [on |-> TRUE, val |-> v]]
     /\ acts' = acts + 1
@@ -196,7 +193,6 @@ YouEdit(r, v) ==
 YouDelete(r) ==
     /\ acts < MaxActs /\ r \in rows
     /\ r.loc \/ Queueing
-    /\ Stale(r) => "stale-local-id" \in Races
     /\ LET drop == r.loc /\ ~SentAdd(r)
            undo == IF r.loc THEN SelectSeq(ops, LAMBDA o : OpId(o) = r) ELSE <<>> IN
        /\ ops' = IF drop THEN SelectSeq(ops, LAMBDA o : OpId(o) # r)
@@ -236,7 +232,6 @@ DayLoads ==
 (* L: loadToday's catch, with no kept list: withQueue on the rows already shown (local ones dropped first). *)
 DayLoadFails ==
     /\ ~online
-    /\ (\E r \in rows : Stale(r)) => "stale-local-id" \in Races
     /\ rows' = Overlay({r \in rows : ~r.loc}, ops)
     /\ UNCHANGED <<srv, ops, online, sending, fly, undos, want, told, used, acts, drops, renamed, kept, direct, slow>>
 
@@ -322,13 +317,17 @@ AnswerArrives ==
        THEN /\ ops' = Fresh(FinishCreate(ops, o.ent))
             /\ told' = told
             /\ renamed' = IF fly.gone THEN renamed ELSE renamed \cup {o.ent}
+            \* L: followServerIds, the created hook. A row shown under the local id takes the server id.
+            /\ rows' = IF fly.gone \/ Id(o.ent, TRUE) \notin rows THEN rows
+                       ELSE (rows \ {Id(o.ent, TRUE)}) \cup {Id(o.ent, FALSE)}
        ELSE /\ ops' = Fresh(SelectSeq(ops, LAMBDA p : ~p.cur))
             \* A refused edit or restore is dropped and named in a toast; a 404 delete counts as done.
             /\ told' = IF fly.ok \/ o.kind = "delete" THEN told ELSE told \cup {o.ent}
             /\ renamed' = renamed
+            /\ rows' = rows
     /\ fly' = IdleFly
     /\ undos' = {[u EXCEPT !.undo = Fresh(u.undo)] : u \in undos}
-    /\ UNCHANGED <<srv, online, sending, rows, want, used, acts, drops, kept, direct, slow>>
+    /\ UNCHANGED <<srv, online, sending, want, used, acts, drops, kept, direct, slow>>
 
 (* L: saveQuickAdd's direct call (online, nothing queued). The server makes  *)
 (* the entry; the phone awaits its answer. A request lost before the server  *)
