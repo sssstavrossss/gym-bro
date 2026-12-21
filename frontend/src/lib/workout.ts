@@ -669,6 +669,15 @@ export function roundOf(exercises: readonly DraftExercise[], key: string, index:
   return setRounds(groupOf(exercises, key)).find((round) => round.sets.some((set) => set.exercise.key === key && set.index === index)) ?? null;
 }
 
+/**
+ * The exercises a round has a set of, when it hasn't one of every exercise in its run (warm-ups only some have, or
+ * rounds the others haven't reached); null when it has. A copy of it gives a set to those only (#438).
+ */
+export function roundPart<T extends Pick<DraftExercise, "sets">>(round: Round<T>, run: readonly T[]): T[] | null {
+  const own = run.filter((exercise) => round.sets.some((set) => set.exercise === exercise));
+  return own.length < run.length ? own : null;
+}
+
 /** A set a copy made: its exercise, and where in that exercise's sets it went. */
 export interface SetCopy {
   key: string;

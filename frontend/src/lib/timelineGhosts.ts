@@ -5,7 +5,7 @@
 // What a press can do is limited on purpose: a set stays in its exercise (delete it there and add one in the other
 // instead), and moves within it only as what it becomes (a warm-up first, a drop set after a set), never as a plain
 // reorder. An exercise moves between the others, joins a superset, or changes where it is.
-import { canJoin, copySet, emptySet, exerciseGroups, roundOf, roundToAdd, samePart, setRounds, type DraftExercise, type DraftSet, type SetType, type WorkoutPart } from "./workout";
+import { canJoin, copySet, emptySet, exerciseGroups, roundOf, roundPart, roundToAdd, samePart, setRounds, type DraftExercise, type DraftSet, type Round, type SetType, type WorkoutPart } from "./workout";
 import { setLabels } from "./setEntry";
 import { shortExercise } from "./copyDay";
 import { listed } from "./priorities";
@@ -210,9 +210,14 @@ class Builder {
   /** Copy in a superset is the whole round again (lib/workout.ts `copySet`); a drop set's copy is another drop set. */
   private copyLabel(exercise: DraftExercise, index: number, word: string): string {
     const run = this.runs.find((each) => each.includes(exercise)) ?? [exercise];
-    if (run.length < 2 || exercise.sets[index].type === "drop") return `Copy ${word} right after`;
-    const round = roundOf(this.exercises, exercise.key, index);
-    return round?.warmup ? "Copy the warm-up round · a set each" : "Copy the round · a set each";
+    const round = run.length > 1 && exercise.sets[index].type !== "drop" ? roundOf(this.exercises, exercise.key, index) : null;
+    if (!round) return `Copy ${word} right after`;
+    return `Copy the ${round.warmup ? "warm-up round" : "round"} · ${this.gets(round, run)}`;
+  }
+  /** Who a copy of a round gives a set: "a set each", or on a round without a set of every exercise, those it has (#438). */
+  private gets(round: Round, run: readonly DraftExercise[]): string {
+    const part = roundPart(round, run);
+    return part ? `a set of ${listed(part.map(this.nameOf))}` : "a set each";
   }
   private copyFocus(key: string, index: number): string {
     return `set:${key}:${copySet(this.exercises, key, index)?.copies.find((copy) => copy.key === key)?.at ?? index + 1}`;
@@ -459,7 +464,7 @@ class Builder {
               return;
             }
             const work = rounds.slice(0, r + 1).filter((each) => !each.warmup).length;
-            label = round.warmup ? "A warm-up round here · a set each" : r === rounds.length - 1 ? "One more round · a set each" : `A round here · a copy of round ${work}`;
+            label = round.warmup ? `A warm-up round here · ${this.gets(round, run)}` : r === rounds.length - 1 ? "One more round · a set each" : `A round here · a copy of round ${work}`;
           } else if (set.type === "drop") {
             // After a drop chain, a copy of the set it hangs off, none inside the chain.
             if (next?.type === "drop") return;

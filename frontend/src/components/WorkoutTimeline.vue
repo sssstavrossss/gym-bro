@@ -13,6 +13,8 @@ import {
   groupName,
   groupOf,
   restLeft,
+  roundOf,
+  roundPart,
   roundToAdd,
   canJoin,
   onClock,
@@ -26,6 +28,7 @@ import {
 import { setLabels, setName } from "../lib/setEntry";
 import { LANE_X, nextSet, pastRests, timelineEdges, timelineRows, type Lane, type TimelineRow } from "../lib/timeline";
 import { targetLine } from "../lib/plan";
+import { listed } from "../lib/priorities";
 import { adviceIcon, FIRST_TIME_LINE, moreLine, suggestionLine } from "../lib/progression";
 import { maxText } from "../lib/records";
 import { restFill } from "../lib/rest";
@@ -450,8 +453,12 @@ function setActs(exercise: DraftExercise, index: number): RowAct[] {
   const set = exercise.sets[index];
   if (!set) return [];
   const working: RowAct = { id: "working", icon: "dumbbell", label: "Working", about: "Make it a working set again", run: () => setSetType(exercise.key, index, "working") };
-  const round = groupOf(props.exercises, exercise.key).length > 1 && set.type !== "drop";
-  const acts: RowAct[] = [{ id: "duplicate", icon: "copy", label: "Copy", about: round ? "The whole round again, a set each" : "The same numbers again, right after it", run: () => duplicateSet(exercise.key, index) }];
+  // In a superset Copy is the set's round again; a round without a set of every exercise copies its own only (#438).
+  const run = groupOf(props.exercises, exercise.key);
+  const round = run.length > 1 && set.type !== "drop" ? roundOf(props.exercises, exercise.key, index) : null;
+  const part = round && roundPart(round, run);
+  const copy = !round ? "The same numbers again, right after it" : part ? `The round again, a set of ${listed(part.map((each) => nameOf(each)))}` : "The whole round again, a set each";
+  const acts: RowAct[] = [{ id: "duplicate", icon: "copy", label: "Copy", about: copy, run: () => duplicateSet(exercise.key, index) }];
   if (isWeights(exercise) && !onClock(props.exercises, exercise.key)) {
     acts.push(set.type === "warmup" ? working : { id: "warmup", icon: "flame", label: "Warm-up", about: "Make it a warm-up: it won't count", run: () => setSetType(exercise.key, index, "warmup") });
     if (set.type !== "warmup") acts.push(set.type === "drop" ? working : { id: "drop", icon: "stairs", label: "Drop", about: "Make it a drop set", run: () => setSetType(exercise.key, index, "drop") });
