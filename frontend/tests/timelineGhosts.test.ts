@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { ExerciseMeasure } from "../src/lib/exercises";
 import { exerciseNumbers, ghostFolds, ghostsOf, timelineGhosts, type Ghost, type GhostContext, type GhostHeld, type GhostItem } from "../src/lib/timelineGhosts";
 import { newTimed } from "../src/lib/timed";
-import { emptySet, pausedFor, resumeAt, workoutStatus, type DraftExercise, type DraftSet, type DraftWorkout } from "../src/lib/workout";
+import { copySet, emptySet, pausedFor, resumeAt, workoutStatus, type DraftExercise, type DraftSet, type DraftWorkout } from "../src/lib/workout";
 
 const todo = (kg: number | null = null, reps: number | null = null, type: DraftSet["type"] = "working"): DraftSet => ({ ...emptySet(type), kg, reps });
 const ex = (key: string, sets: DraftSet[], more: Partial<DraftExercise> = {}): DraftExercise => ({ key, exerciseId: key, sets, ...more });
@@ -227,6 +227,11 @@ describe("a set held in a superset", () => {
     // A drop set of the set before it is copied right after it.
     const chain = [ex("press", [todo(40, 10), todo(32, 10, "drop")]), ex("pull", [todo(50, 10)], { superset: true })];
     expect(byId(timelineGhosts(chain, { kind: "set", key: "press", index: 1 }, context), "copy").label).toBe("Copy the drop set right after");
+    // On its own, such a drop set is copied as a working set.
+    const straight = [ex("press", [todo(40, 10), todo(20, 10, "warmup"), todo(32, 10, "drop")])];
+    const copy = byId(timelineGhosts(straight, { kind: "set", key: "press", index: 2 }, context), "copy");
+    expect(copy.label).toBe("Copy it as a working set");
+    expect(copySet(straight, "press", 2)?.exercises[0].sets.map((set) => `${set.type} ${set.kg}`)).toEqual(["working 40", "warmup 20", "drop 32", "working 32"]);
   });
 });
 

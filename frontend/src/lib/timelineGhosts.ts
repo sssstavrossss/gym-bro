@@ -209,11 +209,14 @@ class Builder {
     }
     return out;
   }
-  /** Copy in a superset is the whole round again (lib/workout.ts `copySet`); a drop set's copy is another drop set. */
+  /**
+   * Copy in a superset is the whole round again (lib/workout.ts `copySet`); a drop set of the set before it is copied as
+   * another drop set, and one with nothing to drop from as a working set (#443).
+   */
   private copyLabel(exercise: DraftExercise, index: number, word: string): string {
     const run = this.runs.find((each) => each.includes(exercise)) ?? [exercise];
     const round = run.length > 1 && !dropsFrom(exercise.sets, index) ? roundOf(this.exercises, exercise.key, index) : null;
-    if (!round) return `Copy ${word} right after`;
+    if (!round) return exercise.sets[index].type === "drop" && !dropsFrom(exercise.sets, index) ? "Copy it as a working set" : `Copy ${word} right after`;
     return `Copy the ${round.warmup ? "warm-up round" : "round"} · ${this.gets(round, run)}`;
   }
   /** Who a copy of a round gives a set: "a set each", or on a round without a set of every exercise, those it has (#438). */
