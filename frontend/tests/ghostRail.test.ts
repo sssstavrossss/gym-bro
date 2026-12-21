@@ -116,4 +116,13 @@ describe("what a row says", () => {
     const rest = places(workout(), { kind: "exercise", key: "row" }).chips.get("ex:row")!.find((ghost) => ghost.id === "rest")!;
     expect(chipWord(rest)).toBe("Rest 2:30");
   });
+
+  it("a superset's round says Finish round when the sets are uneven (#419)", () => {
+    const even = places(workout(), { kind: "run", key: "press" }).chips.get("run:press")!;
+    expect(chipWord(even[0])).toBe("Round");
+    const uneven = [ex("press", [todo(), todo(), todo()]), ex("pull", [todo(), todo()], { superset: true })];
+    const [finish] = places(uneven, { kind: "run", key: "press" }).chips.get("run:press")!;
+    expect(chipWord(finish)).toBe("Finish round 3");
+    expect(chipName(finish)).toBe("Finish round 3, Finish round 3 · a set of pull");
+  });
 });

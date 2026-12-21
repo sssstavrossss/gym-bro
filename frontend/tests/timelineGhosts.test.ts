@@ -221,6 +221,13 @@ describe("an exercise held", () => {
     expect(byId(items, "split-all").action).toEqual({ do: "split-all", keys: ["pull"] });
     expect(byId(items, "remove").label).toBe("Remove the superset · 2 exercises");
   });
+
+  it("a superset's own heading finishes the last round first when the sets are uneven (#419)", () => {
+    const uneven = [ex("press", [todo(40, 10), todo(40, 10), todo(40, 10)]), ex("pull", [todo(50, 10), todo(50, 10)], { superset: true })];
+    const add = byId(timelineGhosts(uneven, { kind: "run", key: "press" }, context), "add-round");
+    expect(add.label).toBe("Finish round 3 · a set of Pulldown");
+    expect(add.action).toEqual({ do: "add-set", keys: ["pull"], round: 3 });
+  });
 });
 
 describe("tools tapped", () => {
@@ -317,6 +324,15 @@ describe("tools tapped", () => {
     const more = byId(items, "add:press:2");
     expect(more.action).toEqual({ do: "copy-set", key: "press", index: 2 });
     expect(more.focus).toBe("set:press:3");
+  });
+
+  it("Set: in a superset with uneven sets, the last round's ghost finishes it instead (#419)", () => {
+    const uneven = [ex("press", [todo(40, 10), todo(40, 10), todo(40, 10)]), ex("pull", [todo(50, 10), todo(50, 10)], { superset: true })];
+    const items = timelineGhosts(uneven, { kind: "tool", tool: "set" }, context);
+    expect(labels(items)).toEqual(["A round here · a copy of round 1", "A round here · a copy of round 2", "Finish round 3 · a set of Pulldown"]);
+    const finish = byId(items, "add:press:2");
+    expect(finish.action).toEqual({ do: "add-set", keys: ["pull"], round: 3 });
+    expect(finish.focus).toBe("set:pull:2");
   });
 
   it("Set: in a superset, a round with a drop set still gets one round ghost, after the drop", () => {
