@@ -6,6 +6,7 @@ import TimedBlock from "./TimedBlock.vue";
 import PopMenu, { type MenuItem, type MenuSection } from "./PopMenu.vue";
 import { kindIcon, photoUrl } from "../lib/exercises";
 import {
+  canDropFrom,
   clock,
   clockTime,
   dropsFrom,
@@ -425,12 +426,12 @@ function setMenu(exercise: DraftExercise, index: number, anchor: Element) {
   if (!set) return;
   const items: MenuItem[] = [];
   if (isWeights(exercise) && !onClock(props.exercises, exercise.key)) {
-    items.push(set.type === "warmup"
-      ? { id: "working", icon: "dumbbell", label: "Make it a working set", run: () => setSetType(exercise.key, index, "working") }
-      : { id: "warmup", icon: "flame", label: "Make it a warm-up", run: () => setSetType(exercise.key, index, "warmup") });
-    if (set.type !== "warmup") items.push(set.type === "drop"
-      ? { id: "working", icon: "dumbbell", label: "Make it a working set", run: () => setSetType(exercise.key, index, "working") }
-      : { id: "drop", icon: "stairs", label: "Make it a drop set", run: () => setSetType(exercise.key, index, "drop") });
+    const working: MenuItem = { id: "working", icon: "dumbbell", label: "Make it a working set", run: () => setSetType(exercise.key, index, "working") };
+    // Neither leaves a drop set with nothing to drop from (#448).
+    if (set.type === "warmup") items.push(working);
+    else if (exercise.sets[index + 1]?.type !== "drop") items.push({ id: "warmup", icon: "flame", label: "Make it a warm-up", run: () => setSetType(exercise.key, index, "warmup") });
+    if (set.type === "drop") items.push(working);
+    else if (set.type !== "warmup" && canDropFrom(exercise.sets, index)) items.push({ id: "drop", icon: "stairs", label: "Make it a drop set", run: () => setSetType(exercise.key, index, "drop") });
   }
   items.push({ id: "duplicate", icon: "copy", label: "Duplicate", run: () => duplicateSet(exercise.key, index) });
   items.push({ id: "delete", icon: "trash", label: "Delete", apart: true, disabled: lastUnit(exercise, index), run: () => deleteSet(exercise, index) });
@@ -461,8 +462,19 @@ function setActs(exercise: DraftExercise, index: number): RowAct[] {
   const copy = !round ? "The same numbers again, right after it" : part ? `The round again, a set of ${listed(part.map((each) => nameOf(each)))}` : "The whole round again, a set each";
   const acts: RowAct[] = [{ id: "duplicate", icon: "copy", label: "Copy", about: copy, run: () => duplicateSet(exercise.key, index) }];
   if (isWeights(exercise) && !onClock(props.exercises, exercise.key)) {
-    acts.push(set.type === "warmup" ? working : { id: "warmup", icon: "flame", label: "Warm-up", about: "Make it a warm-up: it won't count", run: () => setSetType(exercise.key, index, "warmup") });
-    if (set.type !== "warmup") acts.push(set.type === "drop" ? working : { id: "drop", icon: "stairs", label: "Drop", about: "Make it a drop set", run: () => setSetType(exercise.key, index, "drop") });
+    // Dim where they'd leave a drop set with nothing to drop from (#448).
+    const dropAfter = exercise.sets[index + 1]?.type === "drop";
+    const canDrop = canDropFrom(exercise.sets, index);
+    acts.push(set.type === "warmup" ? working : {
+      id: "warmup", icon: "flame", label: "Warm-up", off: dropAfter,
+      about: dropAfter ? "Not with a drop set after it: it would have nothing to drop from" : "Make it a warm-up: it won't count",
+      run: () => setSetType(exercise.key, index, "warmup"),
+    });
+    if (set.type !== "warmup") acts.push(set.type === "drop" ? working : {
+      id: "drop", icon: "stairs", label: "Drop", off: !canDrop,
+      about: canDrop ? "Make it a drop set" : index ? "A drop set never follows a warm-up" : "A drop set drops from the set before it: there's none here",
+      run: () => setSetType(exercise.key, index, "drop"),
+    });
     acts.push({ id: "failure", icon: "bolt", label: "Failure", about: "Taken to failure · RIR 0", off: set.type === "warmup" || set.rir === 0, run: () => setValue(exercise.key, index, "rir", 0) });
   }
   acts.push({ id: "numbers", icon: "edit", label: "Numbers", about: props.live ? "Its numbers on the dock" : "Its numbers on the wheel", run: () => openNumbers(exercise, index) });

@@ -657,7 +657,12 @@ export function setRounds<T extends Pick<DraftExercise, "sets">>(run: readonly T
  * working set would, and a copy of it is a working set (#443).
  */
 export function dropsFrom(sets: readonly Pick<DraftSet, "type">[], index: number): boolean {
-  return sets[index]?.type === "drop" && index > 0 && sets[index - 1].type !== "warmup";
+  return sets[index]?.type === "drop" && canDropFrom(sets, index);
+}
+
+/** Whether a drop set at `index` would have a set to drop from: one right before it that isn't a warm-up (#448). */
+export function canDropFrom(sets: readonly Pick<DraftSet, "type">[], index: number): boolean {
+  return index > 0 && sets[index - 1].type !== "warmup";
 }
 
 /**

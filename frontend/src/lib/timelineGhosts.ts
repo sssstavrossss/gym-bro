@@ -5,7 +5,7 @@
 // What a press can do is limited on purpose: a set stays in its exercise (delete it there and add one in the other
 // instead), and moves within it only as what it becomes (a warm-up first, a drop set after a set), never as a plain
 // reorder. An exercise moves between the others, joins a superset, or changes where it is.
-import { canJoin, copySet, dropsFrom, emptySet, exerciseGroups, roundOf, roundPart, roundToAdd, samePart, setRounds, type DraftExercise, type DraftSet, type Round, type SetType, type WorkoutPart } from "./workout";
+import { canDropFrom, canJoin, copySet, dropsFrom, emptySet, exerciseGroups, roundOf, roundPart, roundToAdd, samePart, setRounds, type DraftExercise, type DraftSet, type Round, type SetType, type WorkoutPart } from "./workout";
 import { setLabels } from "./setEntry";
 import { shortExercise } from "./copyDay";
 import { listed } from "./priorities";
@@ -89,11 +89,17 @@ export function exerciseNumbers(exercises: readonly DraftExercise[]): Map<string
   return map;
 }
 
-/** The working set (or warm-up) a drop set hangs off: the first set above it that isn't a drop. */
+/** The set a drop set hangs off: a working set, or a drop set with nothing to drop from (`dropsFrom`, #448). */
 function parentOf(sets: readonly DraftSet[], index: number): number {
   let parent = index;
-  while (parent > 0 && sets[parent].type === "drop") parent--;
+  while (dropsFrom(sets, parent)) parent--;
   return parent;
+}
+
+/** That set in a label: "set 2", or "the drop set". */
+function parentName(sets: readonly DraftSet[], index: number): string {
+  const parent = parentOf(sets, index);
+  return sets[parent].type === "drop" ? "the drop set" : `set ${setLabels(sets)[parent]}`;
 }
 
 /** "set 2", "the warm-up", "the drop set". */
@@ -174,7 +180,6 @@ class Builder {
     if (!source?.sets[index]) return out;
     const { start, end } = setUnit(source.sets, index);
     const set = source.sets[index];
-    const labels = setLabels(source.sets);
     const single = end - start === 1;
     const canPlace = this.weights(source) && single;
     for (const run of this.runs) {
@@ -199,8 +204,7 @@ class Builder {
             // Hung off the set before it: a drop set of that one.
             const prev = at > 0 ? source.sets[rest[at - 1]] : null;
             if (prev && places && prev.type !== "warmup" && set.type !== "warmup") {
-              const parent = parentOf(source.sets, rest[at - 1]);
-              out.push(this.item({ id: `drop:${at}`, tone: "act", icon: "stairs", slim: true, label: `Drop set of set ${labels[parent]}`, action: { do: "take", exercises: placed(this.exercises, key, start, end, at, "drop"), said: "Made it a drop set" }, focus: `set:${key}:${at}` }, lane));
+              out.push(this.item({ id: `drop:${at}`, tone: "act", icon: "stairs", slim: true, label: `Drop set of ${parentName(source.sets, rest[at - 1])}`, action: { do: "take", exercises: placed(this.exercises, key, start, end, at, "drop"), said: "Made it a drop set" }, focus: `set:${key}:${at}` }, lane));
             }
           }
           if (at < rest.length) out.push(this.set(source, rest[at], lane));
@@ -242,10 +246,8 @@ class Builder {
       out.push({ id: "add-drop", tone: "act", icon: "stairs", label: "Add a drop set after it", action: { do: "insert-set", key, at: index + 1, set: { ...emptySet("drop"), reps: set.reps }, said: "Drop set added" }, focus: `set:${key}:${index + 1}` });
     }
     if (this.weights(exercise)) {
-      const prev = exercise.sets[index - 1];
-      if (set.type === "working" && prev && prev.type !== "warmup") {
-        const parent = parentOf(exercise.sets, index - 1);
-        out.push({ id: "drop", tone: "act", icon: "stairs", label: `Make it a drop set of set ${setLabels(exercise.sets)[parent]}`, action: { do: "set-type", key, index, type: "drop" }, focus: own });
+      if (set.type === "working" && canDropFrom(exercise.sets, index)) {
+        out.push({ id: "drop", tone: "act", icon: "stairs", label: `Make it a drop set of ${parentName(exercise.sets, index - 1)}`, action: { do: "set-type", key, index, type: "drop" }, focus: own });
       }
       // A warm-up made a working set goes after the warm-ups (state/workout `setSetType`), and the view follows it.
       if (set.type !== "working") out.push({ id: "working", tone: "act", icon: "dumbbell", label: "Make it a working set", action: { do: "set-type", key, index, type: "working" }, focus: `set:${key}:${workingAt(exercise.sets, index)}` });
@@ -474,7 +476,7 @@ class Builder {
             // After a drop chain, a copy of the set it hangs off, none inside the chain.
             if (next?.type === "drop") return;
             from = parentOf(exercise.sets, i);
-            label = `${last ? "One more set" : "A set here"} · a copy of set ${setLabels(exercise.sets)[from]}`;
+            label = `${last ? "One more set" : "A set here"} · a copy of ${parentName(exercise.sets, i)}`;
           } else if (next?.type === "drop") return;
           else label = last ? `One more set of ${this.nameOf(exercise)}` : `A set here · a copy of ${setWord(exercise.sets, i)}`;
           // A copy never goes between two sets already done (#412).
@@ -531,11 +533,9 @@ class Builder {
             ghost(lane, { id: `fail:${exercise.key}:${i}`, tone: "act", icon: "bolt", slim: true, label: `${set.type === "drop" ? "The drop set" : `Set ${labels[i]}`} to failure · RIR 0`, action: { do: "failure", key: exercise.key, index: i }, focus: `set:${exercise.key}:${i}` });
           }
           // A working set right after another one (or its drop set) can become a drop set of it, where it is.
-          const prev = exercise.sets[i - 1];
-          if (tool === "drop" && weights && set.type === "working" && prev && prev.type !== "warmup") {
-            const parent = parentOf(exercise.sets, i - 1);
+          if (tool === "drop" && weights && set.type === "working" && canDropFrom(exercise.sets, i)) {
             ghost(lane, {
-              id: `todrop:${exercise.key}:${i}`, tone: "act", icon: "stairs", slim: true, label: `Set ${labels[i]} becomes a drop set of set ${labels[parent]}`,
+              id: `todrop:${exercise.key}:${i}`, tone: "act", icon: "stairs", slim: true, label: `Set ${labels[i]} becomes a drop set of ${parentName(exercise.sets, i - 1)}`,
               action: { do: "set-type", key: exercise.key, index: i, type: "drop" }, focus: `set:${exercise.key}:${i}`,
             });
           }
@@ -545,7 +545,7 @@ class Builder {
           if (tool === "drop" && weights && set.type !== "warmup" && next?.type !== "drop" && !next?.doneAt) {
             const kg = set.kg != null ? dropKg(set.kg) : null;
             ghost(lane, {
-              id: `drop:${exercise.key}:${i}`, tone: "act", icon: "stairs", slim: true, label: `Drop set of set ${labels[parentOf(exercise.sets, i)]}${kg != null ? ` · ${kg} kg` : ""}`,
+              id: `drop:${exercise.key}:${i}`, tone: "act", icon: "stairs", slim: true, label: `Drop set of ${parentName(exercise.sets, i)}${kg != null ? ` · ${kg} kg` : ""}`,
               action: { do: "insert-set", key: exercise.key, at: i + 1, set: { ...emptySet("drop"), kg, reps: set.reps }, said: "Drop set added" },
               focus: `set:${exercise.key}:${i + 1}`,
             });

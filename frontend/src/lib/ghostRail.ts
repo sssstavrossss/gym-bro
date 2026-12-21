@@ -125,7 +125,10 @@ export function chipWord(ghost: Ghost): string {
   const action = ghost.action;
   switch (action.do) {
     case "set-type":
-      if (action.type === "drop") return `Drop of set ${/of set (\w+)/.exec(ghost.label)?.[1] ?? ""}`.trim();
+      if (action.type === "drop") {
+        const of = /of set (\w+)/.exec(ghost.label);
+        return of ? `Drop of set ${of[1]}` : "Drop set";
+      }
       return action.type === "warmup" ? "Warm-up" : "Working set";
     case "failure": return "Failure";
     case "numbers": return "Numbers";

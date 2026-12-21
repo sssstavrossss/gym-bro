@@ -8,7 +8,7 @@
 // which exercise it counts for, a superset, a part of the workout) asks first; a plain reorder just happens, with Undo.
 
 import type { ExerciseMeasure } from "./exercises";
-import { apart, canJoin, exerciseGroups, samePart, toggleSuperset, withoutExercise, type DraftExercise, type DraftSet, type WorkoutPart } from "./workout";
+import { apart, canJoin, dropsFrom, exerciseGroups, samePart, toggleSuperset, withoutExercise, type DraftExercise, type DraftSet, type WorkoutPart } from "./workout";
 
 /** A question the drop asks before it's done: what will happen, and the button that does it. */
 export interface MoveAsk {
@@ -32,11 +32,14 @@ export interface MoveContext {
 
 // ---------------------------------------------------------------- Sets
 
-/** The sets a drag picks up from set `index`: a warm-up or drop set alone, a working set with its drop sets. */
+/**
+ * The sets a drag (or Delete) picks up from set `index`: a warm-up, or a drop set of the set before it, alone; a working
+ * set, or a drop set with nothing to drop from, with the drop sets after it (`dropsFrom`, #448).
+ */
 export function setUnit(sets: readonly DraftSet[], index: number): { start: number; end: number } {
-  if (sets[index]?.type !== "working") return { start: index, end: index + 1 };
+  if (sets[index]?.type === "warmup" || dropsFrom(sets, index)) return { start: index, end: index + 1 };
   let end = index + 1;
-  while (sets[end]?.type === "drop") end++;
+  while (dropsFrom(sets, end)) end++;
   return { start: index, end };
 }
 
