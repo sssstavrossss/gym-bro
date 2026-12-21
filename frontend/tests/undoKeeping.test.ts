@@ -248,6 +248,16 @@ describe("undoKeeping", () => {
     expect(undoKeeping(before, onCopy.after, onCopy.now, { key: "bench", index: -1, at: 1 })![0].sets.map((each) => each.kg)).toEqual([100, 100]);
   });
 
+  it("won't undo when an exercise was swapped for another since, so its numbers don't come back on the other one", () => {
+    const before = [ex("bench", [set(100, 5), set(90, 8), set(80, 10)])];
+    // Made a drop set, then swapped with nothing ticked: same key, the new exercise's sets empty.
+    const swap = (list: DraftExercise[]) => (list[0] = { ...list[0], exerciseId: "db-press", sets: list[0].sets.map((each) => ({ ...emptySet(each.type) })) });
+    const drop = story(before, (list) => (list[0].sets[1] = { ...list[0].sets[1], type: "drop", kg: null, reps: null }), swap);
+    expect(undoKeeping(before, drop.after, drop.now, { key: "bench", index: 1 })).toBeNull();
+    const gone = story(before, (list) => list[0].sets.splice(1, 1), swap);
+    expect(undoKeeping(before, gone.after, gone.now)).toBeNull();
+  });
+
   it("won't undo when exercises were moved since", () => {
     const before = [ex("squat", [set(100, 5)]), ex("row", [set(60, 8)])];
     const { after, now } = story(before, (list) => (list[0].sets[0].rir = 0), (list) => list.reverse());

@@ -16,11 +16,12 @@ export interface EditedSet {
 
 /**
  * `before` the change, with what changed from `after` (just after it) to `now` carried onto the same exercises and
- * sets. Null when that can't be done safely: exercises or sets were added, removed or moved since; something the
- * change changed was changed again since; a set the change made was ticked off since (or, on an exercise it made, its
- * clock started); a join, a split or a clock set since where Undo would change which exercises are in its block, or
- * put it across parts; or a set changed since can't be told from another with different numbers, or from a new one
- * with the same numbers. `edited` is the one set the change edited or added, when it did.
+ * sets. Null when that can't be done safely: exercises or sets were added, removed or moved since, or an exercise
+ * swapped for another; something the change changed was changed again since; a set the change made was ticked off
+ * since (or, on an exercise it made, its clock started); a join, a split or a clock set since where Undo would change
+ * which exercises are in its block, or put it across parts; or a set changed since can't be told from another with
+ * different numbers, or from a new one with the same numbers. `edited` is the one set the change edited or added,
+ * when it did.
  */
 export function undoKeeping(before: readonly DraftExercise[], after: readonly DraftExercise[], now: readonly DraftExercise[], edited: EditedSet | null = null): DraftExercise[] | null {
   const order = (list: readonly DraftExercise[]) => list.map((each) => each.key).join();
@@ -30,6 +31,9 @@ export function undoKeeping(before: readonly DraftExercise[], after: readonly Dr
     const was = after[n];
     if (!unmoved(was.sets.map(canon), mine.sets.map(canon))) return null;
     const own = changed(was, mine).filter((field) => field !== "sets");
+    // Swapped since for another exercise (a Swap with nothing ticked keeps the key): its sets are the other one's now,
+    // so the numbers Undo would put back aren't theirs.
+    if (own.includes("exerciseId")) return null;
     const sets = mine.sets.map((set, at) => changed(was.sets[at], set));
     const original = before.find((each) => each.key === mine.key);
     const into = back.find((each) => each.key === mine.key);
