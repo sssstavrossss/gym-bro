@@ -693,3 +693,42 @@ test("a warm-up after working sets in a superset doesn't count as a round (#439)
   await hold(page, workout.locator('[data-row="run:bench"]'));
   await expect(round).toHaveText("Round");
 });
+
+test("Copy and the Set tool name who gets a set when a round hasn't one of every exercise (#438)", async ({ page }) => {
+  const workout = await benchWorkout(page);
+  const ROW = "bent-over-barbell-row";
+  // Bench and Row a superset: only Bench has a warm-up, so the warm-up round is Bench's alone.
+  await page.evaluate((row) => {
+    const key = Object.keys(localStorage).find((each) => each.startsWith("gymbro-workout:"))!;
+    const draft = JSON.parse(localStorage.getItem(key)!);
+    const set = (type: string, kg: number) => ({ type, kg, reps: 10, rir: null, seconds: null, metres: null, doneAt: null });
+    draft.exercises = [
+      { ...draft.exercises[0], key: "bench", sets: [set("warmup", 20), set("working", 40)] },
+      { key: "row", exerciseId: row, sets: [set("working", 40)], superset: true },
+    ];
+    localStorage.setItem(key, JSON.stringify(draft));
+  }, ROW);
+  await page.reload();
+  await page.getByRole("button", { name: /^(Open|Resume)$/ }).first().click();
+  const bench = workout.locator(`[data-set][data-exercise="${BENCH}"]`);
+  const rows = workout.locator(`[data-set][data-exercise="${ROW}"]`);
+  await expect(rows).toHaveCount(1);
+  const ghosts = page.locator("[data-ghosts]");
+
+  // The Set tool's ghost for that round names Bench; the round after it has both, a set each.
+  await toTools(page);
+  await page.locator('[data-tool="set"]').click();
+  await expect(ghosts.locator('li[data-ghost="add:bench:0"]')).toContainText("A warm-up round here · a set of Barbell Bench Press - Medium Grip");
+  await expect(ghosts.locator('li[data-ghost="add:bench:1"]')).toContainText("One more round · a set each");
+  await page.locator("[data-ghosts-cancel]").click();
+  await expect(ghosts).toHaveCount(0);
+
+  // Bench's warm-up held: its Copy names Bench too, and adds Bench's set only.
+  await hold(page, workout.locator('[data-row="set:bench:0"]'));
+  const copy = ghosts.locator('[data-ghost="copy"]');
+  await expect(copy).toContainText("Copy the warm-up round · a set of Barbell Bench Press - Medium Grip");
+  await copy.click();
+  await expect(toast(page, "Set copied")).toBeVisible();
+  await expect(bench).toHaveCount(3);
+  await expect(rows).toHaveCount(1);
+});

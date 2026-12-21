@@ -104,6 +104,45 @@ test("a set held shows its actions in the tools' place and a few by the finger; 
   await expect(sets(page)).toHaveCount(4);
 });
 
+test("Copy in a superset says who gets a set: a set each, or the ones a round without a set of each has (#438)", async ({ page }) => {
+  await benchWorkout(page);
+  // Bench and Row a superset: only Bench has a warm-up, so the warm-up round is Bench's alone.
+  await page.evaluate(() => {
+    const key = Object.keys(localStorage).find((each) => each.startsWith("gymbro-workout:"))!;
+    const draft = JSON.parse(localStorage.getItem(key)!);
+    const set = (type: string, kg: number) => ({ type, kg, reps: 10, rir: null, seconds: null, metres: null, doneAt: null });
+    draft.exercises = [
+      { ...draft.exercises[0], key: "bench", sets: [set("warmup", 20), set("working", 40)] },
+      { key: "row", exerciseId: "bent-over-barbell-row", sets: [set("working", 40)], superset: true },
+    ];
+    localStorage.setItem(key, JSON.stringify(draft));
+  });
+  await page.reload();
+  await page.getByRole("button", { name: /^(Open|Resume)$/ }).first().click();
+  await expect(sets(page)).toHaveCount(2);
+  // The sheet slides up: hold only once its sets have come to rest.
+  let last = "";
+  await expect.poll(async () => {
+    const box = await sets(page).first().boundingBox();
+    const now = box ? `${Math.round(box.x)},${Math.round(box.y)}` : "";
+    const still = now !== "" && now === last;
+    last = now;
+    return still;
+  }).toBe(true);
+
+  await holdSet(page, 0);
+  await onto(page, "duplicate");
+  await expect(cap(page)).toHaveText("Copy · The round again, a set of Barbell Bench Press - Medium Grip");
+  await page.mouse.up();
+  await expect(sets(page)).toHaveCount(3);
+  // Bench's working set is in a round with Row's: the whole round again.
+  await holdSet(page, 2);
+  await onto(page, "duplicate");
+  await expect(cap(page)).toHaveText("Copy · The whole round again, a set each");
+  await page.mouse.up();
+  await expect(sets(page)).toHaveCount(4);
+});
+
 test("a button by the finger does it too", async ({ page }) => {
   await benchWorkout(page);
   await holdSet(page, 2);

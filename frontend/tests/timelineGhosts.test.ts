@@ -186,7 +186,30 @@ describe("a set held in a superset", () => {
     const held = (key: string, index: number) => byId(timelineGhosts(superset, { kind: "set", key, index }, context), "copy");
     expect(held("pull", 0).label).toBe("Copy the round · a set each");
     expect(held("pull", 0).focus).toBe("set:pull:1");
-    expect(held("press", 0).label).toBe("Copy the warm-up round · a set each");
+    // Both with a warm-up, the warm-up round has a set of each.
+    const warm = [ex("press", [todo(20, 10, "warmup"), todo(40, 10)]), ex("pull", [todo(25, 10, "warmup"), todo(50, 10)], { superset: true })];
+    expect(byId(timelineGhosts(warm, { kind: "set", key: "press", index: 0 }, context), "copy").label).toBe("Copy the warm-up round · a set each");
+  });
+
+  it("Copy of a round without a set of every exercise names the ones it copies (#438)", () => {
+    // Only Press has a warm-up: its warm-up round is Press's alone.
+    const superset = [ex("press", [todo(20, 10, "warmup"), todo(40, 10)]), ex("pull", [todo(50, 10)], { superset: true })];
+    expect(byId(timelineGhosts(superset, { kind: "set", key: "press", index: 0 }, context), "copy").label).toBe("Copy the warm-up round · a set of Military Press");
+    // Press 4 working sets, Pulldown 2: rounds 3 and 4 are Press's alone.
+    const uneven = [ex("press", [40, 40, 40, 40].map((kg) => todo(kg, 10))), ex("pull", [todo(50, 10), todo(50, 10)], { superset: true })];
+    const held = (key: string, index: number) => byId(timelineGhosts(uneven, { kind: "set", key, index }, context), "copy").label;
+    expect(held("press", 0)).toBe("Copy the round · a set each");
+    expect(held("press", 2)).toBe("Copy the round · a set of Military Press");
+    // In a circuit, a warm-up round with two of the three names both.
+    const circuit = [
+      ex("press", [todo(20, 10, "warmup"), todo(20, 10, "warmup"), todo(40, 10)]),
+      ex("pull", [todo(25, 10, "warmup"), todo(50, 10)], { superset: true }),
+      ex("row", [todo(60, 10)], { superset: true }),
+    ];
+    const first = (key: string, index: number) => byId(timelineGhosts(circuit, { kind: "set", key, index }, context), "copy").label;
+    expect(first("pull", 0)).toBe("Copy the warm-up round · a set of Military Press and Pulldown");
+    expect(first("press", 1)).toBe("Copy the warm-up round · a set of Military Press");
+    expect(first("row", 0)).toBe("Copy the round · a set each");
   });
 });
 
@@ -320,10 +343,14 @@ describe("tools tapped", () => {
   it("Set: in a superset, one ghost a round that copies the whole round", () => {
     const superset = [ex("press", [todo(20, 10, "warmup"), todo(40, 10), todo(40, 10)]), ex("pull", [todo(50, 10), todo(50, 10)], { superset: true })];
     const items = timelineGhosts(superset, { kind: "tool", tool: "set" }, context);
-    expect(labels(items)).toEqual(["A warm-up round here · a set each", "A round here · a copy of round 1", "One more round · a set each"]);
+    // Only Press has a warm-up, so its round's ghost names Press (#438).
+    expect(labels(items)).toEqual(["A warm-up round here · a set of Military Press", "A round here · a copy of round 1", "One more round · a set each"]);
     const more = byId(items, "add:press:2");
     expect(more.action).toEqual({ do: "copy-set", key: "press", index: 2 });
     expect(more.focus).toBe("set:press:3");
+    // Both with a warm-up, a set each.
+    const both = [ex("press", [todo(20, 10, "warmup"), todo(40, 10)]), ex("pull", [todo(25, 10, "warmup"), todo(50, 10)], { superset: true })];
+    expect(labels(timelineGhosts(both, { kind: "tool", tool: "set" }, context))).toEqual(["A warm-up round here · a set each", "One more round · a set each"]);
   });
 
   it("Set: in a superset with uneven sets, the first round missing a set gets a ghost that finishes it (#419)", () => {
