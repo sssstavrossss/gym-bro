@@ -71,16 +71,21 @@ describe("supersets", () => {
     expect(roundOf([bench, row], "a", 5)?.sets.map(({ exercise, index }) => `${exercise.key}${index}`)).toEqual(["a4", "a5", "b3"]);
   });
 
-  it("adds one more round a set each, or with the sets uneven finishes the last round first (#419)", () => {
+  it("adds one more round a set each, or with the sets uneven finishes the first round missing a set (#419)", () => {
     const sets = (...types: SetType[]) => types.map((type) => emptySet(type));
     const even = [exercise("a", false, sets("warmup", "working", "working")), exercise("b", true, sets("working", "working"))];
     expect(roundToAdd(even)).toEqual({ exercises: even, finish: null });
     // Bench has a third set, Row two: round 3 lacks Row's set, and only Row gets one. A drop set is part of its round.
     const uneven = [exercise("a", false, sets("working", "working", "working", "drop")), exercise("b", true, sets("working", "working"))];
     expect(roundToAdd(uneven)).toEqual({ exercises: [uneven[1]], finish: 3 });
-    // In a circuit, every one the last round lacks; one with no sets yet too.
+    // Two sets behind: Row's next set lands in round 4, so that's the round it finishes, and round 5 comes after.
+    const behind = [exercise("a", false, sets("working", "working", "working", "working", "working")), exercise("b", true, sets("working", "working", "working"))];
+    expect(roundToAdd(behind)).toEqual({ exercises: [behind[1]], finish: 4 });
+    // In a circuit, every one that round lacks; one with no sets yet lacks round 1.
     const circuit = [exercise("a", false, sets("working", "working")), exercise("b", true, sets("working")), exercise("c", true, [])];
-    expect(roundToAdd(circuit)).toEqual({ exercises: [circuit[1], circuit[2]], finish: 2 });
+    expect(roundToAdd(circuit)).toEqual({ exercises: [circuit[2]], finish: 1 });
+    const caught = [circuit[0], circuit[1], exercise("c", true, sets("working"))];
+    expect(roundToAdd(caught)).toEqual({ exercises: [caught[1], caught[2]], finish: 2 });
   });
 
   it("keeps straight sets in their own order, a set and its drop sets one round", () => {

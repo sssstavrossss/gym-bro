@@ -335,6 +335,17 @@ describe("tools tapped", () => {
     expect(finish.focus).toBe("set:pull:2");
   });
 
+  it("Set: two sets behind, the ghost finishes the first round missing a set, and the rounds after it get none (#419)", () => {
+    const behind = [ex("press", [todo(40, 10), todo(40, 10), todo(40, 10), todo(40, 10)]), ex("pull", [todo(50, 10), todo(50, 10)], { superset: true })];
+    const items = timelineGhosts(behind, { kind: "tool", tool: "set" }, context);
+    expect(labels(items)).toEqual(["A round here · a copy of round 1", "A round here · a copy of round 2", "Finish round 3 · a set of Pulldown"]);
+    expect(byId(items, "add:press:2").focus).toBe("set:pull:2");
+    expect(byId(timelineGhosts(behind, { kind: "run", key: "press" }, context), "add-round").label).toBe("Finish round 3 · a set of Pulldown");
+    // A warm-up after the working sets is a round of its own, not a working one: the round before it is finished.
+    const warm = [ex("press", [todo(40, 10), todo(40, 10), todo(20, 10, "warmup")]), ex("pull", [todo(50, 10)], { superset: true })];
+    expect(labels(timelineGhosts(warm, { kind: "tool", tool: "set" }, context))).toEqual(["A round here · a copy of round 1", "Finish round 2 · a set of Pulldown"]);
+  });
+
   it("Set: in a superset, a round with a drop set still gets one round ghost, after the drop", () => {
     const superset = [ex("press", [todo(40, 10), todo(32, 10, "drop"), todo(40, 10)]), ex("pull", [todo(50, 10), todo(50, 10)], { superset: true })];
     const items = timelineGhosts(superset, { kind: "tool", tool: "set" }, context);
