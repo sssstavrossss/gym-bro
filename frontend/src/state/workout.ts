@@ -117,6 +117,7 @@ export function useWorkoutAccount(id: string): void {
   account = id;
   workout.active = readJson<DraftWorkout | null>(activeKey(), null);
   workout.pending = readJson<DraftWorkout[]>(pendingKey(), []);
+  seeKeys(workout.active);
   if (workout.active) for (const exercise of workout.active.exercises) void loadPrevious(exercise.exerciseId);
 }
 
@@ -583,13 +584,17 @@ export async function swapExercise(key: string, exerciseId: string): Promise<str
   return next.key;
 }
 
-/**
- * A key no exercise has in the workout being edited. A past one opened to edit comes keyed e1, e2, … (`fromSaved`),
- * so the count first moves past the highest key there.
- */
+/** A key no exercise in any workout here has had: the count is past every key a workout came in with (`seeKeys`). */
 function newKey(): string {
-  keySeq = Math.max(keySeq, ...(editing()?.exercises ?? []).map((exercise) => Number(exercise.key.slice(1)) || 0));
   return `e${++keySeq}`;
+}
+
+/**
+ * Moves the count past the keys of a workout coming in (the live one from the phone, a past one, keyed e1, e2, … by
+ * `fromSaved`), so a key made later matches none of them, not even one taken out and waiting on Undo.
+ */
+function seeKeys(draft: DraftWorkout | null): void {
+  keySeq = Math.max(keySeq, ...(draft?.exercises ?? []).map((exercise) => Number(exercise.key.slice(1)) || 0));
 }
 
 /** The workout the sheet is editing: a past one when open, else the live one. */
@@ -1338,6 +1343,7 @@ export async function openPast(id: string, review = false): Promise<boolean> {
   try {
     const saved = await getWorkout(id);
     const draft = fromSaved(saved);
+    seeKeys(draft);
     // A skipped one has nothing to sum up: it opens to edit, where ticking sets saves it as done. Just the session
     // (done, no sets) opens on its summary: its time, how it felt and its note.
     const summed = review && (draft.exercises.length > 0 || !draft.skipped);
