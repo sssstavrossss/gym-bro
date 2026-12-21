@@ -619,30 +619,35 @@ export interface Round<T extends Pick<DraftExercise, "sets"> = DraftExercise> {
  * A run's sets as rounds, in the order they are done (README, *Supersets and circuits*). The warm-ups an exercise
  * starts with come first, a round of them at a time (A's first, B's first, then A's second); then a round of each
  * exercise's next set (A1, B1, then A2, B2), each drop set right after the set it drops from, in the same round, so
- * no rest comes between them. An exercise with more sets than the others does its last ones alone. Straight sets
- * (a run of one) keep their own order: a round is a set and its drop sets.
+ * no rest comes between them. An exercise with more sets than the others does its last ones alone. Warm-ups after
+ * working sets stay where they are, in warm-up rounds of their own after the working round they follow, taking turns
+ * with the others' there the same way, so they never count as working rounds (#439). Straight sets (a run of one)
+ * keep their own order: a round is a set and its drop sets, or a warm-up.
  */
 export function setRounds<T extends Pick<DraftExercise, "sets">>(run: readonly T[]): Round<T>[] {
   const parts = run.map((exercise) => {
-    const warmups: number[] = [];
-    let at = 0;
-    while (at < exercise.sets.length && exercise.sets[at].type === "warmup") warmups.push(at++);
-    const sets: number[][] = [];
-    for (; at < exercise.sets.length; at++) {
-      if (exercise.sets[at].type === "drop" && sets.length) sets[sets.length - 1].push(at);
-      else sets.push([at]);
-    }
-    return { exercise, warmups, sets };
+    // `work`: each working set with its drop sets. `warm[k]`: the warm-ups after k of them.
+    const work: number[][] = [];
+    const warm: number[][] = [[]];
+    exercise.sets.forEach((set, at) => {
+      if (set.type === "warmup") warm[work.length].push(at);
+      // A drop set goes with the working set it follows; one with none right before it is a round of its own.
+      else if (set.type === "drop" && at > 0 && exercise.sets[at - 1].type !== "warmup") work[work.length - 1].push(at);
+      else {
+        work.push([at]);
+        warm.push([]);
+      }
+    });
+    return { exercise, work, warm };
   });
   const rounds: Round<T>[] = [];
-  const warmRounds = Math.max(0, ...parts.map((part) => part.warmups.length));
-  for (let k = 0; k < warmRounds; k++) {
-    rounds.push({ warmup: true, sets: parts.flatMap(({ exercise, warmups }) => (k < warmups.length ? [{ exercise, index: warmups[k] }] : [])) });
-  }
-  const workRounds = Math.max(0, ...parts.map((part) => part.sets.length));
-  for (let k = 0; k < workRounds; k++) {
-    const sets = parts.flatMap(({ exercise, sets }) => (sets[k] ?? []).map((index) => ({ exercise, index })));
-    rounds.push({ warmup: sets.every(({ exercise, index }) => exercise.sets[index].type === "warmup"), sets });
+  const workRounds = Math.max(0, ...parts.map((part) => part.work.length));
+  for (let k = 0; k <= workRounds; k++) {
+    const warmRounds = Math.max(0, ...parts.map((part) => part.warm[k]?.length ?? 0));
+    for (let n = 0; n < warmRounds; n++) {
+      rounds.push({ warmup: true, sets: parts.flatMap(({ exercise, warm }) => (n < (warm[k]?.length ?? 0) ? [{ exercise, index: warm[k][n] }] : [])) });
+    }
+    if (k < workRounds) rounds.push({ warmup: false, sets: parts.flatMap(({ exercise, work }) => (work[k] ?? []).map((index) => ({ exercise, index }))) });
   }
   return rounds;
 }
