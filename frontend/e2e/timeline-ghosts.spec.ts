@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { addToWorkout, savedSets, toTools } from "./timeline";
+import { addToWorkout, closeMenu, menu, savedSets, toTools } from "./timeline";
 
 // The timeline's ghosts and Pause (README, *Logging a workout* → *Ghosts*, *Pause*): with taps the default, a held
 // set, an exercise's ⋯ or a tool tapped shows every change in its own place; a tap does one, Cancel does nothing.
@@ -725,6 +725,19 @@ test("the Set tool copies a drop set with nothing to drop from as a working set,
   await expect(more).toContainText("One more set · a copy of the drop set");
   await more.click();
   await expect.poll(() => savedSets(page)).toEqual(["W d w"]);
+});
+
+test("the + offers a drop set only after a set it can drop from, not after a warm-up (#450)", async ({ page }) => {
+  const workout = await benchWorkout(page);
+  await benchWith(page, workout, [["warmup", 40, 10]]);
+  await workout.locator("[data-timeline-add]").click();
+  await expect(menu(page).locator('[data-menu-item="add-set"]')).toBeVisible();
+  await expect(menu(page).locator('[data-menu-item="add-drop"]')).toHaveCount(0);
+  await closeMenu(page);
+
+  await benchWith(page, workout, [["warmup", 40, 10], ["working", 80, 8]]);
+  await addToWorkout(page, "add-drop");
+  await expect.poll(() => savedSets(page)).toEqual(["W w d"]);
 });
 
 test("Copy and One more round add a working set where a round opens with a drop set that drops from nothing (#443)", async ({ page }) => {

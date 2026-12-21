@@ -63,6 +63,15 @@ describe("moving a set within its exercise", () => {
     expect(blocked(moveSet([press], { key: "press", index: 1 }, { key: "press", at: 0 }, context))).toMatch(/stays with the set it drops from/);
   });
 
+  it("keeps a drop set with nothing to drop from at the head of its drop sets, and says why it stays (#450)", () => {
+    const press = ex("press", [todo(20, 8, "warmup"), todo(90, null, "drop"), todo(70, null, "drop"), todo(100)]);
+    // The second drop set drops from the first: it can't go above it, as none goes above a working set.
+    expect(blocked(moveSet([press], { key: "press", index: 2 }, { key: "press", at: 1 }, context))).toMatch(/stays with the set it drops from/);
+    const stays = "This drop set has nothing to drop from, so it stays where it is. Make it a working set to move it.";
+    expect(blocked(moveSet([press], { key: "press", index: 1 }, { key: "press", at: 2 }, context))).toBe(stays);
+    expect(blocked(moveSet([press, ex("hack", [todo(100)])], { key: "press", index: 1 }, { key: "hack", at: 1 }, context))).toBe(stays);
+  });
+
   it("asks before a set crosses between the warm-ups and the working sets, and changes its type", () => {
     const press = ex("press", [todo(20, 8, "warmup"), todo(40, 5, "warmup"), todo(100, 8), todo(100, 8)]);
     const up = ok(moveSet([press], { key: "press", index: 2 }, { key: "press", at: 1 }, context));

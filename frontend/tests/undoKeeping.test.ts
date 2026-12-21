@@ -52,6 +52,17 @@ describe("undoKeeping", () => {
     expect(back[0].sets[1]).toEqual(set(80, 8, { doneAt: DONE }));
   });
 
+  it("won't undo a delete that puts a warm-up back right before a set made a drop set since, as it would drop from nothing (#450)", () => {
+    const madeDrop = (list: DraftExercise[]) => Object.assign(list[0].sets[1], { type: "drop", kg: null, reps: null });
+    const before = [ex("bench", [set(80, 8), set(40, 10, { type: "warmup" }), set(85, 8)])];
+    const { after, now } = story(before, (list) => list[0].sets.splice(1, 1), madeDrop);
+    expect(undoKeeping(before, after, now)).toBeNull();
+    // With a working set back before it, the drop set drops from that one, and Undo keeps it.
+    const working = [ex("bench", [set(80, 8), set(82.5, 8), set(85, 8)])];
+    const kept = story(working, (list) => list[0].sets.splice(1, 1), madeDrop);
+    expect(undoKeeping(working, kept.after, kept.now)![0].sets.map((each) => each.type)).toEqual(["working", "working", "drop"]);
+  });
+
   it("won't undo when a number the change set was changed again since", () => {
     const before = [ex("bench", [set(80, 8, { rir: 2 })])];
     const { after, now } = story(before, (list) => (list[0].sets[0].rir = 0), (list) => (list[0].sets[0].rir = 1));
