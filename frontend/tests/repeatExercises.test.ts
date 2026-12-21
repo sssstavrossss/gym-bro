@@ -50,4 +50,15 @@ describe("repeatExercises", () => {
     const [copy] = repeatExercises([{ exerciseId: "bench", sets: sets("working"), ...({ target: { repMin: 8 }, part: "warmup", rest: 90 } as object) }], keys(), () => 3);
     expect(copy).toEqual({ key: "k1", exerciseId: "bench", sets: [{ type: "working", kg: null, reps: null, rir: null, seconds: null, metres: null, doneAt: null }] });
   });
+
+  it("copies a drop set with nothing to drop from as a working set (#452)", () => {
+    const copy = repeatExercises([
+      { exerciseId: "bench", sets: sets("drop", "drop", "warmup", "drop") },
+      { exerciseId: "row", sets: sets("warmup", "working", "drop", "drop") },
+    ], keys(), () => 3);
+    expect(copy.map((exercise) => exercise.sets.map((set) => set.type))).toEqual([
+      ["working", "drop", "warmup", "working"],
+      ["warmup", "working", "drop", "drop"],
+    ]);
+  });
 });

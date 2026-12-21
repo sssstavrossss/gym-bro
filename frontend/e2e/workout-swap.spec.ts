@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { pick, setRow } from "./dial";
-import { addToWorkout, dragMode, exerciseMenu, fromExerciseMenu, menu } from "./timeline";
+import { addToWorkout, dragMode, exerciseMenu, fromExerciseMenu, menu, savedSets } from "./timeline";
 
 function headers(oid: string) {
   return { "X-Test-Oid": oid, "X-Test-Name": "Test User", "Content-Type": "application/json" };
@@ -74,6 +74,37 @@ test("Swap an exercise: similar ones first, ticked sets stay, the rest move", as
   // The ticked set stays with the squat.
   await expect(workout.locator('[data-workout-exercise="barbell-squat"]')).toContainText("100 kg × 5");
   await expect(workout.locator('[data-workout-exercise="leg-press"]')).toContainText("2 sets");
+});
+
+test("Swap leaves no drop set with nothing to drop from: one whose set stays behind moves as a working set (#452)", async ({ page }) => {
+  await page.goto("/");
+  await setup(page);
+  await page.goto("/train");
+  await page.getByRole("button", { name: "Empty workout" }).click();
+  await addToWorkout(page, "add-exercise");
+  const adding = page.getByRole("dialog", { name: "Add exercise" });
+  await adding.getByLabel("Search exercises").fill("barbell squat");
+  await adding.getByRole("button", { name: "Add Barbell Squat", exact: true }).click();
+  const workout = page.getByRole("dialog", { name: "Workout" });
+  await expect(workout.locator('[data-set][data-exercise="barbell-squat"]').first()).toBeVisible();
+  // The squat: set 1, its drop set, set 2.
+  await page.evaluate(() => {
+    const key = Object.keys(localStorage).find((each) => each.startsWith("gymbro-workout:"))!;
+    const draft = JSON.parse(localStorage.getItem(key)!);
+    const set = (type: string, kg: number | null, reps: number | null) => ({ type, kg, reps, rir: null, seconds: null, metres: null, doneAt: null });
+    draft.exercises[0].sets = [set("working", 100, 5), set("drop", null, null), set("working", null, null)];
+    localStorage.setItem(key, JSON.stringify(draft));
+  });
+  await page.reload();
+  await page.getByRole("button", { name: /^(Open|Resume)$/ }).first().click();
+  await expect(workout.locator('[data-set][data-exercise="barbell-squat"]')).toHaveCount(3);
+
+  // Set 1 ticked stays with the squat; its drop set moves to the leg press, first, so as a working set.
+  await workout.getByRole("button", { name: "Set 1 done" }).click();
+  await fromExerciseMenu(page, "barbell-squat", "swap");
+  await page.getByRole("dialog", { name: "Swap Barbell Squat" }).locator('[data-swap-group="movement"]').getByRole("button", { name: "Swap to Leg Press" }).click();
+  await expect(page.getByText("Swapped Barbell Squat for Leg Press")).toBeVisible();
+  await expect.poll(() => savedSets(page)).toEqual(["w", "w w"]);
 });
 
 test("Back from the swap screen, the timeline is where it was left", async ({ page }) => {

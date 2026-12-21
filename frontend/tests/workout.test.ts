@@ -20,8 +20,10 @@ import {
   workoutStatus,
   workoutTotals,
   type DraftExercise,
+  type DraftSet,
   type DraftWorkout,
   type SavedSet,
+  type SetType,
 } from "../src/lib/workout";
 import { dropKg } from "../src/lib/dropSets";
 
@@ -278,5 +280,23 @@ describe("swapping an exercise", () => {
   it("gives as many sets again when all were ticked", () => {
     const { next } = swapExercise({ key: "e1", exerciseId: "barbell-squat", sets: [done, done] }, "leg-press", "e9");
     expect(next.sets).toEqual([emptySet(), emptySet()]);
+  });
+
+  it("makes a drop set left with nothing to drop from a working set, on either exercise (#452)", () => {
+    const swap = (...sets: DraftSet[]) => {
+      const { keep, next } = swapExercise({ key: "e1", exerciseId: "barbell-squat", sets }, "leg-press", "e9");
+      return { keep: keep?.sets.map((set) => set.type), next: next.sets.map((set) => set.type) };
+    };
+    const tick = (type: SetType) => ({ ...done, type });
+    // The new exercise: a drop set first, or right after a warm-up.
+    expect(swap(done, emptySet("drop"), emptySet()).next).toEqual(["working", "working"]);
+    expect(swap(emptySet("warmup"), done, emptySet("drop")).next).toEqual(["warmup", "working"]);
+    expect(swap(done, tick("drop"), emptySet("drop")).next).toEqual(["working"]);
+    // The old exercise, its ticked drop set kept with its numbers and tick.
+    const { keep } = swapExercise({ key: "e1", exerciseId: "barbell-squat", sets: [tick("warmup"), emptySet(), tick("drop")] }, "leg-press", "e9");
+    expect(keep?.sets).toEqual([tick("warmup"), done]);
+    // A drop set that still has a set to drop from stays one.
+    expect(swap(done, emptySet(), emptySet("drop"))).toEqual({ keep: ["working"], next: ["working", "drop"] });
+    expect(swap(done, tick("drop"), emptySet()).keep).toEqual(["working", "drop"]);
   });
 });
