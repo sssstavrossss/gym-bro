@@ -69,7 +69,7 @@ export function roundsDone(run: readonly DraftExercise[]): number {
 
 /**
  * An exercise with `rounds` working sets: new ones are added empty, unticked ones past the count go; ticked ones stay.
- * A ticked drop set whose set goes is a working set then (#454).
+ * A drop set left with only a warm-up, or nothing, before it is a working set (#454).
  */
 export function fitSets(exercise: DraftExercise, rounds: number): DraftExercise {
   const sets = [...exercise.sets];

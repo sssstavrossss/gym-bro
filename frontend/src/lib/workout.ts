@@ -349,9 +349,9 @@ export function toRequest(workout: DraftWorkout, timeZone: string): WorkoutReque
 }
 
 /**
- * Drops sets that weren't ticked off, then exercises left with none. What a save keeps. A drop set whose set wasn't
- * ticked off is kept as a working set (#454). A superset stays one: when its first exercise goes, the next one left
- * leads it and keeps its clock.
+ * Drops sets that weren't ticked off, then exercises left with none. What a save keeps. A drop set left with only a
+ * warm-up, or nothing, before it is kept as a working set (#454). A superset stays one: when its first exercise goes,
+ * the next one left leads it and keeps its clock.
  */
 export function dropUndone(workout: DraftWorkout): DraftWorkout {
   return {
