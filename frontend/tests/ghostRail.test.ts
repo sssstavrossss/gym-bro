@@ -67,6 +67,13 @@ describe("tools", () => {
     expect(row(rows, "add:row:1")).toMatchObject({ after: "set:row:1", lane: 1 });
   });
 
+  it("the Set tool's ghost that finishes a circuit's round goes after the round's last set too (#419)", () => {
+    const circuit = [ex("press", [todo(40, 10), todo(40, 10)]), ex("pull", [todo(50, 10), todo(50, 10)], { superset: true }), ex("row", [todo(60, 10)], { superset: true })];
+    const { rows } = places(circuit, { kind: "tool", tool: "set" });
+    expect(row(rows, "add:press:1")).toMatchObject({ after: "set:pull:1", wide: true });
+    expect(row(rows, "add:press:1").ghost.label).toBe("Finish round 2 · a set of row");
+  });
+
   it("the Failure tool's changes are chips on the sets they change; the one more set is a row", () => {
     const { rows, chips } = places(workout(), { kind: "tool", tool: "failure" });
     expect(chipIds(chips, "set:row:0")).toEqual(["fail:row:0"]);
