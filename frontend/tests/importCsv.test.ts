@@ -145,7 +145,7 @@ describe("importRequests", () => {
     expect(legs.workout.sets[0]).toMatchObject({ kg: 100.5, block: 0 });
     const [upper] = importRequests(read(hevy), { "Pull Up": "pullups", Dips: "dips-triceps-version" }, "kg", "2026-11-27");
     expect(upper.workout.sets.map((set) => set.block)).toEqual([0, 0, 0]);
-    expect(upper.workout.sets[2].rir).toBe(1);
+    expect(upper.workout.sets.map((set) => set.rir)).toEqual([null, 1, null]);
   });
 
   it("sends a drop set with nothing to drop from as a working set (#454)", () => {

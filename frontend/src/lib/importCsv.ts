@@ -298,10 +298,21 @@ export function instantOf(local: string): string {
 const within = (value: number | null, max: number) => (value != null && value <= max ? value : null);
 
 /**
+ * Each block's sets together, and in it each exercise's, in the order first done: a Hevy superset done round by round
+ * goes as the app saves one, so it reads back as a superset and not as a circuit with an exercise twice (#456).
+ */
+function byExercise(sets: readonly ImportRequestSet[]): ImportRequestSet[] {
+  const key = (set: ImportRequestSet) => `${set.block} ${set.exerciseId}`;
+  const first = new Map<string, number>();
+  for (const [at, set] of sets.entries()) if (!first.has(key(set))) first.set(key(set), at);
+  return [...sets].sort((a, b) => a.block - b.block || first.get(key(a))! - first.get(key(b))!);
+}
+
+/**
  * The workouts to send: each set on its matched exercise (sets of exercises with no match are left out, and
- * workouts left empty with them), weights in kg, distances in metres, RPE as reps in reserve. A drop set drops from
- * the set sent before it, of the same exercise and block and not a warm-up; one with none goes as a working set (#454).
- * Days after `today` or before 2000 are left out.
+ * workouts left empty with them), weights in kg, distances in metres, RPE as reps in reserve, each exercise's sets
+ * together (`byExercise`). A drop set drops from the set before it, of the same exercise and block and not a warm-up;
+ * one with none goes as a working set (#454). Days after `today` or before 2000 are left out.
  */
 export function importRequests(file: ImportFile, matches: Record<string, string | null>, unit: ImportUnit, today: string): ImportRequest[] {
   const requests: ImportRequest[] = [];
@@ -313,10 +324,10 @@ export function importRequests(file: ImportFile, matches: Record<string, string 
     if (endedAt && (endedAt < startedAt || Date.parse(endedAt) - Date.parse(startedAt) > 86_400_000)) endedAt = null;
     const doneAt = endedAt ?? startedAt;
     const renumber = new Map<number, number>();
-    const sets: ImportRequestSet[] = [];
+    const kept: ImportRequestSet[] = [];
     for (const set of workout.sets) {
       const exerciseId = matches[set.exercise];
-      if (!exerciseId || sets.length >= MAX_SETS) continue;
+      if (!exerciseId || kept.length >= MAX_SETS) continue;
       if (!renumber.has(set.block)) renumber.set(set.block, Math.min(renumber.size, MAX_BLOCK));
       const inKg = set.weight == null ? null : (set.weightUnit ?? unit) === "lb" ? set.weight * LB : set.weight;
       const distanceUnit = set.distanceUnit ?? (unit === "lb" ? "mi" : "km");
@@ -327,12 +338,14 @@ export function importRequests(file: ImportFile, matches: Record<string, string 
       const metresKept = within(metres == null ? null : Math.round(metres * 10) / 10, 1_000_000);
       if (kg == null && reps == null && seconds == null && metresKept == null) continue;
       const rir = set.rpe == null ? null : Math.min(10, Math.max(0, Math.round(10 - set.rpe)));
-      const block = renumber.get(set.block)!;
-      const before = sets.at(-1);
-      const dropsFrom = before?.exerciseId === exerciseId && before.block === block && before.type !== "warmup";
-      sets.push({ exerciseId, block, type: set.type === "drop" && !dropsFrom ? "working" : set.type, reps, kg, rir, seconds, metres: metresKept, doneAt });
+      kept.push({ exerciseId, block: renumber.get(set.block)!, type: set.type, reps, kg, rir, seconds, metres: metresKept, doneAt });
     }
-    if (!sets.length) continue;
+    if (!kept.length) continue;
+    const sets = byExercise(kept).map((set, at, all): ImportRequestSet => {
+      const before = all[at - 1];
+      const dropsFrom = before?.exerciseId === set.exerciseId && before.block === set.block && before.type !== "warmup";
+      return set.type === "drop" && !dropsFrom ? { ...set, type: "working" } : set;
+    });
     requests.push({
       key: workout.key,
       workout: { date, name: workout.name?.slice(0, 80) ?? null, startedAt, endedAt, notes: workout.notes?.slice(0, 2000) ?? null, sets },
