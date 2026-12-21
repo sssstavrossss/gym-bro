@@ -662,6 +662,60 @@ test("Undo of a round added or copied keeps working after a number is picked on 
   await expect(toast(page, "Not undone")).toHaveCount(0);
 });
 
+/** Bench Press alone, with these sets ([type, kg, reps]), opened again from the saved draft. */
+async function benchWith(page: Page, workout: Locator, sets: [string, number | null, number | null][]): Promise<Locator> {
+  await page.evaluate((list) => {
+    const key = Object.keys(localStorage).find((each) => each.startsWith("gymbro-workout:"))!;
+    const draft = JSON.parse(localStorage.getItem(key)!);
+    draft.exercises = [{ ...draft.exercises[0], key: "bench", sets: list.map(([type, kg, reps]) => ({ type, kg, reps, rir: null, seconds: null, metres: null, doneAt: null })) }];
+    localStorage.setItem(key, JSON.stringify(draft));
+  }, sets);
+  await page.reload();
+  await page.getByRole("button", { name: /^(Open|Resume)$/ }).first().click();
+  const rows = workout.locator(`[data-set][data-exercise="${BENCH}"]`);
+  await expect(rows).toHaveCount(sets.length);
+  return rows;
+}
+
+/** One more rep picked on a set from the dock, then the dock put away. */
+async function oneMoreRep(workout: Locator, set: Locator, reps: RegExp): Promise<void> {
+  const panel = workout.locator("[data-set-panel]");
+  await set.locator("[data-cell]").nth(1).click();
+  await panel.locator('[data-fast="reps+"]').click();
+  await expect(set.locator('[data-cell$="-reps"]')).toContainText(reps);
+  await panel.locator("[data-dock-hide]").click();
+}
+
+test("Undo of a drop set added after a set keeps working after a rep is picked on a drop set just like it (#442)", async ({ page }) => {
+  const workout = await benchWorkout(page);
+  // Set 1 has a drop set with no weight yet and 10 reps; set 2 has 10 reps, so its drop set is just like set 1's.
+  const sets = await benchWith(page, workout, [["working", 60, 10], ["drop", null, 10], ["working", 60, 10]]);
+  await hold(page, workout.locator('[data-row="set:bench:2"]'));
+  await page.locator('[data-ghosts] li[data-ghost="add-drop"]').click();
+  await expect(sets).toHaveCount(4);
+  await oneMoreRep(workout, sets.nth(1), /11/);
+  await toast(page, "Drop set added").getByRole("button", { name: "Undo" }).click();
+  await expect(sets).toHaveCount(3);
+  await expect(toast(page, "Not undone")).toHaveCount(0);
+  await expect(sets.nth(1).locator('[data-cell$="-reps"]')).toContainText("11");
+});
+
+test("Undo of one more warm-up keeps working after a rep is picked on the warm-up just like it (#442)", async ({ page }) => {
+  const workout = await benchWorkout(page);
+  const sets = await benchWith(page, workout, [["warmup", null, null], ["working", 60, 10]]);
+  await toTools(page);
+  await page.locator('[data-tool="warmup"]').click();
+  await page.locator('[data-ghosts] li[data-ghost="warmmore:bench"]').click();
+  // The tool leaves the exercise folded.
+  await workout.getByRole("button", { name: "Barbell Bench Press - Medium Grip 3 sets" }).click();
+  await expect(sets).toHaveCount(3);
+  await oneMoreRep(workout, sets.nth(0), /\d/);
+  await toast(page, "Warm-up added").getByRole("button", { name: "Undo" }).click();
+  await expect(sets).toHaveCount(2);
+  await expect(toast(page, "Not undone")).toHaveCount(0);
+  await expect(sets.nth(0).locator('[data-cell$="-reps"]')).toContainText(/\d/);
+});
+
 test("a warm-up after working sets in a superset doesn't count as a round (#439)", async ({ page }) => {
   const workout = await benchWorkout(page);
   const ROW = "bent-over-barbell-row";
