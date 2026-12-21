@@ -349,8 +349,9 @@ export function toRequest(workout: DraftWorkout, timeZone: string): WorkoutReque
 }
 
 /**
- * Drops sets that weren't ticked off, then exercises left with none. What a save keeps. A superset stays one: when
- * its first exercise goes, the next one left leads it and keeps its clock.
+ * Drops sets that weren't ticked off, then exercises left with none. What a save keeps. A drop set whose set wasn't
+ * ticked off is kept as a working set (#454). A superset stays one: when its first exercise goes, the next one left
+ * leads it and keeps its clock.
  */
 export function dropUndone(workout: DraftWorkout): DraftWorkout {
   return {
@@ -358,7 +359,7 @@ export function dropUndone(workout: DraftWorkout): DraftWorkout {
     restEndsAt: null,
     exercises: exerciseGroups(workout.exercises).flatMap((run) => {
       const kept = run
-        .map((exercise) => ({ ...exercise, sets: exercise.sets.filter((set) => set.doneAt) }))
+        .map((exercise) => ({ ...exercise, sets: loneDropsWorking(exercise.sets.filter((set) => set.doneAt)) }))
         .filter((exercise) => exercise.sets.length);
       return kept.map((exercise, index) => {
         const { superset: _joined, timed: _timed, ...rest } = exercise;
@@ -667,7 +668,7 @@ export function canDropFrom(sets: readonly Pick<DraftSet, "type">[], index: numb
 }
 
 /** The sets with each drop set that has nothing to drop from made a working set, as a copy of one is (#443, #452). */
-function loneDropsWorking(sets: readonly DraftSet[]): DraftSet[] {
+export function loneDropsWorking(sets: readonly DraftSet[]): DraftSet[] {
   return sets.map((set, index) => (set.type === "drop" && !canDropFrom(sets, index) ? { ...set, type: "working" } : set));
 }
 

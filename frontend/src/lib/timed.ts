@@ -1,7 +1,7 @@
 // Blocks done on the clock (docs/training.md, phase 6): EMOM, AMRAP and for time. A block is a superset or circuit
 // (a run of exercises, lib/workout.ts `exerciseGroups`); its first exercise carries the format, the clock and the
 // score. A round is one set of each exercise in the run, so the sets are the rounds.
-import { clock, emptySet, groupName, setCounts, type DraftExercise, type DraftSet } from "./workout";
+import { canDropFrom, clock, emptySet, groupName, loneDropsWorking, setCounts, type DraftExercise, type DraftSet } from "./workout";
 
 export type BlockFormat = "emom" | "amrap" | "for_time";
 
@@ -67,7 +67,10 @@ export function roundsDone(run: readonly DraftExercise[]): number {
   return run.length ? Math.min(...run.map((exercise) => exercise.sets.filter(setCounts).length)) : 0;
 }
 
-/** An exercise with `rounds` working sets: new ones are added empty, unticked ones past the count go; ticked ones stay. */
+/**
+ * An exercise with `rounds` working sets: new ones are added empty, unticked ones past the count go; ticked ones stay.
+ * A ticked drop set whose set goes is a working set then (#454).
+ */
 export function fitSets(exercise: DraftExercise, rounds: number): DraftExercise {
   const sets = [...exercise.sets];
   let count = working(sets).length;
@@ -81,12 +84,13 @@ export function fitSets(exercise: DraftExercise, rounds: number): DraftExercise 
     sets.push(emptySet());
     count++;
   }
-  return { ...exercise, sets };
+  return { ...exercise, sets: loneDropsWorking(sets) };
 }
 
 /**
  * The set to tick for the next round: the first working set not ticked yet. An AMRAP runs on past its sets, so it
- * gets a new one like the last; the other formats stop at their last round (null).
+ * gets a new one like the last, a working set where a drop set would have nothing to drop from (#454); the other
+ * formats stop at their last round (null).
  */
 export function nextRoundSet(exercise: DraftExercise, format: BlockFormat): { exercise: DraftExercise; index: number } | null {
   const index = exercise.sets.findIndex((set) => set.type !== "warmup" && !set.doneAt);
@@ -94,6 +98,7 @@ export function nextRoundSet(exercise: DraftExercise, format: BlockFormat): { ex
   if (format !== "amrap") return null;
   const last = working(exercise.sets).at(-1);
   const set: DraftSet = last ? { ...last, doneAt: null } : emptySet();
+  if (set.type === "drop" && !canDropFrom(exercise.sets, exercise.sets.length)) set.type = "working";
   return { exercise: { ...exercise, sets: [...exercise.sets, set] }, index: exercise.sets.length };
 }
 

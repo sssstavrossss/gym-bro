@@ -299,8 +299,9 @@ const within = (value: number | null, max: number) => (value != null && value <=
 
 /**
  * The workouts to send: each set on its matched exercise (sets of exercises with no match are left out, and
- * workouts left empty with them), weights in kg, distances in metres, RPE as reps in reserve. Days after `today` or
- * before 2000 are left out.
+ * workouts left empty with them), weights in kg, distances in metres, RPE as reps in reserve. A drop set drops from
+ * the set sent before it, of the same exercise and block and not a warm-up; one with none goes as a working set (#454).
+ * Days after `today` or before 2000 are left out.
  */
 export function importRequests(file: ImportFile, matches: Record<string, string | null>, unit: ImportUnit, today: string): ImportRequest[] {
   const requests: ImportRequest[] = [];
@@ -326,7 +327,10 @@ export function importRequests(file: ImportFile, matches: Record<string, string 
       const metresKept = within(metres == null ? null : Math.round(metres * 10) / 10, 1_000_000);
       if (kg == null && reps == null && seconds == null && metresKept == null) continue;
       const rir = set.rpe == null ? null : Math.min(10, Math.max(0, Math.round(10 - set.rpe)));
-      sets.push({ exerciseId, block: renumber.get(set.block)!, type: set.type, reps, kg, rir, seconds, metres: metresKept, doneAt });
+      const block = renumber.get(set.block)!;
+      const before = sets.at(-1);
+      const dropsFrom = before?.exerciseId === exerciseId && before.block === block && before.type !== "warmup";
+      sets.push({ exerciseId, block, type: set.type === "drop" && !dropsFrom ? "working" : set.type, reps, kg, rir, seconds, metres: metresKept, doneAt });
     }
     if (!sets.length) continue;
     requests.push({
