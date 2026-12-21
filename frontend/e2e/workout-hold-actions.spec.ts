@@ -143,6 +143,28 @@ test("Copy in a superset says who gets a set: a set each, or the ones a round wi
   await expect(sets(page)).toHaveCount(4);
 });
 
+test("Drop is dim on a set with no set before it, and Warm-up on a set with a drop set, so no drop set has nothing to drop from (#448)", async ({ page }) => {
+  await benchWorkout(page);
+  const item = (id: string) => acts(page).locator(`[data-menu-item="${id}"]`);
+  await holdSet(page, 0);
+  await page.mouse.up();
+  await expect(item("drop")).toBeDisabled();
+  await expect(item("drop")).toHaveAttribute("aria-label", "A drop set drops from the set before it: there's none here");
+  await expect(item("warmup")).toBeEnabled();
+  await page.keyboard.press("Escape");
+
+  // Set 3 made a drop set of set 2: set 2 can't be a warm-up then, or its drop set would follow a warm-up.
+  await holdSet(page, 2);
+  await page.mouse.up();
+  await item("drop").click();
+  await expect(sets(page).nth(2).locator('[data-set-tag="drop"]')).toBeVisible();
+  await holdSet(page, 1);
+  await page.mouse.up();
+  await expect(item("warmup")).toBeDisabled();
+  await expect(item("warmup")).toHaveAttribute("aria-label", "Not with a drop set after it: it would have nothing to drop from");
+  await expect(item("drop")).toBeEnabled();
+});
+
 test("a button by the finger does it too", async ({ page }) => {
   await benchWorkout(page);
   await holdSet(page, 2);

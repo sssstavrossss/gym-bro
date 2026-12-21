@@ -66,4 +66,10 @@ describe("a set deleted with its drop sets (#413)", () => {
     expect(removeSet("row", 2)).toBe(1);
     expect(row().sets).toEqual([set(80, 8), set(64, 8, "drop"), set(80, 8)]);
   });
+
+  it("takes the drop sets of a drop set with nothing to drop from, as a working set's (#448)", () => {
+    workout.active!.exercises = [{ key: "row", exerciseId: "row", sets: [set(40, 10, "warmup"), set(64, 8, "drop"), set(48, 8, "drop"), set(80, 8)] }];
+    expect(removeSet("row", 1)).toBe(2);
+    expect(row().sets).toEqual([set(40, 10, "warmup"), set(80, 8)]);
+  });
 });

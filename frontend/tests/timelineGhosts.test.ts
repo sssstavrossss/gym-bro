@@ -491,6 +491,26 @@ describe("ghosts that add (#419)", () => {
     expect(ids(timelineGhosts([ex("row", done)], { kind: "tool", tool: "set" }, context), "add:")).toEqual(["add:row:1", "add:row:2"]);
   });
 
+  it("a drop set with nothing to drop from is the set its drop sets hang off: copied as a working set, named as the drop set (#448)", () => {
+    const types = (exercises: readonly DraftExercise[] | undefined) => exercises?.[0].sets.map((set) => `${set.type} ${set.kg}`);
+    // Bench: a warm-up, then a drop set straight after it.
+    const lone = [ex("bench", [todo(40, 10, "warmup"), todo(64, 8, "drop")])];
+    const more = byId(timelineGhosts(lone, { kind: "tool", tool: "set" }, context), "add:bench:1");
+    expect(more.label).toBe("One more set · a copy of the drop set");
+    expect(more.action).toEqual({ do: "copy-set", key: "bench", index: 1 });
+    expect(types(copySet(lone, "bench", 1)?.exercises)).toEqual(["warmup 40", "drop 64", "working 64"]);
+    expect(byId(timelineGhosts(lone, { kind: "tool", tool: "drop" }, context), "drop:bench:1").label).toBe("Drop set of the drop set · 50 kg");
+    // With a drop set of its own, the copy goes after that one, and Delete takes it too.
+    const chain = [ex("bench", [todo(40, 10, "warmup"), todo(64, 8, "drop"), todo(50, 8, "drop")])];
+    expect(byId(timelineGhosts(chain, { kind: "tool", tool: "set" }, context), "add:bench:2").action).toEqual({ do: "copy-set", key: "bench", index: 1 });
+    expect(types(copySet(chain, "bench", 1)?.exercises)).toEqual(["warmup 40", "drop 64", "drop 50", "working 64"]);
+    expect(byId(timelineGhosts(chain, { kind: "set", key: "bench", index: 1 }, context), "delete").label).toBe("Delete the drop set and its drop set");
+    // A working set after it can become a drop set of it.
+    const after = [ex("bench", [todo(40, 10, "warmup"), todo(64, 8, "drop"), todo(80, 8)])];
+    expect(byId(timelineGhosts(after, { kind: "tool", tool: "drop" }, context), "todrop:bench:2").label).toBe("Set 1 becomes a drop set of the drop set");
+    expect(byId(timelineGhosts(after, { kind: "set", key: "bench", index: 2 }, context), "drop").label).toBe("Make it a drop set of the drop set");
+  });
+
   it("Exercise, with a cool-down: the end of the workout itself, the cool-down's first place, and its last", () => {
     const list = [ex("bench", [todo(80, 8)]), ex("row", [todo(60, 8)]), ex("stretch", [todo()], { part: "cooldown" })];
     const tool = timelineGhosts(list, { kind: "tool", tool: "exercise" }, context);

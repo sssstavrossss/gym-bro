@@ -716,6 +716,17 @@ test("Undo of one more warm-up keeps working after a rep is picked on the warm-u
   await expect(sets.nth(0).locator('[data-cell$="-reps"]')).toContainText(/\d/);
 });
 
+test("the Set tool copies a drop set with nothing to drop from as a working set, not the warm-up before it (#448)", async ({ page }) => {
+  const workout = await benchWorkout(page);
+  await benchWith(page, workout, [["warmup", 40, 10], ["drop", 64, 8]]);
+  await toTools(page);
+  await page.locator('[data-tool="set"]').click();
+  const more = page.locator('[data-ghosts] li[data-ghost="add:bench:1"]');
+  await expect(more).toContainText("One more set · a copy of the drop set");
+  await more.click();
+  await expect.poll(() => savedSets(page)).toEqual(["W d w"]);
+});
+
 test("Copy and One more round add a working set where a round opens with a drop set that drops from nothing (#443)", async ({ page }) => {
   const workout = await benchWorkout(page);
   const ROW = "bent-over-barbell-row";

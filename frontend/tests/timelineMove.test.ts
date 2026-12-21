@@ -32,6 +32,13 @@ describe("what a drag picks up", () => {
     expect(setUnit(sets, 2)).toEqual({ start: 2, end: 3 });
     expect(setUnit(sets, 4)).toEqual({ start: 4, end: 5 });
   });
+
+  it("a drop set with nothing to drop from takes the drop sets after it, as a working set would (#448)", () => {
+    const sets = [todo(20, 8, "warmup"), todo(80, 8, "drop"), todo(60, 8, "drop"), todo(100, 8)];
+    expect(setUnit(sets, 1)).toEqual({ start: 1, end: 3 });
+    expect(setUnit(sets, 2)).toEqual({ start: 2, end: 3 });
+    expect(setUnit(sets.slice(1), 0)).toEqual({ start: 0, end: 2 });
+  });
 });
 
 describe("moving a set within its exercise", () => {

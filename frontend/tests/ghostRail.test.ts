@@ -117,6 +117,9 @@ describe("what a row says", () => {
     expect(chipName(warmup)).toBe("Warm-up, Make it a warm-up too");
     const drop = places(workout(), { kind: "set", key: "row", index: 1 }).chips.get("set:row:1")!.find((ghost) => ghost.id === "drop")!;
     expect(chipWord(drop)).toBe("Drop of set 1");
+    // Of a drop set with nothing to drop from (#448).
+    const lone = [ex("bench", [todo(40, 10, "warmup"), todo(64, 8, "drop"), todo(80, 8)])];
+    expect(chipWord(places(lone, { kind: "set", key: "bench", index: 2 }).chips.get("set:bench:2")!.find((ghost) => ghost.id === "drop")!)).toBe("Drop set");
     expect(chipWord(failure)).toBe("Failure");
     expect(chipWord(numbers)).toBe("Numbers");
     expect(chipWord(remove)).toBe("Delete");
