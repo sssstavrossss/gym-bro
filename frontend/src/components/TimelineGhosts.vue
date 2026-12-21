@@ -65,7 +65,7 @@ function run(action: GhostAction): GhostAction | null {
       action.keys.forEach((key) => addSet(key));
       const [key] = action.keys;
       const at = before.find((each) => each.key === key)?.sets.length;
-      said(action.keys.length > 1 ? "Round added" : "Set added", at == null ? null : { key, index: -1, at });
+      said(action.round ? `Round ${action.round} finished` : action.keys.length > 1 ? "Round added" : "Set added", at == null ? null : { key, index: -1, at });
       return null;
     }
     case "warmups": { const ramp = addWarmups(action.key); said(ramp ? `${ramp.count} warm-up ${ramp.count === 1 ? "set" : "sets"} added` : "Warm-up added"); return null; }

@@ -5,9 +5,10 @@
 // What a press can do is limited on purpose: a set stays in its exercise (delete it there and add one in the other
 // instead), and moves within it only as what it becomes (a warm-up first, a drop set after a set), never as a plain
 // reorder. An exercise moves between the others, joins a superset, or changes where it is.
-import { canJoin, copySet, emptySet, exerciseGroups, roundOf, samePart, setRounds, type DraftExercise, type DraftSet, type SetType, type WorkoutPart } from "./workout";
+import { canJoin, copySet, emptySet, exerciseGroups, roundOf, roundToAdd, samePart, setRounds, type DraftExercise, type DraftSet, type SetType, type WorkoutPart } from "./workout";
 import { setLabels } from "./setEntry";
 import { shortExercise } from "./copyDay";
+import { listed } from "./priorities";
 import { moveExercise, PART_NAMES, setUnit, splitOff, workingAt, type MoveContext } from "./timelineMove";
 import { dropKg, type ToolId } from "./workoutTools";
 
@@ -32,7 +33,8 @@ export type GhostAction =
   /** Set `index`: a working set goes with its drop sets (state/workout `removeSet`). */
   | { do: "delete-set"; key: string; index: number }
   | { do: "remove"; keys: string[] }
-  | { do: "add-set"; keys: string[] }
+  /** `round`: the round it finishes, when the sets are uneven (`roundToAdd`). */
+  | { do: "add-set"; keys: string[]; round?: number }
   | { do: "warmups"; key: string }
   /** Joins the exercise to the one before it, or splits it off (state/workout `toggleSuperset`). */
   | { do: "superset"; key: string }
@@ -349,12 +351,20 @@ class Builder {
     const verdict = splitOff(this.exercises, exercise.key, this.context);
     return verdict.ok ? { do: "take", exercises: verdict.exercises, said: "Split apart" } : null;
   }
+  /** One more round, a set each; or with the sets uneven, a set for the ones its last round lacks (#419). */
+  private roundAdd(run: DraftExercise[]): Pick<Ghost, "label" | "action"> {
+    const { exercises, finish } = roundToAdd(run);
+    const keys = exercises.map((each) => each.key);
+    return finish
+      ? { label: `Finish round ${finish} · a set of ${listed(exercises.map(this.nameOf))}`, action: { do: "add-set", keys, round: finish } }
+      : { label: "One more round · a set each", action: { do: "add-set", keys } };
+  }
   /** A whole superset, by its own heading. */
   private runInPlace(run: DraftExercise[]): Ghost[] {
     const own = `ex:${run[0].key}`;
     const word = run.length > 2 ? "circuit" : "superset";
     const keys = run.map((each) => each.key);
-    const out: Ghost[] = [{ id: "add-round", tone: "act", icon: "plus", label: "One more round · a set each", action: { do: "add-set", keys }, focus: own }];
+    const out: Ghost[] = [{ id: "add-round", tone: "act", icon: "plus", ...this.roundAdd(run), focus: own }];
     if (!run[0].timed) out.push({ id: "rest", tone: "act", icon: "timer", label: `Rest after each round · ${this.context.restOf(run[0])}`, action: { do: "rest", key: run[0].key }, focus: own });
     out.push({ id: "split-all", tone: "act", icon: "link", label: `Split the ${word} apart`, action: { do: "split-all", keys: keys.slice(1) }, focus: own });
     out.push({ id: "remove", tone: "away", icon: "trash", label: `Remove the ${word} · ${run.length} exercises`, action: { do: "remove", keys } });
@@ -418,6 +428,7 @@ class Builder {
     for (const run of this.runs) {
       out.push(...this.runHead(run));
       const rounds = setRounds(run);
+      const short = roundToAdd(run);
       const roundAt = (exercise: DraftExercise, i: number) => rounds.findIndex((round) => round.sets.some((one) => one.exercise === exercise && one.index === i));
       for (const exercise of run) {
         const lane = run.length > 1;
@@ -439,6 +450,12 @@ class Builder {
             const own = round.sets.filter((one) => one.exercise === exercise);
             if (own[own.length - 1].index !== i) return;
             from = own[0].index;
+            // With the sets uneven, the last round's ghost finishes it (#419).
+            if (short.finish && r === rounds.length - 1 && !round.warmup) {
+              const [first] = short.exercises;
+              out.push(this.item({ id: `add:${exercise.key}:${i}`, tone: "act", icon: "plus", ...this.roundAdd(run), focus: `set:${first.key}:${first.sets.length}` }, lane));
+              return;
+            }
             const work = rounds.slice(0, r + 1).filter((each) => !each.warmup).length;
             label = round.warmup ? "A warm-up round here · a set each" : r === rounds.length - 1 ? "One more round · a set each" : `A round here · a copy of round ${work}`;
           } else if (set.type === "drop") {

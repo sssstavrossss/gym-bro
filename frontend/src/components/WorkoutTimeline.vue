@@ -13,6 +13,7 @@ import {
   groupName,
   groupOf,
   restLeft,
+  roundToAdd,
   canJoin,
   onClock,
   samePart,
@@ -378,9 +379,11 @@ function addMenu(anchor: Element) {
     return;
   }
   const one = run.length === 1 ? run[0] : null;
+  // With a superset's sets uneven, its last round is finished first (#419).
+  const round = roundToAdd(run);
   const items: MenuItem[] = [{
-    id: "add-set", icon: "plus", label: one ? "Set" : "Round",
-    run: () => run.forEach((exercise) => addSet(exercise.key)),
+    id: "add-set", icon: "plus", label: one ? "Set" : round.finish ? `Finish round ${round.finish}` : "Round",
+    run: () => round.exercises.forEach((exercise) => addSet(exercise.key)),
   }];
   if (one && isWeights(one) && !one.part && !one.timed) items.push({ id: "add-warmup", icon: "flame", label: "Warm-up sets", run: () => warmUp(one) });
   if (one && isWeights(one) && !one.timed) items.push({ id: "add-drop", icon: "stairs", label: "Drop set", run: () => addSet(one.key, "drop") });

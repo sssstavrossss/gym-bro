@@ -124,7 +124,7 @@ export function chipWord(ghost: Ghost): string {
     case "numbers": return "Numbers";
     case "delete-set": return "Delete";
     case "remove": return "Remove";
-    case "add-set": return action.keys.length > 1 ? "Round" : "Set";
+    case "add-set": return action.round ? `Finish round ${action.round}` : action.keys.length > 1 ? "Round" : "Set";
     case "warmups": return "Warm-ups";
     case "rest": return `Rest ${/(\d+:\d\d)$/.exec(ghost.label)?.[1] ?? ""}`.trim();
     case "swap": return "Swap";

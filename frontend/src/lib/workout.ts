@@ -647,6 +647,17 @@ export function setRounds<T extends Pick<DraftExercise, "sets">>(run: readonly T
   return rounds;
 }
 
+/**
+ * What one more round adds a set to: every exercise of the run, or when their sets are uneven only the ones its last
+ * round lacks, so it finishes that round (`finish`, counted in working rounds) and starts no other (#419).
+ */
+export function roundToAdd<T extends Pick<DraftExercise, "sets">>(run: readonly T[]): { exercises: T[]; finish: number | null } {
+  const work = setRounds(run).filter((round) => !round.warmup);
+  const last = work.at(-1);
+  const short = last ? run.filter((exercise) => !last.sets.some((set) => set.exercise === exercise)) : [];
+  return short.length ? { exercises: short, finish: work.length } : { exercises: [...run], finish: null };
+}
+
 /** The round set `index` of `key` is in, within its run. */
 export function roundOf(exercises: readonly DraftExercise[], key: string, index: number): Round | null {
   return setRounds(groupOf(exercises, key)).find((round) => round.sets.some((set) => set.exercise.key === key && set.index === index)) ?? null;
