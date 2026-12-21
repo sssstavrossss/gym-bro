@@ -379,7 +379,7 @@ function addMenu(anchor: Element) {
     return;
   }
   const one = run.length === 1 ? run[0] : null;
-  // With a superset's sets uneven, its last round is finished first (#419).
+  // With a superset's sets uneven, its first round missing a set is finished first (#419).
   const round = roundToAdd(run);
   const items: MenuItem[] = [{
     id: "add-set", icon: "plus", label: one ? "Set" : round.finish ? `Finish round ${round.finish}` : "Round",

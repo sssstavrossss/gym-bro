@@ -439,8 +439,6 @@ class Builder {
           out.push(this.set(exercise, i, lane));
           const last = i === exercise.sets.length - 1;
           const next = exercise.sets[i + 1];
-          // Never between two sets already done (#412).
-          if (next?.doneAt) return;
           let label: string;
           // The set the ghost copies: this one, or in a superset its round's first set here (its drop sets stay).
           let from = i;
@@ -453,7 +451,8 @@ class Builder {
             if (own[own.length - 1].index !== i) return;
             from = own[0].index;
             // With the sets uneven, the first round missing a set gets a ghost that finishes it, and the part rounds
-            // after it none: a copy of one would leave the sets more uneven (#419).
+            // after it none: a copy of one would leave the sets more uneven (#419). Its sets go on the end of the
+            // exercises that lack the round, after their own done sets, so it's there whatever is done.
             if (finishAt >= 0 && r >= finishAt) {
               const [first] = short.exercises;
               if (r === finishAt) out.push(this.item({ id: `add:${exercise.key}:${i}`, tone: "act", icon: "plus", ...this.roundAdd(run), focus: `set:${first.key}:${first.sets.length}` }, lane));
@@ -468,6 +467,8 @@ class Builder {
             label = `${last ? "One more set" : "A set here"} · a copy of set ${setLabels(exercise.sets)[from]}`;
           } else if (next?.type === "drop") return;
           else label = last ? `One more set of ${this.nameOf(exercise)}` : `A set here · a copy of ${setWord(exercise.sets, i)}`;
+          // A copy never goes between two sets already done (#412).
+          if (next?.doneAt) return;
           out.push(this.item({
             id: `add:${exercise.key}:${i}`, tone: last ? "act" : "move", icon: "plus", slim: !last,
             label, action: { do: "copy-set", key: exercise.key, index: from }, focus: this.copyFocus(exercise.key, from),

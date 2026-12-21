@@ -2,8 +2,8 @@
 // can happen; this says where it is drawn: a ghost that adds or moves something is a row of its own on the branch
 // where it would land, and one that changes a row where it is (a set made a drop set, to failure, an exercise's rest,
 // Swap…) is a chip on that row. components/GhostRail.vue draws them over the timeline's own rows.
-import { exerciseGroups, setRounds, type DraftExercise } from "./workout";
-import type { Ghost, GhostHeld, GhostItem } from "./timelineGhosts";
+import { exerciseGroups, setRounds, type DraftExercise, type Round } from "./workout";
+import type { Ghost, GhostAction, GhostHeld, GhostItem } from "./timelineGhosts";
 import type { Lane } from "./timeline";
 
 /** A ghost row on the rail: after the timeline row `after`, on `lane`. `join`: a branch beside an exercise (a superset). */
@@ -29,6 +29,20 @@ export interface RailPlaces {
 
 /** What changes a row where it is, rather than adding one: it goes on the row as a chip. */
 const IN_PLACE = new Set(["set-type", "failure", "numbers", "delete-set", "remove", "warmups", "rest", "swap", "how-to", "ease", "add-set", "split-all"]);
+
+/** The superset round a Set tool ghost is for: the round it copies, or the one it finishes (#419). */
+function roundGhosted(action: GhostAction, runs: readonly DraftExercise[][]): Round | undefined {
+  const runOf = (key: string) => runs.find((each) => each.length > 1 && each.some((exercise) => exercise.key === key));
+  if (action.do === "copy-set") {
+    const own = runOf(action.key);
+    return own && setRounds(own).find((each) => each.sets.some((one) => one.exercise.key === action.key && one.index === action.index));
+  }
+  if (action.do === "add-set" && action.round) {
+    const own = runOf(action.keys[0]);
+    return own && setRounds(own).filter((each) => !each.warmup)[action.round - 1];
+  }
+  return undefined;
+}
 
 export function railPlaces(items: readonly GhostItem[], exercises: readonly DraftExercise[], held: GhostHeld): RailPlaces {
   const runs = exerciseGroups(exercises);
@@ -69,16 +83,9 @@ export function railPlaces(items: readonly GhostItem[], exercises: readonly Draf
     // Between exercises (a move, a new one, the Superset tool's join): a node on the main line, after the merge.
     const between = ghost.id.startsWith("gap:") || ghost.id.startsWith("new:") || (action.do === "superset" && ghost.id.startsWith("join:"));
     if (between) return rows.push({ id: item.id, ghost, after: mainAnchor(), lane: 0, main: true });
-    // The Set tool in a superset: a round's copy goes after the round's last set.
-    if (action.do === "copy-set" && held.kind === "tool") {
-      const own = runs.find((each) => each.some((exercise) => exercise.key === action.key));
-      if (own && own.length > 1) {
-        const rounds = setRounds(own);
-        const round = rounds.find((each) => each.sets.some((one) => one.exercise.key === action.key && one.index === action.index));
-        const last = round?.sets.at(-1);
-        if (last) return rows.push({ id: item.id, ghost, after: `set:${last.exercise.key}:${last.index}`, lane: 1, wide: true });
-      }
-    }
+    // The Set tool in a superset: a round's copy, or the ghost that finishes it, goes after the round's last set.
+    const last = held.kind === "tool" ? roundGhosted(action, runs)?.sets.at(-1) : undefined;
+    if (last) return rows.push({ id: item.id, ghost, after: `set:${last.exercise.key}:${last.index}`, lane: 1, wide: true });
     rows.push({ id: item.id, ghost, after: anchor, lane, wide });
   };
 
