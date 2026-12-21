@@ -1,7 +1,7 @@
 // Undo for a change to a workout's exercises made by a ghost, a tool's drop or a move (README, *Logging a workout* →
 // *Ghosts*). Sets carry no id, so Undo puts back the list from before the change, and carries onto it what was done
 // between the change and the Undo: a set ticked off, a number picked, a rest set, a clock started.
-import { groupOf, samePart, type DraftExercise, type DraftSet } from "./workout";
+import { canDropFrom, groupOf, samePart, type DraftExercise, type DraftSet } from "./workout";
 
 /**
  * A set a change edited (its type, its RIR): its exercise, where it was, and where it is after when the change also
@@ -20,8 +20,9 @@ export interface EditedSet {
  * sets. Null when that can't be done safely: exercises or sets were added, removed or moved since, or an exercise
  * swapped for another; something the change changed was changed again since; a set the change made was ticked off
  * since (or, on an exercise it made, its clock started); a join, a split or a clock set since where Undo would change
- * which exercises are in its block, or put it across parts; or a set changed since can't be told from another with
- * different numbers, or from a new one with the same numbers. `edited` is the sets the change edited or added.
+ * which exercises are in its block, or put it across parts; a drop set left with nothing to drop from (#450); or a set
+ * changed since can't be told from another with different numbers, or from a new one with the same numbers. `edited`
+ * is the sets the change edited or added.
  */
 export function undoKeeping(before: readonly DraftExercise[], after: readonly DraftExercise[], now: readonly DraftExercise[], edited: readonly EditedSet[] = []): DraftExercise[] | null {
   const order = (list: readonly DraftExercise[]) => list.map((each) => each.key).join();
@@ -64,6 +65,9 @@ export function undoKeeping(before: readonly DraftExercise[], after: readonly Dr
   const onePart = (key: string) => groupOf(back, key).every((each, _, run) => samePart(each, run[0]));
   const joinOrClock = (mine: DraftExercise, n: number) => changed(after[n], mine).some((field) => field === "superset" || field === "timed");
   if (now.some((mine, n) => joinOrClock(mine, n) && (block(now, mine.key) !== block(back, mine.key) || !onePart(mine.key)))) return null;
+  // A set made a drop set since, with a warm-up Undo puts back before it, would have nothing to drop from (#450).
+  const lone = (sets: readonly DraftSet[], index: number) => sets[index].type === "drop" && !canDropFrom(sets, index);
+  if (back.some((exercise, n) => exercise.sets.some((_, index) => lone(exercise.sets, index) && !lone(before[n].sets, index)))) return null;
   return back;
 }
 

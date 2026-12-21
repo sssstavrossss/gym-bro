@@ -114,14 +114,15 @@ export function moveSet(
     return { ok: false, reason: `${context.nameOf(target.exerciseId)} is logged differently, so the set can't go there.` };
   }
 
-  // A drop set stays with the working set it drops from.
+  // A drop set stays with the set it drops from. One with nothing to drop from heads its drop sets and stays (#450).
   if (kind === "drop") {
+    if (!dropsFrom(source.sets, start)) return { ok: false, reason: "This drop set has nothing to drop from, so it stays where it is. Make it a working set to move it." };
     if (!same) return { ok: false, reason: "A drop set stays with the set it drops from. Make it a working set to move it on its own." };
     let parent = start - 1;
-    while (parent >= 0 && rest[parent]?.type === "drop") parent--;
+    while (dropsFrom(rest, parent)) parent--;
     let chainEnd = parent + 1;
-    while (rest[chainEnd]?.type === "drop") chainEnd++;
-    if (parent < 0 || at <= parent || at > chainEnd) {
+    while (dropsFrom(rest, chainEnd)) chainEnd++;
+    if (at <= parent || at > chainEnd) {
       return { ok: false, reason: "A drop set stays with the set it drops from. Make it a working set to move it on its own." };
     }
   }
