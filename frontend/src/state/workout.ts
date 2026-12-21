@@ -42,7 +42,7 @@ import { newBests, type NewBest } from "../lib/records";
 import { beforeFromDays, nextLine, type Before } from "../lib/workoutDone";
 import { warmupRamp, workingKg } from "../lib/warmup";
 import { carryOn, nextSet } from "../lib/timeline";
-import { workingAt } from "../lib/timelineMove";
+import { setUnit, workingAt } from "../lib/timelineMove";
 import { NUMBERS } from "../lib/trainingNumbers";
 import { undoKeeping, type EditedSet } from "../lib/undoKeeping";
 import type { ToastAction } from "../lib/toastQueue";
@@ -647,20 +647,17 @@ export function addWarmups(key: string): { count: number; workKg: number } | nul
   return { count: ramp.length, workKg: workKg! };
 }
 
-/** Deletes `count` sets from `index` (a working set with its drop sets), and returns the first. */
-export function removeSet(key: string, index: number, count = 1): DraftSet | null {
+/**
+ * Deletes set `index`, a working set with its drop sets (`setUnit`): a drop set is never left with nothing to drop
+ * from (#413). Returns how many went.
+ */
+export function removeSet(key: string, index: number): number {
   const exercise = find(key);
-  if (!exercise) return null;
-  const [removed] = exercise.sets.splice(index, count);
+  if (!exercise?.sets[index]) return 0;
+  const { start, end } = setUnit(exercise.sets, index);
+  exercise.sets.splice(start, end - start);
   save();
-  return removed ?? null;
-}
-/** A deleted set's Undo: back where it was. */
-export function restoreSet(key: string, index: number, set: DraftSet): void {
-  const exercise = find(key);
-  if (!exercise) return;
-  exercise.sets.splice(Math.min(index, exercise.sets.length), 0, set);
-  save();
+  return end - start;
 }
 /**
  * From a set's menu on the timeline: make it a warm-up, a drop set or a working set again (after the warm-ups,
@@ -703,34 +700,14 @@ export function duplicateSet(key: string, index: number): number | null {
   return copied.at;
 }
 
-/** Takes an exercise out, and returns it with where it was, for Undo. */
-export interface RemovedExercise {
-  exercise: DraftExercise;
-  at: number;
-  /** It started a superset, so the one after it took over. */
-  led: boolean;
-}
-
-export function removeExercise(key: string): RemovedExercise | null {
+/** Takes an exercise out. False when it isn't there. */
+export function removeExercise(key: string): boolean {
   const active = editing();
   const at = active?.exercises.findIndex((exercise) => exercise.key === key) ?? -1;
-  if (!active || at < 0) return null;
-  const exercise = active.exercises[at];
-  const { exercises, led } = withoutExercise(active.exercises, at);
-  active.exercises = exercises;
+  if (!active || at < 0) return false;
+  active.exercises = withoutExercise(active.exercises, at).exercises;
   save();
-  return { exercise, at, led };
-}
-
-/** Undo for removeExercise. */
-export function restoreExercise(removed: RemovedExercise): void {
-  const active = editing();
-  if (!active || active.exercises.some((exercise) => exercise.key === removed.exercise.key)) return;
-  const at = Math.min(removed.at, active.exercises.length);
-  active.exercises.splice(at, 0, removed.exercise);
-  const after = active.exercises[at + 1];
-  if (removed.led && after) active.exercises[at + 1] = { ...after, superset: true, timed: null };
-  save();
+  return true;
 }
 
 /** The run that `key` leads, with its index in the workout; null when it doesn't lead one. */

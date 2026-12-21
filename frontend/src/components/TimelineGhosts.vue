@@ -59,7 +59,7 @@ function run(action: GhostAction): GhostAction | null {
       return null;
     }
     case "failure": setValue(action.key, action.index, "rir", 0); said("Taken to failure", action); return null;
-    case "delete-set": removeSet(action.key, action.index, action.count); said("Set deleted"); return null;
+    case "delete-set": removeSet(action.key, action.index); said("Set deleted"); return null;
     case "remove": [...action.keys].reverse().forEach((key) => removeExercise(key)); said(action.keys.length > 1 ? "Removed" : `Removed ${nameOf(before.find((each) => each.key === action.keys[0])?.exerciseId ?? "")}`); return null;
     case "add-set": {
       action.keys.forEach((key) => addSet(key));

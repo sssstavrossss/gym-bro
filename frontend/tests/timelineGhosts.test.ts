@@ -75,10 +75,10 @@ describe("a set held with its drop sets (#413)", () => {
   it("Delete takes its drop sets with it, so none is left with nothing to drop from", () => {
     const one = byId(held([todo(60, 10), todo(48, 10, "drop"), todo(60, 10)], 0), "delete");
     expect(one.label).toBe("Delete set 1 and its drop set");
-    expect(one.action).toEqual({ do: "delete-set", key: "row", index: 0, count: 2 });
+    expect(one.action).toEqual({ do: "delete-set", key: "row", index: 0 });
     expect(byId(held([todo(60, 10), todo(48, 10, "drop"), todo(40, 10, "drop"), todo(60, 10)], 0), "delete").label).toBe("Delete set 1 and its drop sets");
     // The drop set alone goes alone; a set and its drop sets that are all the exercise has take the exercise.
-    expect(byId(held([todo(60, 10), todo(48, 10, "drop"), todo(60, 10)], 1), "delete").action).toEqual({ do: "delete-set", key: "row", index: 1, count: 1 });
+    expect(byId(held([todo(60, 10), todo(48, 10, "drop"), todo(60, 10)], 1), "delete").label).toBe("Delete the drop set");
     expect(byId(held([todo(60, 10), todo(48, 10, "drop")], 0), "delete").action).toEqual({ do: "remove", keys: ["row"] });
   });
 
@@ -285,7 +285,7 @@ describe("tools tapped", () => {
     const tool = timelineGhosts(circuit(), { kind: "tool", tool: "superset" }, context);
     expect(order(taken(byId(tool, "split:pull")))).toBe("press +row pull bench");
     // The last one splits off where it is.
-    expect(byId(tool, "split:row").action).toEqual({ do: "superset", key: "row" });
+    expect(order(taken(byId(tool, "split:row")))).toBe("press +pull row bench");
     // Its ⋯ does the same.
     const held = timelineGhosts(circuit(), { kind: "exercise", key: "pull" }, context);
     expect(byId(held, "split").label).toBe("Split from Military Press");

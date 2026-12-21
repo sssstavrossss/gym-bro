@@ -14,6 +14,7 @@ import {
   groupOf,
   restLeft,
   canJoin,
+  onClock,
   samePart,
   shortDay,
   REST,
@@ -29,7 +30,7 @@ import { maxText } from "../lib/records";
 import { restFill } from "../lib/rest";
 import { formatLabel } from "../lib/timed";
 import { dialSpec, restDial } from "../lib/dial";
-import { moveExercise, moveSet, setUnit, type MoveAsk, type MoveContext, type MoveVerdict } from "../lib/timelineMove";
+import { moveExercise, moveSet, setUnit, splitOff, type MoveAsk, type MoveContext, type MoveVerdict } from "../lib/timelineMove";
 import { exercisePlace, joinAt, landing, raiseFor, runBlocks, setPlace, shiftOf, type Box, type Neighbour, type Slot } from "../lib/timelineDrag";
 import { scrollParent } from "../lib/cleanTap";
 import type { GhostHeld } from "../lib/timelineGhosts";
@@ -50,8 +51,6 @@ import {
   removeExercise,
   duplicateSet,
   removeSet,
-  restoreExercise,
-  restoreSet,
   setSetType,
   setValue,
   toggleDone,
@@ -268,6 +267,8 @@ function photo(exercise: DraftExercise) {
 const broken = reactive(new Set<string>());
 
 // ---- Doing ----
+/** Whether its Superset or Split can be done: a split from the middle of a circuit moves it, which a started one can't. */
+const splits = (exercise: DraftExercise) => !exercise.superset || splitOff(props.exercises, exercise.key, moveContext).ok;
 /** The one before, for "Superset with"; none across the warm-up, the workout and the cool-down. */
 function prevName(exercise: DraftExercise) {
   const before = props.exercises[props.exercises.indexOf(exercise) - 1];
@@ -276,12 +277,14 @@ function prevName(exercise: DraftExercise) {
 async function join(exercise: DraftExercise) {
   const before = props.exercises[props.exercises.indexOf(exercise) - 1];
   if (!before) return;
-  const joined = !!exercise.superset;
-  toggleSuperset(exercise.key);
-  if (joined) {
+  if (exercise.superset) {
+    const split = splitOff(props.exercises, exercise.key, moveContext);
+    if (!split.ok) return;
+    setExercises(split.exercises);
     toast(`Split ${nameOf(before)} and ${nameOf(exercise)}`);
     return;
   }
+  toggleSuperset(exercise.key);
   // The joined run stays open; the new exercises reach the props on the next render.
   await nextTick();
   const run = groupOf(props.exercises, exercise.key);
@@ -293,18 +296,26 @@ function branchAdd(exercise: DraftExercise) {
   addSet(exercise.key);
   toast(`Added a set · ${nameOf(exercise)}`);
 }
+/** Undo takes back only the change: what was done since stays, or it says it can't (state/workout `undoTo`, #431). */
+const copy = () => JSON.parse(JSON.stringify(props.exercises)) as DraftExercise[];
 function remove(exercise: DraftExercise) {
-  const removed = removeExercise(exercise.key);
-  if (removed) toast(`${nameOf(exercise)} removed`, { label: "Undo", run: () => restoreExercise(removed) });
+  const before = copy();
+  if (removeExercise(exercise.key)) toast(`${nameOf(exercise)} removed`, undoTo(before));
 }
 function warmUp(exercise: DraftExercise) {
   const added = addWarmups(exercise.key);
   if (added) toast(`${added.count} warm-up ${added.count === 1 ? "set" : "sets"}, building to ${added.workKg} kg`);
 }
+/** A working set goes with its drop sets (`removeSet`): how many, so its delete says so. */
+const dropsOf = (exercise: DraftExercise, index: number) => setUnit(exercise.sets, index).end - index - 1;
+const dropWord = (count: number) => (count > 1 ? "drop sets" : "drop set");
+/** Whether deleting set `index` would leave the exercise with no sets: then it's the exercise that goes. */
+const lastUnit = (exercise: DraftExercise, index: number) => setUnit(exercise.sets, index).end - index >= exercise.sets.length;
 function deleteSet(exercise: DraftExercise, index: number) {
-  const label = setName(exercise.sets, index);
-  const removed = removeSet(exercise.key, index);
-  if (removed) toast(`${label} deleted`, { label: "Undo", run: () => restoreSet(exercise.key, index, removed) });
+  const drops = dropsOf(exercise, index);
+  const label = `${setName(exercise.sets, index)}${drops ? ` and its ${dropWord(drops)}` : ""}`;
+  const before = copy();
+  if (removeSet(exercise.key, index)) toast(`${label} deleted`, undoTo(before));
 }
 /** A set ticked or unticked from its node; the set to do has its own ✓ beside its numbers too. */
 const setDone = (exercise: DraftExercise, index: number) => !!exercise.sets[index]?.doneAt;
@@ -389,7 +400,7 @@ function exerciseMenu(exercise: DraftExercise, anchor: Element) {
     { id: "exercise-numbers", icon: "pulse", label: "Numbers", run: () => openExercise(exercise.exerciseId, "numbers") },
     { id: "swap", icon: "swap", label: "Swap", run: () => emit("swap", exercise) },
   ];
-  if (props.live && !exercise.timed) {
+  if (props.live && !onClock(props.exercises, exercise.key)) {
     const rounds = groupOf(props.exercises, exercise.key).length > 1;
     items.push({ id: "rest", icon: "timer", label: rounds ? "Rest between rounds" : "Rest between sets", value: clock(restOf(exercise)), run: (from) => editRest(exercise, from) });
   }
@@ -398,7 +409,7 @@ function exerciseMenu(exercise: DraftExercise, anchor: Element) {
     ? { id: "ease-off", icon: "undo", label: "Use my usual weights", value: `${Number(ease.kg.toFixed(2))} kg`, run: () => setEaseOff(true) }
     : { id: "ease-on", icon: "sprout", label: "Ease in again", value: `${Number(ease.kg.toFixed(2))} kg`, run: () => setEaseOff(false) });
   const before = prevName(exercise);
-  if (before) items.push({ id: "superset", icon: "link", label: exercise.superset ? `Split from ${before}` : `Superset with ${before}`, run: () => void join(exercise) });
+  if (before && splits(exercise)) items.push({ id: "superset", icon: "link", label: exercise.superset ? `Split from ${before}` : `Superset with ${before}`, run: () => void join(exercise) });
   items.push({ id: "remove", icon: "trash", label: "Remove", apart: true, run: () => remove(exercise) });
   menu.value = { key: `ex:${exercise.key}`, anchor, label: nameOf(exercise), sections: [{ items }], head: [exercise] };
 }
@@ -406,7 +417,7 @@ function setMenu(exercise: DraftExercise, index: number, anchor: Element) {
   const set = exercise.sets[index];
   if (!set) return;
   const items: MenuItem[] = [];
-  if (isWeights(exercise) && !exercise.timed) {
+  if (isWeights(exercise) && !onClock(props.exercises, exercise.key)) {
     items.push(set.type === "warmup"
       ? { id: "working", icon: "dumbbell", label: "Make it a working set", run: () => setSetType(exercise.key, index, "working") }
       : { id: "warmup", icon: "flame", label: "Make it a warm-up", run: () => setSetType(exercise.key, index, "warmup") });
@@ -415,7 +426,7 @@ function setMenu(exercise: DraftExercise, index: number, anchor: Element) {
       : { id: "drop", icon: "stairs", label: "Make it a drop set", run: () => setSetType(exercise.key, index, "drop") });
   }
   items.push({ id: "duplicate", icon: "copy", label: "Duplicate", run: () => duplicateSet(exercise.key, index) });
-  items.push({ id: "delete", icon: "trash", label: "Delete", apart: true, disabled: exercise.sets.length < 2, run: () => deleteSet(exercise, index) });
+  items.push({ id: "delete", icon: "trash", label: "Delete", apart: true, disabled: lastUnit(exercise, index), run: () => deleteSet(exercise, index) });
   menu.value = { key: `set:${exercise.key}:${index}`, anchor, label: `${nameOf(exercise)} · ${setName(exercise.sets, index)}`, sections: [{ items }] };
 }
 const menuOpen = (key: string) => menu.value?.key === key;
@@ -438,29 +449,33 @@ function setActs(exercise: DraftExercise, index: number): RowAct[] {
   const working: RowAct = { id: "working", icon: "dumbbell", label: "Working", about: "Make it a working set again", run: () => setSetType(exercise.key, index, "working") };
   const round = groupOf(props.exercises, exercise.key).length > 1 && set.type !== "drop";
   const acts: RowAct[] = [{ id: "duplicate", icon: "copy", label: "Copy", about: round ? "The whole round again, a set each" : "The same numbers again, right after it", run: () => duplicateSet(exercise.key, index) }];
-  if (isWeights(exercise) && !exercise.timed) {
+  if (isWeights(exercise) && !onClock(props.exercises, exercise.key)) {
     acts.push(set.type === "warmup" ? working : { id: "warmup", icon: "flame", label: "Warm-up", about: "Make it a warm-up: it won't count", run: () => setSetType(exercise.key, index, "warmup") });
     if (set.type !== "warmup") acts.push(set.type === "drop" ? working : { id: "drop", icon: "stairs", label: "Drop", about: "Make it a drop set", run: () => setSetType(exercise.key, index, "drop") });
     acts.push({ id: "failure", icon: "bolt", label: "Failure", about: "Taken to failure · RIR 0", off: set.type === "warmup" || set.rir === 0, run: () => setValue(exercise.key, index, "rir", 0) });
   }
   acts.push({ id: "numbers", icon: "edit", label: "Numbers", about: props.live ? "Its numbers on the dock" : "Its numbers on the wheel", run: () => openNumbers(exercise, index) });
-  acts.push(exercise.sets.length < 2
-    ? { id: "remove", icon: "trash", label: "Remove", about: "Its only set: the exercise goes, with Undo", away: true, run: () => remove(exercise) }
-    : { id: "delete", icon: "trash", label: "Delete", about: "With Undo", away: true, run: () => deleteSet(exercise, index) });
+  const drops = dropsOf(exercise, index);
+  acts.push(lastUnit(exercise, index)
+    ? { id: "remove", icon: "trash", label: "Remove", about: `${drops ? "No set left after it" : "Its only set"}: the exercise goes, with Undo`, away: true, run: () => remove(exercise) }
+    : { id: "delete", icon: "trash", label: "Delete", about: drops ? `Its ${dropWord(drops)} too, with Undo` : "With Undo", away: true, run: () => deleteSet(exercise, index) });
   return acts;
 }
 function exerciseActs(exercise: DraftExercise): RowAct[] {
   const before = prevName(exercise);
+  const split = exercise.superset ? splitOff(props.exercises, exercise.key, moveContext) : null;
   const acts: RowAct[] = [
     { id: "how-to", icon: "info", label: "How to", about: "How to do it, with photos", run: () => openExercise(exercise.exerciseId, "howto") },
     { id: "swap", icon: "swap", label: "Swap", about: "Another exercise in its place", run: () => emit("swap", exercise) },
     {
-      id: "superset", icon: "link", label: exercise.superset ? "Split" : "Superset", off: !before,
-      about: !before ? "Superset with the one before: there's none here" : exercise.superset ? `Split from ${before}` : `Superset with ${before}`,
+      id: "superset", icon: "link", label: exercise.superset ? "Split" : "Superset", off: !before || split?.ok === false,
+      about: !before ? "Superset with the one before: there's none here"
+        : split && !split.ok ? split.reason
+        : exercise.superset ? `Split from ${before}` : `Superset with ${before}`,
       run: () => void join(exercise),
     },
   ];
-  if (props.live && !exercise.timed) {
+  if (props.live && !onClock(props.exercises, exercise.key)) {
     const rounds = groupOf(props.exercises, exercise.key).length > 1;
     acts.push({ id: "rest", icon: "timer", label: "Rest", about: `${rounds ? "Rest between rounds" : "Rest between sets"} · ${clock(restOf(exercise))}`, run: (from) => editRest(exercise, from) });
   }

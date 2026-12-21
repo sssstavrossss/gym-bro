@@ -8,7 +8,7 @@
 import { canJoin, copySet, emptySet, exerciseGroups, roundOf, samePart, setRounds, type DraftExercise, type DraftSet, type SetType, type WorkoutPart } from "./workout";
 import { setLabels } from "./setEntry";
 import { shortExercise } from "./copyDay";
-import { moveExercise, PART_NAMES, setUnit, workingAt, type MoveContext } from "./timelineMove";
+import { moveExercise, PART_NAMES, setUnit, splitOff, workingAt, type MoveContext } from "./timelineMove";
 import { dropKg, type ToolId } from "./workoutTools";
 
 /** What opened the ghosts: a set, an exercise, a whole superset (by its own heading), or a tool (with a tray pick). */
@@ -29,8 +29,8 @@ export type GhostAction =
   | { do: "set-type"; key: string; index: number; type: SetType }
   | { do: "failure"; key: string; index: number }
   | { do: "numbers"; key: string; index: number }
-  /** `count` sets from `index`: a working set goes with its drop sets. */
-  | { do: "delete-set"; key: string; index: number; count: number }
+  /** Set `index`: a working set goes with its drop sets (state/workout `removeSet`). */
+  | { do: "delete-set"; key: string; index: number }
   | { do: "remove"; keys: string[] }
   | { do: "add-set"; keys: string[] }
   | { do: "warmups"; key: string }
@@ -247,7 +247,7 @@ class Builder {
     const drops = unit > 1 ? ` and its ${unit > 2 ? "drop sets" : "drop set"}` : "";
     out.push(unit === exercise.sets.length
       ? { id: "delete", tone: "away", icon: "trash", label: "Delete · the exercise goes too", action: { do: "remove", keys: [key] } }
-      : { id: "delete", tone: "away", icon: "trash", label: `Delete ${word}${drops}`, action: { do: "delete-set", key, index, count: unit }, focus: `set:${key}:${Math.max(0, index - 1)}` });
+      : { id: "delete", tone: "away", icon: "trash", label: `Delete ${word}${drops}`, action: { do: "delete-set", key, index }, focus: `set:${key}:${Math.max(0, index - 1)}` });
     return out;
   }
 
@@ -329,7 +329,7 @@ class Builder {
     if (this.canWarmUp(exercise)) {
       out.push({ id: "add-warmups", tone: "act", icon: "flame", label: "Warm-up sets before it", action: { do: "warmups", key }, focus: own });
     }
-    const split = run[0].key !== key ? this.splitOff(run, exercise) : null;
+    const split = this.split(exercise);
     if (split) out.push({ id: "split", tone: "act", icon: "link", label: `Split from ${this.nameOf(run[run.indexOf(exercise) - 1])}`, action: split, focus: own });
     if (!run[0].timed) out.push({ id: "rest", tone: "act", icon: "timer", label: `${run.length > 1 ? "Rest between rounds" : "Rest between sets"} · ${this.context.restOf(exercise)}`, action: { do: "rest", key }, focus: own });
     out.push({ id: "swap", tone: "act", icon: "swap", label: "Swap for another exercise", action: { do: "swap", key }, focus: own });
@@ -344,13 +344,9 @@ class Builder {
     out.push({ id: "remove", tone: "away", icon: "trash", label: `Remove ${this.nameOf(exercise)}`, action: { do: "remove", keys: [key] } });
     return out;
   }
-  /**
-   * Splitting an exercise off its superset: the last one splits off where it is; one from the middle of a circuit goes
-   * after it, on its own, so the rest stay joined (#415). That one has none once started or on a clock, as it can't move.
-   */
-  private splitOff(run: DraftExercise[], exercise: DraftExercise): GhostAction | null {
-    if (run.at(-1) === exercise) return { do: "superset", key: exercise.key };
-    const verdict = moveExercise(this.exercises, { key: exercise.key, whole: false, at: this.runs.indexOf(run) + 1 }, this.context);
+  /** Splitting an exercise off its superset, as every split does (lib/timelineMove.ts `splitOff`); none where it can't. */
+  private split(exercise: DraftExercise): GhostAction | null {
+    const verdict = splitOff(this.exercises, exercise.key, this.context);
     return verdict.ok ? { do: "take", exercises: verdict.exercises, said: "Split apart" } : null;
   }
   /** A whole superset, by its own heading. */
@@ -480,7 +476,7 @@ class Builder {
         out.push(this.head(exercise));
         const weights = this.weights(exercise);
         const toFailure = weights || this.bodyweight(exercise);
-        const split = tool === "superset" && k > 0 ? this.splitOff(run, exercise) : null;
+        const split = tool === "superset" ? this.split(exercise) : null;
         if (split) ghost(lane, { id: `split:${exercise.key}`, tone: "act", icon: "link", label: `Split ${this.nameOf(exercise)} off`, action: split, focus: `ex:${exercise.key}` });
         if (tool === "warmup" && this.canWarmUp(exercise)) {
           ghost(lane, { id: `warm:${exercise.key}`, tone: "act", icon: "flame", label: `Warm-ups before ${this.nameOf(exercise)}`, action: { do: "warmups", key: exercise.key }, focus: `ex:${exercise.key}` });

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ExerciseMeasure } from "../src/lib/exercises";
 import { nextSet, timelineRows } from "../src/lib/timeline";
-import { moveExercise, moveSet, setUnit, type MoveContext, type MoveVerdict } from "../src/lib/timelineMove";
+import { moveExercise, moveSet, setUnit, splitOff, type MoveContext, type MoveVerdict } from "../src/lib/timelineMove";
 import { emptySet, fromSaved, toRequest, type DraftExercise, type DraftSet, type DraftWorkout } from "../src/lib/workout";
 
 const at = (minute: number) => `2026-11-28T10:${String(minute).padStart(2, "0")}:00Z`;
@@ -244,5 +244,34 @@ describe("what moving done sets would break", () => {
     const press = ex("press", [todo(), done(100, 8, 0), done(100, 8, 4)]);
     expect(nextSet([press])).toEqual({ key: "press", index: 0 });
     expect(rows([press]).filter((row) => row.type === "set").map((row) => row.state)).toEqual(["now", "done", "done"]);
+  });
+});
+
+describe("splitting an exercise off its superset (#415)", () => {
+  const circuit = () => [ex("press", [todo()]), ex("hack", [todo()], { superset: true }), ex("curl", [todo()], { superset: true }), ex("calf", [todo()])];
+
+  it("takes one from the middle of a circuit out after it, on its own, and keeps the rest joined", () => {
+    expect(order(ok(splitOff(circuit(), "hack", context)).exercises)).toBe("press +curl hack calf");
+  });
+
+  it("splits the last one off where it is, started or not", () => {
+    expect(order(ok(splitOff(circuit(), "curl", context)).exercises)).toBe("press +hack curl calf");
+    const started = circuit();
+    started[2].sets[0] = done(20, 12, 3);
+    expect(order(ok(splitOff(started, "curl", context)).exercises)).toBe("press +hack curl calf");
+  });
+
+  it("can't take a started one, or one on a clock, from the middle, and says why", () => {
+    const started = circuit();
+    started[1].sets[0] = done(100, 8, 2);
+    expect(blocked(splitOff(started, "hack", context))).toMatch(/started/);
+    const clocked = circuit();
+    clocked[0].timed = { format: "emom", minutes: 10 } as never;
+    expect(blocked(splitOff(clocked, "hack", context))).toMatch(/clock/);
+  });
+
+  it("has nothing to split for the first of a run or one on its own", () => {
+    expect(splitOff(circuit(), "press", context).ok).toBe(false);
+    expect(splitOff(circuit(), "calf", context).ok).toBe(false);
   });
 });

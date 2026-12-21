@@ -53,9 +53,17 @@ describe("a warm-up made a working set (#416)", () => {
 });
 
 describe("a set deleted with its drop sets (#413)", () => {
-  it("takes as many sets as it's given, from the one given", () => {
-    workout.active!.exercises = [{ key: "row", exerciseId: "row", sets: [set(80, 8), set(64, 8, "drop"), set(80, 8)] }];
-    removeSet("row", 0, 2);
+  const withDrop = () => [{ key: "row", exerciseId: "row", sets: [set(80, 8), set(64, 8, "drop"), set(48, 8, "drop"), set(80, 8)] }];
+
+  it("takes a working set's drop sets with it, so none is left with nothing to drop from", () => {
+    workout.active!.exercises = withDrop();
+    expect(removeSet("row", 0)).toBe(3);
     expect(row().sets).toEqual([set(80, 8)]);
+  });
+
+  it("takes a drop set alone", () => {
+    workout.active!.exercises = withDrop();
+    expect(removeSet("row", 2)).toBe(1);
+    expect(row().sets).toEqual([set(80, 8), set(64, 8, "drop"), set(80, 8)]);
   });
 });

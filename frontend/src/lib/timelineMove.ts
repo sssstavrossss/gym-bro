@@ -8,7 +8,7 @@
 // which exercise it counts for, a superset, a part of the workout) asks first; a plain reorder just happens, with Undo.
 
 import type { ExerciseMeasure } from "./exercises";
-import { apart, canJoin, exerciseGroups, samePart, withoutExercise, type DraftExercise, type DraftSet, type WorkoutPart } from "./workout";
+import { apart, canJoin, exerciseGroups, samePart, toggleSuperset, withoutExercise, type DraftExercise, type DraftSet, type WorkoutPart } from "./workout";
 
 /** A question the drop asks before it's done: what will happen, and the button that does it. */
 export interface MoveAsk {
@@ -325,6 +325,21 @@ export function moveExercise(
     asks.push(landing === "cooldown" ? "It's done after the workout." : landing === "warmup" ? "It's done before the workout." : "It's part of the workout itself.");
   }
   return { ok: true, exercises: result, ask: asks.length ? { title, body: asks.join(" "), action } : null };
+}
+
+/**
+ * Splitting exercise `key` off the superset it's in: the last one splits off where it is; one from the middle of a
+ * circuit goes after it, on its own, so the rest stay joined (#415). One from the middle can't split once started or
+ * on a clock, as it can't move: the verdict says why.
+ */
+export function splitOff(exercises: readonly DraftExercise[], key: string, context: MoveContext): MoveVerdict {
+  const runs = exerciseGroups(exercises);
+  const at = runs.findIndex((run) => run.some((exercise) => exercise.key === key));
+  const run = runs[at];
+  if (!run || run[0].key === key) return { ok: false, reason: "It isn't joined to the one before it." };
+  if (run.at(-1)!.key === key) return { ok: true, exercises: toggleSuperset(exercises, key), ask: null };
+  const verdict = moveExercise(exercises, { key, whole: false, at: at + 1 }, context);
+  return verdict.ok ? { ...verdict, ask: null } : verdict;
 }
 
 function withPart(exercise: DraftExercise, part: WorkoutPart | null): DraftExercise {

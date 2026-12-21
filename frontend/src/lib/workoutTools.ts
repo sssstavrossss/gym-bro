@@ -10,7 +10,7 @@ import { setName } from "./setEntry";
 import type { ExerciseMeasure } from "./exercises";
 import type { Lane, TimelineRow } from "./timeline";
 import { warmupCount } from "./timelineMove";
-import { canJoin, emptySet, exerciseGroups, groupName, measureFields, samePart, type DraftExercise, type DraftSet, type WorkoutPart } from "./workout";
+import { canJoin, emptySet, exerciseGroups, groupName, measureFields, onClock, samePart, type DraftExercise, type DraftSet, type WorkoutPart } from "./workout";
 
 export type ToolId = "exercise" | "set" | "warmup" | "drop" | "failure" | "superset" | "rest";
 
@@ -233,7 +233,8 @@ export function toolMark(id: ToolId, row: TimelineRow, exercises: readonly Draft
     if (row.type !== "set") return null;
     const exercise = exercises.find((each) => each.key === row.exercise);
     const set = exercise?.sets[row.index];
-    if (!exercise || !set || set.type === "warmup" || set.rir === 0 || !measureFields(context.measureOf(exercise.exerciseId)).includes("rir")) return null;
+    if (!exercise || !set || set.type === "warmup" || set.rir === 0 || onClock(exercises, exercise.key)) return null;
+    if (!measureFields(context.measureOf(exercise.exerciseId)).includes("rir")) return null;
     const name = setName(exercise.sets, row.index);
     return { note: `Take ${name} of ${short(exercise, context)} to failure`, badge: "RIR 0", action: { type: "failure", exercise: exercise.key, index: row.index } };
   }

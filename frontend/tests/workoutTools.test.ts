@@ -137,6 +137,12 @@ describe("tools that change a row", () => {
     expect(mark("failure", list, "ex:bench")).toBeNull();
   });
 
+  it("to failure: not on a clock, the second exercise of a block included (#414)", () => {
+    const block = [ex("bench", [todo(80, 8)], { timed: { format: "emom", minutes: 10 } as never }), ex("row", [todo(60, 8)], { superset: true })];
+    expect(mark("failure", block, "set:bench:0")).toBeNull();
+    expect(mark("failure", block, "set:row:0")).toBeNull();
+  });
+
   it("superset: an exercise on its own with one before it in the same part, never itself", () => {
     const list = [ex("bench", [todo()]), ex("row", [todo()]), ex("row2", [todo()], { exerciseId: "row" } as never), ex("pull", [todo()], { part: "cooldown" })];
     expect(mark("superset", list, "ex:bench")).toBeNull();

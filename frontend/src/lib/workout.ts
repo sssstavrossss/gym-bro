@@ -592,6 +592,11 @@ export function groupOf(exercises: readonly DraftExercise[], key: string): Draft
   return exerciseGroups(exercises).find((run) => run.some((exercise) => exercise.key === key)) ?? [];
 }
 
+/** Whether an exercise is on a clock: only the first exercise of a block carries it (#414). */
+export function onClock(exercises: readonly DraftExercise[], key: string): boolean {
+  return !!groupOf(exercises, key)[0]?.timed;
+}
+
 /** "Superset" for two, "Circuit" for three or more. */
 export function groupName(size: number): string {
   return size > 2 ? "Circuit" : "Superset";
