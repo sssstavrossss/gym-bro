@@ -661,3 +661,35 @@ test("Undo of a round added or copied keeps working after a number is picked on 
   await expect(row).toHaveCount(1);
   await expect(toast(page, "Not undone")).toHaveCount(0);
 });
+
+test("a warm-up after working sets in a superset doesn't count as a round (#439)", async ({ page }) => {
+  const workout = await benchWorkout(page);
+  const ROW = "bent-over-barbell-row";
+  // Bench and Row a superset: Bench has three working sets, Row two and then a warm-up.
+  await page.evaluate((row) => {
+    const key = Object.keys(localStorage).find((each) => each.startsWith("gymbro-workout:"))!;
+    const draft = JSON.parse(localStorage.getItem(key)!);
+    const set = (type: string, kg: number) => ({ type, kg, reps: 10, rir: null, seconds: null, metres: null, doneAt: null });
+    draft.exercises = [
+      { ...draft.exercises[0], key: "bench", sets: [set("working", 40), set("working", 40), set("working", 40)] },
+      { key: "row", exerciseId: row, sets: [set("working", 40), set("working", 40), set("warmup", 20)], superset: true },
+    ];
+    localStorage.setItem(key, JSON.stringify(draft));
+  }, ROW);
+  await page.reload();
+  await page.getByRole("button", { name: /^(Open|Resume)$/ }).first().click();
+  await expect(workout.locator(`[data-set][data-exercise="${ROW}"]`)).toHaveCount(3);
+  const row = workout.getByRole("button", { name: /Bent Over Barbell Row \d+ sets$/ });
+
+  // The heading held: round 3 lacks Row's working set, so its ghost finishes round 3.
+  const ghosts = page.locator("[data-ghosts]");
+  const round = ghosts.locator('[data-ghost="add-round"]');
+  await hold(page, workout.locator('[data-row="run:bench"]'));
+  await expect(round).toHaveText("Finish round 3");
+  await round.click();
+  await expect(toast(page, "Round 3 finished")).toBeVisible();
+  await expect(row).toContainText("4 sets");
+  // Three working sets each: one more round.
+  await hold(page, workout.locator('[data-row="run:bench"]'));
+  await expect(round).toHaveText("Round");
+});

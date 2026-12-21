@@ -346,6 +346,15 @@ describe("tools tapped", () => {
     expect(labels(timelineGhosts(warm, { kind: "tool", tool: "set" }, context))).toEqual(["A round here · a copy of round 1", "Finish round 2 · a set of Pulldown"]);
   });
 
+  it("Set and the heading: a warm-up after working sets doesn't count as a round (#439)", () => {
+    // Pulldown has two working sets and a warm-up after them: round 3 still lacks Pulldown's set.
+    const after = [ex("press", [todo(40, 10), todo(40, 10), todo(40, 10)]), ex("pull", [todo(50, 10), todo(50, 10), todo(30, 10, "warmup")], { superset: true })];
+    expect(byId(timelineGhosts(after, { kind: "run", key: "press" }, context), "add-round").label).toBe("Finish round 3 · a set of Pulldown");
+    // A warm-up between Press's sets: two working sets each is even, so it's one more round.
+    const between = [ex("press", [todo(40, 10), todo(20, 10, "warmup"), todo(40, 10)]), ex("pull", [todo(50, 10), todo(50, 10)], { superset: true })];
+    expect(byId(timelineGhosts(between, { kind: "run", key: "press" }, context), "add-round").label).toBe("One more round · a set each");
+  });
+
   it("Set: with every set ticked, the ghost that finishes the first round missing a set is still there (#419)", () => {
     // Its set goes on the end of Pulldown, after Pulldown's own done sets, so the done sets of the round after don't stop it.
     const done = [ex("press", [40, 40, 40, 40].map((kg) => ticked(todo(kg, 10)))), ex("pull", [ticked(todo(50, 10)), ticked(todo(50, 10))], { superset: true })];

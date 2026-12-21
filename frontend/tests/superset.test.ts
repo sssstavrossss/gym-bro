@@ -88,6 +88,25 @@ describe("supersets", () => {
     expect(roundToAdd(caught)).toEqual({ exercises: [caught[1], caught[2]], finish: 2 });
   });
 
+  it("keeps a warm-up after working sets out of the working rounds: it's a warm-up round of its own where it is (#439)", () => {
+    const sets = (...types: SetType[]) => types.map((type) => emptySet(type));
+    const tags = (run: DraftExercise[]) => setRounds(run).map((round) => `${round.warmup ? "W:" : ""}${round.sets.map(({ exercise, index }) => `${exercise.key}${index}`).join(" ")}`);
+    // A has three working sets; B two and a warm-up after them. The warm-up comes after round 2, and round 3 lacks B.
+    const after = [exercise("a", false, sets("working", "working", "working")), exercise("b", true, sets("working", "working", "warmup"))];
+    expect(tags(after)).toEqual(["a0 b0", "a1 b1", "W:b2", "a2"]);
+    expect(roundToAdd(after)).toEqual({ exercises: [after[1]], finish: 3 });
+    // A warm-up between A's sets: round 2 is A's second working set with B's, and the sets are even.
+    const between = [exercise("a", false, sets("working", "warmup", "working")), exercise("b", true, sets("working", "working"))];
+    expect(tags(between)).toEqual(["a0 b0", "W:a1", "a2 b1"]);
+    expect(roundToAdd(between)).toEqual({ exercises: between, finish: null });
+    // Warm-ups after the same working round take turns, as the first ones do; a drop set after a warm-up drops from
+    // no working set, so it's a round of its own.
+    const both = [exercise("a", false, sets("working", "warmup", "warmup", "working")), exercise("b", true, sets("working", "warmup", "drop"))];
+    expect(tags(both)).toEqual(["a0 b0", "W:a1 b1", "W:a2", "a3 b2"]);
+    // Copy on the warm-up copies its warm-up round, and a tick on it ends that round.
+    expect(roundOf(between, "a", 1)?.sets.map(({ exercise, index }) => `${exercise.key}${index}`)).toEqual(["a1"]);
+  });
+
   it("keeps straight sets in their own order, a set and its drop sets one round", () => {
     const one = exercise("a", false, [emptySet("warmup"), emptySet(), emptySet("drop"), emptySet("drop"), emptySet()]);
     expect(setRounds([one]).map((round) => round.sets.map(({ index }) => index))).toEqual([[0], [1, 2, 3], [4]]);
