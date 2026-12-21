@@ -565,16 +565,16 @@ test("Undo puts back what a ghost did and keeps a set ticked off since", async (
   await expect(sets.first()).toHaveAttribute("data-done", "");
 });
 
-test("a superset with uneven sets finishes its last round before it adds another (#419)", async ({ page }) => {
+test("a superset with uneven sets finishes its rounds in order before it adds another (#419)", async ({ page }) => {
   const workout = await benchWorkout(page);
   const ROW = "bent-over-barbell-row";
-  // Bench and Row a superset: Bench has three sets, Row two.
+  // Bench and Row a superset: Bench has four sets, Row two.
   await page.evaluate((row) => {
     const key = Object.keys(localStorage).find((each) => each.startsWith("gymbro-workout:"))!;
     const draft = JSON.parse(localStorage.getItem(key)!);
     const sets = (count: number) => Array.from({ length: count }, () => ({ type: "working", kg: 40, reps: 10, rir: null, seconds: null, metres: null, doneAt: null }));
     draft.exercises = [
-      { ...draft.exercises[0], key: "bench", sets: sets(3) },
+      { ...draft.exercises[0], key: "bench", sets: sets(4) },
       { key: "row", exerciseId: row, sets: sets(2), superset: true },
     ];
     localStorage.setItem(key, JSON.stringify(draft));
@@ -586,7 +586,7 @@ test("a superset with uneven sets finishes its last round before it adds another
   const bench = workout.getByRole("button", { name: /Barbell Bench Press - Medium Grip \d+ sets$/ });
   const row = workout.getByRole("button", { name: /Bent Over Barbell Row \d+ sets$/ });
 
-  // The superset's heading held: its round finishes round 3, a set of Row only.
+  // The superset's heading held: its round finishes round 3, where Row's next set goes, a set of Row only.
   const ghosts = page.locator("[data-ghosts]");
   const round = ghosts.locator('[data-ghost="add-round"]');
   await hold(page, workout.locator('[data-row="run:bench"]'));
@@ -595,12 +595,20 @@ test("a superset with uneven sets finishes its last round before it adds another
   await round.click();
   await expect(toast(page, "Round 3 finished")).toBeVisible();
   await expect(row).toContainText("3 sets");
-  await expect(bench).toContainText("3 sets");
+  await expect(bench).toContainText("4 sets");
+
+  // Then round 4.
+  await hold(page, workout.locator('[data-row="run:bench"]'));
+  await expect(round).toHaveText("Finish round 4");
+  await round.click();
+  await expect(toast(page, "Round 4 finished")).toBeVisible();
+  await expect(row).toContainText("4 sets");
+  await expect(bench).toContainText("4 sets");
 
   // Even again, it's one more round, a set each.
   await hold(page, workout.locator('[data-row="run:bench"]'));
   await expect(round).toHaveText("Round");
   await round.click();
-  await expect(row).toContainText("4 sets");
-  await expect(bench).toContainText("4 sets");
+  await expect(row).toContainText("5 sets");
+  await expect(bench).toContainText("5 sets");
 });

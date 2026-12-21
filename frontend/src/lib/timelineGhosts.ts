@@ -351,7 +351,7 @@ class Builder {
     const verdict = splitOff(this.exercises, exercise.key, this.context);
     return verdict.ok ? { do: "take", exercises: verdict.exercises, said: "Split apart" } : null;
   }
-  /** One more round, a set each; or with the sets uneven, a set for the ones its last round lacks (#419). */
+  /** One more round, a set each; or with the sets uneven, a set for the ones its first round missing one lacks (#419). */
   private roundAdd(run: DraftExercise[]): Pick<Ghost, "label" | "action"> {
     const { exercises, finish } = roundToAdd(run);
     const keys = exercises.map((each) => each.key);
@@ -429,6 +429,8 @@ class Builder {
       out.push(...this.runHead(run));
       const rounds = setRounds(run);
       const short = roundToAdd(run);
+      // With the sets uneven, the round it finishes, in `rounds`.
+      const finishAt = short.finish ? rounds.indexOf(rounds.filter((round) => !round.warmup)[short.finish - 1]) : -1;
       const roundAt = (exercise: DraftExercise, i: number) => rounds.findIndex((round) => round.sets.some((one) => one.exercise === exercise && one.index === i));
       for (const exercise of run) {
         const lane = run.length > 1;
@@ -450,10 +452,11 @@ class Builder {
             const own = round.sets.filter((one) => one.exercise === exercise);
             if (own[own.length - 1].index !== i) return;
             from = own[0].index;
-            // With the sets uneven, the last round's ghost finishes it (#419).
-            if (short.finish && r === rounds.length - 1 && !round.warmup) {
+            // With the sets uneven, the first round missing a set gets a ghost that finishes it, and the part rounds
+            // after it none: a copy of one would leave the sets more uneven (#419).
+            if (finishAt >= 0 && r >= finishAt) {
               const [first] = short.exercises;
-              out.push(this.item({ id: `add:${exercise.key}:${i}`, tone: "act", icon: "plus", ...this.roundAdd(run), focus: `set:${first.key}:${first.sets.length}` }, lane));
+              if (r === finishAt) out.push(this.item({ id: `add:${exercise.key}:${i}`, tone: "act", icon: "plus", ...this.roundAdd(run), focus: `set:${first.key}:${first.sets.length}` }, lane));
               return;
             }
             const work = rounds.slice(0, r + 1).filter((each) => !each.warmup).length;
