@@ -8,6 +8,7 @@ import { kindIcon, photoUrl } from "../lib/exercises";
 import {
   clock,
   clockTime,
+  dropsFrom,
   exerciseGroups,
   exerciseSummary,
   groupName,
@@ -455,7 +456,7 @@ function setActs(exercise: DraftExercise, index: number): RowAct[] {
   const working: RowAct = { id: "working", icon: "dumbbell", label: "Working", about: "Make it a working set again", run: () => setSetType(exercise.key, index, "working") };
   // In a superset Copy is the set's round again; a round without a set of every exercise copies its own only (#438).
   const run = groupOf(props.exercises, exercise.key);
-  const round = run.length > 1 && set.type !== "drop" ? roundOf(props.exercises, exercise.key, index) : null;
+  const round = run.length > 1 && !dropsFrom(exercise.sets, index) ? roundOf(props.exercises, exercise.key, index) : null;
   const part = round && roundPart(round, run);
   const copy = !round ? "The same numbers again, right after it" : part ? `The round again, a set of ${listed(part.map((each) => nameOf(each)))}` : "The whole round again, a set each";
   const acts: RowAct[] = [{ id: "duplicate", icon: "copy", label: "Copy", about: copy, run: () => duplicateSet(exercise.key, index) }];

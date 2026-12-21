@@ -631,8 +631,7 @@ export function setRounds<T extends Pick<DraftExercise, "sets">>(run: readonly T
     const warm: number[][] = [[]];
     exercise.sets.forEach((set, at) => {
       if (set.type === "warmup") warm[work.length].push(at);
-      // A drop set goes with the working set it follows; one with none right before it is a round of its own.
-      else if (set.type === "drop" && at > 0 && exercise.sets[at - 1].type !== "warmup") work[work.length - 1].push(at);
+      else if (dropsFrom(exercise.sets, at)) work[work.length - 1].push(at);
       else {
         work.push([at]);
         warm.push([]);
@@ -650,6 +649,15 @@ export function setRounds<T extends Pick<DraftExercise, "sets">>(run: readonly T
     if (k < workRounds) rounds.push({ warmup: false, sets: parts.flatMap(({ exercise, work }) => (work[k] ?? []).map((index) => ({ exercise, index }))) });
   }
   return rounds;
+}
+
+/**
+ * Whether set `index` is a drop set of the set before it, and goes with it: a drop set right after a working set or
+ * another drop set. One straight after a warm-up, or first, has nothing to drop from: it opens a round of its own, as a
+ * working set would, and a copy of it is a working set (#443).
+ */
+export function dropsFrom(sets: readonly Pick<DraftSet, "type">[], index: number): boolean {
+  return sets[index]?.type === "drop" && index > 0 && sets[index - 1].type !== "warmup";
 }
 
 /**
@@ -685,11 +693,12 @@ export interface SetCopy {
 }
 
 /**
- * Copy on a set (its Copy, the Set tool's ghosts): the same numbers again, not ticked off. A drop set gets another
- * drop set right after it. Any other set goes again after its round: straight sets, after its own drop sets (they
- * stay with the set they drop from); in a superset or circuit the whole round goes again, a copy of each exercise's
- * set in it after that exercise's sets of the round, so the rounds stay paired (`setRounds`). Returns the exercises
- * and the copies, one an exercise; null when there's no such set.
+ * Copy on a set (its Copy, the Set tool's ghosts): the same numbers again, not ticked off. A drop set of the set before
+ * it gets another drop set right after it. Any other set goes again after its round: straight sets, after its own drop
+ * sets (they stay with the set they drop from); in a superset or circuit the whole round goes again, a copy of each
+ * exercise's set in it after that exercise's sets of the round, so the rounds stay paired (`setRounds`). A drop set
+ * with nothing to drop from opens its round, so its copy is a working set (#443). Returns the exercises and the copies,
+ * one an exercise; null when there's no such set.
  */
 export function copySet(exercises: readonly DraftExercise[], key: string, index: number): { exercises: DraftExercise[]; copies: SetCopy[] } | null {
   const held = exercises.find((exercise) => exercise.key === key);
@@ -697,10 +706,10 @@ export function copySet(exercises: readonly DraftExercise[], key: string, index:
   if (!held || !set) return null;
   const fresh = (one: DraftSet): DraftSet => ({ ...one, doneAt: null });
   const put = (sets: readonly DraftSet[], at: number, one: DraftSet) => [...sets.slice(0, at), fresh(one), ...sets.slice(at)];
-  if (set.type === "drop") {
+  if (dropsFrom(held.sets, index)) {
     return { exercises: exercises.map((each) => (each === held ? { ...each, sets: put(each.sets, index + 1, set) } : each)), copies: [{ key, at: index + 1 }] };
   }
-  // Each exercise in the round: the set it copies (its first in the round, not a drop) and the last it has there.
+  // Each exercise in the round: the set it copies (its first in the round) and the last it has there.
   const span = new Map<string, { first: number; last: number }>();
   for (const { exercise, index: at } of roundOf(exercises, key, index)?.sets ?? [{ exercise: held, index }]) {
     const seen = span.get(exercise.key);
@@ -709,7 +718,9 @@ export function copySet(exercises: readonly DraftExercise[], key: string, index:
   return {
     exercises: exercises.map((each) => {
       const own = span.get(each.key);
-      return own ? { ...each, sets: put(each.sets, own.last + 1, each.sets[own.first]) } : each;
+      if (!own) return each;
+      const first = each.sets[own.first];
+      return { ...each, sets: put(each.sets, own.last + 1, first.type === "drop" ? { ...first, type: "working" } : first) };
     }),
     copies: [...span].map(([each, own]) => ({ key: each, at: own.last + 1 })),
   };

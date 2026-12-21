@@ -5,7 +5,7 @@
 // What a press can do is limited on purpose: a set stays in its exercise (delete it there and add one in the other
 // instead), and moves within it only as what it becomes (a warm-up first, a drop set after a set), never as a plain
 // reorder. An exercise moves between the others, joins a superset, or changes where it is.
-import { canJoin, copySet, emptySet, exerciseGroups, roundOf, roundPart, roundToAdd, samePart, setRounds, type DraftExercise, type DraftSet, type Round, type SetType, type WorkoutPart } from "./workout";
+import { canJoin, copySet, dropsFrom, emptySet, exerciseGroups, roundOf, roundPart, roundToAdd, samePart, setRounds, type DraftExercise, type DraftSet, type Round, type SetType, type WorkoutPart } from "./workout";
 import { setLabels } from "./setEntry";
 import { shortExercise } from "./copyDay";
 import { listed } from "./priorities";
@@ -212,7 +212,7 @@ class Builder {
   /** Copy in a superset is the whole round again (lib/workout.ts `copySet`); a drop set's copy is another drop set. */
   private copyLabel(exercise: DraftExercise, index: number, word: string): string {
     const run = this.runs.find((each) => each.includes(exercise)) ?? [exercise];
-    const round = run.length > 1 && exercise.sets[index].type !== "drop" ? roundOf(this.exercises, exercise.key, index) : null;
+    const round = run.length > 1 && !dropsFrom(exercise.sets, index) ? roundOf(this.exercises, exercise.key, index) : null;
     if (!round) return `Copy ${word} right after`;
     return `Copy the ${round.warmup ? "warm-up round" : "round"} · ${this.gets(round, run)}`;
   }

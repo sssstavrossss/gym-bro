@@ -10,7 +10,7 @@ import { setName } from "./setEntry";
 import type { ExerciseMeasure } from "./exercises";
 import type { Lane, TimelineRow } from "./timeline";
 import { warmupCount } from "./timelineMove";
-import { canJoin, emptySet, exerciseGroups, groupName, measureFields, onClock, samePart, type DraftExercise, type DraftSet, type WorkoutPart } from "./workout";
+import { canJoin, dropsFrom, emptySet, exerciseGroups, groupName, measureFields, onClock, samePart, type DraftExercise, type DraftSet, type WorkoutPart } from "./workout";
 
 export type ToolId = "exercise" | "set" | "warmup" | "drop" | "failure" | "superset" | "rest";
 
@@ -106,10 +106,13 @@ const short = (exercise: DraftExercise, context: ToolContext) => context.nameOf(
 const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.max(0, Math.round(seconds % 60))).padStart(2, "0")}`;
 export { dropKg } from "./dropSets";
 
-/** A copy of a set to add: its numbers, not ticked off. A drop set's copy copies the set it drops from. */
+/**
+ * A copy of a set to add: its numbers, not ticked off. A drop set's copy copies the set it drops from; one with nothing
+ * to drop from is copied as a working set (`dropsFrom`).
+ */
 function copyOf(sets: readonly DraftSet[], index: number): DraftSet {
   let from = index;
-  while (from > 0 && sets[from].type === "drop") from--;
+  while (dropsFrom(sets, from)) from--;
   const set = sets[from];
   return { ...emptySet(set.type === "drop" ? "working" : set.type), kg: set.kg, reps: set.reps, rir: set.rir, seconds: set.seconds, metres: set.metres };
 }
@@ -186,10 +189,13 @@ export function toolSpots(id: ToolId, rows: readonly TimelineRow[], exercises: r
     if (id === "set" && row.type === "addset") {
       const exercise = byKey.get(row.exercise);
       if (!exercise || runOf(exercise.key).length < 2 || !exercise.sets.length) return;
+      // A set for a working round: like the last set that isn't a warm-up, never another warm-up (#444).
+      const last = [...exercise.sets.keys()].filter((i) => exercise.sets[i].type !== "warmup").at(-1);
+      const set = last == null ? emptySet("working") : copyOf(exercise.sets, last);
       out.push({
         row: row.key, edge: "top", lane: row.lane, wide: !!row.wide, note: `Add a set to ${short(exercise, context)}`,
-        shadow: { kind: "set", icon: "plus", ...numbers(copyOf(exercise.sets, exercise.sets.length - 1)) },
-        action: { type: "insert", exercise: exercise.key, at: exercise.sets.length, set: copyOf(exercise.sets, exercise.sets.length - 1) },
+        shadow: { kind: "set", icon: "plus", ...numbers(set) },
+        action: { type: "insert", exercise: exercise.key, at: exercise.sets.length, set },
       });
       return;
     }
