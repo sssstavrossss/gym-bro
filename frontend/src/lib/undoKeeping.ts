@@ -1,11 +1,12 @@
 // Undo for a change to a workout's exercises made by a ghost, a tool's drop or a move (README, *Logging a workout* →
 // *Ghosts*). Sets carry no id, so Undo puts back the list from before the change, and carries onto it what was done
 // between the change and the Undo: a set ticked off, a number picked, a rest set, a clock started.
-import { groupOf, type DraftExercise, type DraftSet } from "./workout";
+import { groupOf, samePart, type DraftExercise, type DraftSet } from "./workout";
 
 /**
  * The one set a change edited (its type, its RIR): its exercise, where it was, and where it is after when the change
- * also moved it (`at`: a warm-up made a working set goes after the warm-ups). Only the change knows it.
+ * also moved it (`at`: a warm-up made a working set goes after the warm-ups). Only the change knows it. A set the
+ * change added has `index` -1 and `at` where it went: among sets with the same numbers, only the change knows which.
  */
 export interface EditedSet {
   key: string;
@@ -17,9 +18,9 @@ export interface EditedSet {
  * `before` the change, with what changed from `after` (just after it) to `now` carried onto the same exercises and
  * sets. Null when that can't be done safely: exercises or sets were added, removed or moved since; something the
  * change changed was changed again since; a set the change made was ticked off since (or, on an exercise it made, its
- * clock started); a join, a split or a clock set since where Undo would change which exercises are in its block; or a
- * set changed since can't be told from another with different numbers. `edited` is the one set the change edited, when
- * it did.
+ * clock started); a join, a split or a clock set since where Undo would change which exercises are in its block, or
+ * put it across parts; or a set changed since can't be told from another with different numbers, or from a new one
+ * with the same numbers. `edited` is the one set the change edited or added, when it did.
  */
 export function undoKeeping(before: readonly DraftExercise[], after: readonly DraftExercise[], now: readonly DraftExercise[], edited: EditedSet | null = null): DraftExercise[] | null {
   const order = (list: readonly DraftExercise[]) => list.map((each) => each.key).join();
@@ -52,10 +53,12 @@ export function undoKeeping(before: readonly DraftExercise[], after: readonly Dr
     }
   }
   // A join, a split or a clock set since is its block's (a join is with the exercise above, a clock on the block's
-  // first): it stays only where Undo leaves that block the same exercises.
+  // first): it stays only where Undo leaves that block the same exercises, all in one part (a move can change only an
+  // exercise's part, and a superset never spans the warm-up, the workout and the cool-down).
   const block = (list: readonly DraftExercise[], key: string) => groupOf(list, key).map((each) => each.key).join();
+  const onePart = (key: string) => groupOf(back, key).every((each, _, run) => samePart(each, run[0]));
   const joinOrClock = (mine: DraftExercise, n: number) => changed(after[n], mine).some((field) => field === "superset" || field === "timed");
-  if (now.some((mine, n) => joinOrClock(mine, n) && block(now, mine.key) !== block(back, mine.key))) return null;
+  if (now.some((mine, n) => joinOrClock(mine, n) && (block(now, mine.key) !== block(back, mine.key) || !onePart(mine.key)))) return null;
   return back;
 }
 
@@ -68,9 +71,10 @@ function carry(into: object, from: object, since: readonly string[], byChange: r
 
 /**
  * For each set of `after`, the set of `before` it is (its index), "new" for one the change made, or "unsure" when it
- * could be either of two sets with different numbers. When the change says which set it edited (`edited`), the others
- * are where they were around it: by their numbers alone, an edited set can read as a move, and a move as an edit. One it
- * moved as well reads as one it made. Otherwise sets are matched by their numbers.
+ * could be either of two sets with different numbers, or the new one of two with the same numbers. When the change says
+ * which set it edited or added (`edited`), the others are where they were around it: by their numbers alone, an edited
+ * set can read as a move, and a move as an edit. One it moved as well reads as one it made. Otherwise sets are matched
+ * by their numbers.
  */
 function matchSets(before: readonly DraftSet[], after: readonly DraftSet[], edited: { from: number; at: number } | null): (number | "new" | "unsure")[] {
   const a = before.map(canon);
@@ -84,8 +88,12 @@ function matchSets(before: readonly DraftSet[], after: readonly DraftSet[], edit
   }
   const first = byNumbers(a, b, true);
   const last = byNumbers(a, b, false);
+  // A set added with the same numbers as one already there: by numbers, either could be the one added.
+  const count = (list: readonly string[], set: string) => list.filter((other) => other === set).length;
+  const grew = (set: string) => count(a, set) > 0 && count(b, set) > count(a, set);
   return first.map((i, j) => {
     const k = last[j];
+    if (grew(b[j])) return "unsure";
     if (i == null && k == null) return "new";
     return i == null || k == null || a[i] !== a[k] ? "unsure" : i;
   });

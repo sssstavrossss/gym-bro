@@ -416,11 +416,15 @@ function run(action: ToolAction, anchor: Element) {
     case "exercise":
       emit("exercise", action.before, action.part);
       return;
-    case "insert":
+    case "insert": {
       if (!exercise) return;
-      insertSet(exercise.key, action.at, action.set);
-      toast(action.set.type === "drop" ? `Added a drop set · ${action.set.kg ?? "–"} kg × ${action.set.reps ?? "–"}` : `Added a set · ${nameOf(exercise)}`, undoTo(before));
+      const at = insertSet(exercise.key, action.at, action.set);
+      toast(
+        action.set.type === "drop" ? `Added a drop set · ${action.set.kg ?? "–"} kg × ${action.set.reps ?? "–"}` : `Added a set · ${nameOf(exercise)}`,
+        undoTo(before, at == null ? null : { key: exercise.key, index: -1, at }),
+      );
       return;
+    }
     case "warmup": {
       if (!exercise) return;
       const made = addWarmups(exercise.key);

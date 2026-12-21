@@ -222,6 +222,32 @@ describe("undoKeeping", () => {
     expect(undoKeeping(before, after, now)).toBeNull();
   });
 
+  it("won't keep a join made since where Undo puts its block across parts", () => {
+    // "To the cool-down" on the workout's last exercise changes only its part; then the cool-down's next joins it.
+    const before = [ex("p", [set(100, 5)]), ex("x", [set(100, 5)]), ex("y", [set(100, 5)], { part: "cooldown" })];
+    const { after, now } = story(before, (list) => (list[1].part = "cooldown"), (list) => (list[2].superset = true));
+    expect(undoKeeping(before, after, now)).toBeNull();
+  });
+
+  it("keeps a clock started since on an exercise whose part alone the change changed", () => {
+    const before = [ex("p", [set(100, 5)]), ex("x", [set(100, 5)]), ex("y", [set(100, 5)], { part: "cooldown" })];
+    const timed = { ...newTimed("amrap"), startedAt: DONE };
+    const { after, now } = story(before, (list) => (list[1].part = "cooldown"), (list) => (list[1].timed = timed));
+    expect(undoKeeping(before, after, now)?.[1]).toEqual({ ...before[1], timed });
+  });
+
+  it("tells a copy from the set with the same numbers after it only when the change says where it put it", () => {
+    // Copy set 1 of two 100 kg sets: the copy is set 2, and set 3 is the old set 2; 110 is picked on set 3.
+    const before = [ex("bench", [set(100, 5), set(100, 5)])];
+    const { after, now } = story(before, (list) => list[0].sets.splice(1, 0, set(100, 5)), (list) => (list[0].sets[2].kg = 110));
+    expect(undoKeeping(before, after, now)).toBeNull();
+    expect(undoKeeping(before, after, now, { key: "bench", index: -1, at: 1 })![0].sets.map((each) => each.kg)).toEqual([100, 110]);
+    // 110 picked on the copy goes with it.
+    const onCopy = story(before, (list) => list[0].sets.splice(1, 0, set(100, 5)), (list) => (list[0].sets[1].kg = 110));
+    expect(undoKeeping(before, onCopy.after, onCopy.now)).toBeNull();
+    expect(undoKeeping(before, onCopy.after, onCopy.now, { key: "bench", index: -1, at: 1 })![0].sets.map((each) => each.kg)).toEqual([100, 100]);
+  });
+
   it("won't undo when exercises were moved since", () => {
     const before = [ex("squat", [set(100, 5)]), ex("row", [set(60, 8)])];
     const { after, now } = story(before, (list) => (list[0].sets[0].rir = 0), (list) => list.reverse());

@@ -668,12 +668,14 @@ export function setSetType(key: string, index: number, type: SetType): number {
   save();
   return at;
 }
-/** A set dragged in from the tools (lib/workoutTools.ts): `set` goes in at `index`, not ticked off. */
-export function insertSet(key: string, index: number, set: DraftSet): void {
+/** A set dragged in from the tools (lib/workoutTools.ts): `set` goes in at `index`, not ticked off. Returns where it went. */
+export function insertSet(key: string, index: number, set: DraftSet): number | null {
   const exercise = find(key);
-  if (!exercise) return;
-  exercise.sets.splice(Math.max(0, Math.min(index, exercise.sets.length)), 0, { ...set, doneAt: null });
+  if (!exercise) return null;
+  const at = Math.max(0, Math.min(index, exercise.sets.length));
+  exercise.sets.splice(at, 0, { ...set, doneAt: null });
   save();
+  return at;
 }
 /**
  * Copy on a set: the same numbers again, not ticked off, after its round; in a superset the whole round goes again
