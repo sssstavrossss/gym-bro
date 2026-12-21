@@ -119,3 +119,48 @@ test("Import from Strong: match the rest, then the workouts count as done", asyn
   const after = await (await page.request.get(`/api/workouts?from=${daysBefore(today, 10)}&to=${today}`, { headers: headers(oid) })).json();
   expect(after.workouts).toHaveLength(2);
 });
+
+/** A Hevy export with a superset done round by round, its rows in the order done. */
+function hevyCsv(today: string): Buffer {
+  const [year, month, day] = daysBefore(today, 5).split("-").map(Number);
+  const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const date = `${day} ${months[month - 1]} ${year}`;
+  const row = (exercise: string, type: string, reps: number) =>
+    `"Upper","${date}, 18:03","${date}, 19:10","",${exercise},0,,0,${type},,${reps},,,`;
+  return Buffer.from([
+    "title,start_time,end_time,description,exercise_title,superset_id,exercise_notes,set_index,set_type,weight_kg,reps,distance_km,duration_seconds,rpe",
+    row("Pull Up", "normal", 8),
+    row("Triceps Dip", "normal", 12),
+    row("Pull Up", "dropset", 6),
+    row("Triceps Dip", "normal", 10),
+    row("Pull Up", "normal", 7),
+  ].join("\n"));
+}
+
+test("Import from Hevy: a superset done round by round is saved a superset of two, its drop set kept (#456)", async ({ page }) => {
+  await page.goto("/");
+  const { oid, today } = await setup(page);
+  await page.goto("/train");
+
+  await page.locator("[data-import-card]").getByRole("button", { name: "Import from Strong or Hevy" }).click();
+  await settled(page.getByRole("dialog", { name: "Import workouts" }));
+  const sheet = page.getByRole("dialog").filter({ has: page.locator("[data-import], [data-import-pick]") });
+  await sheet.locator("[data-import-file]").setInputFiles({ name: "hevy.csv", mimeType: "text/csv", buffer: hevyCsv(today) });
+  await expect(sheet.locator("[data-import-summary]")).toContainText("1 workout");
+  await expect(sheet.locator("[data-import-to-match]")).toHaveText("0");
+  await sheet.locator("[data-import-send]").click();
+  await expect(sheet).toBeHidden();
+  await expect(page.locator(".toast").filter({ hasText: "Imported 1 workout" })).toBeVisible();
+
+  const list = await (await page.request.get(`/api/workouts?from=${daysBefore(today, 10)}&to=${today}`, { headers: headers(oid) })).json();
+  expect(list.workouts).toHaveLength(1);
+  const saved = await (await page.request.get(`/api/workouts/${list.workouts[0].id}`, { headers: headers(oid) })).json();
+  // Each exercise's sets together in the one block, as the app saves a superset: History reads it back as two.
+  expect(saved.sets.map((set: { exerciseId: string; block: number; type: string; reps: number }) => [set.exerciseId, set.block, set.type, set.reps])).toEqual([
+    ["pullups", 0, "working", 8],
+    ["pullups", 0, "drop", 6],
+    ["pullups", 0, "working", 7],
+    ["dips-triceps-version", 0, "working", 12],
+    ["dips-triceps-version", 0, "working", 10],
+  ]);
+});

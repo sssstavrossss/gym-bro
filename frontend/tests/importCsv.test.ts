@@ -12,6 +12,7 @@ import {
   readExport,
   type ImportFile,
 } from "../src/lib/importCsv";
+import { fromSaved } from "../src/lib/workout";
 
 const strong = [
   "Date,Workout Name,Duration,Exercise Name,Set Order,Weight,Reps,Distance,Seconds,Notes,Workout Notes,RPE",
@@ -163,6 +164,34 @@ describe("importRequests", () => {
     const [push] = importRequests(read(rows), { "Bench Press (Barbell)": "bench", "Squat (Barbell)": "squat" }, "kg", "2026-11-27");
     expect(push.workout.sets.map((set) => [set.exerciseId, set.type])).toEqual([
       ["bench", "working"], ["bench", "warmup"], ["bench", "working"], ["bench", "working"], ["bench", "drop"], ["squat", "working"],
+    ]);
+  });
+
+  it("sends a Hevy superset done round by round grouped by exercise, so History reads it back as a superset of two (#456)", () => {
+    const row = (exercise: string, superset: string, type: string, reps: number) =>
+      `"Upper","26 Nov 2024, 18:03","26 Nov 2024, 19:10","",${exercise},${superset},,0,${type},,${reps},,,`;
+    const rows = [
+      hevy.split("\n")[0],
+      row("Bench Press (Barbell)", "", "warmup", 10),
+      // The superset round by round, a drop set of the first Pull Up in the second round's place.
+      row("Pull Up", "0", "normal", 8),
+      row("Dips", "0", "normal", 12),
+      row("Pull Up", "0", "dropset", 6),
+      row("Dips", "0", "normal", 10),
+      row("Pull Up", "0", "normal", 7),
+      row("Squat (Barbell)", "", "normal", 5),
+    ].join("\n");
+    const matches = { "Bench Press (Barbell)": "bench", "Pull Up": "pullups", Dips: "dips", "Squat (Barbell)": "squat" };
+    const [upper] = importRequests(read(rows), matches, "kg", "2026-11-27");
+    const back = fromSaved({
+      id: "w", date: "2024-11-26", name: null, startedAt: null, endedAt: null,
+      sets: upper.workout.sets.map((set) => ({ ...set, calories: null })),
+    });
+    expect(back.exercises.map((exercise) => [exercise.exerciseId, exercise.superset ?? false, exercise.sets.map((set) => [set.type, set.reps])])).toEqual([
+      ["bench", false, [["warmup", 10]]],
+      ["pullups", false, [["working", 8], ["drop", 6], ["working", 7]]],
+      ["dips", true, [["working", 12], ["working", 10]]],
+      ["squat", false, [["working", 5]]],
     ]);
   });
 
