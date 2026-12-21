@@ -215,7 +215,7 @@ class Builder {
     return round?.warmup ? "Copy the warm-up round · a set each" : "Copy the round · a set each";
   }
   private copyFocus(key: string, index: number): string {
-    return `set:${key}:${copySet(this.exercises, key, index)?.at ?? index + 1}`;
+    return `set:${key}:${copySet(this.exercises, key, index)?.copies.find((copy) => copy.key === key)?.at ?? index + 1}`;
   }
   /** What changes the held set where it is. Delete goes last, in red. */
   private setInPlace(exercise: DraftExercise, index: number): Ghost[] {

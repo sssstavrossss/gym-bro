@@ -30,6 +30,7 @@ import {
   type DraftSet,
   type DraftWorkout,
   type Round,
+  type SetCopy,
   type SetField,
   type SetType,
   type WorkoutPart,
@@ -689,15 +690,15 @@ export function insertSet(key: string, index: number, set: DraftSet): number | n
 }
 /**
  * Copy on a set: the same numbers again, not ticked off, after its round; in a superset the whole round goes again
- * (lib/workout.ts `copySet`). Returns where the copy of this set is, or null.
+ * (lib/workout.ts `copySet`). Returns where each copy is, none when there's no such set.
  */
-export function duplicateSet(key: string, index: number): number | null {
+export function duplicateSet(key: string, index: number): SetCopy[] {
   const active = editing();
   const copied = active ? copySet(active.exercises, key, index) : null;
-  if (!active || !copied) return null;
+  if (!active || !copied) return [];
   active.exercises = copied.exercises;
   save();
-  return copied.at;
+  return copied.copies;
 }
 
 /** Takes an exercise out. False when it isn't there. */
@@ -872,7 +873,7 @@ let undosMade = 0;
  * done between the change and the Undo, a tick or a number picked (lib/undoKeeping.ts). When that isn't safe, or a
  * newer change has its own Undo, it says so and changes nothing. Made right after the change, which it keeps a copy of.
  */
-export function undoTo(before: readonly DraftExercise[], edited: EditedSet | null = null): ToastAction {
+export function undoTo(before: readonly DraftExercise[], edited: readonly EditedSet[] = []): ToastAction {
   const made = editing();
   const mine = ++undosMade;
   const clone = (list: readonly DraftExercise[]) => JSON.parse(JSON.stringify(list)) as DraftExercise[];

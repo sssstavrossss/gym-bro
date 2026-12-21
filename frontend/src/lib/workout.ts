@@ -664,21 +664,27 @@ export function roundOf(exercises: readonly DraftExercise[], key: string, index:
   return setRounds(groupOf(exercises, key)).find((round) => round.sets.some((set) => set.exercise.key === key && set.index === index)) ?? null;
 }
 
+/** A set a copy made: its exercise, and where in that exercise's sets it went. */
+export interface SetCopy {
+  key: string;
+  at: number;
+}
+
 /**
  * Copy on a set (its Copy, the Set tool's ghosts): the same numbers again, not ticked off. A drop set gets another
  * drop set right after it. Any other set goes again after its round: straight sets, after its own drop sets (they
  * stay with the set they drop from); in a superset or circuit the whole round goes again, a copy of each exercise's
  * set in it after that exercise's sets of the round, so the rounds stay paired (`setRounds`). Returns the exercises
- * and where the copy of `key`'s set is; null when there's no such set.
+ * and the copies, one an exercise; null when there's no such set.
  */
-export function copySet(exercises: readonly DraftExercise[], key: string, index: number): { exercises: DraftExercise[]; at: number } | null {
+export function copySet(exercises: readonly DraftExercise[], key: string, index: number): { exercises: DraftExercise[]; copies: SetCopy[] } | null {
   const held = exercises.find((exercise) => exercise.key === key);
   const set = held?.sets[index];
   if (!held || !set) return null;
   const fresh = (one: DraftSet): DraftSet => ({ ...one, doneAt: null });
   const put = (sets: readonly DraftSet[], at: number, one: DraftSet) => [...sets.slice(0, at), fresh(one), ...sets.slice(at)];
   if (set.type === "drop") {
-    return { exercises: exercises.map((each) => (each === held ? { ...each, sets: put(each.sets, index + 1, set) } : each)), at: index + 1 };
+    return { exercises: exercises.map((each) => (each === held ? { ...each, sets: put(each.sets, index + 1, set) } : each)), copies: [{ key, at: index + 1 }] };
   }
   // Each exercise in the round: the set it copies (its first in the round, not a drop) and the last it has there.
   const span = new Map<string, { first: number; last: number }>();
@@ -691,7 +697,7 @@ export function copySet(exercises: readonly DraftExercise[], key: string, index:
       const own = span.get(each.key);
       return own ? { ...each, sets: put(each.sets, own.last + 1, each.sets[own.first]) } : each;
     }),
-    at: span.get(key)!.last + 1,
+    copies: [...span].map(([each, own]) => ({ key: each, at: own.last + 1 })),
   };
 }
 

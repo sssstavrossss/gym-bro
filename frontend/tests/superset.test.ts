@@ -103,7 +103,7 @@ describe("supersets", () => {
     // Round 2 is a's second 80 with its drop, and b's 62 (done): each goes again, not ticked, after its sets of the round.
     const round = copySet([a, b], "b", 1)!;
     expect(shape(round.exercises)).toEqual(["W 80 80 D64 80", "60 62✓ 62"]);
-    expect(round.at).toBe(2);
+    expect(round.copies).toEqual([{ key: "a", at: 4 }, { key: "b", at: 2 }]);
     expect(setRounds(round.exercises).map((each) => each.sets.length)).toEqual([1, 2, 3, 2]);
     // The warm-up round goes again as a warm-up.
     expect(shape(copySet([a, b], "a", 0)!.exercises)).toEqual(["W W 80 80 D64", "60 62✓"]);

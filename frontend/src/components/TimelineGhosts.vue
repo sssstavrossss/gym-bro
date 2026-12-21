@@ -8,7 +8,7 @@ import GhostRail from "./GhostRail.vue";
 import Icon from "./Icon.vue";
 import { ghostFolds, ghostsOf, timelineGhosts, type Ghost, type GhostAction, type GhostHeld } from "../lib/timelineGhosts";
 import { setName } from "../lib/setEntry";
-import { clock, copySet, exerciseGroups, type DraftExercise } from "../lib/workout";
+import { clock, exerciseGroups, type DraftExercise } from "../lib/workout";
 import { TOOLS } from "../lib/workoutTools";
 import type { EditedSet } from "../lib/undoKeeping";
 import {
@@ -41,31 +41,29 @@ const clone = (list: readonly DraftExercise[]) => JSON.parse(JSON.stringify(list
 /** The workout's changes run here, each with Undo back to how it was; the ones that open something go to the sheet. */
 function run(action: GhostAction): GhostAction | null {
   const before = clone(props.exercises);
-  const said = (text: string, edited: EditedSet | null = null) => toast(text, undoTo(before, edited));
+  const said = (text: string, edited: readonly EditedSet[] = []) => toast(text, undoTo(before, edited));
   switch (action.do) {
     case "take": setExercises(clone(action.exercises)); said(action.said); return null;
     case "copy-set": {
-      // The store swaps the list in, so what was added is read off the copy, not the prop (which catches up later).
-      const count = (list: readonly DraftExercise[]) => list.reduce((sum, each) => sum + each.sets.length, 0);
-      const copied = copySet(before, action.key, action.index);
-      const at = duplicateSet(action.key, action.index);
-      said(copied && count(copied.exercises) - count(before) > 1 ? "Round copied" : "Set copied", at == null ? null : { key: action.key, index: -1, at });
+      // A round copied is a set on each of its exercises: Undo is told where each went (#437).
+      const copies = duplicateSet(action.key, action.index);
+      said(copies.length > 1 ? "Round copied" : "Set copied", copies.map(({ key, at }) => ({ key, index: -1, at })));
       return null;
     }
     case "set-type": {
       // A warm-up made a working set can move after the other warm-ups: Undo is told where it went.
       const at = setSetType(action.key, action.index, action.type);
-      said(action.type === "warmup" ? "Made it a warm-up" : action.type === "drop" ? "Made it a drop set" : "Made it a working set", { key: action.key, index: action.index, at });
+      said(action.type === "warmup" ? "Made it a warm-up" : action.type === "drop" ? "Made it a drop set" : "Made it a working set", [{ key: action.key, index: action.index, at }]);
       return null;
     }
-    case "failure": setValue(action.key, action.index, "rir", 0); said("Taken to failure", action); return null;
+    case "failure": setValue(action.key, action.index, "rir", 0); said("Taken to failure", [action]); return null;
     case "delete-set": removeSet(action.key, action.index); said("Set deleted"); return null;
     case "remove": [...action.keys].reverse().forEach((key) => removeExercise(key)); said(action.keys.length > 1 ? "Removed" : `Removed ${nameOf(before.find((each) => each.key === action.keys[0])?.exerciseId ?? "")}`); return null;
     case "add-set": {
+      // Each set goes on the end of its exercise: Undo is told where, for every exercise it went on (#437).
+      const added = before.filter((each) => action.keys.includes(each.key)).map((each) => ({ key: each.key, index: -1, at: each.sets.length }));
       action.keys.forEach((key) => addSet(key));
-      const [key] = action.keys;
-      const at = before.find((each) => each.key === key)?.sets.length;
-      said(action.round ? `Round ${action.round} finished` : action.keys.length > 1 ? "Round added" : "Set added", at == null ? null : { key, index: -1, at });
+      said(action.round ? `Round ${action.round} finished` : action.keys.length > 1 ? "Round added" : "Set added", added);
       return null;
     }
     case "warmups": { const ramp = addWarmups(action.key); said(ramp ? `${ramp.count} warm-up ${ramp.count === 1 ? "set" : "sets"} added` : "Warm-up added"); return null; }

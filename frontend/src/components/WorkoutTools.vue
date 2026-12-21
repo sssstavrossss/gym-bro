@@ -421,7 +421,7 @@ function run(action: ToolAction, anchor: Element) {
       const at = insertSet(exercise.key, action.at, action.set);
       toast(
         action.set.type === "drop" ? `Added a drop set · ${action.set.kg ?? "–"} kg × ${action.set.reps ?? "–"}` : `Added a set · ${nameOf(exercise)}`,
-        undoTo(before, at == null ? null : { key: exercise.key, index: -1, at }),
+        undoTo(before, at == null ? [] : [{ key: exercise.key, index: -1, at }]),
       );
       return;
     }
@@ -435,7 +435,7 @@ function run(action: ToolAction, anchor: Element) {
     case "failure": {
       if (!exercise) return;
       setValue(exercise.key, action.index, "rir", 0);
-      toast(`To failure · RIR 0`, undoTo(before, { key: exercise.key, index: action.index }));
+      toast(`To failure · RIR 0`, undoTo(before, [{ key: exercise.key, index: action.index }]));
       return;
     }
     case "superset":

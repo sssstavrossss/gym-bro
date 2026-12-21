@@ -4,9 +4,10 @@
 import { groupOf, samePart, type DraftExercise, type DraftSet } from "./workout";
 
 /**
- * The one set a change edited (its type, its RIR): its exercise, where it was, and where it is after when the change
- * also moved it (`at`: a warm-up made a working set goes after the warm-ups). Only the change knows it. A set the
- * change added has `index` -1 and `at` where it went: among sets with the same numbers, only the change knows which.
+ * A set a change edited (its type, its RIR): its exercise, where it was, and where it is after when the change also
+ * moved it (`at`: a warm-up made a working set goes after the warm-ups). Only the change knows it. A set the change
+ * added has `index` -1 and `at` where it went: among sets with the same numbers, only the change knows which. A change
+ * names one set an exercise at most: a round added or copied names the new set of each exercise it added to (#437).
  */
 export interface EditedSet {
   key: string;
@@ -20,10 +21,9 @@ export interface EditedSet {
  * swapped for another; something the change changed was changed again since; a set the change made was ticked off
  * since (or, on an exercise it made, its clock started); a join, a split or a clock set since where Undo would change
  * which exercises are in its block, or put it across parts; or a set changed since can't be told from another with
- * different numbers, or from a new one with the same numbers. `edited` is the one set the change edited or added,
- * when it did.
+ * different numbers, or from a new one with the same numbers. `edited` is the sets the change edited or added.
  */
-export function undoKeeping(before: readonly DraftExercise[], after: readonly DraftExercise[], now: readonly DraftExercise[], edited: EditedSet | null = null): DraftExercise[] | null {
+export function undoKeeping(before: readonly DraftExercise[], after: readonly DraftExercise[], now: readonly DraftExercise[], edited: readonly EditedSet[] = []): DraftExercise[] | null {
   const order = (list: readonly DraftExercise[]) => list.map((each) => each.key).join();
   if (order(now) !== order(after)) return null;
   const back = JSON.parse(JSON.stringify(before)) as DraftExercise[];
@@ -43,7 +43,8 @@ export function undoKeeping(before: readonly DraftExercise[], after: readonly Dr
       continue;
     }
     if (!carry(into, mine, own, changed(original, was))) return null;
-    const same = matchSets(original.sets, was.sets, edited?.key === mine.key ? { from: edited.index, at: edited.at ?? edited.index } : null);
+    const hint = edited.find((each) => each.key === mine.key);
+    const same = matchSets(original.sets, was.sets, hint ? { from: hint.index, at: hint.at ?? hint.index } : null);
     for (const [at, fields] of sets.entries()) {
       const to = same[at];
       if (!fields.length) continue;
