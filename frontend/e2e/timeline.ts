@@ -82,3 +82,13 @@ export async function toTools(page: Page): Promise<void> {
     return still;
   }, { intervals: [100] }).toBe(true);
 }
+
+/** The live workout's sets as saved, an exercise a line: "w" a working set, "W" a warm-up, "d" a drop set. */
+export async function savedSets(page: Page): Promise<string[]> {
+  return page.evaluate(() => {
+    const key = Object.keys(localStorage).find((each) => each.startsWith("gymbro-workout:"))!;
+    const tag: Record<string, string> = { working: "w", warmup: "W", drop: "d" };
+    const exercises: { sets: { type: string }[] }[] = JSON.parse(localStorage.getItem(key)!).exercises;
+    return exercises.map((exercise) => exercise.sets.map((set) => tag[set.type]).join(" "));
+  });
+}

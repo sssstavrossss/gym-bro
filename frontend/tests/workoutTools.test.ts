@@ -46,6 +46,17 @@ describe("a set dragged in", () => {
     expect(found[1].action).toMatchObject({ exercise: "row", at: 1, set: { kg: 60, reps: 10 } });
   });
 
+  it("adds a working set by an exercise's + in a superset, like its last set that isn't a warm-up (#444)", () => {
+    const a = ex("bench", [todo(80, 8), todo(80, 8)]);
+    const add = (sets: DraftSet[]) => spots("set", [a, ex("row", sets, { superset: true })]).find((spot) => spot.row === "addset:row")!.action;
+    // Row ends in a warm-up: the set it adds is like its last working set, not another warm-up.
+    expect(add([todo(60, 10), todo(60, 10), todo(40, 10, "warmup")])).toMatchObject({ at: 3, set: { type: "working", kg: 60, reps: 10 } });
+    // A drop set with nothing to drop from (after a warm-up) is copied as a working set, not the warm-up before it.
+    expect(add([todo(60, 10), todo(40, 10, "warmup"), todo(48, 10, "drop")])).toMatchObject({ at: 3, set: { type: "working", kg: 48, reps: 10 } });
+    // Warm-ups only: an empty working set.
+    expect(add([todo(40, 10, "warmup")])).toMatchObject({ at: 1, set: { type: "working", kg: null, reps: null } });
+  });
+
   it("leaves a block on a clock alone", () => {
     expect(spots("set", [ex("bench", [todo(), todo()], { timed: { format: "emom", minutes: 10 } as never })])).toEqual([]);
   });

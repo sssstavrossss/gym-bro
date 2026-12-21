@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { addToWorkout, dragMode, toTools } from "./timeline";
+import { addToWorkout, dragMode, savedSets, toTools } from "./timeline";
 
 // The workout's tools (README, *Tools*): a strip of pieces dragged onto the timeline. A drag adds or changes
 // something where it lands, a drag back to the footer puts the tool back, and a tap only says what it does.
@@ -106,6 +106,44 @@ test("tools drag onto the timeline: a set goes in where it's let go, a set goes 
   await page.mouse.up();
   await expect(page.locator("[data-tool-bin]")).toHaveCount(0);
   await expect(sets).toHaveCount(count + 1);
+});
+
+test("Add a set to … in a superset adds a working set when the exercise ends in a warm-up (#444)", async ({ page }) => {
+  await page.goto("/");
+  await setup(page);
+  await page.goto("/train");
+  await page.getByRole("button", { name: "Empty workout" }).click();
+  await addToWorkout(page, "add-exercise");
+  const adding = page.getByRole("dialog", { name: "Add exercise" });
+  await adding.getByLabel("Search exercises").fill("barbell bench press");
+  await adding.getByRole("button", { name: "Add Barbell Bench Press - Medium Grip", exact: true }).click();
+  const workout = page.getByRole("dialog", { name: "Workout" });
+  await expect(workout.locator("[data-set]").first()).toBeVisible();
+  // Bench and Row a superset: Bench two sets, Row two and then a warm-up.
+  await page.evaluate(() => {
+    const key = Object.keys(localStorage).find((each) => each.startsWith("gymbro-workout:"))!;
+    const draft = JSON.parse(localStorage.getItem(key)!);
+    const set = (type: string, kg: number, reps: number) => ({ type, kg, reps, rir: null, seconds: null, metres: null, doneAt: null });
+    draft.exercises = [
+      { ...draft.exercises[0], key: "bench", sets: [set("working", 80, 8), set("working", 80, 8)] },
+      { key: "row", exerciseId: "bent-over-barbell-row", sets: [set("working", 60, 10), set("working", 60, 10), set("warmup", 40, 10)], superset: true },
+    ];
+    localStorage.setItem(key, JSON.stringify(draft));
+  });
+  await page.reload();
+  await page.getByRole("button", { name: /^(Open|Resume)$/ }).first().click();
+  await expect(workout.locator('[data-set][data-exercise="bent-over-barbell-row"]')).toHaveCount(3);
+
+  // The Set tool on Row's +: a working set like Row's last working set, not another warm-up.
+  // In the middle of the screen, clear of the tools under it.
+  await toTools(page);
+  await workout.locator('[data-row="addset:row"]').evaluate((el) => el.scrollIntoView({ block: "center" }));
+  const plus = await middle(workout.locator('[data-row="addset:row"]'));
+  await lift(page, "set", plus.x, plus.y);
+  await expect(page.locator("[data-tool-note]")).toContainText("Add a set to Bent Over Barbell Row");
+  await page.mouse.up();
+  await expect.poll(() => savedSets(page)).toEqual(["w w", "w w W w"]);
+  await expect(workout.locator('[data-set="3"][data-exercise="bent-over-barbell-row"] [data-cell$="-kg"]')).toContainText("60");
 });
 
 test("Warm-up goes on an exercise again and again: each drop after the first adds one more after the others", async ({ page }) => {

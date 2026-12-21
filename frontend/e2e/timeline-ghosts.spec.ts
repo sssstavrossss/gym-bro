@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { addToWorkout, toTools } from "./timeline";
+import { addToWorkout, savedSets, toTools } from "./timeline";
 
 // The timeline's ghosts and Pause (README, *Logging a workout* → *Ghosts*, *Pause*): with taps the default, a held
 // set, an exercise's ⋯ or a tool tapped shows every change in its own place; a tap does one, Cancel does nothing.
@@ -714,6 +714,43 @@ test("Undo of one more warm-up keeps working after a rep is picked on the warm-u
   await expect(sets).toHaveCount(2);
   await expect(toast(page, "Not undone")).toHaveCount(0);
   await expect(sets.nth(0).locator('[data-cell$="-reps"]')).toContainText(/\d/);
+});
+
+test("Copy and One more round add a working set where a round opens with a drop set that drops from nothing (#443)", async ({ page }) => {
+  const workout = await benchWorkout(page);
+  const ROW = "bent-over-barbell-row";
+  // Bench and Row a superset. Bench: 80 kg, a warm-up, then a drop set after the warm-up, with no set to drop from,
+  // which opens round 2 with Row's set 2.
+  await page.evaluate((row) => {
+    const key = Object.keys(localStorage).find((each) => each.startsWith("gymbro-workout:"))!;
+    const draft = JSON.parse(localStorage.getItem(key)!);
+    const set = (type: string, kg: number, reps: number) => ({ type, kg, reps, rir: null, seconds: null, metres: null, doneAt: null });
+    draft.exercises = [
+      { ...draft.exercises[0], key: "bench", sets: [set("working", 80, 8), set("warmup", 40, 10), set("drop", 64, 8)] },
+      { key: "row", exerciseId: row, sets: [set("working", 60, 10), set("working", 60, 10)], superset: true },
+    ];
+    localStorage.setItem(key, JSON.stringify(draft));
+  }, ROW);
+  await page.reload();
+  await page.getByRole("button", { name: /^(Open|Resume)$/ }).first().click();
+  await expect(workout.locator(`[data-set][data-exercise="${ROW}"]`)).toHaveCount(2);
+  const ghosts = page.locator("[data-ghosts]");
+
+  // Copy on Row's set 2 copies its round: Bench's copy is a working set, a round of its own with Row's new set.
+  await hold(page, workout.locator('[data-row="set:row:1"]'));
+  await expect(ghosts.locator('[data-ghost="copy"]')).toContainText("Copy the round · a set each");
+  await ghosts.locator('[data-ghost="copy"]').click();
+  await expect.poll(() => savedSets(page)).toEqual(["w W d w", "w w w"]);
+  await toast(page, "Round copied").getByRole("button", { name: "Undo" }).click();
+  await expect.poll(() => savedSets(page)).toEqual(["w W d", "w w"]);
+
+  // The Set tool's One more round, after that round, does the same.
+  await toTools(page);
+  await page.locator('[data-tool="set"]').click();
+  const more = ghosts.locator('li[data-ghost="add:bench:2"]');
+  await expect(more).toContainText("One more round · a set each");
+  await more.click();
+  await expect.poll(() => savedSets(page)).toEqual(["w W d w", "w w w"]);
 });
 
 test("a warm-up after working sets in a superset doesn't count as a round (#439)", async ({ page }) => {

@@ -217,6 +217,17 @@ describe("a set held in a superset", () => {
     expect(first("press", 1)).toBe("Copy the warm-up round · a set of Military Press");
     expect(first("row", 0)).toBe("Copy the round · a set each");
   });
+
+  it("Copy on a drop set with nothing to drop from copies its round, as the round it opens (#443)", () => {
+    // Press: 40, a warm-up, then a drop set after it, which opens round 2 with Pulldown's second set.
+    const superset = [ex("press", [todo(40, 10), todo(20, 10, "warmup"), todo(32, 10, "drop")]), ex("pull", [todo(50, 10), todo(50, 10)], { superset: true })];
+    const held = (key: string, index: number) => byId(timelineGhosts(superset, { kind: "set", key, index }, context), "copy").label;
+    expect(held("press", 2)).toBe("Copy the round · a set each");
+    expect(held("pull", 1)).toBe("Copy the round · a set each");
+    // A drop set of the set before it is copied right after it.
+    const chain = [ex("press", [todo(40, 10), todo(32, 10, "drop")]), ex("pull", [todo(50, 10)], { superset: true })];
+    expect(byId(timelineGhosts(chain, { kind: "set", key: "press", index: 1 }, context), "copy").label).toBe("Copy the drop set right after");
+  });
 });
 
 describe("an exercise held", () => {

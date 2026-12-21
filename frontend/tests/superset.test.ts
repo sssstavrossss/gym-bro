@@ -133,6 +133,29 @@ describe("supersets", () => {
     expect(copySet([a], "x", 0)).toBeNull();
   });
 
+  it("copies a round opened by a drop set with no set before it as a working set, so the rounds stay paired (#443)", () => {
+    const tag = { warmup: "W", working: "", drop: "D" } as const;
+    const shape = (list: DraftExercise[]) => list.map((each) => each.sets.map((set) => `${tag[set.type]}${set.kg ?? ""}`).join(" "));
+    const tags = (run: DraftExercise[]) => setRounds(run).map((round) => `${round.warmup ? "W:" : ""}${round.sets.map(({ exercise, index }) => `${exercise.key}${index}`).join(" ")}`);
+    // Bench: 80, a warm-up, then a drop set with nothing to drop from, which opens round 2. Row: two sets.
+    const a = exercise("a", false, [{ ...emptySet(), kg: 80 }, { ...emptySet("warmup"), kg: 40 }, { ...emptySet("drop"), kg: 64 }]);
+    const b = exercise("b", true, [{ ...emptySet(), kg: 60 }, { ...emptySet(), kg: 60 }]);
+    expect(tags([a, b])).toEqual(["a0 b0", "W:a1", "a2 b1"]);
+    // Copy on Row's set 2, or on the drop set itself (the Set tool's One more round copies that one): Bench's copy is a
+    // working set, so it's a round of its own with Row's, not another drop set in round 2.
+    for (const [key, index] of [["b", 1], ["a", 2]] as const) {
+      const copied = copySet([a, b], key, index)!;
+      expect(shape(copied.exercises)).toEqual(["80 W40 D64 64", "60 60 60"]);
+      expect(copied.copies).toEqual([{ key: "a", at: 3 }, { key: "b", at: 2 }]);
+      expect(tags(copied.exercises)).toEqual(["a0 b0", "W:a1", "a2 b1", "a3 b2"]);
+    }
+    // Straight sets: the copy goes after it as a working set too.
+    expect(shape(copySet([exercise("c", false, [{ ...emptySet("warmup"), kg: 40 }, { ...emptySet("drop"), kg: 64 }])], "c", 1)!.exercises)).toEqual(["W40 D64 64"]);
+    // A drop set that drops from the set before it still gets another one right after it.
+    const chain = exercise("d", false, [{ ...emptySet(), kg: 80 }, { ...emptySet("drop"), kg: 64 }]);
+    expect(shape(copySet([chain], "d", 1)!.exercises)).toEqual(["80 D64 D64"]);
+  });
+
   it("ends a round only once its drop set is ticked too, so no rest comes between them", () => {
     const one = [exercise("a", false, [done(), { ...emptySet("drop") }, emptySet()])];
     expect(roundDone(one, "a", 0)).toBe(false);
