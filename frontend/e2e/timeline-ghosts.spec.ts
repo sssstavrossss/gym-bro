@@ -612,3 +612,52 @@ test("a superset with uneven sets finishes its rounds in order before it adds an
   await expect(row).toContainText("5 sets");
   await expect(bench).toContainText("5 sets");
 });
+
+test("Undo of a round added or copied keeps working after a number is picked on any exercise's new set (#437)", async ({ page }) => {
+  const workout = await benchWorkout(page);
+  const ROW = "bent-over-barbell-row";
+  // Bench and Row a superset, a set each with no numbers yet: a new set is just like the one before it.
+  await page.evaluate((row) => {
+    const key = Object.keys(localStorage).find((each) => each.startsWith("gymbro-workout:"))!;
+    const draft = JSON.parse(localStorage.getItem(key)!);
+    const set = { type: "working", kg: null, reps: null, rir: null, seconds: null, metres: null, doneAt: null };
+    draft.exercises = [{ ...draft.exercises[0], key: "bench", sets: [set] }, { key: "row", exerciseId: row, sets: [set], superset: true }];
+    localStorage.setItem(key, JSON.stringify(draft));
+  }, ROW);
+  await page.reload();
+  await page.getByRole("button", { name: /^(Open|Resume)$/ }).first().click();
+  const bench = workout.locator(`[data-set][data-exercise="${BENCH}"]`);
+  const row = workout.locator(`[data-set][data-exercise="${ROW}"]`);
+  await expect(row).toHaveCount(1);
+  const ghosts = page.locator("[data-ghosts]");
+  const panel = workout.locator("[data-set-panel]");
+  /** A number picked on a set from the dock, then the dock put away. */
+  const pick = async (set: Locator) => {
+    await set.locator("[data-cell]").nth(1).click();
+    await panel.locator('[data-fast="reps+"]').click();
+    await expect(set.locator('[data-cell$="-reps"]')).toContainText(/\d/);
+    await panel.locator("[data-dock-hide]").click();
+  };
+
+  // One more round: a set each. A number picked on Row's new set, then Undo takes the round back.
+  await hold(page, workout.locator('[data-row="run:bench"]'));
+  await ghosts.locator('[data-ghost="add-round"]').click();
+  // The heading held folded the superset: it opens as one.
+  await workout.getByRole("button", { name: /Barbell Bench Press - Medium Grip \d+ sets$/ }).click();
+  await expect(row).toHaveCount(2);
+  await pick(row.nth(1));
+  await toast(page, "Round added").getByRole("button", { name: "Undo" }).click();
+  await expect(row).toHaveCount(1);
+  await expect(bench).toHaveCount(1);
+  await expect(toast(page, "Not undone")).toHaveCount(0);
+
+  // Copy on Row's set is the whole round again: a number picked on Bench's copy, then Undo takes the round back.
+  await hold(page, workout.locator('[data-row^="set:"]').filter({ has: page.locator(`[data-set="0"][data-exercise="${ROW}"]`) }));
+  await ghosts.locator('[data-ghost="copy"]').click();
+  await expect(bench).toHaveCount(2);
+  await pick(bench.nth(1));
+  await toast(page, "Round copied").getByRole("button", { name: "Undo" }).click();
+  await expect(bench).toHaveCount(1);
+  await expect(row).toHaveCount(1);
+  await expect(toast(page, "Not undone")).toHaveCount(0);
+});
