@@ -147,6 +147,25 @@ describe("importRequests", () => {
     expect(upper.workout.sets[2].rir).toBe(1);
   });
 
+  it("sends a drop set with nothing to drop from as a working set (#454)", () => {
+    const rows = [
+      "Date,Workout Name,Duration,Exercise Name,Set Order,Weight,Reps,Distance,Seconds,Notes,Workout Notes,RPE",
+      // Bench: first a drop set, then a drop set after a warm-up, then a set and its drop set.
+      "2024-01-15 18:30:00,Push,1h,Bench Press (Barbell),D,60,10,0,0,,,",
+      "2024-01-15 18:30:00,Push,1h,Bench Press (Barbell),W,40,10,0,0,,,",
+      "2024-01-15 18:30:00,Push,1h,Bench Press (Barbell),D,60,10,0,0,,,",
+      "2024-01-15 18:30:00,Push,1h,Bench Press (Barbell),1,80,8,0,0,,,",
+      "2024-01-15 18:30:00,Push,1h,Bench Press (Barbell),D,60,10,0,0,,,",
+      // Squat: the set its drop set drops from has nothing in it, so it's left out.
+      "2024-01-15 18:30:00,Push,1h,Squat (Barbell),1,0,0,0,0,,,",
+      "2024-01-15 18:30:00,Push,1h,Squat (Barbell),D,80,10,0,0,,,",
+    ].join("\n");
+    const [push] = importRequests(read(rows), { "Bench Press (Barbell)": "bench", "Squat (Barbell)": "squat" }, "kg", "2026-11-27");
+    expect(push.workout.sets.map((set) => [set.exerciseId, set.type])).toEqual([
+      ["bench", "working"], ["bench", "warmup"], ["bench", "working"], ["bench", "working"], ["bench", "drop"], ["squat", "working"],
+    ]);
+  });
+
   it("sends a hundred at a time", () => {
     expect(batches(Array.from({ length: 250 }, (_, index) => index)).map((batch) => batch.length)).toEqual([100, 100, 50]);
   });

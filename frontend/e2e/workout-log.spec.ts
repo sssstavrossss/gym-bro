@@ -148,6 +148,44 @@ test("A workout: start it, add an exercise, tick off sets, rest, finish, and see
   await expect(page.locator("[data-workout-card]")).toBeVisible();
 });
 
+test("End saves a drop set whose set isn't ticked off as a working set, so it doesn't follow the warm-up (#454)", async ({ page }) => {
+  await page.goto("/");
+  const oid = await setup(page);
+  await page.goto("/train");
+  await page.getByRole("button", { name: "Empty workout" }).click();
+  await addToWorkout(page, "add-exercise");
+  const adding = page.getByRole("dialog", { name: "Add exercise" });
+  await adding.getByLabel("Search exercises").fill("barbell bench press");
+  await adding.getByRole("button", { name: "Add Barbell Bench Press - Medium Grip" }).click();
+  const workout = page.getByRole("dialog", { name: "Workout" });
+  const id = "barbell-bench-press-medium-grip";
+  await expect(workout.locator(`[data-set][data-exercise="${id}"]`)).toHaveCount(3);
+  // A warm-up, set 1 and its drop set.
+  await page.evaluate(() => {
+    const key = Object.keys(localStorage).find((each) => each.startsWith("gymbro-workout:"))!;
+    const draft = JSON.parse(localStorage.getItem(key)!);
+    const set = (type: string, kg: number, reps: number) => ({ type, kg, reps, rir: null, seconds: null, metres: null, doneAt: null });
+    draft.exercises[0].sets = [set("warmup", 40, 10), set("working", 80, 8), set("drop", 60, 10)];
+    localStorage.setItem(key, JSON.stringify(draft));
+  });
+  await page.reload();
+  await page.getByRole("button", { name: /^(Open|Resume)$/ }).first().click();
+  await expect(workout.locator(`[data-set][data-exercise="${id}"]`)).toHaveCount(3);
+
+  // The warm-up and the drop set ticked off, set 1 not: End leaves set 1 out.
+  await workout.getByRole("button", { name: "Warm-up set done" }).click();
+  await workout.getByRole("button", { name: "Drop set done" }).click();
+  await workout.getByRole("button", { name: /^End now/ }).click();
+  await expect(workout.getByRole("alertdialog")).toContainText("1 set isn't ticked off");
+  await workout.getByRole("alertdialog").getByRole("button", { name: "End workout" }).click();
+  await expect(page.getByRole("dialog", { name: "Workout done" })).toBeVisible();
+
+  const today = await page.evaluate(() => new Intl.DateTimeFormat("en-CA", { year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date()));
+  const [saved] = (await (await page.request.get(`/api/workouts?from=${today}&to=${today}`, { headers: headers(oid) })).json()).workouts;
+  const detail = await (await page.request.get(`/api/workouts/${saved.id}`, { headers: headers(oid) })).json();
+  expect(detail.sets.map((set: { type: string; kg: number }) => [set.type, set.kg])).toEqual([["warmup", 40], ["working", 60]]);
+});
+
 test("History: open a past workout to edit it, delete it with Undo, and log one afterwards", async ({ page }) => {
   await page.goto("/");
   const oid = await setup(page);

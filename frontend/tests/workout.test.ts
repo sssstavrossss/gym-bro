@@ -153,6 +153,17 @@ describe("totals and finishing", () => {
     expect(end.exercises[0].sets).toHaveLength(2);
   });
 
+  it("saves a drop set that only the ticked sets leave with nothing to drop from as a working set, numbers and tick kept (#454)", () => {
+    const at = now.toISOString();
+    const tick = (type: SetType, kg: number): DraftSet => ({ ...emptySet(type), kg, reps: 8, doneAt: at });
+    // The set each drop set drops from isn't ticked: one is left after a warm-up, the other first.
+    const saved = finished(workout([exercise("a", [tick("warmup", 40), emptySet(), tick("drop", 60)]), exercise("b", [emptySet(), tick("drop", 50)])]), now);
+    expect(saved.exercises.map((each) => each.sets)).toEqual([[tick("warmup", 40), tick("working", 60)], [tick("working", 50)]]);
+    // A drop set whose set is ticked too stays one.
+    const chain = finished(workout([exercise("a", [tick("working", 80), tick("drop", 60), emptySet("drop")])]), now);
+    expect(chain.exercises[0].sets.map((set) => set.type)).toEqual(["working", "drop"]);
+  });
+
   it("sends each exercise as its own block, sets in order", () => {
     const body = toRequest(workout([exercise("a", [{ ...emptySet(), kg: 80, reps: 8, doneAt: done }]), { key: "b", exerciseId: "pullups", sets: [{ ...emptySet(), reps: 10, doneAt: done }] }]), "Europe/Oslo");
     expect(body).toMatchObject({ date: "2026-11-25", timeZone: "Europe/Oslo", kind: null, status: "done" });

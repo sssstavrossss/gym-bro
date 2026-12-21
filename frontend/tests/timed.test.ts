@@ -58,6 +58,25 @@ describe("timed blocks", () => {
     expect(fewer.sets.map((set) => [set.type, !!set.doneAt])).toEqual([["warmup", false], ["working", true], ["working", true]]);
   });
 
+  it("leaves no drop set with nothing to drop from when it fits an exercise to fewer rounds (#454)", () => {
+    const drop = (reps = 5): DraftSet => ({ ...done(reps), type: "drop" });
+    // The set a ticked drop set drops from isn't ticked, so it goes: the drop set is left first, or after a warm-up.
+    expect(fitSets(exercise("a", [emptySet(), drop(), emptySet()]), 1).sets).toEqual([{ ...drop(), type: "working" }]);
+    const warm = fitSets(exercise("a", [emptySet("warmup"), emptySet(), drop(), done()]), 2);
+    expect(warm.sets.map((set) => [set.type, !!set.doneAt])).toEqual([["warmup", false], ["working", true], ["working", true]]);
+    // Its set stays, so it stays a drop set.
+    expect(fitSets(exercise("a", [done(), drop(), emptySet()]), 2).sets.map((set) => set.type)).toEqual(["working", "drop"]);
+  });
+
+  it("gives an AMRAP's next round a working set where a copy of a drop set would follow a warm-up (#454)", () => {
+    const drop: DraftSet = { ...done(6), type: "drop", kg: 15 };
+    const after = nextRoundSet(exercise("a", [{ ...done(8), kg: 20 }, drop, emptySet("warmup")]), "amrap")!;
+    expect(after.index).toBe(3);
+    expect(after.exercise.sets[3]).toMatchObject({ type: "working", kg: 15, reps: 6, doneAt: null });
+    // Right after the drop set, the copy still drops from it.
+    expect(nextRoundSet(exercise("a", [{ ...done(8), kg: 20 }, drop]), "amrap")!.exercise.sets[2]).toMatchObject({ type: "drop", kg: 15 });
+  });
+
   it("finds the next round's set, and an AMRAP runs on past its sets", () => {
     const a = exercise("a", [{ ...done(8), kg: 20 }]);
     expect(nextRoundSet(a, "for_time")).toBeNull();
