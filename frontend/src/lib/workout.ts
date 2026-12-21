@@ -560,18 +560,19 @@ export function historyLine(row: { exercises: readonly string[]; sets: number; v
 
 /**
  * Swapping an exercise for another in a workout (docs/training.md, phase 5). Sets not ticked off yet move to the new
- * exercise, empty, with their types; ticked ones stay with the old exercise, which keeps its place. With nothing
- * ticked the old one goes. With everything ticked the new one gets as many sets again. The plan target carries over.
+ * exercise, empty, with their types; ticked ones stay with the old exercise, which keeps its place. A drop set the
+ * split leaves with nothing to drop from, on either, is a working set (#452). With nothing ticked the old one goes.
+ * With everything ticked the new one gets as many sets again. The plan target carries over.
  */
 export function swapExercise(exercise: DraftExercise, exerciseId: string, newKey: string): { keep: DraftExercise | null; next: DraftExercise } {
   const ticked = exercise.sets.filter((set) => set.doneAt);
   const left = exercise.sets.filter((set) => !set.doneAt);
   const types = (left.length ? left : exercise.sets).map((set) => set.type);
   const next: DraftExercise = {
-    key: ticked.length ? newKey : exercise.key, exerciseId, sets: types.map((type) => emptySet(type)), target: exercise.target ?? null,
+    key: ticked.length ? newKey : exercise.key, exerciseId, sets: loneDropsWorking(types.map((type) => emptySet(type))), target: exercise.target ?? null,
     ...(exercise.part ? { part: exercise.part } : {}),
   };
-  return { keep: ticked.length ? { ...exercise, sets: ticked } : null, next: exercise.superset ? { ...next, superset: true } : next };
+  return { keep: ticked.length ? { ...exercise, sets: loneDropsWorking(ticked) } : null, next: exercise.superset ? { ...next, superset: true } : next };
 }
 
 /**
@@ -663,6 +664,11 @@ export function dropsFrom(sets: readonly Pick<DraftSet, "type">[], index: number
 /** Whether a drop set at `index` would have a set to drop from: one right before it that isn't a warm-up (#448). */
 export function canDropFrom(sets: readonly Pick<DraftSet, "type">[], index: number): boolean {
   return index > 0 && sets[index - 1].type !== "warmup";
+}
+
+/** The sets with each drop set that has nothing to drop from made a working set, as a copy of one is (#443, #452). */
+function loneDropsWorking(sets: readonly DraftSet[]): DraftSet[] {
+  return sets.map((set, index) => (set.type === "drop" && !canDropFrom(sets, index) ? { ...set, type: "working" } : set));
 }
 
 /**
@@ -801,10 +807,11 @@ export function addIndex(exercises: readonly Pick<DraftExercise, "part">[]): num
 
 /**
  * A workout's exercises copied to start again (Repeat): the same order, sets of the same kinds (warm-up, working,
- * drop), supersets still joined and blocks still on the clock, not started and with no score. Nothing typed or
- * ticked is copied, so each set's hints and the load suggestion come from the exercise's latest time, not the copied
- * workout's. An exercise `known` turns down is left out, and the next one joined to it starts the run in its place.
- * One with no sets given (only its id is known) gets `setsFor` sets. Plan targets, parts and rests aren't copied.
+ * drop; a drop set with nothing to drop from as a working set, #452), supersets still joined and blocks still on the
+ * clock, not started and with no score. Nothing typed or ticked is copied, so each set's hints and the load suggestion
+ * come from the exercise's latest time, not the copied workout's. An exercise `known` turns down is left out, and the
+ * next one joined to it starts the run in its place. One with no sets given (only its id is known) gets `setsFor` sets.
+ * Plan targets, parts and rests aren't copied.
  */
 export function repeatExercises(
   source: readonly RepeatExercise[],
@@ -822,7 +829,7 @@ export function repeatExercises(
     }
     if (!known(item.exerciseId)) continue;
     const sets = item.sets?.length
-      ? item.sets.map((set) => emptySet(set.type === "warmup" || set.type === "drop" ? set.type : "working"))
+      ? loneDropsWorking(item.sets.map((set) => emptySet(set.type === "warmup" || set.type === "drop" ? set.type : "working")))
       : Array.from({ length: setsFor(item.exerciseId) }, () => emptySet());
     const exercise: DraftExercise = { key: key(), exerciseId: item.exerciseId, sets };
     if (runOpen) exercise.superset = true;
