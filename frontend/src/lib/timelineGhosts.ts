@@ -24,8 +24,10 @@ export type GhostTone = "move" | "act" | "join" | "away";
 
 /** What a ghost does, as data: the sheet runs it (state/workout, the dock, the rest wheel, the picker, Swap). */
 export type GhostAction =
-  /** A new exercise list, worked out here (a move, a join, a set placed or added). */
+  /** A new exercise list, worked out here (a move, a join, a set placed). */
   | { do: "take"; exercises: DraftExercise[]; said: string }
+  /** One set put in at `at` of its exercise; Undo is told it's the new one, beside sets just like it (#442). */
+  | { do: "insert-set"; key: string; at: number; set: DraftSet; said: string }
   | { do: "copy-set"; key: string; index: number }
   | { do: "set-type"; key: string; index: number; type: SetType }
   | { do: "failure"; key: string; index: number }
@@ -234,7 +236,7 @@ class Builder {
     // A working set with no drop set after it can have one, its reps as the hint; not where the set after it is done.
     const after = exercise.sets[index + 1];
     if (this.weights(exercise) && set.type === "working" && after?.type !== "drop" && !after?.doneAt) {
-      out.push({ id: "add-drop", tone: "act", icon: "stairs", label: "Add a drop set after it", action: { do: "take", exercises: withSet(this.exercises, key, index + 1, { ...emptySet("drop"), reps: set.reps }), said: "Drop set added" }, focus: `set:${key}:${index + 1}` });
+      out.push({ id: "add-drop", tone: "act", icon: "stairs", label: "Add a drop set after it", action: { do: "insert-set", key, at: index + 1, set: { ...emptySet("drop"), reps: set.reps }, said: "Drop set added" }, focus: `set:${key}:${index + 1}` });
     }
     if (this.weights(exercise)) {
       const prev = exercise.sets[index - 1];
@@ -512,7 +514,7 @@ class Builder {
         if (tool === "warmup" && weights && !exercise.part && lastWarm != null && !exercise.sets[lastWarm + 1]?.doneAt) {
           ghost(lane, {
             id: `warmmore:${exercise.key}`, tone: "act", icon: "flame", label: "One more warm-up",
-            action: { do: "take", exercises: withSet(this.exercises, exercise.key, lastWarm + 1, emptySet("warmup")), said: "Warm-up added" }, focus: `set:${exercise.key}:${lastWarm + 1}`,
+            action: { do: "insert-set", key: exercise.key, at: lastWarm + 1, set: emptySet("warmup"), said: "Warm-up added" }, focus: `set:${exercise.key}:${lastWarm + 1}`,
           });
         }
         if (tool === "rest" && !exercise.timed && (k === 0 || !lane)) {
@@ -541,7 +543,7 @@ class Builder {
             const kg = set.kg != null ? dropKg(set.kg) : null;
             ghost(lane, {
               id: `drop:${exercise.key}:${i}`, tone: "act", icon: "stairs", slim: true, label: `Drop set of set ${labels[parentOf(exercise.sets, i)]}${kg != null ? ` · ${kg} kg` : ""}`,
-              action: { do: "take", exercises: withSet(this.exercises, exercise.key, i + 1, { ...emptySet("drop"), kg, reps: set.reps }), said: "Drop set added" },
+              action: { do: "insert-set", key: exercise.key, at: i + 1, set: { ...emptySet("drop"), kg, reps: set.reps }, said: "Drop set added" },
               focus: `set:${exercise.key}:${i + 1}`,
             });
           }
@@ -551,7 +553,7 @@ class Builder {
             const more = weights ? (like?.kg != null ? ` · ${like.kg} kg` : "") : like?.reps != null ? ` · ${like.reps}+ reps` : "";
             if (like) ghost(lane, {
               id: `addfail:${exercise.key}`, tone: "act", icon: "plus", label: `Add a set to failure${more}`,
-              action: { do: "take", exercises: withSet(this.exercises, exercise.key, exercise.sets.length, { ...emptySet("working"), kg: like.kg, reps: like.reps, rir: 0 }), said: "Set to failure added" },
+              action: { do: "insert-set", key: exercise.key, at: exercise.sets.length, set: { ...emptySet("working"), kg: like.kg, reps: like.reps, rir: 0 }, said: "Set to failure added" },
               focus: `set:${exercise.key}:${exercise.sets.length}`,
             });
           }
@@ -570,11 +572,5 @@ function placed(exercises: readonly DraftExercise[], key: string, start: number,
   unit[0].type = type;
   if (type === "warmup") unit[0].rir = null;
   exercise.sets.splice(at, 0, ...unit);
-  return next;
-}
-/** `set` put in at `at` in the exercise. */
-function withSet(exercises: readonly DraftExercise[], key: string, at: number, set: DraftSet): DraftExercise[] {
-  const next = clone(exercises);
-  next.find((each) => each.key === key)!.sets.splice(at, 0, set);
   return next;
 }

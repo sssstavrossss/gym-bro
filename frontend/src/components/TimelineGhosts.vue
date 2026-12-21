@@ -12,7 +12,7 @@ import { clock, exerciseGroups, type DraftExercise } from "../lib/workout";
 import { TOOLS } from "../lib/workoutTools";
 import type { EditedSet } from "../lib/undoKeeping";
 import {
-  addSet, addWarmups, duplicateSet, exerciseItem, removeExercise, removeSet, runRest, setEaseOff, setExercises, setSetType, setValue, toggleSuperset, undoTo,
+  addSet, addWarmups, duplicateSet, exerciseItem, insertSet, removeExercise, removeSet, runRest, setEaseOff, setExercises, setSetType, setValue, toggleSuperset, undoTo,
 } from "../state/workout";
 import { openExercise, toast } from "../ui";
 
@@ -44,6 +44,12 @@ function run(action: GhostAction): GhostAction | null {
   const said = (text: string, edited: readonly EditedSet[] = []) => toast(text, undoTo(before, edited));
   switch (action.do) {
     case "take": setExercises(clone(action.exercises)); said(action.said); return null;
+    case "insert-set": {
+      // Undo is told which set is the new one: by numbers alone it can't tell it from one just like it (#442).
+      const at = insertSet(action.key, action.at, action.set);
+      said(action.said, at == null ? [] : [{ key: action.key, index: -1, at }]);
+      return null;
+    }
     case "copy-set": {
       // A round copied is a set on each of its exercises: Undo is told where each went (#437).
       const copies = duplicateSet(action.key, action.index);
