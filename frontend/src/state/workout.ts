@@ -117,7 +117,6 @@ export function useWorkoutAccount(id: string): void {
   account = id;
   workout.active = readJson<DraftWorkout | null>(activeKey(), null);
   workout.pending = readJson<DraftWorkout[]>(pendingKey(), []);
-  keySeq = Math.max(0, ...(workout.active?.exercises ?? []).map((exercise) => Number(exercise.key.slice(1)) || 0));
   if (workout.active) for (const exercise of workout.active.exercises) void loadPrevious(exercise.exerciseId);
 }
 
@@ -213,7 +212,7 @@ export function startPlanWorkout(next: UpNext, now = new Date()): DraftWorkout {
 function planExercises(next: UpNext): DraftExercise[] {
   // A plan circuit starts joined, and on the clock when it's done for time, as an EMOM or as an AMRAP (with its minutes).
   const main: DraftExercise[] = next.workout.exercises.map((exercise, index) => ({
-    key: `e${++keySeq}`,
+    key: newKey(),
     exerciseId: exercise.exerciseId,
     sets: Array.from({ length: weekSets(exercise, next.lighter, next.week, next.stepWeeks ?? []) }, () => emptySet()),
     target: targetOf(exercise, next),
@@ -224,7 +223,7 @@ function planExercises(next: UpNext): DraftExercise[] {
   }));
   // The warm-up's moves and the cool-down's stretches are one set each, whatever the week.
   const mobility = (list: PlanExercise[] | null | undefined, part: WorkoutPart): DraftExercise[] => (list ?? []).map((exercise) => ({
-    key: `e${++keySeq}`, exerciseId: exercise.exerciseId, sets: Array.from({ length: exercise.sets }, () => emptySet()), target: targetOf(exercise, next), part,
+    key: newKey(), exerciseId: exercise.exerciseId, sets: Array.from({ length: exercise.sets }, () => emptySet()), target: targetOf(exercise, next), part,
   }));
   return [...mobility(next.workout.warmUp, "warmup"), ...main, ...mobility(next.workout.coolDown, "cooldown")];
 }
@@ -263,7 +262,7 @@ export async function logSession(
   // can compare pace (docs/training.md → The plan library → Weeks).
   const distance: DraftExercise[] = input.distance
     ? [{
-      key: `e${++keySeq}`, exerciseId: input.distance.exerciseId,
+      key: newKey(), exerciseId: input.distance.exerciseId,
       sets: [{ type: "working", kg: null, reps: null, rir: null, seconds: input.minutes * 60, metres: Math.round(input.distance.km * 1000), doneAt: times.endedAt }],
     }]
     : [];
@@ -313,7 +312,7 @@ export async function logRace(
   const logged: DraftWorkout = {
     id: race.id, date: race.day, ...times, name: race.title,
     exercises: run
-      ? [{ key: `e${++keySeq}`, exerciseId: run, sets: [{ type: "working", kg: null, reps: null, rir: null, seconds, metres: Math.round(race.km! * 1000), doneAt: times.endedAt }] }]
+      ? [{ key: newKey(), exerciseId: run, sets: [{ type: "working", kg: null, reps: null, rir: null, seconds, metres: Math.round(race.km! * 1000), doneAt: times.endedAt }] }]
       : [],
     restEndsAt: null, restFor: 0, plan, kind: "cardio", effort: null, notes: null,
   };
@@ -411,7 +410,7 @@ export async function addExercise(exerciseId: string, now = new Date()): Promise
   await loadPrevious(exerciseId);
   const last = workout.previous[exerciseId];
   const sets = Array.from({ length: startingSets(last, exerciseItem(exerciseId)?.category === "cardio") }, () => emptySet());
-  const key = `e${++keySeq}`;
+  const key = newKey();
   active.exercises.splice(addIndex(active.exercises), 0, { key, exerciseId, sets });
   save();
   return key;
@@ -462,7 +461,7 @@ async function readRepeat(source: RepeatSource): Promise<RepeatSource> {
 function repeated(source: RepeatSource["exercises"], leave: ReadonlySet<string> = new Set()): DraftExercise[] {
   const out = repeatExercises(
     source,
-    () => `e${++keySeq}`,
+    newKey,
     (id) => startingSets(workout.previous[id], exerciseItem(id)?.category === "cardio"),
     (id) => !leave.has(id) && (exercises.state !== "ready" || !!exerciseItem(id)),
   );
@@ -560,7 +559,7 @@ function rampWarmups(exercise: DraftExercise): void {
  */
 export async function addDescribed(found: DescribedWorkoutExercise[], now = new Date()): Promise<DraftExercise[]> {
   const active = editing() ?? startWorkout(now);
-  const added = describedExercises(found, () => `e${++keySeq}`, now.toISOString());
+  const added = describedExercises(found, newKey, now.toISOString());
   active.exercises.push(...added);
   // They come ticked off, so the live workout's clock starts with them.
   if (active === workout.active && added.some((exercise) => exercise.sets.some((set) => set.doneAt))) startClockOnFirstSet(active, now);
@@ -577,11 +576,20 @@ export async function swapExercise(key: string, exerciseId: string): Promise<str
   const active = editing();
   const at = active?.exercises.findIndex((exercise) => exercise.key === key) ?? -1;
   if (!active || at < 0) return null;
-  const { keep, next } = swapSets(active.exercises[at], exerciseId, `e${++keySeq}`);
+  const { keep, next } = swapSets(active.exercises[at], exerciseId, newKey());
   active.exercises.splice(at, 1, ...(keep ? [keep, next] : [next]));
   save();
   await loadPrevious(exerciseId);
   return next.key;
+}
+
+/**
+ * A key no exercise has in the workout being edited. A past one opened to edit comes keyed e1, e2, … (`fromSaved`),
+ * so the count first moves past the highest key there.
+ */
+function newKey(): string {
+  keySeq = Math.max(keySeq, ...(editing()?.exercises ?? []).map((exercise) => Number(exercise.key.slice(1)) || 0));
+  return `e${++keySeq}`;
 }
 
 /** The workout the sheet is editing: a past one when open, else the live one. */
