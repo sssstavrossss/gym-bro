@@ -326,23 +326,28 @@ public sealed class WorkoutEndpointTests(ApiFactory factory)
         string squat = "barbell-squat", bench = "barbell-bench-press-medium-grip";
         var put = await client.PutAsJsonAsync($"/api/workouts/{id}", Workout(Today, "Legs",
             Set(squat, 40, 10, "warmup"), Set(squat, 100, 5), Set(squat, 80, 8), Set(bench, 60, 10, block: 1), Set(bench, 50, 10, block: 1),
-            Set("pullups", null, 8, block: 2), Set("dips-triceps-version", null, 12, block: 2)));
+            Set("pullups", null, 8, block: 2), Set("dips-triceps-version", null, 12, block: 2), Set("dips-triceps-version", null, 10, block: 3)));
         Assert.Equal(HttpStatusCode.Created, put.StatusCode);
+        var other = Guid.NewGuid();
+        Assert.Equal(HttpStatusCode.Created, (await client.PutAsJsonAsync($"/api/workouts/{other}", Workout(Today.AddDays(-1), "Push", Set(bench, 70, 6)))).StatusCode);
 
         // As saves could store them before #458: a drop set after a warm-up, then one after it, first in its exercise
-        // and block, after the set it drops from, and in a superset after the other exercise's set.
+        // and block, after the set it drops from, in a superset after the other exercise's set, the same exercise in
+        // the next block, and first in its workout.
         await using (var scope = factory.Services.CreateAsyncScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            int[] drops = [1, 2, 3, 4, 6];
-            await db.WorkoutSets.Where(set => set.SessionId == id && drops.Contains(set.Position))
+            int[] drops = [1, 2, 3, 4, 6, 7];
+            await db.WorkoutSets.Where(set => (set.SessionId == id && drops.Contains(set.Position)) || set.SessionId == other)
                 .ExecuteUpdateAsync(update => update.SetProperty(set => set.Type, SetTypes.Drop));
             await db.Database.ExecuteSqlRawAsync(WorkingLoneDrops.Sql);
         }
 
         using var json = JsonDocument.Parse(await client.GetStringAsync($"/api/workouts/{id}"));
         var sets = json.RootElement.GetProperty("sets").EnumerateArray().Select(set => (set.GetProperty("type").GetString(), set.GetProperty("reps").GetInt32())).ToArray();
-        Assert.Equal([("warmup", 10), ("working", 5), ("drop", 8), ("working", 10), ("drop", 10), ("working", 8), ("working", 12)], sets);
+        Assert.Equal([("warmup", 10), ("working", 5), ("drop", 8), ("working", 10), ("drop", 10), ("working", 8), ("working", 12), ("working", 10)], sets);
+        using var first = JsonDocument.Parse(await client.GetStringAsync($"/api/workouts/{other}"));
+        Assert.Equal("working", first.RootElement.GetProperty("sets")[0].GetProperty("type").GetString());
     }
 
     [Fact]
