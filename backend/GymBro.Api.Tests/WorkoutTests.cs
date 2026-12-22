@@ -56,6 +56,27 @@ public sealed class WorkoutRulesTests
     }
 
     [Fact]
+    public void A_drop_set_with_nothing_to_drop_from_is_saved_as_a_working_set_numbers_and_tick_kept()
+    {
+        var done = new DateTimeOffset(2026, 11, 25, 18, 0, 0, TimeSpan.Zero);
+        WorkoutSetRequest Set(string type, string exercise = "barbell-squat", int block = 0) =>
+            new() { ExerciseId = exercise, Block = block, Type = type, Kg = 60, Reps = 10, DoneAt = done };
+        string[] Types(params WorkoutSetRequest[] sets) => [.. Check(Request(sets)).Draft!.Sets.Select(set => set.Type)];
+
+        // First, right after a warm-up, after another exercise's set, or in another block: nothing to drop from (#458).
+        Assert.Equal(["working"], Types(Set("drop")));
+        Assert.Equal(["warmup", "working"], Types(Set("warmup"), Set("drop")));
+        Assert.Equal(["working", "working"], Types(Set("working", "pullups"), Set("drop")));
+        Assert.Equal(["working", "working"], Types(Set("working"), Set("drop", block: 1)));
+        // After a set of its own, or after a drop set, it drops from it.
+        Assert.Equal(["working", "drop", "drop"], Types(Set("working"), Set("drop"), Set("drop")));
+        Assert.Equal(["working", "drop"], Types(Set("drop"), Set("drop")));
+
+        var set = Assert.Single(Check(Request(Set("drop"))).Draft!.Sets);
+        Assert.Equal(new SetDraft("barbell-squat", 0, SetTypes.Working, 10, 60, null, null, null, null, done), set);
+    }
+
+    [Fact]
     public void Dates_stop_at_the_persons_today()
     {
         Assert.Equal(WorkoutRules.NeedsDate, Check(new WorkoutRequest()).Error);
@@ -277,6 +298,21 @@ public sealed class WorkoutEndpointTests(ApiFactory factory)
 
         var zone = await client.PutAsJsonAsync($"/api/workouts/{Guid.NewGuid()}", new { date = Today, timeZone = "Nowhere/Else" });
         Assert.Equal(HttpStatusCode.BadRequest, zone.StatusCode);
+    }
+
+    [Fact]
+    public async Task A_drop_set_with_nothing_to_drop_from_is_stored_as_a_working_set()
+    {
+        var client = factory.AsUser(TestData.NewUser("workout-lone-drop"));
+        var id = Guid.NewGuid();
+        var bench = "barbell-bench-press-medium-grip";
+        var put = await client.PutAsJsonAsync($"/api/workouts/{id}", Workout(Today, "Push", Set(bench, 40, 10, "warmup"), Set(bench, 60, 10, "drop"), Set(bench, 50, 8, "drop")));
+        Assert.Equal(HttpStatusCode.Created, put.StatusCode);
+
+        using var json = JsonDocument.Parse(await client.GetStringAsync($"/api/workouts/{id}"));
+        var sets = json.RootElement.GetProperty("sets").EnumerateArray().Select(set => (set.GetProperty("type").GetString(), set.GetProperty("kg").GetDecimal())).ToArray();
+        // The first drop set follows a warm-up, so it's a working set (#458); the second drops from it.
+        Assert.Equal([("warmup", 40m), ("working", 60m), ("drop", 50m)], sets);
     }
 
     [Fact]
