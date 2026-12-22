@@ -314,8 +314,14 @@ public static class WorkoutRules
                 return (null, OutOfRange);
             }
 
+            var exerciseId = set.ExerciseId.Trim();
+            if (type == SetTypes.Drop && !DropsFrom(sets.LastOrDefault(), exerciseId, set.Block))
+            {
+                type = SetTypes.Working;
+            }
+
             sets.Add(new SetDraft(
-                set.ExerciseId.Trim(),
+                exerciseId,
                 set.Block,
                 type,
                 set.Reps,
@@ -356,6 +362,13 @@ public static class WorkoutRules
 
     /// <summary>How many sets the ticked-off ones count for (<see cref="Worth"/>).</summary>
     public static decimal SetCount(IEnumerable<Data.WorkoutSet> sets) => sets.Where(Counts).Sum(set => Worth(set.Type));
+
+    /// <summary>
+    /// Whether a drop set has a set to drop from: the set before it, of the same exercise and block and not a warm-up.
+    /// One with none is saved as a working set (#458), as the app saves it (lib/workout.ts canDropFrom).
+    /// </summary>
+    private static bool DropsFrom(SetDraft? before, string exerciseId, int block) =>
+        before is { Type: not SetTypes.Warmup } && before.ExerciseId == exerciseId && before.Block == block;
 
     private static string? Clean(string? text) => string.IsNullOrWhiteSpace(text) ? null : text.Trim();
 
