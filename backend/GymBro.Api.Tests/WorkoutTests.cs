@@ -2,9 +2,12 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using GymBro.Api.Data;
+using GymBro.Api.Data.Migrations;
 using GymBro.Api.Endpoints;
 using GymBro.Api.Logging;
 using GymBro.Api.Training;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace GymBro.Api.Tests;
 
@@ -313,6 +316,33 @@ public sealed class WorkoutEndpointTests(ApiFactory factory)
         var sets = json.RootElement.GetProperty("sets").EnumerateArray().Select(set => (set.GetProperty("type").GetString(), set.GetProperty("kg").GetDecimal())).ToArray();
         // The first drop set follows a warm-up, so it's a working set (#458); the second drops from it.
         Assert.Equal([("warmup", 40m), ("working", 60m), ("drop", 50m)], sets);
+    }
+
+    [Fact]
+    public async Task Drop_sets_stored_before_458_with_nothing_to_drop_from_become_working_sets()
+    {
+        var client = factory.AsUser(TestData.NewUser("workout-stored-lone-drop"));
+        var id = Guid.NewGuid();
+        string squat = "barbell-squat", bench = "barbell-bench-press-medium-grip";
+        var put = await client.PutAsJsonAsync($"/api/workouts/{id}", Workout(Today, "Legs",
+            Set(squat, 40, 10, "warmup"), Set(squat, 100, 5), Set(squat, 80, 8), Set(bench, 60, 10, block: 1), Set(bench, 50, 10, block: 1),
+            Set("pullups", null, 8, block: 2), Set("dips-triceps-version", null, 12, block: 2)));
+        Assert.Equal(HttpStatusCode.Created, put.StatusCode);
+
+        // As saves could store them before #458: a drop set after a warm-up, then one after it, first in its exercise
+        // and block, after the set it drops from, and in a superset after the other exercise's set.
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            int[] drops = [1, 2, 3, 4, 6];
+            await db.WorkoutSets.Where(set => set.SessionId == id && drops.Contains(set.Position))
+                .ExecuteUpdateAsync(update => update.SetProperty(set => set.Type, SetTypes.Drop));
+            await db.Database.ExecuteSqlRawAsync(WorkingLoneDrops.Sql);
+        }
+
+        using var json = JsonDocument.Parse(await client.GetStringAsync($"/api/workouts/{id}"));
+        var sets = json.RootElement.GetProperty("sets").EnumerateArray().Select(set => (set.GetProperty("type").GetString(), set.GetProperty("reps").GetInt32())).ToArray();
+        Assert.Equal([("warmup", 10), ("working", 5), ("drop", 8), ("working", 10), ("drop", 10), ("working", 8), ("working", 12)], sets);
     }
 
     [Fact]
