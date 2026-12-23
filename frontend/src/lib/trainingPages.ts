@@ -8,6 +8,7 @@ import { addDays, dayMonth, diffDays } from "./dates";
 import { muscleLabel } from "./exercises";
 import { formatDecimal, signed } from "./format";
 import { awayText } from "./progression";
+import { fitStrength } from "./strengthFit";
 import { kgText, weekBars, weekValue, weekWords, type CardDay, type WeekBar, type WeekPage } from "./trainingCard";
 import { NUMBERS, weekStart, type TrainingNumbers } from "./trainingNumbers";
 
@@ -16,19 +17,20 @@ import { NUMBERS, weekStart, type TrainingNumbers } from "./trainingNumbers";
 /** Each lift's muscles, as the API sends them. */
 export type LiftMuscles = NonNullable<TrainingNumbersResponse["muscles"]>;
 
-/** The lifts Strength counts: those done at least `minWorkouts` times. */
+/** The lifts Strength counts: those done often enough to be on its line (`fit.fromTime`). */
 export function countedLifts(answer: Pick<TrainingNumbersResponse, "lifts">, numbers: TrainingNumbers = NUMBERS): string[] {
-  return answer.lifts.filter((lift) => lift.points.length >= numbers.card.strength.minWorkouts).map((lift) => lift.exerciseId);
+  return answer.lifts.filter((lift) => lift.points.length >= numbers.card.strength.fit.fromTime).map((lift) => lift.exerciseId);
 }
 
 /**
  * Each lift's weight in a muscle's line: 1 where the muscle is a main one, `helping` where the lift helps it. For all
- * muscles (`muscle` null) every lift weighs 1. Only `lifts` (the counted ones) are in it.
+ * muscles (`muscle` null) a compound lift weighs 1 and an isolation one `isolation`. Only `lifts` (the counted ones)
+ * are in it.
  */
 export function liftWeights(muscle: string | null, lifts: readonly string[], muscles: LiftMuscles, numbers: TrainingNumbers = NUMBERS): Record<string, number> {
   const weights: Record<string, number> = {};
   for (const id of lifts) {
-    if (muscle == null) weights[id] = 1;
+    if (muscle == null) weights[id] = muscles[id]?.isolation ? numbers.card.strength.isolation : 1;
     else if (muscles[id]?.main.includes(muscle)) weights[id] = 1;
     else if (muscles[id]?.helping.includes(muscle)) weights[id] = numbers.card.strength.helping;
   }
@@ -57,44 +59,29 @@ export function liftBests(days: readonly CardDay[]): Map<string, { value: number
 }
 
 /**
- * Strength as % of your best on each day: each lift's value against its best, averaged by `weights`. A lift's value
- * is its best est. max in the `bestOfDays` up to its last day, so a light day doesn't dip the line; it counts until
- * it's `staleAfterDays` old, so a lift you've stopped doing drops out. A day gets a value when one of the lifts was
- * done on it. Work it out over the whole history and slice the window from it: a day reads the same wherever the
+ * Strength on each day as % of its highest day, read from the lifts in `weights` all at once (lib/strengthFit.ts), so a
+ * lift starting or stopping doesn't move the line. Null on a day none of them was done, or before their 4th time
+ * (`fit.fromTime`). Give it the whole history and slice the window from it: a day then reads the same wherever the
  * window sits.
  */
-export function strengthSeries(
-  days: readonly CardDay[],
-  weights: Record<string, number>,
-  bests: ReadonlyMap<string, { value: number }>,
-  numbers: TrainingNumbers = NUMBERS,
-): SeriesDay[] {
-  const cfg = numbers.card.strength;
-  const recent = new Map<string, { date: string; value: number }[]>();
-  const held = new Map<string, { value: number; date: string }>();
-  const ids = Object.keys(weights).filter((id) => bests.has(id));
-  return days.map(({ date, lifts }) => {
-    let done = false;
-    for (const id of ids) {
-      const point = lifts[id];
-      if (!point) continue;
-      done = true;
-      const list = (recent.get(id) ?? []).filter((row) => diffDays(date, row.date) < cfg.bestOfDays);
-      list.push({ date, value: point.value });
-      recent.set(id, list);
-      held.set(id, { value: Math.max(...list.map((row) => row.value)), date });
-    }
-    if (!done) return { date, value: null };
-    let sum = 0;
-    let weight = 0;
-    for (const id of ids) {
-      const now = held.get(id);
-      if (!now || diffDays(date, now.date) > numbers.card.staleAfterDays) continue;
-      sum += (now.value / bests.get(id)!.value) * weights[id];
-      weight += weights[id];
-    }
-    return { date, value: weight ? (sum / weight) * 100 : null };
+export function strengthSeries(days: readonly CardDay[], weights: Record<string, number>, numbers: TrainingNumbers = NUMBERS): SeriesDay[] {
+  const line = fitStrength(days, weights, numbers.card.strength.fit);
+  const top = Math.max(...line.map((value) => value ?? 0));
+  return days.map(({ date }, i) => {
+    const value = line[i];
+    return { date, value: value == null ? null : (value / top) * 100 };
   });
+}
+
+/** A history's lines by their weights, each worked out once: the map, the groups and a picked muscle share them. */
+export function strengthLines(days: readonly CardDay[], numbers: TrainingNumbers = NUMBERS): (weights: Record<string, number>) => SeriesDay[] {
+  const lines = new Map<string, SeriesDay[]>();
+  return (weights) => {
+    const key = JSON.stringify(weights);
+    const line = lines.get(key) ?? strengthSeries(days, weights, numbers);
+    lines.set(key, line);
+    return line;
+  };
 }
 
 export const lastValue = (series: readonly SeriesDay[]) => [...series].reverse().find((day) => day.value != null) ?? null;
@@ -115,21 +102,18 @@ export function toneOf(value: number | null, numbers: TrainingNumbers = NUMBERS)
 
 /**
  * Each muscle's % of best now, for the map: its line's last value, or null when it has none or its last is older than
- * `staleAfterDays`.
+ * `staleAfterDays`. `lineOf` is the history's (`strengthLines`).
  */
 export function muscleShares(
-  days: readonly CardDay[],
+  lineOf: (weights: Record<string, number>) => readonly SeriesDay[],
   muscleIds: readonly string[],
   lifts: readonly string[],
   muscles: LiftMuscles,
-  bests: ReadonlyMap<string, { value: number }>,
   today: string,
   numbers: TrainingNumbers = NUMBERS,
 ): Record<string, number | null> {
   return Object.fromEntries(muscleIds.map((muscle) => {
-    const weights = liftWeights(muscle, lifts, muscles, numbers);
-    if (!Object.keys(weights).length) return [muscle, null];
-    const last = lastValue(strengthSeries(days, weights, bests, numbers));
+    const last = lastValue(lineOf(liftWeights(muscle, lifts, muscles, numbers)));
     return [muscle, last && diffDays(today, last.date) <= numbers.card.staleAfterDays ? last.value : null];
   }));
 }

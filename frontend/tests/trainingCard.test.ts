@@ -78,9 +78,9 @@ describe("training numbers card", () => {
     expect(TRAINING_PAGES.filter((page) => hasData(page, full))).toEqual(["strength", "week"]);
     const bare = answer({ lifts: [], relative: [], vo2: [], weeks: [week("2026-11-02", { workouts: 1 })] });
     expect(TRAINING_PAGES.filter((page) => hasData(page, bare))).toEqual(["week"]);
-    // Strength needs a lift done twice.
+    // Strength shows from the first lift, to say when its line starts; a run on its own isn't one.
     const once = answer({ lifts: [answer().lifts[2]], vo2: [] });
-    expect(TRAINING_PAGES.filter((page) => hasData(page, once))).toEqual(["week"]);
+    expect(TRAINING_PAGES.filter((page) => hasData(page, once))).toEqual(["strength", "week"]);
   });
 
   it("draws a line page's strip as one carried line, and a week's as a bar a week", () => {

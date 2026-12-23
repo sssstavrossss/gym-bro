@@ -3,6 +3,7 @@
 // changes there without a change to the rules. Functions take them as a last argument, so tests can pass others.
 import json from "../../../shared/training-numbers.json";
 import type { ExerciseMeasure } from "./exercises";
+import type { FitSettings } from "./strengthFit";
 
 /** The kinds of record an exercise can keep. Which ones it keeps comes from what it measures (`records`). */
 export type RecordKind =
@@ -101,10 +102,10 @@ export interface TrainingNumbers {
     strength: {
       /** A lift's weight in a muscle it helps (a main muscle's lift weighs 1). */
       helping: number;
-      /** A lift counts once it's been done this many times. */
-      minWorkouts: number;
-      /** A lift's value on a day is its best est. max in this many days up to it, so a light day doesn't dip the line. */
-      bestOfDays: number;
+      /** An isolation lift's weight in the line for all muscles (a compound one weighs 1). */
+      isolation: number;
+      /** How the line is read from the lifts (lib/strengthFit.ts). */
+      fit: FitSettings;
       /** The body map's shades: % of best at or over each is a step darker. */
       tones: number[];
       /** At or over this % reads as at your best. */
