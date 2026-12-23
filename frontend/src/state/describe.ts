@@ -280,6 +280,7 @@ export async function addChosen(input: { localDate: string; timeZone: string; ti
         foodId: row.food.id,
         amount: row.amount,
         unit: row.unit,
+        icon: row.food.icon,
       });
       if (!result.ok) {
         const done = new Set(logged.map((item) => item.key));

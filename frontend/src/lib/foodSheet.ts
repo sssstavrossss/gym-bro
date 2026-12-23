@@ -25,6 +25,7 @@ export interface RecentAddInput {
   timeZone: string;
   pickedTime: string | null;
   idempotencyKey: string;
+  icon?: string;
 }
 
 export interface RecentAddBody {
@@ -40,6 +41,7 @@ export interface RecentAddBody {
   foodId: string;
   amount: number;
   unit: string;
+  icon?: string;
 }
 
 export type RecentAddResult =
@@ -85,6 +87,7 @@ export function recentAddBody(input: RecentAddInput): RecentAddResult {
       foodId: input.foodId,
       amount: input.amount,
       unit: input.unit,
+      icon: input.icon,
     },
   };
 }

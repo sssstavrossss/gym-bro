@@ -61,6 +61,8 @@ export interface LogEntry {
   foodId: string | null;
   groupId: string | null;
   idempotencyKey: string;
+  /** The food's kind (lib/foodIcons). Missing on rows kept from before icons. */
+  icon?: string;
   /** Not on the server yet ("waiting"), or refused by it ("failed", with the reason in queuedNote). */
   queued?: QueueMark;
   queuedNote?: string;
@@ -80,6 +82,8 @@ export interface NewEntry {
   foodId?: string;
   amount?: number;
   unit?: string;
+  /** The food's, so a row the phone makes itself shows it. Not sent: the server picks its own. */
+  icon?: string;
 }
 
 export interface QuickValues {
@@ -152,6 +156,7 @@ function fromResponse(row: LogEntryResponse): LogEntry {
     foodId: row.foodId,
     groupId: row.groupId,
     idempotencyKey: row.idempotencyKey,
+    icon: row.icon,
   };
 }
 
@@ -494,6 +499,7 @@ function localEntry(input: NewEntry, time: string): LogEntry {
     foodId: input.foodId ?? null,
     groupId: null,
     idempotencyKey: input.idempotencyKey,
+    icon: food ? input.icon : undefined,
     queued: "waiting",
   };
 }
@@ -658,6 +664,7 @@ function resendAsQuickAdd(entry: LogEntry, values: QuickValues): SaveResult {
     grams: null,
     source: "quick",
     foodId: null,
+    icon: undefined,
     queued: "waiting",
     queuedNote: undefined,
   };
