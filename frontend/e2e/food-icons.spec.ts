@@ -73,6 +73,8 @@ async function openAdd(page: Page) {
   await page.getByRole("dialog", { name: "Add" }).getByRole("button", { name: "Search", exact: true }).click();
   const sheet = page.getByRole("dialog", { name: "Add food" });
   await sheet.getByRole("searchbox", { name: "Search foods" }).blur();
+  // The sheet slides up from under the screen: a tap before it is in place can land beside its button.
+  await expect(sheet.getByRole("group", { name: "Show" })).toBeInViewport({ ratio: 1 });
   return sheet;
 }
 
