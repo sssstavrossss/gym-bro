@@ -1676,8 +1676,10 @@ async function deleteEdited() {
 .field input::-webkit-search-cancel-button { display: none; }
 .list { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
 .body { flex: 1 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: var(--space-m); }
-.rrow { flex: none; min-height: 56px; width: 100%; gap: var(--space-m); padding: var(--space-s) 0; border-bottom: 1px solid var(--color-border); text-align: left; background: transparent; }
-.list.compact .rrow { min-height: 40px; padding: var(--space-2xs) 0; gap: var(--space-s); }
+.rrow { --rowgap: var(--space-m); flex: none; min-height: 56px; width: 100%; gap: var(--rowgap); padding: var(--space-s) 0; border-bottom: 1px solid var(--color-border); text-align: left; background: transparent; }
+/* The buttons' 44px hits touch; their faces still stand apart, and the text gets the room. */
+.rrow .cbtn { margin-left: calc(-1 * var(--rowgap)); }
+.list.compact .rrow { --rowgap: var(--space-s); min-height: 40px; padding: var(--space-2xs) 0; }
 .list.compact .rtext { min-height: 0; }
 .rrow.hl { background: var(--color-surface-2); border-radius: var(--radius-m); }
 .rtext { gap: var(--space-2xs); min-width: 0; align-items: flex-start; }
