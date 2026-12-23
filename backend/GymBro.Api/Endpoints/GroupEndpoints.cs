@@ -343,7 +343,7 @@ public static class GroupEndpoints
         var payload = new GroupLogResponse(
             draft.LocalDate,
             time.ToString("HH:mm"),
-            ordered.Select(LogEntryEndpoints.ToResponse).ToList(),
+            await LogEntryEndpoints.Responses(db, userId, ordered, cancellationToken),
             skipped,
             GroupRules.JoinNotices(skipped.Select(row => row.Notice)));
         return created.Count > 0
