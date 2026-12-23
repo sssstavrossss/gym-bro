@@ -29,7 +29,7 @@ import {
 } from "../lib/trainingCard";
 import { NUMBERS, weekStart } from "../lib/trainingNumbers";
 import {
-  countedLifts, groupWeights, heatOf, lastTrained, liftBests, liftRows, liftWeights, muscleGrid, muscleShares, PHASE_NAMES, phaseRow, phaseRuns,
+  countedLifts, groupWeights, heatOf, lastTrained, liftBests, liftGone, liftRows, liftWeights, muscleGrid, muscleShares, PHASE_NAMES, phaseRow, phaseRuns,
   share, shownWeek, strengthLines, strengthSummary, TILE_LABELS, tileBars, toneOf, usualWeeks, weekPeriod, weekTiles, windowChange,
   type Tile, type Tone,
 } from "../lib/trainingPages";
@@ -245,6 +245,7 @@ const summary = computed(() => strengthSummary({
   today: today.value,
   gap: folded.value.folds.at(-1) ?? null,
 }));
+const gone = computed(() => (data.value ? liftGone(data.value, weights.value, liftMuscles.value, today.value) : null));
 const groups = computed(() => {
   const change = (muscles: readonly string[]) => windowChange(lineOf.value(groupWeights(muscles, counted.value, liftMuscles.value))
     .filter((day) => day.date >= first.value && day.date <= last.value));
@@ -430,7 +431,8 @@ onBeforeUnmount(() => {
           <span class="big tnum" data-num>{{ summary.now == null ? "–" : share(summary.now) }}</span>
           <span class="t-capn c2">of your best{{ summary.best ? ` (${summary.best})` : "" }}</span>
           <span class="t-capn tnum chg">{{ summary.now == null ? "" : `${summary.change >= 0 ? "▲" : "▼"} ${formatDecimal(Math.abs(summary.change), 1)}% in these dates` }}</span>
-          <span class="t-capn c2 note">{{ summary.note }}</span>
+          <span v-if="gone" class="t-capn c2 note" data-strength-without><span class="ell">Without {{ names[gone.id] }}</span> <span>since {{ dayMonth(gone.since) }}</span></span>
+          <span v-else class="t-capn c2 note">{{ summary.note }}</span>
           <!-- The key says what the colours mean: the shades to your best, or the picked muscle against the rest. -->
           <span v-if="!picked" class="key row" aria-hidden="true" data-map-key="shades">
             <i class="t1" /><i class="t2" /><i class="t3" /><i class="t4" />
@@ -566,8 +568,9 @@ onBeforeUnmount(() => {
 .who { min-height: 1.3em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .big { font-size: 2rem; line-height: 1.1; font-weight: 650; }
 .chg { min-height: 1.3em; color: var(--color-hit); }
-/* Two lines kept, so a note that's shorter or none doesn't move the key. */
+/* Two lines kept, so a note that's shorter or none doesn't move the key. A lift's name keeps to the first. */
 .note { min-height: 2.6em; }
+.note > span { display: block; }
 .key { gap: 3px; align-items: center; margin-top: var(--space-2xs); }
 .key i { width: 14px; height: 8px; border-radius: 2px; display: block; }
 .key span { margin-left: 4px; }

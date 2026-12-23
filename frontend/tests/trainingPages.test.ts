@@ -4,7 +4,7 @@ import { addDays } from "../src/lib/dates";
 import { cardDays, type CardDay } from "../src/lib/trainingCard";
 import { NUMBERS } from "../src/lib/trainingNumbers";
 import {
-  countedLifts, groupWeights, heatOf, lastTrained, liftBests, liftRows, liftWeights, muscleGrid, muscleShares, phaseRow, phaseRuns, rowName,
+  countedLifts, groupWeights, heatOf, lastTrained, liftBests, liftGone, liftRows, liftWeights, muscleGrid, muscleShares, phaseRow, phaseRuns, rowName,
   strengthLines, strengthSeries, strengthSummary, tileBars, tileValue, toneOf, usualWeeks, weekPeriod, weekTiles, windowChange,
 } from "../src/lib/trainingPages";
 
@@ -114,6 +114,26 @@ describe("Strength", () => {
     // 8 weeks after the last squat it still shows; a day later it doesn't.
     expect(shares("2026-04-13").quadriceps).toBe(100);
     expect(shares("2026-04-14").quadriceps).toBeNull();
+  });
+
+  it("names the big lift a line goes on without", () => {
+    const muscles = { ...MUSCLES, extensions: { main: ["quadriceps"], helping: [], isolation: true }, lunge: { main: ["quadriceps"], helping: [] } };
+    const squats = weekly("squat", [100, 100, 100, 100, 100, 100]); // the last on 9 February
+    const since = { id: "squat", since: "2026-02-09" };
+    const gone = (rows: TrainingNumbersResponse["lifts"], weights: Record<string, number>, today: string) => liftGone(answer(rows), weights, muscles, today);
+    const extensions = weekly("extensions", [60, 60, 60, 60, 60], 5); // to 9 March
+    const quads = { squat: 1, extensions: 1 };
+    expect(gone([squats, extensions], quads, "2026-03-10")).toEqual(since);
+    // 28 days isn't over them.
+    expect(gone([squats, extensions], quads, "2026-03-09")).toBeNull();
+    // Nothing else went on either: that's a break, not a lift gone.
+    expect(gone([squats, extensions], quads, "2026-06-01")).toBeNull();
+    expect(gone([squats], { squat: 1 }, "2026-03-10")).toBeNull();
+    // The most done compound one still goes on, whatever happened to the others.
+    expect(gone([weekly("lunge", [40, 40, 40, 40, 40, 40, 40, 40, 40, 40]), squats], { lunge: 1, squat: 1 }, "2026-03-10")).toBeNull();
+    // A lift that only helps, or an isolation one, is no big lift to miss.
+    expect(gone([squats, weekly("press", [50, 50, 50, 50], 6)], { squat: 0.5, press: 1 }, "2026-03-10")).toBeNull();
+    expect(gone([weekly("extensions", [60, 60, 60, 60, 60, 60]), weekly("lunge", [40, 40, 40, 40], 6)], { extensions: 1, lunge: 1 }, "2026-03-10")).toBeNull();
   });
 
   it("sums up a picked muscle's week, or when it was last trained", () => {
