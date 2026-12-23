@@ -1,4 +1,4 @@
-import { onScopeDispose, ref, watch } from "vue";
+import { computed, onScopeDispose, ref, watch } from "vue";
 import { getNameIcons } from "../api";
 
 export const ICON_LOOKUP_MS = 300;
@@ -16,10 +16,15 @@ export interface StoredIcon {
  * the server as it is typed. The last name asked wins; without an answer the last one stays.
  */
 export function useIconPick(kind: "food" | "recipe", name: () => string) {
-  const pick = ref<string | null>(null);
+  const saved = ref<string | null>(null);
+  /** Undefined until something is chosen here. */
+  const chosen = ref<string | null>();
+  const pick = computed({
+    get: () => (chosen.value === undefined ? saved.value : chosen.value),
+    set: (key: string | null) => { chosen.value = key; },
+  });
   /** Null until known: a new row, or a stored pick whose name hasn't been answered for yet. */
   const auto = ref<string | null>(null);
-  let saved: string | null = null;
   let asked = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -41,14 +46,14 @@ export function useIconPick(kind: "food" | "recipe", name: () => string) {
 
   /** Takes a saved food or recipe, or nothing for a new one. */
   function reset(stored?: StoredIcon) {
-    saved = stored?.iconPick ?? null;
-    pick.value = saved;
-    auto.value = (saved === null && stored?.icon) || null;
+    saved.value = stored?.iconPick ?? null;
+    chosen.value = undefined;
+    auto.value = (saved.value === null && stored?.icon) || null;
   }
 
-  /** The write's `icon`: nothing while the pick is as it was saved. */
+  /** The write's `icon`: what was chosen here, even when it matches `saved`, which offline can be an old copy. */
   function write(): { icon?: string } {
-    return pick.value === saved ? {} : { icon: pick.value ?? "auto" };
+    return chosen.value === undefined ? {} : { icon: chosen.value ?? "auto" };
   }
 
   return { pick, auto, reset, write };

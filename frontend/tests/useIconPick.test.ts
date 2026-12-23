@@ -72,12 +72,26 @@ describe("the editor's icon", () => {
     expect(icon.write()).toEqual({ icon: "auto" });
   });
 
-  it("starts an unpicked food on its own icon, and leaves it out when picked and dropped again", () => {
+  it("starts an unpicked food on its own icon", () => {
     const { icon } = setup();
     icon.reset({ icon: "fish", iconPick: null });
     expect(icon.auto.value).toBe("fish");
-    icon.pick.value = "egg";
+    expect(icon.write()).toEqual({});
+  });
+
+  it("writes From the name when it is chosen, though the food opened from an old copy with no pick", () => {
+    const { icon } = setup();
+    icon.reset({ icon: "fish", iconPick: null });
     icon.pick.value = null;
+    expect(icon.write()).toEqual({ icon: "auto" });
+  });
+
+  it("forgets what was chosen when the next recipe opens", () => {
+    const { icon } = setup("recipe");
+    icon.reset({ icon: "dish", iconPick: null });
+    icon.pick.value = "egg";
+    icon.reset({ icon: "bread", iconPick: "bread" });
+    expect(icon.pick.value).toBe("bread");
     expect(icon.write()).toEqual({});
   });
 });
