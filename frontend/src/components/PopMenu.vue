@@ -48,6 +48,8 @@ async function place(anchor: Element) {
   const vh = window.innerHeight;
   const top = box.bottom + GAP + h <= vh - PAD ? box.bottom + GAP : box.top - GAP - h >= PAD ? box.top - GAP - h : Math.max(PAD, vh - PAD - h);
   style.value = { ...style.value, top: `${top}px`, visibility: "visible" };
+  // A hidden element takes no focus, so wait until it shows.
+  await nextTick();
   menu.querySelector<HTMLElement>("[data-menu-item]:not(:disabled)")?.focus({ preventScroll: true });
 }
 
