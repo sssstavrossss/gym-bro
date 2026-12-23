@@ -104,6 +104,7 @@ Sign-in settings are not baked into the JavaScript bundle. The API reads them fr
 | `POST` `/GET` `/PUT` `/DELETE` | `/api/foods` | bearer | Custom foods. Private to the owner. Nutrients are per 100 g/ml, or per serving with no gram weight. Labels over 80 characters are 400. |
 | `GET` | `/api/foods/barcode/{code}` | bearer | `{ code, status, food }` for a scanned or typed barcode. `status` is `found`, `not_found`, `rate_limited` or `unavailable`; a miss is still 200. Spaces and dashes are dropped; anything but 8 to 14 digits is 400. See *Barcode scanning*. |
 | `POST` | `/api/foods/label` | bearer | `{ photo: { mediaType, data } }`: Claude reads the nutrition table in a label photo and returns the values to fill New food (`name, brand, basis, servingName, servingGrams, kcal, protein, fat, carbs, saturatedFat, sugars, fiber, salt, left`). Nothing is saved but a usage row, which counts toward Describe's daily limit. 404 without an Anthropic key, 422 when no table can be read, 429 at the limit, 503 when Claude can't be reached. See *New food from a label photo*. |
+| `GET` | `/api/foods/icon?name=` | bearer | `{ food, recipe }`: the icon the name alone gives a food and a recipe, for the editors while the name is typed. A blank name is `other` and `dish`. See *Food icons*. |
 | `GET` | `/api/foods/mine` | bearer | The caller's custom foods that are not retired, by name. At most 500. |
 | `GET` | `/api/foods/{id}` | bearer | One catalogue food or one of the caller's own foods, with the caller's servings. An Open Food Facts row that is due for a refresh is fetched again first. Another person's food is 404. |
 | `POST` | `/api/foods/{id}/basis` | bearer | `{ "basis": "g" }` or `"ml"`. Stores this person's reading of an `unconfirmed` Kassalapp food. A food that does not need it is 404. |
@@ -674,6 +675,16 @@ Values can be entered per 100 g or per serving. With a serving weight in grams, 
 The food sheet lists My foods, creates one from New food or from Quick Add ("Also save as my food", per serving, no weight), and marks `owned` rows "my food". The Open Food Facts "create my food" notice opens that editor with the search text as the name and does not fill in calories. Take a backup before deploying: this release adds nullable `foods.brand` and `foods.search_brand`.
 
 Catalogue foods have no owner, so a foreign key of `(log.user_id, food_id)` cannot point at them. `foods.owner_key` is a stored `COALESCE(user_id, '')` (`''` is the catalogue). `log_entries.food_owner_key` must be `''` or that row's `user_id`. The foreign key is `(food_owner_key, food_id)` → `foods (owner_key, id)`. A null `food_id` skips the key. Groups always have an owner, so `(user_id, group_id)` → `entry_groups (user_id, id)`. Deleting a food or a group sets only `food_id` or `group_id` to null. EF models those relationships as `NO ACTION` because `food_owner_key` and `user_id` are not nullable; the migration SQL uses PostgreSQL's `ON DELETE SET NULL (food_id)` and `ON DELETE SET NULL (group_id)`. A later `migrations add` compares the model to the snapshot, so it will not rewrite that SQL.
+
+## Food icons
+
+Every food, recipe and log entry carries `icon`, a small picture of its kind, so a list can be scanned without reading every name. The server picks it and the app only draws it. The keys are `meat`, `poultry`, `fish`, `egg`, `cheese`, `milk`, `bread`, `grain`, `veg`, `fruit`, `nut`, `fat`, `sweet`, `dish`, `sauce`, `hot`, `drink`, `alcohol`, `protein` and `other` (the knife and fork).
+
+- **From the name.** The word table `Foods/food-icons.v1.json` reads the English name, then the food's own name; `Foods/FoodIcons.cs` holds the rules. A food no word fits is `other`, a recipe `dish`. `GymBro.Api.Tests/Fixtures/food-icons.tsv` lists foods with the icon each should get.
+- **Picked by hand.** Your own foods and your recipes take an optional `icon` when created or edited. Left out or null keeps what is stored, `auto` forgets the pick, a key stores it, and anything else is 400. They answer `iconPick` too, the picked key or null. Table and Open Food Facts foods have no pick. A pick stays through delete and Undo.
+- **Log entries** answer `icon` only: the food's, the recipe's, or what the entry's own name gives (a quick add). It is read from the food or recipe as it is now, deleted ones included, so changing a pick changes past days too.
+
+Take a backup before deploying: this adds nullable `foods.icon` and `recipes.icon`.
 
 ## Open Food Facts and response headers
 
