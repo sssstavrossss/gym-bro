@@ -1,0 +1,368 @@
+# icon	English name (empty when the food has none)	name
+dish		Kyllinggryte med ris
+dish		Kyllingsuppe
+dish		Kyllingsalat
+dish		Ukas middag
+dish		Grandiosa Original
+dish		Taco med kjøttdeig
+dish		Chili sin carne
+dish		Tunfisksalat
+dish		Gresk salat
+dish		Potetsalat
+dish		Hamburger
+dish		Pizza pepperoni
+dish		Lasagne
+dish		Spaghetti bolognese
+dish		Fårikål
+dish		Kebab
+dish		Sushi 10 biter
+dish		Bolognese
+dish		Kylling tikka masala
+dish		Beef stroganoff
+dish		Tortilla wrap
+dish		Poke bowl laks
+dish		Fish tacos
+dish		Green curry
+dish		Kjøttsuppe
+dish		Tomatsuppe
+dish		Toro lapskaus
+dish		Falafel
+dish		Quesadilla
+dish		Chicken burrito bowl
+dish		Cæsarsalat
+dish	Vegetarian pie, shortcrust pastry	Kasvispiirakka, kasviksia, juustoa, muropohja
+dish	Hamburger, double cheese burger, mcdonald's	Hampurilainen, tuplajuustohampurilainen, mcdonald's
+dish	Fast foods, burrito, with beans, cheese, and beef	Fast foods, burrito, with beans, cheese, and beef
+dish	Soup, chicken, canned, chunky, ready-to-serve	Soup, chicken, canned, chunky, ready-to-serve
+dish	Pie w/ salmon spinach	Paj m. lax spenat
+dish	Feta and spinach pie, shortcrust pastry	Feta-pinaattipiirakka, muropohja, jogurttia
+dish	Shrimp salad, mayonnaise salad	Rekesalat, majonessalat
+dish	Fast foods, submarine sandwich, bacon, lettuce, and tomato on white bread	Fast foods, submarine sandwich, bacon, lettuce, and tomato on white bread
+dish	Macaroni and salmon casserole, low-fat milk	Makaronilaatikko, kala-makaronilaatikko, lohi, kevytmaito
+dish	Soup, tomato, powder base, powder	Tomatsuppe, pulver
+dish	Sandwich w/ smoked turkey cream cheese sundried tomatoes lettuce	Sandwich m. rökt kalkon färskost soltorkad tomat sallad
+dish	Vegetable stew w/ chickpeas	Gryta kikärtsgryta grönsaksgryta veg.
+dish	Taco with tortilla, minced meat (max 6 % fat), vegetables	Taco med tortilla, karbonadedeig, grønnsaker
+dish	Soup, bean with frankfurters, canned, condensed	Soup, bean with frankfurters, canned, condensed
+sauce		Mango chutney
+sauce		Vaniljesaus
+sauce		Tzatziki
+sauce		Guacamole
+sauce	Spices, sage, ground	Spices, sage, ground
+sauce	Tomato ketchup	Ketchup
+sauce	Thyme, dried	Timjami, kuivattu
+sauce	Parsley, herb, Norwegian, raw	Persille, norsk, rå
+sauce	Caesar dressing	Cæsardressing
+sauce	Soy sauce, reduced sodium, made from hydrolyzed vegetable protein	Soy sauce, reduced sodium, made from hydrolyzed vegetable protein
+sauce	Vinegar with honey and apple	Hunaja-omena-viinietikka
+sauce	Beetroot pesto sauce	Punajuuripestokastike
+sauce	White sauce, low-fat milk, thickened with flour	Maitokastike, valkokastike, kevytmaito, jauhosuurus
+sauce	Vanilla extract	Vanilla extract
+sauce	Salad Dressing, coleslaw, reduced fat	Salad Dressing, coleslaw, reduced fat
+sauce	Salad dressing, blue or roquefort cheese dressing, light	Salad dressing, blue or roquefort cheese dressing, light
+sauce	Sauce w/ mango curry homemade	Mango currysås hemlagad
+sauce	Chives	Gräslök
+hot		Kaffe, traktet
+hot		Kaffe med melk
+hot		Te
+hot		Nescafé
+hot	Irish coffee, 8% volume	Irish coffee kahvijuoma, 8 til%
+hot	Beverages, tea, instant, decaffeinated, lemon, sweetened	Beverages, tea, instant, decaffeinated, lemon, sweetened
+hot	Caffe Latte, single, with oat based beverage	Caffe latte, enkel, med havrebasert drikke
+hot	Coffee whitener, vegetable fat	Kaffehvitt
+hot	Macchiato, single	Macchiato, enkel
+hot	Hot chocolate, whole milk	Varm sjokolade, av helmelk
+alcohol		Hvitvin
+alcohol		Pils
+alcohol		Ringnes pilsner
+alcohol	Madeira wine vol. % 18	Starkvin vol. % 18 typ Madeira
+alcohol	Alcoholic beverage, wine, cooking	Alcoholic beverage, wine, cooking
+alcohol	Cider, pear cider, alcohol-free, 0.02% volume, rainbow	Siiderijuoma, pear, alkoholiton siideri, 0,02 til% alkoholia, rainbow
+alcohol	Spirit, brandy/rum/whisky 40% volume	Konjakki/rommi/viski, 40 til% alkoholia
+drink		Smoothie bær
+drink		Pepsi Max
+drink		Red Bull
+drink		Eplejuice
+drink		Coca-Cola Zero
+drink	Carrot juice, canned	Carrot juice, canned
+drink	Apple juice, canned or bottled, unsweetened, with added ascorbic acid, calcium, and potassium	Apple juice, canned or bottled, unsweetened, with added ascorbic acid, calcium, and potassium
+drink	Rose hip drink, contains oat and lactobacillus plantarum, pro viva	Marjajuoma, ruusunmarja, pro viva, kauraa ja probiootteja
+drink	Blackcurrant juice, unsweetened, diluted, home-made	Mehu, höyrymehu, mustaherukka, laimennettu, sokeriton
+drink	Beverages, carbonated, cola, regular	Beverages, carbonated, cola, regular
+drink	Grape juice, canned or bottled, unsweetened, with added ascorbic acid	Grape juice, canned or bottled, unsweetened, with added ascorbic acid
+drink	Fruit drink, blackcurrant, 1000 g sugar/l syrup, ready-to-drink	Solbærsaft, 1000 g sukker pr. l råsaft, drikkeklar
+drink	Beverages, Carob-flavor beverage mix, powder	Beverages, Carob-flavor beverage mix, powder
+drink	Lime juice, raw	Lime juice, raw
+drink	Fruit juice smoothie, BOLTHOUSE FARMS, BERRY BOOST	Fruit juice smoothie, BOLTHOUSE FARMS, BERRY BOOST
+drink	Fruit drink, blackcurrant, 500 g sugar/l syrup, concentrated	Solbærsaft, 500 g sukker pr. l råsaft, ublandet
+drink	Energy drink, energy water, teho, olvi, with added vitamins	Energiajuoma, energiavesi, teho, olvi, vitaminoitu
+drink	Vichy water	Vatten vichyvatten
+drink	Beverages, V8 SPLASH Juice Drinks, Orange Pineapple	Beverages, V8 SPLASH Juice Drinks, Orange Pineapple
+cheese		Norvegia skivet
+cheese		Cottage cheese
+cheese		Synnøve gulost
+cheese	Cheese, cottage, with vegetables	Cheese, cottage, with vegetables
+cheese	Cheese, caraway	Cheese, caraway
+cheese	Cheese, white mould cheese, 40% fat	Juusto, valkohome/valkosinihomejuusto, rasvaa 40 %
+cheese	Cheese spread, bacon flavour	Baconost, smørbar
+cheese	Cheese, hard, Parmesan, Parmigiano Reggiano	Parmesan, Parmigiano Reggiano, ost
+cheese	Cheese, blue mold, organic, Selbu Blå	Selbu blå, blåmuggost, økologisk
+cheese	Cheese puffs	Juustonaksu
+cheese	Cheese, hard, Edam	Edamer, gulost
+cheese	Cheese, cheddar, nonfat or fat free	Cheese, cheddar, nonfat or fat free
+cheese	Cottage cheese, 2-5% fat, lactose-free	Raejuusto, rasvaa 2-5 %, laktoositon
+cheese	Cheese, pasteurized process, American, fortified with vitamin D	Cheese, pasteurized process, American, fortified with vitamin D
+cheese	Cheese, polar, 20% fat	Juusto, polar, 20 % rasvaa, valio
+cheese	Cream cheese 33% fat	Färskost fett 33%
+cheese	Cheese, fresh, queso fresco	Cheese, fresh, queso fresco
+milk		Lettmelk
+milk		1 glass melk
+milk		Skyr med blåbær
+milk		Sjokolademelk
+milk		Skyr blåbær
+milk		Yoghurt jordbær
+milk		Litago sjokolade
+milk		Tine Lettmelk 1%
+milk		Q-meieriene skyr
+milk		Oatly barista
+milk		Kesam
+milk		Rømme
+milk		Creme fraiche
+milk	Quark, flavoured, fat-free, protein quark, low-lactose	Rahka, maustettu, rasvaton, proteiinirahka, vl
+milk	Cream substitute, liquid, with lauric acid oil and sodium caseinate	Cream substitute, liquid, with lauric acid oil and sodium caseinate
+milk	Milk beverage, chocolate flavour	Sjokolademelk, Sjokomelk
+milk	Yoghurt, plain, a+, fat 2.5%, lactose-free, 1 ug vitamin d	Jogurtti, maustamaton, a+, rasvaa 2,5 %, laktoositon, d-vit 1 ug
+milk	Soya drink, chocolate, vitamins	Soijajuoma, suklaa, vitaminoitu
+milk	Yoghurt, plain, greek, 7% fat, lactose-free	Jogurtti, maustamaton, kreikkalainen, rasvaa 7 %, laktoositon
+milk	Quark, <0.5% fat	Rahka, maitorahka, maustamaton, rasvaa <0,5 %
+milk	Yoghurt plain skimmed lactose free approx. 0.4% fat	Yoghurt naturell lätt laktosfri fett ca 0,4% berikad
+milk	Oat drink 0.5% fat organic fortified	Havredryck fett 0,5 % eko. berikad
+milk	Coffee cream substitute milk oil 10% fat	Kaffegrädde ersättningsprod. mjölk olja fett 10%
+milk	Cream, half and half, lowfat	Cream, half and half, lowfat
+milk	Yoghurt drinkable flavoured 1% fat	Drickyoghurt smaksatt fett ca 1%
+milk	Milk, 3% fat, lactose-free, eila, 2 ug added vitamin d	Maito, täysmaito, rasvaa 3 %, laktoositon maitojuoma, eila, d-vitamiinia 2 ug
+milk	Curd milk, flavoured, 2% fat, low-lactose	Viili, maustettu, rasvaa 2 %, vl
+egg		Egg
+egg		Eggerøre
+egg		Omelett med skinke
+egg	Egg, white, dried, powder, stabilized, glucose reduced	Egg, white, dried, powder, stabilized, glucose reduced
+egg	Omelette, fried without fat	Omelett, stekt uten fett
+egg	Egg, whole, raw, fresh	Egg, whole, raw, fresh
+fish		Laks
+fish		Laks med pasta og fløtesaus
+fish		Fiskekaker
+fish		Makrell i tomat
+fish		Kaviar
+fish	Shrimps in mayonnaise e.g. skagenröra homemade	Skagenröra hemlagad
+fish	Crustaceans, shrimp, mixed species, raw (may contain additives to retain moisture)	Crustaceans, shrimp, mixed species, raw (may contain additives to retain moisture)
+fish	Baltic herring raw	Strömming rå
+fish	Fish, whitefish, mixed species, raw	Fish, whitefish, mixed species, raw
+fish	Lobster, raw	Hummer, rå
+fish	Char, fried without fat	Røye, stekt uten fett
+fish	Powan, whitefish, pollan, lavaret, farmed	Siika, kasvatettu
+fish	Tuna patty, fried	Tonnikalapihvi, paistettu
+fish	Pike breaded fried	Gädda panerad stekt
+fish	Fish, tuna, white, canned in water, without salt, drained solids	Fish, tuna, white, canned in water, without salt, drained solids
+fish	Crab blue boiled	Krabba Blå krabba kokt
+fish	Saithe, fillet, rolled in flour, fried in fat	Sei, filet, melpanert, stekt i fett
+fish	Fish and mashed potato, hk, ready meal	Kalapaistos, hk, valmisateria
+fish	Shrimp	Katkarapu
+poultry		Kyllingfilet, stekt
+poultry		Kyllingpålegg
+poultry		Kyllingkjøttdeig
+poultry		Lemon chicken
+poultry		Kyllingkjøttdeig, Den Stolte Hane
+poultry		Prior kyllingfilet
+poultry	Chicken nuggets, breaded, cheese filling, hk/kariniemi	Broilerinuggetti, kananpojan juustonuggetit, hk/kariniemi, laktoositon
+poultry	Turkey, mechanically deboned, from turkey frames, raw	Turkey, mechanically deboned, from turkey frames, raw
+poultry	Chicken, broilers or fryers, leg, meat and skin, cooked, fried, batter	Chicken, broilers or fryers, leg, meat and skin, cooked, fried, batter
+poultry	Chicken, broilers or fryers, breast, meat and skin, cooked, stewed	Chicken, broilers or fryers, breast, meat and skin, cooked, stewed
+poultry	KFC, Fried Chicken, ORIGINAL RECIPE, Wing, meat and skin with breading	KFC, Fried Chicken, ORIGINAL RECIPE, Wing, meat and skin with breading
+poultry	Chicken, broilers or fryers, back, meat and skin, cooked, roasted	Chicken, broilers or fryers, back, meat and skin, cooked, roasted
+poultry	Chicken breast strips without skin	Broileri, rintafilee, nahaton, suikale, leike
+poultry	Chicken, broilers or fryers, dark meat, thigh, meat only, raw	Chicken, broilers or fryers, dark meat, thigh, meat only, raw
+poultry	Chicken, broilers or fryers, light meat, meat and skin, raw	Chicken, broilers or fryers, light meat, meat and skin, raw
+poultry	Chicken, broilers or fryers, neck, meat only, cooked, fried	Chicken, broilers or fryers, neck, meat only, cooked, fried
+poultry	T.G.I. FRIDAY'S, chicken fingers, from kids' menu	T.G.I. FRIDAY'S, chicken fingers, from kids' menu
+poultry	Turkey, breast, smoked, lemon pepper flavor, 97% fat-free	Turkey, breast, smoked, lemon pepper flavor, 97% fat-free
+poultry	KFC, Fried Chicken, ORIGINAL RECIPE, Thigh, meat only, skin and breading removed	KFC, Fried Chicken, ORIGINAL RECIPE, Thigh, meat only, skin and breading removed
+poultry	Chicken, broilers or fryers, meat and skin, cooked, fried, batter	Chicken, broilers or fryers, meat and skin, cooked, fried, batter
+meat		Mors kjøttkaker
+meat		Biff med bearnaise
+meat		Kjøttdeig 14%
+meat		Karbonadedeig
+meat		Gilde servelat
+meat		Fjordland kjøttkaker
+meat		Leverpostei
+meat	Moose, sirloin, roasted	Elg, mørbrad, ovnsstekt
+meat	Pork and veal brawn e.g. pressylta	Pressylta
+meat	Pork, fresh, loin, whole, separable lean only, cooked, roasted	Pork, fresh, loin, whole, separable lean only, cooked, roasted
+meat	Beef, ground, 75% lean meat / 25% fat, patty, cooked, broiled	Beef, ground, 75% lean meat / 25% fat, patty, cooked, broiled
+meat	Beef, New Zealand, imported, striploin, separable lean only, raw	Beef, New Zealand, imported, striploin, separable lean only, raw
+meat	Beef, brisket, whole, separable lean only, trimmed to 0" fat, all grades, cooked, braised	Beef, brisket, whole, separable lean only, trimmed to 0" fat, all grades, cooked, braised
+meat	Beef, ribeye filet, boneless, separable lean only, trimmed to 0" fat, choice, cooked, grilled	Beef, ribeye filet, boneless, separable lean only, trimmed to 0" fat, choice, cooked, grilled
+meat	Bratwurst, chicken, cooked	Bratwurst, chicken, cooked
+meat	Pork, ground, 96% lean / 4% fat, cooked, pan-broiled	Pork, ground, 96% lean / 4% fat, cooked, pan-broiled
+meat	Pork, Shoulder breast, boneless, separable lean and fat, raw	Pork, Shoulder breast, boneless, separable lean and fat, raw
+meat	Reindeer, roasting, raw	Reinsdyr, stek, rå
+meat	Liver pâté spreadable 3-3.5% fat	Leverpastej bredbar fett 3-3,5%
+meat	Pork ribs, fried	Porsaankylki, ribsit, paistettu
+meat	Lamb, sirloin, roasted without fat	Lam, mørbrad, stekt uten fett
+bread		Mammas lefse
+bread		Protein pancakes
+bread		Grovbrød m/ brunost
+bread		Brødskive med ost
+bread		Knekkebrød
+bread		Pannekaker
+bread		Riskaker
+bread		Surdeigsbrød
+bread		Banana bread
+bread		Avokadotoast
+bread		Banana pancakes
+bread		Toast med ost og skinke
+bread		Wasa knekkebrød
+bread		Hatting rundstykker
+bread		Naan
+bread	Pancakes, whole-wheat, dry mix, incomplete	Pancakes, whole-wheat, dry mix, incomplete
+bread	Croissants, apple	Croissants, apple
+bread	Bread, crumbs, dry, grated, seasoned	Bread, crumbs, dry, grated, seasoned
+bread	Bread, whole-wheat, prepared from recipe, toasted	Bread, whole-wheat, prepared from recipe, toasted
+bread	Sweet bun, with raisins, industrially made	Rosinbolle, kjøpt
+bread	Rye bread, wholegrain rye, potato, ruispalat	Ruisleipä, ruisrouheleipä perunainen, ruispalat
+bread	Rolls, fibre, gluten-free, industrially made	Rundstykker, fiber, glutenfrie, kjøpt
+bread	Bread, rye, coarse (50-75 %), industrially made	Rugbrød, grovt (50-75 %), kjøpt
+bread	Taco shells, baked	Taco shells, baked
+bread	Multigrain bread, oat bread, kaurajuntta, ullan pakari	Sekaleipä, kauraleipä, kaurajuntta, ullan pakari
+bread	Bread, oat bran, toasted	Bread, oat bran, toasted
+bread	Karelian pasty, rice filling, average of industrial products	Karjalanpiirakka, teollinen, tuotekeskiarvo
+bread	Crisp bread, wholemeal flour, rye	Knekkebrød, rug, grovt
+bread	Oven-baked pancake, water	Pannukakku, vesi
+grain		Havregryn
+grain		Ris, hvit, kokt
+grain		Overnight oats
+grain		Rømmegrøt
+grain		Müsli med yoghurt
+grain		Baked oats
+grain		Grøt med eple og kanel
+grain		First Price havregryn
+grain	Baby food, in jars, couscous and salmon, from 15 months	Barnemat, middag, couscous og laks, fra 15 mnd
+grain	Cereals, QUAKER, Weight Control Instant Oatmeal, banana bread	Cereals, QUAKER, Weight Control Instant Oatmeal, banana bread
+grain	Vital wheat gluten	Vital wheat gluten
+grain	Cereals, QUAKER, Instant Oatmeal, Raisin and Spice, dry	Cereals, QUAKER, Instant Oatmeal, Raisin and Spice, dry
+grain	Oat product, fermented oat, yosa greek style, probiotics	Kauravalmiste, hapatettu, maustamaton, yosa greek style, probiootteja
+grain	Cereal bar with yoghurt	Välipalapatukka, jogurttinen myslipatukka
+grain	Ravioli with minced meat filling, boiled	Pasta, täytepasta, ravioli, jauhelihatäyte, keitetty
+grain	Breakfast cereal, wheat, rice, dried fruits, nestle fitness & fruits, vitamins	Muro, riisi-vehnähiutale, nestle fitness & fruits, aamiaishiutale, vitaminoitu
+grain	Rice, long-grain, boiled, meat bouillon	Riisi, pitkäjyväinen, lihaliemessä, keitetty
+grain	Semolina porridge, whole grain semolina, water	Mannapuuro, vesi, tumma mannasuurimo, suolaa
+grain	Barley porridge, pearl barley, milk, salt, oven-baked	Ohrapuuro, uunissa, maito, ohrasuurimo, suolaa
+grain	Oat porridge, oat flakes, water, coconut milk, egg, banana, salt	Kaurapuuro, vesi, kookosmaito, kananmuna, banaani, suolaa
+veg		Brokkoli
+veg		Poteter, kokte
+veg		Salat
+veg		Mais
+veg		Kidney beans
+veg		Ginger
+veg		Hvitløk
+veg		Paprika
+veg	Bean, broad bean, fava bean, dried, boiled without salt	Papu, härkäpapu, kuivattu, keitetty ilman suolaa
+veg	Squash, winter, acorn, cooked, boiled, mashed, with salt	Squash, winter, acorn, cooked, boiled, mashed, with salt
+veg	Lotus root, cooked, boiled, drained, without salt	Lotus root, cooked, boiled, drained, without salt
+veg	Beans, black turtle, mature seeds, cooked, boiled, with salt	Beans, black turtle, mature seeds, cooked, boiled, with salt
+veg	Champignon, canned	Herkkusieni, säilyke
+veg	Bamboo shoots, raw	Bamboo shoots, raw
+veg	Onion yellow	Lök gul
+veg	Baby food, in jars, carrot, from 4 months	Barnemat, middag, gulrot, fra 4 mnd
+veg	Potatoes, mashed, dehydrated, flakes without milk, dry form	Potatoes, mashed, dehydrated, flakes without milk, dry form
+veg	Turnips, frozen, unprepared	Turnips, frozen, unprepared
+veg	Water-cress, raw	Brønnkarse, rå
+veg	Squash, winter, acorn, cooked, baked, without salt	Squash, winter, acorn, cooked, baked, without salt
+veg	Cabbage, red, in vinegar	Rødkål
+veg	Vegetable mix w/ peas carrot canned w/ brine	Grönsaksblandning ärtor morot konserv. m. lag
+fruit		Banan
+fruit		Eple
+fruit		Blåbær
+fruit	Pineapple, canned, in natural juice	Ananas, hermetisk, med egen saft
+fruit	Fruit butters, apple	Fruit butters, apple
+fruit	Mangos, raw	Mangos, raw
+fruit	Apple dried	Äpple torkat
+fruit	Pears, canned, light syrup pack, solids and liquids	Pears, canned, light syrup pack, solids and liquids
+fruit	Peaches, canned, in syrup	Fersken, hermetisk, med sukkerlake
+fruit	Carambola, raw	Carambola, stjernefrukt, rå
+fruit	Cloudberries, raw	Multer, molter, rå
+fruit	Grapefruit canned w/ reduced sugar syrup	Grapefrukt konserv. m. lättsockrad lag
+fruit	Papaya dried	Papaya torkad
+fruit	Peach dried	Persika torkad
+fruit	Fruit cocktail, canned, in syrup	Fruktcocktail, hermetisk, med sukkerlake
+fruit	Watermelon	Vattenmelon
+fruit	Pineapple, canned, in syrup	Ananas, sokeriliemessä
+nut		Peanøttsmør
+nut		Mandler
+nut		Salted peanuts
+nut		Saltede peanøtter
+nut	Seeds, sunflower seed kernels from shell, dry roasted, with salt added	Seeds, sunflower seed kernels from shell, dry roasted, with salt added
+nut	Almond paste	Mandelmassa
+nut	Pine nuts	Pinjefrö
+nut	Seeds, sunflower seed kernels, toasted, without salt	Seeds, sunflower seed kernels, toasted, without salt
+nut	Almond sweet	Sötmandel
+nut	Nuts, acorns, dried	Nuts, acorns, dried
+nut	Peanuts roasted	Jordnötter rostade
+nut	Nuts, almond butter, plain, without salt added	Nuts, almond butter, plain, without salt added
+nut	Linseeds, flax seeds, crushed	Linfrø, knuste
+nut	Nuts, almonds, dry roasted, without salt added	Nuts, almonds, dry roasted, without salt added
+nut	Seeds, sesame butter, tahini, from raw and stone ground kernels	Seeds, sesame butter, tahini, from raw and stone ground kernels
+nut	Cashew nuts, salted	Cashewnøtter, saltet
+fat		Olivenolje
+fat		Majones
+fat	Palm oil	Palmuöljy
+fat	Oil, cocoa butter	Oil, cocoa butter
+fat	Fat blend liquid 80% fat e.g. Arla smör- och rapsolja	Flytande matfettsblandning fett 80% berikad typ Arla smör- och rapsolja
+fat	Margarine-like spread, SMART BALANCE Omega Plus Spread (with plant sterols & fish oil)	Margarine-like spread, SMART BALANCE Omega Plus Spread (with plant sterols & fish oil)
+fat	Oil, soybean, salad or cooking, (partially hydrogenated) and cottonseed	Oil, soybean, salad or cooking, (partially hydrogenated) and cottonseed
+fat	Margarine-like, vegetable oil spread, fat-free, tub	Margarine-like, vegetable oil spread, fat-free, tub
+fat	Oil, apricot kernel	Oil, apricot kernel
+fat	Margarine, regular, 80% fat, composite, tub, with salt	Margarine, regular, 80% fat, composite, tub, with salt
+fat	Oil, industrial, soy, ultra low linolenic	Oil, industrial, soy, ultra low linolenic
+fat	Oil, industrial, soy, low linolenic	Oil, industrial, soy, low linolenic
+fat	Cod liver oil, Møllers tran	Tran, Møllers
+fat	Mayonnaise 30% fat	Majonnäs lätt fett 30%
+fat	Margarine, regular, 80% fat, composite, tub, with salt, with added vitamin D	Margarine, regular, 80% fat, composite, tub, with salt, with added vitamin D
+fat	Corn oil	Majsolja
+sweet		Melkesjokolade
+sweet		Kvikk Lunsj
+sweet		Vaniljeis
+sweet		Vafler
+sweet		Havrekjeks
+sweet		Blåbærsyltetøy
+sweet		Is
+sweet		Honning
+sweet		Freia melkesjokolade
+sweet		Maarud potetgull
+sweet		Nugatti
+sweet	Syrups, table blends, corn, refiner, and sugar	Syrups, table blends, corn, refiner, and sugar
+sweet	Chewing gum	Tuggummi
+sweet	Snack bar with nuts, sweet	Pähkinävälipala, makea, patukka/levy
+sweet	Berry jelly, jam sugar	Marjahyytelö, marjat, hyytelösokeri
+sweet	Snacks, yucca (cassava) chips, salted	Snacks, yucca (cassava) chips, salted
+sweet	Pudding, rice pudding with berries, home-made	Vanukas, riisi-marjavanukas, kotitekoinen
+sweet	Candies, peanut brittle, prepared-from-recipe	Candies, peanut brittle, prepared-from-recipe
+sweet	Snacks, potato chips, plain, unsalted	Snacks, potato chips, plain, unsalted
+sweet	Sponge cake, caramel cake with butter icing, bakery	Täytekakku, kinuski-kreemikakku, leipomo
+sweet	Cookies, raisin, soft-type	Cookies, raisin, soft-type
+sweet	Puddings, lemon, dry mix, instant, prepared with whole milk	Puddings, lemon, dry mix, instant, prepared with whole milk
+sweet	Sweeteners, sugar substitute, granulated, brown	Sweeteners, sugar substitute, granulated, brown
+sweet	Ice creams, BREYERS, No Sugar Added, Chocolate Caramel	Ice creams, BREYERS, No Sugar Added, Chocolate Caramel
+sweet	Ice cream, dairy, vanilla, 15 % cream	Iskrem, fløte, vanilje, 15 % fløte
+protein		Whey, sjokolade
+protein		Proteinbar Barebells
+protein		Proteinpudding sjokolade
+protein		Whey sjokolade
+protein		Proteinbar sjokolade
+protein	Plant-based escalope mycoprotein chilled or frozen product	Mykoprotein schnitzel kylvara el. frysvara
+protein	Whey, acid, fluid	Whey, acid, fluid
+protein	Meal replacement, soup powder and water, nutrilett	Ateriankorvike, keittojauhe ja vesi, nutrilett
+protein	Meal replacement, smoothie, drink powder, allevo	Ateriankorvike, smoothie, juomajauhe, allevo
+protein	Whey powder. for food industry	Herajauhe, teollisuuden raaka-aine
+protein	Meal replacement, smoothie, drink powder, nutrifast	Ateriankorvike, smoothie, juomajauhe, nutrifast
+protein	Meal replacement, soup powder, asparagus/fish/chicken/mushroom, easy diet	Ateriankorvike, keittojauhe, parsa/kala/kana/sieni, easy diet
+other		YT restitusjon
