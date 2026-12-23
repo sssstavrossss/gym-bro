@@ -94,3 +94,11 @@ it("merging is the same in any order, any grouping, and twice (so tabs and late 
     expect(shape(mergeDays(mergeDays(a, b), b))).toEqual(shape(mergeDays(a, b)));
   }
 });
+
+it("takes what was heard last about a row whose revision didn't change, as when a food's new icon shows on its entries", () => {
+  type Iconed = Row & { icon?: string };
+  const row = (icon?: string): Iconed => ({ ...live("a", 4), ...(icon ? { icon } : {}) });
+  const list = (revision: number, icon?: string): KeptDay<Iconed> => ({ localDate: DAY, revision, entries: [row(icon)] });
+  expect(mergeDays(list(6, "dish"), list(6, "fish")).entries[0].icon).toBe("fish");
+  expect(mergeDays(list(6), list(6, "fish")).entries[0].icon).toBe("fish");
+});

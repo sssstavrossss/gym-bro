@@ -258,7 +258,14 @@ export interface FreshStartDecisionResponse {
   targets: TargetsResponse | null;
 }
 
-export type FoodSearchRow = CatalogFood & { owned?: boolean; sourceId?: string; barcode?: string | null };
+export type FoodSearchRow = CatalogFood & {
+  owned?: boolean;
+  sourceId?: string;
+  barcode?: string | null;
+  /** The kind to draw (lib/foodIcons), and the one picked by hand on an own food. Missing on answers kept from before. */
+  icon?: string;
+  iconPick?: string | null;
+};
 
 export interface FoodSearchResponse {
   query: string;
@@ -314,6 +321,7 @@ export interface LogEntryResponse {
   deletedAt: string | null;
   /** Raised on every write of the person's entries: of two answers about an entry, the higher is newer. */
   revision: number;
+  icon?: string;
 }
 
 export interface LogListResponse {
@@ -1238,6 +1246,13 @@ export interface CustomFoodBody {
   saltPer100?: number | null;
   servingQuantity: number | null;
   servingLabel: string | null;
+  /** As on RecipeWrite. */
+  icon?: string;
+}
+
+/** What a name alone gives a food and a recipe, for the editors' "From the name". */
+export async function getNameIcons(name: string): Promise<{ food: string; recipe: string }> {
+  return jsonOrThrow(await request(`/api/foods/icon?name=${encodeURIComponent(name)}`));
 }
 
 export async function listMyFoods(): Promise<{ foods: FoodSearchRow[] }> {
@@ -1415,6 +1430,8 @@ export interface Recipe {
   createdAt: string;
   updatedAt: string;
   ingredients: RecipeIngredient[];
+  icon?: string;
+  iconPick?: string | null;
 }
 
 export interface RecipeWrite {
@@ -1422,6 +1439,8 @@ export interface RecipeWrite {
   portions: number;
   finishedGrams: number | null;
   ingredients: { foodId: string; amount: number; unit: string }[];
+  /** A kind picked by hand, or "auto" to go by the name again. Left out, the stored pick stays. */
+  icon?: string;
 }
 
 export async function listRecipes(): Promise<{ recipes: Recipe[] }> {
