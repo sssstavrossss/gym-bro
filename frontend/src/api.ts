@@ -949,8 +949,11 @@ export interface TrainingNumbersResponse {
   sex: "male" | "female" | null;
   relative: RelativePoint[];
   vo2: Vo2Point[];
-  /** Each lift's muscles. Absent, like `phases`, from an answer cached before they were sent. */
-  muscles?: Record<string, { main: string[]; helping: string[] }>;
+  /**
+   * Each lift's muscles. Absent, like `phases`, from an answer cached before they were sent, as is `isolation` (absent
+   * is a compound lift).
+   */
+  muscles?: Record<string, { main: string[]; helping: string[]; isolation?: boolean }>;
   phases?: DietPhase[];
 }
 
