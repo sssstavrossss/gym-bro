@@ -67,6 +67,28 @@ describe("Strength", () => {
     expect(series.at(-1)!.value).toBeCloseTo(90, 6);
   });
 
+  it("doesn't move the quads' line when squats give way to leg extensions", () => {
+    // Squats go up twice a week for 16 weeks, are cut back to once a week at less, and stop after 8 more. Leg extensions
+    // start 4 weeks into that and go on level, so from then on nothing says the quads got stronger or weaker.
+    const on = (week: number, weekday: number) => addDays("2026-01-05", week * 7 + weekday);
+    const weeks = (count: number) => Array.from({ length: count }, (_, i) => i);
+    const swapped = cardDays(answer([
+      { exerciseId: "extensions", bodyWeight: false, points: weeks(18).flatMap((week) => [point(on(20 + week, 1), 60), point(on(20 + week, 4), 60)]) },
+      {
+        exerciseId: "squat", bodyWeight: false,
+        points: [...weeks(16).flatMap((week) => [point(on(week, 0), 100 + week), point(on(week, 3), 100.5 + week)]), ...weeks(8).map((week) => point(on(16 + week, 0), 106))],
+      },
+    ], on(0, 0), on(37, 4)));
+    const line = strengthSeries(swapped, { squat: 1, extensions: 1 }, liftBests(swapped)).filter((day) => day.value != null);
+    /** The furthest the line gets from its value on `date`, up to `to`. */
+    const moved = (date: string, to: string) => {
+      const from = line.find((day) => day.date === date)!.value!;
+      return Math.max(...line.filter((day) => day.date > date && day.date <= to).map((day) => Math.abs(day.value! - from)));
+    };
+    expect(moved(on(20, 0), on(23, 0))).toBeLessThan(2); // the extensions start
+    expect(moved(on(23, 0), on(37, 4))).toBeLessThan(2); // the squats stop
+  });
+
   it("shades the map by % of best, idle with nothing lately", () => {
     expect(toneOf(null)).toBe("idle");
     expect(toneOf(80)).toBe("t1");
