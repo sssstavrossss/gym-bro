@@ -129,7 +129,7 @@ public static class ExportTables
     private static ExportTable Foods(List<Food> rows) => new(
         "foods",
         ["name", "brand", "barcode", "basis", "nutrient_basis", .. Macros, .. Panel.Select(item => item.Column),
-            "serving_label", "serving_quantity", "piece_label", "piece_quantity", "retired"],
+            "serving_label", "serving_quantity", "piece_label", "piece_quantity", "icon", "retired"],
         [.. rows.Select(row =>
         {
             var panel = NutrientPanel.Per100(row);
@@ -139,7 +139,7 @@ public static class ExportTables
                 row.KcalPer100, row.ProteinPer100, row.FatPer100, row.CarbsPer100,
                 row.SaturatedFatPer100, row.SugarsPer100, row.FiberPer100, row.SaltPer100,
                 .. Panel.Select(item => (object?)panel[item.Key]),
-                row.ServingLabel, row.ServingQuantity, row.PieceLabel, row.PieceQuantity, row.RetiredAt is not null,
+                row.ServingLabel, row.ServingQuantity, row.PieceLabel, row.PieceQuantity, row.Icon, row.RetiredAt is not null,
             ];
             return cells;
         })]);
@@ -157,10 +157,10 @@ public static class ExportTables
         var byRecipe = ingredients.ToLookup(row => row.RecipeId);
         return new ExportTable(
             "recipes",
-            ["recipe", "portions", "finished_grams", "retired", "position", "ingredient", "amount", "unit", "grams", .. Macros],
+            ["recipe", "portions", "finished_grams", "icon", "retired", "position", "ingredient", "amount", "unit", "grams", .. Macros],
             [.. recipes.SelectMany(recipe => byRecipe[recipe.Id].OrderBy(row => row.Position).Select(row => new object?[]
             {
-                recipe.Name, recipe.Portions, recipe.FinishedGrams, recipe.RetiredAt is not null, row.Position + 1,
+                recipe.Name, recipe.Portions, recipe.FinishedGrams, recipe.Icon, recipe.RetiredAt is not null, row.Position + 1,
                 row.Name, row.Amount, row.Unit, row.Grams,
                 row.Kcal, row.Protein, row.Fat, row.Carbs, row.SaturatedFat, row.Sugars, row.Fiber, row.Salt,
             }))]);
