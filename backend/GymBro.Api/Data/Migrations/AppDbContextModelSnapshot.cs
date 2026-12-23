@@ -458,6 +458,10 @@ namespace GymBro.Api.Data.Migrations
                         .HasColumnType("numeric(8,2)")
                         .HasColumnName("folate_per_100");
 
+                    b.Property<string>("Icon")
+                        .HasColumnType("text")
+                        .HasColumnName("icon");
+
                     b.Property<decimal?>("IodinePer100")
                         .HasPrecision(8, 2)
                         .HasColumnType("numeric(8,2)")
@@ -1949,6 +1953,10 @@ namespace GymBro.Api.Data.Migrations
                         .HasPrecision(8, 2)
                         .HasColumnType("numeric(8,2)")
                         .HasColumnName("folate");
+
+                    b.Property<string>("Icon")
+                        .HasColumnType("text")
+                        .HasColumnName("icon");
 
                     b.Property<decimal?>("Iodine")
                         .HasPrecision(8, 2)

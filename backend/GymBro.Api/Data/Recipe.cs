@@ -36,6 +36,9 @@ public sealed partial class Recipe
 
     public decimal? Salt { get; set; }
 
+    /// <summary>The icon the owner picked. Null goes by the name.</summary>
+    public string? Icon { get; set; }
+
     public DateTimeOffset CreatedAt { get; set; }
 
     public DateTimeOffset UpdatedAt { get; set; }

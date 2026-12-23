@@ -213,6 +213,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
         food.Property(f => f.Barcode).HasColumnName("barcode").HasMaxLength(32);
         food.Property(f => f.Brand).HasColumnName("brand").HasMaxLength(80);
         food.Property(f => f.Name).HasColumnName("name").HasMaxLength(300);
+        food.Property(f => f.Icon).HasColumnName("icon");
         food.Property(f => f.NameEn).HasColumnName("name_en").HasMaxLength(300);
         food.Property(f => f.SearchName).HasColumnName("search_name").HasMaxLength(300);
         food.Property(f => f.SearchNameEn).HasColumnName("search_name_en").HasMaxLength(300);
@@ -502,6 +503,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
         recipe.Property(r => r.Id).HasColumnName("id");
         recipe.Property(r => r.UserId).HasColumnName("user_id").HasMaxLength(64);
         recipe.Property(r => r.Name).HasColumnName("name").HasMaxLength(120);
+        recipe.Property(r => r.Icon).HasColumnName("icon");
         recipe.Property(r => r.Portions).HasColumnName("portions").HasPrecision(8, 2);
         recipe.Property(r => r.FinishedGrams).HasColumnName("finished_grams").HasPrecision(8, 2);
         recipe.Property(r => r.Kcal).HasColumnName("kcal").HasPrecision(8, 2);
