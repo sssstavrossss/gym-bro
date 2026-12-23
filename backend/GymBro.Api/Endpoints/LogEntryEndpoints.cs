@@ -64,7 +64,7 @@ public static class LogEntryEndpoints
             cancellationToken);
         if (existing is not null)
         {
-            return Results.Ok(ToResponse(existing));
+            return Results.Ok(await Response(db, userId, existing, cancellationToken));
         }
 
         var window = await LogWindow.OpenAsync(userId, draft.TimeZone, db, clock, cancellationToken);
@@ -191,10 +191,10 @@ public static class LogEntryEndpoints
                 throw;
             }
 
-            return Results.Ok(ToResponse(raced));
+            return Results.Ok(await Response(db, userId, raced, cancellationToken));
         }
 
-        return Results.Json(ToResponse(entry), statusCode: StatusCodes.Status201Created);
+        return Results.Json(await Response(db, userId, entry, cancellationToken), statusCode: StatusCodes.Status201Created);
     }
 
     private static async Task<IResult> List(
@@ -226,12 +226,13 @@ public static class LogEntryEndpoints
             .ThenBy(row => row.Id)
             .ToListAsync(cancellationToken);
         await snapshot.CommitAsync(cancellationToken);
+        var entries = await Responses(db, userId, rows, cancellationToken);
         return Results.Ok(new
         {
             localDate,
             revision,
             totals = Totals(rows),
-            entries = rows.Select(ToResponse).ToList(),
+            entries,
         });
     }
 
@@ -369,7 +370,7 @@ public static class LogEntryEndpoints
         }
 
         await db.SaveChangesAsync(cancellationToken);
-        return Results.Ok(ToResponse(entry));
+        return Results.Ok(await Response(db, userId, entry, cancellationToken));
     }
 
     /// <summary>
@@ -403,7 +404,7 @@ public static class LogEntryEndpoints
             await db.SaveChangesAsync(cancellationToken);
         }
 
-        return Results.Ok(ToResponse(entry));
+        return Results.Ok(await Response(db, userId, entry, cancellationToken));
     }
 
     private static async Task<IResult> Restore(
@@ -428,7 +429,7 @@ public static class LogEntryEndpoints
 
         entry.DeletedAt = null;
         await db.SaveChangesAsync(cancellationToken);
-        return Results.Ok(ToResponse(entry));
+        return Results.Ok(await Response(db, userId, entry, cancellationToken));
     }
 
     /// <summary>
@@ -531,7 +532,7 @@ public static class LogEntryEndpoints
         var payload = new
         {
             localDate = draft.LocalDate,
-            entries = ordered.Select(ToResponse).ToList(),
+            entries = await Responses(db, userId, ordered, cancellationToken),
         };
         return createdAny
             ? Results.Json(payload, statusCode: StatusCodes.Status201Created)
@@ -620,11 +621,25 @@ public static class LogEntryEndpoints
         nutrients = NutrientPanel.Day(rows),
     };
 
+    /// <summary>The caller's rows as every endpoint answers them, with their icons.</summary>
+    internal static async Task<List<object>> Responses(
+        AppDbContext db,
+        string userId,
+        IReadOnlyList<LogEntry> entries,
+        CancellationToken cancellationToken)
+    {
+        var icons = await EntryIcons.LoadAsync(db, userId, entries, cancellationToken);
+        return entries.Select(entry => ToResponse(entry, icons[entry.Id])).ToList();
+    }
+
+    internal static async Task<object> Response(AppDbContext db, string userId, LogEntry entry, CancellationToken cancellationToken) =>
+        (await Responses(db, userId, [entry], cancellationToken))[0];
+
     /// <summary>
     /// A food log row as every endpoint answers it: adds, copies, edits, deletes, restores, lists, and group and
     /// recipe adds.
     /// </summary>
-    internal static object ToResponse(LogEntry entry) => new
+    private static object ToResponse(LogEntry entry, string icon) => new
     {
         id = entry.Id,
         localDate = entry.LocalDate,
@@ -651,6 +666,7 @@ public static class LogEntryEndpoints
         idempotencyKey = entry.IdempotencyKey,
         deletedAt = entry.DeletedAt,
         revision = entry.Revision,
+        icon,
     };
 
     private sealed class CreateDraft

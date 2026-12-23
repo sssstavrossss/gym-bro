@@ -90,6 +90,7 @@ public static class RecipeEndpoints
             Id = Guid.NewGuid(),
             UserId = userId,
             Name = body.Draft!.Name,
+            Icon = PickedIcon(body.Draft.Icon, null),
             Portions = body.Draft.Portions,
             FinishedGrams = body.Draft.FinishedGrams,
             Kcal = built.Totals!.Value.Kcal,
@@ -151,6 +152,7 @@ public static class RecipeEndpoints
         }
 
         recipe.Name = body.Draft!.Name;
+        recipe.Icon = PickedIcon(body.Draft.Icon, recipe.Icon);
         recipe.Portions = body.Draft.Portions;
         recipe.FinishedGrams = body.Draft.FinishedGrams;
         recipe.Kcal = built.Totals!.Value.Kcal;
@@ -269,7 +271,7 @@ public static class RecipeEndpoints
             cancellationToken);
         if (existing is not null)
         {
-            return Results.Ok(LogEntryEndpoints.ToResponse(existing));
+            return Results.Ok(await LogEntryEndpoints.Response(db, userId, existing, cancellationToken));
         }
 
         var recipe = await db.Recipes.AsNoTracking().FirstOrDefaultAsync(
@@ -351,10 +353,17 @@ public static class RecipeEndpoints
                 throw;
             }
 
-            return Results.Ok(LogEntryEndpoints.ToResponse(raced));
+            return Results.Ok(await LogEntryEndpoints.Response(db, userId, raced, cancellationToken));
         }
 
-        return Results.Json(LogEntryEndpoints.ToResponse(entry), statusCode: StatusCodes.Status201Created);
+        return Results.Json(await LogEntryEndpoints.Response(db, userId, entry, cancellationToken), statusCode: StatusCodes.Status201Created);
+    }
+
+    /// <summary><see cref="ReadWrite"/> has already refused an unknown one.</summary>
+    private static string? PickedIcon(string? written, string? stored)
+    {
+        FoodIcons.TryWrite(written, stored, out var pick);
+        return pick;
     }
 
     private static void AddIngredients(AppDbContext db, string userId, Guid recipeId, IReadOnlyList<RecipeRules.BuiltLine> lines, IReadOnlyDictionary<Guid, Food>? foods)
@@ -578,7 +587,9 @@ public static class RecipeEndpoints
             recipe.Sugars,
             recipe.Fiber,
             recipe.Salt,
-            NutrientPanel.Amount(recipe));
+            NutrientPanel.Amount(recipe),
+            FoodIcons.ForRecipe(recipe.Icon, recipe.Name),
+            FoodIcons.Pick(recipe.Icon));
     }
 
     private static MacroResponse Macro(RecipeRules.Totals totals) =>
@@ -601,11 +612,13 @@ public static class RecipeEndpoints
         DateTimeOffset CreatedAt,
         DateTimeOffset UpdatedAt,
         IReadOnlyList<IngredientResponse> Ingredients,
-        decimal? SaturatedFat = null,
-        decimal? Sugars = null,
-        decimal? Fiber = null,
-        decimal? Salt = null,
-        Dictionary<string, decimal?>? Nutrients = null);
+        decimal? SaturatedFat,
+        decimal? Sugars,
+        decimal? Fiber,
+        decimal? Salt,
+        Dictionary<string, decimal?>? Nutrients,
+        string Icon,
+        string? IconPick);
 
     private sealed record IngredientResponse(
         Guid Id,
@@ -638,6 +651,8 @@ public static class RecipeEndpoints
     private sealed class WriteDraft
     {
         public string Name { get; init; } = "";
+
+        public string? Icon { get; init; }
 
         public decimal Portions { get; init; }
 
@@ -694,6 +709,16 @@ public static class RecipeEndpoints
         if (nameError is not null)
         {
             return (null, nameError);
+        }
+
+        string? icon = null;
+        if (body.TryGetProperty("icon", out var iconElement) && iconElement.ValueKind != JsonValueKind.Null)
+        {
+            icon = iconElement.ValueKind == JsonValueKind.String ? iconElement.GetString() : "";
+            if (!FoodIcons.TryWrite(icon, null, out _))
+            {
+                return (null, FoodIcons.UnknownPick);
+            }
         }
 
         if (!body.TryGetProperty("portions", out var portionsElement) || !LogEntryRules.TryFlexible(portionsElement, out var portions))
@@ -771,6 +796,7 @@ public static class RecipeEndpoints
         return (new WriteDraft
         {
             Name = name,
+            Icon = icon,
             Portions = portions,
             FinishedGrams = finished,
             Ingredients = list,
