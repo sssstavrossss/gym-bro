@@ -278,6 +278,18 @@ public sealed class TrainingCardTests
     }
 
     [Fact]
+    public void Lifts_say_whether_theyre_isolation_ones()
+    {
+        var muscles = TrainingCard.MusclesOf(["leg-extensions", "barbell-squat", "reverse-hyperextension", "not-an-exercise"], Library);
+        Assert.True(muscles["leg-extensions"].Isolation);
+        Assert.False(muscles["barbell-squat"].Isolation);
+        // The library doesn't say for one and doesn't know the other: both count as compound.
+        Assert.Null(Library.Find("reverse-hyperextension")!.Mechanic);
+        Assert.False(muscles["reverse-hyperextension"].Isolation);
+        Assert.False(muscles["not-an-exercise"].Isolation);
+    }
+
+    [Fact]
     public void Phases_follow_each_targets_calories_over_its_burn_and_join_runs_of_one_kind()
     {
         var settings = new PhaseSettings(0.95m, 1.03m);
@@ -363,6 +375,7 @@ public sealed class TrainingCardEndpointTests(ApiFactory factory)
         Assert.Equal(1m, thisWeek.GetProperty("muscles").GetProperty("quadriceps").GetProperty("sets").GetDecimal());
         Assert.Equal(1, thisWeek.GetProperty("muscles").GetProperty("quadriceps").GetProperty("days").GetInt32());
         Assert.Contains("quadriceps", root.GetProperty("muscles").GetProperty("barbell-squat").GetProperty("main").EnumerateArray().Select(item => item.GetString()));
+        Assert.False(root.GetProperty("muscles").GetProperty("barbell-squat").GetProperty("isolation").GetBoolean());
         // The profile wrote a target, so there's a phase up to today.
         var phase = root.GetProperty("phases").EnumerateArray().Last();
         Assert.Equal(Today.ToString("yyyy-MM-dd"), phase.GetProperty("to").GetString());

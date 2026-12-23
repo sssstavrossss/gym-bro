@@ -57,8 +57,11 @@ public sealed record CardMuscle(decimal Sets, int Days);
 /// <summary>A week's effort: the average RIR of its working sets that logged one, and its sets per muscle.</summary>
 public sealed record WeekEffort(decimal? Rir, IReadOnlyDictionary<string, CardMuscle> Muscles);
 
-/// <summary>The muscles a lift works: its main ones, and the ones it helps (none of them main).</summary>
-public sealed record LiftMuscles(IReadOnlyList<string> Main, IReadOnlyList<string> Helping);
+/// <summary>
+/// The muscles a lift works: its main ones, and the ones it helps (none of them main). An isolation lift
+/// (<see cref="Isolation"/>) weighs less in Home's Strength line for all muscles.
+/// </summary>
+public sealed record LiftMuscles(IReadOnlyList<string> Main, IReadOnlyList<string> Helping, bool Isolation);
 
 /// <summary>A run of days on one diet phase (<see cref="DietPhases"/>), <see cref="From"/> to <see cref="To"/> inclusive.</summary>
 public sealed record DietPhase(string Kind, DateOnly From, DateOnly To);
@@ -362,13 +365,17 @@ public static class TrainingCard
                 return new WeekEffort(rirs.Count > 0 ? Math.Round(rirs.Average(), 1, MidpointRounding.AwayFromZero) : null, muscles);
             });
 
-    /// <summary>Each lift's muscles from the library; a lift it doesn't know works none.</summary>
+    /// <summary>
+    /// Each lift's muscles from the library, and whether it's an isolation lift; one the library doesn't say that of
+    /// counts as compound. A lift it doesn't know works no muscle.
+    /// </summary>
     public static IReadOnlyDictionary<string, LiftMuscles> MusclesOf(IEnumerable<string> exerciseIds, ExerciseLibrary library) =>
         exerciseIds.Distinct(StringComparer.Ordinal).ToDictionary(id => id, id =>
         {
             var exercise = library.Find(id);
             var main = exercise?.PrimaryMuscles.Distinct(StringComparer.Ordinal).ToList() ?? [];
-            return new LiftMuscles(main, exercise?.SecondaryMuscles.Distinct(StringComparer.Ordinal).Except(main, StringComparer.Ordinal).ToList() ?? []);
+            var helping = exercise?.SecondaryMuscles.Distinct(StringComparer.Ordinal).Except(main, StringComparer.Ordinal).ToList() ?? [];
+            return new LiftMuscles(main, helping, exercise?.Mechanic == "isolation");
         }, StringComparer.Ordinal);
 
     /// <summary>
