@@ -1,0 +1,426 @@
+{
+  "breaks": [
+    "with", "w/", "w/o", "in", "and", "for", "med", "m.", "i", "og", "och", "ja", "till", "u.", "utan", "uten",
+    "without", "e.g.", "app.", "approx.", "typ", "ca", "ca.", "m/", "u/"
+  ],
+  "headIcons": [
+    "alcohol", "bread", "cheese", "dish", "drink", "fat", "grain", "hot", "milk", "protein", "sauce", "sweet",
+    "veg"
+  ],
+  "flavourIcons": [
+    "fruit", "nut"
+  ],
+  "flavours": [
+    "chocolate", "sjokolade", "choklad", "suklaa", "caramel", "karamell", "honey", "honning", "honung", "hunaja",
+    "vanilla", "mint", "mynte", "cinnamon", "kanel", "cardamom", "kardemomme", "basil", "basilikum", "parsley",
+    "persille", "dill", "coriander", "koriander", "cilantro", "thyme", "timian", "oregano", "rosemary", "rosmarin",
+    "sage", "chives", "gressløk", "turmeric", "gurkemeie", "saffron", "salt", "pepper", "pippuri", "suola",
+    "ginger", "garlic", "hvitløk", "paprika", "lakris", "licorice", "liquorice", "sugar", "sukker"
+  ],
+  "ignore": [
+    "breaded", "rolled", "salted", "saltet", "saltede", "saltete", "peppered", "creamed", "creamy", "buttered",
+    "buttery", "fruity", "nutty", "cheesy", "sweetened", "tartex", "applebee", "brussel", "brussels"
+  ],
+  "weak": {"beverages": "drink", "beverage": "drink", "lunsj": "dish", "lunch": "dish", "frokost": "dish", "breakfast": "dish", "kveldsmat": "dish", "dinner": "dish"},
+  "rules": [
+    {
+      "icon": "dish",
+      "words": [
+        "soup", "stew", "stews", "casserole", "pizza", "lasagna", "lasagne", "burger", "hamburger", "cheeseburger",
+        "sandwich", "sandwiches", "wrap", "wraps", "taco", "tacos", "burrito", "sushi", "curry", "risotto", "gratin",
+        "hash", "ragout", "goulash", "paella", "kebab", "quiche", "dumplings", "meal", "pie", "pies", "hotpot",
+        "stroganoff", "chili", "moussaka", "suppe", "gryte", "gryterett", "grateng", "lapskaus", "sodd", "fårikål",
+        "raspeball", "komle", "pai", "middag", "biryani", "soppa", "gryta", "gratäng", "pytt", "keitto", "pata",
+        "laatikko", "pyttipannu", "kiusaus", "calzone", "falafel", "wok", "ferdigrett", "ferdigretter", "empanada",
+        "enchilada", "enchiladas", "quesadilla", "burritos", "pizzas", "lasagnes", "sandwicher", "salater", "frikassé",
+        "pølsegrateng", "potetball", "raspeballer", "poke", "ramen", "bolognese", "carbonara", "masala", "korma",
+        "vindaloo", "grandiosa", "bowl"
+      ],
+      "endings": [
+        "suppe", "gryte", "grateng", "gryterett", "soppa", "gryta", "gratäng", "låda", "keitto", "pata", "laatikko",
+        "kiusaus", "vuoka", "pizza", "burger", "salat", "sallad", "salaatti", "rett", "wok"
+      ],
+      "phrases": [
+        "ready meal", "fried rice", "mac and cheese", "macaroni and cheese", "spring roll", "pasta dish",
+        "pasta salad", "potato salad", "chili con carne", "cabbage roll", "cabbage rolls", "chicken salad",
+        "tuna salad", "caesar salad", "egg salad", "fish and chips", "shrimp salad", "waldorf salad", "pot roast",
+        "gresk salat", "greek salad", "cæsar salat", "kylling salat"
+      ]
+    },
+    {
+      "icon": "sauce",
+      "words": [
+        "sauce", "sauces", "ketchup", "mustard", "dressing", "pesto", "salsa", "gravy", "vinegar", "stock", "broth",
+        "bouillon", "spice", "spices", "salt", "pepper", "herbs", "seasoning", "hummus", "saus", "sennep", "buljong",
+        "eddik", "krydder", "sås", "senap", "ättika", "kryddor", "kastike", "sinappi", "ketsuppi", "etikka", "liemi",
+        "mauste", "suola", "pippuri", "relish", "tzatziki", "aioli", "wasabi", "horseradish", "basil", "parsley",
+        "dill", "coriander", "cilantro", "thyme", "oregano", "rosemary", "mint", "turmeric", "cinnamon", "cumin",
+        "sage", "tarragon", "chives", "nutmeg", "cardamom", "vanilla", "miso", "basilikum", "persille", "koriander",
+        "timian", "rosmarin", "mynte", "gurkemeie", "pepperrot", "kanel", "kardemomme", "spisskummen", "gressløk",
+        "krydderblanding", "guacamole", "dip", "rømmedressing", "béarnaise", "bearnaise", "hollandaise", "marinade",
+        "cloves", "saffron", "marjoram", "catsup", "remoulade", "remulade", "ajvar", "anise", "caraway", "fenugreek",
+        "paprikapulver", "hvitløkspulver", "chutney", "spearmint"
+      ],
+      "endings": [
+        "saus", "sås", "kastike", "dressing", "krydder", "kraft", "buljong", "dip"
+      ],
+      "phrases": [
+        "soy sauce", "black pepper", "white pepper", "cayenne pepper", "bay leaf", "bay leaves", "garlic powder",
+        "onion powder", "curry powder", "chili powder", "salad dressing", "garam masala", "beef stock",
+        "chicken stock", "fish stock", "vegetable stock"
+      ]
+    },
+    {
+      "icon": "hot",
+      "words": [
+        "coffee", "tea", "espresso", "cappuccino", "latte", "cocoa", "chai", "mocha", "kaffe", "te", "kakao", "kahvi",
+        "tee", "kaakao", "cortado", "macchiato", "americano", "kakaodrikk", "frappuccino", "matcha", "cappucino",
+        "nescafé", "nescafe"
+      ],
+      "endings": [
+        "kaffe", "kahvi"
+      ],
+      "phrases": [
+        "hot chocolate", "herbal tea", "café au lait", "cafe au lait", "caffe latte", "kaffe latte", "hot cocoa"
+      ]
+    },
+    {
+      "icon": "alcohol",
+      "words": [
+        "beer", "wine", "cider", "liquor", "vodka", "whisky", "whiskey", "gin", "rum", "cognac", "brandy", "champagne",
+        "prosecco", "liqueur", "sake", "ale", "lager", "stout", "spirits", "alcoholic", "øl", "vin", "pils", "akevitt",
+        "sprit", "rødvin", "hvitvin", "öl", "rödvin", "vitt", "olut", "viini", "siideri", "aperol", "tequila", "cava",
+        "riesling", "champagner", "mead"
+      ],
+      "endings": [
+        "øl", "vin", "öl", "olut", "viini"
+      ],
+      "phrases": []
+    },
+    {
+      "icon": "drink",
+      "words": [
+        "juice", "juices", "soda", "cola", "lemonade", "water", "nectar", "smoothie", "smoothies", "drink", "drinks",
+        "brus", "vann", "saft", "nektar", "drikk", "läsk", "vatten", "dryck", "mehu", "limsa", "vesi", "juoma",
+        "pepsi", "fanta", "sprite", "kombucha", "tonic", "iste", "issaft", "kullsyrevann", "mineralvann", "eplejuice",
+        "appelsinjuice", "farris", "cordial"
+      ],
+      "endings": [
+        "juice", "brus", "vann", "saft", "drikk", "dryck", "läsk", "mehu", "juoma", "vesi"
+      ],
+      "phrases": [
+        "soft drink", "energy drink", "sports drink", "fruit drink", "tomato juice", "coconut water", "ice tea",
+        "iced tea", "red bull", "monster energy", "ginger ale"
+      ]
+    },
+    {
+      "icon": "cheese",
+      "words": [
+        "cheese", "cheeses", "mozzarella", "parmesan", "feta", "brie", "camembert", "cheddar", "ricotta", "halloumi",
+        "gouda", "mascarpone", "ost", "norvegia", "jarlsberg", "juusto", "brunost", "hvitost", "gulost", "prim",
+        "geitost", "gorgonzola", "roquefort", "manchego", "pecorino", "provolone", "gruyere", "emmental", "havarti",
+        "edam", "paneer", "tilsiter", "blåmuggost", "mugost", "fløtemysost"
+      ],
+      "endings": [
+        "ost", "juusto"
+      ],
+      "phrases": [
+        "cream cheese", "cottage cheese"
+      ]
+    },
+    {
+      "icon": "milk",
+      "words": [
+        "milk", "yogurt", "yoghurt", "kefir", "cream", "buttermilk", "skyr", "quark", "dairy", "milkshake", "melk",
+        "kesam", "fløte", "rømme", "kulturmelk", "mjölk", "filmjölk", "grädde", "kvarg", "maito", "jogurtti", "rahka",
+        "kerma", "viili", "piimä", "oatdrink", "soyghurt", "havredrikk", "havredryck", "soyadrikk", "mandeldrikk",
+        "risdrikk", "biola", "cultura", "kremfløte", "matfløte", "seterrømme", "lettrømme", "yogurts", "milks",
+        "vaniljekesam", "kvark", "soymilk", "soygurt", "soyamelk", "havremelk", "mandelmelk", "kokosmelk", "litago",
+        "oatly"
+      ],
+      "endings": [
+        "melk", "yoghurt", "fløte", "rømme", "mjölk", "grädde", "maito", "jogurtti", "kerma", "rahka"
+      ],
+      "phrases": [
+        "sour cream", "oat drink", "soy drink", "almond drink", "plant drink", "rice drink", "creme fraiche",
+        "crème fraîche", "oat milk", "soy milk", "almond milk", "crème fraiche", "creme fraîche", "infant formula",
+        "rice milk", "soya drink", "soya milk", "coconut milk", "whipped cream", "coffee cream", "whole milk",
+        "oat based beverage", "oat beverage", "soy beverage"
+      ]
+    },
+    {
+      "icon": "egg",
+      "words": [
+        "egg", "eggs", "omelet", "omelette", "omelett", "eggehvite", "eggeplomme", "ägg", "kananmuna", "muna",
+        "munakas", "eggerøre", "speilegg", "frittata"
+      ],
+      "endings": [
+        "ägg", "muna"
+      ],
+      "phrases": [
+        "egg white", "egg yolk", "scrambled eggs", "fried egg", "boiled egg"
+      ]
+    },
+    {
+      "icon": "fish",
+      "words": [
+        "fish", "salmon", "cod", "tuna", "mackerel", "herring", "trout", "haddock", "pollock", "saithe", "coley",
+        "halibut", "sardine", "sardines", "anchovy", "anchovies", "shrimp", "shrimps", "prawn", "prawns", "crab",
+        "lobster", "mussel", "mussels", "oyster", "oysters", "squid", "scallop", "scallops", "caviar", "roe",
+        "tilapia", "catfish", "carp", "pike", "perch", "plaice", "sole", "whitefish", "crayfish", "seafood", "hake",
+        "fisk", "laks", "torsk", "sei", "hyse", "makrell", "sild", "ørret", "kveite", "tunfisk", "reker", "krabbe",
+        "hummer", "blåskjell", "kaviar", "rogn", "steinbit", "lyr", "breiflabb", "rakfisk", "lutefisk", "fiskekaker",
+        "fiskekake", "fiskeboller", "fiskepudding", "røkelaks", "lax", "sill", "makrill", "räkor", "tonfisk", "kala",
+        "lohi", "turska", "silli", "silakka", "tonnikala", "katkarapu", "ahven", "hauki", "muikku", "kirjolohi", "eel",
+        "flounder", "pangasius", "bream", "redfish", "char", "turbot", "cusk", "whiting", "mollusk", "mollusks",
+        "cuttlefish", "octopus", "snail", "snails", "clam", "clams", "lobsters", "crabs", "krill", "snapper",
+        "swordfish", "sturgeon", "monkfish", "wolffish", "surimi", "crabstick", "fiskeburger", "fiskepinner",
+        "plukkfisk", "klippfisk", "tørrfisk", "bacalao", "boknafisk", "ansjos", "sardiner", "kamskjell", "ål", "røye",
+        "abbor", "gjedde", "uer", "powan", "burbot", "crustaceans", "vendace", "sprat", "skate", "crawfish",
+        "shellfish", "dogfish", "torskerogn", "anglerfish"
+      ],
+      "endings": [
+        "fisk", "laks", "torsk", "reker", "sild", "lax", "sill", "kala", "lohi", "skjell", "hyse", "makrell",
+        "fiskekaker"
+      ],
+      "phrases": [
+        "fish cake", "fish sticks", "fish fingers", "sea bass", "fish roe", "fish cakes"
+      ]
+    },
+    {
+      "icon": "poultry",
+      "words": [
+        "chicken", "turkey", "duck", "goose", "hen", "poultry", "broiler", "kylling", "kalkun", "høne", "gås",
+        "kyckling", "kalkon", "anka", "broileri", "kana", "kalkkuna", "ankka", "ostrich", "emu", "pheasant", "quail",
+        "pigeon", "squab", "nuggets", "andebryst", "andelår", "andefilet", "kyllingvinger", "ptarmigan", "grouse",
+        "rype", "kyllingkjøttdeig", "kalkunkjøttdeig", "kyllingpølse", "kyllingpølser", "kyllingpålegg",
+        "kalkunpålegg", "kyllingkjøtt", "kalkunkjøtt", "kyllingkjøttboller"
+      ],
+      "endings": [
+        "kylling", "kyckling", "broileri", "kalkun"
+      ],
+      "phrases": [
+        "guinea fowl", "guinea hen", "chicken nuggets"
+      ]
+    },
+    {
+      "icon": "meat",
+      "words": [
+        "beef", "pork", "lamb", "veal", "mutton", "venison", "moose", "elk", "reindeer", "deer", "bison", "ham",
+        "bacon", "sausage", "sausages", "frankfurter", "frankfurters", "salami", "pepperoni", "chorizo", "meatball",
+        "meatballs", "meat", "mince", "steak", "liver", "kidney", "tongue", "jerky", "pâté", "pate", "bologna", "boar",
+        "kjøtt", "storfe", "svin", "lam", "kalv", "elg", "rein", "hjort", "skinke", "pølse", "pølser", "kjøttdeig",
+        "kjøttkaker", "kjøttboller", "karbonade", "biff", "entrecote", "indrefilet", "ytrefilet", "lever", "postei",
+        "leverpostei", "fårepølse", "spekeskinke", "ribbe", "pinnekjøtt", "medisterkake", "kött", "nöt", "fläsk",
+        "lamm", "skinka", "korv", "köttbullar", "liha", "nauta", "sika", "possu", "karitsa", "poro", "kinkku",
+        "makkara", "nakki", "pekoni", "lihapullat", "whale", "seal", "hval", "rabbit", "hare", "goat", "bratwurst",
+        "kielbasa", "pastrami", "prosciutto", "mortadella", "liverwurst", "wiener", "wieners", "headcheese", "brisket",
+        "hvalkjøtt", "biffkjøtt", "grillpølse", "wienerpølse", "kjøttkake", "lammelår", "svinekotelett", "koteletter",
+        "kotelett", "nakkekotelett", "flesk", "mørbrad", "flintstek", "roastbiff", "rostbiff", "oksekjøtt", "okse",
+        "hamburgerrygg", "servelat", "kebabkjøtt", "burgerkjøtt", "villsvin", "bayonneskinke", "caribou", "beaver",
+        "muskrat", "walrus", "fatback", "paté", "entrecôte", "karbonadedeig"
+      ],
+      "endings": [
+        "kjøtt", "svin", "pølse", "skinke", "biff", "postei", "kött", "korv", "skinka", "liha", "makkara", "nakki",
+        "kinkku", "kjøttdeig", "pølser", "kjøttkaker", "biffer", "kotelett", "stek", "fläsk", "kotletter",
+        "kjøttboller"
+      ],
+      "phrases": [
+        "hot dog", "ground beef", "luncheon meat", "game meat", "bear meat", "roe deer"
+      ]
+    },
+    {
+      "icon": "bread",
+      "words": [
+        "bread", "breads", "roll", "rolls", "bun", "buns", "baguette", "bagel", "bagels", "crispbread", "toast",
+        "tortilla", "tortillas", "pita", "naan", "croissant", "croissants", "flatbread", "ciabatta", "focaccia",
+        "cracker", "crackers", "rusk", "rusks", "pancake", "pancakes", "brød", "loff", "rundstykke", "rundstykker",
+        "knekkebrød", "flatbrød", "lompe", "lefse", "polarbrød", "baguett", "horn", "pannekake", "pannekaker", "bröd",
+        "limpa", "fralla", "knäckebröd", "tunnbröd", "pannkaka", "leipä", "sämpylä", "näkkileipä", "patonki", "rieska",
+        "ohukainen", "lettu", "scone", "scones", "dough", "deig", "tostada", "tostadas", "brioche", "matzo", "melba",
+        "riskake", "riskaker", "maiskake", "maiskaker", "hamburgerbrød", "pølsebrød", "pitabrød", "hvitløksbrød",
+        "grovbrød", "naanbrød", "lefser", "lomper", "kneipp", "kneippbrød", "pizzabunn", "pizzadeig", "taikina",
+        "kavring", "tortillalefse", "tortillalefser", "sprøbrød", "croutons", "popovers", "pasty", "pasties",
+        "krutonger"
+      ],
+      "endings": [
+        "brød", "bröd", "leipä", "sämpylä", "lefse", "lefser", "rundstykke", "deig", "toast"
+      ],
+      "phrases": [
+        "rice cake", "rice cakes", "corn cakes", "pie crust", "pie shell", "taco shell", "taco shells", "puff pastry",
+        "crisp bread", "english muffin", "english muffins", "hush puppies", "hot dog bun", "hot dog buns",
+        "hamburger bun", "hamburger buns"
+      ]
+    },
+    {
+      "icon": "grain",
+      "words": [
+        "rice", "pasta", "spaghetti", "macaroni", "noodles", "noodle", "couscous", "quinoa", "bulgur", "oats", "oat",
+        "oatmeal", "porridge", "cereal", "cereals", "muesli", "granola", "cornflakes", "flour", "barley", "rye",
+        "millet", "buckwheat", "semolina", "polenta", "wheat", "bran", "grits", "ris", "spagetti", "makaroni",
+        "nudler", "havre", "havregryn", "gryn", "grøt", "mel", "müsli", "bygg", "makaroner", "gröt", "mjöl", "flingor",
+        "riisi", "kaura", "puuro", "hiutale", "jauho", "mysli", "ohra", "teff", "amaranth", "sorghum", "spelt",
+        "grain", "grains", "starch", "cornstarch", "gruel", "cornmeal", "hominy", "tapioca", "freekeh", "farro",
+        "risgrøt", "havregrøt", "grøtris", "fullkornspasta", "fullkornsris", "jasminris", "basmatiris", "nudel",
+        "speltmel", "hvetemel", "rugmel", "hvetekim", "kli", "hvetekli", "frokostblanding", "maizena", "potetmel",
+        "tagliatelle", "penne", "fusilli", "ravioli", "tortellini", "gnocchi", "vermicelli", "udon", "villris",
+        "naturris"
+      ],
+      "endings": [
+        "gryn", "grøt", "mel", "gröt", "mjöl", "flingor", "puuro", "jauho", "hiutale", "pasta", "nudler"
+      ],
+      "phrases": []
+    },
+    {
+      "icon": "veg",
+      "words": [
+        "vegetable", "vegetables", "carrot", "carrots", "broccoli", "cauliflower", "cabbage", "lettuce", "spinach",
+        "kale", "tomato", "tomatoes", "cucumber", "cucumbers", "peppers", "onion", "onions", "garlic", "leek", "leeks",
+        "celery", "beet", "beets", "beetroot", "zucchini", "squash", "pumpkin", "eggplant", "aubergine", "mushroom",
+        "mushrooms", "corn", "peas", "pea", "beans", "bean", "lentils", "lentil", "chickpeas", "chickpea", "tofu",
+        "potato", "potatoes", "asparagus", "artichoke", "radish", "radishes", "cowpea", "cowpeas", "watercress",
+        "cress", "turnip", "swede", "rutabaga", "parsnip", "salad", "greens", "seaweed", "sprouts", "olive", "olives",
+        "ginger", "grønnsak", "grønnsaker", "gulrot", "gulrøtter", "brokkoli", "blomkål", "kål", "salat", "spinat",
+        "tomat", "tomater", "agurk", "paprika", "løk", "hvitløk", "purre", "selleri", "rødbete", "gresskar", "sopp",
+        "sjampinjong", "champignon", "mais", "erter", "bønner", "linser", "kikerter", "potet", "poteter", "asparges",
+        "reddik", "kålrot", "pastinakk", "oliven", "grönsaker", "morot", "morötter", "sallad", "spenat", "gurka",
+        "lök", "vitlök", "purjolök", "rödbeta", "pumpa", "svamp", "champinjon", "majs", "ärtor", "bönor", "kikärtor",
+        "potatis", "vihannes", "porkkana", "parsakaali", "kukkakaali", "kaali", "salaatti", "pinaatti", "tomaatti",
+        "kurkku", "sipuli", "valkosipuli", "purjo", "punajuuri", "kesäkurpitsa", "kurpitsa", "sieni", "maissi",
+        "herne", "papu", "linssi", "kikherne", "peruna", "parsa", "okra", "taro", "yam", "yams", "celeriac", "salsify",
+        "purslane", "kohlrabi", "endive", "chard", "cardoon", "burdock", "nettle", "nettles", "jute", "borage",
+        "arrowhead", "gourd", "plantain", "plantains", "collards", "collard", "sesbania", "yambean", "bamboo",
+        "leaves", "shoots", "chanterelle", "chanterelles", "bolete", "boletes", "tempeh", "soybean", "soybeans",
+        "soyabean", "edamame", "fries", "chicory", "radicchio", "arugula", "rucola", "ruccola", "fennel", "fennikel",
+        "sauerkraut", "surkål", "jalapeno", "pickle", "pickles", "capers", "kapers", "cassava", "lotus", "shallot",
+        "shallots", "scallions", "seaweeds", "kelp", "nori", "spirulina", "agar", "pommes", "ovnspoteter", "potetmos",
+        "potetstappe", "isbergsalat", "hjertesalat", "babyspinat", "vårløk", "rødløk", "sjalottløk", "sukkererter",
+        "nepe", "kikert", "søtpotet", "mungbønner", "edamamebønner", "soyabønner", "sylteagurk", "rødkål",
+        "brusselkål", "grønnkål", "cherrytomat", "cherrytomater", "wokgrønnsaker", "dandelion", "nopales", "porcini",
+        "rocket", "chayote", "fern", "ferns", "sprout", "tomatillo", "tomatillos", "pigeonpeas", "pigeonpea",
+        "lambsquarters", "okara", "coleslaw", "jalapeño", "jalapeños", "celtuce"
+      ],
+      "endings": [
+        "grønnsaker", "kål", "løk", "sopp", "bønner", "potet", "poteter", "lök", "svamp", "bönor", "potatis", "kaali",
+        "sipuli", "sieni", "papu", "peruna", "tomat", "tomater", "erter", "linser", "beans", "sopper"
+      ],
+      "phrases": [
+        "sweet potato", "sweet pepper", "sweet peppers", "bell pepper", "chili pepper", "french fries",
+        "pommes frites", "baked beans", "sweet corn", "mashed potato", "mashed potatoes", "lotus root",
+        "drumstick leaves", "drumstick pods", "hearts of palm", "kidney bean", "kidney beans", "brussel sprouts",
+        "brussels sprouts", "brussel sprout", "brussels sprout"
+      ]
+    },
+    {
+      "icon": "fruit",
+      "words": [
+        "fruit", "fruits", "apple", "apples", "banana", "bananas", "orange", "oranges", "pear", "pears", "grape",
+        "grapes", "berries", "berry", "strawberry", "strawberries", "raspberry", "raspberries", "blueberry",
+        "blueberries", "cherry", "cherries", "plum", "plums", "peach", "peaches", "apricot", "apricots", "nectarine",
+        "mango", "mangos", "pineapple", "kiwi", "kiwifruit", "melon", "watermelon", "lemon", "lime", "grapefruit",
+        "clementine", "mandarin", "tangerine", "fig", "figs", "dates", "raisins", "prunes", "papaya", "pomegranate",
+        "avocado", "cranberry", "cranberries", "lingonberry", "lingonberries", "cloudberry", "currant", "currants",
+        "gooseberry", "rhubarb", "applesauce", "frukt", "eple", "epler", "banan", "appelsin", "pære", "druer", "drue",
+        "bær", "kirsebær", "plomme", "fersken", "aprikos", "ananas", "sitron", "grapefrukt", "klementin", "fiken",
+        "dadler", "rosiner", "svisker", "avokado", "rabarbra", "solbær", "rips", "äpple", "apelsin", "päron",
+        "vindruvor", "bär", "körsbär", "plommon", "persika", "citron", "fikon", "dadlar", "russin", "rabarber",
+        "hallon", "jordgubbar", "lingon", "hedelmä", "omena", "banaani", "appelsiini", "päärynä", "viinirypäle",
+        "marja", "kirsikka", "luumu", "persikka", "aprikoosi", "kiivi", "meloni", "sitruuna", "greippi", "mandariini",
+        "viikuna", "taateli", "rusina", "raparperi", "mansikka", "vadelma", "mustikka", "puolukka", "persimmon",
+        "persimmons", "persimon", "sharon", "kaki", "longan", "longans", "lychee", "lychees", "litchis", "guava",
+        "guavas", "cherimoya", "passionfruit", "pomelo", "quince", "loquat", "mulberries", "elderberries", "soursop",
+        "jackfruit", "breadfruit", "tamarind", "kumquat", "starfruit", "durian", "blåbær", "bringebær", "jordbær",
+        "tyttebær", "multer", "bjørnebær", "rosin", "mangoes", "limes", "lemons", "mandarins", "clementines",
+        "pasjonsfrukt", "fruktsalat", "stikkelsbær", "granateple", "kiwifruits", "nype", "jujube", "rambutan",
+        "chokecherries", "buckthorn", "redcurrant", "blackcurrant", "blackberries", "blackberry", "carambola"
+      ],
+      "endings": [
+        "berry", "berries", "bær", "bär", "marja", "frukt", "melon", "eple", "äpple", "omena", "rosiner", "druer"
+      ],
+      "phrases": [
+        "fruit salad", "passion fruit", "fruit cocktail", "orange peel", "fruit butter", "fruit butters"
+      ]
+    },
+    {
+      "icon": "nut",
+      "words": [
+        "nut", "nuts", "almond", "almonds", "peanut", "peanuts", "cashew", "cashews", "walnut", "walnuts", "hazelnut",
+        "hazelnuts", "pecan", "pecans", "pistachio", "pistachios", "macadamia", "seeds", "seed", "chia", "flaxseed",
+        "linseed", "sesame", "sunflower", "tahini", "coconut", "nøtter", "nøtt", "mandel", "mandler", "peanøtt",
+        "peanøtter", "valnøtt", "valnøtter", "pistasj", "frø", "sesam", "kokos", "peanøttsmør", "nötter", "jordnöt",
+        "jordnötter", "valnöt", "frön", "pähkinä", "manteli", "siemen", "seesami", "kookos", "cashewnøtter",
+        "nøtteblanding", "solsikkefrø", "gresskarkjerner", "chiafrø", "linfrø", "sesamfrø", "pinjekjerner",
+        "hasselnøtt", "hasselnøtter", "paranøtter", "mandelsmør", "pistasjnøtter", "chestnut", "chestnuts", "acorns",
+        "acorn", "hickory", "ginkgo"
+      ],
+      "endings": [
+        "nuts", "nøtter", "nøtt", "frø", "kjerner", "nötter", "nöt", "frön", "pähkinä", "siemen"
+      ],
+      "phrases": [
+        "peanut butter", "trail mix", "mixed nuts", "pumpkin seeds", "almond butter", "nut butter", "pine nuts",
+        "brazil nuts", "sunflower seeds", "sesame seeds"
+      ]
+    },
+    {
+      "icon": "fat",
+      "words": [
+        "oil", "oils", "butter", "margarine", "mayonnaise", "mayo", "ghee", "lard", "shortening", "olje", "smør",
+        "margarin", "majones", "olja", "smör", "majonnäs", "öljy", "voi", "margariini", "majoneesi", "bregott", "tran",
+        "brelett", "rapsolje", "olivenolje", "solsikkeolje", "kokosolje", "tallow", "palmoil", "dripping", "matfett",
+        "frityrolje", "matlagingsfett"
+      ],
+      "endings": [
+        "olje", "smør", "olja", "smör", "öljy", "oil", "majones"
+      ],
+      "phrases": [
+        "olive oil", "coconut oil", "fish oil", "cod liver oil", "butter blend", "fat spread", "margarine spread",
+        "cooking fat"
+      ]
+    },
+    {
+      "icon": "sweet",
+      "words": [
+        "chocolate", "candy", "candies", "sweets", "cake", "cakes", "cookie", "cookies", "biscuit", "biscuits",
+        "dessert", "desserts", "pudding", "pastry", "pastries", "muffin", "muffins", "donut", "doughnut", "brownie",
+        "brownies", "waffle", "waffles", "jam", "jelly", "marmalade", "honey", "sugar", "sugars", "chips", "crisps",
+        "popcorn", "pretzels", "snack", "snacks", "marzipan", "licorice", "liquorice", "gum", "toffee", "caramel",
+        "cheesecake", "sorbet", "sjokolade", "godteri", "smågodt", "kake", "kaker", "kjeks", "is", "iskrem", "bolle",
+        "boller", "wienerbrød", "smultring", "vaffel", "vafler", "syltetøy", "honning", "sirup", "sukker", "potetgull",
+        "lakris", "tyggegummi", "karamell", "marsipan", "choklad", "godis", "kaka", "kakor", "kex", "bulle", "bullar",
+        "sylt", "marmelad", "honung", "socker", "lakrits", "suklaa", "karkki", "makeinen", "kakku", "keksi", "jäätelö",
+        "pulla", "munkki", "vohveli", "hillo", "hunaja", "sokeri", "sipsi", "lakritsi", "syrup", "syrups", "sweetener",
+        "sweeteners", "wafer", "wafers", "cupcake", "cupcakes", "meringue", "pastille", "pastilles", "nachos",
+        "frosting", "icing", "fudge", "truffle", "truffles", "nougat", "popsicle", "nugatti", "nutella", "peppermints",
+        "søtning", "søtstoff", "pannacotta", "marengs", "müslibar", "granolabar", "sjokoladebar", "molasses",
+        "custard", "gelato", "novelties", "skumtopp", "seigmenn", "sjokoladekake", "potetchips", "tortillachips",
+        "pepperkaker", "lussekatt", "flan", "éclair", "softis", "saftis", "pinneis", "marshmallow", "marshmallows",
+        "mousse", "tiramisu", "baklava", "sjokolademousse", "tarts", "tart"
+      ],
+      "endings": [
+        "sjokolade", "kake", "kjeks", "bolle", "vaffel", "syltetøy", "choklad", "kaka", "bulle", "sylt", "suklaa",
+        "kakku", "keksi", "jäätelö", "pulla", "hillo", "cake", "chips", "kaker", "boller", "godteri", "snop", "eis",
+        "iskrem"
+      ],
+      "phrases": [
+        "ice cream", "ice creams", "milk chocolate", "dark chocolate", "candy bar", "panna cotta", "frozen novelties",
+        "potato chips", "tortilla chips", "granola bar", "granola bars", "corn syrup", "maple syrup", "apple pie",
+        "pumpkin pie", "cream pie", "cherry pie", "chewing gum", "cotton candy", "pecan pie", "lemon pie",
+        "kvikk lunsj"
+      ]
+    },
+    {
+      "icon": "protein",
+      "words": [
+        "protein", "whey", "casein", "creatine", "proteinpulver", "proteinbar", "proteinshake", "myseprotein",
+        "kreatin", "proteinpudding", "proteinbarer", "proteindrikk", "proteindrink", "kasein"
+      ],
+      "endings": [
+        "protein"
+      ],
+      "phrases": [
+        "protein bar", "protein powder", "protein shake", "meal replacement", "protein bars", "protein drink",
+        "protein supplement", "meal replacements", "nutritional shake"
+      ]
+    }
+  ]
+}
