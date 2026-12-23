@@ -50,6 +50,9 @@ public sealed class CustomFoodRequest
     public decimal? PieceQuantity { get; set; }
 
     public string? PieceLabel { get; set; }
+
+    /// <summary>See <see cref="FoodIcons.TryWrite"/>.</summary>
+    public string? Icon { get; set; }
 }
 
 public sealed class OffSearchRequest
@@ -64,6 +67,7 @@ public static class FoodEndpoints
         api.MapGet("/foods/search", Search);
         api.MapGet("/foods/recents", Recents);
         api.MapGet("/foods/mine", Mine);
+        api.MapGet("/foods/icon", IconForName);
         api.MapPost("/foods/search/open-food-facts", SearchOpenFoodFacts);
         api.MapPost("/foods", Create);
         api.MapGet("/foods/{id:guid}", Get);
@@ -221,6 +225,18 @@ public static class FoodEndpoints
         var foods = await FoodCatalog.MineAsync(db, userId, cancellationToken);
         var servings = await ServingEndpoints.ForFoods(db, userId, foods.Select(food => food.Id), cancellationToken);
         return Results.Ok(new { foods = foods.Select(food => ToResponse(food, servings: servings.GetValueOrDefault(food.Id))).ToList() });
+    }
+
+    /// <summary>What a name alone gives, for the editors to show while the person types.</summary>
+    private static IResult IconForName(ClaimsPrincipal principal, string? name)
+    {
+        if (Caller.MissingOid(principal) is { } denied)
+        {
+            return denied;
+        }
+
+        var typed = name?.Trim() ?? "";
+        return Results.Ok(new { food = FoodIcons.ForName(typed), recipe = FoodIcons.ForRecipe(null, typed) });
     }
 
     private static async Task<IResult> Create(
@@ -458,6 +474,11 @@ public static class FoodEndpoints
     private static string? ValidateCustom(CustomFoodRequest request, bool upgradingPerServing, out CustomFoodRequest normalized)
     {
         normalized = request;
+        if (!FoodIcons.TryWrite(request.Icon, null, out _))
+        {
+            return FoodIcons.UnknownPick;
+        }
+
         if (request.Nutrients is not null)
         {
             foreach (var pair in request.Nutrients)
@@ -601,6 +622,7 @@ public static class FoodEndpoints
             ServingLabel = servingLabel,
             PieceQuantity = perServing ? null : request.PieceQuantity is > 0 ? request.PieceQuantity : null,
             PieceLabel = pieceLabel,
+            Icon = request.Icon,
         };
         return null;
     }
@@ -637,6 +659,7 @@ public static class FoodEndpoints
             ServingLabel = request.ServingLabel,
             PieceQuantity = request.PieceQuantity,
             PieceLabel = request.PieceLabel,
+            Icon = request.Icon,
         });
     }
 
@@ -683,6 +706,9 @@ public static class FoodEndpoints
         food.ServingLabel = request.ServingLabel;
         food.PieceQuantity = request.PieceQuantity;
         food.PieceLabel = request.PieceLabel;
+        // ValidateCustom has already refused an unknown one.
+        FoodIcons.TryWrite(request.Icon, food.Icon, out var icon);
+        food.Icon = icon;
     }
 
     private static async Task<IResult> ConfirmBasis(
@@ -789,6 +815,8 @@ public static class FoodEndpoints
         pieceLabel = food.PieceLabel,
         owned = food.UserId is not null,
         servings = ServingEndpoints.ToJsonList(servings),
+        icon = FoodIcons.ForFood(food.Icon, food.NameEn, food.Name),
+        iconPick = FoodIcons.Pick(food.Icon),
     };
 
     private static object ToRecent(Food food, LogEntry entry, string? confirmedBasis, IReadOnlyList<UserServing>? servings) => new
@@ -819,6 +847,8 @@ public static class FoodEndpoints
         pieceLabel = food.PieceLabel,
         owned = food.UserId is not null,
         servings = ServingEndpoints.ToJsonList(servings),
+        icon = FoodIcons.ForFood(food.Icon, food.NameEn, food.Name),
+        iconPick = FoodIcons.Pick(food.Icon),
         amount = entry.Amount,
         unit = entry.Unit,
         loggedAt = entry.LoggedAt,
@@ -848,5 +878,7 @@ public static class FoodEndpoints
         pieceQuantity = food.PieceQuantity,
         pieceLabel = food.PieceLabel,
         servings = Array.Empty<object>(),
+        icon = FoodIcons.ForName(food.Name),
+        iconPick = (string?)null,
     };
 }
