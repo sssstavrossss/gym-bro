@@ -42,11 +42,10 @@ function choose(key: string, close: () => void) {
     type="button" class="field t-body icf" aria-haspopup="menu" :aria-expanded="Boolean(anchor)" data-icon-field
     @click="anchor = $event.currentTarget as Element"
   >
-    <slot />
+    <slot><span class="sr-only">Icon</span></slot>
     <FoodTile :food="shown" />
     <span class="name">{{ foodIconLabel(shown) }}</span>
     <span class="t-label c2 how">{{ pick === null ? "from the name" : "picked" }}</span>
-    <span class="sr-only">, icon</span>
     <Icon name="down" :size="16" class="c2 down" />
   </button>
   <PopMenu :anchor="anchor" label="Icon" :sections="sections" @close="anchor = null">
