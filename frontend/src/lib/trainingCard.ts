@@ -12,7 +12,7 @@ import { NUMBERS, weekStart, type TrainingNumbers } from "./trainingNumbers";
 
 /**
  * Strength and This week: the cog's order, which is also the swipe order until pages are moved. Strength is the
- * first, so it never hides (it does when there's no lift to draw). The Big three and VO2 max were pages here until
+ * first, so it never hides (it does when no lift has been done). The Big three and VO2 max were pages here until
  * 2026-12-10; the API still sends them (idea: bring them back on these pages).
  */
 export const TRAINING_PAGES = ["strength", "week"] as const;
@@ -37,7 +37,7 @@ export const TRAINING_CAPTIONS: Record<TrainingPage, string> = {
 };
 
 export const TRAINING_INFO: Record<TrainingPage, string> = {
-  strength: "Each lift's estimated max against its own best, averaged over the lifts that work a muscle: its main lifts fully, the ones that help it by half. 100% is your best. A lift counts once you've done it twice, and for 8 weeks after you last did it. Tap a muscle for its own line and lifts; tap anywhere else for all of them. The band under the chart is your diet: cut, maintain or bulk, from your targets.",
+  strength: `How strong you are, read from all your exercises together. Each one is only compared with itself, so starting or stopping one doesn't move the line, and your first ${NUMBERS.card.strength.fit.fromTime - 1} times on it don't count. 100% is the line's highest day. The band under the chart is your diet: cut, maintain or bulk, from your targets.`,
   week: `The week against your usual: the average of your last ${NUMBERS.card.week.usual.weeks} whole weeks, whatever the dates, stepping over breaks of ${FOLD.minGapDays / 7} weeks or more. After ${NUMBERS.card.week.usual.freshStartWeeks} weeks or more away it starts again, from ${NUMBERS.card.week.usual.minWeeks} weeks. A week still going is compared by the same day. Tap a number for its weeks on the chart. Effort is the average RIR of your working sets: lower is harder. Under the numbers, each plan's own week: a dot a planned day (filled when done, a ring once its day has passed) and its sets or minutes against what it planned, lighter weeks and days life took out included. Only the plan's workouts count there, and ones you linked to it as extra. The grid is sets per muscle a week, a helping muscle's as half.`,
 };
 
@@ -109,9 +109,9 @@ export function weekBars(page: WeekPage, weeks: readonly CardWeek[], from: strin
 
 // ---- Which pages show ----
 
-/** Whether a page has anything to draw in the loaded history; a page with nothing hides. */
-export function hasData(page: TrainingPage, answer: TrainingNumbersResponse, numbers: TrainingNumbers = NUMBERS): boolean {
-  if (page === "strength") return answer.lifts.some((row) => row.points.length >= numbers.card.strength.minWorkouts);
+/** Whether a page has anything to say in the loaded history; one with nothing hides. Strength says when its line starts. */
+export function hasData(page: TrainingPage, answer: TrainingNumbersResponse): boolean {
+  if (page === "strength") return answer.lifts.some((row) => row.points.length > 0);
   return true;
 }
 

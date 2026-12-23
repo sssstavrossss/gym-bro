@@ -22,6 +22,7 @@ import { MUSCLE_SHAPES, type MuscleView } from "../lib/muscleMap";
 import { foldCut, liftingPlans, planBands, STRIP_INFO, type StripSeg } from "../lib/planBands";
 import { linesRoom } from "../lib/planLines";
 import type { StripShape } from "../lib/progressWindow";
+import { ordinal } from "../lib/runWeeks";
 import {
   axisText, cardDays, hasData, lineEdges, seriesStrip, trainedDay as trained, TRAINING_INFO, TRAINING_PAGES, TRAINING_TITLES, weekStrip, weekWords,
   type CardDay, type TrainingPage,
@@ -29,7 +30,7 @@ import {
 import { NUMBERS, weekStart } from "../lib/trainingNumbers";
 import {
   countedLifts, groupWeights, heatOf, lastTrained, liftBests, liftRows, liftWeights, muscleGrid, muscleShares, PHASE_NAMES, phaseRow, phaseRuns,
-  share, shownWeek, strengthSeries, strengthSummary, TILE_LABELS, tileBars, toneOf, usualWeeks, weekPeriod, weekTiles, windowChange,
+  share, shownWeek, strengthLines, strengthSummary, TILE_LABELS, tileBars, toneOf, usualWeeks, weekPeriod, weekTiles, windowChange,
   type Tile, type Tone,
 } from "../lib/trainingPages";
 import { useChartHold } from "../lib/useChartHold";
@@ -106,7 +107,6 @@ const axisRange = computed(() => (first.value && last.value && diffDays(last.val
 const folds = computed(() => windowFolds(folded.value.folds, history.value.length, stripSpanDays.value, length.value, shownOffset.value, days.value.length));
 /** Where the window starts in the folded history. */
 const winFrom = computed(() => history.value.length - shownOffset.value - days.value.length);
-const sliceWindow = <T,>(list: readonly T[]) => list.slice(winFrom.value, winFrom.value + days.value.length);
 
 /** The pages switched on that have something to draw; This week when none has. */
 const pages = computed((): TrainingPage[] => {
@@ -180,20 +180,29 @@ const bests = computed(() => liftBests(raw.value));
 /** The muscle picked on the map; none is all of them. */
 const picked = ref<string | null>(null);
 const weights = computed(() => liftWeights(picked.value, counted.value, liftMuscles.value));
-/** The whole history's line, then the window's slice of it: a day reads the same wherever the window sits. */
-const fullStrength = computed(() => strengthSeries(history.value, weights.value, bests.value));
-const strengthByDate = computed(() => new Map(fullStrength.value.map((day) => [day.date, day])));
-const strength = computed(() => sliceWindow(fullStrength.value));
+/**
+ * Every line here is worked out over the whole history as it loaded, once, and read by date from there: a range, a drag
+ * or a picked muscle doesn't work any out again, and a day reads the same wherever the window sits.
+ */
+const lineOf = computed(() => strengthLines(raw.value));
+const fullStrength = computed(() => lineOf.value(weights.value));
+const strengthByDate = computed(() => new Map(fullStrength.value.map((day) => [day.date, day.value])));
+const strengthOn = (date: string) => ({ date, value: strengthByDate.value.get(date) ?? null });
+const strength = computed(() => days.value.map((day) => strengthOn(day.date)));
 const strengthEdges = computed((): Edges => lineEdges(
   history.value, winFrom.value, days.value.length,
-  (list) => list.map((day) => strengthByDate.value.get(day.date) ?? { date: day.date, value: null }),
-  (day) => Object.keys(weights.value).some((id) => !!day.lifts[id]),
+  (list) => list.map((day) => strengthOn(day.date)),
+  (day) => strengthOn(day.date).value != null,
 ));
+/** Until a lift has been done often enough to count, there's no line whatever the dates. */
+const strengthEmpty = computed(() => (counted.value.length
+  ? "Not enough workouts in these dates."
+  : `Strength starts at your ${ordinal(NUMBERS.card.strength.fit.fromTime)} time on an exercise.`));
 /** All muscles' line, for the diet row whichever muscle is picked. */
-const allStrength = computed(() => (picked.value ? strengthSeries(history.value, liftWeights(null, counted.value, liftMuscles.value), bests.value) : fullStrength.value));
+const allStrength = computed(() => lineOf.value(liftWeights(null, counted.value, liftMuscles.value)));
 
 const mapMuscles = [...new Set(Object.values(MUSCLE_SHAPES).flat().flatMap((shape) => (shape.muscle ? [shape.muscle] : [])))];
-const muscleNow = computed(() => muscleShares(raw.value, mapMuscles, counted.value, liftMuscles.value, bests.value, today.value));
+const muscleNow = computed(() => muscleShares(lineOf.value, mapMuscles, counted.value, liftMuscles.value, today.value));
 const FILLS: Record<Tone, string> = {
   t4: "var(--color-hit)",
   t3: "color-mix(in srgb, var(--color-hit) 72%, var(--color-border))",
@@ -237,7 +246,8 @@ const summary = computed(() => strengthSummary({
   gap: folded.value.folds.at(-1) ?? null,
 }));
 const groups = computed(() => {
-  const change = (muscles: readonly string[]) => windowChange(sliceWindow(strengthSeries(history.value, groupWeights(muscles, counted.value, liftMuscles.value), bests.value)));
+  const change = (muscles: readonly string[]) => windowChange(lineOf.value(groupWeights(muscles, counted.value, liftMuscles.value))
+    .filter((day) => day.date >= first.value && day.date <= last.value));
   const { push, pull, legs } = NUMBERS.card.strength.groups;
   return { push: change(push), pull: change(pull), legs: change(legs), upper: change([...push, ...pull]) };
 });
@@ -315,7 +325,7 @@ const dietSegs = (perDay: number): StripSeg[] => phaseRuns(dates.value, data.val
 const strips = computed(() => Object.fromEntries(pages.value.map((item): [TrainingPage, StripShape] => {
   const list = stripDays.value;
   const stripDates = list.map((day) => day.date);
-  if (item === "strength") return [item, seriesStrip(stripDates, stripDates.map((date) => strengthByDate.value.get(date) ?? { value: null }))];
+  if (item === "strength") return [item, seriesStrip(stripDates, stripDates.map(strengthOn))];
   return [item, weekStrip(tile.value, stripDates, data.value?.weeks ?? [], undefined, undefined, folds.value.strip)];
 })) as Record<TrainingPage, StripShape>);
 
@@ -419,7 +429,7 @@ onBeforeUnmount(() => {
           <span class="t-capn c2 who" data-strength-who>{{ picked ? muscleLabel(picked) : "All muscles · tap one" }}</span>
           <span class="big tnum" data-num>{{ summary.now == null ? "–" : share(summary.now) }}</span>
           <span class="t-capn c2">of your best{{ summary.best ? ` (${summary.best})` : "" }}</span>
-          <span class="t-capn tnum chg">{{ summary.change >= 0 ? "▲" : "▼" }} {{ formatDecimal(Math.abs(summary.change), 1) }}% in these dates</span>
+          <span class="t-capn tnum chg">{{ summary.now == null ? "" : `${summary.change >= 0 ? "▲" : "▼"} ${formatDecimal(Math.abs(summary.change), 1)}% in these dates` }}</span>
           <span class="t-capn c2 note">{{ summary.note }}</span>
           <!-- The key says what the colours mean: the shades to your best, or the picked muscle against the rest. -->
           <span v-if="!picked" class="key row" aria-hidden="true" data-map-key="shades">
@@ -458,7 +468,7 @@ onBeforeUnmount(() => {
           :selected="readout?.date ?? ''"
           :format="pctText"
           :axis="pctAxis"
-          empty="Not enough workouts in these dates."
+          :empty="strengthEmpty"
           @span="span = $event"
         />
         <WeekBarsChart
@@ -555,7 +565,7 @@ onBeforeUnmount(() => {
 .sum { gap: 2px; min-width: 0; flex: 0 0 min(9rem, 48%); justify-content: center; }
 .who { min-height: 1.3em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .big { font-size: 2rem; line-height: 1.1; font-weight: 650; }
-.chg { color: var(--color-hit); }
+.chg { min-height: 1.3em; color: var(--color-hit); }
 /* Two lines kept, so a note that's shorter or none doesn't move the key. */
 .note { min-height: 2.6em; }
 .key { gap: 3px; align-items: center; margin-top: var(--space-2xs); }

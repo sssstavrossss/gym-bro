@@ -2,7 +2,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 
 // Home's Training numbers card (README → Training numbers on Home): hidden until a workout is done, then Strength
-// (% of your best by muscle) and This week (against your usual), with the strip at the bottom and a cog.
+// (% of your best by muscle, from a lift's 4th time) and This week (against your usual), with the strip at the bottom and a cog.
 
 function headers(oid: string) {
   return { "X-Test-Oid": oid, "X-Test-Name": "Test User", "Content-Type": "application/json" };
@@ -40,13 +40,9 @@ async function setup(page: Page) {
 const lift = (exerciseId: string, kg: number | null, reps: number) => ({ exerciseId, block: 0, type: "working", kg, reps, rir: 1, doneAt: new Date().toISOString() });
 const run = (metres: number, seconds: number) => ({ exerciseId: "run", block: 0, type: "working", metres, seconds, doneAt: new Date().toISOString() });
 
-async function seed(page: Page) {
-  const { oid, zone, days } = await setup(page);
-  const workouts = [
-    [days[1], [lift("barbell-squat", 100, 5), lift("barbell-bench-press-medium-grip", 70, 5), lift("barbell-deadlift", 130, 5), lift("pullups", null, 8)]],
-    [days[3], [lift("barbell-squat", 102.5, 5), lift("barbell-bench-press-medium-grip", 72.5, 5), lift("pullups", null, 9), run(5000, 1500)]],
-    [days[6], [lift("barbell-squat", 105, 5), lift("barbell-deadlift", 135, 5), lift("pullups", null, 10)]],
-  ] as const;
+type Sets = readonly (ReturnType<typeof lift> | ReturnType<typeof run>)[];
+
+async function save(page: Page, { oid, zone }: { oid: string; zone: string }, workouts: readonly (readonly [date: string, sets: Sets])[]) {
   for (const [date, sets] of workouts) {
     const saved = await page.request.put(`/api/workouts/${crypto.randomUUID()}`, {
       headers: headers(oid),
@@ -54,6 +50,19 @@ async function seed(page: Page) {
     });
     expect(saved.ok(), await saved.text()).toBeTruthy();
   }
+}
+
+/** A week of workouts: squats 5 times and bench 4, so both are on the Strength line (it starts at a lift's 4th time). */
+async function seed(page: Page) {
+  const user = await setup(page);
+  const { oid, days } = user;
+  await save(page, user, [
+    [days[1], [lift("barbell-squat", 100, 5), lift("barbell-bench-press-medium-grip", 70, 5), lift("barbell-deadlift", 130, 5), lift("pullups", null, 8)]],
+    [days[2], [lift("barbell-squat", 100, 5), lift("barbell-bench-press-medium-grip", 70, 5)]],
+    [days[3], [lift("barbell-squat", 102.5, 5), lift("barbell-bench-press-medium-grip", 72.5, 5), lift("pullups", null, 9), run(5000, 1500)]],
+    [days[5], [lift("barbell-squat", 102.5, 5), lift("barbell-bench-press-medium-grip", 72.5, 5)]],
+    [days[6], [lift("barbell-squat", 105, 5), lift("barbell-deadlift", 135, 5), lift("pullups", null, 10)]],
+  ]);
   return oid;
 }
 
@@ -90,6 +99,22 @@ test("This week's usual is the whole weeks before it, and a week still going is 
   await card.locator(".ranges").getByText("7 workouts", { exact: true }).click();
   await expect(card.locator("[data-range-period]")).toHaveText(/usual: 5 weeks$/);
   await expect(workouts.locator(".tus")).toHaveText("usual 1");
+});
+
+test("Strength is there from the first lift, and says its line starts at the 4th time on one", async ({ page }) => {
+  await page.goto("/");
+  const user = await setup(page);
+  await save(page, user, [2, 4, 6].map((at) => [user.days[at], [lift("barbell-squat", 100, 5)]] as const));
+  await page.goto("/today");
+  const strength = page.locator('[data-home-training] [data-page="strength"]');
+  await expect(strength).toContainText("Strength starts at your 4th time on an exercise.");
+  await expect(strength.locator("[data-strength-summary] [data-num]")).toHaveText("–");
+  await expect(strength.locator("[data-strength-summary]")).not.toContainText("in these dates");
+
+  await save(page, user, [[user.days[7], [lift("barbell-squat", 100, 5)]]]);
+  await page.reload();
+  await expect(strength.locator("[data-strength-summary] [data-num]")).toHaveText("100%");
+  await expect(strength).not.toContainText("Strength starts at");
 });
 
 test("Training numbers is hidden with no workouts", async ({ page }) => {
