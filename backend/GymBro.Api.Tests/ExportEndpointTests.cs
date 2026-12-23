@@ -27,7 +27,7 @@ public sealed class ExportEndpointTests(ApiFactory factory)
         var gone = await Log(client, "c", """{"name":"Fictional deleted snack","kcal":99,"protein":1,"fat":1,"carbs":1,"time":"12:00"}""");
         Assert.Equal(HttpStatusCode.OK, (await client.DeleteAsync("/api/log-entries/" + gone)).StatusCode);
         Assert.True((await client.PostAsync("/api/groups", Json($$"""{"name":"Fictional breakfast","entryIds":["{{second}}","{{first}}"]}"""))).IsSuccessStatusCode);
-        Assert.True((await client.PostAsync("/api/recipes", Json($$"""{"name":"Fictional porridge","portions":2,"ingredients":[{"foodId":"{{oats}}","amount":120,"unit":"g"}]}"""))).IsSuccessStatusCode);
+        Assert.True((await client.PostAsync("/api/recipes", Json($$"""{"name":"Fictional porridge","icon":"grain","portions":2,"ingredients":[{"foodId":"{{oats}}","amount":120,"unit":"g"}]}"""))).IsSuccessStatusCode);
         Assert.True((await client.PutAsync("/api/day-status/2026-10-24", Json("""{"complete":false,"fasting":true,"timeZone":"UTC"}"""))).IsSuccessStatusCode);
         Assert.True((await client.PostAsJsonAsync("/api/describe", new { text = "60 g fictional oats" })).IsSuccessStatusCode);
         Assert.True((await client.PutAsJsonAsync("/api/workouts/" + Guid.NewGuid(), new
@@ -86,8 +86,9 @@ public sealed class ExportEndpointTests(ApiFactory factory)
         Assert.Equal(["food,serving,grams", "Fictional oats,bowl,60"], Lines(zip, "servings.csv"));
         Assert.Equal(["group,position,item,amount,unit,grams,kcal,protein_g,fat_g,carbs_g,saturated_fat_g,sugars_g,fiber_g,salt_g",
             "Fictional breakfast,1,Fictional oats,60,g,60,228,7.8,4.2,36,,,,"], Lines(zip, "groups.csv")[..2]);
-        Assert.StartsWith("Fictional porridge,2,,false,1,Fictional oats,120,g,120,456,", Lines(zip, "recipes.csv")[1]);
+        Assert.StartsWith("Fictional porridge,2,,grain,false,1,Fictional oats,120,g,120,456,", Lines(zip, "recipes.csv")[1]);
         Assert.Equal(3, Lines(zip, "foods.csv").Length);
+        Assert.EndsWith(",icon,retired", Lines(zip, "foods.csv")[0]);
         Assert.Equal(2, Lines(zip, "profile.csv").Length);
         Assert.StartsWith("2026-10-24,", Lines(zip, "targets.csv")[1]);
         // The byte order mark lets a spreadsheet read UTF-8.
