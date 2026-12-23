@@ -1,10 +1,10 @@
 <script setup lang="ts">
-// One logged food, as Home, Log and Add food's "added" card show it: a select box, the time, the name with its
-// amount and macros, and the kcal. Touch swipes it for Copy to…, Move to… and Delete and holds it to start selecting;
+// One logged food, as Home, Log and Add food's "added" card show it: its icon, which is the select box, the time,
+// the name with its amount and macros, and the kcal. Touch swipes it for Copy to…, Move to… and Delete and holds it to start selecting;
 // a pointer gets the same three as hover buttons. The list around it owns what selecting and tapping do.
 import { ref } from "vue";
+import FoodTile from "./FoodTile.vue";
 import Icon from "./Icon.vue";
-import SelectMark from "./SelectMark.vue";
 import SwipeRow from "./SwipeRow.vue";
 import { int } from "../lib/format";
 import { longPressMoved, longPressMs } from "../lib/selection";
@@ -85,7 +85,7 @@ function onMenu(event: Event) {
         :tabindex="selecting || vp.hover ? 0 : -1"
         @click.stop="emit('check', $event)"
       >
-        <SelectMark :on="selected" />
+        <FoodTile :food="entry.icon" :on="selected" />
       </button>
       <button type="button" class="frow" :title="entry.name" @click="emit('tap', $event)">
         <span class="time t-label num" :class="selected ? '' : 'c2'">{{ entry.time }}</span>
@@ -145,7 +145,7 @@ function onMenu(event: Event) {
 }
 /* "waiting" and "couldn't send" ride on the detail line, icon and word together. */
 .qmark { display: inline-flex; align-items: center; gap: 3px; vertical-align: -2px; white-space: nowrap; }
-.mark { position: relative; width: 44px; height: 44px; flex: none; }
+.mark { width: var(--control-hit); height: var(--control-hit); flex: none; display: flex; align-items: center; justify-content: center; }
 /* Three 44px hits that touch, so they cover as little of the row as they can; the faces inside still stand apart. */
 .hacts { position: absolute; right: 0; top: 0; bottom: 0; gap: 0; align-items: center; opacity: 0; pointer-events: none; }
 .hbtn {

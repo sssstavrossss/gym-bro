@@ -83,7 +83,7 @@ test("select mode keeps food rows inside the list and gives the check its own sl
   if (test.info().project.name === "chromium") {
     await page.screenshot({ path: "/opt/cursor/artifacts/iphone40-bars-select.png", clip: { x: 0, y: 704, width: 390, height: 140 } });
   }
-  await expect.poll(() => oats.locator(".dot").evaluate((el) => el.getBoundingClientRect().width)).toBeCloseTo(16, 0);
+  await expect.poll(() => oats.locator(".ftile").evaluate((el) => el.getBoundingClientRect().width)).toBeCloseTo(32, 0);
 
   await expectRow(oats, roll, before);
   await expectCentered(oats);
@@ -119,7 +119,7 @@ test("select mode keeps food rows inside the list and gives the check its own sl
   });
   await page.waitForTimeout(520);
   await expect(page.getByRole("toolbar", { name: "Selected entries" })).toBeVisible();
-  await expect.poll(() => homeOats.locator(".dot").evaluate((el) => el.getBoundingClientRect().width)).toBeCloseTo(16, 0);
+  await expect.poll(() => homeOats.locator(".ftile").evaluate((el) => el.getBoundingClientRect().width)).toBeCloseTo(32, 0);
   const card = await page.locator("main.today .logc").boundingBox();
   // The Add food pill turns into Done; the header, the rows and the card keep their size.
   await expect(page.locator("main.today .logc .foodhead").getByRole("button", { name: "Done", exact: true })).toBeVisible();
@@ -202,13 +202,13 @@ async function expectCentered(line: Locator) {
       time: center(".time"),
       block: center(".two"),
       kcal: center(".kc"),
-      dot: center(".dot"),
+      tile: center(".ftile"),
       mid,
     };
   });
   expect(m.line).toBe("center");
   expect(m.frow).toBe("center");
-  for (const y of [m.time, m.block, m.kcal, m.dot]) expect(Math.abs((y ?? 0) - m.mid)).toBeLessThanOrEqual(3);
+  for (const y of [m.time, m.block, m.kcal, m.tile]) expect(Math.abs((y ?? 0) - m.mid)).toBeLessThanOrEqual(3);
 }
 
 async function edge(line: Locator) {
@@ -216,10 +216,10 @@ async function edge(line: Locator) {
 }
 
 async function expectRow(selected: Locator, other: Locator, previousRight?: number) {
-  await selected.locator(".dot").evaluate(async (el) => {
+  await selected.locator(".ftile").evaluate(async (el) => {
     await Promise.all(el.getAnimations().map((animation) => animation.finished));
   });
-  await other.locator(".dot").evaluate(async (el) => {
+  await other.locator(".ftile").evaluate(async (el) => {
     await Promise.all(el.getAnimations().map((animation) => animation.finished));
   });
   const box = await selected.evaluate((el) => {
@@ -228,8 +228,8 @@ async function expectRow(selected: Locator, other: Locator, previousRight?: numb
     const kcal = el.querySelector(".kc")!.getBoundingClientRect();
     const time = el.querySelector(".time")!.getBoundingClientRect();
     const mark = el.querySelector(".mark")!.getBoundingClientRect();
-    const dot = el.querySelector(".dot")!.getBoundingClientRect();
-    const dotStyle = getComputedStyle(el.querySelector(".dot")!);
+    const tile = el.querySelector(".ftile")!.getBoundingClientRect();
+    const tileStyle = getComputedStyle(el.querySelector(".ftile")!);
     const otherLine = el.parentElement!.parentElement!.parentElement!.querySelector(".line:not(.sel)");
     const otherKcal = otherLine?.querySelector(".kc")?.getBoundingClientRect();
     return {
@@ -237,8 +237,8 @@ async function expectRow(selected: Locator, other: Locator, previousRight?: numb
       listL: list.left, listR: list.right,
       kcalR: kcal.right, timeL: time.left,
       markW: mark.width, markH: mark.height,
-      dotW: dot.width, dotH: dot.height, dotR: dot.right,
-      bg: dotStyle.backgroundColor, shadow: dotStyle.boxShadow,
+      tileW: tile.width, tileH: tile.height, tileR: tile.right,
+      bg: tileStyle.backgroundColor, shadow: tileStyle.boxShadow,
       otherR: otherKcal?.right ?? null, otherW: otherLine?.getBoundingClientRect().width ?? null,
     };
   });
@@ -251,17 +251,19 @@ async function expectRow(selected: Locator, other: Locator, previousRight?: numb
   if (box.otherW != null) expect(Math.abs(box.lineW - box.otherW)).toBeLessThanOrEqual(1);
   expect(box.markW).toBeGreaterThanOrEqual(44);
   expect(box.markH).toBeGreaterThanOrEqual(44);
-  expect(box.dotW).toBeCloseTo(16, 0);
-  expect(box.dotH).toBeCloseTo(16, 0);
-  expect(box.timeL - box.dotR).toBeGreaterThanOrEqual(6);
+  expect(box.tileW).toBeCloseTo(32, 0);
+  expect(box.tileH).toBeCloseTo(32, 0);
+  expect(box.timeL - box.tileR).toBeGreaterThanOrEqual(6);
   expect(box.bg).toBe("rgb(255, 255, 255)");
   expect(box.shadow).toBe("none");
 
-  const open = await other.locator(".dot").evaluate((el) => {
+  const open = await other.locator(".ftile").evaluate((el) => {
     const style = getComputedStyle(el);
-    return { bg: style.backgroundColor, shadow: style.boxShadow, width: parseFloat(style.width) };
+    return { bg: style.backgroundColor, width: parseFloat(style.width) };
   });
-  expect(open.width).toBeCloseTo(16, 0);
-  expect(open.bg).toBe("rgba(0, 0, 0, 0)");
-  expect(open.shadow).toContain("inset");
+  expect(open.width).toBeCloseTo(32, 0);
+  // Not selected, the tile keeps its grey and its icon.
+  expect(open.bg).not.toBe("rgb(255, 255, 255)");
+  await expect(selected.locator(".ftile")).toHaveAttribute("data-icon", "check");
+  await expect(other.locator(".ftile")).not.toHaveAttribute("data-icon", "check");
 }

@@ -97,13 +97,13 @@ test("the today log keeps its columns when a name and the calories are wide", as
       const kcal = node.querySelector(".kc");
       if (!(name instanceof HTMLElement) || !(block instanceof HTMLElement) || !(time instanceof HTMLElement) || !(kcal instanceof HTMLElement)) return null;
       const line = node.closest(".line");
-      const dot = line?.querySelector(".dot");
-      if (!(dot instanceof HTMLElement)) return null;
+      const tile = line?.querySelector(".ftile");
+      if (!(tile instanceof HTMLElement)) return null;
       const nameBox = name.getBoundingClientRect();
       const blockBox = block.getBoundingClientRect();
       const timeBox = time.getBoundingClientRect();
       const kcalBox = kcal.getBoundingClientRect();
-      const dotBox = dot.getBoundingClientRect();
+      const tileBox = tile.getBoundingClientRect();
       const rowBox = node.getBoundingClientRect();
       const nameStyle = getComputedStyle(name);
       const kcalStyle = getComputedStyle(kcal);
@@ -115,7 +115,7 @@ test("the today log keeps its columns when a name and the calories are wide", as
         timeTop: Math.round(timeBox.top),
         timeMid: timeBox.top + timeBox.height / 2,
         blockMid: blockBox.top + blockBox.height / 2,
-        dotMid: dotBox.top + dotBox.height / 2,
+        tileMid: tileBox.top + tileBox.height / 2,
         kcalRight: Math.round(kcalBox.right),
         kcalMid: kcalBox.top + kcalBox.height / 2,
         nameTop: Math.round(nameBox.top),
@@ -129,7 +129,7 @@ test("the today log keeps its columns when a name and the calories are wide", as
     }));
     expect(measured.every((row) => row !== null)).toBe(true);
     const cast = measured as {
-      rowHeight: number; nameLeft: number; nameHeight: number; timeLeft: number; timeTop: number; timeMid: number; blockMid: number; dotMid: number;
+      rowHeight: number; nameLeft: number; nameHeight: number; timeLeft: number; timeTop: number; timeMid: number; blockMid: number; tileMid: number;
       kcalRight: number; kcalMid: number; nameTop: number; clipped: boolean;
       whiteSpace: string; overflowWrap: string; textOverflow: string; figures: string; align: string;
     }[];
@@ -153,7 +153,7 @@ test("the today log keeps its columns when a name and the calories are wide", as
     }
     expect(Math.abs(tall.kcalMid - tall.blockMid)).toBeLessThanOrEqual(2);
     expect(Math.abs(tall.timeMid - tall.blockMid)).toBeLessThanOrEqual(2);
-    expect(Math.abs(tall.dotMid - tall.timeMid)).toBeLessThanOrEqual(2);
+    expect(Math.abs(tall.tileMid - tall.timeMid)).toBeLessThanOrEqual(2);
     expect(cast.every((row) => row.figures.includes("tabular-nums"))).toBe(true);
     expect(cast.every((row) => row.align === "right")).toBe(true);
 

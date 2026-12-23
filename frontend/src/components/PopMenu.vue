@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, ref, watch } from "vue";
 import Icon from "./Icon.vue";
+import { menuStep } from "../lib/menuKeys";
 import { holdNoSelect } from "../lib/noSelect";
 
 // A small menu that floats over the page from the thing tapped (README, *Logging a workout*; DESIGN.md): the
@@ -67,12 +68,13 @@ function onKey(event: KeyboardEvent) {
     close();
     return;
   }
-  if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
   const items = [...(el.value?.querySelectorAll<HTMLElement>("[data-menu-item]:not(:disabled)") ?? [])];
-  if (!items.length) return;
-  event.preventDefault();
+  const grid = el.value?.querySelector<HTMLElement>("[data-menu-grid]");
+  const start = grid ? items.findIndex((item) => grid.contains(item)) : -1;
   const at = items.indexOf(document.activeElement as HTMLElement);
-  const next = event.key === "ArrowDown" ? (at + 1) % items.length : (at - 1 + items.length) % items.length;
+  const next = menuStep(at, event.key, items.length, grid && start >= 0 ? { start, cols: Number(grid.dataset.menuGrid) } : null);
+  if (next === null) return;
+  event.preventDefault();
   items[next].focus();
 }
 
@@ -135,6 +137,8 @@ function pick(item: MenuItem) {
             <span v-if="item.value" class="c2 tnum">{{ item.value }}</span>
           </button>
         </template>
+        <!-- Anything the rows can't say, under them: a grid of choices (data-menu-grid="its width"). -->
+        <slot :close="close" />
       </div>
     </template>
   </Teleport>
