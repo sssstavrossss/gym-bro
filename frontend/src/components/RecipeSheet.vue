@@ -4,7 +4,9 @@ import { getFood, listMyFoods, listRecentFoods, searchFoods, type FoodSearchRow,
 import AmountScreen, { type AmountChip, type AmountUnit } from "./AmountScreen.vue";
 import BottomSheet from "./BottomSheet.vue";
 import FoodAmountView from "./FoodAmountView.vue";
+import FoodTile from "./FoodTile.vue";
 import Icon from "./Icon.vue";
+import IconField from "./IconField.vue";
 import MicroRing from "./MicroRing.vue";
 import NutrientCard from "./NutrientCard.vue";
 import RecipeImport from "./RecipeImport.vue";
@@ -51,6 +53,7 @@ import {
   type RecipeLogInput,
   type RecipeTotals,
 } from "../lib/recipes";
+import { useIconPick } from "../lib/useIconPick";
 import { afterTitle, entriesOn, targetOn } from "../state/foodDay";
 import { deviceTimeZone, foodCountry, profile } from "../state/profile";
 import { foodAmount, foodUnit } from "../state/units";
@@ -125,6 +128,8 @@ const recipePanel = ref<NutrientSource>({});
 const recents = ref<RecentFood[]>([]);
 /** Set by a Save tap that could not save yet, so every field says what it still needs. */
 const tried = ref(false);
+// Log recipe has no editor, so it asks for nothing.
+const { pick: iconPick, auto: iconAuto, reset: resetIcon, write: writeIcon } = useIconPick("recipe", () => (mode.value === "log" ? "" : name.value));
 let searchGen = 0;
 let searchTimer = 0;
 
@@ -284,6 +289,7 @@ async function reset() {
   recipePanel.value = {};
   padTarget.value = null;
   tried.value = false;
+  resetIcon();
   if (mode.value === "edit" || mode.value === "log") {
     if (!ui.recipeId) return;
     loading.value = true;
@@ -313,6 +319,7 @@ function fillRecipe(recipe: Recipe) {
   };
   recipePanel.value = panelOf(recipe);
   name.value = recipe.name;
+  resetIcon(recipe);
   portionsText.value = String(recipe.portions);
   fillFinished(recipe.finishedGrams);
   notice.value = recipe.notice;
@@ -820,6 +827,7 @@ async function save() {
       amount: metric(line.amountText, line.unit, line.origin),
       unit: line.unit,
     })),
+    ...writeIcon(),
   }, mode.value === "edit" ? recipeId.value ?? undefined : undefined);
   saving.value = false;
   if (!result.ok) {
@@ -964,6 +972,7 @@ async function addLog() {
       <section v-for="section in searchSections" :key="section.title" class="col">
         <h3 v-if="section.title" class="t-cap c3 section-title">{{ section.title }}</h3>
         <button v-for="food in section.rows" :key="food.id" type="button" class="rrow row" @pointerdown="pressIngredient($event, food)" @click="pickIngredient($event, food)">
+          <FoodTile :food="food.icon" />
           <span class="col grow rtext">
             <span class="t-body name">{{ foodTitle(food, foodCountry()) }}</span>
             <span class="t-label c2 facts">{{ rowFacts(food) }}</span>
@@ -1004,6 +1013,9 @@ async function addLog() {
         <span class="t-label c2">Name</span>
         <input v-model="name" data-no-autofocus class="t-body grow" type="text" placeholder="Weeknight stew" :maxlength="recipeNameMax" autocomplete="off" aria-label="Recipe name" @focus="onNameFocus" />
       </label>
+      <IconField v-model:pick="iconPick" :auto="iconAuto" fallback="dish">
+        <span class="t-label c2">Icon</span>
+      </IconField>
       <div class="two">
         <label class="field row">
           <span class="t-label c2">Portions</span>
@@ -1114,7 +1126,7 @@ html.dt-xl .serving { overflow: visible; text-overflow: clip; white-space: norma
 .ing .units { padding-bottom: var(--space-s); }
 .gone { margin: 0; }
 .units, .chips { gap: var(--space-s); flex-wrap: wrap; }
-.rrow { min-height: 56px; width: 100%; gap: var(--space-s); padding: var(--space-s) 0; border: 0; border-bottom: 1px solid var(--color-border); background: transparent; text-align: left; }
+.rrow { min-height: 56px; width: 100%; gap: var(--space-m); padding: var(--space-s) 0; border: 0; border-bottom: 1px solid var(--color-border); background: transparent; text-align: left; }
 .rtext { gap: var(--space-2xs); min-width: 0; align-items: flex-start; }
 .name, .facts { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
 .section-title { margin: var(--space-s) 0 0; }

@@ -34,8 +34,10 @@ import {
   type CustomFoodForm,
   type CustomFoodSeed,
 } from "../lib/customFood";
+import { useIconPick } from "../lib/useIconPick";
 import BarcodeScanner from "./BarcodeScanner.vue";
 import Icon from "./Icon.vue";
+import IconField from "./IconField.vue";
 import NumberField from "./NumberField.vue";
 import Segmented from "./Segmented.vue";
 
@@ -63,6 +65,7 @@ const storedPerServing = ref(false);
 const loaded = ref<FoodSearchRow | null>(null);
 const ready = ref(!props.editId);
 const tried = ref(false);
+const { pick: iconPick, auto: iconAuto, reset: resetIcon, write: writeIcon } = useIconPick("food", () => name.value);
 const saving = ref(false);
 const formError = ref("");
 const editing = computed(() => Boolean(props.editId && loaded.value));
@@ -181,6 +184,7 @@ onMounted(async () => {
   try {
     const food = await getFood(props.editId);
     loaded.value = food;
+    resetIcon(food);
     applyForm(formFromFood(food), food.nutrientBasis === "per_serving");
   } catch (error) {
     formError.value = error instanceof ApiError ? error.message : "Couldn't open that food.";
@@ -201,10 +205,11 @@ async function save() {
   }
   formError.value = "";
   saving.value = true;
+  const payload = { ...result.payload, ...writeIcon() };
   try {
     const food = props.editId
-      ? await updateCustomFood(props.editId, result.payload)
-      : await createCustomFood(result.payload);
+      ? await updateCustomFood(props.editId, payload)
+      : await createCustomFood(payload);
     emit("saved", food, !props.editId);
   } catch (error) {
     if (error instanceof ServerUnreachable) formError.value = "Server unreachable, try again.";
@@ -273,6 +278,10 @@ const gramsMax = computed(() => (basis.value === "100g" ? 100 : 1000));
     <label class="fl col"><span class="t-capm c2">Brand · optional</span>
       <input v-model="brand" class="field t-body" type="text" autocomplete="off" placeholder="e.g. Northbar" />
     </label>
+    <div class="col fl">
+      <span class="t-capm c2">Icon</span>
+      <IconField v-model:pick="iconPick" :auto="iconAuto" fallback="other" />
+    </div>
 
     <div class="col fl">
       <span class="t-capm c2">Values are</span>

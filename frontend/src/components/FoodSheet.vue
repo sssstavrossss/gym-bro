@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue"
 import { ApiError, createCustomFood, getFood, restoreCustomFood, listMyFoods, listRecentFoods, searchFoods, searchOpenFoodFacts, ServerUnreachable, type FoodSearchRow, type OffFoodRow, type RecentFood, type SavedGroup } from "../api";
 import BottomSheet from "./BottomSheet.vue";
 import FoodEditor from "./FoodEditor.vue";
+import FoodTile from "./FoodTile.vue";
 import Icon from "./Icon.vue";
 import MicroRing from "./MicroRing.vue";
 import Segmented from "./Segmented.vue";
@@ -129,6 +130,7 @@ const pageNames = FOOD_PAGES.map((page) => page.label);
 const mine = ref<FoodSearchRow[]>([]);
 const qSave = ref(false);
 const savedFoodId = ref<string | null>(null);
+const savedFoodIcon = ref<string>();
 const savedFoodSig = ref("");
 const results = ref<FoodSearchRow[]>([]);
 /** The spelling the server added foods for ("kjøttdeig" for "kjottdeig"); set with the results it came with. */
@@ -611,6 +613,8 @@ async function onFoodSaved(food: FoodSearchRow, created: boolean) {
     return;
   }
   toast(`Updated ${food.name} · past entries unchanged`);
+  // Recent shows the food as saved too: its name and icon.
+  void loadRecents();
   if (ret === "detail") showFood(food);
   else if (trimmedQuery.value && filter.value === "recent") void runSearch(trimmedQuery.value);
 }
@@ -690,6 +694,7 @@ async function addRecent(food: RecentFood) {
     protein: macros.protein,
     fat: macros.fat,
     carbs: macros.carbs,
+    icon: food.icon,
     date: ui.foodDate,
     today: foodToday.value,
     timeZone: deviceTimeZone(),
@@ -1143,6 +1148,7 @@ async function addQuick() {
         try {
           const food = await createCustomFood(built.payload);
           savedFoodId.value = food.id;
+          savedFoodIcon.value = food.icon;
         } catch (error) {
           if (error instanceof ServerUnreachable) saveError.value = true;
           else formError.value = error instanceof ApiError ? error.message : "Couldn't save that food.";
@@ -1156,7 +1162,7 @@ async function addQuick() {
       localDate: ui.foodDate,
       timeZone: deviceTimeZone(),
       ...values,
-      ...(qSave.value && savedFoodId.value ? { foodId: savedFoodId.value, amount: 1, unit: "serving" } : {}),
+      ...(qSave.value && savedFoodId.value ? { foodId: savedFoodId.value, amount: 1, unit: "serving", icon: savedFoodIcon.value } : {}),
     });
     if (!result.ok) {
       saveError.value = false;
@@ -1242,6 +1248,7 @@ async function addDetail() {
       foodId: food.id,
       amount: amountNumber.value,
       unit: unit.value,
+      icon: food.icon,
     });
     if (!result.ok) {
       saveError.value = false;
@@ -1415,6 +1422,7 @@ async function deleteEdited() {
               <span class="t-label c2">{{ myFoodsEmptyDetail }}</span>
             </div>
             <div v-for="(food, index) in mineListed" :key="food.id" class="rrow row" :class="{ hl: keyboardEntry && index === hi }" @mouseenter="hi = index">
+              <FoodTile :food="food.icon" />
               <button type="button" class="col grow rtext" @pointerdown="pressFood($event, food)" @click="pickFood($event, food)">
                 <span class="t-body ell">{{ food.name }}</span>
                 <span class="t-label c2 ell">{{ rowSub(food) }}</span>
@@ -1448,6 +1456,7 @@ async function deleteEdited() {
           <template v-else-if="!trimmedQuery">
             <p v-if="keyboardEntry" class="t-capn c2 pnote">{{ recentHintKeys }}</p>
             <div v-for="(food, index) in recents" :key="food.id" class="rrow row" :class="{ hl: keyboardEntry && index === hi }" @mouseenter="hi = index">
+              <FoodTile :food="food.icon" />
               <button type="button" class="col grow rtext" @pointerdown="pressFood($event, food, { amount: food.amount, unit: food.unit })" @click="pickFood($event, food, { amount: food.amount, unit: food.unit })">
                 <span class="row gap6 nm"><span class="t-body ell">{{ foodTitle(food, foodCountry()) }}</span><span v-if="isMyFood(food)" class="tag t-capn">my food</span><span v-else-if="countryTag(food, foodCountry())" class="tag t-capn">{{ countryTag(food, foodCountry()) }}</span></span>
                 <span class="t-label c2 ell">{{ withBrand(food.brand, recentSubtitle(food, food.amount, food.unit, foodUnit())) }}</span>
@@ -1489,6 +1498,7 @@ async function deleteEdited() {
             </div>
             <div v-if="results.length" class="row lhead"><span class="t-cap c2 section-title">Results</span><span v-if="spelling" class="t-capn c2 ell grow spell">{{ spelling }}</span></div>
             <button v-for="(food, index) in results" :key="food.id" type="button" class="rrow row" :class="{ hl: keyboardEntry && index === hi }" @pointerdown="pressFood($event, food)" @click="pickFood($event, food)" @mouseenter="hi = index">
+              <FoodTile :food="food.icon" />
               <span class="col grow rtext">
                 <span class="row gap6 nm"><span class="t-body ell">{{ foodTitle(food, foodCountry()) }}</span><span v-if="isMyFood(food)" class="tag t-capn">my food</span><span v-else-if="countryTag(food, foodCountry())" class="tag t-capn">{{ countryTag(food, foodCountry()) }}</span></span>
                 <span class="t-label c2 ell">{{ rowSub(food) }}</span>
@@ -1497,6 +1507,7 @@ async function deleteEdited() {
             </button>
             <div v-if="off.results.length" class="row lhead"><span class="t-cap c2 section-title">Open Food Facts</span></div>
             <button v-for="food in off.results" :key="food.id" type="button" class="rrow row" @pointerdown="pressFood($event, food)" @click="pickFood($event, food)">
+              <FoodTile :food="food.icon" />
               <span class="col grow rtext">
                 <span class="t-body ell">{{ food.name }}</span>
                 <span class="t-label c2 ell">{{ rowSub(food) }}</span>
