@@ -69,6 +69,18 @@ describe("strength read from all lifts at once", () => {
     expect(line(days, { squat: 1 }, { ...SETTINGS, breakPace: 1 })[lastBefore]).toBeLessThan(98);
   });
 
+  it("calls 14 days with none of the lifts a break, and 13 not", () => {
+    /** Whether the pace over a break matters with `empty` days off between two level stretches. */
+    const isBreak = (empty: number) => {
+      const before = twiceAWeek(0, 8, () => ({ squat: 100 }));
+      const back = Date.parse(before.at(-1)!.date) + (empty + 1) * 86_400_000;
+      const after = Array.from({ length: 16 }, (_, i) => day(new Date(back + i * 3 * 86_400_000).toISOString().slice(0, 10), { squat: 90 }));
+      const days = [...before, ...after];
+      return JSON.stringify(line(days)) !== JSON.stringify(line(days, { squat: 1 }, { ...SETTINGS, breakPace: 1 }));
+    };
+    expect([13, 14].map(isBreak)).toEqual([false, true]);
+  });
+
   it("has no line with no lift that counts", () => {
     expect(fitStrength([], { squat: 1 }, SETTINGS)).toEqual([]);
     const days = twiceAWeek(0, 8, () => ({ squat: 100 }));
