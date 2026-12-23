@@ -106,6 +106,8 @@ export interface TrainingNumbers {
       isolation: number;
       /** How the line is read from the lifts (lib/strengthFit.ts). */
       fit: FitSettings;
+      /** A main compound lift not done for more than this many days, while others go on, is named beside the map. */
+      withoutDays: number;
       /** The body map's shades: % of best at or over each is a step darker. */
       tones: number[];
       /** At or over this % reads as at your best. */

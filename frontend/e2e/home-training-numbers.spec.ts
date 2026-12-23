@@ -117,6 +117,36 @@ test("Strength is there from the first lift, and says its line starts at the 4th
   await expect(strength).not.toContainText("Strength starts at");
 });
 
+test("Strength names a muscle's big lift that's been gone 4 weeks while others go on, in the note's two lines", async ({ page }) => {
+  await page.goto("/");
+  const user = await setup(page);
+  const back = (days: number) => new Date(Date.parse(`${user.days[7]}T12:00:00Z`) - days * 86_400_000).toISOString().slice(0, 10);
+  await save(page, user, [
+    ...[80, 77, 73, 70, 66, 63].map((days) => [back(days), [lift("barbell-squat", 100, 5), lift("barbell-bench-press-medium-grip", 70, 5)]] as const),
+    ...[52, 40, 28, 16, 4].map((days) => [back(days), [lift("leg-extensions", 50, 10), lift("dumbbell-flyes", 16, 10)]] as const),
+  ]);
+  await page.goto("/today");
+  const strength = page.locator('[data-home-training] [data-page="strength"]');
+  const note = strength.locator("[data-strength-without]");
+  const keyTop = () => strength.locator("[data-map-key]").evaluate((el) => el.getBoundingClientRect().top);
+
+  await strength.locator('[data-muscle="quadriceps"]').first().click();
+  await expect(note).toHaveText(new RegExp(`^Without Barbell Squat\\s*since ${Number(back(63).slice(8))} \\w+$`));
+  const top = await keyTop();
+  const height = (await note.boundingBox())!.height;
+  // A name too long for the row is cut short in it, so nothing under it moves.
+  await strength.locator('[data-muscle="chest"]').first().click();
+  await expect(note).toContainText("Without Barbell Bench Press - Medium Grip");
+  await expect(note.getByText(/^since \d+ \w+$/)).toBeVisible();
+  expect(await keyTop()).toBeCloseTo(top, 0);
+  expect((await note.boundingBox())!.height).toBeCloseTo(height, 0);
+  // All muscles miss one too.
+  await strength.locator("[data-strength-summary]").click();
+  await expect(strength.locator("[data-strength-who]")).toHaveText("All muscles · tap one");
+  await expect(note).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});
+
 test("Training numbers is hidden with no workouts", async ({ page }) => {
   await page.goto("/");
   await setup(page);
