@@ -150,6 +150,14 @@ describe("Fix", () => {
     }
   });
 
+  it("swaps within one round of the workouts", () => {
+    // Two workouts on four days: the Easy run after the Long run, not the one a round later.
+    const plans = [gym(), run({ weekdays: [1, 2, 3, 5] })];
+    const [clash] = clashesOf(weekItems(plans, [], MON), [], MON);
+    const swaps = fixOptions(clash, { plans, changes: [], today: MON, main: "gym" }).filter((option) => option.change.kind === "swap");
+    expect(swaps.map((option) => option.change)).toEqual([{ planId: "run", kind: "swap", position: 0, other: 1 }]);
+  });
+
   it("has the other plan keep both when the one that gives way is done", () => {
     const plans = [gym({ position: 1, done: [{ date: MON, workoutId: "lower", position: 0 }] }), run()];
     const [clash] = clashesOf(weekItems(plans, [], TUE), [], TUE);

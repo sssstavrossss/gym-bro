@@ -234,7 +234,7 @@ public static partial class SideBySide
     /// <summary>
     /// A change Fix asks for, checked: a known kind, about a workout from the next one on and at most
     /// <see cref="Ahead"/> places ahead. A move goes from one day this week to another the plan doesn't train on, both
-    /// from today on; a swap is with another of the plan's places in the same week; Keep both names the other plan's
+    /// from today on; a swap is with a place of the same week and the same round of the workouts; Keep both names the other plan's
     /// workout, done already or coming, within <see cref="Ahead"/> places of its next. <paramref name="next"/> is the plan's next place, <paramref name="otherNext"/> the other plan's.
     /// </summary>
     public static (PlanWeekChange? Change, string? Error) Check(
@@ -281,7 +281,7 @@ public static partial class SideBySide
                 change.ToDate = to;
                 break;
             case WeekChangeKinds.Swap:
-                if (body.Other is not { } swap || swap == position || swap < next || Math.Abs(swap - position) >= Math.Max(1, plan.Weekdays.Distinct().Count()))
+                if (body.Other is not { } swap || swap == position || swap < next || Math.Abs(swap - position) >= Math.Max(1, Math.Min(plan.Weekdays.Distinct().Count(), PlanWorkouts.Parse(plan.Workouts).Count)))
                 {
                     return (null, BadSwap);
                 }

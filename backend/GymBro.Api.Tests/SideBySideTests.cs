@@ -225,6 +225,18 @@ public sealed class SideBySideTests(ApiFactory factory)
     }
 
     [Fact]
+    public void A_swap_is_with_a_place_of_the_same_round_of_the_workouts()
+    {
+        // Two workouts on four days: each comes twice in the week, and the third place is the first one again.
+        PlanWorkout Day(string name) => new(Guid.NewGuid(), name, 40, []);
+        var run = new TrainingPlan { Id = Guid.NewGuid(), UserId = "u", Weekdays = [0, 1, 3, 5], Workouts = PlanWorkouts.Serialize([Day("Long run"), Day("Easy run")]) };
+        string? Swap(int other) =>
+            SideBySide.Check(new PlanWeekChangeRequest(run.Id, "swap", 0, other), run, 0, null, null, Monday, Monday).Error;
+        Assert.Null(Swap(1));
+        Assert.NotNull(Swap(3));
+    }
+
+    [Fact]
     public void Keep_both_names_the_other_plans_workout_done_or_coming()
     {
         var gym = new TrainingPlan { Id = Guid.NewGuid(), UserId = "u", Weekdays = [0, 2] };
