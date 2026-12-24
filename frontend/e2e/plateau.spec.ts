@@ -524,6 +524,24 @@ test("a lift in no plan gets ideas to try by hand, and can still be left be", as
   await axe(page, ".sheet-root:has([data-stuck-sheet])");
 });
 
+test("opened again, the sheet waits for its options and never shows what's left from before", async ({ page }) => {
+  await setup(page, { kg: flat });
+  const sheet = await whatToTry(page);
+  await sheet.getByRole("button", { name: "Close" }).click();
+  await expect(sheet).toHaveCount(0);
+
+  let answer = () => {};
+  const held = new Promise<void>((done) => { answer = done; });
+  await page.route("**/api/workouts/numbers?**", async (route) => { await held; await route.continue(); });
+  await page.locator("[data-exercise-numbers] [data-what-to-try]").click();
+  await expect(sheet.locator("[data-stuck-verdict]")).toBeVisible();
+  await expect(sheet.getByRole("status")).toHaveText("Loading…");
+  await expect(sheet.locator("[data-by-hand], [data-try]")).toHaveCount(0);
+  await expect(sheet.locator("[data-try-it]")).toBeDisabled();
+  answer();
+  await expect(sheet.getByRole("radio").first()).toBeVisible();
+});
+
 test("without a connection the sheet still says why, and can ask again", async ({ page }) => {
   await setup(page, { kg: flat });
   await page.route("**/api/plan/tries/**", (route) => route.abort());
