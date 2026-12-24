@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, settled, test, type Page } from "./base";
 import { addPlan } from "./planView";
 
 // Add a plan and Cardio / Mobility plans from scratch (docs/training.md → Cardio and Mobility plans): what it's for,
@@ -39,12 +39,6 @@ async function setup(page: Page): Promise<string> {
   });
   expect(made.status(), await made.text()).toBe(201);
   return oid;
-}
-
-/** Until a sheet has slid in, WebKit can drop a tap on it. */
-async function settled(sheet: Locator) {
-  await expect(sheet).toBeVisible();
-  await sheet.evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).map((animation) => animation.finished)));
 }
 
 test("a Cardio plan from scratch runs beside the gym plan, Up next counts its week, and Edit plan opens the setup", async ({ page }) => {

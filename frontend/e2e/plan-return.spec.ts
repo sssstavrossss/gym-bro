@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./base";
 
 // Back after a break, Up next asks once how the plan goes on (docs/training.md → Long breaks). A real break needs a
 // plan older than weeks of history, which the server's rules and tests cover (PlanReturnTests); here the plan comes

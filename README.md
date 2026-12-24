@@ -71,7 +71,7 @@ Sign-in settings are not baked into the JavaScript bundle. The API reads them fr
 | `backend/GymBro.Api/Hosting` | Startup migrations, security headers, response compression (brotli, else gzip, for JSON, scripts, styles and SVG, over HTTPS too: the API's secret is a bearer header, never reflected into a page), and the Monday push reminder. |
 | `backend/GymBro.Api/Notifications` | The weekly in-app recalculate notification. |
 | `backend/GymBro.Api.Tests` | xUnit tests against Postgres (Testcontainers) and a test authentication handler. |
-| `frontend` | Vue 3 + Vite + TypeScript. MSAL lives in `src/auth`. Playwright smoke tests live in `e2e`. Follows the design prototype. |
+| `frontend` | Vue 3 + Vite + TypeScript. MSAL lives in `src/auth`. Playwright smoke tests live in `e2e`. They take `test` from `e2e/base.ts`, which makes each tap wait until an opening sheet is in place. Follows the design prototype. |
 | `frontend/sw` | The service worker template (`worker.js`) and the Vite plugin that writes `/sw.js` with the files the app needs to open offline. |
 | `prototype` | Interactive design prototype. Not production code. Fictional data, `localStorage` only. See `prototype/README.md`. |
 | `Dockerfile` | Multi-stage build. One runtime image, Node and the SDK are not in it. |

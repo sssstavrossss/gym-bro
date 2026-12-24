@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./base";
 import { openPlanView, editPlan } from "./planView";
 
 function headers(oid: string) {

@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, settled, test, type Page } from "./base";
 
 // A written Cardio plan follows its weeks (docs/training.md → The plan library → Weeks): Up next and Log it show the
 // week's run, a week moves on once its sessions are done, a Hard one can be repeated (with Undo), the plan sheet lists
@@ -56,12 +56,6 @@ async function logDone(page: Page, plan: Started, from: number, count: number, e
     });
     expect(saved.ok(), await saved.text()).toBeTruthy();
   }
-}
-
-/** Until a sheet has slid in, WebKit can drop a tap on it. */
-async function settled(sheet: Locator) {
-  await expect(sheet).toBeVisible();
-  await sheet.evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).map((animation) => animation.finished)));
 }
 
 test("Start running: the week's run, Log it with a distance, a Hard week repeated and undone, week by week", async ({ page }) => {

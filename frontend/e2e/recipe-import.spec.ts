@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./base";
 import { slideTo } from "./amountTape";
 
 // Import a recipe runs on stand-ins in E2e: every link reads as the same test page ("Fictional test

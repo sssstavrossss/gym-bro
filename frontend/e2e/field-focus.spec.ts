@@ -1,4 +1,4 @@
-import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
+import { expect, test, type APIRequestContext, type Locator, type Page } from "./base";
 import { slideTo } from "./amountTape";
 import { pick, turnTo } from "./dial";
 

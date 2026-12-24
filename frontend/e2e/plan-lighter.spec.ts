@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./base";
 import { editPlan } from "./planView";
 
 // A lighter week early (docs/training.md, Rules → A lighter week early), and the lighter week as a setting.

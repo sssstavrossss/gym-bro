@@ -1,5 +1,5 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./base";
 import { execFileSync } from "node:child_process";
 
 // Home's Training card with protein in it (README → Training numbers on Home): strength said as a gain, a thinner

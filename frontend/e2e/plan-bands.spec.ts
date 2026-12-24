@@ -1,5 +1,5 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "./base";
 
 // Plans on the charts (docs/training.md → Plans on the charts): a row under the exercise page's chart and Home's
 // Training numbers shows your plans a block at a time, with blocks 1, 3, 5… faintly behind the line. Holding the chart

@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, settled, test, type Locator, type Page } from "./base";
 import { addPlan } from "./planView";
 
 // Several plans at once, one of each kind (docs/training.md → Several plans): a Hyrox plan runs beside a gym plan,
@@ -38,12 +38,6 @@ async function setup(page: Page): Promise<string> {
   });
   expect(made.status(), await made.text()).toBe(201);
   return oid;
-}
-
-/** Until a sheet has slid in, WebKit can drop a tap on it. */
-async function settled(sheet: Locator) {
-  await expect(sheet).toBeVisible();
-  await sheet.evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).map((animation) => animation.finished)));
 }
 
 /** Picks exactly these days (Monday = 0) on the plan sheet's day picker. */

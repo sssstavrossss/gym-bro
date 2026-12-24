@@ -1,5 +1,5 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./base";
 
 // The how-to card's videos (README → Exercise library → How-to videos). The test server answers with its own three
 // videos for every exercise; thumbnails and the player are stopped at the network, so nothing reaches YouTube.

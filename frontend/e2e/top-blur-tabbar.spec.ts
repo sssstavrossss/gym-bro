@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./base";
 
 const themes = [
   ["graphite", "rgb(22, 24, 29)", "#16181D"],

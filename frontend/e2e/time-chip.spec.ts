@@ -1,14 +1,7 @@
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, settled, test, type Page } from "./base";
 
 function headers(oid: string) {
   return { "X-Test-Oid": oid, "X-Test-Name": "Test User", "Content-Type": "application/json" };
-}
-
-/** Waits for the sheet's slide-in (and any other finite animation in it) to end before measuring or clicking. */
-async function settled(dialog: Locator) {
-  await dialog.evaluate((el) => Promise.all(el.getAnimations({ subtree: true })
-    .filter((animation) => animation.effect?.getTiming().iterations !== Infinity)
-    .map((animation) => animation.finished.catch(() => undefined))));
 }
 
 /** A profiled user on Today, with showPicker counted instead of opening a picker. */

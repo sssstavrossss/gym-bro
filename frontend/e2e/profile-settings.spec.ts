@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./base";
 
 test.use({ viewport: { width: 375, height: 760 }, hasTouch: true, isMobile: true, timezoneId: "Europe/Oslo" });
 

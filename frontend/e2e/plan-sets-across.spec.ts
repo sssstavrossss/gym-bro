@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, settled, test, type Page } from "./base";
 
 // Sets counted across plans (docs/training.md → Plans side by side → Sets counted across plans): an Upper / Lower plan
 // next to Hyrox, with Hyrox main. Each muscle's sets a week count across both, and the gym plan gives sets up where
@@ -47,12 +47,6 @@ async function setup(page: Page): Promise<void> {
   expect(hyrox.status(), await hyrox.text()).toBe(201);
   const main = await page.request.put("/api/plan/main", { headers: headers(oid), data: { planId: (await hyrox.json()).id } });
   expect(main.ok(), await main.text()).toBeTruthy();
-}
-
-/** Until a sheet has slid in, WebKit can drop a tap on it. */
-async function settled(sheet: Locator) {
-  await expect(sheet).toBeVisible();
-  await sheet.evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).map((animation) => animation.finished)));
 }
 
 test("the plan that gives way: Up next, its page, its workouts and the editor; the main plan's line opens it", async ({ page }) => {

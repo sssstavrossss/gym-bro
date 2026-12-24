@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./base";
 import { addToWorkout } from "./timeline";
 
 // The set dock (README, *Logging a workout*): a tap on a live set's row docks its numbers at the bottom of the sheet,

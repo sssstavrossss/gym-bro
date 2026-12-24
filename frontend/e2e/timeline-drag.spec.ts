@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "./base";
 import { pick, setRow } from "./dial";
 import { addToWorkout, closeMenu, dragMode, exerciseMenu, fromExerciseMenu, menu } from "./timeline";
 

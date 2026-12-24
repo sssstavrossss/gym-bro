@@ -1,5 +1,5 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./base";
 
 // Home's Training numbers card (README → Training numbers on Home): hidden until a workout is done, then Strength
 // (% of your best by muscle, from a lift's 4th time) and This week (against your usual), with the strip at the bottom and a cog.

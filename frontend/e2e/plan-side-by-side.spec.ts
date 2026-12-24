@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, settled, test, type Page } from "./base";
 
 // Plans side by side (docs/training.md → Plans side by side): a gym plan's heavy legs and a run plan's key run on the
 // same day clash. Train marks the day and lists the clash; Fix offers lighter legs from the main plan, or Keep both,
@@ -50,12 +50,6 @@ async function setup(page: Page): Promise<{ oid: string; lift: string }> {
   });
   expect(run.status(), await run.text()).toBe(201);
   return { oid, lift: first.name };
-}
-
-/** Until a sheet has slid in, WebKit can drop a tap on it. */
-async function settled(sheet: Locator) {
-  await expect(sheet).toBeVisible();
-  await sheet.evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).map((animation) => animation.finished)));
 }
 
 test("a clash on Train, fixed with lighter legs or kept, just this week", async ({ page }) => {

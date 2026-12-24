@@ -1,0 +1,30 @@
+import { expect, test as base, type Locator, type Page } from "@playwright/test";
+
+export * from "@playwright/test";
+
+/**
+ * Makes every tap and check on the page wait until no sheet is on its way in. For its first frames a sheet stands still
+ * below the screen, so Playwright takes it for settled, scrolls to the button there, and lets go of it once the sheet
+ * slides: the press lands on the button, the release next to it, and the tap is lost (#478).
+ */
+export async function waitForSheets(page: Page) {
+  // With nothing to do itself, the handler waits for what called it to go.
+  await page.addLocatorHandler(page.locator(".sheet-enter-active").first(), async () => {});
+}
+
+/** Every spec's `test`: its page waits for sheets. A page a spec opens itself needs `waitForSheets`. */
+export const test = base.extend({
+  page: async ({ page }, use) => {
+    await waitForSheets(page);
+    await use(page);
+  },
+});
+
+/** Waits until a sheet is in place and nothing in it moves, before measuring it. */
+export async function settled(sheet: Locator) {
+  await expect(sheet).toBeVisible();
+  await expect(sheet.page().locator(".sheet-enter-active")).toHaveCount(0);
+  await sheet.evaluate((el) => Promise.all(el.getAnimations({ subtree: true })
+    .filter((animation) => animation.effect?.getTiming().iterations !== Infinity)
+    .map((animation) => animation.finished.catch(() => undefined))));
+}

@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, settled, test, type Locator, type Page } from "./base";
 
 // Importing a plan (docs/training.md → Importing a plan). Add a plan → Import a plan: paste a plan (here the test
 // reader stands in for Claude), check it on a page shaped like the library's, pick a match for what isn't in the
@@ -49,12 +49,6 @@ async function setup(page: Page, name: string, noPlan = false): Promise<string> 
     sessionStorage.setItem("gymbro-e2e-oid", id);
   }, oid);
   return oid;
-}
-
-/** Until a sheet has slid in, WebKit can drop a tap on it. */
-async function settled(sheet: Locator) {
-  await expect(sheet).toBeVisible();
-  await sheet.evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).map((animation) => animation.finished)));
 }
 
 const planNames = (card: Locator) => card.locator("[data-plan-open]").evaluateAll((rows) => rows.map((row) => row.getAttribute("data-plan-open")));

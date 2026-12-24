@@ -1,4 +1,4 @@
-import { expect, type Locator, type Page } from "@playwright/test";
+import { expect, settled, type Locator, type Page } from "./base";
 
 /** The plan's own sheet (Workouts | History), opened from Train's Your plans card when it isn't open already. */
 export async function openPlanView(page: Page): Promise<Locator> {
@@ -23,14 +23,12 @@ export type PlanKindName = "Gym" | "Hybrid" | "Cardio" | "Mobility";
 export async function addPlan(page: Page, trigger: Locator, kind: PlanKindName = "Gym", way: "build" | "own" = "build"): Promise<Locator> {
   await trigger.click();
   const add = page.getByRole("dialog", { name: "Add a plan" });
-  await expect(add).toBeVisible();
-  await add.evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).map((animation) => animation.finished)));
+  await settled(add);
   await add.getByRole("radiogroup", { name: "What's it for?" }).getByRole("radio", { name: kind }).click();
   await add.locator(`[data-plan-add-way="${kind === "Cardio" || kind === "Mobility" ? "own" : way}"]`).click();
   const sheet = kind === "Cardio" || kind === "Mobility"
     ? page.getByRole("dialog", { name: `New ${kind} plan` })
     : page.getByRole("dialog", { name: "New plan" });
-  await expect(sheet).toBeVisible();
-  await sheet.evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).map((animation) => animation.finished)));
+  await settled(sheet);
   return sheet;
 }

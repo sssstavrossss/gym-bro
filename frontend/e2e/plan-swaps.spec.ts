@@ -1,5 +1,5 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./base";
 
 // Plans that grow between blocks (docs/training.md → Plans that grow, Swaps): a block's review offers the next block
 // one accessory swap a workout, opt in row by row, until the next block's first workout; and a muscle under its aim

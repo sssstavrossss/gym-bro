@@ -1,4 +1,4 @@
-import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { expect, test, type APIRequestContext, type Page } from "./base";
 import { slideTo } from "./amountTape";
 
 // Describe a meal runs on the rule model in E2e: it splits on commas and "and", reads a leading

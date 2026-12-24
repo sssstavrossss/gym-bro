@@ -1,5 +1,5 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./base";
 
 // Your plans this week (docs/training.md → Your plans this week): a line per plan under Home's This week tiles and
 // under Train's Up next week. The name, a dot a planned day, and its sets or minutes against what it planned; a check

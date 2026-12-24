@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "./base";
 
 // Gaps fold on Home's charts (README → Gaps fold on Home's charts): 14 or more days without a workout draw as a
 // narrow band with the gap's length in it and its dates above, in the chart and in the strip under it. Ranges count

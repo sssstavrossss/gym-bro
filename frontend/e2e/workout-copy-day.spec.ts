@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./base";
 import { addToWorkout } from "./timeline";
 
 // Copy a day (README, *Logging a workout*): an empty Quick start lists the last days done (and the plan's), a tap

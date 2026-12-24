@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./base";
 import { amountKeypad, amountShown, amountTape, fastAmounts, slideTo, typeOnKeypad, useTape } from "./amountTape";
 import { unitWord } from "./amountUnit";
 

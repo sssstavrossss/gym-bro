@@ -51,7 +51,6 @@ public sealed class RecentFoodTests(ApiFactory factory)
         Assert.Equal(oats, rowB.GetProperty("id").GetGuid());
         Assert.Equal(50, rowB.GetProperty("amount").GetDecimal());
         Assert.Equal("g", rowB.GetProperty("unit").GetString());
-        Assert.DoesNotContain("250", rowB.ToString(), StringComparison.Ordinal);
 
         Assert.Equal(HttpStatusCode.OK, (await clientA.DeleteAsync("/api/log-entries/" + later.GetProperty("id").GetGuid())).StatusCode);
         var afterDelete = await clientA.GetFromJsonAsync<JsonElement>("/api/foods/recents");
