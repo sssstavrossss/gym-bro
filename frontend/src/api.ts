@@ -923,6 +923,24 @@ export interface CardWeek {
   soFar?: { workouts: number; sets: number; volumeKg: number; seconds: number; cardioSeconds: number } | null;
   /** Each plan's own week, as `TrainingWeek` has it. Absent from an answer cached before it was sent. */
   plans?: PlanWeekLine[];
+  /**
+   * How the week's protein went. Absent for a week that ends before the first target, for every week with no food
+   * logged in the answer's range, and from an answer cached before it was sent.
+   */
+  protein?: WeekProtein;
+}
+
+/** A week's protein against the user's own targets (docs/training.md → Training card pages). */
+export interface WeekProtein {
+  /** The average a day over the counted days; null when the week has too few. */
+  grams: number | null;
+  /** The same per kg of their trend weight; null without a weigh-in. */
+  perKg: number | null;
+  /** The protein target on the week's last day (today for this week). */
+  target: number;
+  counted: number;
+  /** Seven, first day first. `grams` is what was logged; only `hit` and `short` days count. */
+  days: { grams: number | null; state: "hit" | "short" | "none" | "today" | "coming" }[];
 }
 
 /** A run of days on one diet phase, from the targets' calories against their burn. */
