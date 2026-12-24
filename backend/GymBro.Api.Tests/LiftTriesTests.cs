@@ -175,7 +175,8 @@ public sealed class LiftTriesRulesTests
         var plan = BenchTwice();
         var planned = Option(plan, TryKinds.Easier)!;
         Assert.Equal(new TryKg(70, 62.5m), planned.Option.Kg);
-        Assert.Equal(new TryEffort(0.5m, 3), planned.Option.Effort);
+        Assert.Null(planned.Option.Effort);
+        Assert.Null(planned.Option.Others);
         Assert.Empty(planned.Option.Changes);
         Assert.Empty(planned.Changes.Workouts);
         Assert.Equal(Shape(plan.Workouts), Shape(planned.Workouts));
@@ -184,6 +185,14 @@ public sealed class LiftTriesRulesTests
         Assert.Equal(new TryKg(10, 7.5m), Option(plan, TryKinds.Easier, facts: new LiftFacts([new LiftSet(10, 8, 1)]))!.Option.Kg);
         Assert.Null(Option(plan, TryKinds.Easier, facts: new LiftFacts([])));
         Assert.Null(Option(Plan([Workout("A", Lift(Pushups))]), TryKinds.Easier, Pushups));
+    }
+
+    [Fact]
+    public void The_last_days_effort_is_held_against_what_the_plan_asked_that_day()
+    {
+        // Done in a week that asked for 1 left; the next workout, a new block's first, asks for 3.
+        Assert.Equal(new TryEffort(0.5m, 1, 3), Option(BenchTwice(), TryKinds.Easier, facts: Done with { PlannedRir = 1 })!.Option.Effort);
+        Assert.Null(Option(BenchTwice(), TryKinds.Easier, facts: new LiftFacts([new LiftSet(70, 8, null)], PlannedRir: 1))!.Option.Effort);
     }
 
     [Theory]
@@ -425,5 +434,23 @@ public sealed class LiftTriesRulesTests
             var (back, _) = LiftTries.TakeOut(planned.Workouts, planned.Changes, answers, Library);
             Assert.Equal(Shape(grown), Shape(back));
         }
+    }
+
+    [Fact]
+    public void An_option_says_what_else_in_the_plan_makes_room_for_it()
+    {
+        Assert.All(Options(BenchTwice(), TryReadings.Flat), planned => Assert.Empty(planned.Option.Others!));
+
+        // Biceps come first, in too little time for all of it: the curls grow into the time the bench leaves.
+        var plan = Plan(BenchTwice().Workouts, priorities: ["muscle:biceps"]);
+        plan.Plan.Minutes = 20;
+        plan = plan with { Workouts = PlanGenerator.Grown(plan.Workouts, PlanRules.AnswersOf(plan.Plan), Library) };
+        var options = Options(plan, TryReadings.Flat).ToDictionary(item => item.Option.Kind);
+
+        var other = Assert.Single(options[TryKinds.Sets].Option.Others!);
+        Assert.Equal(("B", 3, Curl, Curl), (other.Name, other.Day, other.From!.ExerciseId, other.To!.ExerciseId));
+        Assert.Equal((3, 1), (other.From.Sets, other.From.Grow));
+        Assert.Equal((4, 0), (other.To.Sets, other.To.Grow));
+        Assert.Empty(options[TryKinds.Swap].Option.Others!);
     }
 }

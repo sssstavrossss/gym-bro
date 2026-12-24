@@ -15,11 +15,13 @@ public sealed record LiftTryRequest(string? Answer, string? Reading, DateOnly? F
 public sealed record TryReps(int RepMin, int RepMax);
 
 /// <summary>
-/// Where a lift's latest answer stands, as GET /plan lists it. <paramref name="Sets"/> and <paramref name="Reps"/> are
-/// what a try went to, null when that differs between its workouts.
+/// Where a lift's latest answer stands, as GET /plan lists it. <paramref name="PlanId"/> is the plan it's tried in, null
+/// for a lift left be, and <paramref name="Sets"/> and <paramref name="Reps"/> what it went to, null when that differs
+/// between its workouts.
 /// </summary>
 public sealed record LiftTryView(
     string ExerciseId,
+    Guid? PlanId,
     string Kind,
     string State,
     DateOnly From,
@@ -92,9 +94,11 @@ public static class LiftTryEndpoints
             }
         }
 
-        var found = await ReadAsync(db, userId, exercise, active, cancellationToken);
+        var today = await ProgressEndpoints.TodayAsync(userId, db, clock, cancellationToken);
+        var found = await ReadAsync(db, userId, exercise, active, today, cancellationToken);
         var options = found is null ? [] : Options(reading, exercise, found.Value).Select(item => item.Option).ToList();
-        return Results.Ok(new { exerciseId = exercise.Id, planId = found?.Plan.Plan.Id, options });
+        // The lighter week as the options read the plan: a running try's that Confirm would take back isn't in it.
+        return Results.Ok(new { exerciseId = exercise.Id, planId = found?.Plan.Plan.Id, lighterFrom = found?.Plan.Plan.LighterFrom, options });
     }
 
     private static async Task<IResult> Put(
@@ -130,7 +134,8 @@ public static class LiftTryEndpoints
         await users.UpsertAsync(principal, cancellationToken);
         var userId = Caller.Id(principal);
         var today = await ProgressEndpoints.TodayAsync(userId, db, clock, cancellationToken);
-        if (body.From is { } day && (day < today || day > today.AddDays(TrainingNumbers.Current.Plateau.Tries.AheadDays)))
+        // A day either way: the phone can be in another time zone than the account.
+        if (body.From is { } day && (day < today.AddDays(-1) || day > today.AddDays(TrainingNumbers.Current.Plateau.Tries.AheadDays + 1)))
         {
             return ApiResults.Error(BadFrom);
         }
@@ -144,7 +149,7 @@ public static class LiftTryEndpoints
         {
             TryKinds.Keep => Keep(latest, today, now),
             TryKinds.Back => await BackAsync(db, latest, today, now, cancellationToken),
-            _ => await ConfirmAsync(db, userId, exercise, latest, answer, reading, body.From ?? today, today, now, cancellationToken),
+            _ => await ConfirmAsync(db, userId, exercise, latest, answer, reading, body.From > today ? body.From.Value : today, today, now, cancellationToken),
         };
         if (error is not null)
         {
@@ -250,7 +255,7 @@ public static class LiftTryEndpoints
         TrainingPlan? target = null;
         if (answer != TryKinds.Leave)
         {
-            var found = await ReadAsync(db, userId, exercise, active, cancellationToken);
+            var found = await ReadAsync(db, userId, exercise, active, today, cancellationToken);
             planned = found is null ? null : Options(reading, exercise, found.Value).FirstOrDefault(item => item.Option.Kind == answer);
             if (planned is null)
             {
@@ -492,6 +497,7 @@ public static class LiftTryEndpoints
             var after = changes.Workouts.Select(change => change.After).ToList();
             views.Add(new LiftTryView(
                 row.ExerciseId,
+                row.PlanId,
                 row.Kind,
                 state,
                 row.From,
@@ -511,7 +517,8 @@ public static class LiftTryEndpoints
 
     /// <summary>
     /// The weight a running try has each asked-about exercise start at (for a swap, the one swapped to), until it has
-    /// been done since.
+    /// been done since. A lighter workout keeps the weights it had, so the app doesn't show the start in one and it
+    /// doesn't count as done.
     /// </summary>
     internal static async Task<IReadOnlyDictionary<string, TryStart>> StartsAsync(
         AppDbContext db, string userId, IReadOnlyList<string> exerciseIds, Guid? except, TimeProvider clock, CancellationToken cancellationToken)
@@ -535,18 +542,29 @@ public static class LiftTryEndpoints
             }
 
             var lift = row.SwapTo ?? row.ExerciseId;
-            var done = await db.WorkoutSessions.AnyAsync(
-                session => session.UserId == userId && session.Status == WorkoutStatuses.Done && session.Id != except
+            var done = await db.WorkoutSessions
+                .Where(session => session.UserId == userId && session.Status == WorkoutStatuses.Done && session.Id != except
                     && (session.StartedAt ?? session.CreatedAt) >= row.CreatedAt
-                    && db.WorkoutSets.Any(set => set.SessionId == session.Id && set.ExerciseId == lift),
-                cancellationToken);
-            if (!done)
+                    && db.WorkoutSets.Any(set => set.SessionId == session.Id && set.ExerciseId == lift))
+                .Select(session => session.LocalDate)
+                .Distinct()
+                .ToListAsync(cancellationToken);
+            if (done.Count == 0 || await AllLighterAsync(db, userId, done, today, cancellationToken))
             {
                 starts[lift] = new TryStart(row.Kg!.Value, row.Kind);
             }
         }
 
         return starts;
+    }
+
+    /// <summary>Whether every one of the days was made lighter, by the plan's lighter week or by life.</summary>
+    private static async Task<bool> AllLighterAsync(AppDbContext db, string userId, IReadOnlyList<DateOnly> days, DateOnly today, CancellationToken cancellationToken)
+    {
+        var history = await PlanWeeks.LoadAsync(db, userId, days.Min(), today, TrainingNumbers.Current, cancellationToken);
+        var life = await LifeCalendar.ReadAsync(db, userId, cancellationToken);
+        var lighter = PlanWeeks.LighterDays(history);
+        return days.All(day => lighter.Contains(day) || life.Lighter(day));
     }
 
     private static bool Present(LiftTry row, TryChanges changes, IReadOnlyList<TrainingPlan> active) =>
@@ -631,7 +649,7 @@ public static class LiftTryEndpoints
 
     /// <summary>The first active plan with the lift, read for the options, with the lift's numbers.</summary>
     private static async Task<(TryPlan Plan, LiftFacts Facts)?> ReadAsync(
-        AppDbContext db, string userId, Exercise exercise, IReadOnlyList<TrainingPlan> active, CancellationToken cancellationToken)
+        AppDbContext db, string userId, Exercise exercise, IReadOnlyList<TrainingPlan> active, DateOnly today, CancellationToken cancellationToken)
     {
         var plan = PlanKinds.Ordered(active).FirstOrDefault(row => LiftTries.Has(row, PlanWorkouts.Parse(row.Workouts), exercise));
         if (plan is null)
@@ -649,16 +667,19 @@ public static class LiftTryEndpoints
             await PlanRecord.NextPositionAsync(db, plan, cancellationToken),
             [.. others.SelectMany(changes => TryChanges.Parse(changes).Workouts)]);
         var swap = LiftTries.SwapFor(exercise, read, ExerciseCatalog.Current);
-        var lastDay = await LastDayAsync(db, userId, exercise.Id, cancellationToken);
-        var swapKg = swap is null ? null : LiftTries.TopKg(await LastDayAsync(db, userId, swap.Id, cancellationToken));
-        return (read, new LiftFacts(lastDay, swapKg));
+        var (lastDay, sets) = await LastDayAsync(db, userId, exercise.Id, cancellationToken);
+        var swapKg = swap is null ? null : LiftTries.TopKg((await LastDayAsync(db, userId, swap.Id, cancellationToken)).Sets);
+        int? plannedRir = lastDay is { } day
+            && PlanWeeks.RirByDay(await PlanWeeks.LoadAsync(db, userId, day, today, TrainingNumbers.Current, cancellationToken)).TryGetValue(day, out var rir)
+                ? rir : null;
+        return (read, new LiftFacts(sets, swapKg, plannedRir));
     }
 
     private static IReadOnlyList<TryPlanned> Options(string reading, Exercise exercise, (TryPlan Plan, LiftFacts Facts) found) =>
         LiftTries.Options(reading, exercise, found.Plan, found.Facts, ExerciseCatalog.Current, TrainingNumbers.Current);
 
-    /// <summary>The exercise's working sets on the last day it was done.</summary>
-    private static async Task<IReadOnlyList<LiftSet>> LastDayAsync(AppDbContext db, string userId, string exerciseId, CancellationToken cancellationToken)
+    /// <summary>The last day the exercise was done, and its working sets that day.</summary>
+    private static async Task<(DateOnly? Day, IReadOnlyList<LiftSet> Sets)> LastDayAsync(AppDbContext db, string userId, string exerciseId, CancellationToken cancellationToken)
     {
         var sets = db.WorkoutSets.AsNoTracking()
             .Where(set => set.UserId == userId && set.ExerciseId == exerciseId && set.Type == SetTypes.Working)
@@ -666,7 +687,7 @@ public static class LiftTryEndpoints
                 set => set.SessionId, row => row.Id, (set, row) => new { row.LocalDate, set.Kg, set.Reps, set.Rir });
         var day = await sets.MaxAsync(set => (DateOnly?)set.LocalDate, cancellationToken);
         return day is null
-            ? []
-            : await sets.Where(set => set.LocalDate == day).Select(set => new LiftSet(set.Kg, set.Reps, set.Rir)).ToListAsync(cancellationToken);
+            ? (null, [])
+            : (day, await sets.Where(set => set.LocalDate == day).Select(set => new LiftSet(set.Kg, set.Reps, set.Rir)).ToListAsync(cancellationToken));
     }
 }
