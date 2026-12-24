@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { DietPhase, LiftPoint, TrainingNumbersResponse } from "../src/api";
 import { addDays, diffDays, range } from "../src/lib/dates";
-import { detailText, liftGroups, mapNote, mapWords, nextText, plateauInfo, readAll, readText, rowText, shortText, stuckIn, type Kind, type Read, type Stuck } from "../src/lib/plateau";
+import { changeSince, detailText, liftGroups, mapNote, mapWords, nextText, plateauInfo, readAll, readText, rowText, shortText, sinceText, stuckIn, type Kind, type Read, type Stuck } from "../src/lib/plateau";
 
 /** A Friday, and the Monday of its week. */
 const TODAY = "2026-12-18";
@@ -225,6 +225,26 @@ describe("what a lift's line says", () => {
   it("flags as usual when the cut is only the last little of that time", () => {
     expect(read({ at: stoppedAt(12) }, [{ kind: "cut", from: "2026-12-01", to: TODAY }]).kind).toBe("flat");
     expect(read({ at: slipping(10) }, [{ kind: "bulk", from: "2026-08-03", to: TODAY }]).kind).toBe("slip");
+  });
+});
+
+describe("a lift answered about", () => {
+  const stopped = () => answer([{ id: "bench", at: stoppedAt(12) }]);
+
+  it("isn't flagged once it's quiet, nor is a muscle flagged only because of it", () => {
+    const reads = readAll(stopped(), undefined, new Set(["bench"]));
+    expect(reads.lifts.bench.kind).toBe("quiet");
+    expect([readText(reads.lifts.bench), rowText(reads.lifts.bench)]).toEqual(["", ""]);
+    expect(reads.muscles.chest).toBeUndefined();
+    expect(liftGroups(["bench"], () => reads.lifts.bench.kind).map((group) => group.title)).toEqual(["Quiet for now"]);
+  });
+
+  it("says under the sheet's verdict what the line did since, and since a day", () => {
+    const flat = readAll(stopped()).lifts.bench;
+    expect(sinceText(flat)).toMatch(/^(No change|[+−][\d.]+%) since \d+ \w+ · \d+ workouts$/);
+    expect(changeSince(answer([{ id: "bench", at: climbing(1) }]), "bench", addDays(TODAY, -28))).toBeGreaterThan(1);
+    expect(changeSince(stopped(), "bench", addDays(TODAY, -28))).toBeCloseTo(0);
+    expect(changeSince(stopped(), "bench", "2020-01-01")).toBeNull();
   });
 });
 

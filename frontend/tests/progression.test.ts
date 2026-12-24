@@ -164,6 +164,24 @@ describe("load suggestions", () => {
   });
 });
 
+describe("the first time after a try for a stuck lift", () => {
+  const start = (kg: number, kind: string, last = [set(70, 8, 2), set(70, 8, 2)]) => suggestLoad(last, null, range, "barbell", null, undefined, { kg, kind })!;
+
+  it("starts at the try's weight, with the reps that leave the target's effort", () => {
+    const easier = start(62.5, "easier");
+    expect(easier).toMatchObject({ kind: "start", kg: 62.5, change: -7.5, lastKg: 70 });
+    expect(suggestionLine(easier, range)).toMatch(/^Starting lighter to climb again: 62\.5 kg for /);
+    expect(suggestionLine(start(75, "reps"), { repMin: 5, repMax: 7 })).toMatch(/^More weight for 5–7 reps: 75 kg for /);
+    expect(suggestionLine(start(70, "swap"), range)).toMatch(/^Starting where you were with this one: 70 kg for /);
+  });
+
+  it("gives way to a lighter week and to a break", () => {
+    expect(suggestLoad([set(70, 8, 2)], null, { ...range, lighter: true }, "barbell", null, undefined, { kg: 60, kind: "easier" })!.kind).toBe("lighter");
+    const back = { usual: [set(100, 8, 2)], share: 0.8, days: 70, first: true };
+    expect(suggestLoad([set(100, 8, 2)], null, range, "barbell", back, undefined, { kg: 60, kind: "easier" })!.kind).toBe("back");
+  });
+});
+
 describe("easing back in after a break", () => {
   const usual = [set(100, 8, 2), set(100, 8, 2), set(100, 7, 2)];
   const away = (first: boolean, share = 0.8, days = 70): EaseFrom => ({ usual, share, days, first });
