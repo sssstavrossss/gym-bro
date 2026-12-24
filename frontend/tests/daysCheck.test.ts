@@ -6,7 +6,7 @@ import type { LifeEntry } from "../src/lib/life";
 import { daysText, templateClashes, templateLine, templateOf, type Load } from "../src/lib/sideBySide";
 import { life } from "../src/state/life";
 import { keepPlans, plan } from "../src/state/plan";
-import { comingDays, daysCheck, sidePlans, type DaysCheck } from "../src/state/sideBySide";
+import { comingDays, daysCheck, sidePlans, usualDays, type DaysCheck } from "../src/state/sideBySide";
 import { workoutHistory } from "../src/state/workout";
 
 // Edit plan's day picker beside another plan (docs/training.md → Days that avoid clashes): what its days clash with in
@@ -200,5 +200,45 @@ describe("the day picker's clashes", () => {
       }
     }
     expect(offered).toBeGreaterThan(50);
+  });
+
+  it("offers days beside two plans that clash with each other", () => {
+    LOADS.Stations = "legs";
+    // Hyrox on Friday and the run on Saturday clash whatever the gym's days are.
+    running(gym(), planOf("Hyrox", "hybrid", [4], ["Stations"]), run([1, 5]));
+    expect(check([0, 2], undefined, MON)).toMatchObject({ suggest: [2, 3], others: ["Hyrox", "Running"] });
+    expect(lines(check([0, 2], undefined, MON))).toEqual(["Mon Lower A → Tue Long run"]);
+    expect(lines(check([2, 3], undefined, MON))).toEqual([]);
+  });
+});
+
+describe("Fix's days for every week", () => {
+  beforeEach(() => {
+    workoutHistory.rows = [];
+    workoutHistory.state = "ready";
+    life.events = [];
+    LOADS.Stations = "legs";
+  });
+
+  it("offers days that avoid the clash, or says how full the week is", () => {
+    running(gym(), run([1]));
+    expect(usualDays("Running", MON)).toEqual({ now: [1], best: [2], workouts: 3, legs: 1 });
+    running(gym({ weekdays: [0, 1, 2, 3, 4, 5, 6] }, ["Lower A"]), run([1]));
+    expect(usualDays("Running", MON)).toEqual({ now: [1], best: [], workouts: 8, legs: 7 });
+  });
+
+  it("offers them beside two plans that clash with each other", () => {
+    running(gym(), planOf("Hyrox", "hybrid", [1], ["Stations"]), run([2]));
+    expect(usualDays("Running", MON)).toMatchObject({ now: [2], best: [3] });
+  });
+
+  it("is only for a plan with a clash every week", () => {
+    // Lower A and Hyrox's legs clash every week; the run is clear of both.
+    running(gym(), planOf("Hyrox", "hybrid", [1], ["Stations"]), run([4]));
+    expect(usualDays("Running", MON)).toBeNull();
+    expect(usualDays("Hyrox", MON)).toMatchObject({ now: [1], best: [2] });
+    // Three days for two workouts: no week is like the next.
+    running(gym({ weekdays: [0, 2, 4] }), run([1]));
+    expect(usualDays("Running", MON)).toBeNull();
   });
 });
