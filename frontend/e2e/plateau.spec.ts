@@ -554,6 +554,27 @@ test("a lighter week undone in Up next is no longer being tried", async ({ page 
   await expect(row.locator("[data-next-stuck]")).toHaveText(/^\s*Bench Press down \d+% in \d+ weeks$/);
 });
 
+test("the options follow a plan that changes while the sheet is open", async ({ page }) => {
+  const oid = await setup(page, { kg: slipping });
+  // Taken by hand from the next workout on, so there's no lighter week left to try.
+  expect((await page.request.put("/api/plan/lighter", { headers: headers(oid), data: { position: 0 } })).ok()).toBeTruthy();
+  let release = () => {};
+  const held = new Promise<void>((done) => { release = done; });
+  await page.route("**/api/plan/lighter?**", async (route) => { await held; await route.continue(); });
+  await upNext(page);
+  await page.locator("[data-undo-lighter]").click();
+
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Progress" }).click();
+  await page.locator(`[data-strength-lifts] [data-lift="${BENCH}"] [data-lift-open]`).click();
+  await page.locator("[data-exercise-numbers] [data-what-to-try]").click();
+  const sheet = sheetOf(page);
+  await sheet.locator('[data-try="reps"]').click();
+  await expect(sheet.locator('[data-try="lighter"]')).toHaveCount(0);
+  release();
+  await expect(sheet.locator('[data-try="lighter"]')).toBeVisible();
+  await expect(sheet.locator('[data-try="reps"]')).toHaveAttribute("aria-checked", "true");
+});
+
 test("a lift going down starts lighter in the next workout", async ({ page }) => {
   await dragMode(page); // The exercise's menu, which says why the weight is what it is.
   await setup(page, { kg: slipping, rir: 0 }); // Nothing left in reserve.
