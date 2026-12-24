@@ -6,7 +6,7 @@ import { blockTitle, historyWell, isPeriodKind } from "./blockReview";
 import type { LifeHistoryRow } from "./life";
 import type { RunWeekDone } from "./runWeeks";
 import type { PlanShare } from "./share";
-import { blockAt, goalLabel, planName, scratchKind, splitLabel, takenPlan, workoutChangeLines, workoutChanges, type PastDays, type PlanGoal, type PlanWorkout, type Split } from "./plan";
+import { goalLabel, planName, scratchKind, splitLabel, takenPlan, workoutChangeLines, workoutChanges, type PlanGoal, type PlanWorkout, type Split } from "./plan";
 
 /** A version's whole plan, as saved (server `PlanContent`). */
 export interface PlanContent {
@@ -28,10 +28,6 @@ export interface PlanContent {
   workouts: PlanWorkout[];
   /** What it grew first (lib/priorities.ts); absent is Balanced. */
   priorities?: string[];
-  /** The blocks before its first (`Plan.blocksBefore`); absent is none. */
-  blocksBefore?: number;
-  /** The days a week before these (`Plan.pastDays`); absent is none. */
-  pastDays?: PastDays[];
 }
 
 /** Why a version was saved: made, Edit plan or Your training, one workout edited, back after a break, or that undone. */
@@ -54,6 +50,9 @@ export interface PlanEvent {
   position: number | null;
   /** A return's answer (again, pickup); an end's reason (stopped, replaced). */
   detail: string | null;
+  /** The block and week a lighter week started in. */
+  block?: number | null;
+  week?: number | null;
 }
 
 export interface PlanBlock {
@@ -282,13 +281,6 @@ export function historyRows(
   const returnVersions = new Map(versions.filter((item) => item.reason === "return").map((item) => [item.fromDate, item]));
   const contentAt = (date: string) => [...versions].reverse().find((item) => item.fromDate <= date && item.content)?.content ?? versions.find((item) => item.content)?.content ?? null;
 
-  // The lighter weeks taken early up to a place in a version's sequence. Starting again gives the workouts new ids.
-  const lighterBy = (position: number, content: PlanContent) => history.events
-    .filter((event) => event.kind === "lighter" && event.position != null && event.position <= position)
-    .filter((event) => contentAt(event.on)?.workouts.some((item) => content.workouts.some((other) => other.id === item.id)))
-    .map((event) => event.position!)
-    .sort((a, b) => a - b);
-
   versions.forEach((version, index) => {
     const before = versions[index - 1]?.content;
     const content = version.content;
@@ -323,10 +315,9 @@ export function historyRows(
 
   history.events.forEach((event, index) => {
     const base = { key: `e${index}`, date: dayMonth(event.on), on: event.on, order: index };
-    const content = contentAt(event.on);
     if (event.kind === "lighter") {
-      const at = event.position != null && content ? blockAt(event.position, { ...content, lighterPlaces: lighterBy(event.position, content) }) : null;
-      rows.push({ ...base, icon: "feather", title: "Lighter week, taken early", line: at ? `In block ${at.block}, week ${at.week}: a new block after it` : "A new block after it", rank: 2 });
+      const line = event.block && event.week ? `In block ${event.block}, week ${event.week}: a new block after it` : "A new block after it";
+      rows.push({ ...base, icon: "feather", title: "Lighter week, taken early", line, rank: 2 });
     } else if (event.kind === "return") {
       const version = event.detail === "again" ? returnVersions.get(event.on) : undefined;
       rows.push({
@@ -337,7 +328,7 @@ export function historyRows(
     } else if (event.kind === "weekAgain") {
       rows.push({ ...base, icon: "refresh", title: `Week ${event.detail} again`, line: "Its sessions start over", rank: 2 });
     } else if (event.kind === "weeksKept") {
-      const of = weeksOf(content);
+      const of = weeksOf(contentAt(event.on));
       rows.push({ ...base, icon: "refresh", title: "Keep it up", line: of ? `Week ${of} goes on repeating` : "The last week goes on repeating", rank: 2 });
     } else if (event.kind === "ended") {
       const last = history.blocks.at(-1);

@@ -72,6 +72,28 @@ public sealed class PlanWeeksTests
     }
 
     [Fact]
+    public void A_lighter_week_asked_for_and_missed_was_still_planned_after_the_plan_starts_again()
+    {
+        // Go lighter from place 4, nothing done that week, then a new split the Monday after.
+        var old = Content([0, 1, 3, 4], Gym);
+        var split = Content([0, 1, 3, 4], [Workout("Full body", 55, Lift("a"), Lift("b"))]);
+        var plan = GymPlan(Monday.AddDays(-7)) with
+        {
+            Current = split,
+            LighterAt = [new(4, old)],
+            Versions = [new(1, Monday.AddDays(-7), 0, old), new(2, Monday.AddDays(7), 0, split)],
+        };
+        var before = Enumerable.Range(0, 4)
+            .Select(place => new PlanWeekSession(plan.Id, Monday.AddDays(-7 + old.Weekdays[place]), WorkoutStatuses.Done, null, Gym[place].Id, place, 1, 1, 1, 12, 3300))
+            .ToList();
+
+        var line = PlanWeeks.Line(plan, Monday, before, Monday.AddDays(8), Numbers)!;
+
+        // Each lift's three sets halve to two (rounded up): 8 a day.
+        Assert.Equal((0, 32), (line.Done, line.Planned));
+    }
+
+    [Fact]
     public void Growth_adds_at_its_step_weeks()
     {
         // One lift grows a set at each step week reached. Two weeks done at two a week: this week is the block's third.

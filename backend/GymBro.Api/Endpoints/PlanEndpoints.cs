@@ -78,7 +78,8 @@ public sealed record PlanName(string? Name, string Split);
 /// <summary>One version of a plan in its history, with what it held.</summary>
 public sealed record PlanVersionView(int Number, DateOnly FromDate, int FromPosition, string Reason, Guid? WorkoutId, PlanContent? Content);
 
-public sealed record PlanEventView(string Kind, DateOnly On, int? Position, string? Detail);
+/// <summary>Something that happened to a plan. A lighter week has the block and week it started in.</summary>
+public sealed record PlanEventView(string Kind, DateOnly On, int? Position, string? Detail, int? Block, int? Week);
 
 /// <summary>A workout done or skipped from a plan, with its stamp.</summary>
 public sealed record PlanSessionView(Guid Id, DateOnly Date, string? Name, string Status, Guid? PlanWorkoutId, int? Position, int? Version, int? Block, int? Week);
@@ -933,7 +934,7 @@ public static class PlanEndpoints
         var views = new List<PlanBlocksView>();
         foreach (var plan in plans)
         {
-            var blocks = await BlockReviews.ViewsAsync(db, plan, today, cancellationToken);
+            var blocks = await BlockReviews.ViewsAsync(db, plan, await BlockReviews.ReadAsync(db, plan, cancellationToken), today, cancellationToken);
             if (blocks.Count > 0)
             {
                 views.Add(new PlanBlocksView(plan.Id, plan.Name, plan.Kind, plan.Split, plan.Status, plan.Main, plan.StartDate, plan.EndedOn, blocks));
@@ -968,7 +969,6 @@ public static class PlanEndpoints
         var events = await db.TrainingPlanEvents.AsNoTracking()
             .Where(row => row.PlanId == id && row.UserId == userId)
             .OrderBy(row => row.On).ThenBy(row => row.CreatedAt)
-            .Select(row => new PlanEventView(row.Kind, row.On, row.Position, row.Detail))
             .ToListAsync(cancellationToken);
         var sessions = await db.WorkoutSessions.AsNoTracking()
             .Where(row => row.UserId == userId && row.PlanId == id)
@@ -977,7 +977,14 @@ public static class PlanEndpoints
             .ToListAsync(cancellationToken);
         // A block that's over carries its review's verdict; a Cardio or Mobility plan's are its six weeks at a time.
         var today = await ProgressEndpoints.TodayAsync(userId, db, clock, cancellationToken);
-        var blocks = await BlockReviews.ViewsAsync(db, plan, today, cancellationToken);
+        var data = await BlockReviews.ReadAsync(db, plan, cancellationToken);
+        var blocks = await BlockReviews.ViewsAsync(db, plan, data, today, cancellationToken);
+
+        PlanEventView EventView(TrainingPlanEvent row)
+        {
+            var start = data.Lighter.TryGetValue(row.Id, out var lighter) ? data.StartOf(lighter) : null;
+            return new(row.Kind, row.On, row.Position, row.Detail, start?.Block, start?.Week);
+        }
 
         return Results.Ok(new PlanHistoryView(
             plan.Id,
@@ -990,7 +997,8 @@ public static class PlanEndpoints
             plan.EndedOn,
             plan.EndReason,
             [.. versions.Select(row => new PlanVersionView(row.Number, row.FromDate, row.FromPosition, row.Reason, row.WorkoutId, PlanRecord.Parse(row.Content)))],
-            events,
+            // A lighter week that never began isn't in the data, and leaves the history.
+            [.. events.Where(row => row.Kind != PlanEventKinds.Lighter || data.Lighter.ContainsKey(row.Id)).Select(EventView)],
             blocks,
             sessions,
             (await RunWeeks.ReadAsync(db, plan, PlanWorkouts.Parse(plan.Workouts), cancellationToken))?.Log));

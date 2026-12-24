@@ -198,7 +198,7 @@ public sealed class LightWeeksTests
         Guid first = Guid.NewGuid(), second = Guid.NewGuid();
         var plan = Plan(
             Content(4, workouts: second),
-            lighterAt: [new(2, new HashSet<Guid> { first })],
+            lighterAt: [new(2, Content(4, workouts: first))],
             versions: [new(1, Monday, 0, Content(4, workouts: first)), new(2, On(8), 0, Content(4, workouts: second))]);
         Assert.Equal([On(1)], Made(plan, [Done(plan, 2, version: 1)]));
         Assert.Empty(Made(plan, [Done(plan, 2, version: 2)]));

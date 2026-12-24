@@ -15,13 +15,25 @@ public static class ReviewEvents
     public const string Review = "review";
 }
 
-/// <summary>A plan's workouts, versions, lighter weeks and reviews, and the person's races: what its blocks are read from.</summary>
+/// <summary>
+/// A plan's workouts, versions, lighter weeks taken early (by their event's id) and reviews, and the person's races:
+/// what its blocks are read from.
+/// </summary>
 public sealed record PlanBlocks(
     IReadOnlyList<ReviewSession> Sessions,
     IReadOnlyDictionary<int, PlanContent> Versions,
-    IReadOnlyList<PlanWeekLighter> LighterAt,
+    IReadOnlyDictionary<Guid, PlanWeekLighter> Lighter,
     IReadOnlyDictionary<int, int?> Answers,
-    IReadOnlyList<RaceWindow>? Races = null);
+    IReadOnlyList<RaceWindow>? Races = null)
+{
+    /// <summary>The places of the lighter weeks taken early in the sequence <paramref name="content"/> is of.</summary>
+    public IReadOnlyList<int> LighterIn(PlanContent content) =>
+        [.. Lighter.Values.Where(item => item.In(content.Workouts)).Select(item => item.Position).Order()];
+
+    /// <summary>The block and week a lighter week started in, or null when no version says what the plan held then.</summary>
+    public BlockWeek? StartOf(PlanWeekLighter lighter) =>
+        lighter.Plan is { } content ? PlanRecord.BlockAt(lighter.Position, BlockCount.Of(content, LighterIn(content))) : null;
+}
 
 /// <summary>
 /// A block (or a Cardio or Mobility plan's six weeks) whose review Up next offers: over, not opened yet, and ended
@@ -55,19 +67,28 @@ public static class BlockReviews
             .ToListAsync(cancellationToken);
         var events = await db.TrainingPlanEvents.AsNoTracking()
             .Where(row => row.UserId == plan.UserId && row.PlanId == plan.Id && (row.Kind == PlanEventKinds.Lighter || row.Kind == ReviewEvents.Review))
-            .Select(row => new { row.Kind, row.Position, row.Detail, row.CreatedAt })
+            .Select(row => new { row.Id, row.Kind, row.Position, row.Detail, row.CreatedAt })
             .ToListAsync(cancellationToken);
         var contents = versions
             .Select(row => (row.CreatedAt, row.Number, Content: PlanRecord.Parse(row.Content)!))
             .Where(row => row.Content is not null)
             .ToList();
+        var byNumber = contents.ToDictionary(row => row.Number, row => row.Content);
+        var current = PlanWorkouts.Parse(plan.Workouts);
+
+        // A lighter week the plan left before it began (Start the block again, a new split, the plan's end) never was one.
+        bool Ahead(PlanWeekLighter lighter) =>
+            plan.Status == PlanStatuses.Active && plan.LighterPlaces.Contains(lighter.Position) && lighter.In(current);
+        bool Began(PlanWeekLighter lighter) =>
+            sessions.Any(row => row.Position >= lighter.Position && (row.Version is not { } number || !byNumber.TryGetValue(number, out var content) || lighter.In(content.Workouts)));
+
         return new PlanBlocks(
             sessions,
-            contents.ToDictionary(row => row.Number, row => row.Content),
-            [
-                .. events.Where(row => row.Kind == PlanEventKinds.Lighter && row.Position is not null)
-                    .Select(row => PlanWeekLighter.Of(row.Position!.Value, row.CreatedAt, contents)),
-            ],
+            byNumber,
+            events.Where(row => row.Kind == PlanEventKinds.Lighter && row.Position is not null)
+                .Select(row => (row.Id, Lighter: PlanWeekLighter.Of(row.Position!.Value, row.CreatedAt, contents)))
+                .Where(row => Ahead(row.Lighter) || Began(row.Lighter))
+                .ToDictionary(row => row.Id, row => row.Lighter),
             events
                 .Where(row => row.Kind == ReviewEvents.Review && row.Position is not null)
                 .GroupBy(row => row.Position!.Value)
@@ -81,9 +102,8 @@ public static class BlockReviews
     /// opened. A Cardio or Mobility plan's blocks are its six weeks at a time by the calendar, each with a verdict once
     /// it's over with a workout done.
     /// </summary>
-    public static async Task<IReadOnlyList<Endpoints.PlanBlockView>> ViewsAsync(AppDbContext db, TrainingPlan plan, DateOnly today, CancellationToken cancellationToken)
+    public static async Task<IReadOnlyList<Endpoints.PlanBlockView>> ViewsAsync(AppDbContext db, TrainingPlan plan, PlanBlocks data, DateOnly today, CancellationToken cancellationToken)
     {
-        var data = await ReadAsync(db, plan, cancellationToken);
         if (PlanKinds.Scratch(plan.Kind))
         {
             var sessions = await ReadPeriodSessionsAsync(db, plan, cancellationToken);
@@ -129,7 +149,7 @@ public static class BlockReviews
     {
         var content = ContentOf(plan, data, block);
         return BlockReview.Facts(
-            block, data.Sessions, ShapeOf(content), data.LighterAt.Where(item => item.In(content.Workouts)).Select(item => item.Position),
+            block, data.Sessions, ShapeOf(content), data.LighterIn(content),
             plan.Status == PlanStatuses.Ended || Restarted(plan, block), today, TrainingNumbers.Current, data.Races);
     }
 
