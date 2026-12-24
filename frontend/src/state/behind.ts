@@ -47,6 +47,9 @@ export function loadNumbers(): Promise<void> {
   return done;
 }
 
+/** Waits for the first answer only: a page that loads with it shows what's read from it from the start, not a moment later. */
+export const numbersAtHand = () => (numbers.value ? Promise.resolve() : loadNumbers());
+
 /** Loads the numbers, and Life happens for the days away. */
 export function loadBehind(): Promise<void> {
   if (life.state === "idle" || life.state === "failed") void loadLife();

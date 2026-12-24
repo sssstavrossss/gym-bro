@@ -22,7 +22,7 @@ import type { RecordKind } from "../lib/trainingNumbers";
 import { useChartHold } from "../lib/useChartHold";
 import { useChartWindow } from "../lib/useChartWindow";
 import { usePlanStrip } from "../lib/usePlanStrip";
-import { trainingNumbers } from "../state/behind";
+import { numbersAtHand, trainingNumbers } from "../state/behind";
 import { connection } from "../state/connection";
 import { loadPlanBlocks, planBlocks } from "../state/planBlocks";
 import { plateau, usePlateau } from "../state/plateau";
@@ -59,7 +59,7 @@ async function load(id: string) {
   answer.value = null;
   try {
     // An exercise's whole history is small: one load serves every range and every move through time.
-    const next = await getExerciseNumbers(id, "all");
+    const [next] = await Promise.all([getExerciseNumbers(id, "all"), numbersAtHand()]);
     if (ticket !== latest) return;
     answer.value = next;
     state.value = "ready";
@@ -75,6 +75,7 @@ const lightDays = computed(() => new Set(
   trainingNumbers.value?.lifts.find((lift) => lift.exerciseId === props.exerciseId)?.points.flatMap((point) => (point.light ? [point.date] : [])),
 ));
 const read = computed(() => plateau.value?.lifts[props.exerciseId]);
+const bestSince = computed(() => !!answer.value?.days.some((day) => read.value && day.date > read.value.since && day.new.includes("estimatedMax")));
 const mark = computed(() => (flagged(read.value) && answer.value ? { from: read.value.since, to: answer.value.to, text: shortText(read.value) } : null));
 
 const LIGHT_INFO = "A pale dot is a workout in a light week, left out of the line.";
@@ -234,7 +235,7 @@ async function openRow(id: string) {
       </ChartCard>
 
       <template v-if="answer">
-        <FlatLine :read="read" />
+        <FlatLine :read="read" :best="bestSince" />
 
         <section v-if="recordList.length" class="col" aria-labelledby="ex-records">
           <h3 id="ex-records" class="t-label c2 m0 sect">Records</h3>

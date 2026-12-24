@@ -171,10 +171,10 @@ export function readText(read: Read | undefined): string {
   return "";
 }
 
-/** The second line under a lift's chart. */
-export function detailText(read: Read | undefined): string {
+/** The second line under a lift's chart. `best`: one good day since was a new best, though the line didn't follow. */
+export function detailText(read: Read | undefined, best = false): string {
   const count = read && `${read.workouts} ${read.workouts === 1 ? "workout" : "workouts"}`;
-  if (read?.kind === "flat") return `${count}, no new best`;
+  if (read?.kind === "flat") return `${count}, ${best ? "no lasting change" : "no new best"}`;
   if (read?.kind === "slip") return `${count} since your best`;
   if (read?.kind === "holding") return read.dropped ? "A small drop is normal while you lose weight." : "Keeping your strength is the goal while you lose weight.";
   if (read?.kind === "back") return `Back ${weeksText(read.weeks)}. It isn't called flat while you catch up.`;

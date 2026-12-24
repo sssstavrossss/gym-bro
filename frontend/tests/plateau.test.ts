@@ -60,6 +60,8 @@ describe("what a lift's line says", () => {
     expect(flat.weeks).toBeGreaterThanOrEqual(9);
     expect(readText(flat)).toBe(`Flat for about ${flat.weeks} weeks`);
     expect(detailText(flat)).toBe(`${flat.workouts} workouts, no new best`);
+    // One good day since was a record: the line under it doesn't deny it.
+    expect(detailText(flat, true)).toBe(`${flat.workouts} workouts, no lasting change`);
     expect(rowText(flat)).toBe(`about ${flat.weeks} weeks`);
     expect(flat.workouts).toBeGreaterThan(12);
     // Stopped only lately: the six weeks still hold a rise.
