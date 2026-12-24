@@ -10,8 +10,8 @@ function headers(oid: string) {
 
 test.use({ viewport: { width: 390, height: 844 }, serviceWorkers: "block" });
 
-/** A gym plan and a Cardio plan, both training today or on `days`: the gym's first workout heavy legs, the run a key run. */
-async function setup(page: Page, days?: { gym: number[]; run: number[] }) {
+/** A gym plan and a Cardio plan, both training today or on the `days` given for today's weekday: the gym's first workout heavy legs, the run a key run. */
+async function setup(page: Page, days = (today: number) => ({ gym: [today], run: [today] })) {
   const oid = `e2e-plan-side-${Date.now()}-${test.info().project.name}`;
   await page.goto("/");
   await page.addInitScript((id) => {
@@ -35,7 +35,7 @@ async function setup(page: Page, days?: { gym: number[]; run: number[] }) {
   expect(profile.ok(), await profile.text()).toBeTruthy();
   const gym = await page.request.put("/api/plan", {
     headers: headers(oid),
-    data: { goal: "muscle", weekdays: days?.gym ?? [when.weekday], minutes: 60, experience: "some", equipment: ["gym"], goEasy: [], split: "full_body", timeZone: when.zone },
+    data: { goal: "muscle", weekdays: days(when.weekday).gym, minutes: 60, experience: "some", equipment: ["gym"], goEasy: [], split: "full_body", timeZone: when.zone },
   });
   expect(gym.status(), await gym.text()).toBe(201);
   const made = await gym.json();
@@ -46,7 +46,7 @@ async function setup(page: Page, days?: { gym: number[]; run: number[] }) {
   expect(((await tagged.json()).loads[first.id].legs ?? []).length).toBeGreaterThan(0);
   const run = await page.request.put("/api/plan", {
     headers: headers(oid),
-    data: { kind: "cardio", name: "Running", log: "session", weekdays: days?.run ?? [when.weekday], workouts: [{ id: null, name: "Long run", minutes: 70 }], timeZone: when.zone, add: true },
+    data: { kind: "cardio", name: "Running", log: "session", weekdays: days(when.weekday).run, workouts: [{ id: null, name: "Long run", minutes: 70 }], timeZone: when.zone, add: true },
   });
   expect(run.status(), await run.text()).toBe(201);
   return { oid, lift: first.name as string, workouts: made.workouts as { id: string; name: string }[], when };
@@ -135,7 +135,7 @@ test("the plan's sheet has Main plan and each workout's tag; the editor sets a t
 
 test("Edit plan's days clash as the workouts come on Train, not as the plan first had them", async ({ page }) => {
   // Mondays and Thursdays, and the run on Fridays. The heavy legs start on the Monday.
-  const { oid, lift, workouts, when } = await setup(page, { gym: [0, 3], run: [4] });
+  const { oid, lift, workouts, when } = await setup(page, () => ({ gym: [0, 3], run: [4] }));
   const other = await page.request.put(`/api/plan/workouts/${workouts[1].id}/load`, { headers: headers(oid), data: { load: "none" } });
   expect(other.ok(), await other.text()).toBeTruthy();
   // As many done before today as leave the heavy legs coming on the Thursday, as a missed day does.
@@ -159,4 +159,37 @@ test("Edit plan's days clash as the workouts come on Train, not as the plan firs
   // The days it offers have none.
   await edit.locator("[data-days-clash-use]").click();
   await expect(edit.locator("[data-days-clash-none]")).toContainText("No clashes with Running");
+});
+
+test("a run plan gets days beside two plans whose heavy legs clash with each other", async ({ page }) => {
+  // The gym plan's two workouts and the run each come every week on the same days, one of them today.
+  const { oid, lift, when } = await setup(page, (today) => ({ gym: [today, (today + 3) % 7].sort(), run: [today] }));
+  // A Hybrid plan with heavy legs today too.
+  const made = await page.request.put("/api/plan", {
+    headers: headers(oid),
+    data: { goal: "muscle", kind: "hybrid", split: "custom", weekdays: [when.weekday], minutes: 60, experience: "some", equipment: ["gym"], goEasy: [], timeZone: when.zone, add: true },
+  });
+  expect(made.status(), await made.text()).toBe(201);
+  const { workouts } = await made.json();
+  const tagged = await page.request.put(`/api/plan/workouts/${workouts[0].id}/load`, { headers: headers(oid), data: { load: "legs" } });
+  expect(tagged.ok(), await tagged.text()).toBeTruthy();
+  await page.goto("/train");
+
+  // Train lists the run's two clashes; the one between the two legs workouts is the third.
+  await expect(page.locator("[data-clash]").last()).toContainText("and 1 more");
+  await page.locator("[data-clash]").filter({ hasText: `${lift} and Long run` }).locator("[data-clash-fix]").click();
+  const fix = page.getByRole("dialog", { name: "Fix a clash" });
+  await settled(fix);
+  // The nearest day for the run that has no legs on it or the day before.
+  const day = (at: number) => ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"][at];
+  const better = day(when.weekday ? when.weekday - 1 : 2);
+  await expect(fix.locator("[data-fix-usual]")).toContainText(`Running on ${better} instead of ${day(when.weekday)} has no clash at all.`);
+
+  // Change days opens Edit plan, which offers the same day.
+  await fix.locator("[data-fix-days]").click();
+  const edit = page.getByRole("dialog", { name: "Edit plan" });
+  await settled(edit);
+  await expect(edit.locator("[data-days-clash-line]")).toContainText(`and 1 more. ${better} has none.`);
+  await edit.locator("[data-days-clash-use]").click();
+  await expect(edit.locator("[data-days-clash-none]")).toContainText("No clashes with");
 });
