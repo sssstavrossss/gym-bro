@@ -107,8 +107,8 @@ public sealed record TryChange(Guid WorkoutId, PlanExercise Was, PlanExercise Af
     public bool IsSwap => Was.ExerciseId != After.ExerciseId;
 }
 
-/// <summary>What a try did: to the workouts, or the lighter week it started and the place it took over from.</summary>
-public sealed record TryChanges(IReadOnlyList<TryChange> Workouts, int? LighterFrom = null, int? LighterWas = null)
+/// <summary>What a try did: to the workouts, or the place its lighter week starts.</summary>
+public sealed record TryChanges(IReadOnlyList<TryChange> Workouts, int? LighterFrom = null)
 {
     public static readonly TryChanges None = new([]);
 
@@ -350,8 +350,8 @@ public static class LiftTries
     private static TryPlanned? TakeLighter(TryPlan plan, TrainingNumbers numbers)
     {
         var perWeek = Math.Max(1, plan.Plan.Weekdays.Length);
-        var at = PlanRecord.BlockAt(plan.NextPosition, perWeek, plan.Plan.BlockWeeks, plan.Plan.LighterFrom);
-        var takenEarly = plan.Plan.LighterFrom is { } from && plan.NextPosition < from + perWeek;
+        var at = PlanRecord.BlockAt(plan.Plan, plan.NextPosition);
+        var takenEarly = plan.NextPosition < plan.Plan.LastLighter + perWeek;
         if (takenEarly || (plan.Plan.LighterWeek && at.Week >= plan.Plan.BlockWeeks - 1))
         {
             return null;
@@ -360,7 +360,7 @@ public static class LiftTries
         return new TryPlanned(
             new TryOption(TryKinds.Lighter, numbers.Plateau.Tries.LighterWeeks, [], Position: plan.NextPosition),
             plan.Workouts,
-            new TryChanges([], plan.NextPosition, plan.Plan.LighterFrom));
+            new TryChanges([], plan.NextPosition));
     }
 
     /// <summary>The option over the workouts the change reached, or null when it reached none.</summary>
@@ -526,7 +526,7 @@ public static class LiftTries
     /// </summary>
     public static bool Present(string kind, string exerciseId, TryChanges changes, TrainingPlan plan, IReadOnlyList<PlanWorkout> workouts) => kind switch
     {
-        TryKinds.Lighter => changes.LighterFrom is { } from && plan.LighterFrom == from,
+        TryKinds.Lighter => changes.LighterFrom is { } from && plan.LighterPlaces.Contains(from),
         TryKinds.Easier => workouts.Any(workout => At(workout, exerciseId) >= 0),
         _ => changes.Workouts.Any(change => Holds(workouts, change)),
     };
@@ -648,9 +648,9 @@ public static class LiftTries
     /// <summary>The reps in reserve of the next working week: a lighter week next counts as the block after it, which isn't eased into.</summary>
     private static int PlanRir(TryPlan plan)
     {
-        var at = PlanRecord.BlockAt(plan.NextPosition, plan.Plan.Weekdays.Length, plan.Plan.BlockWeeks, plan.Plan.LighterFrom);
+        var at = PlanRecord.BlockAt(plan.Plan, plan.NextPosition);
         var light = at.Early || (plan.Plan.LighterWeek && at.Week >= plan.Plan.BlockWeeks);
-        return BlockReview.WeekRir(light ? 1 : at.Week, plan.Plan.BlockWeeks, plan.Plan.EaseIn && at.Block == 1 && !light, plan.Plan.LighterWeek);
+        return BlockReview.WeekRir(light ? 1 : at.Week, plan.Plan.BlockWeeks, plan.Plan.EaseIn && at.Block == plan.Plan.BlocksBefore + 1 && !light, plan.Plan.LighterWeek);
     }
 
     /// <summary>The weekday the workout falls on in the plan week the next one is in, or null.</summary>

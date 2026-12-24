@@ -28,6 +28,8 @@ export interface PlanContent {
   workouts: PlanWorkout[];
   /** What it grew first (lib/priorities.ts); absent is Balanced. */
   priorities?: string[];
+  /** The blocks before its first (`Plan.blocksBefore`); absent is none. */
+  blocksBefore?: number;
 }
 
 /** Why a version was saved: made, Edit plan or Your training, one workout edited, back after a break, or that undone. */
@@ -278,6 +280,13 @@ export function historyRows(
   const returnVersions = new Map(versions.filter((item) => item.reason === "return").map((item) => [item.fromDate, item]));
   const contentAt = (date: string) => [...versions].reverse().find((item) => item.fromDate <= date && item.content)?.content ?? versions.find((item) => item.content)?.content ?? null;
 
+  // The lighter weeks taken early up to a place in a version's sequence. Starting again gives the workouts new ids.
+  const lighterBy = (position: number, content: PlanContent) => history.events
+    .filter((event) => event.kind === "lighter" && event.position != null && event.position <= position)
+    .filter((event) => contentAt(event.on)?.workouts.some((item) => content.workouts.some((other) => other.id === item.id)))
+    .map((event) => event.position!)
+    .sort((a, b) => a - b);
+
   versions.forEach((version, index) => {
     const before = versions[index - 1]?.content;
     const content = version.content;
@@ -314,7 +323,7 @@ export function historyRows(
     const base = { key: `e${index}`, date: dayMonth(event.on), on: event.on, order: index };
     const content = contentAt(event.on);
     if (event.kind === "lighter") {
-      const at = event.position != null && content ? blockAt(event.position, content) : null;
+      const at = event.position != null && content ? blockAt(event.position, { ...content, lighterPlaces: lighterBy(event.position, content) }) : null;
       rows.push({ ...base, icon: "feather", title: "Lighter week, taken early", line: at ? `In block ${at.block}, week ${at.week}: a new block after it` : "A new block after it", rank: 2 });
     } else if (event.kind === "return") {
       const version = event.detail === "again" ? returnVersions.get(event.on) : undefined;

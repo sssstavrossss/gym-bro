@@ -850,7 +850,7 @@ public sealed class PlanEndpointTests(ApiFactory factory)
         using var made = JsonDocument.Parse(await (await client.PutAsJsonAsync("/api/plan", Answers())).Content.ReadAsStringAsync());
         var plan = made.RootElement;
         Assert.True(plan.GetProperty("lighterWeek").GetBoolean());
-        Assert.Equal(JsonValueKind.Null, plan.GetProperty("lighterFrom").ValueKind);
+        Assert.Empty(TestData.LighterPlaces(plan));
         Assert.Equal(0, plan.GetProperty("lifts").GetProperty("tracked").GetInt32());
 
         // Off is a setting: the workouts stay as they are, and answers sent without it keep it.
@@ -868,8 +868,9 @@ public sealed class PlanEndpointTests(ApiFactory factory)
         }
 
         // Go lighter, then Undo.
-        Assert.Equal(0, (await Lighter(await client.PutAsJsonAsync("/api/plan/lighter", new { position = 0 }))).GetProperty("lighterFrom").GetInt32());
-        Assert.Equal(JsonValueKind.Null, (await Lighter(await client.DeleteAsync("/api/plan/lighter"))).GetProperty("lighterFrom").ValueKind);
+        var taken = await Lighter(await client.PutAsJsonAsync("/api/plan/lighter", new { position = 0 }));
+        Assert.Equal([0], TestData.LighterPlaces(taken));
+        Assert.Empty(TestData.LighterPlaces(await Lighter(await client.DeleteAsync("/api/plan/lighter"))));
 
         // Once a workout of it is done, it stays, and a place already done can't start one.
         await client.PutAsJsonAsync("/api/plan/lighter", new { position = 0 });
@@ -878,9 +879,12 @@ public sealed class PlanEndpointTests(ApiFactory factory)
         Assert.Contains(PlanEndpoints.LighterBegun, (await Lighter(await client.DeleteAsync("/api/plan/lighter"), HttpStatusCode.Conflict)).GetRawText());
         Assert.Contains(PlanEndpoints.LighterDone, (await Lighter(await client.PutAsJsonAsync("/api/plan/lighter", new { position = 0 }), HttpStatusCode.BadRequest)).GetRawText());
 
-        // A new split starts the sequence again, and drops the early lighter week with it.
+        // A new split starts the sequence again, in a block of its own, and drops the early lighter week with it.
         using var split = JsonDocument.Parse(await (await client.PutAsJsonAsync("/api/plan", Answers(split: "full_body"))).Content.ReadAsStringAsync());
-        Assert.Equal(JsonValueKind.Null, split.RootElement.GetProperty("lighterFrom").ValueKind);
+        Assert.Empty(TestData.LighterPlaces(split.RootElement));
+        var after = await client.PutAsJsonAsync($"/api/workouts/{Guid.NewGuid()}", new { date = Today, timeZone = "UTC", status = "done", planWorkoutId = WorkoutIds(split.RootElement)[0], sequencePosition = 0 });
+        var stamp = (await after.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("plan");
+        Assert.Equal((2, 1), (stamp.GetProperty("block").GetInt32(), stamp.GetProperty("week").GetInt32()));
         Assert.Equal(HttpStatusCode.NotFound, (await factory.AsUser(TestData.NewUser("plan-lighter-none")).PutAsJsonAsync("/api/plan/lighter", new { position = 0 })).StatusCode);
     }
 

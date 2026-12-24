@@ -88,17 +88,17 @@ public static class LiftTryEndpoints
                 tried.Workouts = PlanWorkouts.Serialize(
                     LiftTries.TakeOut(PlanWorkouts.Parse(tried.Workouts), changes, PlanRules.AnswersOf(tried), ExerciseCatalog.Current).Workouts);
             }
-            else if (tried.LighterFrom == changes.LighterFrom && (await PlanRecord.LastPositionAsync(db, tried, cancellationToken) ?? -1) < changes.LighterFrom)
+            else if (tried.LastLighter == changes.LighterFrom && (await PlanRecord.LastPositionAsync(db, tried, cancellationToken) ?? -1) < changes.LighterFrom)
             {
-                tried.LighterFrom = changes.LighterWas;
+                tried.LighterPlaces = tried.LighterPlaces[..^1];
             }
         }
 
         var today = await ProgressEndpoints.TodayAsync(userId, db, clock, cancellationToken);
         var found = await ReadAsync(db, userId, exercise, active, today, cancellationToken);
         var options = found is null ? [] : Options(reading, exercise, found.Value).Select(item => item.Option).ToList();
-        // The lighter week as the options read the plan: a running try's that Confirm would take back isn't in it.
-        return Results.Ok(new { exerciseId = exercise.Id, planId = found?.Plan.Plan.Id, lighterFrom = found?.Plan.Plan.LighterFrom, options });
+        // The lighter weeks as the options read the plan: a running try's that Confirm would take back isn't in them.
+        return Results.Ok(new { exerciseId = exercise.Id, planId = found?.Plan.Plan.Id, lighterPlaces = found?.Plan.Plan.LighterPlaces ?? [], options });
     }
 
     private static async Task<IResult> Put(
@@ -266,7 +266,7 @@ public static class LiftTryEndpoints
             if (planned.Option.Position is { } position)
             {
                 var last = await PlanRecord.LastPositionAsync(db, target, cancellationToken);
-                await PlanEndpoints.StartLighterAsync(db, target, position, last, today, now, cancellationToken);
+                await PlanRecord.StartLighterAsync(db, target, position, last, today, now, cancellationToken);
             }
             else if (planned.Changes.Workouts.Count > 0)
             {
@@ -596,7 +596,7 @@ public static class LiftTryEndpoints
         var changes = TryChanges.Parse(row.Changes);
         if (row.Kind == TryKinds.Lighter)
         {
-            if (changes.LighterFrom is not { } from || plan.LighterFrom != from)
+            if (changes.LighterFrom is not { } from || !plan.LighterPlaces.Contains(from))
             {
                 return changes;
             }
@@ -606,7 +606,7 @@ public static class LiftTryEndpoints
                 return null;
             }
 
-            await PlanEndpoints.UndoLighterAsync(db, plan, changes.LighterWas, now, cancellationToken);
+            await PlanRecord.DropLighterAsync(db, plan, now, cancellationToken);
             return changes;
         }
 
@@ -620,16 +620,19 @@ public static class LiftTryEndpoints
         return taken;
     }
 
-    /// <summary>What <see cref="TakeOutAsync"/> took out made again. A lighter week whose place has passed stays off.</summary>
+    /// <summary>
+    /// What <see cref="TakeOutAsync"/> took out made again. A lighter week whose place has passed stays off, as does one
+    /// with another asked for since.
+    /// </summary>
     private static async Task PutInAsync(AppDbContext db, TrainingPlan plan, LiftTry row, DateOnly today, DateTimeOffset now, CancellationToken cancellationToken)
     {
         var changes = TryChanges.Parse(row.Changes);
         if (row.Kind == TryKinds.Lighter)
         {
             var last = await PlanRecord.LastPositionAsync(db, plan, cancellationToken);
-            if (changes.LighterFrom is { } from && from > (last ?? -1) && plan.LighterFrom == changes.LighterWas)
+            if (changes.LighterFrom is { } from && from > (last ?? -1) && !(plan.LastLighter > (last ?? -1)))
             {
-                await PlanEndpoints.StartLighterAsync(db, plan, from, last, today, now, cancellationToken);
+                await PlanRecord.StartLighterAsync(db, plan, from, last, today, now, cancellationToken);
             }
 
             return;

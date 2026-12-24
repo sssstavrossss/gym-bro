@@ -136,7 +136,7 @@ public static class Races
     /// lighter week then starts there, as Go lighter would, and the next block after it. A race nested in another's
     /// days has no race week of its own. The app reads the same (lib/race.ts raceLighter).
     /// </summary>
-    public static bool LighterEarly(DateOnly date, int position, int perWeek, int blockWeeks, bool lighterWeek, int? lighterFrom, IReadOnlyList<RaceWindow> races, RaceSettings settings)
+    public static bool LighterEarly(DateOnly date, int position, int perWeek, int blockWeeks, bool lighterWeek, IReadOnlyList<int> lighterPlaces, IReadOnlyList<RaceWindow> races, RaceSettings settings)
     {
         if (!lighterWeek || blockWeeks < 2
             || !races.Any(race => !race.Skipped && race.InWeek(date)))
@@ -144,12 +144,7 @@ public static class Races
             return false;
         }
 
-        if (lighterFrom is { } from && position >= from && position < from + Math.Max(1, perWeek))
-        {
-            return false;
-        }
-
-        var at = PlanRecord.BlockAt(position, perWeek, blockWeeks, lighterFrom is { } start && start <= position ? start : null);
+        var at = PlanRecord.BlockAt(position, perWeek, blockWeeks, lighterPlaces);
         return !at.Early && at.Week >= blockWeeks - settings.EarlyWithin && at.Week <= blockWeeks - 1;
     }
 
@@ -174,19 +169,13 @@ public static class Races
         }
 
         var races = (await LifeCalendar.ReadAsync(db, session.UserId, cancellationToken)).RaceDays;
-        if (!LighterEarly(session.LocalDate, position, plan.Weekdays.Length, plan.BlockWeeks, plan.LighterWeek, plan.LighterFrom, races, TrainingNumbers.Current.Race))
+        if (!LighterEarly(session.LocalDate, position, plan.Weekdays.Length, plan.BlockWeeks, plan.LighterWeek, plan.LighterPlaces, races, TrainingNumbers.Current.Race))
         {
             return;
         }
 
-        if (plan.LighterFrom >= position)
-        {
-            await PlanRecord.DropLighterAsync(db, plan, cancellationToken);
-        }
-
-        plan.LighterFrom = position;
-        plan.UpdatedAt = now;
-        db.TrainingPlanEvents.Add(PlanRecord.Event(plan, PlanEventKinds.Lighter, session.LocalDate, now, position, RaceLighter));
+        var last = await PlanRecord.LastPositionAsync(db, plan, cancellationToken);
+        await PlanRecord.StartLighterAsync(db, plan, position, last, session.LocalDate, now, cancellationToken, RaceLighter);
     }
 
     /// <summary>A Lighter event's detail when race week made it.</summary>

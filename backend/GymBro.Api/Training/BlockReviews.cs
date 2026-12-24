@@ -19,7 +19,7 @@ public static class ReviewEvents
 public sealed record PlanBlocks(
     IReadOnlyList<ReviewSession> Sessions,
     IReadOnlyDictionary<int, PlanContent> Versions,
-    IReadOnlyList<int> LighterFrom,
+    IReadOnlyList<PlanWeekLighter> LighterAt,
     IReadOnlyDictionary<int, int?> Answers,
     IReadOnlyList<RaceWindow>? Races = null);
 
@@ -51,19 +51,23 @@ public static class BlockReviews
             .ToListAsync(cancellationToken);
         var versions = await db.TrainingPlanVersions.AsNoTracking()
             .Where(row => row.UserId == plan.UserId && row.PlanId == plan.Id)
-            .Select(row => new { row.Number, row.Content })
+            .Select(row => new { row.Number, row.Content, row.CreatedAt })
             .ToListAsync(cancellationToken);
         var events = await db.TrainingPlanEvents.AsNoTracking()
             .Where(row => row.UserId == plan.UserId && row.PlanId == plan.Id && (row.Kind == PlanEventKinds.Lighter || row.Kind == ReviewEvents.Review))
-            .Select(row => new { row.Kind, row.Position, row.Detail })
+            .Select(row => new { row.Kind, row.Position, row.Detail, row.CreatedAt })
             .ToListAsync(cancellationToken);
+        var contents = versions
+            .Select(row => (row.CreatedAt, row.Number, Content: PlanRecord.Parse(row.Content)!))
+            .Where(row => row.Content is not null)
+            .ToList();
         return new PlanBlocks(
             sessions,
-            versions
-                .Select(row => (row.Number, Content: PlanRecord.Parse(row.Content)))
-                .Where(row => row.Content is not null)
-                .ToDictionary(row => row.Number, row => row.Content!),
-            [.. events.Where(row => row.Kind == PlanEventKinds.Lighter && row.Position is not null).Select(row => row.Position!.Value)],
+            contents.ToDictionary(row => row.Number, row => row.Content),
+            [
+                .. events.Where(row => row.Kind == PlanEventKinds.Lighter && row.Position is not null)
+                    .Select(row => PlanWeekLighter.Of(row.Position!.Value, row.CreatedAt, contents)),
+            ],
             events
                 .Where(row => row.Kind == ReviewEvents.Review && row.Position is not null)
                 .GroupBy(row => row.Position!.Value)
@@ -105,17 +109,39 @@ public static class BlockReviews
         ];
     }
 
-    /// <summary>A block's shape: the version its workouts were done in (the latest of them), else the plan as it is.</summary>
-    public static BlockShape ShapeOf(TrainingPlan plan, PlanBlocks data, int block)
+    /// <summary>What the plan held in a block: the version its workouts were done in (the latest of them), else the plan as it is.</summary>
+    private static PlanContent ContentOf(TrainingPlan plan, PlanBlocks data, int block)
     {
         var version = data.Sessions.Where(row => row.Block == block && row.Version is not null).Select(row => row.Version!.Value).DefaultIfEmpty().Max();
-        return data.Versions.TryGetValue(version, out var content)
-            ? new BlockShape(content.Weekdays.Count, content.BlockWeeks, content.LighterWeek, content.EaseIn)
-            : new BlockShape(plan.Weekdays.Length, plan.BlockWeeks, plan.LighterWeek, plan.EaseIn);
+        return data.Versions.GetValueOrDefault(version) ?? PlanRecord.ContentOf(plan);
     }
 
-    public static BlockFacts? FactsOf(TrainingPlan plan, PlanBlocks data, int block, DateOnly today) =>
-        BlockReview.Facts(block, data.Sessions, ShapeOf(plan, data, block), data.LighterFrom, plan.Status == PlanStatuses.Ended, today, TrainingNumbers.Current, data.Races);
+    public static BlockShape ShapeOf(TrainingPlan plan, PlanBlocks data, int block) => ShapeOf(ContentOf(plan, data, block));
+
+    private static BlockShape ShapeOf(PlanContent content) =>
+        new(content.Weekdays.Count, content.BlockWeeks, content.LighterWeek, content.EaseIn, content.BlocksBefore);
+
+    /// <summary>
+    /// A block's facts. Its lighter week is one taken early in its own sequence: Start the block again and a new split
+    /// count their places from 0 again. A block from before the sequence started again has ended, as when the plan has.
+    /// </summary>
+    public static BlockFacts? FactsOf(TrainingPlan plan, PlanBlocks data, int block, DateOnly today)
+    {
+        var content = ContentOf(plan, data, block);
+        return BlockReview.Facts(
+            block, data.Sessions, ShapeOf(content), data.LighterAt.Where(item => item.In(content.Workouts)).Select(item => item.Position),
+            plan.Status == PlanStatuses.Ended || Restarted(plan, block), today, TrainingNumbers.Current, data.Races);
+    }
+
+    /// <summary>The plan's sequence started again (Start the block again, a new split) after this block began.</summary>
+    private static bool Restarted(TrainingPlan plan, int block) => block <= plan.BlocksBefore;
+
+    /// <summary>
+    /// How the block before <paramref name="block"/> was answered, or null: not yet, or it's the first since the plan's
+    /// sequence started (again), which follows none.
+    /// </summary>
+    public static int? AnswerBefore(IReadOnlyDictionary<int, int?>? answers, int block, int blocksBefore) =>
+        block == blocksBefore + 1 ? null : answers?.GetValueOrDefault(block - 1);
 
     /// <summary>Every block's facts, first block first.</summary>
     public static IReadOnlyList<BlockFacts> AllFacts(TrainingPlan plan, PlanBlocks data, DateOnly today) =>
@@ -246,10 +272,11 @@ public static class BlockReviews
             var next = nextStarts is not null || (plan.Status == PlanStatuses.Active && facts.Block >= lastBlock)
                 ? new ReviewNext(facts.Block + 1, nextStarts)
                 : null;
+            var shape = ShapeOf(plan, data, facts.Block);
             var input = new ReviewInput(
                 facts.Block,
                 facts,
-                ShapeOf(plan, data, facts.Block),
+                shape,
                 plan.Experience,
                 data.Sessions,
                 sets,
@@ -263,7 +290,7 @@ public static class BlockReviews
                 plan.Kind,
                 circuits,
                 Growth.DietSteps(
-                    Growth.StepWeeks(data.Answers.GetValueOrDefault(facts.Block - 1), numbers.Priorities),
+                    Growth.StepWeeks(AnswerBefore(data.Answers, facts.Block, shape.BlocksBefore), numbers.Priorities),
                     followDiet ? Growth.DietOf(bodyData.Phases, BlockRows(data.Sessions, facts.Block), facts.To) : null,
                     numbers.Priorities).Steps,
                 others,
@@ -482,6 +509,12 @@ public static class BlockReviews
         var data = await ReadAsync(db, plan, cancellationToken);
         var over = AllFacts(plan, data, today).Where(facts => facts.Over).LastOrDefault();
         if (over is null || data.Answers.ContainsKey(over.Block) || over.To.AddDays(TrainingNumbers.Current.Review.OfferDays) < today)
+        {
+            return null;
+        }
+
+        // Left before its end for a new sequence: Plan history has its review, Up next doesn't ask for it.
+        if (Restarted(plan, over.Block) && over.Done + over.Skipped < over.Planned)
         {
             return null;
         }

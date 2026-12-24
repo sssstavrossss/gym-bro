@@ -148,7 +148,7 @@ describe("Race day: the next workout", () => {
   it("lifts at half the sets in race week: the block's lighter week when it's due soon, else an extra one", () => {
     // Position 6 of 3 a week is week 3 of 4: the lighter week, a week early, with a new block after.
     expect(raceLighter(gym, 6, "2027-03-03", windows)).toBe(true);
-    const early = raceNext(next(upper, 6), gym, "2027-03-03", windows, "none", null);
+    const early = raceNext({ ...next(upper, 6), week: 3 }, gym, "2027-03-03", windows, "none", null);
     expect(early).toMatchObject({ lighter: true, early: true, block: 1, week: 3, rir: weekRir(4, 4, false), race: { role: "week", title: "City 10K" } });
     expect(racePlace(early)).toBe(", for the race");
     // Week 1: an extra lighter week, the block goes on after.

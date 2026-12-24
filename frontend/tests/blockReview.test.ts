@@ -160,8 +160,8 @@ describe("where it opens from", () => {
     expect(endsBlock(23, plan)).toBe(1);
     expect(endsBlock(47, plan)).toBe(2);
     // Go lighter from place 16: that week (16–19) is block 1's last.
-    expect(endsBlock(19, { ...plan, lighterFrom: 16 })).toBe(1);
-    expect(endsBlock(23, { ...plan, lighterFrom: 16 })).toBeNull();
+    expect(endsBlock(19, { ...plan, lighterPlaces: [16] })).toBe(1);
+    expect(endsBlock(23, { ...plan, lighterPlaces: [16] })).toBeNull();
   });
 
   it("keeps How was this block? as Segmented's values, with a note of one line", () => {

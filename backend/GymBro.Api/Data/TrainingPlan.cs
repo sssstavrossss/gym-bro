@@ -77,15 +77,25 @@ public sealed class TrainingPlan
 
     /// <summary>
     /// Each block ends with a lighter week. Off, the weeks of a block all work, and a lighter week comes only when
-    /// asked for (<see cref="LighterFrom"/>). On unless turned off.
+    /// asked for (<see cref="LighterPlaces"/>). On unless turned off.
     /// </summary>
     public bool LighterWeek { get; set; } = true;
 
     /// <summary>
-    /// The place in the sequence where a lighter week taken early began (Go lighter), or null. It runs a week of
-    /// workouts, then a new block starts. Cleared when the sequence starts again.
+    /// The places in the sequence where a lighter week taken early began (Go lighter, race week), in order. Each runs a
+    /// week of workouts, then a new block starts. Emptied when the sequence starts again. Only the last can still be
+    /// ahead (<see cref="LastLighter"/>).
     /// </summary>
-    public int? LighterFrom { get; set; }
+    public int[] LighterPlaces { get; set; } = [];
+
+    /// <summary>The last of <see cref="LighterPlaces"/>, or null.</summary>
+    public int? LastLighter => LighterPlaces is [.., var last] ? last : null;
+
+    /// <summary>
+    /// How many blocks the plan had had when its sequence last started again (Start the block again, a new split): its
+    /// first block counts on from them, so no two blocks of a plan share a number.
+    /// </summary>
+    public int BlocksBefore { get; set; }
 
     /// <summary>
     /// Back after a break (docs/training.md → Long breaks): the day the plan's question was answered, and the answer,
@@ -97,7 +107,7 @@ public sealed class TrainingPlan
 
     /// <summary>
     /// What "Start the block again" replaced, so changing the answer before the first workout back can put it back:
-    /// JSON of the workouts' ids in order and Ease in (<see cref="Training.PlanReturns.Undo"/>). Null otherwise.
+    /// JSON of <see cref="Training.PlanReturns.Undo"/>. Null otherwise.
     /// </summary>
     public string? ReturnUndo { get; set; }
 

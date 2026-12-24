@@ -1,4 +1,5 @@
 using System.Text.Json;
+using GymBro.Api.Data;
 
 namespace GymBro.Api.Training;
 
@@ -44,9 +45,15 @@ public static class PlanReturns
     public static string? ChoiceFor(DateOnly? answeredOn, string? choice, DateOnly lastWorkout) =>
         answeredOn > lastWorkout ? choice : null;
 
-    /// <summary>What Start the block again replaced: the workouts' ids in order, and Ease in.</summary>
-    public sealed record Undo(IReadOnlyList<Guid> Ids, bool EaseIn)
+    /// <summary>
+    /// What Start the block again replaced: the workouts' ids in order, Ease in, the lighter weeks taken early and the
+    /// blocks before the first (<see cref="TrainingPlan.LighterPlaces"/>, <see cref="TrainingPlan.BlocksBefore"/>).
+    /// </summary>
+    public sealed record Undo(IReadOnlyList<Guid> Ids, bool EaseIn, int[]? LighterPlaces = null, int BlocksBefore = 0)
     {
+        public static Undo Of(TrainingPlan plan, IReadOnlyList<PlanWorkout> workouts) =>
+            new([.. workouts.Select(item => item.Id)], plan.EaseIn, plan.LighterPlaces, plan.BlocksBefore);
+
         public string Serialize() => JsonSerializer.Serialize(this);
 
         public static Undo? Parse(string? json) => string.IsNullOrEmpty(json) ? null : JsonSerializer.Deserialize<Undo>(json);
@@ -56,7 +63,10 @@ public static class PlanReturns
     public static IReadOnlyList<PlanWorkout> Renewed(IReadOnlyList<PlanWorkout> workouts) =>
         [.. workouts.Select(item => item with { Id = Guid.NewGuid() })];
 
-    /// <summary>The workouts with the ids they had before, when there are as many; else as they are.</summary>
-    public static IReadOnlyList<PlanWorkout> Restored(IReadOnlyList<PlanWorkout> workouts, Undo undo) =>
-        undo.Ids.Count == workouts.Count ? [.. workouts.Select((item, at) => item with { Id = undo.Ids[at] })] : workouts;
+    /// <summary>
+    /// The workouts with the ids they had before, so the sequence goes on from where it was. Null when there aren't as
+    /// many (the days changed since): the new sequence stays.
+    /// </summary>
+    public static IReadOnlyList<PlanWorkout>? Restored(IReadOnlyList<PlanWorkout> workouts, Undo undo) =>
+        undo.Ids.Count == workouts.Count ? [.. workouts.Select((item, at) => item with { Id = undo.Ids[at] })] : null;
 }

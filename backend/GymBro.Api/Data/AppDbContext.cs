@@ -787,7 +787,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
         plan.Property(p => p.Split).HasColumnName("split").HasMaxLength(24);
         plan.Property(p => p.BlockWeeks).HasColumnName("block_weeks");
         plan.Property(p => p.LighterWeek).HasColumnName("lighter_week");
-        plan.Property(p => p.LighterFrom).HasColumnName("lighter_from");
+        plan.Property(p => p.LighterPlaces).HasColumnName("lighter_places").HasColumnType("integer[]").HasDefaultValueSql("'{}'");
+        plan.Property(p => p.BlocksBefore).HasColumnName("blocks_before").HasDefaultValue(0);
         plan.Property(p => p.ReturnOn).HasColumnName("return_on");
         plan.Property(p => p.ReturnChoice).HasColumnName("return_choice").HasMaxLength(16);
         plan.Property(p => p.ReturnUndo).HasColumnName("return_undo");

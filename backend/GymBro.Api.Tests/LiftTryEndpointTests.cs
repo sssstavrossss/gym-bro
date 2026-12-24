@@ -330,23 +330,23 @@ public sealed class LiftTryEndpointTests(ApiFactory factory)
     {
         var (client, _, _) = await Someone("try-lighter");
         var taken = await Json(await client.PutAsJsonAsync($"/api/plan/tries/{Bench}", new { answer = "lighter", reading = "slip" }));
-        var next = taken.GetProperty("plan").GetProperty("lighterFrom").GetInt32();
+        var next = Assert.Single(TestData.LighterPlaces(taken.GetProperty("plan")));
         Assert.Equal([("lighter", "trying")], Tries(taken));
 
         // Another option is read with the lighter week taken back, as Confirm would.
-        async Task<JsonValueKind> LighterFrom() =>
-            (await client.GetFromJsonAsync<JsonElement>($"/api/plan/tries/{Bench}?reading=slip")).GetProperty("lighterFrom").ValueKind;
-        Assert.Equal(JsonValueKind.Null, await LighterFrom());
+        async Task<int[]> LighterPlaces() => TestData.LighterPlaces(await client.GetFromJsonAsync<JsonElement>($"/api/plan/tries/{Bench}?reading=slip"));
+        Assert.Empty(await LighterPlaces());
 
         var undone = await Undo(client, "lighter");
-        Assert.Equal(JsonValueKind.Null, undone.GetProperty("plan").GetProperty("lighterFrom").ValueKind);
+        Assert.Empty(TestData.LighterPlaces(undone.GetProperty("plan")));
 
         await Answer(client, "lighter");
         var workout = Workouts(await Plan(client))[0].GetProperty("id").GetGuid();
         await Json(await client.PutAsJsonAsync($"/api/workouts/{Guid.NewGuid()}", new { date = Today, timeZone = "UTC", status = "done", planWorkoutId = workout, sequencePosition = next }), HttpStatusCode.Created);
         await Error(client.DeleteAsync($"/api/plan/tries/{Bench}?answer=lighter"), HttpStatusCode.Conflict);
-        Assert.Equal(next, (await Plan(client)).GetProperty("lighterFrom").GetInt32());
-        Assert.Equal(JsonValueKind.Number, await LighterFrom());
+        var kept = TestData.LighterPlaces(await Plan(client));
+        Assert.Equal([next], kept);
+        Assert.Equal(kept, await LighterPlaces());
     }
 
     [Fact]

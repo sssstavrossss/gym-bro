@@ -42,6 +42,9 @@ public static class TestData
         timeZone,
     };
 
+    /// <summary>Where the plan (or a try's answer) has lighter weeks taken early.</summary>
+    public static int[] LighterPlaces(JsonElement plan) => [.. plan.GetProperty("lighterPlaces").EnumerateArray().Select(item => item.GetInt32())];
+
     public static async Task<JsonElement> PutWeighIn(HttpClient client, string date, string json)
     {
         using var content = new StringContent(json, Encoding.UTF8, "application/json");

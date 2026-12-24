@@ -102,8 +102,8 @@ public sealed class SeveralPlansTests(ApiFactory factory)
         var lighter = await client.PutAsJsonAsync($"/api/plan/lighter?planId={Id(hyrox)}", new { position = 0 });
         Assert.Equal(HttpStatusCode.OK, lighter.StatusCode);
         var plans = await Plans(client);
-        Assert.Equal(JsonValueKind.Null, plans[0].GetProperty("lighterFrom").ValueKind);
-        Assert.Equal(0, plans[1].GetProperty("lighterFrom").GetInt32());
+        Assert.Empty(TestData.LighterPlaces(plans[0]));
+        Assert.Equal([0], TestData.LighterPlaces(plans[1]));
 
         // Ending one keeps the other; a plan that isn't active is not found.
         Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync($"/api/plan?planId={Id(gym)}")).StatusCode);

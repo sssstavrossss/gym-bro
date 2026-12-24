@@ -164,7 +164,7 @@ public sealed class RaceRulesTests
     public void Race_week_is_the_lighter_week_when_one_is_due_within_two_weeks(int week, bool early)
     {
         var races = Races.Windows([Race(Sunday)], Settings);
-        Assert.Equal(early, Races.LighterEarly(new DateOnly(2027, 1, 5), (week - 1) * 3, 3, 6, true, null, races, Settings));
+        Assert.Equal(early, Races.LighterEarly(new DateOnly(2027, 1, 5), (week - 1) * 3, 3, 6, true, [], races, Settings));
     }
 
     [Fact]
@@ -172,14 +172,14 @@ public sealed class RaceRulesTests
     {
         var races = Races.Windows([Race(Sunday)], Settings);
         // The Sunday before race week, a plan with no lighter week, or Go lighter already there.
-        Assert.False(Races.LighterEarly(new DateOnly(2027, 1, 3), 9, 3, 6, true, null, races, Settings));
-        Assert.False(Races.LighterEarly(new DateOnly(2027, 1, 5), 9, 3, 6, false, null, races, Settings));
-        Assert.False(Races.LighterEarly(new DateOnly(2027, 1, 5), 10, 3, 6, true, 9, races, Settings));
+        Assert.False(Races.LighterEarly(new DateOnly(2027, 1, 3), 9, 3, 6, true, [], races, Settings));
+        Assert.False(Races.LighterEarly(new DateOnly(2027, 1, 5), 9, 3, 6, false, [], races, Settings));
+        Assert.False(Races.LighterEarly(new DateOnly(2027, 1, 5), 10, 3, 6, true, [9], races, Settings));
         // A race nested in another's days has no race week of its own.
         var nested = Races.Windows([Race(Sunday, RaceTypes.Marathon), Race(Sunday.AddDays(-14), RaceTypes.FiveK)], Settings);
-        Assert.False(Races.LighterEarly(new DateOnly(2026, 12, 22), 9, 3, 6, true, null, [.. nested.Where(window => window.Nested)], Settings));
+        Assert.False(Races.LighterEarly(new DateOnly(2026, 12, 22), 9, 3, 6, true, [], [.. nested.Where(window => window.Nested)], Settings));
         // In the second block, after an early lighter week in the first (from place 9): place 24 is its week 5.
-        Assert.True(Races.LighterEarly(new DateOnly(2027, 1, 5), 24, 3, 6, true, 9, races, Settings));
+        Assert.True(Races.LighterEarly(new DateOnly(2027, 1, 5), 24, 3, 6, true, [9], races, Settings));
     }
 
     [Fact]
@@ -243,9 +243,10 @@ public sealed class RaceApiTests(ApiFactory factory)
         }
 
         async Task<JsonElement> Plan() => (await client.GetFromJsonAsync<JsonElement>("/api/plan")).GetProperty("plan");
-        Assert.Equal(JsonValueKind.Null, (await Plan()).GetProperty("lighterFrom").ValueKind);
+        Assert.Empty(TestData.LighterPlaces(await Plan()));
         Assert.True((await client.PutAsJsonAsync($"/api/workouts/{Guid.NewGuid()}", new { date = "2027-01-04", timeZone = "UTC", status = "done", planWorkoutId = ids[9 % ids.Length], sequencePosition = 9 })).IsSuccessStatusCode);
-        Assert.Equal(9, (await Plan()).GetProperty("lighterFrom").GetInt32());
+        var raceWeek = await Plan();
+        Assert.Equal([9], TestData.LighterPlaces(raceWeek));
 
         // Race day: raced in 49:10, its session saved with the race's id. Didn't race takes the session away.
         factory.Clock.UtcNow = new DateTimeOffset(2027, 1, 10, 12, 0, 0, TimeSpan.Zero);

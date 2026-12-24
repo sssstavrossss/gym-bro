@@ -45,8 +45,8 @@ const state = ref<"loading" | "ready" | "failed">("loading");
 const failure = ref("");
 const planId = ref<string | null>(null);
 const options = ref<LiftTryOption[]>([]);
-/** The plan's lighter week with what's being tried taken back, as the options are read. */
-const lighterFrom = ref<number | null>(null);
+/** The plan's lighter weeks taken early with what's being tried taken back, as the options are read. */
+const lighterPlaces = ref<number[]>([]);
 const pickedKind = ref<LiftTryKind | null>(null);
 const error = ref("");
 /** As it was when the sheet opened, so the dates stay the ones shown. */
@@ -63,7 +63,7 @@ async function load() {
     if (ticket !== latest) return;
     planId.value = answer.planId;
     options.value = answer.options;
-    lighterFrom.value = answer.lighterFrom;
+    lighterPlaces.value = answer.lighterPlaces;
     pickedKind.value = (answer.options.find((option) => option.kind === tried.value?.kind) ?? answer.options[0])?.kind ?? null;
     state.value = "ready";
   } catch (caught) {
@@ -90,7 +90,7 @@ watch([open, id], ([now]) => {
 
 // ---- When a try would start ----
 const running = computed(() => plans.plans.find((item) => item.id === planId.value) ?? null);
-const current = computed(() => (running.value ? { ...running.value, lighterFrom: lighterFrom.value } : null));
+const current = computed(() => (running.value ? { ...running.value, lighterPlaces: lighterPlaces.value } : null));
 const coming = computed(() => (current.value
   // Far enough to reach the block after a lighter week.
   ? comingDays(current.value, today.value, current.value.weekdays.length * (current.value.blockWeeks + 2))
@@ -137,7 +137,7 @@ const words = computed(() => options.value.map((option) => optionWords(option, {
   withoutLight: trainingNumbers.value ? weeksWithoutLight(trainingNumbers.value, id.value) : null,
   stepWeeks: stepWeeks.value,
   trying: tried.value,
-  lighterOut: (running.value?.lighterFrom ?? null) !== lighterFrom.value,
+  lighterOut: (running.value?.lighterPlaces ?? []).length > lighterPlaces.value.length,
   minutes: (workoutId) => running.value?.workouts.find((item) => item.id === workoutId)?.minutes,
   block: option.position != null && current.value ? blockEnd(current.value, option.position, coming.value) : null,
 })));

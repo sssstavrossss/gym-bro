@@ -76,7 +76,7 @@ const offerFor = (lighter: boolean) => {
 const offer = computed(() => offerFor(props.next.lighter));
 /** A week that steps up: "+1 set on chest and biceps" (docs/training.md → Plans that grow). */
 const step = computed(() => stepLine(props.plan, props.next));
-const undoable = computed(() => !!props.next.early && props.plan.lighterFrom === props.next.position);
+const undoable = computed(() => !!props.next.early && props.plan.lighterPlaces?.at(-1) === props.next.position);
 const AFTER_LIGHTER = "After it, a new block starts at week 1";
 // Go lighter and Undo swap the offer and the line after it in one slot, as tall as the taller, so the buttons stay put.
 const hiddenLine = computed(() => (offer.value ? AFTER_LIGHTER : undoable.value ? offerFor(false) : null));

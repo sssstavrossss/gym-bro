@@ -55,13 +55,17 @@ public static class ReviewAnswers
 /// <summary>A workout of a plan as the review reads it, with its stamp (<see cref="PlanRecord.StampAsync"/>).</summary>
 public sealed record ReviewSession(Guid Id, DateOnly Date, string Status, int? Position, int? Block, int? Week, int? Version, Guid? PlanWorkoutId);
 
-/// <summary>A block's shape: days a week, its weeks, whether its last is lighter, and Ease in.</summary>
-public sealed record BlockShape(int PerWeek, int BlockWeeks, bool LighterWeek, bool EaseIn);
+/// <summary>
+/// A block's shape: days a week, its weeks, whether its last is lighter, Ease in, and the blocks before the first of its
+/// sequence (<see cref="Data.TrainingPlan.BlocksBefore"/>).
+/// </summary>
+public sealed record BlockShape(int PerWeek, int BlockWeeks, bool LighterWeek, bool EaseIn, int BlocksBefore = 0);
 
 /// <summary>
 /// What a block held, from the stamps alone (cheap enough for Up next and History): its weeks (fewer when Go lighter
 /// put the lighter week in early), its lighter week if any, its last working week, its places, what was done and
-/// skipped, its first and last day, and whether it's over: a later block began, the plan ended, or every place was used.
+/// skipped, its first and last day, and whether it's over: a later block began, the plan ended or started again, or every
+/// place was used.
 /// </summary>
 public sealed record BlockFacts(
     int Block,
@@ -217,10 +221,11 @@ public static class BlockReview
     /// What a block held, from its workouts' stamps. A week is <see cref="BlockShape.PerWeek"/> places. Go lighter
     /// (a lighter event at a place in this block) makes that week the lighter one and the block's last; otherwise
     /// the block has its <see cref="BlockShape.BlockWeeks"/>, the last lighter when the plan has a lighter week. A
-    /// block of a plan that ended, cut short, counts only the working weeks it reached. Legs workouts left out around
-    /// a race (<see cref="Races.LeftOut"/>) aren't planned: they aren't made up.
+    /// block whose sequence <paramref name="ended"/> (with the plan, or as it started again) counts only the working
+    /// weeks it reached, in case it was cut short. Legs workouts left out around a race (<see cref="Races.LeftOut"/>)
+    /// aren't planned: they aren't made up.
     /// </summary>
-    public static BlockFacts? Facts(int block, IReadOnlyList<ReviewSession> sessions, BlockShape shape, IEnumerable<int> lighterFrom, bool planEnded, DateOnly today, TrainingNumbers numbers, IReadOnlyList<RaceWindow>? races = null)
+    public static BlockFacts? Facts(int block, IReadOnlyList<ReviewSession> sessions, BlockShape shape, IEnumerable<int> lighterPlaces, bool ended, DateOnly today, TrainingNumbers numbers, IReadOnlyList<RaceWindow>? races = null)
     {
         var mine = sessions.Where(row => row.Block == block).ToList();
         if (mine.Count == 0)
@@ -229,7 +234,7 @@ public static class BlockReview
         }
 
         var perWeek = Math.Max(1, shape.PerWeek);
-        var early = lighterFrom
+        var early = lighterPlaces
             .SelectMany(from => mine.Where(row => row.Position is { } at && at >= from && at < from + perWeek))
             .Select(row => row.Week)
             .FirstOrDefault(week => week is not null);
@@ -241,10 +246,9 @@ public static class BlockReview
         var skipped = mine.Count(row => row.Status == WorkoutStatuses.Skipped);
         var later = sessions.Where(row => row.Block > block).Select(row => row.Date).DefaultIfEmpty().Min();
         var laterBegan = sessions.Any(row => row.Block > block);
-        var over = laterBegan || planEnded || done + skipped >= planned;
-        if (!laterBegan && planEnded)
+        var over = laterBegan || ended || done + skipped >= planned;
+        if (ended)
         {
-            // Cut short by the plan's end: judge the working weeks it reached.
             var reached = mine.Max(row => row.Week ?? 1);
             lastWorking = Math.Min(lastWorking, reached);
         }
@@ -372,7 +376,7 @@ public static class BlockReview
         var withRir = working.Where(row => row.Set.Scores && row.Set.Rir is not null).ToList();
         decimal? rir = withRir.Count > 0 ? Round1(withRir.Average(row => (decimal)row.Set.Rir!.Value)) : null;
         decimal? planRir = withRir.Count > 0
-            ? Round1(withRir.Average(row => (decimal)WeekRir(weekOf[row.Set.WorkoutId], shape.BlockWeeks, shape.EaseIn && input.Block == 1, shape.LighterWeek)))
+            ? Round1(withRir.Average(row => (decimal)WeekRir(weekOf[row.Set.WorkoutId], shape.BlockWeeks, shape.EaseIn && input.Block == shape.BlocksBefore + 1, shape.LighterWeek)))
             : null;
 
         // Sets a week per muscle over the working weeks planned, so a missed workout shows. Other plans' sets on those
