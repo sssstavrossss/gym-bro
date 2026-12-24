@@ -38,12 +38,14 @@ export function planOfKind(kind: string): Plan | null {
   return plan.plans.find((item) => kindOfPlan(item) === kind) ?? null;
 }
 
-/**
- * Takes the plans as a change left them, over any load still on its way. The change may have ended what's tried for a
- * lift, so that's asked for again.
- */
-function take(plans: Plan[]): void {
+/** A change was saved: a load still on its way may be from before it. */
+function changed(): void {
   kept = ++asked;
+}
+
+/** Takes the plans as a change left them. It may have ended what's tried for a lift, so that's asked for again. */
+export function take(plans: Plan[]): void {
+  changed();
   plan.plans = plans;
   if (plan.tries.length) void loadPlan();
 }
@@ -64,7 +66,7 @@ export function mainPlanId(): string | null {
 export async function setMainPlan(id: string): Promise<string | null> {
   try {
     const saved = await putMainPlan(id);
-    plan.plans = sortPlans(saved).map((item) => markRaw(item));
+    take(sortPlans(saved).map((item) => markRaw(item)));
     return null;
   } catch (error) {
     return error instanceof ApiError ? error.message : PLAN_OFFLINE;
@@ -85,6 +87,7 @@ export async function setWorkoutLoad(workoutId: string, load: Load | null): Prom
 export async function addWeekChange(body: WeekChangeBody): Promise<WeekChange | string> {
   try {
     const saved = await postWeekChange(body);
+    changed();
     plan.week = [...plan.week.filter((row) => !(row.planId === saved.planId && row.week === saved.week && replaces(saved, row))), saved];
     return saved;
   } catch (error) {
@@ -98,6 +101,8 @@ export async function undoWeekChange(id: string): Promise<string | null> {
   plan.week = plan.week.filter((row) => row.id !== id);
   try {
     await deleteWeekChange(id);
+    changed();
+    plan.week = plan.week.filter((row) => row.id !== id);
     return null;
   } catch (error) {
     plan.week = was;
@@ -128,7 +133,8 @@ export async function loadPlan(): Promise<void> {
   if (plan.state === "idle" || plan.state === "failed") plan.state = "loading";
   const order = ++asked;
   try {
-    const body = await getPlans();
+    // With plans here, the copy kept for offline could only bring back older ones.
+    const body = await getPlans(plan.state !== "ready");
     // An answer landed while this was on its way: which of the two is newer can't be told, so it's asked again.
     if (order < kept && kept === asked) return loadPlan();
     keepPlans(body, order);
@@ -226,7 +232,10 @@ export async function setLighter(planId: string, position: number | null): Promi
   if (plan.saving) return null;
   plan.saving = true;
   try {
-    put(await (position === null ? deletePlanLighter(planId) : putPlanLighter(planId, position)));
+    const saved = await (position === null ? deletePlanLighter(planId) : putPlanLighter(planId, position));
+    // A lighter week tried for a lift ends with it, on the server too.
+    if (position === null) plan.tries = plan.tries.filter((item) => item.planId !== planId || item.kind !== "lighter");
+    put(saved);
     return null;
   } catch (error) {
     return error instanceof ApiError ? error.message : PLAN_OFFLINE;

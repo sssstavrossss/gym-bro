@@ -8,7 +8,7 @@ import { withSaved, type PlanKindId } from "../lib/plan";
 import { base64Of } from "../lib/photo";
 import { PHOTO_UNREADABLE, shrinkPhoto, type MealPhoto } from "../photo/mealPhoto";
 import { describe } from "./describe";
-import { loadPastPlans, plan, PLAN_BUSY, PLAN_OFFLINE, undoLibraryPlan } from "./plan";
+import { loadPastPlans, plan, PLAN_BUSY, PLAN_OFFLINE, take, undoLibraryPlan } from "./plan";
 import { shared } from "./share";
 import { toastError } from "../ui";
 
@@ -325,7 +325,7 @@ export async function startImported(id: string, weekdays: number[]): Promise<{ i
   try {
     const before = plan.plans.length;
     const saved = markRaw(await postImportedStart(id, weekdays));
-    plan.plans = withSaved(plan.plans, saved);
+    take(withSaved(plan.plans, saved));
     plan.state = "ready";
     if (plan.plans.length < before + 1) void loadPastPlans();
     void loadImported();

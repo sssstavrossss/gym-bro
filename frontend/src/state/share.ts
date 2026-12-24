@@ -5,7 +5,7 @@ import { withSaved } from "../lib/plan";
 import { COPY_FAILED, copiedText, LINK_COPIED, parseLink, planText, type OpenedLink, type PlanShare, type SharedPlan, type TextPlan } from "../lib/share";
 import { openPlans, openSharedPlan, toast, toastError } from "../ui";
 import { library, loadLibrary } from "./library";
-import { loadPastPlans, pastPlans, plan, PLAN_BUSY, PLAN_OFFLINE } from "./plan";
+import { loadPastPlans, pastPlans, plan, PLAN_BUSY, PLAN_OFFLINE, take } from "./plan";
 
 // Sharing a plan (docs/training.md → Sharing a plan): a plan's one link, and a link someone sent you, opened.
 
@@ -106,7 +106,7 @@ export async function startSharedPlan(token: string, weekdays: number[], name: s
   try {
     const before = plan.plans.length;
     const saved = markRaw(await postSharedPlan(token, weekdays, name));
-    plan.plans = withSaved(plan.plans, saved);
+    take(withSaved(plan.plans, saved));
     plan.state = "ready";
     if (plan.plans.length < before + 1) void loadPastPlans();
     if (shared.token === token && shared.plan) shared.plan = markRaw({ ...shared.plan, started: { planId: saved.id, on: saved.startDate } });
