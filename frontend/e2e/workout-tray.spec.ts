@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./base";
 import { dragMode } from "./timeline";
 
 // The tray on a free workout (README *Logging a workout* → *Tray*): an empty Quick start isn't blank, it opens on

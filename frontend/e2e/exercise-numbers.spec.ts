@@ -1,5 +1,5 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./base";
 
 // The exercise page's Numbers (README → Exercise library → Numbers): the chart card with a page per record, the
 // records, the best weight for each rep count, and the workouts in the dates in view; How to is a tap away.

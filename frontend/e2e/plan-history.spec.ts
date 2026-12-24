@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./base";
 import { editPlan, openPlanView } from "./planView";
 
 // A plan's own sheet and Past plans (docs/training.md, Plan history): Your plans on Train opens the plan's workouts

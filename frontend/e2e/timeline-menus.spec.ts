@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./base";
 import { addToWorkout, closeMenu, dragMode, exerciseMenu, fromExerciseMenu, menu } from "./timeline";
 
 // The timeline's menus (drag mode and a past workout) keep the rules the ghosts keep (#430), and their Undo takes back

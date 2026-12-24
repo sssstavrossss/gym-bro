@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./base";
 import { dragMode } from "./timeline";
 
 // Hold actions (README *Logging a workout* → *Hold actions*): a set or an exercise held on a live workout swaps the

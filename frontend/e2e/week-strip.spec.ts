@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./base";
 
 function shift(iso: string, days: number) {
   const [year, month, day] = iso.split("-").map(Number);

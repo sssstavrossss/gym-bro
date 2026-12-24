@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./base";
 
 const widths = [
   { width: 390, height: 844, nav: "tabs" },

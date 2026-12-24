@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./base";
 
 // The food country follows the time zone: a phone that wakes up in Stockholm gets Swedish foods first, says so in
 // a toast, and Change opens the picker. Picking Norway by hand puts Norwegian foods back first.

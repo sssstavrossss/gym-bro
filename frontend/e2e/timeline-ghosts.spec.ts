@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "./base";
 import { addToWorkout, closeMenu, menu, savedSets, toTools } from "./timeline";
 
 // The timeline's ghosts and Pause (README, *Logging a workout* → *Ghosts*, *Pause*): with taps the default, a held

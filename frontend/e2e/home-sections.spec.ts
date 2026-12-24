@@ -1,4 +1,4 @@
-import { expect, test, type Browser, type Page } from "@playwright/test";
+import { expect, test, waitForSheets, type Browser, type Page } from "./base";
 
 function headers(oid: string) {
   return { "X-Test-Oid": oid, "X-Test-Name": "Test User", "Content-Type": "application/json" };
@@ -41,6 +41,7 @@ async function putSettings(page: Page, oid: string, data: Record<string, string[
 async function otherDevice(browser: Browser, oid: string) {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   const page = await context.newPage();
+  await waitForSheets(page);
   await signIn(page, oid);
   return { context, page };
 }

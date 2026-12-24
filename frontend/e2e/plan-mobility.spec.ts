@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, settled, test, type Page } from "./base";
 import { addPlan, openPlanView } from "./planView";
 import { closeMenu, dragMode, exerciseMenu, menu } from "./timeline";
 
@@ -32,12 +32,6 @@ async function setup(page: Page): Promise<string> {
     sessionStorage.setItem("gymbro-e2e-oid", id);
   }, oid);
   return oid;
-}
-
-/** Until a sheet has slid in, WebKit can drop a tap on it. */
-async function settled(sheet: Locator) {
-  await expect(sheet).toBeVisible();
-  await sheet.evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).map((animation) => animation.finished)));
 }
 
 test("Plan: a mobility warm-up and cool-down frame each workout", async ({ page }) => {

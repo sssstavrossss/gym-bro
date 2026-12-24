@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { expect, test, type APIRequestContext, type Page } from "./base";
 
 // A food from another country's table (Livsmedelsverket, Sweden) shows by its English name with a country tag,
 // sorts after the home table's matches, and is logged under the name it was shown with.

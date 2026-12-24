@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./base";
 import { addToWorkout, dragMode, toTools } from "./timeline";
 
 // The picker over the workout (README *Logging a workout* → *Picker*): + Add → Exercise and the Exercise tool open

@@ -1,5 +1,5 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "./base";
 import { execFileSync } from "node:child_process";
 import { setRow } from "./dial";
 import { closeMenu, dragMode, exerciseMenu } from "./timeline";

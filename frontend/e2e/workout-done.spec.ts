@@ -1,5 +1,5 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./base";
 import { pick, setRow } from "./dial";
 
 // Workout done (README → Logging a workout → Workout done): the tiles against the last time of the same plan day,

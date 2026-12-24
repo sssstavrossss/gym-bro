@@ -1,5 +1,5 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./base";
 
 // Muscles left behind (docs/training.md → Muscles left behind; #345): Progress → Strength's Last 8 weeks card, its
 // Grow first opening Priorities with the muscle picked, and the ring by the muscle on Home's grid.

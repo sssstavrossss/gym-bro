@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, settled, test, type Locator, type Page } from "./base";
 
 // The plan library (docs/training.md → The plan library): written plans, fitted to Your training, from Add a plan
 // → Pick a plan or Explore → Plans; Use this plan starts one, and its toast's Undo puts back what it replaced.
@@ -45,12 +45,6 @@ async function setup(page: Page): Promise<string> {
 
 /** The plans on Train's card, by name. */
 const planNames = (card: Locator) => card.locator("[data-plan-open]").evaluateAll((rows) => rows.map((row) => row.getAttribute("data-plan-open")));
-
-/** Until a sheet has slid in, WebKit can drop a tap on it. */
-async function settled(sheet: Locator) {
-  await expect(sheet).toBeVisible();
-  await sheet.evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).map((animation) => animation.finished)));
-}
 
 test("Pick a plan: one height for every kind, a written plan fitted to you, started, then undone", async ({ page }) => {
   await page.goto("/");

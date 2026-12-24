@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, settled, test, type Page } from "./base";
 
 // Logging and links (docs/training.md → Logging and links): a plan that logs just the session has Log it in Up next,
 // which saves the time and how it felt and moves the plan on; a workout done outside the plan is offered to it on
@@ -46,12 +46,6 @@ async function setup(page: Page) {
   expect(made.status(), await made.text()).toBe(201);
   const plan = (await (await page.request.get("/api/plan", { headers: headers(oid) })).json()).plan;
   return { oid, ...when, plan };
-}
-
-/** Until a sheet has slid in, WebKit can drop a tap on it. */
-async function settled(sheet: Locator) {
-  await expect(sheet).toBeVisible();
-  await sheet.evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).map((animation) => animation.finished)));
 }
 
 test("just the session: the plan's way on its sheet, Log it from Up next, and History says how it felt", async ({ page }) => {

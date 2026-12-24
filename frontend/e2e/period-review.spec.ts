@@ -1,5 +1,5 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./base";
 
 // Cardio and Mobility plans are reviewed every 6 weeks (docs/training.md → Block review, F3). A plan starts today, so
 // six weeks can't have passed here: the plan's `review` and the review itself are the server's shapes, served from

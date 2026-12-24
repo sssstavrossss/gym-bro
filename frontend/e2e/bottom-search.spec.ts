@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "./base";
 
 // Doing at the bottom (DESIGN.md → Repeated patterns): Add food's page chips and search, a recipe's ingredient search,
 // and the exercise library's chips and search sit under their lists, by the thumb, with the search lowest.

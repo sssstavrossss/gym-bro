@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, settled, test, type Locator, type Page } from "./base";
 
 const widths = [320, 390, 768, 1024, 1440, 1920] as const;
 
@@ -14,13 +14,6 @@ async function boxOf(locator: Locator): Promise<Box> {
   // At a fractional position WebKit can report 44px as 43.99997. Sizes are compared to the hundredth.
   const round = (value: number) => Math.round(value * 100) / 100;
   return { ...box!, width: round(box!.width), height: round(box!.height) };
-}
-
-/** Waits for the sheet's slide-in (and any other finite animation in it) to end before measuring or clicking. */
-async function settled(dialog: Locator) {
-  await dialog.evaluate((el) => Promise.all(el.getAnimations({ subtree: true })
-    .filter((animation) => animation.effect?.getTiming().iterations !== Infinity)
-    .map((animation) => animation.finished.catch(() => undefined))));
 }
 
 async function clock(page: Page) {

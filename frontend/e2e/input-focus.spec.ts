@@ -1,4 +1,4 @@
-import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { expect, test, type APIRequestContext, type Page } from "./base";
 import { pick } from "./dial";
 
 function headers(oid: string): Record<string, string> {

@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./base";
 import { addToWorkout, dragMode, fromExerciseMenu } from "./timeline";
 
 function headers(oid: string) {

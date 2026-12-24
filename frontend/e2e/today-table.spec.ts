@@ -1,4 +1,4 @@
-import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { expect, test, type APIRequestContext, type Page } from "./base";
 
 const longName = `${"Superlongcataloguename".repeat(8)} protein bar`;
 

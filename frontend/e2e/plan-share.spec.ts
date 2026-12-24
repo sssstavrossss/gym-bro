@@ -1,4 +1,4 @@
-import { expect, test, type Browser, type Locator, type Page } from "@playwright/test";
+import { expect, settled, test, waitForSheets, type Browser, type Locator, type Page } from "./base";
 
 // Sharing a plan (docs/training.md → Sharing a plan): Share by × on the plan's sheet sends one link per plan; whoever
 // opens it signed in sees the plan on the library's page, fitted to their kit and time, and Use this plan makes it
@@ -57,14 +57,9 @@ async function person(page: Page, name: string, training?: object): Promise<stri
 async function friendPage(browser: Browser): Promise<Page> {
   const context = await browser.newContext({ baseURL: test.info().project.use.baseURL, viewport: VIEWPORT });
   const page = await context.newPage();
+  await waitForSheets(page);
   await page.goto("/");
   return page;
-}
-
-/** Until a sheet has slid in, WebKit can drop a tap on it. */
-async function settled(sheet: Locator) {
-  await expect(sheet).toBeVisible();
-  await sheet.evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).map((animation) => animation.finished)));
 }
 
 /** Share, by × on the plan's sheet: its menu. */

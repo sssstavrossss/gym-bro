@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./base";
 
 async function sign(page: Page, oid: string) {
   await page.addInitScript((id) => {
