@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { LiftTry, LiftTryExercise, LiftTryOption } from "../src/api";
 import { keptText, optionWords, overLine, overTitle, startDay, tryingDetail, tryingText, tryingWhen, type WordsContext } from "../src/lib/liftTries";
 
-const NAMES: Record<string, string> = { bench: "Bench Press", dumbbell: "Dumbbell Bench Press - Neutral Grip" };
+const NAMES: Record<string, string> = { bench: "Barbell Bench Press - Medium Grip", dumbbell: "Dumbbell Bench Press - Neutral Grip" };
 /** A Friday; the start is the Monday after. */
 const context = (over: Partial<WordsContext> = {}): WordsContext => ({
   id: "bench", name: (id) => NAMES[id] ?? id, equipment: (id) => (id === "dumbbell" ? "dumbbell" : "barbell"), muscle: "chest",
@@ -50,7 +50,7 @@ describe("the things to try", () => {
   });
 
   it("words a swap by the kit that changes, dumbbells each", () => {
-    const words = optionWords(option({ kind: "swap", swapTo: "dumbbell", kg: { from: 70, to: 26 }, changes: [change("Upper A", 0, { exerciseId: "dumbbell" })] }), context({ name: (id) => (id === "bench" ? "Barbell Bench Press" : NAMES[id]) }));
+    const words = optionWords(option({ kind: "swap", swapTo: "dumbbell", kg: { from: 70, to: 26 }, changes: [change("Upper A", 0, { exerciseId: "dumbbell" })] }), context());
     expect(words.text).toBe("Dumbbell Bench Press, then back to this one");
     expect(words.changes).toEqual([{ name: "Mon · Upper A", from: "Barbell", to: "Dumbbell" }, { name: "Weight", from: "70 kg", to: "26 kg each" }]);
     expect(words.ends).toBe("Mon 18 Jan: Barbell Bench Press is back");

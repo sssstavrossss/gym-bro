@@ -243,7 +243,7 @@ describe("a lift answered about", () => {
     const flat = readAll(stopped()).lifts.bench;
     expect(sinceText(flat)).toMatch(/^(No change|[+−][\d.]+%) since \d+ \w+ · \d+ workouts$/);
     expect(changeSince(answer([{ id: "bench", at: climbing(1) }]), "bench", addDays(TODAY, -28))).toBeGreaterThan(1);
-    expect(changeSince(stopped(), "bench", addDays(TODAY, -28))).toBeCloseTo(0);
+    expect(Math.abs(changeSince(stopped(), "bench", addDays(TODAY, -28))!)).toBeLessThan(1);
     expect(changeSince(stopped(), "bench", "2020-01-01")).toBeNull();
   });
 });

@@ -10,7 +10,7 @@ import { ApiError, getLiftTries, type LiftReading, type LiftTryKind, type LiftTr
 import { addDays, todayInZone } from "../lib/dates";
 import { shortName } from "../lib/exercisePicker";
 import { liftChecks, weeksWithoutLight } from "../lib/liftChecks";
-import { BY_HAND, keptText, optionWords, overTitle, startDay, tryingText, type Start } from "../lib/liftTries";
+import { BY_HAND, keptText, optionWords, overTitle, plainName, startDay, tryingText, type Start } from "../lib/liftTries";
 import { blockAt, weekRir } from "../lib/plan";
 import { plateauInfo, readText, sinceText } from "../lib/plateau";
 import { NUMBERS } from "../lib/trainingNumbers";
@@ -34,6 +34,9 @@ const reading = computed((): LiftReading => (read.value?.kind === "slip" || (rea
 const itemOf = (exerciseId: string) => exercises.items.find((item) => item.id === exerciseId);
 const nameOf = (exerciseId: string) => itemOf(exerciseId)?.name ?? exerciseId;
 const short = (exerciseId: string) => shortName(nameOf(exerciseId)) || nameOf(exerciseId);
+
+// Another sheet opening takes this one with it.
+watch(() => ui.sheet, () => { ui.stuckOver = false; });
 
 // ---- The options ----
 const step = ref<"choose" | "advice">("choose");
@@ -86,9 +89,14 @@ function isLight(position: number) {
   const at = blockOf(position);
   return at.early || (current.value!.lighterWeek !== false && at.week === current.value!.blockWeeks);
 }
+/**
+ * The plan's reps in reserve to hold the weeks against: as the easier option says it, else the middle working week's,
+ * as the next week's alone would call every block's first weeks too hard.
+ */
 const planRir = computed(() => {
-  if (!next.value || !current.value) return null;
-  return next.value.lighter ? weekRir(1, current.value.blockWeeks, false) : next.value.rir;
+  if (!current.value) return null;
+  const blockWeeks = current.value.blockWeeks;
+  return options.value.find((option) => option.kind === "easier")?.effort?.to ?? weekRir(Math.ceil((blockWeeks - 1) / 2), blockWeeks, false);
 });
 function startOf(option: LiftTryOption): Start {
   return startDay(coming.value, id.value, isLight, option.position) ?? { date: today.value, afterLight: false };
@@ -112,7 +120,7 @@ const checks = computed(() => {
 });
 const words = computed(() => options.value.map((option) => optionWords(option, {
   id: id.value,
-  name: (exerciseId) => (exerciseId === id.value ? short(exerciseId) : nameOf(exerciseId)),
+  name: nameOf,
   equipment: (exerciseId) => itemOf(exerciseId)?.equipment,
   muscle: trainingNumbers.value?.muscles?.[id.value]?.main[0] ?? null,
   reading: reading.value,
@@ -166,7 +174,7 @@ const info = `${plateauInfo()} Slow stretches are normal, and come more often th
       <div class="row hdr">
         <button v-if="advice" type="button" class="cbtn" aria-label="Back to what to try" data-advice-back @click="back"><Icon name="left" :size="18" /></button>
         <div class="col grow g2">
-          <h2 class="t-head m0">{{ advice ? picked!.title : nameOf(id) }}</h2>
+          <h2 class="t-head m0">{{ advice ? picked!.title : plainName(nameOf(id)) }}</h2>
           <span class="t-label c2">{{ advice ? `${short(id)} · ${picked!.span}` : reading === "slip" ? "Why it may be going down" : "Why it may be stuck" }}</span>
         </div>
         <button type="button" class="cbtn" aria-label="Close" @click="closeStuckLift"><Icon name="x" :size="18" /></button>

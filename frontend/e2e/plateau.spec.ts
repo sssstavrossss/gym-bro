@@ -1,6 +1,8 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
+import { setRow } from "./dial";
+import { closeMenu, dragMode, exerciseMenu } from "./timeline";
 
 // Stuck lifts (docs/training.md → Stuck lifts; #330): a lift that hasn't got stronger for six weeks of training is said
 // so on Home's Strength chart, the lift's page, Progress's Strength list and Train's Up next.
@@ -23,13 +25,15 @@ interface Person {
   off?: number[];
   /** Losing weight since before the first workout, so the whole time is a cut. */
   cut?: boolean;
+  /** Reps in reserve on every set. */
+  rir?: number;
 }
 
 /** Bench has been the same for ten weeks; squat and row go on climbing. */
 const flat: Person["kg"] = (weeksAgo) => ({ bench: 80 - Math.max(0, weeksAgo - 10) * 1.5, squat: 120 - weeksAgo * 1.5, row: 80 - weeksAgo });
 
 /** A workout on the Monday and the Thursday of each week, and a plan with the bench in its next workout. */
-async function setup(page: Page, { kg, weeks = 16, off = [], cut = false }: Person) {
+async function setup(page: Page, { kg, weeks = 16, off = [], cut = false, rir = 2 }: Person) {
   await page.goto("/");
   const oid = `e2e-plateau-${Date.now()}-${test.info().project.name}`;
   const when = await page.evaluate((count) => {
@@ -62,7 +66,7 @@ async function setup(page: Page, { kg, weeks = 16, off = [], cut = false }: Pers
   for (const week of when.weeks.filter((item) => !off.includes(item.weeksAgo))) {
     const load = kg(week.weeksAgo);
     const lift = (exerciseId: string, weight: number) =>
-      Array.from({ length: 3 }, () => ({ exerciseId, block: 0, type: "working", kg: weight, reps: 6, rir: 2, doneAt: new Date().toISOString() }));
+      Array.from({ length: 3 }, () => ({ exerciseId, block: 0, type: "working", kg: weight, reps: 6, rir, doneAt: new Date().toISOString() }));
     for (const date of week.days) {
       const saved = await page.request.put(`/api/workouts/${crypto.randomUUID()}`, {
         headers: headers(oid),
@@ -85,6 +89,7 @@ async function setup(page: Page, { kg, weeks = 16, off = [], cut = false }: Pers
     sessionStorage.setItem("gymbro-e2e", "1");
     sessionStorage.setItem("gymbro-e2e-oid", id);
   }, oid);
+  return oid;
 }
 
 const homeCard = async (page: Page) => {
@@ -304,4 +309,229 @@ test("someone new sees no headings and no flag anywhere", async ({ page }) => {
 
   const row = await upNext(page);
   await expect(row.locator("[data-next-stuck]")).toHaveCount(0);
+});
+
+// ---- What to try ----
+
+interface PlanAnswer {
+  plans: { workouts: { exercises: { exerciseId: string; sets: number; repMin: number | null; repMax: number | null }[] }[] }[];
+  tries: { exerciseId: string; kind: string; state: string }[];
+}
+const planNow = async (page: Page, oid: string) => (await (await page.request.get("/api/plan", { headers: headers(oid) })).json()) as PlanAnswer;
+/** Every workout's exercises, sets and ranges: what an answer may change. */
+const shape = (answer: PlanAnswer) => answer.plans[0].workouts.map((item) => item.exercises.map((each) => `${each.exerciseId} ${each.sets}×${each.repMin}-${each.repMax}`));
+
+const sheetOf = (page: Page) => page.locator(".sheet-root", { has: page.locator("[data-stuck-sheet]") });
+const toastUndo = (page: Page) => page.locator(".toast").getByRole("button", { name: "Undo" });
+
+/** The sheet, from the button under the bench's chart. */
+async function whatToTry(page: Page) {
+  const numbers = await benchPage(page);
+  await numbers.locator("[data-what-to-try]").click();
+  const sheet = sheetOf(page);
+  await expect(sheet.locator("[data-try], [data-by-hand], [data-tries-failed]").first()).toBeVisible();
+  return sheet;
+}
+
+/** Confirms the option `kind` from the open sheet. */
+async function confirmTry(sheet: Locator, kind: string) {
+  await sheet.locator(`[data-try="${kind}"]`).click();
+  await sheet.locator("[data-try-it]").click();
+  await sheet.locator("[data-advice-confirm]").click();
+  await expect(sheet).toHaveCount(0);
+}
+
+/** Moves a try's weeks into the past, so they're over. */
+function age(oid: string, days: number) {
+  execFileSync("psql", [
+    "-h", "127.0.0.1", "-U", "gymbro", "-d", "gymbro", "-v", "ON_ERROR_STOP=1",
+    "-c", `UPDATE lift_tries SET from_date = from_date - ${days}, until_date = until_date - ${days} WHERE user_id = '${oid}'`,
+  ], { env: { ...process.env, PGPASSWORD: "gymbro" } });
+}
+
+test("What to try shows the log, and the plan changes only on Confirm, with Undo", async ({ page }) => {
+  const oid = await setup(page, { kg: flat });
+  const before = await planNow(page, oid);
+
+  const sheet = await whatToTry(page);
+  await expect(sheet.locator("[data-stuck-verdict]")).toContainText(/Flat for about \d+ weeks/);
+  await expect(sheet.locator('[data-check="trained"]')).toContainText(/\d+ workouts in \d+ weeks/);
+  await expect(sheet.locator('[data-check="effort"]')).toContainText("2 reps left, as planned");
+  await expect(sheet.locator('[data-check="sets"]')).toContainText(/Chest sets\s*[\d.]+ a week, aim \d+–\d+/);
+  await expect(sheet.locator('[data-check="weight"]')).toContainText("same");
+  // No food logged, so nothing is said about it.
+  await expect(sheet.locator('[data-check="food"]')).toHaveCount(0);
+  const options = sheet.getByRole("radio");
+  await expect(options.first()).toContainText("fits best");
+  await expect(options.first()).toHaveAttribute("aria-checked", "true");
+  await axe(page, ".sheet-root:has([data-stuck-sheet])");
+
+  const kind = (await options.first().getAttribute("data-try"))!;
+  const height = async () => (await sheet.locator(".sheet").boundingBox())!.height;
+  const tall = await height();
+  await sheet.locator("[data-try-it]").click();
+  const advice = sheet.locator(`[data-advice-of="${kind}"]`);
+  await expect(advice).toBeVisible();
+  await expect(advice).toContainText("What changes");
+  await expect(advice).toContainText("Starts");
+  await expect(advice).toContainText(/keep it or go back/);
+  // One height for both steps.
+  expect(await height()).toBeCloseTo(tall, 0);
+  await axe(page, ".sheet-root:has([data-stuck-sheet])");
+
+  await sheet.locator("[data-advice-cancel]").click();
+  expect(shape(await planNow(page, oid))).toEqual(shape(before));
+  await sheet.locator("[data-try-it]").click();
+  await sheet.locator("[data-advice-confirm]").click();
+  // Back on the lift's page, which now says what's being tried.
+  await expect(sheet).toHaveCount(0);
+  const line = page.locator("[data-exercise-numbers] [data-flat-line]");
+  await expect(line).toContainText("Trying");
+  await expect(line).toContainText(/From \w{3} \d+ \w{3} · result on \d+ \w{3}/);
+  const tried = await planNow(page, oid);
+  expect(tried.tries).toMatchObject([{ exerciseId: BENCH, kind, state: "trying" }]);
+  expect(shape(tried)).not.toEqual(shape(before));
+
+  await toastUndo(page).click();
+  await expect(line).toContainText(/Flat for about \d+ weeks/);
+  const undone = await planNow(page, oid);
+  expect(undone.tries).toEqual([]);
+  expect(shape(undone)).toEqual(shape(before));
+
+  // Up next opens the same sheet, and the largest text fits both steps.
+  const row = await upNext(page);
+  await row.locator("[data-next-try]").click();
+  await expect(sheet.locator("[data-try]").first()).toBeVisible();
+  await largestText(page, sheet.locator("[data-stuck-sheet]"));
+  await sheet.locator("[data-try-it]").click();
+  await largestText(page, sheet.locator(`[data-advice-of="${kind}"]`));
+});
+
+test("Leave it be is quiet everywhere", async ({ page }) => {
+  const oid = await setup(page, { kg: flat });
+
+  const sheet = await whatToTry(page);
+  await sheet.locator("[data-leave]").click();
+  await expect(sheet).toHaveCount(0);
+  await expect(page.locator(".toast")).toContainText("Quiet about Bench Press for 8 weeks");
+  await expect(page.locator("[data-exercise-numbers] [data-flat-line], [data-exercise-numbers] [data-series-mark]")).toHaveCount(0);
+
+  const strength = await homeCard(page);
+  await expect(strength.locator("[data-stall-note], [data-stalled]")).toHaveCount(0);
+  const list = await strengthList(page);
+  await expect(list.locator(`[data-lift-group="Quiet for now"] [data-lift="${BENCH}"]`)).toBeVisible();
+  await expect(list.locator('[data-lift-group="Flat"]')).toHaveCount(0);
+  const row = await upNext(page);
+  await expect(row.locator("[data-next-stuck], [data-next-try]")).toHaveCount(0);
+
+  expect((await planNow(page, oid)).tries).toMatchObject([{ kind: "leave", state: "quiet" }]);
+});
+
+test("Undo takes back Leave it be", async ({ page }) => {
+  const oid = await setup(page, { kg: flat });
+  const sheet = await whatToTry(page);
+  await sheet.locator("[data-leave]").click();
+  await toastUndo(page).click();
+  await expect(page.locator("[data-exercise-numbers] [data-what-to-try]")).toBeVisible();
+  expect((await planNow(page, oid)).tries).toEqual([]);
+});
+
+test("after four weeks the lift asks, and Go back and Keep it each answer", async ({ page }) => {
+  const oid = await setup(page, { kg: flat });
+  const before = await planNow(page, oid);
+  const sheet = await whatToTry(page);
+  const kind = (await sheet.getByRole("radio").first().getAttribute("data-try"))!;
+  await confirmTry(sheet, kind);
+  age(oid, 35);
+
+  const numbers = await benchPage(page);
+  const line = numbers.locator("[data-flat-line]");
+  await expect(line).toContainText(/4 weeks with /);
+  await expect(line).toContainText(/(No change|Up \d+%|Down \d+%) since\. Keep it, or go back to how it was\?/);
+  await axe(page, "[data-exercise-numbers]");
+  await largestText(page, line);
+  await page.setViewportSize({ width: 390, height: 844 });
+  // Over, it asks first: Up next's button opens no options.
+  await line.locator("[data-go-back]").click();
+  await expect(page.locator(".toast")).toContainText("Bench Press: back to how it was");
+  await expect.poll(async () => shape(await planNow(page, oid))).toEqual(shape(before));
+
+  await toastUndo(page).click();
+  await expect(line).toContainText(/4 weeks with /);
+  await line.locator("[data-keep]").click();
+  // The toast before it may still be leaving.
+  await expect(page.locator(".toast", { hasText: /stays? in your plan/ })).toBeVisible();
+  await expect(line).toHaveCount(0);
+  const kept = await planNow(page, oid);
+  expect(shape(kept)).not.toEqual(shape(before));
+  expect(kept.tries).toMatchObject([{ state: "quiet" }]);
+});
+
+test("a swap can be stopped from Up next's Change", async ({ page }) => {
+  const oid = await setup(page, { kg: flat });
+  const before = await planNow(page, oid);
+  await confirmTry(await whatToTry(page), "swap");
+
+  const row = await upNext(page);
+  await expect(row.locator("[data-next-stuck]")).toContainText(/Bench Press: trying a swap, from \w{3} \d+ \w{3}/);
+  await row.locator("[data-next-try]").click();
+  const sheet = sheetOf(page);
+  await expect(sheet.locator('[data-try="swap"]')).toContainText("trying");
+  await expect(sheet.locator('[data-try="swap"]')).toHaveAttribute("aria-checked", "true");
+  // Running: nothing to try again, but it can be kept.
+  await expect(sheet.locator("[data-try-it]")).toHaveCount(0);
+  await expect(sheet.locator("[data-keep-it]")).toBeVisible();
+  await sheet.locator("[data-stop]").click();
+  await expect(sheet).toHaveCount(0);
+  await expect.poll(async () => shape(await planNow(page, oid))).toEqual(shape(before));
+});
+
+test("a lift going down starts lighter in the next workout", async ({ page }) => {
+  await dragMode(page); // The exercise's menu, which says why the weight is what it is.
+  // The bench has lost 2.5 kg a week for five weeks, with nothing left in reserve.
+  await setup(page, {
+    kg: (weeksAgo) => ({ bench: weeksAgo > 6 ? 80 : 80 - (6 - weeksAgo) * 2.5, squat: 120 - weeksAgo * 1.5, row: 80 - weeksAgo }),
+    rir: 0,
+  });
+  const sheet = await whatToTry(page);
+  await expect(sheet.locator("[data-stuck-verdict]")).toContainText(/Down \d+% in \d+ weeks/);
+  await expect(sheet.locator('[data-check="effort"]')).toContainText("too hard");
+  await expect(sheet.locator('[data-check="weight"]')).toContainText("down");
+  await expect(sheet.getByRole("radio").first()).toHaveAttribute("data-try", "easier");
+  await confirmTry(sheet, "easier");
+
+  await page.goto("/train");
+  await page.locator("[data-up-next]").getByRole("button", { name: /^Start / }).click();
+  const workout = page.getByRole("dialog", { name: "Upper A" });
+  await expect(setRow(workout, BENCH, 0).getByLabel("Set 1, kg")).toBeVisible();
+  const menu = await exerciseMenu(page, BENCH);
+  await expect(menu.locator('[data-load-suggestion="start"]')).toHaveText(/^Starting lighter to climb again: [\d.]+ kg for /);
+  await expect(menu.locator('[data-load-suggestion="start"]')).toHaveAttribute("data-advice-icon", "feather");
+  await closeMenu(page);
+  await expect(workout).toBeVisible();
+});
+
+test("a lift in no plan gets ideas to try by hand, and can still be left be", async ({ page }) => {
+  const oid = await setup(page, { kg: flat });
+  expect((await page.request.delete("/api/plan", { headers: headers(oid) })).ok()).toBeTruthy();
+
+  const sheet = await whatToTry(page);
+  await expect(sheet.locator("[data-by-hand] li")).toHaveCount(3);
+  await expect(sheet).toContainText("It's not in your plan, so try it by hand.");
+  await expect(sheet.getByRole("radio")).toHaveCount(0);
+  await expect(sheet.locator("[data-try-it]")).toHaveCount(0);
+  await expect(sheet.locator("[data-leave]")).toBeVisible();
+  await axe(page, ".sheet-root:has([data-stuck-sheet])");
+});
+
+test("without a connection the sheet still says why, and can ask again", async ({ page }) => {
+  await setup(page, { kg: flat });
+  await page.route("**/api/plan/tries/**", (route) => route.abort());
+  const sheet = await whatToTry(page);
+  await expect(sheet.locator("[data-tries-failed]")).toContainText("What to try needs a connection.");
+  await expect(sheet.locator('[data-check="trained"]')).toBeVisible();
+  await expect(sheet.locator("[data-try-it]")).toBeDisabled();
+  await page.unroute("**/api/plan/tries/**");
+  await sheet.getByRole("button", { name: "Try again" }).click();
+  await expect(sheet.getByRole("radio").first()).toBeVisible();
 });

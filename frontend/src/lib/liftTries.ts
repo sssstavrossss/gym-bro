@@ -2,6 +2,7 @@
 // one does. Never blaming, and nothing here changes anything: the weights and minutes are the server's.
 import type { LiftReading, LiftTry, LiftTryKind, LiftTryOption } from "../api";
 import { addDays, dayMonth, diffDays } from "./dates";
+import { shortName } from "./exercisePicker";
 import { muscleLabel } from "./exercises";
 import { WEEKDAYS, weekdayOf } from "./plan";
 import { dayShort } from "./sideBySide";
@@ -63,6 +64,7 @@ export interface OptionWords {
 
 export interface WordsContext {
   id: string;
+  /** An exercise's name from the library. */
   name: (id: string) => string;
   equipment: (id: string) => string | null | undefined;
   /** The lift's main muscle, or null. */
@@ -193,7 +195,8 @@ function lighterWords(ctx: WordsContext): Partial<OptionWords> {
 }
 
 export function optionWords(option: LiftTryOption, ctx: WordsContext): OptionWords {
-  const lift = ctx.name(ctx.id);
+  const full = ctx.name(ctx.id);
+  const lift = shortName(full) || full;
   const words = option.kind === "sets" ? setsWords(option, ctx, lift)
     : option.kind === "reps" ? repsWords(option, ctx)
       : option.kind === "swap" ? swapWords(option, ctx)
@@ -202,7 +205,7 @@ export function optionWords(option: LiftTryOption, ctx: WordsContext): OptionWor
   const ends = option.kind === "lighter"
     ? `${day(addDays(end, -1))}${ctx.blocks ? `, then block ${ctx.blocks.after + 1}` : ""}`
     : option.kind === "easier" ? `${day(end)}, by itself`
-      : option.kind === "swap" ? `${day(end)}: ${plainName(lift)} is back` : `${day(end)}: keep it or go back`;
+      : option.kind === "swap" ? `${day(end)}: ${plainName(full)} is back` : `${day(end)}: keep it or go back`;
   return {
     ...(words as Omit<OptionWords, "kind" | "span" | "starts" | "ends">),
     kind: option.kind,
