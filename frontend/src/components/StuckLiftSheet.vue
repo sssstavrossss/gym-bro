@@ -11,8 +11,8 @@ import { addDays, todayInZone } from "../lib/dates";
 import { shortName } from "../lib/exercisePicker";
 import { growing, stepWeeksOf } from "../lib/growth";
 import { liftChecks, weeksWithoutLight } from "../lib/liftChecks";
-import { BY_HAND, keptText, optionWords, overTitle, plainName, sentence, startDay, tryingText, type Start } from "../lib/liftTries";
-import { blockAt, weekRir } from "../lib/plan";
+import { BY_HAND, blockEnd, keptText, optionWords, overTitle, plainName, sentence, startDay, tryingText, type Start } from "../lib/liftTries";
+import { blockAt } from "../lib/plan";
 import { plateauInfo, readText, sinceText } from "../lib/plateau";
 import { volumeAim } from "../lib/priorities";
 import { NUMBERS } from "../lib/trainingNumbers";
@@ -96,9 +96,8 @@ const coming = computed(() => (current.value
   ? comingDays(current.value, today.value, current.value.weekdays.length * (current.value.blockWeeks + 2))
     .map((day) => ({ date: day.date, position: day.position, exerciseIds: day.workout.exercises.map((item) => item.exerciseId) }))
   : []));
-const blockOf = (position: number, from = lighterFrom.value) => blockAt(position, { ...current.value!, lighterFrom: from });
 function isLight(position: number) {
-  const at = blockOf(position);
+  const at = blockAt(position, current.value!);
   return at.early || (current.value!.lighterWeek !== false && at.week === current.value!.blockWeeks);
 }
 /** The day a try counts from, as Confirm sends it: never further ahead than the server takes. */
@@ -107,14 +106,6 @@ function startOf(option: LiftTryOption): Start {
   const at = startDay(coming.value, swap ? [id.value, swap] : [id.value], isLight, option.position) ?? { date: today.value, afterLight: false };
   const last = addDays(today.value, NUMBERS.plateau.tries.aheadDays);
   return at.date > last ? { date: last, afterLight: false } : at;
-}
-/** For a lighter week: the block it ends, the week it takes, and the next block's first day now and with it. */
-function blockEnds(option: LiftTryOption) {
-  if (option.position == null || !current.value) return null;
-  const { blockWeeks, easeIn, lighterWeek } = current.value;
-  const { block: after, week } = blockOf(option.position);
-  const first = (from: number | null) => coming.value.find((day) => blockOf(day.position, from).block > after)?.date ?? null;
-  return { after, rir: weekRir(week, blockWeeks, easeIn && after === 1, lighterWeek !== false), was: first(lighterFrom.value), now: first(option.position) };
 }
 /** The weeks the block adds sets in, when anything in the plan grows. */
 const stepWeeks = computed(() => {
@@ -147,7 +138,8 @@ const words = computed(() => options.value.map((option) => optionWords(option, {
   stepWeeks: stepWeeks.value,
   trying: tried.value,
   lighterOut: (running.value?.lighterFrom ?? null) !== lighterFrom.value,
-  block: blockEnds(option),
+  minutes: (workoutId) => running.value?.workouts.find((item) => item.id === workoutId)?.minutes,
+  block: option.position != null && current.value ? blockEnd(current.value, option.position, coming.value) : null,
 })));
 const picked = computed(() => words.value.find((item) => item.kind === pickedKind.value) ?? words.value[0] ?? null);
 const advice = computed(() => step.value === "advice" && picked.value != null);

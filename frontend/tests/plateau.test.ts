@@ -249,6 +249,8 @@ describe("a lift answered about", () => {
     expect(changeSince(jumped, "bench", addDays(MONDAY, -21))).toBeGreaterThan(changeSince(jumped, "bench", addDays(MONDAY, -14))!);
     expect(changeSince(stopped(), "bench", "2020-01-01")).not.toBeNull();
     expect(changeSince(stopped(), "squat", TODAY)).toBeNull();
+    // Not done since it began.
+    expect(changeSince(stopped(), "bench", addDays(TODAY, 1))).toBeNull();
     expect(sinceText({ ...flat, kind: "back", since: "2026-12-07", workouts: 5 })).toBe("Since 7 Dec · 5 workouts");
   });
 });
