@@ -585,17 +585,19 @@ public static class PlanRecord
         var versions = await db.TrainingPlanVersions.AsNoTracking()
             .Where(row => row.UserId == session.UserId)
             .OrderByDescending(row => row.Number)
-            .Select(row => new { row.PlanId, row.Number, row.Content })
+            .Select(row => new { row.PlanId, row.Number, row.CreatedAt, row.Content })
             .ToListAsync(cancellationToken);
 
         foreach (var plan in plans)
         {
             var current = PlanWorkouts.Parse(plan.Workouts).Any(item => item.Id == workoutId);
-            var version = versions
+            var contents = versions
                 .Where(row => row.PlanId == plan.Id)
-                .Select(row => new { row.Number, Content = Parse(row.Content) })
-                .FirstOrDefault(row => row.Content?.Workouts.Any(item => item.Id == workoutId) == true);
-            if (!current && version is null)
+                .Select(row => (row.CreatedAt, row.Number, Content: Parse(row.Content)!))
+                .Where(row => row.Content is not null)
+                .ToList();
+            var version = contents.Find(row => row.Content.Workouts.Any(item => item.Id == workoutId));
+            if (!current && version.Content is null)
             {
                 continue;
             }
@@ -603,9 +605,9 @@ public static class PlanRecord
             // The plan's own days and lighter weeks when the workout is from its current workouts; else the version's.
             var at = BlockAt(position, current
                 ? new BlockCount(plan.Weekdays.Length, plan.BlockWeeks, plan.LighterPlaces, plan.BlocksBefore, plan.PastDays)
-                : BlockCount.Of(version!.Content!, []));
+                : BlockCount.Of(version.Content!, await LighterInAsync(db, session.UserId, plan.Id, contents, version.Content!, cancellationToken)));
             session.PlanId = plan.Id;
-            session.PlanVersion = version?.Number;
+            session.PlanVersion = version.Content is null ? null : version.Number;
             session.PlanBlock = at.Block;
             session.PlanWeek = at.Week;
             return;
@@ -615,5 +617,24 @@ public static class PlanRecord
         session.PlanVersion = null;
         session.PlanBlock = null;
         session.PlanWeek = null;
+    }
+
+    /// <summary>
+    /// The places of the lighter weeks taken early in the sequence <paramref name="content"/> is of. A new split clears
+    /// the plan's own, so they come from its events. <paramref name="versions"/> are the plan's, latest first.
+    /// </summary>
+    private static async Task<IReadOnlyList<int>> LighterInAsync(
+        AppDbContext db,
+        string userId,
+        Guid planId,
+        IReadOnlyList<(DateTimeOffset CreatedAt, int Number, PlanContent Content)> versions,
+        PlanContent content,
+        CancellationToken cancellationToken)
+    {
+        var lighter = await db.TrainingPlanEvents.AsNoTracking()
+            .Where(row => row.UserId == userId && row.PlanId == planId && row.Kind == PlanEventKinds.Lighter && row.Position != null)
+            .Select(row => new { row.Position, row.CreatedAt })
+            .ToListAsync(cancellationToken);
+        return PlanWeekLighter.PlacesIn(content, lighter.Select(row => PlanWeekLighter.Of(row.Position!.Value, row.CreatedAt, versions)));
     }
 }

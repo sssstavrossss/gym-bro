@@ -760,6 +760,21 @@ public sealed class PlanRecordEndpointTests(ApiFactory factory)
         Assert.Equal([(2, 1)], await Places(client, ids, 15, 16));
     }
 
+    [Fact]
+    public async Task Workouts_sent_late_after_the_plan_dropped_the_last_keep_the_week_they_were_done_in()
+    {
+        factory.Clock.UtcNow = Start;
+        var client = factory.AsUser(TestData.NewUser("plan-record-late-week"));
+        var ids = Ids(await Saved(client, DaysAWeek(4, split: "custom")));
+        factory.Clock.UtcNow = Start.AddDays(60);
+        await Places(client, ids, 0, 14);
+        factory.Clock.UtcNow = factory.Clock.UtcNow.AddMinutes(1);
+        await Saved(client, DaysAWeek(3, split: "custom"));
+
+        // Done offline before the change: the last two of a week of four, which the server's three would end after one.
+        Assert.Equal([(1, 4), (1, 4)], await Places(client, ids, 14, 16));
+    }
+
     /// <summary>The lighter weeks in the plan's history: each one's place, and the block and week it's in.</summary>
     private static async Task<List<(int? Position, int? Block, int? Week)>> LighterWeeks(HttpClient client, Guid planId)
     {
