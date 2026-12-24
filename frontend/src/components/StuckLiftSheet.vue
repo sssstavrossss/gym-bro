@@ -11,7 +11,7 @@ import { addDays, todayInZone } from "../lib/dates";
 import { shortName } from "../lib/exercisePicker";
 import { growing, stepWeeksOf } from "../lib/growth";
 import { liftChecks, weeksWithoutLight } from "../lib/liftChecks";
-import { BY_HAND, blockEnd, keptText, optionWords, overTitle, plainName, sentence, startDay, tryingText, type Start } from "../lib/liftTries";
+import { BY_HAND, blockEnd, keptText, optionWords, overTitle, plainName, sentence, startDay, tryDay, tryingText, type Start } from "../lib/liftTries";
 import { blockAt } from "../lib/plan";
 import { plateauInfo, readText, sinceText } from "../lib/plateau";
 import { volumeAim } from "../lib/priorities";
@@ -101,7 +101,7 @@ const current = computed(() => (running.value ? { ...running.value, lighterPlace
 const coming = computed(() => (current.value
   // Far enough to reach the block after a lighter week.
   ? comingDays(current.value, today.value, current.value.weekdays.length * (current.value.blockWeeks + 2))
-    .map((day) => ({ date: day.date, from: day.from, workoutId: day.workout.id, position: day.position, exerciseIds: day.workout.exercises.map((item) => item.exerciseId) }))
+    .map((day) => tryDay(current.value!, day))
   : []));
 function isLight(position: number) {
   const at = blockAt(position, current.value!);

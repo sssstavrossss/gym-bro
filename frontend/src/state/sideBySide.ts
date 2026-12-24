@@ -11,6 +11,7 @@ import { weeksNow } from "../lib/runWeeks";
 import { NUMBERS } from "../lib/trainingNumbers";
 import {
   daysWithout, swapNext, templateClashes, templateOf, weekShape, type Load, type PlanWeekShape, type SidePlan, type TemplateClash,
+  type TemplatePlan,
 } from "../lib/sideBySide";
 import { life } from "./life";
 import { plan } from "./plan";
@@ -142,6 +143,13 @@ function sidePlan(current: Plan, today: string): SidePlan | null {
 /** Every running plan. */
 export const sidePlans = (today: string): SidePlan[] => plan.plans.flatMap((current) => sidePlan(current, today) ?? []);
 
+/**
+ * Days for a running plan that have no clash with the others' usual weeks, each tried as the plan would go on with
+ * them: a race near can leave out other workouts on other days. Empty when no days do it.
+ */
+export const daysFor = (current: Plan, others: readonly TemplatePlan[], today: string): number[] =>
+  daysWithout(current.weekdays, (weekdays) => templateOf(sidePlan({ ...current, weekdays }, today)!, plan.week, today), others);
+
 /** Edit plan's day picker with these days: the usual week's clashes with the other plans, and days that have none. */
 export interface DaysCheck {
   clashes: TemplateClash[];
@@ -158,22 +166,21 @@ export interface DaysCheck {
 export function daysCheck(
   planId: string,
   days: readonly number[],
-  workouts: readonly { id: string; name: string; load: Load }[],
+  workouts: readonly (PlanWorkout & { load: Load })[],
   today: string = todayHere(),
 ): DaysCheck | null {
   const current = plan.plans.find((each) => each.id === planId);
   const next = current && upNext(current, waitingPlaces())?.position;
   const others = sidePlans(today).filter((each) => each.id !== planId);
   if (!current || next == null || !others.length || !days.length || !workouts.length) return null;
-  const lastGone = !planRows(current).some((row) => row.position === next - 1);
-  const mine = sidePlan({
-    ...current, ...carryOn(current, next, workouts, lastGone), weekdays: [...new Set(days)],
-    workouts: workouts.map(({ id, name }) => ({ id, name, minutes: 0, exercises: [] })),
+  const lastGone = workoutHistory.state === "ready" && !planRows(current).some((row) => row.position === next - 1);
+  const mine: Plan = {
+    ...current, ...carryOn(current, next, workouts, lastGone), weekdays: [...new Set(days)], workouts: [...workouts],
     loads: Object.fromEntries(workouts.map(({ id, load }) => [id, { load, read: load }])),
-  }, today)!;
+  };
   const rest = others.map((each) => templateOf(each, plan.week, today));
-  const clashes = templateClashes([templateOf(mine, plan.week, today), ...rest]).filter((clash) => clash.a.planId === planId || clash.b.planId === planId);
-  return { clashes, suggest: clashes.length ? daysWithout(mine, rest, plan.week, today) : [], count: mine.weekdays.length, others: others.map((each) => each.name) };
+  const clashes = templateClashes([templateOf(sidePlan(mine, today)!, plan.week, today), ...rest]).filter((clash) => clash.a.planId === planId || clash.b.planId === planId);
+  return { clashes, suggest: clashes.length ? daysFor(mine, rest, today) : [], count: mine.weekdays.length, others: others.map((each) => each.name) };
 }
 
 /**
