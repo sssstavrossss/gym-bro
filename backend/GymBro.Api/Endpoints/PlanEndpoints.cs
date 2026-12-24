@@ -652,11 +652,15 @@ public static class PlanEndpoints
             return ApiResults.Error(LighterDone);
         }
 
+        // Go lighter again before it begins moves it: the earlier one didn't happen.
+        if (plan.LighterFrom > (last ?? -1))
+        {
+            await PlanRecord.DropLighterAsync(db, plan, cancellationToken);
+        }
+
         plan.LighterFrom = body.Position;
         plan.UpdatedAt = clock.GetUtcNow();
         var today = await ProgressEndpoints.TodayAsync(userId, db, clock, cancellationToken);
-        // Go lighter again before it begins moves it: the earlier one didn't happen.
-        await db.TrainingPlanEvents.Where(row => row.PlanId == plan.Id && row.Kind == PlanEventKinds.Lighter && row.Position > (last ?? -1)).ExecuteDeleteAsync(cancellationToken);
         db.TrainingPlanEvents.Add(PlanRecord.Event(plan, PlanEventKinds.Lighter, today, plan.UpdatedAt, body.Position));
         await db.SaveChangesAsync(cancellationToken);
         return Results.Ok(await ViewAsync(db, plan, clock, cancellationToken));
@@ -683,9 +687,9 @@ public static class PlanEndpoints
         }
 
         // Undone before it began: it didn't happen, so it leaves the history too.
-        if (plan.LighterFrom is { } undone)
+        if (plan.LighterFrom is not null)
         {
-            await db.TrainingPlanEvents.Where(row => row.PlanId == plan.Id && row.Kind == PlanEventKinds.Lighter && row.Position == undone).ExecuteDeleteAsync(cancellationToken);
+            await PlanRecord.DropLighterAsync(db, plan, cancellationToken);
         }
 
         plan.LighterFrom = null;

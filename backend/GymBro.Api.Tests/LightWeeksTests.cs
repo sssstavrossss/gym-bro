@@ -21,18 +21,25 @@ public sealed class LightWeeksTests
 
     /// <summary>The same, with each lift's share on each day read from its week's by <paramref name="lifted"/>.</summary>
     private static IReadOnlyList<CardLift> History(decimal[] shares, int lifts, Func<decimal, int, int, decimal> lifted) =>
+        History(shares.Length, lifts, (week, lift, weekday) => lifted(shares[week], lift, weekday));
+
+    /// <summary>The same, with each lift's share on each day of each week from <paramref name="lifted"/>.</summary>
+    private static IReadOnlyList<CardLift> History(int weeks, int lifts, Func<int, int, int, decimal> lifted) =>
     [
         .. Enumerable.Range(0, lifts).Select(lift => new CardLift(((char)('a' + lift)).ToString(), false,
         [
-            .. from week in Enumerable.Range(0, shares.Length)
+            .. from week in Enumerable.Range(0, weeks)
                from weekday in new[] { 0, 3 }
-               let share = lifted(shares[week], lift, weekday)
+               let share = lifted(week, lift, weekday)
                where share > 0
                select new LiftPoint(On(week, weekday), 100 * (1 + 0.004m * week) * share, 2, 80, 5, 1, null),
         ])),
     ];
 
-    private static IReadOnlyList<DateOnly> Seen(IReadOnlyList<CardLift> lifts, params DateOnly[] made) => [.. LightWeeks.Seen(lifts, made.ToHashSet(), Numbers).Order()];
+    /// <summary>The light days seen once every week is over.</summary>
+    private static IReadOnlyList<DateOnly> Seen(IReadOnlyList<CardLift> lifts, params DateOnly[] made) => Seen(lifts, On(100), made);
+
+    private static IReadOnlyList<DateOnly> Seen(IReadOnlyList<CardLift> lifts, DateOnly today, DateOnly[] made) => [.. LightWeeks.Seen(lifts, made.ToHashSet(), today, Numbers).Order()];
 
     private static DateOnly[] Weeks(params int[] weeks) => [.. weeks.SelectMany(week => new[] { On(week), On(week, 3) })];
 
@@ -54,6 +61,8 @@ public sealed class LightWeeksTests
         Assert.Empty(Seen(History([1, 1, 1, 1, 1, 1, 1, 1])));
         // Still the last one: light until the next week says otherwise.
         Assert.Equal(Weeks(5), Seen(History([1, 1, 1, 1, 1, 0.85m])));
+        // Held against the last weeks, not the whole history, which a steady climb leaves well behind.
+        Assert.Equal(Weeks(38), Seen(History(40, 4, (week, _, _) => week == 38 ? 0.9m : 1)));
     }
 
     [Fact]
@@ -72,6 +81,16 @@ public sealed class LightWeeksTests
         Assert.Empty(Seen(History([1, 1, 1, 1, 1, 0.9m, 0.9m, 0.9m, 0.9m, 0.9m])));
         // And a light week after it is still seen.
         Assert.Equal(Weeks(9), Seen(History([1, 1, 1, 1, 1, 0.9m, 0.9m, 0.9m, 0.9m, 0.75m, 0.9m])));
+        // The drop's first week is the first of the new usual's.
+        Assert.Equal(Weeks(8), Seen(History([1, 1, 1, 1, 1, 0.9m, 0.9m, 0.9m, 0.75m, 0.9m])));
+    }
+
+    [Fact]
+    public void A_week_still_going_takes_nothing_back_from_the_one_before()
+    {
+        var lifts = History([1, 1, 1, 1, 1, 0.85m, 0.85m]);
+        Assert.Equal(Weeks(5, 6), Seen(lifts, On(6, 6), []));
+        Assert.Empty(Seen(lifts, On(7), []));
     }
 
     [Fact]
@@ -105,20 +124,28 @@ public sealed class LightWeeksTests
     }
 
     [Fact]
+    public void Lifts_coming_back_after_others_took_their_place_arent_a_light_week()
+    {
+        // Four lifts for 6 weeks, four others for 6, then the first four again, 10% down.
+        Assert.Empty(Seen(History(16, 8, (week, lift, _) => lift < 4 == week is < 6 or >= 12 ? week is 12 ? 0.9m : 1 : 0)));
+    }
+
+    [Fact]
     public void Days_the_app_made_lighter_say_nothing_of_a_normal_week_but_arent_a_break()
     {
         // Week 4 is known to be light, so week 5 isn't the second low one running.
         Assert.Equal(Weeks(5), Seen(History([1, 1, 1, 1, 0.9m, 0.9m, 1]), Weeks(4)));
-        // From week 2 to week 5 is a break, but week 3 was trained.
+        // From week 2 to week 5 is a break, but the lifts were done in week 3.
         Assert.Equal(Weeks(5), Seen(History([1, 1, 1, 0.9m, 0, 0.9m, 1]), Weeks(3)));
     }
 
     // ---- From the plan and from life ----
 
-    private static PlanContent Content(int blockWeeks, bool lighterWeek = true) =>
-        new(PlanContent.CurrentFormat, null, PlanLogs.Sets, PlanGoals.Muscle, [0, 3], 60, Experience.Some, [], [], false, Splits.UpperLower, false, false, blockWeeks, lighterWeek, []);
+    private static PlanContent Content(int blockWeeks, bool lighterWeek = true, params Guid[] workouts) =>
+        new(PlanContent.CurrentFormat, null, PlanLogs.Sets, PlanGoals.Muscle, [0, 3], 60, Experience.Some, [], [], false, Splits.UpperLower, false, false, blockWeeks, lighterWeek,
+            [.. workouts.Select(id => new PlanWorkout(id, "Upper", 60, []))]);
 
-    private static PlanWeekPlan Plan(PlanContent content, string kind = PlanKinds.Gym, IReadOnlyList<int>? lighterAt = null, IReadOnlyList<PlanWeekVersion>? versions = null) =>
+    private static PlanWeekPlan Plan(PlanContent content, string kind = PlanKinds.Gym, IReadOnlyList<PlanWeekLighter>? lighterAt = null, IReadOnlyList<PlanWeekVersion>? versions = null) =>
         new(Guid.NewGuid(), kind, true, Monday, null, content, LighterAt: lighterAt, Versions: versions);
 
     /// <summary>A workout done from the plan on its place's day, stamped as the plan is now.</summary>
@@ -136,7 +163,7 @@ public sealed class LightWeeksTests
         Assert.Equal(Weeks(3), Made(plan, places.Select(place => Done(plan, place))));
 
         // Go lighter, or race week, in week 2 of the block.
-        var early = Plan(Content(4), lighterAt: [2]);
+        var early = Plan(Content(4), lighterAt: [new(2)]);
         Assert.Equal(Weeks(1, 3), Made(early, places.Select(place => Done(early, place))));
 
         var without = Plan(Content(4, lighterWeek: false));
@@ -164,6 +191,19 @@ public sealed class LightWeeksTests
         Assert.Empty(Made(plan, [Done(plan, 6)]));
     }
 
+    [Fact]
+    public void A_lighter_week_taken_early_stays_in_the_sequence_it_was_taken_in()
+    {
+        // Week 2 was taken lighter, then the block started again: new workout ids, and places from 0.
+        Guid first = Guid.NewGuid(), second = Guid.NewGuid();
+        var plan = Plan(
+            Content(4, workouts: second),
+            lighterAt: [new(2, new HashSet<Guid> { first })],
+            versions: [new(1, Monday, 0, Content(4, workouts: first)), new(2, On(8), 0, Content(4, workouts: second))]);
+        Assert.Equal([On(1)], Made(plan, [Done(plan, 2, version: 1)]));
+        Assert.Empty(Made(plan, [Done(plan, 2, version: 2)]));
+    }
+
     private static LifeEntry Life(string kind, string mode, DateOnly from, DateOnly to, string? answer = null) =>
         new(Guid.NewGuid(), kind, from, to, mode, [], null, [], new Dictionary<Guid, int>(), answer, null);
 
@@ -171,14 +211,15 @@ public sealed class LightWeeksTests
     public void Days_life_made_lighter_are_light()
     {
         var lifts = History([1, 1, 1]);
-        IReadOnlyList<DateOnly> Of(params LifeEntry[] events) => [.. LightWeeks.Days(lifts, new([], []), new LifeCalendar(events), Numbers).Order()];
+        IReadOnlyList<DateOnly> Of(params LifeEntry[] events) => [.. LightWeeks.Days(lifts, new([], []), new LifeCalendar(events), On(100), Numbers).Order()];
 
         Assert.Equal([On(1)], Of(Life(LifeKinds.Sick, LifeModes.Lighter, On(1), On(1, 1))));
         Assert.Empty(Of(Life(LifeKinds.Sick, LifeModes.Rest, On(1), On(1, 1)), Life(LifeKinds.Busy, LifeModes.Short, On(2), On(2, 6))));
 
         // A race on the Thursday of week 2: its week is from the Friday before to the Wednesday, and not the day itself.
         Assert.Equal([On(2)], Of(Life(LifeKinds.Race, RaceTypes.TenK, On(2, 3), On(2, 3))));
-        Assert.Empty(Of(Life(LifeKinds.Race, RaceTypes.TenK, On(2, 3), On(2, 3), RaceResults.Skipped)));
+        // Didn't race is said once the day has come, so its week was lighter all the same.
+        Assert.Equal([On(2)], Of(Life(LifeKinds.Race, RaceTypes.TenK, On(2, 3), On(2, 3), RaceResults.Skipped)));
     }
 
     [Fact]
@@ -272,6 +313,36 @@ public sealed class LightWeeksEndpointTests(ApiFactory factory)
         var theirs = await Read(other, "30d");
         Assert.Equal(days, theirs.Days);
         Assert.Empty(theirs.Light);
+    }
+
+    [Fact]
+    public async Task Starting_the_block_again_keeps_the_early_lighter_week_it_had_and_doesnt_repeat_it()
+    {
+        var client = factory.AsUser(TestData.NewUser("light-weeks-again"));
+        var (workouts, _) = await Plan(client, Monday);
+        await Train(client, Monday, 100, workouts[0], 0);
+        // Go lighter for the next two places, and one more after them.
+        Assert.True((await client.PutAsJsonAsync("/api/plan/lighter", new { position = 1 })).IsSuccessStatusCode);
+        await Train(client, Monday.AddDays(3), 100, workouts[1 % workouts.Count], 1);
+        await Train(client, Monday.AddDays(7), 100, workouts[2 % workouts.Count], 2);
+        await Train(client, Monday.AddDays(10), 100, workouts[3 % workouts.Count], 3);
+
+        At(Monday.AddDays(42));
+        var again = await client.PutAsJsonAsync("/api/plan/return", new { choice = "again" });
+        Assert.True(again.IsSuccessStatusCode, await again.Content.ReadAsStringAsync());
+        var plan = await again.Content.ReadFromJsonAsync<JsonElement>();
+        workouts = [.. plan.GetProperty("workouts").EnumerateArray().Select(item => item.GetProperty("id").GetGuid())];
+        // Go lighter at the same place of the new sequence, undone before it began.
+        Assert.True((await client.PutAsJsonAsync("/api/plan/lighter", new { position = 0 })).IsSuccessStatusCode);
+        Assert.True((await client.PutAsJsonAsync("/api/plan/lighter", new { position = 1 })).IsSuccessStatusCode);
+        Assert.True((await client.DeleteAsync("/api/plan/lighter")).IsSuccessStatusCode);
+        await Train(client, Monday.AddDays(42), 100, workouts[0], 0);
+        await Train(client, Monday.AddDays(45), 100, workouts[1 % workouts.Count], 1);
+
+        Assert.Equal([Monday.AddDays(3), Monday.AddDays(7)], (await Read(client, "90d")).Light);
+        var history = await client.GetFromJsonAsync<JsonElement>($"/api/plans/{plan.GetProperty("id").GetGuid()}/history");
+        var lighter = Assert.Single(history.GetProperty("events").EnumerateArray(), item => item.GetProperty("kind").GetString() == "lighter");
+        Assert.Equal(1, lighter.GetProperty("position").GetInt32());
     }
 
     [Fact]
