@@ -245,7 +245,7 @@ const summary = computed(() => strengthSummary({
   today: today.value,
   gap: folded.value.folds.at(-1) ?? null,
 }));
-const gone = computed(() => (data.value ? liftGone(data.value, weights.value, liftMuscles.value, today.value) : null));
+const gone = computed(() => (data.value && picked.value ? liftGone(data.value, weights.value, liftMuscles.value, first.value, today.value) : null));
 const groups = computed(() => {
   const change = (muscles: readonly string[]) => windowChange(lineOf.value(groupWeights(muscles, counted.value, liftMuscles.value))
     .filter((day) => day.date >= first.value && day.date <= last.value));

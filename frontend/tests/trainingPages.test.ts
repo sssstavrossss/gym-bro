@@ -120,12 +120,15 @@ describe("Strength", () => {
     const muscles = { ...MUSCLES, extensions: { main: ["quadriceps"], helping: [], isolation: true }, lunge: { main: ["quadriceps"], helping: [] } };
     const squats = weekly("squat", [100, 100, 100, 100, 100, 100]); // the last on 9 February
     const since = { id: "squat", since: "2026-02-09" };
-    const gone = (rows: TrainingNumbersResponse["lifts"], weights: Record<string, number>, today: string) => liftGone(answer(rows), weights, muscles, today);
+    const gone = (rows: TrainingNumbersResponse["lifts"], weights: Record<string, number>, today: string, from = "2026-01-01") => liftGone(answer(rows), weights, muscles, from, today);
     const extensions = weekly("extensions", [60, 60, 60, 60, 60], 5); // to 9 March
     const quads = { squat: 1, extensions: 1 };
     expect(gone([squats, extensions], quads, "2026-03-10")).toEqual(since);
     // 28 days isn't over them.
     expect(gone([squats, extensions], quads, "2026-03-09")).toBeNull();
+    // Gone since before the dates shown, it has no part in them.
+    expect(gone([squats, extensions], quads, "2026-03-10", since.since)).toEqual(since);
+    expect(gone([squats, extensions], quads, "2026-03-10", "2026-03-01")).toBeNull();
     // Nothing else went on either: that's a break, not a lift gone.
     expect(gone([squats, extensions], quads, "2026-06-01")).toBeNull();
     expect(gone([squats], { squat: 1 }, "2026-03-10")).toBeNull();

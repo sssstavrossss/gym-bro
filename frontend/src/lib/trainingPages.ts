@@ -125,13 +125,15 @@ export function lastTrained(days: readonly CardDay[], muscle: string, muscles: L
 }
 
 /**
- * The big lift the line is read without: of the lifts in it (`weights`), the most done main compound one, when it was
- * last done more than `withoutDays` ago while another went on. The line can't say how that lift is.
+ * The big lift a muscle's line is read without: of the lifts in it (`weights`), the most done main compound one, when it
+ * was last done more than `withoutDays` ago while another went on. The line can't say how that lift is. One gone since
+ * before the dates shown (`from`) has no part in them, so it isn't named.
  */
 export function liftGone(
   answer: Pick<TrainingNumbersResponse, "lifts">,
   weights: Record<string, number>,
   muscles: LiftMuscles,
+  from: string,
   today: string,
   numbers: TrainingNumbers = NUMBERS,
 ): { id: string; since: string } | null {
@@ -139,7 +141,7 @@ export function liftGone(
   const lifts = answer.lifts.filter((lift) => weights[lift.exerciseId]).map((lift) => ({ id: lift.exerciseId, since: lift.points.at(-1)!.date }));
   const old = (lift: { since: string }) => diffDays(today, lift.since) > numbers.card.strength.withoutDays;
   const big = lifts.find((lift) => weights[lift.id] === 1 && !muscles[lift.id]?.isolation);
-  return big && old(big) && lifts.some((lift) => !old(lift)) ? big : null;
+  return big && big.since >= from && old(big) && lifts.some((lift) => !old(lift)) ? big : null;
 }
 
 export interface StrengthSummary { now: number | null; change: number; note: string; best: string | null }
