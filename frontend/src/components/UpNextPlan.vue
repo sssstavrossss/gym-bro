@@ -8,6 +8,7 @@ import { shortName } from "../lib/exercisePicker";
 import { stepLine } from "../lib/growth";
 import { jointWords, lifeTag } from "../lib/life";
 import { dayShort } from "../lib/sideBySide";
+import { tryingText, tryingWhen } from "../lib/liftTries";
 import { nextText, stuckIn } from "../lib/plateau";
 import { awayText } from "../lib/progression";
 import { dayLabel, droppingLine, emptyScratch, kindOfPlan, lighterOffer, nextLine, placeLine, planBadgeKind, planName, returnChoices, returnLine, usualLine, type Plan, type ReturnChoice, type UpNext } from "../lib/plan";
@@ -19,9 +20,9 @@ import { logsSession, sessionLine } from "../lib/workoutLog";
 import { exercises } from "../state/exercises";
 import { library, loadLibrary } from "../state/library";
 import { answerReturn, endPlan, keepWeeks, plan as plans, repeatWeek, setLighter } from "../state/plan";
-import { plateau, usePlateau } from "../state/plateau";
+import { liftAnswers, plateau, usePlateau } from "../state/plateau";
 import { skipPlanWorkout, startPlanWorkout, unskipPlanWorkout, workout } from "../state/workout";
-import { openBlockReview, openPlanAfresh, openPlans, openPlanWorkout, openSessionLog, openWorkout, toast, toastError } from "../ui";
+import { openBlockReview, openPlanAfresh, openPlans, openPlanWorkout, openSessionLog, openStuckLift, openWorkout, toast, toastError } from "../ui";
 
 /**
  * One plan's row in Train's Up next (docs/training.md → Several plans): its next workout with Start, Go lighter and
@@ -105,10 +106,18 @@ const reads = shallowRef(plateau.value);
 watch(() => props.next.position, () => { reads.value = plateau.value; });
 const stuck = computed(() => {
   if (offer.value || props.next.early || hardWeek.value || repeating.value || props.backDay || props.plan.back) return null;
-  const found = stuckIn(props.next.workout.exercises.map((exercise) => exercise.exerciseId), reads.value?.lifts ?? {});
-  if (!found) return null;
   // The short name, so the line stays one line; the full ones are just above it.
-  return { kind: found.read.kind, text: nextText(shortName(nameOf(found.id)) || nameOf(found.id), found.read) };
+  const short = (id: string) => shortName(nameOf(id)) || nameOf(id);
+  const ids = props.next.workout.exercises.map((exercise) => exercise.exerciseId);
+  // Something being tried for one of these comes first; a swap has the other exercise in the workout.
+  const tried = plans.tries.find((item) => item.state !== "quiet" && (ids.includes(item.exerciseId) || (!!item.swapTo && ids.includes(item.swapTo))));
+  if (tried) {
+    const read = reads.value?.lifts[tried.exerciseId];
+    return { exerciseId: tried.exerciseId, kind: read?.kind === "slip" ? "slip" as const : "flat" as const, text: `${short(tried.exerciseId)}: ${tryingText(tried)}, ${tryingWhen(tried)}`, button: "Change" };
+  }
+  // Answered since the row was drawn counts too: the reads don't know of it.
+  const found = stuckIn(ids.filter((id) => !liftAnswers.value[id]), reads.value?.lifts ?? {});
+  return found ? { exerciseId: found.id, kind: found.read.kind, text: nextText(short(found.id), found.read), button: "What to try" } : null;
 });
 
 async function repeat(week: number | null) {
@@ -320,6 +329,7 @@ async function skip() {
         <button v-else-if="undoable && !running" type="button" class="btn sm secondary t-label" aria-label="Undo the lighter week" :disabled="plans.saving" data-undo-lighter @click="goLighter(null)">Undo</button>
         <button v-else-if="hardWeek && !running" type="button" class="btn sm secondary t-label" :disabled="plans.saving" data-repeat-week @click="repeat(hardWeek)"><Icon name="refresh" :size="14" /> Repeat week {{ hardWeek }}</button>
         <button v-else-if="repeating && !running" type="button" class="btn sm secondary t-label" :aria-label="`Undo repeating week ${repeating}`" :disabled="plans.saving" data-undo-repeat @click="repeat(null)">Undo</button>
+        <button v-if="stuck && !running" type="button" class="btn sm secondary t-label" data-next-try @click="openStuckLift(stuck.exerciseId)">{{ stuck.button }}</button>
         <button v-if="plan.back?.choice && !running" type="button" class="btn sm secondary t-label" :aria-label="`Change how ${several ? name : 'the plan'} goes on`" :disabled="plans.saving" data-plan-return-change @click="changeReturn">Change</button>
         <button v-if="!running && !backDay" type="button" class="btn sm secondary t-label" :aria-label="`Skip ${next.workout.name}`" :disabled="skipping" @click="skip">Skip</button>
       </div>

@@ -1,5 +1,5 @@
 import { markRaw, reactive } from "vue";
-import { ApiError, deletePastPlan, deletePlan, deletePlanLighter, deletePlanReturn, deleteWeekAgain, deleteWeekChange, getBlockReview, getPastPlans, getPlanHistory, getPlans, postLibraryPlan, postPlanAgain, postPlanUndo, postWeekAgain, postWeekChange, postWeeksKept, putMainPlan, putPlan, putBlockReview, putBlockSwaps, putPlanLighter, putPlanLog, putPlanReturn, putPlanWorkout, putScratchPlan, putWorkoutLoad, type ScratchPlanBody } from "../api";
+import { ApiError, type LiftTry, type Plans, deletePastPlan, deletePlan, deletePlanLighter, deletePlanReturn, deleteWeekAgain, deleteWeekChange, getBlockReview, getPastPlans, getPlanHistory, getPlans, postLibraryPlan, postPlanAgain, postPlanUndo, postWeekAgain, postWeekChange, postWeeksKept, putMainPlan, putPlan, putBlockReview, putBlockSwaps, putPlanLighter, putPlanLog, putPlanReturn, putPlanWorkout, putScratchPlan, putWorkoutLoad, type ScratchPlanBody } from "../api";
 import type { AnyReview } from "../lib/periodReview";
 import type { PastPlan, PlanHistory } from "../lib/planHistory";
 import { replaces, type Load, type WeekChange, type WeekChangeBody } from "../lib/sideBySide";
@@ -18,6 +18,8 @@ export const plan = reactive({
   plans: [] as Plan[],
   /** This week's fixes to the plans (lib/sideBySide.ts): moves, swaps, lighter legs and Keep both. */
   week: [] as WeekChange[],
+  /** The answers about stuck lifts (docs/training.md → Stuck lifts). */
+  tries: [] as LiftTry[],
   saving: false,
 });
 
@@ -98,13 +100,18 @@ export const planDraft = reactive({ goal: defaultAnswers().goal as PlanGoal, wee
 
 export const PLAN_OFFLINE = "You're offline. Making or changing a plan needs a connection.";
 
+/** Every plan as the server has them now. */
+export function keepPlans(body: Plans): void {
+  plan.plans = sortPlans(body.plans).map((item) => markRaw(item));
+  plan.week = body.week;
+  plan.tries = body.tries;
+  plan.state = "ready";
+}
+
 export async function loadPlan(): Promise<void> {
   if (plan.state === "idle" || plan.state === "failed") plan.state = "loading";
   try {
-    const body = await getPlans();
-    plan.plans = sortPlans(body.plans).map((item) => markRaw(item));
-    plan.week = body.week;
-    plan.state = "ready";
+    keepPlans(await getPlans());
   } catch {
     if (plan.state !== "ready") plan.state = "failed";
   }

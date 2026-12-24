@@ -9,8 +9,11 @@ import { cardDays, type CardDay } from "./trainingCard";
 import { countedLifts, liftWeights, noiseOf, strengthSeries } from "./trainingPages";
 import { NUMBERS, weekStart, type TrainingNumbers } from "./trainingNumbers";
 
-/** `few` is too early to say, `back` is catching up after a break, `holding` is no gain while cutting. */
-export type Kind = "up" | "flat" | "slip" | "holding" | "back" | "few";
+/**
+ * `few` is too early to say, `back` is catching up after a break, `holding` is no gain while cutting, `quiet` is
+ * flat or going down but answered: not to be brought up.
+ */
+export type Kind = "up" | "flat" | "slip" | "holding" | "back" | "few" | "quiet";
 
 export interface Read {
   kind: Kind;
@@ -151,21 +154,38 @@ function readLine(history: History, weights: Record<string, number>, main: reado
   };
 }
 
+/** The first days of the light weeks: a week with any lift's light day in it. */
+export const lightStarts = (answer: TrainingNumbersResponse, numbers: TrainingNumbers = NUMBERS): string[] =>
+  [...new Set(answer.lifts.flatMap((lift) => lift.points.filter((point) => point.light).map((point) => weekStart(point.date, numbers))))].sort();
+
+/** A lift's own line from `from` to now, as a percent; null without a reading on either day. */
+export function changeSince(answer: TrainingNumbersResponse, id: string, from: string, numbers: TrainingNumbers = NUMBERS): number | null {
+  const line = strengthSeries(cardDays(answer).filter((day) => day.lifts[id]), { [id]: 1 }, numbers)
+    .flatMap(({ date, value }) => (value == null ? [] : [{ date, value }]));
+  const then = valueOn(line, from);
+  const now = line.at(-1);
+  return then && now ? (now.value / then.value - 1) * 100 : null;
+}
+
 /**
  * Every lift Strength counts, and every muscle with something to say: one is only flat or slipping when a lift mainly
  * for it is stuck too, so a muscle's line can't say what none of its lifts does. Muscles whose own lifts are all moving
  * aren't read at all.
  */
-export function readAll(answer: TrainingNumbersResponse, numbers: TrainingNumbers = NUMBERS): Reads {
+export function readAll(answer: TrainingNumbersResponse, numbers: TrainingNumbers = NUMBERS, quiet: ReadonlySet<string> = new Set()): Reads {
   const counted = countedLifts(answer, numbers);
   const muscles = answer.muscles ?? {};
   const history: History = {
     days: cardDays(answer),
     today: answer.to,
     phases: answer.phases ?? [],
-    light: [...new Set(answer.lifts.flatMap((lift) => lift.points.filter((point) => point.light).map((point) => weekStart(point.date, numbers))))],
+    light: lightStarts(answer, numbers),
   };
-  const lifts = Object.fromEntries(counted.map((id) => [id, readLine(history, { [id]: 1 }, [id], numbers)]));
+  const lifts = Object.fromEntries(counted.map((id): [string, Read] => {
+    const read = readLine(history, { [id]: 1 }, [id], numbers);
+    // A muscle only flagged because of a quiet lift then isn't either: nothing of its lifts is flat any more.
+    return [id, quiet.has(id) && flagged(read) ? { ...read, kind: "quiet" } : read];
+  }));
   const ids = [...new Set(counted.flatMap((id) => muscles[id]?.main ?? []))];
   return {
     lifts,
@@ -212,6 +232,10 @@ export function detailText(read: Read | undefined, best = false): string {
   return "";
 }
 
+/** Under the sheet's verdict: "No change since 12 Oct · 11 workouts". */
+export const sinceText = (read: Read) =>
+  `${Math.abs(read.change) < 0.05 ? "No change" : `${signed(read.change, 1)}%`} since ${dayMonth(read.since)} · ${read.workouts} ${read.workouts === 1 ? "workout" : "workouts"}`;
+
 /** The same in a few words, beside a name: "flat 6 weeks", "down 5%". */
 export const shortText = (read: Stuck) => (read.kind === "flat" ? `flat ${weeksText(read.weeks)}` : `down ${percent(read.change)}%`);
 
@@ -249,6 +273,7 @@ const GROUPS: readonly { kind: Kind; title: string }[] = [
   { kind: "holding", title: "Holding on your cut" },
   { kind: "back", title: "Catching up after your break" },
   { kind: "up", title: "Moving up" },
+  { kind: "quiet", title: "Quiet for now" },
   { kind: "few", title: "Too early to say" },
 ];
 
