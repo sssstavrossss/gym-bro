@@ -17,6 +17,8 @@ export const test = base.extend({
   page: async ({ page }, use) => {
     await waitForSheets(page);
     await use(page);
+    // A request a spec's stub is still answering when the test ends isn't the test's failure.
+    if (!page.isClosed()) await page.unrouteAll({ behavior: "ignoreErrors" });
   },
 });
 
