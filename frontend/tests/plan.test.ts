@@ -207,7 +207,7 @@ describe("up next", () => {
 
   it("takes a lighter week early from where Go lighter was tapped, then starts a new block", () => {
     // Four a week; Go lighter at the 13th workout (week 4).
-    const early = { ...plan, lighterFrom: 12 };
+    const early = { ...plan, lighterPlaces: [12] };
     expect(upNext({ ...early, lastPosition: 10 })).toMatchObject({ position: 11, block: 1, week: 3, lighter: false, early: false });
     expect(upNext({ ...early, lastPosition: 11 })).toMatchObject({ position: 12, block: 1, week: 4, lighter: true, early: true, rir: 4 });
     expect(upNext({ ...early, lastPosition: 15 })).toMatchObject({ position: 16, block: 2, week: 1, lighter: false, early: false, rir: 3 });
@@ -219,6 +219,22 @@ describe("up next", () => {
     // With the lighter week off, Go lighter still gives one.
     expect(upNext({ ...early, lighterWeek: false, lastPosition: 11 })).toMatchObject({ lighter: true, early: true });
     expect(weekLine(upNext({ ...early, lastPosition: 11 })!, 6)).toBe("Week 4 of 6 · lighter week, early");
+  });
+
+  it("counts a second early lighter week on from the first", () => {
+    // Four a week; Go lighter at 8 (block 1's week 3), then again at 20 (block 2's week 3).
+    const twice = { ...plan, lighterPlaces: [8, 20] };
+    expect(upNext({ ...twice, lastPosition: 7 })).toMatchObject({ position: 8, block: 1, week: 3, early: true });
+    expect(upNext({ ...twice, lastPosition: 11 })).toMatchObject({ position: 12, block: 2, week: 1, early: false });
+    expect(upNext({ ...twice, lastPosition: 19 })).toMatchObject({ position: 20, block: 2, week: 3, early: true });
+    expect(upNext({ ...twice, lastPosition: 23 })).toMatchObject({ position: 24, block: 3, week: 1, early: false });
+  });
+
+  it("counts the blocks on after Start the block again, easing in as at the start", () => {
+    const again = { ...plan, blocksBefore: 2, easeIn: true };
+    expect(upNext(again)).toMatchObject({ position: 0, block: 3, week: 1, rir: 4, easing: true });
+    expect(upNext({ ...again, lastPosition: 23 })).toMatchObject({ block: 4, week: 1, rir: 3, easing: false });
+    expect(upNext({ ...again, lighterPlaces: [8], lastPosition: 11 })).toMatchObject({ block: 4, week: 1 });
   });
 
   it("offers a lighter week early when at least 2 lifts, and a third of them, dropped", () => {

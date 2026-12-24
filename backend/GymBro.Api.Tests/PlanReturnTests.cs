@@ -112,6 +112,48 @@ public sealed class PlanReturnEndpointTests(ApiFactory factory)
         Assert.Equal(HttpStatusCode.BadRequest, (await client.PutAsJsonAsync("/api/plan/return", new { choice = "later" })).StatusCode);
     }
 
+    private static async Task<(int Block, int Week)> Done(HttpClient client, DateOnly day, Guid workoutId, int position)
+    {
+        var saved = await client.PutAsJsonAsync($"/api/workouts/{Guid.NewGuid()}", new { date = day, timeZone = "UTC", status = "done", planWorkoutId = workoutId, sequencePosition = position });
+        Assert.True(saved.IsSuccessStatusCode);
+        var plan = (await saved.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("plan");
+        return (plan.GetProperty("block").GetInt32(), plan.GetProperty("week").GetInt32());
+    }
+
+    private DateOnly Today => DateOnly.FromDateTime(factory.Clock.UtcNow.UtcDateTime);
+
+    [Fact]
+    public async Task Start_the_block_again_begins_a_block_of_its_own()
+    {
+        var (client, _) = await AwayFromAPlan("plan-return-block");
+        var before = await Plan(client);
+        var again = await (await client.PutAsJsonAsync("/api/plan/return", new { choice = "again" })).Content.ReadFromJsonAsync<JsonElement>();
+
+        // Week 1, of the block after the one left: the two never share a number.
+        Assert.Equal((2, 1), await Done(client, Today, Ids(again)[0], 0));
+        var history = await client.GetFromJsonAsync<JsonElement>($"/api/plans/{before.GetProperty("id").GetGuid()}/history");
+        var blocks = history.GetProperty("blocks").EnumerateArray().ToList();
+        Assert.Equal([(1, 4), (2, 1)], blocks.Select(item => (item.GetProperty("block").GetInt32(), item.GetProperty("done").GetInt32())));
+    }
+
+    [Fact]
+    public async Task Undoing_Start_the_block_again_keeps_a_lighter_week_already_done()
+    {
+        var (client, ids) = await AwayFromAPlan("plan-return-lighter");
+        // Back at place 4: Go lighter there, the week done and a workout after it. Then five weeks away again.
+        Assert.Equal(HttpStatusCode.OK, (await client.PutAsJsonAsync("/api/plan/lighter", new { position = 4 })).StatusCode);
+        for (var position = 4; position < 8; position++)
+        {
+            Assert.Equal(position < 7 ? (1, 2) : (2, 1), await Done(client, Today, ids[position % ids.Length], position));
+        }
+
+        factory.Clock.UtcNow = factory.Clock.UtcNow.AddDays(35);
+        Assert.Equal(HttpStatusCode.OK, (await client.PutAsJsonAsync("/api/plan/return", new { choice = "again" })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await client.DeleteAsync("/api/plan/return")).StatusCode);
+
+        Assert.Equal((2, 1), await Done(client, Today, ids[8 % ids.Length], 8));
+    }
+
     [Fact]
     public async Task Make_a_new_plan_starts_over_from_today_even_with_the_same_answers()
     {

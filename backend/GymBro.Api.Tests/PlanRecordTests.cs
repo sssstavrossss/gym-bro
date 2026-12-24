@@ -258,6 +258,62 @@ public sealed class PlanRecordEndpointTests(ApiFactory factory)
         Assert.Empty((await History(client, planId)).GetProperty("events").EnumerateArray());
     }
 
+    /// <summary>Four a week, a lighter week at 8 done, and two weeks of block 2 after it: the next place is 20.</summary>
+    private async Task<(HttpClient Client, Guid PlanId, Guid[] Ids)> AfterAnEarlyLighterWeek(string name)
+    {
+        factory.Clock.UtcNow = Start;
+        var client = factory.AsUser(TestData.NewUser(name));
+        var made = await (await client.PutAsJsonAsync("/api/plan", Answers())).Content.ReadFromJsonAsync<JsonElement>();
+        var ids = Ids(made);
+        factory.Clock.UtcNow = Start.AddDays(60);
+        for (var position = 0; position < 20; position++)
+        {
+            if (position == 8)
+            {
+                Assert.Equal(HttpStatusCode.OK, (await client.PutAsJsonAsync("/api/plan/lighter", new { position })).StatusCode);
+            }
+
+            await Done(client, Today.AddDays(position * 2), ids[position % ids.Length], position);
+        }
+
+        return (client, made.GetProperty("id").GetGuid(), ids);
+    }
+
+    private static (int Block, int Week) Stamp(JsonElement workout)
+    {
+        var plan = workout.GetProperty("plan");
+        return (plan.GetProperty("block").GetInt32(), plan.GetProperty("week").GetInt32());
+    }
+
+    [Fact]
+    public async Task A_second_early_lighter_week_counts_on_from_the_first()
+    {
+        var (client, planId, ids) = await AfterAnEarlyLighterWeek("plan-record-lighter-twice");
+        Assert.Equal(HttpStatusCode.OK, (await client.PutAsJsonAsync("/api/plan/lighter", new { position = 20 })).StatusCode);
+        for (var position = 20; position < 24; position++)
+        {
+            Assert.Equal((2, 3), Stamp(await Done(client, Today.AddDays(position * 2), ids[position % ids.Length], position)));
+        }
+
+        Assert.Equal((3, 1), Stamp(await Done(client, Today.AddDays(48), ids[0], 24)));
+        var blocks = (await History(client, planId)).GetProperty("blocks").EnumerateArray().ToList();
+        Assert.Equal([(1, 12), (2, 12), (3, 1)], blocks.Select(item => (item.GetProperty("block").GetInt32(), item.GetProperty("done").GetInt32())));
+    }
+
+    [Fact]
+    public async Task Undoing_a_second_lighter_week_keeps_the_first()
+    {
+        var (client, planId, ids) = await AfterAnEarlyLighterWeek("plan-record-lighter-undone");
+        Assert.Equal(HttpStatusCode.OK, (await client.PutAsJsonAsync("/api/plan/lighter", new { position = 20 })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await client.DeleteAsync("/api/plan/lighter")).StatusCode);
+
+        Assert.Equal((2, 3), Stamp(await Done(client, Today.AddDays(40), ids[0], 20)));
+        var kept = Assert.Single((await History(client, planId)).GetProperty("events").EnumerateArray());
+        Assert.Equal(8, kept.GetProperty("position").GetInt32());
+        // The first is done, so there's nothing left to undo.
+        Assert.Equal(HttpStatusCode.Conflict, (await client.DeleteAsync("/api/plan/lighter")).StatusCode);
+    }
+
     [Fact]
     public async Task Someone_elses_plans_arent_there()
     {
