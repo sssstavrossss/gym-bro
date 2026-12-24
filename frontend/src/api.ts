@@ -1993,8 +1993,6 @@ export interface WorkoutSummary {
   endedAt: string | null;
   planWorkoutId: string | null;
   sequencePosition: number | null;
-  /** Whose turn of the plan it took, when that was another's. */
-  planTurnId?: string | null;
   updatedAt: string;
   exercises: string[];
   sets: number;
