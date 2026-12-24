@@ -430,15 +430,40 @@ public static class PlanRecord
     }
 
     /// <summary>
-    /// How far the plan's sequence has got: the highest place done or skipped from one of its current workouts. A new
-    /// split has new workout ids, so it starts again at the first workout.
+    /// How far the plan's sequence has got: the highest place done or skipped from one of its workouts, or from one it
+    /// dropped since the sequence started. A new split has new workout ids, so it starts again at the first workout.
     /// </summary>
     public static async Task<int?> LastPositionAsync(AppDbContext db, TrainingPlan plan, CancellationToken cancellationToken)
     {
-        var ids = PlanWorkouts.Parse(plan.Workouts).Select(item => (Guid?)item.Id).ToList();
-        return await db.WorkoutSessions
+        var ids = PlanWorkouts.Parse(plan.Workouts).Select(item => (Guid?)item.Id).ToHashSet();
+        var last = await db.WorkoutSessions
             .Where(row => row.UserId == plan.UserId && row.PlanWorkoutId != null && ids.Contains(row.PlanWorkoutId))
             .MaxAsync(row => row.SequencePosition, cancellationToken);
+        var further = await db.WorkoutSessions
+            .Where(row => row.UserId == plan.UserId && row.PlanId == plan.Id && row.PlanBlock > plan.BlocksBefore && row.SequencePosition > (last ?? -1))
+            .Select(row => new { row.PlanWorkoutId, row.SequencePosition })
+            .ToListAsync(cancellationToken);
+        if (further.Count == 0)
+        {
+            return last;
+        }
+
+        // Each version of a sequence shares a workout with the one before it; a new sequence's first shares none.
+        var versions = await db.TrainingPlanVersions
+            .Where(row => row.UserId == plan.UserId && row.PlanId == plan.Id)
+            .OrderByDescending(row => row.Number)
+            .Select(row => row.Content)
+            .ToListAsync(cancellationToken);
+        foreach (var content in versions)
+        {
+            var had = Parse(content)?.Workouts.Select(item => (Guid?)item.Id).ToList() ?? [];
+            if (had.Any(ids.Contains))
+            {
+                ids.UnionWith(had);
+            }
+        }
+
+        return further.Where(row => ids.Contains(row.PlanWorkoutId)).Max(row => row.SequencePosition) ?? last;
     }
 
     /// <summary>The next place in the sequence, where a version saved now starts.</summary>
