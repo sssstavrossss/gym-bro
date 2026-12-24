@@ -10,8 +10,8 @@ import { passedOut, raceNext, raceSkip, raceWindows, type RacePlan, type RaceWin
 import { weeksNow } from "../lib/runWeeks";
 import { NUMBERS } from "../lib/trainingNumbers";
 import {
-  daysWithout, swapNext, templateClashes, templateOf, weekShape, type Load, type PlanWeekShape, type SidePlan, type TemplateClash,
-  type TemplatePlan,
+  daysWithout, swapNext, templateClashes, templateOf, weekly, weekShape, type Load, type PlanWeekShape, type SidePlan,
+  type TemplateClash, type TemplatePlan,
 } from "../lib/sideBySide";
 import { life } from "./life";
 import { plan } from "./plan";
@@ -149,6 +149,30 @@ export const sidePlans = (today: string): SidePlan[] => plan.plans.flatMap((curr
  */
 export const daysFor = (current: Plan, others: readonly TemplatePlan[], today: string): number[] =>
   daysWithout(current.weekdays, (weekdays) => templateOf(sidePlan({ ...current, weekdays }, today)!, plan.week, today), others);
+
+/** Fix on a clash that comes every week: days for the plan that gives way that avoid it, or how full the week is. */
+export interface UsualDays {
+  now: number[];
+  /** As many days with no clash; empty when none do it. */
+  best: number[];
+  workouts: number;
+  legs: number;
+}
+
+/** Null when a plan's week doesn't repeat, or the usual week has no clash. */
+export function usualDays(planId: string, today: string): UsualDays | null {
+  const plans = sidePlans(today);
+  if (!weekly(plans, plan.week, today)) return null;
+  const templates = plans.map((each) => templateOf(each, plan.week, today));
+  if (!templateClashes(templates).length) return null;
+  const mine = plan.plans.find((each) => each.id === planId)!;
+  return {
+    now: mine.weekdays,
+    best: daysFor(mine, templates.filter((each) => each.id !== planId), today),
+    workouts: templates.reduce((sum, each) => sum + each.days.length, 0),
+    legs: templates.reduce((sum, each) => sum + each.loads.filter((load) => load === "legs").length, 0),
+  };
+}
 
 /** Edit plan's day picker with these days: the usual week's clashes with the other plans, and days that have none. */
 export interface DaysCheck {
