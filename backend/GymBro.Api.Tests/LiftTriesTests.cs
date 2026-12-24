@@ -302,29 +302,52 @@ public sealed class LiftTriesRulesTests
     }
 
     [Fact]
-    public void Going_back_finds_the_lift_under_a_blocks_accessory_swap()
+    public void A_blocks_swaps_leave_alone_a_lift_something_is_tried_for()
     {
-        const string Hammer = "hammer-curls";
-        var plan = BenchTwice();
-        var answers = PlanRules.AnswersOf(plan.Plan);
-        IReadOnlyList<PlanWorkout> Swapped(IReadOnlyList<PlanWorkout> workouts) =>
-        [
-            workouts[0],
-            workouts[1] with
+        var plan = Plan([]).Plan;
+        var answers = PlanRules.AnswersOf(plan);
+        var workouts = PlanGenerator.Generate(answers, Library);
+        IReadOnlyList<SwapItem> Offered(IReadOnlyList<PlanWorkout> from, IReadOnlyCollection<string> held) =>
+            [.. Enumerable.Range(2, 6).SelectMany(block => AccessorySwaps.Offer(from, answers, Library, block, held))];
+
+        var tried = 0;
+        foreach (var lift in Offered(workouts, []).Select(item => item.From).Distinct())
+        {
+            if (Option(Plan(workouts), TryKinds.Swap, lift) is not { } swap)
             {
-                Exercises = [workouts[1].Exercises[0], workouts[1].Exercises[1] with { ExerciseId = Hammer, Origin = workouts[1].Exercises[1].ExerciseId, SwappedFrom = workouts[1].Exercises[1].ExerciseId }],
-            },
-        ];
+                continue;
+            }
 
-        // The sets go back; the block's exercise stays.
+            tried++;
+            var held = LiftTries.Holds(new LiftTry { ExerciseId = lift, Kind = TryKinds.Swap, SwapTo = swap.Option.SwapTo }).ToList();
+            Assert.Equal([lift, swap.Option.SwapTo!], held);
+            Assert.Contains(Offered(swap.Workouts, []), item => held.Contains(item.From) || held.Contains(item.To));
+            Assert.DoesNotContain(Offered(swap.Workouts, held), item => held.Contains(item.From) || held.Contains(item.To));
+        }
+
+        Assert.NotEqual(0, tried);
+        Assert.Empty(LiftTries.Holds(new LiftTry { ExerciseId = Curl, Kind = TryKinds.Leave }));
+    }
+
+    [Fact]
+    public void Going_back_finds_a_lift_a_block_swapped_in_after_a_hand_edit()
+    {
+        // The curls came in for hammer curls at the last block; a hand edit doesn't keep that.
+        var plan = BenchTwice();
+        plan = plan with
+        {
+            Workouts = [plan.Workouts[0], plan.Workouts[1] with { Exercises = [plan.Workouts[1].Exercises[0], plan.Workouts[1].Exercises[1] with { Origin = "hammer-curls" }] }],
+        };
+        var answers = PlanRules.AnswersOf(plan.Plan);
         var sets = Option(plan, TryKinds.Sets, Curl)!;
-        var (after, _) = LiftTries.TakeOut(Swapped(sets.Workouts), sets.Changes, answers, Library);
-        Assert.Equal((Hammer, 3), (after[1].Exercises[1].ExerciseId, after[1].Exercises[1].Sets));
+        var b = sets.Workouts[1];
+        IReadOnlyList<PlanExercise> byHand = [b.Exercises[0], b.Exercises[1] with { Origin = null, RestSeconds = 60 }];
+        IReadOnlyList<PlanWorkout> edited = [sets.Workouts[0], b with { Exercises = byHand, Minutes = PlanGenerator.Minutes(byHand, answers.Minutes) }];
 
-        // A swap goes back to the lift itself.
-        var swap = Option(plan, TryKinds.Swap, Curl)!;
-        (after, _) = LiftTries.TakeOut(Swapped(swap.Workouts), swap.Changes, answers, Library);
-        Assert.Equal(plan.Workouts[1].Exercises[1], after[1].Exercises[1]);
+        Assert.True(LiftTries.Present(TryKinds.Sets, Curl, sets.Changes, plan.Plan, edited));
+        var (back, taken) = LiftTries.TakeOut(edited, sets.Changes, answers, Library);
+        Assert.Equal((Curl, 3, 60), (back[1].Exercises[1].ExerciseId, back[1].Exercises[1].Sets, back[1].Exercises[1].RestSeconds));
+        Assert.Equal(Shape(edited), Shape(LiftTries.PutIn(back, taken, answers, Library)));
     }
 
     [Fact]
@@ -344,6 +367,36 @@ public sealed class LiftTriesRulesTests
         var planned = Option(plan, TryKinds.Sets)!;
         Assert.True(LiftTries.Present(TryKinds.Sets, Bench, planned.Changes, plan.Plan, planned.Workouts));
         Assert.False(LiftTries.Present(TryKinds.Sets, Bench, planned.Changes, plan.Plan, plan.Workouts));
+    }
+
+    [Fact]
+    public void Going_back_after_the_priorities_changed_leaves_the_time_of_the_plan_as_it_is_now()
+    {
+        string[] priorities = ["group:chest"];
+        var start = BenchTwice().Workouts;
+        var grown = PlanGenerator.Grown(start, PlanRules.AnswersOf(Plan(start, priorities: priorities).Plan), Library);
+        Assert.NotEqual(start.Select(item => item.Minutes), grown.Select(item => item.Minutes));
+        var planned = Option(Plan(grown, priorities: priorities), TryKinds.Reps)!;
+
+        // Balanced since.
+        var balanced = PlanRules.AnswersOf(Plan(start).Plan);
+        var (back, _) = LiftTries.TakeOut(PlanGenerator.Grown(planned.Workouts, balanced, Library), planned.Changes, balanced, Library);
+        Assert.Equal(Shape(start), Shape(back));
+    }
+
+    [Theory]
+    [InlineData(TryKinds.Lighter, true, TryShown.Quiet)]
+    // Its lighter week was undone, or never came.
+    [InlineData(TryKinds.Lighter, false, null)]
+    [InlineData(TryKinds.Easier, true, TryShown.Quiet)]
+    [InlineData(TryKinds.Easier, false, null)]
+    [InlineData(TryKinds.Sets, true, TryShown.Over)]
+    [InlineData(TryKinds.Sets, false, null)]
+    public void Past_its_end_a_try_says_something_only_while_the_plan_still_has_it(string kind, bool present, string? shown)
+    {
+        var until = new DateOnly(2026, 12, 16);
+        var row = new LiftTry { ExerciseId = Bench, Kind = kind, From = until.AddDays(-7), Until = until, QuietUntil = until.AddDays(49) };
+        Assert.Equal(shown, LiftTries.Shown(row, until, present));
     }
 
     [Fact]

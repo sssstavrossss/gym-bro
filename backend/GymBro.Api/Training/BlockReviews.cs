@@ -533,7 +533,7 @@ public static class BlockReviews
         var library = ExerciseCatalog.Current;
         var workouts = PlanWorkouts.Parse(plan.Workouts);
         var before = state is null ? workouts : AccessorySwaps.Revert(workouts, answers, library);
-        var offer = AccessorySwaps.Offer(before, answers, library, block + 1);
+        var offer = AccessorySwaps.Offer(before, answers, library, block + 1, await HeldAsync(db, plan, before, cancellationToken));
         if (offer.Count == 0 && state is null)
         {
             return null;
@@ -569,7 +569,7 @@ public static class BlockReviews
         var result = before;
         if (picks is not null)
         {
-            var offer = AccessorySwaps.Offer(before, answers, library, block + 1);
+            var offer = AccessorySwaps.Offer(before, answers, library, block + 1, await HeldAsync(db, plan, before, cancellationToken));
             var picked = new List<SwapItem>();
             foreach (var pick in picks)
             {
@@ -609,6 +609,15 @@ public static class BlockReviews
         }
 
         return null;
+    }
+
+    /// <summary>The exercises a block's swaps leave alone: something is being tried for them in the plan.</summary>
+    private static async Task<IReadOnlyCollection<string>> HeldAsync(AppDbContext db, TrainingPlan plan, IReadOnlyList<PlanWorkout> workouts, CancellationToken cancellationToken)
+    {
+        var tries = await db.LiftTries.AsNoTracking()
+            .Where(row => row.UserId == plan.UserId && row.PlanId == plan.Id && row.State == TryStates.Open)
+            .ToListAsync(cancellationToken);
+        return [.. tries.Where(row => LiftTries.Present(row.Kind, row.ExerciseId, TryChanges.Parse(row.Changes), plan, workouts)).SelectMany(LiftTries.Holds)];
     }
 
     private static Task<TrainingPlanEvent?> SwapEventAsync(AppDbContext db, TrainingPlan plan, int block, bool tracked, CancellationToken cancellationToken)
