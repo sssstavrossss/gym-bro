@@ -347,6 +347,16 @@ export interface TrainingNumbers {
     reads: number;
     /** With fewer workouts than this in those weeks it's too early to say. */
     workouts: number;
+    /** A lift going down with no light week for this long is told so. */
+    lightWeeks: number;
+    /** What you try (docs/training.md), as far as the app reads it: the rest is the server's. */
+    tries: {
+      weeks: number;
+      lighterWeeks: number;
+      quietWeeks: number;
+      /** A try starts at most this many days from today. */
+      aheadDays: number;
+    };
   };
   /** Race day (lib/race.ts; docs/training.md → Plans side by side → Race day). */
   race: {

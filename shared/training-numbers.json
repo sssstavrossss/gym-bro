@@ -267,11 +267,12 @@
     "pairWithin": 0.7
   },
   "plateau": {
-    "_about": "Stuck lifts (docs/training.md → Stuck lifts): a lift or muscle is flat when its Strength line rose less than rise over weeks weeks of training (light weeks come on top) in reads reads in a row, a week apart, with workouts workouts or more in those weeks. A break is card.strength.fit.breakDays.",
+    "_about": "Stuck lifts (docs/training.md → Stuck lifts): a lift or muscle is flat when its Strength line rose less than rise over weeks weeks of training (light weeks come on top) in reads reads in a row, a week apart, with workouts workouts or more in those weeks. A break is card.strength.fit.breakDays. A lift going down with no light week for lightWeeks or more is told so in What your log says.",
     "weeks": 6,
     "rise": 0.01,
     "reads": 2,
     "workouts": 5,
+    "lightWeeks": 8,
     "tries": {
       "_about": "Stuck lifts, what you try (docs/training.md). A try lasts weeks, a lighter week lighterWeeks, and starts up to aheadDays from today. Leave it be and Keep it are quiet for quietWeeks. Another set stops at maxSets a workout. Another range: from a low end of from reps or more, heavy, else light; going heavier rests restUp seconds longer, up to restMax. Easier sets take easier off the last weight.",
       "weeks": 4,

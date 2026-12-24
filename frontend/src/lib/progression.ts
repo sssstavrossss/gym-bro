@@ -21,8 +21,11 @@ export interface LoadTarget {
   lighter?: boolean;
 }
 
-/** "ease" is easing off after falling short; "back" is easing back in after a break. */
-export type SuggestionKind = "up" | "hold" | "ease" | "lighter" | "back";
+/** "ease" is easing off after falling short; "back" is easing back in after a break; "start" is a try's first weight. */
+export type SuggestionKind = "up" | "hold" | "ease" | "lighter" | "back" | "start";
+
+/** The weight something tried for a stuck lift starts at (api `PreviousSets.start`), until it's been done. */
+export interface TryStart { kg: number; kind: string }
 
 /** What a lift eases back in from after a break (api `PreviousSets.back`), as far as the rules need it. */
 export interface EaseFrom {
@@ -53,6 +56,8 @@ export interface LoadSuggestion {
   lastKg: number;
   /** Set while easing back in after a break: the usual weight it's heading back to, and the break's length. */
   back?: { usualKg: number; days: number; first: boolean };
+  /** Set on a try's first time: which try. */
+  start?: string;
 }
 
 /** Equipment with a load that steps, and its smallest step in kg (a pair of 1.25 plates, the next dumbbell, the next bell). */
@@ -185,6 +190,7 @@ const SPARE = 2;
  * last time, or kit that doesn't step.
  *
  * After a break (`back`, docs/training.md → Long breaks) the lift eases back in: see `easeBack`.
+ * The first time after a try for a stuck lift (`start`), the weight is the try's: see `tryStart`. A break wins.
  */
 export function suggestLoad(
   last: readonly LoggedSet[],
@@ -193,10 +199,20 @@ export function suggestLoad(
   equipment: string | null | undefined,
   back?: EaseFrom | null,
   numbers: TrainingNumbers = NUMBERS,
+  start?: TryStart | null,
 ): LoadSuggestion | null {
   const normal = progress(last, earlier, target, equipment);
-  if (!normal || !back || target.lighter) return normal;
-  return easeBack(normal, last, back, target, equipment, numbers) ?? normal;
+  if (!normal || target.lighter) return normal;
+  if (back) return easeBack(normal, last, back, target, equipment, numbers) ?? normal;
+  return start ? tryStart(normal, last, start, target) : normal;
+}
+
+/** The try's weight, with the reps that leave the target's effort at it, from last time's best sets. */
+function tryStart(normal: LoadSuggestion, last: readonly LoggedSet[], start: TryStart, target: LoadTarget): LoadSuggestion {
+  const top = judgedSets(last)!;
+  const assumed = target.rir ?? 2;
+  const reps = top.sets.map((row) => clamp(repsAt(row, assumed, start.kg, target.rir ?? row.rir ?? assumed), target.repMin, target.repMax));
+  return { kind: "start", kg: start.kg, change: quarter(start.kg - normal.lastKg), reps, more: false, lastKg: normal.lastKg, start: start.kind };
 }
 
 /**
@@ -311,16 +327,23 @@ export function awayText(days: number): string {
  * The small icon before a load suggestion's line: a sprout easing back in after a break, a climb for a step up, and
  * a feather for lighter (easing off, or a lighter week). None when it holds.
  */
-export function adviceIcon(kind: string, eased: boolean): string | null {
+export function adviceIcon(kind: string, eased: boolean, change = 0): string | null {
   if (eased) return "sprout";
-  if (kind === "up") return "climb";
-  if (kind === "ease" || kind === "lighter") return "feather";
+  if (kind === "up" || (kind === "start" && change > 0)) return "climb";
+  if (kind === "ease" || kind === "lighter" || (kind === "start" && change < 0)) return "feather";
   return null;
 }
 
 /** The line under an exercise's target: "Try 62.5 kg, up 2.5: every set reached 10 last time". */
-export function suggestionLine(suggestion: LoadSuggestion, target: Pick<LoadTarget, "repMax">): string {
+export function suggestionLine(suggestion: LoadSuggestion, target: Pick<LoadTarget, "repMax"> & Partial<Pick<LoadTarget, "repMin">>): string {
   switch (suggestion.kind) {
+    case "start": {
+      const at = `${kgText(suggestion.kg)} for ${repsText(suggestion.reps)}`;
+      if (suggestion.start === "easier") return `Starting lighter to climb again: ${at}`;
+      const range = target.repMin == null ? "other reps" : `${target.repMin}–${target.repMax} reps`;
+      if (suggestion.start === "reps" && suggestion.change) return `${suggestion.change > 0 ? "More" : "Less"} weight for ${range}: ${at}`;
+      return `Starting where you were with this one: ${at}`;
+    }
     case "up":
       return `Try ${kgText(suggestion.kg)} for ${repsText(suggestion.reps)}, up ${Number(suggestion.change.toFixed(2))}: every set reached ${target.repMax} last time`;
     case "ease":

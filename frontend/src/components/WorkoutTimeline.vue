@@ -231,7 +231,7 @@ function info(exercise: DraftExercise) {
     lastLine = `Last time, ${shortDay(last.date)}${line ? `: ${line}` : ""}`;
   } else if (known && advice !== FIRST_TIME_LINE) lastLine = "First time";
   const best = exerciseNewBest(exercise);
-  return { target, advice, kind: suggestion?.kind ?? more?.kind ?? "first", icon: advice ? adviceIcon(suggestion?.kind ?? "", !!suggestion?.back) : null, last: lastLine, best: best ? `New best: est. max ${maxText(best.estimatedMax)}` : "" };
+  return { target, advice, kind: suggestion?.kind ?? more?.kind ?? "first", icon: advice ? adviceIcon(suggestion?.kind ?? "", !!suggestion?.back, suggestion?.change) : null, last: lastLine, best: best ? `New best: est. max ${maxText(best.estimatedMax)}` : "" };
 }
 /**
  * After a break (docs/training.md → Long breaks): the way out of easing in, on an eased lift ("Use my usual weights",
