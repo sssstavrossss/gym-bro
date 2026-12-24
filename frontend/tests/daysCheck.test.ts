@@ -236,9 +236,9 @@ describe("Fix's days for every week", () => {
     // Lower A and Hyrox's legs clash every week; the run is clear of both.
     running(gym(), planOf("Hyrox", "hybrid", [1], ["Stations"]), run([4]));
     expect(usualDays("Running", MON)).toBeNull();
-    expect(usualDays("Hyrox", MON)).toMatchObject({ now: [1], best: [2] });
-    // Three days for two workouts: no week is like the next.
-    running(gym({ weekdays: [0, 2, 4] }), run([1]));
+    expect(usualDays("Hyrox", MON)).toEqual({ now: [1], best: [2], workouts: 4, legs: 2 });
+    // Three days for two workouts: next week's Lower A is the day before the run, and the week after's isn't.
+    running(gym({ weekdays: [0, 2, 4] }), run([3]));
     expect(usualDays("Running", MON)).toBeNull();
   });
 });
