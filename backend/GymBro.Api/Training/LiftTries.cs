@@ -52,21 +52,38 @@ public static class TryShown
     public const string Quiet = "quiet";
 }
 
-/// <summary>An exercise as an option shows it: a week's sets with any lean in, the range and the rest.</summary>
-public sealed record TryExercise(string ExerciseId, int Sets, int? RepMin, int? RepMax, int RestSeconds);
+/// <summary>
+/// An exercise as an option shows it: an ordinary week's sets with any lean in, the sets each of the block's steps adds
+/// to them, the range and the rest.
+/// </summary>
+public sealed record TryExercise(
+    string ExerciseId, int Sets, int? RepMin, int? RepMax, int RestSeconds,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int Grow = 0);
 
 /// <summary>What an option does to one workout. <paramref name="Day"/> is its weekday this plan week, 0 Monday.</summary>
 public sealed record TryWorkout(Guid WorkoutId, string Name, int? Day, TryExercise From, TryExercise To, int MinutesFrom, int MinutesTo);
+
+/// <summary>
+/// Another exercise the option moves, as priorities worked out again over the change can: null <paramref name="From"/>
+/// when it comes in, null <paramref name="To"/> when it goes.
+/// </summary>
+public sealed record TryOther(string Name, int? Day, TryExercise? From, TryExercise? To);
 
 public sealed record TryKg(decimal From, decimal To);
 
 /// <summary>The main muscle's sets a week in the plan, before and after, against the aim.</summary>
 public sealed record TryMuscle(string Id, decimal SetsFrom, decimal SetsTo, int Low, int High);
 
-/// <summary>Reps in reserve: what the last sets had, and what the plan asks for.</summary>
-public sealed record TryEffort(decimal From, int To);
+/// <summary>
+/// Reps in reserve: what the last day's sets had, what the plan asked of them (<paramref name="Planned"/>), and what it
+/// asks in the next working week.
+/// </summary>
+public sealed record TryEffort(decimal From, int Planned, int To);
 
-/// <summary>One thing to try, as the advice page shows it. <paramref name="Position"/> is where a lighter week starts.</summary>
+/// <summary>
+/// One thing to try, as the advice page shows it. <paramref name="Position"/> is where a lighter week starts, and
+/// <paramref name="Others"/> what else in the plan it moves, null for one that leaves the exercises alone.
+/// </summary>
 public sealed record TryOption(
     string Kind,
     int Weeks,
@@ -75,7 +92,8 @@ public sealed record TryOption(
     TryMuscle? Muscle = null,
     TryEffort? Effort = null,
     string? SwapTo = null,
-    int? Position = null);
+    int? Position = null,
+    IReadOnlyList<TryOther>? Others = null);
 
 /// <summary>
 /// What a try did to one workout: the exercise before and after, and the workout with no try in it, as
@@ -117,8 +135,11 @@ public sealed record TryPlan(TrainingPlan Plan, IReadOnlyList<PlanWorkout> Worko
 /// <summary>A working set from the last day a lift was done.</summary>
 public sealed record LiftSet(decimal? Kg, int? Reps, int? Rir);
 
-/// <summary>The lift's last day, and the last weight done with the exercise it would be swapped for.</summary>
-public sealed record LiftFacts(IReadOnlyList<LiftSet> LastDay, decimal? SwapKg = null);
+/// <summary>
+/// The lift's last day, the last weight done with the exercise it would be swapped for, and the reps in reserve its plan
+/// asked for on that day, null when it wasn't done from one.
+/// </summary>
+public sealed record LiftFacts(IReadOnlyList<LiftSet> LastDay, decimal? SwapKg = null, int? PlannedRir = null);
 
 /// <summary>
 /// What you try for a stuck lift (docs/training.md → Stuck lifts): the options, what each does to the plan, and
@@ -319,7 +340,9 @@ public static class LiftTries
         }
 
         var reserve = facts.LastDay.Where(set => set.Rir is not null).Select(set => (decimal)set.Rir!.Value).ToList();
-        var effort = reserve.Count == 0 ? null : new TryEffort(Math.Round(reserve.Average(), 1, MidpointRounding.AwayFromZero), PlanRir(plan));
+        var effort = reserve.Count > 0 && facts.PlannedRir is { } planned
+            ? new TryEffort(Math.Round(reserve.Average(), 1, MidpointRounding.AwayFromZero), planned, PlanRir(plan))
+            : null;
         return new TryPlanned(new TryOption(TryKinds.Easier, tries.Weeks, [], new TryKg(top, kg), Effort: effort), plan.Workouts, TryChanges.None, kg);
     }
 
@@ -366,10 +389,39 @@ public static class LiftTries
                 : new TryChange(workout.Id, was, now, workout.Edited, Growth.Strip([workout], plan.Plan.Minutes)[0].Minutes, ByHand(workout)));
         }
 
-        return views.Count == 0 ? null : new TryPlanned(new TryOption(kind, numbers.Plateau.Tries.Weeks, views), result, new TryChanges(changes));
+        return views.Count == 0 ? null : new TryPlanned(
+            new TryOption(kind, numbers.Plateau.Tries.Weeks, views, Others: Others(plan, result, views)), result, new TryChanges(changes));
     }
 
-    private static TryExercise View(PlanExercise item) => new(item.ExerciseId, item.Base, item.RepMin, item.RepMax, item.RestSeconds);
+    /// <summary>The other exercises that aren't as they were, workout by workout.</summary>
+    private static IReadOnlyList<TryOther> Others(TryPlan plan, IReadOnlyList<PlanWorkout> result, IReadOnlyList<TryWorkout> views)
+    {
+        var others = new List<TryOther>();
+        foreach (var workout in plan.Workouts)
+        {
+            var view = views.FirstOrDefault(item => item.WorkoutId == workout.Id);
+            ILookup<string, TryExercise> Rest(PlanWorkout item) => item.Exercises.Select(View)
+                .Where(exercise => exercise.ExerciseId != view?.From.ExerciseId && exercise.ExerciseId != view?.To.ExerciseId)
+                .ToLookup(exercise => exercise.ExerciseId);
+            var before = Rest(workout);
+            var after = Rest(result.First(item => item.Id == workout.Id));
+            foreach (var id in before.Concat(after).Select(group => group.Key).Distinct())
+            {
+                for (var at = 0; at < Math.Max(before[id].Count(), after[id].Count()); at++)
+                {
+                    var (was, now) = (before[id].ElementAtOrDefault(at), after[id].ElementAtOrDefault(at));
+                    if (was != now)
+                    {
+                        others.Add(new TryOther(workout.Name, DayOf(plan, workout.Id), was, now));
+                    }
+                }
+            }
+        }
+
+        return others;
+    }
+
+    private static TryExercise View(PlanExercise item) => new(item.ExerciseId, item.Base, item.RepMin, item.RepMax, item.RestSeconds, item.Grow);
 
     /// <summary>The lift changed in each workout as a hand edit would be, and the priorities worked out again.</summary>
     private static IReadOnlyList<PlanWorkout> Apply(TryPlan plan, string exerciseId, IReadOnlyDictionary<Guid, PlanExercise> edits, ExerciseLibrary library)

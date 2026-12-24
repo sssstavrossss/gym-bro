@@ -19,15 +19,10 @@ public static class LightWeeks
     /// or a day life made lighter (<see cref="LifeCalendar.Lighter"/>). One done hard anyway is light too: leaving a day
     /// out doesn't move the line.
     /// </summary>
-    public static IReadOnlySet<DateOnly> Made(IReadOnlyList<CardLift> lifts, PlanWeekHistory history, LifeCalendar life)
-    {
-        var plans = history.Plans.ToDictionary(plan => plan.Id);
-        return history.Sessions
-            .Where(row => row.Status == WorkoutStatuses.Done && plans.TryGetValue(row.PlanId, out var plan) && PlanWeeks.InLighterWeek(plan, row))
-            .Select(row => row.Date)
+    public static IReadOnlySet<DateOnly> Made(IReadOnlyList<CardLift> lifts, PlanWeekHistory history, LifeCalendar life) =>
+        PlanWeeks.LighterDays(history)
             .Concat(lifts.SelectMany(lift => lift.Points).Select(point => point.Date).Distinct().Where(life.Lighter))
             .ToHashSet();
-    }
 
     /// <summary>
     /// The days of the weeks the log shows were light (<see cref="LightWeekSettings"/>): most lifts well under their own

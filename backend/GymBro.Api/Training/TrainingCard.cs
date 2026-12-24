@@ -12,11 +12,13 @@ public sealed record BodyWeight(decimal Kg, decimal BandKg);
 /// A lift on a day: the best set's estimated max (<see cref="Value"/>), how far off it likely is either way
 /// (<see cref="Likely"/>, kg; the possible range is twice that), and the set. For a body-weight move the load is the
 /// share of that day's trend weight (<see cref="BodyKg"/>) plus any weight added. <see cref="Light"/>: the day was light
-/// on purpose (<see cref="LightWeeks"/>), so Home's Strength line leaves it out.
+/// on purpose (<see cref="LightWeeks"/>), so Home's Strength line leaves it out. <see cref="PlanRir"/>: the reps in
+/// reserve the plan asked for that day, left out for a workout done without one.
 /// </summary>
 public sealed record LiftPoint(
     DateOnly Date, decimal Value, decimal Likely, decimal Kg, int Reps, int? Rir, decimal? BodyKg,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Light = false);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Light = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? PlanRir = null);
 
 /// <summary>An exercise's est. max on each day it was done, oldest first.</summary>
 public sealed record CardLift(string ExerciseId, bool BodyWeight, IReadOnlyList<LiftPoint> Points);

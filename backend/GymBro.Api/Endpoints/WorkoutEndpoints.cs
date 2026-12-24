@@ -803,6 +803,7 @@ public static class WorkoutEndpoints
         var phases = TrainingCard.Phases(targets.Select(row => (row.EffectiveDate, row.Kcal, row.Tdee)).ToList(), today, numbers.Card.Phases);
 
         var shown = bigThree.Concat(picked).ToHashSet();
+        var planRir = PlanWeeks.RirByDay(history);
         return Results.Ok(new
         {
             range = normalized,
@@ -813,7 +814,12 @@ public static class WorkoutEndpoints
             weeks,
             run = TrainingWeeks.Run(sessions.Select(row => row.LocalDate), today, plans, numbers, life),
             lifts = LightWeeks.Mark(lifts, LightWeeks.Days(lifts, history, life, today, numbers))
-                .Select(lift => lift with { Points = lift.Points.Where(point => point.Date >= from).ToList() })
+                .Select(lift => lift with
+                {
+                    Points = lift.Points.Where(point => point.Date >= from)
+                        .Select(point => planRir.TryGetValue(point.Date, out var rir) ? point with { PlanRir = rir } : point)
+                        .ToList(),
+                })
                 .Where(lift => lift.Points.Count > 0 || shown.Contains(lift.ExerciseId))
                 .ToList(),
             names = lifts.Select(lift => lift.ExerciseId).Concat(shown).Distinct()

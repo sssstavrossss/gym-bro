@@ -208,6 +208,22 @@ public sealed class LightWeeksTests
         new(Guid.NewGuid(), kind, from, to, mode, [], null, [], new Dictionary<Guid, int>(), answer, null);
 
     [Fact]
+    public void Each_day_has_the_reps_in_reserve_its_own_week_asked_for()
+    {
+        IEnumerable<(DateOnly, int)> Asked(params (PlanWeekPlan Plan, PlanWeekSession Done)[] done) =>
+            PlanWeeks.RirByDay(new([.. done.Select(item => item.Plan).Distinct()], [.. done.Select(item => item.Done)])).Select(day => (day.Key, day.Value)).Order();
+
+        var plan = Plan(Content(6));
+        Assert.Equal([(On(0), 3), (On(2), 2), (On(4), 1), (On(5), 4)], Asked([.. new[] { 0, 4, 8, 10 }.Select(place => (plan, Done(plan, place)))]));
+        // Taken lighter in week 3, and an extra or a skipped one asks for nothing.
+        var early = Plan(Content(6), lighterAt: [new(4)]);
+        Assert.Equal([(On(2), 4)], Asked((early, Done(early, 4)), (early, Done(early, 0, link: PlanLinks.Extra)), (early, Done(early, 2, status: WorkoutStatuses.Skipped))));
+        // Two plans' workouts in one day that ask for different ones.
+        var other = Plan(Content(6), PlanKinds.Hybrid);
+        Assert.Equal([(On(0), 3)], Asked((plan, Done(plan, 0)), (other, Done(other, 0)), (plan, Done(plan, 4)), (other, Done(other, 8) with { Date = On(2) })));
+    }
+
+    [Fact]
     public void Days_life_made_lighter_are_light()
     {
         var lifts = History([1, 1, 1]);

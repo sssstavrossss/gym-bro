@@ -69,6 +69,17 @@ public sealed class LiftTryEndpointTests(ApiFactory factory)
             sets = sets.Select((set, index) => new { exerciseId = set.Exercise, block = index, type = "working", kg = set.Kg, reps = 8, rir = 1, doneAt = Start }).ToArray(),
         }), HttpStatusCode.Created);
 
+    /// <summary>A bench set of 8 in one of the plan's workouts, at its place.</summary>
+    private static async Task Done(HttpClient client, DateOnly date, Guid workout, int place, decimal kg, int rir) =>
+        await Json(await client.PutAsJsonAsync($"/api/workouts/{Guid.NewGuid()}", new
+        {
+            date,
+            timeZone = "UTC",
+            planWorkoutId = workout,
+            sequencePosition = place,
+            sets = new[] { new { exerciseId = Bench, block = 0, type = "working", kg, reps = 8, rir, doneAt = Start } },
+        }), HttpStatusCode.Created);
+
     private static async Task<JsonElement> All(HttpClient client) => await client.GetFromJsonAsync<JsonElement>("/api/plan");
 
     private static async Task<JsonElement> Plan(HttpClient client) => (await All(client)).GetProperty("plan");
@@ -122,6 +133,7 @@ public sealed class LiftTryEndpointTests(ApiFactory factory)
         var confirmed = await Answer(client, "sets");
         Assert.All(Firsts(confirmed), first => Assert.Equal((Bench, 4, 8), first));
         var shown = Assert.Single(confirmed.GetProperty("tries").EnumerateArray());
+        Assert.Equal(plan, shown.GetProperty("planId").GetGuid());
         Assert.Equal((Bench, "sets", "trying", 4), (shown.GetProperty("exerciseId").GetString(), shown.GetProperty("kind").GetString(), shown.GetProperty("state").GetString(), shown.GetProperty("sets").GetInt32()));
         Assert.Equal((Today, Today.AddDays(28)), (shown.GetProperty("from").Deserialize<DateOnly>(), shown.GetProperty("until").Deserialize<DateOnly>()));
         Assert.Equal("try", (await Reasons(client, plan))[^1]);
@@ -321,6 +333,11 @@ public sealed class LiftTryEndpointTests(ApiFactory factory)
         var next = taken.GetProperty("plan").GetProperty("lighterFrom").GetInt32();
         Assert.Equal([("lighter", "trying")], Tries(taken));
 
+        // Another option is read with the lighter week taken back, as Confirm would.
+        async Task<JsonValueKind> LighterFrom() =>
+            (await client.GetFromJsonAsync<JsonElement>($"/api/plan/tries/{Bench}?reading=slip")).GetProperty("lighterFrom").ValueKind;
+        Assert.Equal(JsonValueKind.Null, await LighterFrom());
+
         var undone = await Undo(client, "lighter");
         Assert.Equal(JsonValueKind.Null, undone.GetProperty("plan").GetProperty("lighterFrom").ValueKind);
 
@@ -329,6 +346,7 @@ public sealed class LiftTryEndpointTests(ApiFactory factory)
         await Json(await client.PutAsJsonAsync($"/api/workouts/{Guid.NewGuid()}", new { date = Today, timeZone = "UTC", status = "done", planWorkoutId = workout, sequencePosition = next }), HttpStatusCode.Created);
         await Error(client.DeleteAsync($"/api/plan/tries/{Bench}?answer=lighter"), HttpStatusCode.Conflict);
         Assert.Equal(next, (await Plan(client)).GetProperty("lighterFrom").GetInt32());
+        Assert.Equal(JsonValueKind.Number, await LighterFrom());
     }
 
     [Fact]
@@ -362,6 +380,52 @@ public sealed class LiftTryEndpointTests(ApiFactory factory)
         factory.Clock.UtcNow = Start.AddDays(1);
         await Log(client, Today.AddDays(1), (Bench, 62.5m));
         Assert.Equal(JsonValueKind.Null, (await Previous()).GetProperty("start").ValueKind);
+    }
+
+    [Fact]
+    public async Task A_lighter_week_first_doesnt_use_up_a_trys_weight()
+    {
+        var (client, _, _) = await Someone("try-start-lighter");
+        async Task<JsonValueKind> Starts() =>
+            (await client.GetFromJsonAsync<JsonElement>($"/api/workouts/previous?exercise={Bench}")).GetProperty("exercises").GetProperty(Bench).GetProperty("start").ValueKind;
+
+        await Json(await client.PutAsJsonAsync("/api/plan/lighter", new { position = 0 }));
+        factory.Clock.UtcNow = Start.AddHours(1);
+        await Answer(client, "easier");
+        var workouts = Workouts(await Plan(client)).Select(item => item.GetProperty("id").GetGuid()).ToList();
+        for (var place = 0; place < 3; place++)
+        {
+            Assert.Equal(JsonValueKind.Object, await Starts());
+            factory.Clock.UtcNow = Start.AddDays(place + 1);
+            await Done(client, Today.AddDays(place + 1), workouts[place % workouts.Count], place, 62.5m, 3);
+        }
+
+        // The third is the first after the lighter week.
+        Assert.Equal(JsonValueKind.Null, await Starts());
+    }
+
+    [Fact]
+    public async Task Effort_is_held_against_the_week_the_last_day_was_in()
+    {
+        var (client, _, _) = await Someone("try-effort");
+        async Task<JsonElement> Effort() =>
+            (await client.GetFromJsonAsync<JsonElement>($"/api/plan/tries/{Bench}?reading=slip")).GetProperty("options")[0].GetProperty("effort");
+        async Task<int?[]> Asked() =>
+        [
+            .. (await client.GetFromJsonAsync<JsonElement>("/api/workouts/numbers?range=30d")).GetProperty("lifts").EnumerateArray()
+                .Single(lift => lift.GetProperty("exerciseId").GetString() == Bench).GetProperty("points").EnumerateArray()
+                .Select(point => point.TryGetProperty("planRir", out var rir) ? rir.GetInt32() : (int?)null),
+        ];
+
+        // Yesterday's workout wasn't from the plan.
+        Assert.Equal(JsonValueKind.Null, (await Effort()).ValueKind);
+        Assert.Equal([null], await Asked());
+
+        // The block's fifth week asks for 1 left; the sixth is lighter, so the next working week is a new block's first.
+        await Done(client, Today, Workouts(await Plan(client))[0].GetProperty("id").GetGuid(), 8, 70, 1);
+        var effort = await Effort();
+        Assert.Equal((1m, 1), (effort.GetProperty("from").GetDecimal(), effort.GetProperty("planned").GetInt32()));
+        Assert.Equal([null, 1], await Asked());
     }
 
     [Fact]
@@ -435,6 +499,19 @@ public sealed class LiftTryEndpointTests(ApiFactory factory)
     }
 
     [Fact]
+    public async Task A_phone_a_time_zone_away_can_still_confirm()
+    {
+        var (client, _, _) = await Someone("try-zones");
+        async Task<DateOnly> From(DateOnly from) =>
+            (await Json(await client.PutAsJsonAsync($"/api/plan/tries/{Bench}", new { answer = "sets", from }))).GetProperty("tries")[0].GetProperty("from").Deserialize<DateOnly>();
+
+        // Its yesterday is the account's today, and its last day one past the account's.
+        Assert.Equal(Today, await From(Today.AddDays(-1)));
+        await Undo(client, "sets");
+        Assert.Equal(Today.AddDays(22), await From(Today.AddDays(22)));
+    }
+
+    [Fact]
     public async Task What_is_not_on_offer_is_refused()
     {
         var (client, _, _) = await Someone("try-refused");
@@ -444,8 +521,8 @@ public sealed class LiftTryEndpointTests(ApiFactory factory)
         await Error(client.PutAsJsonAsync("/api/plan/tries/no-such-lift", new { answer = "sets" }), HttpStatusCode.NotFound);
         await Error(client.GetAsync($"/api/plan/tries/{Bench}?reading=up"));
         await Error(client.PutAsJsonAsync($"/api/plan/tries/{Bench}", new { answer = "more" }));
-        await Error(client.PutAsJsonAsync($"/api/plan/tries/{Bench}", new { answer = "sets", from = Today.AddDays(-1) }));
-        await Error(client.PutAsJsonAsync($"/api/plan/tries/{Bench}", new { answer = "sets", from = Today.AddDays(22) }));
+        await Error(client.PutAsJsonAsync($"/api/plan/tries/{Bench}", new { answer = "sets", from = Today.AddDays(-2) }));
+        await Error(client.PutAsJsonAsync($"/api/plan/tries/{Bench}", new { answer = "sets", from = Today.AddDays(23) }));
         // Easier sets are for a slipping lift.
         await Error(client.PutAsJsonAsync($"/api/plan/tries/{Bench}", new { answer = "easier", reading = "flat" }));
         await Error(client.PutAsJsonAsync($"/api/plan/tries/{Bench}", new { answer = "back" }));

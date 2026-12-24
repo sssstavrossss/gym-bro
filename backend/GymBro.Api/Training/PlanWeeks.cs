@@ -233,6 +233,45 @@ public static class PlanWeeks
         return Lighter(plan, position, PlaceOf(plan, position, session.Block, session.Week, shape), shape);
     }
 
+    /// <summary>The days with a workout done in its plan's lighter week (<see cref="InLighterWeek"/>).</summary>
+    public static IReadOnlySet<DateOnly> LighterDays(PlanWeekHistory history)
+    {
+        var plans = history.Plans.ToDictionary(plan => plan.Id);
+        return history.Sessions
+            .Where(row => row.Status == WorkoutStatuses.Done && plans.TryGetValue(row.PlanId, out var plan) && InLighterWeek(plan, row))
+            .Select(row => row.Date)
+            .ToHashSet();
+    }
+
+    /// <summary>
+    /// The reps in reserve the plan asked for on each day it was trained (<see cref="BlockReview.WeekRir"/>), from the
+    /// version each workout was done from. A day whose plans asked for different ones has none, nor has an extra.
+    /// </summary>
+    public static IReadOnlyDictionary<DateOnly, int> RirByDay(PlanWeekHistory history)
+    {
+        var plans = history.Plans.ToDictionary(plan => plan.Id);
+        return history.Sessions
+            .Where(row => row.Status == WorkoutStatuses.Done && plans.ContainsKey(row.PlanId))
+            .Select(row => (row.Date, Rir: RirOf(plans[row.PlanId], row)))
+            .Where(row => row.Rir is not null)
+            .GroupBy(row => row.Date, row => row.Rir!.Value)
+            .Where(day => day.Distinct().Count() == 1)
+            .ToDictionary(day => day.Key, day => day.First());
+    }
+
+    private static int? RirOf(PlanWeekPlan plan, PlanWeekSession session)
+    {
+        if (session.Link == PlanLinks.Extra || session.Position is not { } position || PlanKinds.Scratch(plan.Kind))
+        {
+            return null;
+        }
+
+        var shape = VersionContent(plan, session.Version) ?? ContentAt(plan, session.Date).Content;
+        var at = PlaceOf(plan, position, session.Block, session.Week, shape);
+        var lighter = Lighter(plan, position, at, shape);
+        return BlockReview.WeekRir(lighter ? shape.BlockWeeks : at.Week, shape.BlockWeeks, shape.EaseIn && at.Block == 1, lighter || shape.LighterWeek);
+    }
+
     /// <summary>The seconds a workout counts: start to end when it has both, else its ticked-off timed sets'.</summary>
     public static int SecondsOf(DateTimeOffset? started, DateTimeOffset? ended, int setSeconds) =>
         started is { } from && ended is { } to && to > from ? (int)(to - from).TotalSeconds : setSeconds;
