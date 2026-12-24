@@ -34,7 +34,7 @@ import {
 } from "../lib/trainingCard";
 import { NUMBERS, weekStart } from "../lib/trainingNumbers";
 import {
-  change, countedLifts, firstValue, gainText, groupWeights, heatOf, lastTrained, liftBests, liftGone, liftRows, liftWeights, muscleGrid, muscleShares, percentFrom,
+  change, countedLifts, gainSince, gainText, groupWeights, heatOf, lastTrained, liftBests, liftGone, liftRows, liftWeights, muscleGrid, muscleShares,
   PHASE_NAMES, phaseRow, phaseRuns, readFrom, shownWeek, strengthLines, strengthSummary, TILE_LABELS, tileBars, toneOf, usualWeeks, weekPeriod, weekTiles,
   windowChange,
   type Tile, type Tone,
@@ -136,7 +136,8 @@ watch(pages, async (next) => {
 });
 
 let requestId = 0;
-async function load() {
+/** `quiet` keeps an error to itself, for a reload the person didn't ask of this card: the numbers it has stay. */
+async function load(quiet = false) {
   const id = ++requestId;
   failed.value = false;
   try {
@@ -150,7 +151,7 @@ async function load() {
   } catch (error) {
     if (id !== requestId) return;
     failed.value = data.value == null;
-    if (error instanceof ApiError) toastError(error.message);
+    if (!quiet && error instanceof ApiError) toastError(error.message);
   }
 }
 onMounted(() => {
@@ -167,7 +168,7 @@ watch(() => workoutHistory.rows, () => {
 // Food logged, edited or deleted moves a week's protein, on a card that shows it or could now; the dates, the muscle
 // and the tile are the card's own, so they stay.
 onLogChange((dates) => {
-  if (!data.value || (data.value.earliest != null && (hasProtein(data.value.weeks) || dates.some((date) => date <= today.value)))) void load();
+  if (!data.value || (data.value.earliest != null && (hasProtein(data.value.weeks) || dates.some((date) => date <= today.value)))) void load(true);
 });
 watch(() => `${profile.weight?.latestDate ?? ""}:${profile.weight?.trendKg ?? ""}:${profile.targets?.effectiveDate ?? ""}:${profile.targets?.kcal ?? ""}`, () => { void load(); });
 
@@ -270,13 +271,11 @@ const groups = computed(() => {
 });
 const diet = computed(() => phaseRow(allStrength.value, data.value?.phases ?? [], counted.value.length));
 const lifts = computed(() => (picked.value ? liftRows(weights.value, raw.value, bests.value, names.value, today.value) : []));
-/** The chart draws the change since the first value in the dates, so it reads as the big number does. */
-const base = computed(() => firstValue(strength.value)?.value ?? null);
-const gainOf = (value: number) => (base.value ? percentFrom(base.value, value) : 0);
-const drawn = computed(() => strength.value.map((day) => ({ ...day, value: day.value == null ? null : gainOf(day.value) })));
+const gainOf = computed(() => gainSince(strength.value, rawEdges.value.before));
+const drawn = computed(() => strength.value.map((day) => ({ ...day, value: day.value == null ? null : gainOf.value(day.value) })));
 const strengthEdges = computed((): Edges => {
   const { before, after } = rawEdges.value;
-  return { before: before && { ...before, value: gainOf(before.value) }, after: after && { ...after, value: gainOf(after.value) } };
+  return { before: before && { ...before, value: gainOf.value(before.value) }, after: after && { ...after, value: gainOf.value(after.value) } };
 });
 const pctText = (value: number) => gainText(value, lifted.value);
 /** A y label: "+5%", "0%", "−2.5%". */
@@ -397,7 +396,7 @@ const { held, readout, chartRef, end: endHold } = useChartHold(
     if (kind === "strength") {
       const value = strength.value[index]?.value;
       const grams = proteinByStart.value.get(weekStart(day.date))?.grams;
-      const said = [dayMonth(day.date), value == null ? "no workout" : change(gainOf(value)), grams == null ? "" : `protein ${grams} g`];
+      const said = [dayMonth(day.date), value == null ? "no workout" : change(gainOf.value(value)), grams == null ? "" : `protein ${grams} g`];
       return { date: day.date, text: said.filter(Boolean).join(" · ") };
     }
     if (tile.value === "protein") {

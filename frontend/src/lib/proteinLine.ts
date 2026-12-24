@@ -15,16 +15,16 @@ const folded = (folds: readonly Fold[], index: number) => folds.some((fold) => i
 
 /**
  * A point for each week with an average: at the week's middle, or at the edge of the history for the first and newest
- * one. `history` is every day on the chart, oldest first, and `from` the window's first day in it.
+ * one. Last week's stays the newest, out to today, until this week has a day that counts. `history` is every day on the chart, oldest first, and `from` the window's first day in it.
  */
 export function weekPoints(history: readonly string[], from: number, folds: readonly Fold[], weeks: readonly LineWeek[]): WeekPoint[] {
   const place = new Map(history.map((date, index) => [date, index - from]));
   const newest = history.at(-1) ?? "";
   const known = weeks.filter((week): week is LineWeek & { grams: number } => week.grams != null);
   return known.flatMap((week, at) => {
-    const days = Array.from({ length: 7 }, (_, day) => place.get(addDays(week.start, day)))
+    const [oldest, last] = [at === 0, at === known.length - 1 && addDays(week.start, 13) >= newest];
+    const days = Array.from({ length: last ? 14 : 7 }, (_, day) => place.get(addDays(week.start, day)))
       .filter((index): index is number => index != null && !folded(folds, index));
-    const [oldest, last] = [at === 0, addDays(week.start, 6) >= newest];
     if (!days.length || (days.length < MOST_OF_A_WEEK && !oldest && !last)) return [];
     const index = oldest ? days[0] : last ? days[days.length - 1] : (days[0] + days[days.length - 1]) / 2;
     return [{ date: week.start, index, grams: week.grams }];

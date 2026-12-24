@@ -4,7 +4,7 @@ import { addDays } from "../src/lib/dates";
 import { cardDays, type CardDay } from "../src/lib/trainingCard";
 import { NUMBERS } from "../src/lib/trainingNumbers";
 import {
-  countedLifts, groupWeights, heatOf, lastTrained, liftBests, liftGone, liftRows, liftWeights, muscleGrid, muscleShares, phaseRow, phaseRuns, readFrom, rowName,
+  countedLifts, gainSince, groupWeights, heatOf, lastTrained, liftBests, liftGone, liftRows, liftWeights, muscleGrid, muscleShares, phaseRow, phaseRuns, readFrom, rowName,
   strengthLines, strengthSeries, strengthSummary, tileBars, tileValue, toneOf, usualWeeks, weekPeriod, weekTiles, windowChange,
 } from "../src/lib/trainingPages";
 
@@ -48,6 +48,14 @@ describe("Strength", () => {
     expect(liftWeights("triceps", ["bench", "press"], MUSCLES)).toEqual({ bench: NUMBERS.card.strength.helping, press: NUMBERS.card.strength.helping });
     // A group takes each lift at its most: the press is a main shoulder lift.
     expect(groupWeights(["chest", "shoulders", "triceps"], ["bench", "press"], MUSCLES)).toEqual({ bench: 1, press: 1 });
+  });
+
+  it("reads the chart as the change since the first value in the dates, or since the one before when they have none", () => {
+    expect(gainSince(full)(100)).toBeCloseTo(10, 1);
+    expect(gainSince(full, { value: 50 })(90.91)).toBe(0);
+    // The line only passes through these dates, from 80 to 100: a rise, not a level line.
+    const none = [{ date: "2026-11-03", value: null }];
+    expect([80, 100].map(gainSince(none, { value: 80 }))).toEqual([0, 25]);
   });
 
   it("weighs an isolation lift less for all muscles, but fully for its own", () => {
