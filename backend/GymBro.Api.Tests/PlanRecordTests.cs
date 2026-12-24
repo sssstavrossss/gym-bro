@@ -500,6 +500,67 @@ public sealed class PlanRecordEndpointTests(ApiFactory factory)
         Assert.Equal((2, 1), Stamp(await Done(client, Today.AddDays(30), ids[0], 0)));
     }
 
+    /// <summary>The lighter weeks in the plan's history: each one's place, and the block and week it's in.</summary>
+    private static async Task<List<(int? Position, int? Block, int? Week)>> LighterWeeks(HttpClient client, Guid planId)
+    {
+        static int? Number(JsonElement item, string name) => item.TryGetProperty(name, out var value) ? value.GetInt32() : null;
+        return
+        [
+            .. (await History(client, planId)).GetProperty("events").EnumerateArray()
+                .Where(item => item.GetProperty("kind").GetString() == "lighter")
+                .Select(item => (Number(item, "position"), Number(item, "block"), Number(item, "week"))),
+        ];
+    }
+
+    [Fact]
+    public async Task Each_lighter_week_names_the_block_it_was_in_also_when_the_split_changes_the_same_day()
+    {
+        var (client, planId, ids) = await AfterAnEarlyLighterWeek("plan-record-lighter-named");
+        Assert.Equal(HttpStatusCode.OK, (await client.PutAsJsonAsync("/api/plan/lighter", new { position = 20 })).StatusCode);
+        await Done(client, Today.AddDays(40), ids[0], 20);
+
+        factory.Clock.UtcNow = factory.Clock.UtcNow.AddMinutes(1);
+        ids = Ids(await Saved(client, DaysAWeek(4)));
+        factory.Clock.UtcNow = factory.Clock.UtcNow.AddMinutes(1);
+        await Places(client, ids, 0, 4);
+        Assert.Equal(HttpStatusCode.OK, (await client.PutAsJsonAsync("/api/plan/lighter", new { position = 4 })).StatusCode);
+
+        Assert.Equal([(8, 1, 3), (20, 2, 3), (4, 3, 2)], await LighterWeeks(client, planId));
+    }
+
+    [Theory]
+    [InlineData("split")]
+    [InlineData("again")]
+    [InlineData("end")]
+    public async Task A_lighter_week_that_never_began_leaves_the_history(string how)
+    {
+        factory.Clock.UtcNow = Start;
+        var client = factory.AsUser(TestData.NewUser("plan-record-left-" + how));
+        var made = await Saved(client, Answers());
+        var planId = made.GetProperty("id").GetGuid();
+        factory.Clock.UtcNow = Start.AddDays(60);
+        await Places(client, Ids(made), 0, 6);
+        Assert.Equal(HttpStatusCode.OK, (await client.PutAsJsonAsync("/api/plan/lighter", new { position = 6 })).StatusCode);
+        Assert.Equal([(6, 1, 2)], await LighterWeeks(client, planId));
+
+        factory.Clock.UtcNow = factory.Clock.UtcNow.AddMinutes(1);
+        var left = how switch
+        {
+            "split" => await client.PutAsJsonAsync("/api/plan", DaysAWeek(4)),
+            "again" => await client.PutAsJsonAsync("/api/plan/return", new { choice = "again" }),
+            _ => await client.DeleteAsync("/api/plan"),
+        };
+        Assert.True(left.IsSuccessStatusCode);
+        Assert.Empty(await LighterWeeks(client, planId));
+
+        if (how == "again")
+        {
+            // Changed, the plan goes on where it was, with its lighter week next.
+            Assert.Equal(HttpStatusCode.OK, (await client.DeleteAsync("/api/plan/return")).StatusCode);
+            Assert.Equal([(6, 1, 2)], await LighterWeeks(client, planId));
+        }
+    }
+
     [Fact]
     public async Task Someone_elses_plans_arent_there()
     {

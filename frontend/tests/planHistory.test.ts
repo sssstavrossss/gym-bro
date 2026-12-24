@@ -130,20 +130,11 @@ describe("historyRows", () => {
     ]);
   });
 
-  it("places each lighter week by the ones before it in the same sequence", () => {
-    // Taken at 8 and at 20, then the block started again (new workout ids) and another at 4.
-    const again = content({ easeIn: true, blocksBefore: 3, workouts: [workout("ua2", "Upper A", ["bench"]), workout("la2", "Lower A", ["squat"])] });
-    const lighter = (on: string, position: number) => ({ kind: "lighter", on, position, detail: null });
-    const rows = historyRows(history({
-      versions: [
-        { number: 1, fromDate: "2026-11-02", fromPosition: 0, reason: "started", workoutId: null, content: content() },
-        { number: 2, fromDate: "2027-01-18", fromPosition: 0, reason: "return", workoutId: null, content: again },
-      ],
-      events: [lighter("2026-11-16", 8), lighter("2026-12-07", 20), lighter("2027-01-25", 4)],
-    }), { nameOf });
+  it("names the block and week a lighter week was in", () => {
+    const lighter = (on: string, position: number, at: { block?: number; week?: number } = {}) => ({ kind: "lighter", on, position, detail: null, ...at });
+    const rows = historyRows(history({ events: [lighter("2026-11-16", 8, { block: 1, week: 3 }), lighter("2026-12-07", 20)] }), { nameOf });
     expect(rows.filter((row) => row.icon === "feather").map((row) => row.line)).toEqual([
-      "In block 4, week 2: a new block after it",
-      "In block 2, week 3: a new block after it",
+      "A new block after it",
       "In block 1, week 3: a new block after it",
     ]);
   });
@@ -157,7 +148,7 @@ describe("historyRows", () => {
         { number: 2, fromDate: "2026-11-16", fromPosition: 8, reason: "answers", workoutId: null, content: v2 },
         { number: 3, fromDate: "2026-11-23", fromPosition: 12, reason: "workout", workoutId: "la", content: v3 },
       ],
-      events: [{ kind: "lighter", on: "2026-11-30", position: 18, detail: null }],
+      events: [{ kind: "lighter", on: "2026-11-30", position: 18, detail: null, block: 1, week: 5 }],
       blocks: [
         { block: 1, from: "2026-11-02", to: "2026-12-04", done: 19, skipped: 1 },
         { block: 2, from: "2026-12-07", to: "2026-12-09", done: 2, skipped: 0 },
@@ -178,7 +169,6 @@ describe("historyRows", () => {
     ]);
     expect(rows[0]).toMatchObject({ now: true, date: "Now", line: "Upper B next" });
     expect(rows[1].well).toBe("Block 1 · 2 Nov – 4 Dec · 19 done, 1 skipped");
-    // 18 workouts in at 4 a week: block 1, week 5.
     expect(rows[2].line).toBe("In block 1, week 5: a new block after it");
     expect(rows[3]).toMatchObject({ line: "+ Split Squat · − Romanian Deadlift", version: 3, used: "1 workout with it" });
     expect(rows[4]).toMatchObject({ line: "45 → 60 min", version: 2, used: "No workouts with it" });

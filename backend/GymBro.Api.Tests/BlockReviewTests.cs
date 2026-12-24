@@ -507,11 +507,13 @@ public sealed class BlockReviewEndpointTests(ApiFactory factory)
         await OverAfter(client, made.GetProperty("id").GetGuid(), workouts, 6, 10);
     }
 
-    [Fact]
-    public async Task A_block_left_for_Start_the_block_again_is_judged_on_its_own_weeks()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_block_left_for_Start_the_block_again_is_judged_on_its_own_weeks(bool lighterNext)
     {
         factory.Clock.UtcNow = new DateTimeOffset(Monday.ToDateTime(new TimeOnly(8, 0)), TimeSpan.Zero);
-        var client = factory.AsUser(TestData.NewUser("block-review-again"));
+        var client = factory.AsUser(TestData.NewUser($"block-review-again-{lighterNext}"));
         var made = await (await client.PutAsJsonAsync("/api/plan", Answers())).Content.ReadFromJsonAsync<JsonElement>();
         var id = made.GetProperty("id").GetGuid();
         var workouts = made.GetProperty("workouts").EnumerateArray().ToList();
@@ -524,6 +526,13 @@ public sealed class BlockReviewEndpointTests(ApiFactory factory)
         }
 
         factory.Clock.UtcNow = factory.Clock.UtcNow.AddDays(28);
+        if (lighterNext)
+        {
+            // Asked for, but the block starts again before its first workout.
+            Assert.True((await client.PutAsJsonAsync("/api/plan/lighter", new { position = 12 })).IsSuccessStatusCode);
+            factory.Clock.UtcNow = factory.Clock.UtcNow.AddMinutes(1);
+        }
+
         var again = await (await client.PutAsJsonAsync("/api/plan/return", new { choice = "again" })).Content.ReadFromJsonAsync<JsonElement>();
 
         // The block left is over, half done and judged on the three weeks it had. Up next doesn't ask about it.
