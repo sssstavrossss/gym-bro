@@ -457,6 +457,10 @@ public sealed class LifeCalendar(IEnumerable<LifeEntry> events)
     /// </summary>
     public bool Quiet(DateOnly day, bool runs) => Races.Quiet(RaceDays, day, runs);
 
+    /// <summary>Workouts are lighter on this day: Not 100% training lighter, or a race's week before it (<see cref="RaceWindow.InWeek"/>).</summary>
+    public bool Lighter(DateOnly day) =>
+        Events.Any(entry => entry.Kind == LifeKinds.Sick && entry.Mode == LifeModes.Lighter && entry.Covers(day)) || RaceDays.Any(race => race.InWeek(day));
+
     /// <summary>The days <paramref name="planId"/> keeps in the week from <paramref name="weekStart"/>, when Busy with fewer days falls in it.</summary>
     public int? BusyDays(Guid? planId, DateOnly weekStart)
     {

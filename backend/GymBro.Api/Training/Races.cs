@@ -75,6 +75,9 @@ public sealed record RaceWindow(
         return kind is PlanKinds.Gym or PlanKinds.Hybrid && NoLegsFrom <= day && day <= EasyTo;
     }
 
+    /// <summary>In race week, before the race: lifting is lighter. A race nested in another's days has none, nor one not raced.</summary>
+    public bool InWeek(DateOnly day) => !Nested && !Skipped && WeekFrom <= day && day < Day;
+
     /// <summary>
     /// Days a review leaves out (Race day): for lifting, race week to the easy days' end, so its fewer sets and the
     /// legs left out don't read as missed; for runs, the taper to the easy days' end, so the shorter and easy runs
@@ -133,7 +136,7 @@ public static class Races
     public static bool LighterEarly(DateOnly date, int position, int perWeek, int blockWeeks, bool lighterWeek, int? lighterFrom, IReadOnlyList<RaceWindow> races, RaceSettings settings)
     {
         if (!lighterWeek || blockWeeks < 2
-            || !races.Any(race => !race.Nested && !race.Skipped && race.WeekFrom <= date && date < race.Day))
+            || !races.Any(race => race.InWeek(date)))
         {
             return false;
         }
