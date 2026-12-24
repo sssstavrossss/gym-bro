@@ -337,6 +337,17 @@ export interface TrainingNumbers {
     /** A pair drifts when its smaller side is under this share of the bigger. */
     pairWithin: number;
   };
+  /** Stuck lifts (lib/plateau.ts; docs/training.md → Stuck lifts). */
+  plateau: {
+    /** The weeks of training the line is held against; light weeks come on top. */
+    weeks: number;
+    /** A line that rose by less than this share over them hasn't risen. */
+    rise: number;
+    /** This many reads in a row, a week apart, must say so. */
+    reads: number;
+    /** With fewer workouts than this in those weeks it's too early to say. */
+    workouts: number;
+  };
   /** Race day (lib/race.ts; docs/training.md → Plans side by side → Race day). */
   race: {
     /** By type: its distance (null for none), the taper's days, the days before with no heavy legs, the easy days after. */
