@@ -204,7 +204,7 @@ public static class PlanWeeks
         for (var place = 1; place <= days.Count - taken.Count && content.Workouts.Count > 0; place++)
         {
             var position = last + place;
-            planned += PlannedAt(content.Workouts[position % content.Workouts.Count], position, null, null, content);
+            planned += PlannedAt(PlanRecord.WorkoutAt(content.Workouts, position, content.TurnShift), position, null, null, content);
         }
 
         var counted = done.Concat(extras).ToList();

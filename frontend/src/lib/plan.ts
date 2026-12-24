@@ -128,6 +128,8 @@ export interface Plan {
   blocksBefore?: number;
   /** The days a week it had before these, and until which place in the sequence, in order. */
   pastDays?: PastDays[];
+  /** How far on in `workouts` its turn is from its places (`workoutAt`), once an edit added, dropped or moved some. */
+  turnShift?: number;
   lifts?: LiftTrend;
   /** Back after a break (docs/training.md → Long breaks): set while there's one, with the answer once given. */
   back?: PlanBack | null;
@@ -672,13 +674,17 @@ export function blockAt(position: number, plan: BlockShape): { block: number; we
 /** A block the plan eases into (Ease in): its first since it began, or started again. */
 export const easesIn = (plan: Pick<Plan, "easeIn"> & BlockShape, block: number) => plan.easeIn && block === (plan.blocksBefore ?? 0) + 1;
 
+/** The workout at `position` of a plan's sequence: its workouts take turns (server `PlanRecord.WorkoutAt`). */
+export const workoutAt = <T>(plan: { workouts: readonly T[]; turnShift?: number }, position: number): T =>
+  plan.workouts[(position + (plan.turnShift ?? 0)) % plan.workouts.length];
+
 /**
  * The next workout: the one after the latest done or skipped, counting the finished ones still waiting to
  * send. A week of the block is as many plan workouts as days a week, so a missed day doesn't move it on.
  * With the lighter week off, the block's last week works like the others; Go lighter puts one in early.
  */
 export function upNext(
-  plan: Pick<Plan, "workouts" | "weekdays" | "blockWeeks" | "easeIn" | "lastPosition"> & Partial<Pick<Plan, "lighterWeek" | "lighterPlaces" | "blocksBefore" | "pastDays" | "stepWeeks">>,
+  plan: Pick<Plan, "workouts" | "weekdays" | "blockWeeks" | "easeIn" | "lastPosition"> & Partial<Pick<Plan, "lighterWeek" | "lighterPlaces" | "blocksBefore" | "pastDays" | "turnShift" | "stepWeeks">>,
   waiting: readonly { workoutId: string; position: number }[] = [],
 ): UpNext | null {
   if (!plan.workouts.length) return null;
@@ -691,7 +697,7 @@ export function upNext(
   const lighter = early || (lighterWeek && week === blockWeeks);
   const easing = easesIn(plan, block);
   return {
-    workout: plan.workouts[position % plan.workouts.length],
+    workout: workoutAt(plan, position),
     position,
     block,
     week,
@@ -834,7 +840,7 @@ export function weekdayOf(date: string): number {
  * the projection, never the sequence.
  */
 export function projectDays(
-  plan: { workouts: readonly PlanWorkout[]; weekdays: readonly number[] },
+  plan: { workouts: readonly PlanWorkout[]; weekdays: readonly number[]; turnShift?: number },
   next: Pick<UpNext, "position"> & Partial<Pick<UpNext, "head">>,
   today: string,
   doneToday: boolean,
@@ -857,7 +863,7 @@ export function projectDays(
   let position = next.head ?? next.position;
   for (let guard = 0; taken.length < count && guard < 7 * (count + 1) + 400; guard++, date = addDays(date, 1)) {
     if (!trains(date)) continue;
-    const workout = plan.workouts[(week.swaps[position] ?? position) % plan.workouts.length];
+    const workout = workoutAt(plan, week.swaps[position] ?? position);
     const skipped = skip(date, taken, workout);
     if (skipped === true) continue;
     const from = movedTo(date)?.from;

@@ -654,12 +654,11 @@ public static class LiftTries
     /// <summary>The weekday the workout falls on in the plan week the next one is in, or null.</summary>
     private static int? DayOf(TryPlan plan, Guid workoutId)
     {
-        var count = plan.Workouts.Count;
         var days = plan.Plan.Weekdays.Distinct().Order().ToList();
         var start = plan.NextPosition / Math.Max(1, days.Count) * days.Count;
         for (var at = 0; at < days.Count; at++)
         {
-            if (plan.Workouts[(start + at) % count].Id == workoutId)
+            if (PlanRecord.WorkoutAt(plan.Workouts, start + at, plan.Plan.TurnShift).Id == workoutId)
             {
                 return days[at];
             }

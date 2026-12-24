@@ -4,7 +4,7 @@ import { computed } from "vue";
 import { acrossNext } from "../lib/across";
 import { addDays, diffDays, todayInZone } from "../lib/dates";
 import { skipDay, waitsOn } from "../lib/life";
-import { doneThisWeek, kindOfPlan, planName, projectDays, upNext, weekdayOf, type Plan, type PlannedDay, type PlanWorkout, type UpNext } from "../lib/plan";
+import { doneThisWeek, kindOfPlan, planName, projectDays, upNext, weekdayOf, workoutAt, type Plan, type PlannedDay, type PlanWorkout, type UpNext } from "../lib/plan";
 import { listed } from "../lib/priorities";
 import { passedOut, raceNext, raceSkip, raceWindows, type RacePlan, type RaceWindow } from "../lib/race";
 import { weeksNow } from "../lib/runWeeks";
@@ -34,7 +34,7 @@ export function planNext(current: Plan, waiting: readonly { workoutId: string; p
   const first = upNext(current, waiting);
   if (!first) return null;
   const { next: placed, on } = racePlace(current, first, today);
-  const next = swapNext(placed, current.workouts, weekOf(current.id, today));
+  const next = swapNext(placed, current, weekOf(current.id, today));
   const across = acrossNext(next, current.across, current.minutes, acrossWith(current));
   return across ? raceShaped(across, current, on) : null;
 }
@@ -98,7 +98,7 @@ function racePlace(current: Plan, first: UpNext, today: string): { next: UpNext;
   const from = last ? addDays(last, 1) : current.startDate;
   const near = races.value.filter((race) => addDays(race.easyTo, NUMBERS.race.backDays) >= (from < today ? from : today));
   if (!near.length) return { next: first, on: null };
-  const head = passedOut({ kind: kindOfPlan(current), weekdays: current.weekdays, workouts: current.workouts }, first.position, from, today, near, loadOf(current), (day) => !!waitsOn(life.events, day));
+  const head = passedOut({ ...current, kind: kindOfPlan(current) }, first.position, from, today, near, loadOf(current), (day) => !!waitsOn(life.events, day));
   const doneToday = rows.some((row) => row.date === today);
   const day = projectDays(current, { position: head }, today, doneToday, 1, planSkip(current, today), weekOf(current.id, today))[0] ?? null;
   const position = day?.position ?? head;
@@ -145,7 +145,7 @@ export function sidePlans(today: string): SidePlan[] {
     ], today);
     return [{
       id: current.id, name: planName(current), kind: kindOfPlan(current), weekdays: current.weekdays, workouts: current.workouts,
-      loads: current.loads ?? {}, position: next.head ?? next.position, doneToday, skip: planSkip(current, today, weekDone), done,
+      turnShift: current.turnShift, loads: current.loads ?? {}, position: next.head ?? next.position, doneToday, skip: planSkip(current, today, weekDone), done,
     }];
   });
 }
@@ -169,9 +169,8 @@ export function daysCheck(planId: string, days: readonly number[], workouts: rea
   const others = plans.filter((each) => each.id !== planId);
   const sorted = [...new Set(days)].sort((a, b) => a - b);
   if (!mine || !others.length || !sorted.length || !workouts.length) return null;
-  const n = workouts.length;
-  const start = (Math.floor(mine.position / sorted.length) * sorted.length) % n;
-  const placed = sorted.map((_, at) => workouts[(start + at) % n]);
+  const start = Math.floor(mine.position / sorted.length) * sorted.length;
+  const placed = sorted.map((_, at) => workoutAt({ workouts, turnShift: mine.turnShift }, start + at));
   const template: TemplatePlan = { id: planId, name: mine.name, kind: mine.kind, days: sorted, loads: placed.map((item) => item.load), names: placed.map((item) => item.name) };
   const rest = others.map((each) => templateOf(each));
   const clashes = templateClashes([template, ...rest]).filter((clash) => clash.a.planId === planId || clash.b.planId === planId);

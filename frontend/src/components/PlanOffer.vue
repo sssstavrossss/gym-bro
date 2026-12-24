@@ -2,7 +2,7 @@
 import { computed } from "vue";
 import Icon from "./Icon.vue";
 import TrainBadge from "./TrainBadge.vue";
-import { kindOfPlan, planBadgeKind, planName } from "../lib/plan";
+import { kindOfPlan, planBadgeKind, planName, workoutAt } from "../lib/plan";
 import type { DraftWorkout } from "../lib/workout";
 import { linkChoices, linkPlan, linkToast, workoutKindOf, type PlanLink } from "../lib/workoutLog";
 import { plan } from "../state/plan";
@@ -38,7 +38,7 @@ const counted = computed(() => (props.draft.planLink === "instead" && target.val
 const after = computed(() => {
   const plan = target.value;
   const at = next.value?.position;
-  return plan && at != null && plan.workouts.length > 1 ? plan.workouts[(at + 1) % plan.workouts.length].name : null;
+  return plan && at != null && plan.workouts.length > 1 ? workoutAt(plan, at + 1).name : null;
 });
 const choices = computed(() => (target.value ? linkChoices(target.value, next.value, after.value, counted.value) : []));
 const picked = computed(() => props.draft.planLink ?? null);
