@@ -261,6 +261,15 @@ describe("past workouts", () => {
     expect(historyLine({ exercises: [], sets: 0, volumeKg: 0, status: "skipped" }, (id) => id)).toBe("Skipped");
   });
 
+  it("keeps whose turn a plan workout took through an edit", () => {
+    const draft = fromSaved({
+      id: "w", date: "2026-11-25", name: "Upper B", startedAt: null, endedAt: null, sets: [], planWorkoutId: "p3", planTurnId: "p2", sequencePosition: 4,
+    });
+    expect(draft.plan).toEqual({ workoutId: "p3", position: 4, turnId: "p2" });
+    expect(toRequest(draft, "UTC")).toMatchObject({ planWorkoutId: "p3", planTurnId: "p2", sequencePosition: 4 });
+    expect(toRequest({ ...draft, plan: { workoutId: "p2", position: 4 } }, "UTC").planTurnId).toBeNull();
+  });
+
   it("hints this week's reps in reserve and a hold's target from the plan", () => {
     const exercise = { key: "e1", exerciseId: "a", sets: [emptySet()], target: { repMin: 6, repMax: 10, seconds: null, rir: 2, restSeconds: 120 } };
     const last = [{ exerciseId: "a", block: 0, type: "working" as const, kg: 80, reps: 8, rir: 3, seconds: null, metres: null, calories: null, doneAt: null }];

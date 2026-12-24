@@ -53,7 +53,7 @@ describe("the things to try", () => {
     // Swapped just for a week, each keeps its own day, and the exercises are those done on it.
     const workouts = ["Upper A", "Upper B"].map((name): PlanWorkout => ({ id: name, name, minutes: 45, exercises: [{ exerciseId: name } as PlanWorkout["exercises"][number]] }));
     const swapped = projectDays({ workouts, weekdays: [0, 3] }, { position: 0 }, "2026-12-21", false, 4, undefined, { moves: [], swaps: { 0: 1, 1: 0 } })
-      .map((day) => tryDay({ workouts }, day));
+      .map(tryDay);
     expect(names(swapped)).toEqual(["Mon · Upper A", "Thu · Upper B"]);
     expect(swapped[0].exerciseIds).toEqual(["Upper B"]);
   });

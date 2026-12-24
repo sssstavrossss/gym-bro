@@ -91,11 +91,17 @@ describe("the day picker's clashes", () => {
 
   it("keeps the turn when the workout done last was dropped before", () => {
     // Rows was the first and only one done, then dropped: Lower A is next, and a workout added at the end comes later.
-    running(gym({ lastPosition: 0, turnShift: 1 }), run([1]));
+    running(gym({ lastPosition: 0, turns: { order: ["Rows", "Lower A", "Upper A"], last: "Rows", instead: {} } }), run([1]));
     expect(lines(check([0, 2, 4], ["Lower A", "Upper A", "Upper B"], MON))).toEqual(["Mon Lower A → Tue Long run"]);
   });
 
-  it("takes the last workout as one of the plan's while the history isn't there", () => {
+  it("has nothing more today once a workout of the plan is done, one dropped since too", () => {
+    workoutHistory.rows = [done(2, "Rows", MON)];
+    running(gym({ lastPosition: 2, turns: { order: ["Lower A", "Upper A", "Rows"], last: "Rows", instead: {} } }), run([1]));
+    expect(train(2, MON)).toEqual(["Wed Lower A", "Mon Upper A"]);
+  });
+
+  it("needs no history to know whose turn it is", () => {
     workoutHistory.state = "loading";
     LOADS["Lower B"] = "legs";
     // Upper B was the last one done, so the new Lower B comes next.
