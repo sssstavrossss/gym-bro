@@ -44,8 +44,9 @@ public sealed record Vo2Settings(
 /// Home's Training numbers card (docs/training.md → Training numbers card): the default big three, the most lines a
 /// chart draws, the likely range as a share of an estimate's (the possible range is twice the likely, as weight's
 /// bands), how long a lift's last est. max still counts toward a total, the workouts an exercise needs in the dates to
-/// count in the Strength Index, the cardio minutes a week aimed at, DOTS by sex, and where a diet phase changes. The
-/// Strength and This week pages' own numbers (<c>card.strength</c>, <c>card.week</c>) are the app's alone.
+/// count in the Strength Index, the cardio minutes a week aimed at, DOTS by sex, where a diet phase changes, and when a
+/// week's protein counts. The Strength and This week pages' own numbers (<c>card.strength</c>, <c>card.week</c>) are the
+/// app's alone.
 /// </summary>
 public sealed record CardSettings(
     IReadOnlyList<string> BigThree,
@@ -56,7 +57,14 @@ public sealed record CardSettings(
     int CardioMinutesAWeek,
     IReadOnlyDictionary<string, DotsSettings> Dots,
     Vo2Settings Vo2,
-    PhaseSettings Phases);
+    PhaseSettings Phases,
+    CardProteinSettings Protein);
+
+/// <summary>
+/// A week's protein on the card (<see cref="ProteinWeeks"/>): a day counts when its logged calories are at least
+/// <see cref="EnoughKcal"/> of its calorie target, and a past week has an average from <see cref="MinDays"/> counted days.
+/// </summary>
+public sealed record CardProteinSettings(decimal EnoughKcal, int MinDays);
 
 /// <summary>
 /// A target's calories as a share of its burn: under <see cref="CutBelow"/> is a cut, over <see cref="BulkAbove"/> a
