@@ -2,7 +2,7 @@
 import { computed, ref } from "vue";
 import ChartFrame from "./ChartFrame.vue";
 import { axisBounds } from "../lib/chartScale";
-import { bandPaths, bridgesPath, edgeValues, foldRuns, joinedRuns, runsPath, withEdges, type Edges } from "../lib/linesChart";
+import { bandPaths, bridgesPath, edgeValues, foldRuns, joinedRuns, runsPath, valueAt, withEdges, type Edges } from "../lib/linesChart";
 import { evenAxisLabels, valueY } from "../lib/progressChart";
 
 /**
@@ -40,6 +40,8 @@ const props = defineProps<{
   axis: (value: number) => string;
   /** The least the axis covers, so a line that hardly moved doesn't look like it did. */
   minSpan?: number;
+  /** Another line drawn on this plot: its height at a day from the window's first, for the pill to keep off it. */
+  other?: (index: number) => number | null;
   /** Said when the window has no value. */
   empty: string;
   /** Folded gaps by day from the window's first day, those outside it too (README → Gaps fold on Home's charts). */
@@ -78,14 +80,26 @@ const dots = computed(() => points.value.slice(0, -1)
   .map((p) => ({ key: p.date, x: xAt(p.index), y: y(p.value), record: !!p.record })));
 /** With folds, a line passing through the window without a value in it still draws. */
 const passes = computed(() => !!props.folds && !!props.edges?.before && !!props.edges?.after);
-/** The last value's pill sits left of its dot and above it, inside the plot. */
+const PILL_H = 19;
+/** The last value's pill sits left of its dot, above it, or below it where that covers less of the lines. */
 const last = computed(() => {
   const p = points.value[points.value.length - 1];
   if (!p) return null;
   const text = props.format(p.value);
   const width = Math.round(text.length * 6.2 + 14);
   const x = xAt(p.index);
-  return { x, y: y(p.value), text, width, left: Math.max(0, x - width - 6), top: Math.max(0, y(p.value) - 27), record: !!p.record };
+  const left = Math.max(0, x - width - 6);
+  const above = Math.max(0, y(p.value) - 27);
+  const below = y(p.value) + 8;
+  /** How many places along a pill at `top` have a line under it. */
+  const covered = (top: number) => Array.from({ length: 9 }, (_, i) => (left + (width * i) / 8) / slot.value - 0.5)
+    .flatMap((index) => {
+      const own = valueAt(through.value, index);
+      return [own == null ? null : y(own), props.other?.(index) ?? null];
+    })
+    .filter((at) => at != null && at > top - 2 && at < top + PILL_H + 2).length;
+  const top = props.other && below + PILL_H <= H && covered(below) < covered(above) ? below : above;
+  return { x, y: y(p.value), text, width, left, top, record: !!p.record };
 });
 const yLabels = computed(() => {
   const s = scale.value;

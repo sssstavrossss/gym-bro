@@ -36,10 +36,20 @@ export const TRAINING_CAPTIONS: Record<TrainingPage, string> = {
   week: "Your week against your usual",
 };
 
-export const TRAINING_INFO: Record<TrainingPage, string> = {
-  strength: `How strong you are, read from all your exercises together. Each one is only compared with itself, so starting or stopping one doesn't move the line, and your first ${NUMBERS.card.strength.fit.fromTime - 1} times on it don't count. 100% is the line's highest day. The band under the chart is your diet: cut, maintain or bulk, from your targets.`,
+const PAGE_INFO: Record<TrainingPage, string> = {
+  strength: `How your strength changed over these dates. Each exercise is only compared with itself, so starting or stopping one doesn't move the line, and your first ${NUMBERS.card.strength.fit.fromTime - 1} times on it don't count. Changes too small to tell from day-to-day ups and downs say Steady.`,
   week: `The week against your usual: the average of your last ${NUMBERS.card.week.usual.weeks} whole weeks, whatever the dates, stepping over breaks of ${FOLD.minGapDays / 7} weeks or more. After ${NUMBERS.card.week.usual.freshStartWeeks} weeks or more away it starts again, from ${NUMBERS.card.week.usual.minWeeks} weeks. A week still going is compared by the same day. Tap a number for its weeks on the chart. Effort is the average RIR of your working sets: lower is harder. Under the numbers, each plan's own week: a dot a planned day (filled when done, a ring once its day has passed) and its sets or minutes against what it planned, lighter weeks and days life took out included. Only the plan's workouts count there, and ones you linked to it as extra. The grid is sets per muscle a week, a helping muscle's as half.`,
 };
+const STRENGTH_BAND = "The band under the chart is your diet: cut, maintain or bulk, from your targets.";
+const PROTEIN_INFO: Record<TrainingPage, string> = {
+  strength: `The thinner line is your protein: each week's average grams a day, against your dashed target, dotted across a week with fewer than ${NUMBERS.card.protein.minDays} days logged.`,
+  week: `Protein is your average grams a day against your own target, and the same per kg of your trend weight. A day is full at ${Math.round(NUMBERS.review.proteinHit * 100)}% of the target or more, lighter when short. Days with nothing logged, or under ${NUMBERS.card.protein.enoughKcal === 0.5 ? "half" : `${Math.round(NUMBERS.card.protein.enoughKcal * 100)}% of`} your calories, don't count, and today counts once it's over. In studies, muscle gains level off at around 1.6 g/kg a day.`,
+};
+
+/** A page's ⓘ. The protein sentences only where the card shows protein. */
+export function trainingInfo(page: TrainingPage, protein: boolean): string {
+  return [PAGE_INFO[page], protein ? PROTEIN_INFO[page] : "", page === "strength" ? STRENGTH_BAND : ""].filter(Boolean).join(" ");
+}
 
 /** A day of the card: what each lift, the big three's total and VO2 max read that day (most days have nothing). A run day counts as a workout. */
 export interface CardDay {
@@ -165,30 +175,33 @@ export function seriesStrip(dates: readonly string[], series: readonly Pick<Seri
  * chart (`placeWeeks`): at its week's middle, one width for all, clear of every folded gap's band, so a band's length
  * never sits on a bar; the line runs over the week's own days.
  */
-export function weekStrip(page: WeekPage, dates: readonly string[], weeks: readonly CardWeek[], numbers: TrainingNumbers = NUMBERS, height = STRIP_HEIGHT, folds: readonly Span[] = []): StripShape {
+export function barStrip(dates: readonly string[], rows: readonly Omit<WeekBar, "now">[], height = STRIP_HEIGHT, folds: readonly Span[] = []): StripShape {
   const months = monthStarts(dates);
   if (!dates.length) return { line: "", band: "", bars: [], target: "", months };
   const cfg = FOLD.strip;
   const perDay = FOLD.plotW / dates.length;
   const bands = folds.map((band) => stripBand(band, perDay));
-  const byStart = new Map(weeks.map((week) => [week.start, week]));
-  const shown = placeWeeks(weeks.map((week) => week.start), dates, bands, 7 * cfg.barOfWeek, cfg.clearPx / perDay, cfg.apartPx / perDay, cfg.minPx / perDay).map((slot) => {
-    const week = byStart.get(slot.start)!;
-    return { slot, week, value: weekValue(page, week), target: weekTarget(page, week, numbers) };
-  });
-  const top = Math.max(1, ...shown.map((row) => row.value * 1.05), ...shown.map((row) => (row.target ?? 0) * 1.2));
+  const byStart = new Map(rows.map((row) => [row.start, row]));
+  const shown = placeWeeks(rows.map((row) => row.start), dates, bands, 7 * cfg.barOfWeek, cfg.clearPx / perDay, cfg.apartPx / perDay, cfg.minPx / perDay)
+    .map((slot) => ({ slot, row: byStart.get(slot.start)! }));
+  const top = Math.max(1, ...shown.map(({ row }) => row.value * 1.05), ...shown.map(({ row }) => (row.target ?? 0) * 1.2));
   const h = (value: number) => Number(((value / top) * (height - 3)).toFixed(2));
-  const bars = shown.flatMap((row) => (row.value > 0 ? [{
-    x: row.slot.x,
-    w: row.slot.w,
-    h: h(row.value),
-    off: page === "workouts" ? !row.week.met : row.target != null && row.value < row.target,
-  }] : []));
+  const bars = shown.flatMap(({ slot, row }) => (row.value > 0 ? [{ x: slot.x, w: slot.w, h: h(row.value), off: !row.met }] : []));
   const target = shown
-    .filter((row) => row.target != null && row.target > 0 && row.slot.to > row.slot.from)
-    .map((row) => `M${row.slot.from},${Number((height - h(row.target!)).toFixed(2))}H${row.slot.to}`)
+    .filter(({ slot, row }) => row.target != null && row.target > 0 && slot.to > slot.from)
+    .map(({ slot, row }) => `M${slot.from},${Number((height - h(row.target!)).toFixed(2))}H${slot.to}`)
     .join("");
   return { line: "", band: "", bars, target, months };
+}
+
+/** `barStrip` of one of This week's numbers. */
+export function weekStrip(page: WeekPage, dates: readonly string[], weeks: readonly CardWeek[], numbers: TrainingNumbers = NUMBERS, height = STRIP_HEIGHT, folds: readonly Span[] = []): StripShape {
+  const rows = weeks.map((week) => {
+    const value = weekValue(page, week);
+    const target = weekTarget(page, week, numbers);
+    return { start: week.start, value, target, met: page === "workouts" ? week.met : target == null || value >= target };
+  });
+  return barStrip(dates, rows, height, folds);
 }
 
 /**

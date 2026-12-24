@@ -1,0 +1,62 @@
+// Where protein sits on Home's Strength chart (docs/training.md → Training card pages): a point a week on its own grams
+// scale, under the strength line, and each week's own target as a stepped line. Positions are days from the window's
+// first day (below 0 and past its end too, which the plot clips), so the line runs to both edges.
+import { addDays } from "./dates";
+import { foldRuns } from "./linesChart";
+import { weekStart } from "./trainingNumbers";
+
+export interface LineWeek { start: string; grams: number | null; target: number }
+export interface WeekPoint { date: string; index: number; grams: number }
+type Fold = { from: number; to: number };
+
+/** A week with fewer days than this outside a fold has no point: its one day left would draw as a cliff. */
+const MOST_OF_A_WEEK = 4;
+const folded = (folds: readonly Fold[], index: number) => folds.some((fold) => index >= fold.from && index < fold.to);
+
+/**
+ * A point for each week with an average: at the week's middle, or at the edge of the history for the first and newest
+ * one. `history` is every day on the chart, oldest first, and `from` the window's first day in it.
+ */
+export function weekPoints(history: readonly string[], from: number, folds: readonly Fold[], weeks: readonly LineWeek[]): WeekPoint[] {
+  const place = new Map(history.map((date, index) => [date, index - from]));
+  const newest = history.at(-1) ?? "";
+  const known = weeks.filter((week): week is LineWeek & { grams: number } => week.grams != null);
+  return known.flatMap((week, at) => {
+    const days = Array.from({ length: 7 }, (_, day) => place.get(addDays(week.start, day)))
+      .filter((index): index is number => index != null && !folded(folds, index));
+    const [oldest, last] = [at === 0, addDays(week.start, 6) >= newest];
+    if (!days.length || (days.length < MOST_OF_A_WEEK && !oldest && !last)) return [];
+    const index = oldest ? days[0] : last ? days[days.length - 1] : (days[0] + days[days.length - 1]) / 2;
+    return [{ date: week.start, index, grams: week.grams }];
+  });
+}
+
+/** Weeks next to each other join; a week without an average, or a fold, breaks the line and is crossed dotted. */
+export const weekRuns = (points: readonly WeekPoint[], folds: readonly Fold[]) => foldRuns(points, folds, 7);
+
+/** A day's target run: from the start of day `from` to the start of day `to`. */
+export interface TargetStep { from: number; to: number; target: number }
+
+/** Each week's target over its days, as runs of one target; none where a week has none, or on a fold. */
+export function targetSteps(history: readonly string[], from: number, folds: readonly Fold[], weeks: readonly LineWeek[]): TargetStep[] {
+  const targets = new Map(weeks.map((week) => [week.start, week.target]));
+  const steps: TargetStep[] = [];
+  history.forEach((date, at) => {
+    const index = at - from;
+    const target = targets.get(weekStart(date));
+    if (target == null || folded(folds, index)) return;
+    const run = steps.at(-1);
+    if (run && run.to === index && run.target === target) run.to = index + 1;
+    else steps.push({ from: index, to: index + 1, target });
+  });
+  return steps;
+}
+
+/** The plot's px from the top, one scale for the whole history: the targets near the top, the same grams everywhere. */
+export function gramsY(weeks: readonly LineWeek[]): (grams: number) => number {
+  const grams = weeks.flatMap((week) => week.grams ?? []);
+  const targets = weeks.map((week) => week.target);
+  const lo = Math.min(...targets.map((target) => target * 0.6), ...grams) - 4;
+  const hi = Math.max(...targets, ...grams) * 1.03;
+  return (value) => 132 - ((value - lo) / (hi - lo)) * 124;
+}
