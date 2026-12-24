@@ -104,11 +104,11 @@ public sealed class TrainingPlan
     public IReadOnlyList<Training.PastDays> PastDays { get; set; } = [];
 
     /// <summary>
-    /// How far on in <see cref="Workouts"/> the turn is from the places of its sequence
-    /// (<see cref="Training.PlanRecord.WorkoutAt"/>): an edit that adds, drops or moves workouts sets it, so the turn
-    /// goes on after the one done last. 0 when the sequence starts again.
+    /// The workouts of its sequence in the order they take turns, with the ones an edit has dropped where they were
+    /// (<see cref="Training.PlanTurns"/>), so the turn goes on from one of those too. Empty while it has dropped none,
+    /// and when the sequence starts again.
     /// </summary>
-    public int TurnShift { get; set; }
+    public Guid[] TurnOrder { get; set; } = [];
 
     /// <summary>
     /// Back after a break (docs/training.md → Long breaks): the day the plan's question was answered, and the answer,

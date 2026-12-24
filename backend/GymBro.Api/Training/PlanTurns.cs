@@ -1,0 +1,135 @@
+using GymBro.Api.Data;
+using Microsoft.EntityFrameworkCore;
+
+namespace GymBro.Api.Training;
+
+/// <summary>
+/// A workout done or skipped at a place of the sequence, and whose turn it took when that's another's: a swap, or a
+/// plan day copied in.
+/// </summary>
+public sealed record TurnTaken(int Place, Guid WorkoutId, Guid? TurnId = null);
+
+/// <summary>
+/// Whose turn it is in a plan (docs/training.md → Where the plan is), worked out from the workouts done and skipped.
+/// <see cref="Order"/> is the plan's workouts in the order they take turns, with the ones it has dropped where they
+/// were. <see cref="Last"/> is whose turn was taken last, at <see cref="LastPosition"/>; both are null before the first.
+/// <see cref="Instead"/> names the workouts still to come in another's turn, by that turn: the one a swap left over.
+/// The app's lib/turns.ts keeps the same rules, and both check shared/plan-turns.cases.json.
+/// </summary>
+public sealed record PlanTurns(IReadOnlyList<Guid> Order, int? LastPosition, Guid? Last, IReadOnlyDictionary<Guid, Guid> Instead)
+{
+    /// <summary>
+    /// The turns of the workouts a plan <paramref name="has"/>, with those of <paramref name="before"/> it has dropped
+    /// each kept just before the one that followed it.
+    /// </summary>
+    public static IReadOnlyList<Guid> Merge(IReadOnlyList<Guid> has, IReadOnlyList<Guid> before)
+    {
+        var order = has.ToList();
+        var shared = before.ToList().FindIndex(order.Contains);
+        for (var step = 1; shared >= 0 && step < before.Count; step++)
+        {
+            var at = (shared - step + before.Count) % before.Count;
+            if (!order.Contains(before[at]))
+            {
+                order.Insert(order.IndexOf(before[(at + 1) % before.Count]), before[at]);
+            }
+        }
+
+        return order;
+    }
+
+    /// <summary>
+    /// What a plan stores of its order (<see cref="TrainingPlan.TurnOrder"/>) once it <paramref name="has"/> these
+    /// workouts: nothing until it has dropped one.
+    /// </summary>
+    public static Guid[] Kept(IReadOnlyList<Guid> has, IReadOnlyList<Guid> before) =>
+        Merge(has, before) is { } order && order.Count > has.Count ? [.. order] : [];
+
+    public static IReadOnlyList<Guid> OrderOf(TrainingPlan plan) =>
+        Merge([.. PlanWorkouts.Parse(plan.Workouts).Select(item => item.Id)], plan.TurnOrder);
+
+    public static IReadOnlyList<Guid> OrderOf(PlanContent content) =>
+        Merge([.. content.Workouts.Select(item => item.Id)], content.TurnOrder ?? []);
+
+    /// <summary>
+    /// The turns after the workouts <paramref name="taken"/>, in the order they were done: of two at one place (both
+    /// started before the first was sent) the later one took it.
+    /// </summary>
+    public static PlanTurns Of(IReadOnlyList<Guid> order, IEnumerable<TurnTaken> taken)
+    {
+        var instead = new Dictionary<Guid, Guid>();
+        TurnTaken? last = null;
+        Guid? turn = null;
+        foreach (var item in taken.Where(item => order.Contains(item.WorkoutId)).GroupBy(item => item.Place).OrderBy(place => place.Key).Select(place => place.Last()))
+        {
+            var takes = item.TurnId is { } id && order.Contains(id) ? id : item.WorkoutId;
+            foreach (var passed in After(order, turn).TakeWhile(each => each != takes))
+            {
+                instead.Remove(passed);
+            }
+
+            var offered = instead.GetValueOrDefault(takes, takes);
+            instead.Remove(takes);
+            if (item.WorkoutId != offered)
+            {
+                // The one passed over comes where this one would have.
+                var due = instead.Where(pair => pair.Value == item.WorkoutId).Select(pair => (Guid?)pair.Key).FirstOrDefault() ?? item.WorkoutId;
+                instead.Remove(due);
+                if (due != offered)
+                {
+                    instead[due] = offered;
+                }
+            }
+
+            (last, turn) = (item, takes);
+        }
+
+        return new(order, last?.Place, turn, instead);
+    }
+
+    /// <summary>The workouts to come, first to last and without end: those of <paramref name="has"/>, when there are any.</summary>
+    public IEnumerable<Guid> Coming(IReadOnlyCollection<Guid> has)
+    {
+        var turns = After(Order, Last).ToList();
+        // Once round, every workout that was to come in another's turn has.
+        foreach (var turn in turns)
+        {
+            if (Instead.GetValueOrDefault(turn, turn) is var workout && has.Contains(workout))
+            {
+                yield return workout;
+            }
+        }
+
+        var round = turns.Where(has.Contains).ToList();
+        while (round.Count > 0)
+        {
+            foreach (var workout in round)
+            {
+                yield return workout;
+            }
+        }
+    }
+
+    /// <summary>Every turn once, from the one after <paramref name="turn"/> round to it, or from the first.</summary>
+    private static IEnumerable<Guid> After(IReadOnlyList<Guid> order, Guid? turn)
+    {
+        var at = turn is { } id ? order.ToList().IndexOf(id) + 1 : 0;
+        return order.Skip(at).Concat(order.Take(at));
+    }
+
+    /// <summary>
+    /// The plan's turns as its workouts say. A new split or Start the block again gives the workouts new ids, so the
+    /// turns start again at the first one.
+    /// </summary>
+    public static async Task<PlanTurns> ReadAsync(AppDbContext db, TrainingPlan plan, CancellationToken cancellationToken)
+    {
+        var order = OrderOf(plan);
+        var ids = order.Select(id => (Guid?)id).ToList();
+        var taken = await db.WorkoutSessions
+            .Where(row => row.UserId == plan.UserId && ids.Contains(row.PlanWorkoutId) && row.SequencePosition != null)
+            .OrderBy(row => row.LocalDate).ThenBy(row => row.CreatedAt)
+            .Select(row => new TurnTaken(row.SequencePosition!.Value, row.PlanWorkoutId!.Value, row.PlanTurnId))
+            .ToListAsync(cancellationToken);
+        return Of(order, taken);
+    }
+}

@@ -14,6 +14,17 @@ public static class TestData
         return client;
     }
 
+    /// <summary>The workout Up next shows for a plan and whose turn it is, as the app works it out from its turns (lib/turns.ts).</summary>
+    public static (Guid Workout, Guid Turn) UpNext(JsonElement plan)
+    {
+        var turns = plan.GetProperty("turns");
+        var order = turns.GetProperty("order").EnumerateArray().Select(item => item.GetGuid()).ToList();
+        var instead = turns.GetProperty("instead").EnumerateObject().ToDictionary(item => Guid.Parse(item.Name), item => item.Value.GetGuid());
+        var from = turns.GetProperty("last") is { ValueKind: JsonValueKind.String } last ? order.IndexOf(last.GetGuid()) + 1 : 0;
+        var has = plan.GetProperty("workouts").EnumerateArray().Select(item => item.GetProperty("id").GetGuid()).ToHashSet();
+        return order.Skip(from).Concat(order.Take(from)).Select(turn => (instead.GetValueOrDefault(turn, turn), turn)).First(item => has.Contains(item.Item1));
+    }
+
     public static object Profile(
         int birthYear = 1990,
         string sex = "male",

@@ -47,14 +47,14 @@ public static class PlanReturns
 
     /// <summary>
     /// What Start the block again replaced: the workouts' ids in order, Ease in, what its blocks were counted from
-    /// (<see cref="BlockCount"/>) and its turn's shift. <paramref name="Days"/> is null in one saved before the days were kept.
+    /// (<see cref="BlockCount"/>) and its <see cref="TrainingPlan.TurnOrder"/>. <paramref name="Days"/> is null in one saved before the days were kept.
     /// </summary>
     public sealed record Undo(
         IReadOnlyList<Guid> Ids, bool EaseIn, int[]? LighterPlaces = null, int BlocksBefore = 0, IReadOnlyList<PastDays>? PastDays = null, int? Days = null,
-        int TurnShift = 0)
+        IReadOnlyList<Guid>? TurnOrder = null)
     {
         public static Undo Of(TrainingPlan plan, IReadOnlyList<PlanWorkout> workouts) =>
-            new([.. workouts.Select(item => item.Id)], plan.EaseIn, plan.LighterPlaces, plan.BlocksBefore, plan.PastDays, plan.Weekdays.Length, plan.TurnShift);
+            new([.. workouts.Select(item => item.Id)], plan.EaseIn, plan.LighterPlaces, plan.BlocksBefore, plan.PastDays, plan.Weekdays.Length, plan.TurnOrder);
 
         public string Serialize() => JsonSerializer.Serialize(this);
 

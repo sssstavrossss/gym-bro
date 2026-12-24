@@ -81,7 +81,7 @@ public sealed class PlanWeeksTests
         {
             Current = split,
             LighterAt = [new(4, old)],
-            Versions = [new(1, Monday.AddDays(-7), 0, old), new(2, Monday.AddDays(7), 0, split)],
+            Versions = [new(1, Monday.AddDays(-7), old), new(2, Monday.AddDays(7), split)],
         };
         var before = Enumerable.Range(0, 4)
             .Select(place => new PlanWeekSession(plan.Id, Monday.AddDays(-7 + old.Weekdays[place]), WorkoutStatuses.Done, null, Gym[place].Id, place, 1, 1, 1, 12, 3300))
@@ -156,8 +156,8 @@ public sealed class PlanWeeksTests
     public void A_past_week_reads_the_plan_as_it_was_then()
     {
         // Three days a week until this Monday, when it moved to four.
-        var then = new PlanWeekVersion(1, Monday.AddDays(-14), 0, Content([0, 2, 4], Gym));
-        var now = new PlanWeekVersion(2, Monday, 6, Content([0, 1, 3, 4], Gym));
+        var then = new PlanWeekVersion(1, Monday.AddDays(-14), Content([0, 2, 4], Gym));
+        var now = new PlanWeekVersion(2, Monday, Content([0, 1, 3, 4], Gym));
         var plan = GymPlan(Monday.AddDays(-14), versions: [then, now]);
 
         Assert.Equal(3, PlanWeeks.Line(plan, Monday.AddDays(-7), [], Friday, Numbers)!.Days.Count);
@@ -169,11 +169,11 @@ public sealed class PlanWeeksTests
     {
         // Four weeks of four, the last one lighter, then three days a week without Lower B, done last.
         var four = Content([0, 1, 3, 4], Gym, blockWeeks: 4);
-        var three = Content([0, 2, 4], [.. Gym.Take(3)], blockWeeks: 4) with { PastDays = [new(16, 4)] };
+        var three = Content([0, 2, 4], [.. Gym.Take(3)], blockWeeks: 4) with { PastDays = [new(16, 4)], TurnOrder = [.. Gym.Select(item => item.Id)] };
         var plan = GymPlan(Monday.AddDays(-28)) with
         {
             Current = three,
-            Versions = [new(1, Monday.AddDays(-28), 0, four), new(2, Monday, 16, three)],
+            Versions = [new(1, Monday.AddDays(-28), four), new(2, Monday, three)],
         };
         var before = Enumerable.Range(0, 16)
             .Select(place => new PlanWeekSession(plan.Id, Monday.AddDays(-28 + place / 4 * 7 + four.Weekdays[place % 4]), WorkoutStatuses.Done, null, Gym[place % 4].Id, place, 1, place / 4 + 1, 1, 12, 3300))
@@ -188,12 +188,16 @@ public sealed class PlanWeeksTests
     [Fact]
     public void The_days_left_plan_the_workouts_whose_turn_they_are()
     {
-        // Four done, then three days a week: A is at place 4, so B and C are the ones left.
+        // Four done, then three days a week without D: A is at place 4, so B and C are the ones left.
         PlanWorkout[] workouts = [Workout("A", 55, Lift("a", 12)), Workout("B", 55, Lift("b")), Workout("C", 55, Lift("c"))];
-        var plan = GymPlan() with { Current = Content([0, 2, 4], workouts) with { PastDays = [new(4, 4)], TurnShift = 2 } };
+        var plan = GymPlan() with { Current = Content([0, 2, 4], workouts) with { PastDays = [new(4, 4)], TurnOrder = [.. workouts.Select(item => item.Id), Guid.NewGuid()] } };
         var done = new PlanWeekSession(plan.Id, Monday, WorkoutStatuses.Done, null, workouts[0].Id, 4, 1, 2, null, 12, 3300);
 
         Assert.Equal(18, PlanWeeks.Line(plan, Monday, [done], Monday, Numbers)!.Planned);
+
+        // B done in A's turn: A comes in B's, then C.
+        var swapped = done with { WorkoutId = workouts[1].Id, TurnId = workouts[0].Id, Sets = 3 };
+        Assert.Equal(18, PlanWeeks.Line(plan, Monday, [swapped], Monday, Numbers)!.Planned);
     }
 
     [Fact]

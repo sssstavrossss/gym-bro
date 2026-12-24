@@ -82,6 +82,9 @@ public sealed class WorkoutRequest
 
     public int? SequencePosition { get; set; }
 
+    /// <summary>The plan workout whose turn it took, when that isn't its own: a swap, or a plan day copied in.</summary>
+    public Guid? PlanTurnId { get; set; }
+
     public List<WorkoutSetRequest>? Sets { get; set; }
 
     /// <summary>Blocks done on the clock (EMOM, AMRAP, for time), by the sets' block. Left out for none.</summary>
@@ -126,7 +129,8 @@ public sealed record WorkoutDraft(
     IReadOnlyList<TimedBlock> Blocks,
     short? Effort = null,
     string? PlanLink = null,
-    Guid? LinkPlanId = null);
+    Guid? LinkPlanId = null,
+    Guid? PlanTurnId = null);
 
 /// <summary>How a workout felt (docs/training.md, Plan history → Effort): three words kept as numbers, so finer steps fit later.</summary>
 public static class WorkoutEfforts
@@ -258,6 +262,7 @@ public static class WorkoutRules
         }
 
         if (request.PlanWorkoutId is null != request.SequencePosition is null
+            || (request.PlanWorkoutId is null && request.PlanTurnId is not null)
             || request.SequencePosition is < 0 or > MaxSequencePosition)
         {
             return (null, BadSequence);
@@ -340,7 +345,8 @@ public static class WorkoutRules
         }
 
         kind ??= WorkoutKinds.Of(sets.Select(set => set.ExerciseId), library);
-        return (new WorkoutDraft(kind, date, name, status, request.StartedAt, request.EndedAt, notes, request.PlanWorkoutId, request.SequencePosition, sets, blocks, (short?)request.Effort, link, request.PlanId), null);
+        return (new WorkoutDraft(kind, date, name, status, request.StartedAt, request.EndedAt, notes, request.PlanWorkoutId, request.SequencePosition, sets, blocks, (short?)request.Effort, link, request.PlanId,
+            request.PlanTurnId == request.PlanWorkoutId ? null : request.PlanTurnId), null);
     }
 
     /// <summary>

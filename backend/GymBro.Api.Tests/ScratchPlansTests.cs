@@ -138,12 +138,8 @@ public sealed class ScratchPlansTests(ApiFactory factory)
     }
 
     /// <summary>The name of the workout Up next shows.</summary>
-    private static string UpNext(JsonElement plan)
-    {
-        var workouts = plan.GetProperty("workouts").EnumerateArray().Select(item => item.GetProperty("name").GetString()!).ToArray();
-        var shift = plan.TryGetProperty("turnShift", out var value) ? value.GetInt32() : 0;
-        return workouts[(plan.GetProperty("lastPosition").GetInt32() + 1 + shift) % workouts.Length];
-    }
+    private static string UpNext(JsonElement plan) =>
+        plan.GetProperty("workouts").EnumerateArray().Single(item => Id(item) == TestData.UpNext(plan).Workout).GetProperty("name").GetString()!;
 
     [Theory]
     // C and D swapped, D done in C's place: C is still to come, in D's.
@@ -160,13 +156,12 @@ public sealed class ScratchPlansTests(ApiFactory factory)
         var plan = await Put(client, Scratch(PlanKinds.Cardio, [0, 1, 3, 4], [.. names.Select(name => new { name, minutes = 45 })]), HttpStatusCode.Created);
         var ids = plan.GetProperty("workouts").EnumerateArray().ToDictionary(item => item.GetProperty("name").GetString()!, Id);
         var position = 0;
-        async Task Do(string workout, string? turn = null) => Assert.True((await client.PutAsJsonAsync(
+        async Task Do(Guid workout, Guid turn) => Assert.True((await client.PutAsJsonAsync(
             $"/api/workouts/{Guid.NewGuid()}",
-            new { date = "2026-12-12", timeZone = "UTC", status = "done", planWorkoutId = ids[workout], planTurnId = turn is null ? (Guid?)null : ids[turn], sequencePosition = position++ })).IsSuccessStatusCode);
-        foreach (var item in done.Split(','))
+            new { date = "2026-12-12", timeZone = "UTC", status = "done", planWorkoutId = workout, planTurnId = turn, sequencePosition = position++ })).IsSuccessStatusCode);
+        foreach (var parts in done.Split(',').Select(item => item.Split(" for ")))
         {
-            var parts = item.Split(" for ");
-            await Do(parts[0], parts.ElementAtOrDefault(1));
+            await Do(ids[parts[0]], ids[parts[^1]]);
         }
 
         if (drop is not null)
@@ -177,8 +172,9 @@ public sealed class ScratchPlansTests(ApiFactory factory)
         var went = new List<string>();
         foreach (var _ in comes.Split(','))
         {
-            went.Add(UpNext((await Plans(client)).Single()));
-            await Do(went[^1]);
+            var (workout, turn) = TestData.UpNext((await Plans(client)).Single());
+            went.Add(ids.Single(item => item.Value == workout).Key);
+            await Do(workout, turn);
         }
 
         Assert.Equal(comes, string.Join(",", went));
