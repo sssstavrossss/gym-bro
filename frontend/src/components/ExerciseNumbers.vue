@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import ChartCard from "./ChartCard.vue";
+import FlatLine from "./FlatLine.vue";
 import Icon from "./Icon.vue";
 import InfoTip from "./InfoTip.vue";
 import PlanTints from "./PlanTints.vue";
@@ -13,6 +14,7 @@ import {
   type ChartDay,
 } from "../lib/exerciseNumbers";
 import type { ExerciseMeasure } from "../lib/exercises";
+import { flagged, shortText } from "../lib/plateau";
 import { planBands, plansOf, STRIP_INFO } from "../lib/planBands";
 import { WINDOW_DAYS } from "../lib/progressCard";
 import type { StripShape } from "../lib/progressWindow";
@@ -20,8 +22,10 @@ import type { RecordKind } from "../lib/trainingNumbers";
 import { useChartHold } from "../lib/useChartHold";
 import { useChartWindow } from "../lib/useChartWindow";
 import { usePlanStrip } from "../lib/usePlanStrip";
+import { trainingNumbers } from "../state/behind";
 import { connection } from "../state/connection";
 import { loadPlanBlocks, planBlocks } from "../state/planBlocks";
+import { plateau, usePlateau } from "../state/plateau";
 import { openPast } from "../state/workout";
 import { openBlockReview, openPlanView, openWorkout, toastError, ui } from "../ui";
 
@@ -64,8 +68,18 @@ async function load(id: string) {
   }
 }
 
+// Whether the lift is stuck, and which of its days were light, come from the training numbers
+// (docs/training.md → Stuck lifts): the page's own answer says neither.
+usePlateau();
+const lightDays = computed(() => new Set(
+  trainingNumbers.value?.lifts.find((lift) => lift.exerciseId === props.exerciseId)?.points.flatMap((point) => (point.light ? [point.date] : [])),
+));
+const read = computed(() => plateau.value?.lifts[props.exerciseId]);
+const mark = computed(() => (flagged(read.value) && answer.value ? { from: read.value.since, to: answer.value.to, text: shortText(read.value) } : null));
+
+const LIGHT_INFO = "A pale dot is a workout in a light week, left out of the line.";
 const range = ref(readRange());
-const days = computed<ChartDay[]>(() => (answer.value ? chartDays(answer.value.days, answer.value.to) : []));
+const days = computed<ChartDay[]>(() => (answer.value ? chartDays(answer.value.days, answer.value.to, lightDays.value) : []));
 const win = useChartWindow<ChartDay>(() => days.value, range);
 const { pan, span, length, stripSpanDays, stripDays, shownOffset, first, last, periodText } = win;
 
@@ -192,7 +206,7 @@ async function openRow(id: string) {
       >
         <!-- Every page has its ⓘ, so the title row is the same on all of them. -->
         <template #info="{ page: kind }">
-          <InfoTip :label="`About ${pageTitle(kind)}`">{{ pageInfo(kind) }}{{ bands.length ? ` ${STRIP_INFO}` : "" }}</InfoTip>
+          <InfoTip :label="`About ${pageTitle(kind)}`">{{ pageInfo(kind) }}{{ kind === "estimatedMax" && lightDays.size ? ` ${LIGHT_INFO}` : "" }}{{ bands.length ? ` ${STRIP_INFO}` : "" }}</InfoTip>
         </template>
         <template #chart="{ page: kind }">
           <PlanTints :tints="bands.length ? tints : []">
@@ -205,6 +219,7 @@ async function openRow(id: string) {
               :format="(value) => valueText(kind, value)"
               :axis="(value) => axisText(kind, value)"
               empty="No workouts in these dates."
+              :mark="kind === 'estimatedMax' ? mark : null"
               @span="span = $event"
             />
           </PlanTints>
@@ -219,6 +234,8 @@ async function openRow(id: string) {
       </ChartCard>
 
       <template v-if="answer">
+        <FlatLine :read="read" />
+
         <section v-if="recordList.length" class="col" aria-labelledby="ex-records">
           <h3 id="ex-records" class="t-label c2 m0 sect">Records</h3>
           <div class="col rows" data-exercise-records>
