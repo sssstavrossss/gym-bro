@@ -37,7 +37,7 @@ export const TRAINING_CAPTIONS: Record<TrainingPage, string> = {
 };
 
 const PAGE_INFO: Record<TrainingPage, string> = {
-  strength: `How your strength changed over these dates. Each exercise is only compared with itself, so starting or stopping one doesn't move the line, and your first ${NUMBERS.card.strength.fit.fromTime - 1} times on it don't count. Changes too small to tell from day-to-day ups and downs say Steady.`,
+  strength: `How your strength changed over these dates. Each exercise is only compared with itself, so starting or stopping one doesn't move the line, and your first ${NUMBERS.card.strength.fit.fromTime - 1} times on it don't count. Light weeks don't count either, whether your plan set them or your log shows one. Changes too small to tell from day-to-day ups and downs say Steady.`,
   week: `The week against your usual: the average of your last ${NUMBERS.card.week.usual.weeks} whole weeks, whatever the dates, stepping over breaks of ${FOLD.minGapDays / 7} weeks or more. After ${NUMBERS.card.week.usual.freshStartWeeks} weeks or more away it starts again, from ${NUMBERS.card.week.usual.minWeeks} weeks. A week still going is compared by the same day. Tap a number for its weeks on the chart. Effort is the average RIR of your working sets: lower is harder. Under the numbers, each plan's own week: a dot a planned day (filled when done, a ring once its day has passed) and its sets or minutes against what it planned, lighter weeks and days life took out included. Only the plan's workouts count there, and ones you linked to it as extra. The grid is sets per muscle a week, a helping muscle's as half.`,
 };
 const STRENGTH_BAND = "The band under the chart is your diet: cut, maintain or bulk, from your targets.";

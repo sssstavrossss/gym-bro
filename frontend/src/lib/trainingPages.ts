@@ -17,9 +17,10 @@ import { NUMBERS, weekStart, type TrainingNumbers } from "./trainingNumbers";
 /** Each lift's muscles, as the API sends them. */
 export type LiftMuscles = NonNullable<TrainingNumbersResponse["muscles"]>;
 
-/** The lifts Strength counts: those done often enough to be on its line (`fit.fromTime`). */
+/** The lifts Strength counts: those with a day on its line, from their 4th time (`fit.fromTime`) and not a light one. */
 export function countedLifts(answer: Pick<TrainingNumbersResponse, "lifts">, numbers: TrainingNumbers = NUMBERS): string[] {
-  return answer.lifts.filter((lift) => lift.points.length >= numbers.card.strength.fit.fromTime).map((lift) => lift.exerciseId);
+  const { fromTime } = numbers.card.strength.fit;
+  return answer.lifts.filter((lift) => lift.points.slice(fromTime - 1).some((point) => !point.light)).map((lift) => lift.exerciseId);
 }
 
 /**
@@ -60,8 +61,8 @@ export function liftBests(days: readonly CardDay[]): Map<string, { value: number
 
 /**
  * Strength on each day as % of its highest day, read from the lifts in `weights` all at once (lib/strengthFit.ts), so a
- * lift starting or stopping doesn't move the line. Null on a day none of them was done, or before their 4th time
- * (`fit.fromTime`). Give it the whole history and slice the window from it: a day then reads the same wherever the
+ * lift starting or stopping doesn't move the line. Null on a day none of them was done, on a light one, or before their
+ * 4th time (`fit.fromTime`). Give it the whole history and slice the window from it: a day then reads the same wherever the
  * window sits.
  */
 export function strengthSeries(days: readonly CardDay[], weights: Record<string, number>, numbers: TrainingNumbers = NUMBERS): SeriesDay[] {
@@ -285,7 +286,7 @@ export interface LiftRow { id: string; name: string; sub: string; best: string }
 
 /**
  * A picked muscle's lifts: its heaviest-weighted, then most done, three; each with its est. max now (and the day of it,
- * once that's over `withoutDays` old) and its best.
+ * once that's over `withoutDays` old) and its best. Now is the last normal day, as a light one reads low on purpose.
  */
 export function liftRows(
   weights: Record<string, number>,
@@ -301,7 +302,8 @@ export function liftRows(
     .sort((a, b) => b[1] - a[1] || done(b[0]) - done(a[0]))
     .slice(0, count)
     .map(([id]) => {
-      const day = [...days].reverse().find((day) => day.lifts[id]);
+      const latest = [...days].reverse();
+      const day = latest.find((day) => day.lifts[id] && !day.lifts[id].light) ?? latest.find((day) => day.lifts[id]);
       const best = bests.get(id);
       const old = day && diffDays(today, day.date) > numbers.card.strength.withoutDays;
       const sub = day ? `${kgText(day.lifts[id].value)} est. max${old ? ` · ${dayMonth(day.date)}` : ""}` : "";

@@ -890,6 +890,8 @@ export interface LiftPoint {
   rir: number | null;
   /** The day's trend weight, for a body-weight move. */
   bodyKg: number | null;
+  /** The day was light on purpose (a lighter week), so the Strength line leaves it out. Absent on a normal day, and in an answer kept from before. */
+  light?: boolean;
 }
 
 export interface CardLift { exerciseId: string; bodyWeight: boolean; points: LiftPoint[] }
