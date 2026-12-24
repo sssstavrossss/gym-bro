@@ -198,7 +198,7 @@ const daysClash = computed(() => {
   const workouts = shown
     ? shown.workouts.map((item, at) => ({ ...item, load: shown.loads![at] ?? "none" }))
     : current.workouts.map((item) => ({ ...item, load: current.loads?.[item.id]?.load ?? "none" }));
-  return daysCheck(current.id, answers.value.weekdays, workouts);
+  return daysCheck(current.id, kind.value, answers.value.weekdays, workouts);
 });
 /** The plan of its kind it takes over from, if any. */
 const replacing = computed(() => plan.plans.find((item) => item.id !== target.value?.id && kindOfPlan(item) === kind.value) ?? null);

@@ -29,7 +29,7 @@ const done = (position: number, name: string, date: string) =>
   ({ date, status: "done", planWorkoutId: name, sequencePosition: position }) as WorkoutSummary;
 
 const running = (...plans: Plan[]) => keepPlans({ plans, week: [], tries: [] });
-const check = (days: number[], names = ["Lower A", "Upper A"], today = TUE) => daysCheck("Gym", days, names.map(workout), today);
+const check = (days: number[], names = ["Lower A", "Upper A"], today = TUE) => daysCheck("Gym", "gym", days, names.map(workout), today);
 const lines = (said: DaysCheck | null) => said!.clashes.map(templateLine);
 /** The weekday and workout of the plan's coming days, as Train lists them. */
 const train = (count: number, today = TUE) =>
@@ -151,13 +151,30 @@ describe("the day picker's clashes", () => {
             workoutHistory.rows = [done(last, names[last % 3], addDays(today, -ago))];
             running({ ...gym({ kind: "hybrid", lastPosition: last, weekdays: [0, 2, 4] }, names), workouts }, run([1, 3]));
             const usual = templateClashes(sidePlans(today).map((each) => templateOf(each, plan.week, today)));
-            expect(lines(daysCheck("Gym", [0, 2, 4], workouts, today)), `${mode} ${last} ${today} ${ago}`).toEqual(usual.map(templateLine));
+            expect(lines(daysCheck("Gym", "hybrid", [0, 2, 4], workouts, today)), `${mode} ${last} ${today} ${ago}`).toEqual(usual.map(templateLine));
             clashes += usual.length;
           }
         }
       }
     }
     expect(clashes).toBeGreaterThan(50);
+  });
+
+  it("reads the plan as the kind a new goal makes it", () => {
+    LOADS.Stations = "legs";
+    const circuit = { exerciseId: "wall-balls", sets: 3, format: "for_time" } as PlanWorkout["exercises"][number];
+    const stations = { ...workout("Stations"), exercises: [circuit] };
+    // The Monday before a race on Wednesday leaves out a Gym plan's heavy legs, but not a Hybrid plan's circuit.
+    life.events = [race("2026-12-23", "10k")];
+    running(gym({}, ["Stations", "Upper A"]), run([1]));
+    expect(lines(daysCheck("Gym", "gym", [0, 2], [stations, workout("Upper A")], MON))).toEqual([]);
+    expect(lines(daysCheck("Gym", "hybrid", [0, 2], [stations, workout("Upper A")], MON))).toEqual(["Mon Stations → Tue Long run"]);
+  });
+
+  it("leaves out the plan it takes over from", () => {
+    running(gym(), planOf("Hyrox", "hybrid", [1], ["Long run"]), run([6]));
+    expect(lines(check([0, 2], undefined, MON))).toEqual(["Mon Lower A → Tue Long run"]);
+    expect(daysCheck("Gym", "hybrid", [0, 2], ["Lower A", "Upper A"].map(workout), MON)).toMatchObject({ clashes: [], others: ["Running"] });
   });
 
   it("offers days that have no clash once they're picked, around a race too", () => {
