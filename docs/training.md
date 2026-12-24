@@ -524,9 +524,28 @@ Issue #345 asked to point out neglected muscles: statistics (sets a week per mus
 - **Screens** (#345b). `state/behind.ts` keeps one copy of the training numbers (Home's card hands over what it loaded; Progress and Priorities load it when nothing has), so the card, Priorities and Home's rings always agree. The aim is the first Gym or Hybrid plan's experience, as This week's card; "grown first" is any plan's priorities and Your training's, so a muscle picked but not yet in a plan isn't nagged about. Priorities' list is a copy taken when it opens, so numbers arriving later move nothing. Grow first sets `ui.trainingPick` and opens Your training (`openGrowFirst`), which goes straight to Priorities with the muscle picked.
 - **Built in two PRs:** #345a the rules (server streak, `lib/behind.ts`, settings), #345b the screens.
 
-## Stuck lifts → What you try (#330, agreed 2026-12-24)
+## Stuck lifts (#330, agreed 2026-12-24)
 
-A lift that has been flat for weeks needs one thing changed, not a new plan. The app offers a few, the person picks one and reads what it will do, and nothing changes before Confirm. It runs for 4 weeks and then they keep it or go back. The numbers are in `shared/training-numbers.json` → `plateau.tries`; how a lift is read as flat or slipping is its own part.
+A lift or a muscle that hasn't got stronger for a while is said so in four places: Home's Strength chart, the lift's own page, the Strength list on Progress and Up next. Agreed with the user over a local mock. What to do about it is *What you try* below; its screens come next.
+
+### How it's read
+
+`lib/plateau.ts`, numbers in `shared/training-numbers.json` → `plateau`, worked out on the phone from the training numbers (all time). It reads the same line as Home's Strength chart (*How the Strength line is worked out* above): a lift's own, or a muscle's from its lifts.
+
+- **Flat.** The line rose less than `rise` (1%) over `weeks` (6) weeks of training, and said so in `reads` (2) reads a week apart, with `workouts` (5) workouts or more in those weeks. It's counted from the earlier of 6 weeks back and the first day within 1% of its top.
+- **Going down.** As flat, but now under its top by more than day-to-day ups and downs (the chart's `steady`: 2%, or 3% for a line from 3 lifts or fewer). Counted from the top.
+- **Why these numbers.** A week-to-week line moves about 1 to 2% by chance and slow stretches are normal, so a short or a small one is no news. Two reads keep one good or bad week from switching it on and off.
+- **Light weeks** (above) give no reading, don't count among the workouts, and take the 6 weeks a week further back.
+- **Breaks.** More than `card.strength.fit.breakDays` (14) days without it starts again: only the days since count, and nothing from before is a top to have fallen from. Back within the last 6 weeks it reads "At 94% of before your break". Still away, it says nothing.
+- **Cuts.** When more than half of the time counted was a cut (your diet phases), it's "Holding on your cut" and not flagged. A bigger drop is still holding, "Down 5% on your cut".
+- **Too few workouts** to judge: nothing is said.
+- **A muscle** is only flat or going down when a lift mainly for it is the same, so its line can't say what none of its lifts does.
+
+**Where it shows.** Only flat and going down are flagged; holding and catching up are words, not flags, and nothing is red.
+
+### What you try
+
+A lift that has been flat for weeks needs one thing changed, not a new plan. The app offers a few, the person picks one and reads what it will do, and nothing changes before Confirm. It runs for 4 weeks and then they keep it or go back. The numbers are in `shared/training-numbers.json` → `plateau.tries`; how a lift is read as flat or going down is above.
 
 - **What's offered.** Flat: **another set** (+1 in each workout with the lift, up to 5 a workout, and only where the main muscle's week stays within its aim), **another rep range** (compound: from a low end of 8 go to 5–7, else 8–10; isolation: from 10 go to 7–9, else 12–15; going heavier rests 30 s longer, up to 3:00, and starts at the weight the last day's best set gives for the middle of the range, when every workout goes to the same one), or **a swap** (the first other exercise for the movement, on the plan's kit, not one the plan has, never a step down to body weight; same sets, reps and rest). Slipping: **easier sets** (a tenth off the last weight, at least one step, the plan as it is), **a lighter week** (Go lighter from the next workout) or another range. What can't be done isn't offered.
 - **One plan, as a hand edit.** The change goes in the first active plan that has the lift, in every workout of it that has the lift, the priorities are worked out again over it, and the plan gets a version. So the advice page shows the plan as Confirm will leave it, with every other exercise that moves to make room.
