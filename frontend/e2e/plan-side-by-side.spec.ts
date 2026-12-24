@@ -10,8 +10,8 @@ function headers(oid: string) {
 
 test.use({ viewport: { width: 390, height: 844 }, serviceWorkers: "block" });
 
-/** A gym plan and a Cardio plan, both training today: the gym's workout heavy legs, the run a key run. */
-async function setup(page: Page): Promise<{ oid: string; lift: string }> {
+/** A gym plan and a Cardio plan, both training today or on `days`: the gym's first workout heavy legs, the run a key run. */
+async function setup(page: Page, days?: { gym: number[]; run: number[] }) {
   const oid = `e2e-plan-side-${Date.now()}-${test.info().project.name}`;
   await page.goto("/");
   await page.addInitScript((id) => {
@@ -35,7 +35,7 @@ async function setup(page: Page): Promise<{ oid: string; lift: string }> {
   expect(profile.ok(), await profile.text()).toBeTruthy();
   const gym = await page.request.put("/api/plan", {
     headers: headers(oid),
-    data: { goal: "muscle", weekdays: [when.weekday], minutes: 60, experience: "some", equipment: ["gym"], goEasy: [], split: "full_body", timeZone: when.zone },
+    data: { goal: "muscle", weekdays: days?.gym ?? [when.weekday], minutes: 60, experience: "some", equipment: ["gym"], goEasy: [], split: "full_body", timeZone: when.zone },
   });
   expect(gym.status(), await gym.text()).toBe(201);
   const made = await gym.json();
@@ -46,10 +46,10 @@ async function setup(page: Page): Promise<{ oid: string; lift: string }> {
   expect(((await tagged.json()).loads[first.id].legs ?? []).length).toBeGreaterThan(0);
   const run = await page.request.put("/api/plan", {
     headers: headers(oid),
-    data: { kind: "cardio", name: "Running", log: "session", weekdays: [when.weekday], workouts: [{ id: null, name: "Long run", minutes: 70 }], timeZone: when.zone, add: true },
+    data: { kind: "cardio", name: "Running", log: "session", weekdays: days?.run ?? [when.weekday], workouts: [{ id: null, name: "Long run", minutes: 70 }], timeZone: when.zone, add: true },
   });
   expect(run.status(), await run.text()).toBe(201);
-  return { oid, lift: first.name };
+  return { oid, lift: first.name as string, workouts: made.workouts as { id: string; name: string }[], when };
 }
 
 test("a clash on Train, fixed with lighter legs or kept, just this week", async ({ page }) => {
@@ -131,4 +131,32 @@ test("the plan's sheet has Main plan and each workout's tag; the editor sets a t
   await editor.locator("[data-plan-workout-save]").click();
   await expect(editor).toBeHidden();
   await expect(page.locator(".toast").filter({ hasText: `Saved ${lift}` })).toBeVisible();
+});
+
+test("Edit plan's days clash as the workouts come on Train, not as the plan first had them", async ({ page }) => {
+  // Mondays and Thursdays, and the run on Fridays. The heavy legs start on the Monday.
+  const { oid, lift, workouts, when } = await setup(page, { gym: [0, 3], run: [4] });
+  const other = await page.request.put(`/api/plan/workouts/${workouts[1].id}/load`, { headers: headers(oid), data: { load: "none" } });
+  expect(other.ok(), await other.text()).toBeTruthy();
+  // As many done before today as leave the heavy legs coming on the Thursday, as a missed day does.
+  const count = when.weekday >= 1 && when.weekday <= 3 ? 2 : 1;
+  for (let place = 0; place < count; place++) {
+    const date = new Date(`${when.today}T12:00:00Z`);
+    date.setUTCDate(date.getUTCDate() - count + place);
+    const saved = await page.request.put(`/api/workouts/${crypto.randomUUID()}`, {
+      headers: headers(oid),
+      data: { date: date.toISOString().slice(0, 10), timeZone: when.zone, name: workouts[place].name, status: "done", planWorkoutId: workouts[place].id, sequencePosition: place },
+    });
+    expect(saved.ok(), await saved.text()).toBeTruthy();
+  }
+  await page.goto("/train");
+  await page.locator("[data-plan-open]").filter({ hasNotText: "Running" }).first().click();
+  await page.locator("[data-plan-edit]").click();
+  const edit = page.getByRole("dialog", { name: "Edit plan" });
+  await settled(edit);
+
+  await expect(edit.locator("[data-days-clash-line]")).toContainText(`Thu ${lift} → Fri Long run`);
+  // The days it offers have none.
+  await edit.locator("[data-days-clash-use]").click();
+  await expect(edit.locator("[data-days-clash-none]")).toContainText("No clashes with Running");
 });

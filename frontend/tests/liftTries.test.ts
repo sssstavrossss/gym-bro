@@ -11,8 +11,11 @@ const NAMES: Record<string, string> = {
 const context = (over: Partial<WordsContext> = {}): WordsContext => ({
   id: "bench", name: (id) => NAMES[id] ?? id, equipment: (id) => (id === "dumbbell" ? "dumbbell" : "barbell"), muscle: "chest",
   reading: "flat", weeks: 6, today: "2026-12-18", start: { date: "2026-12-21", afterLight: false }, weightFell: false, withoutLight: 12,
-  stepWeeks: [], trying: null, lighterOut: false, minutes: () => undefined, ...over,
+  stepWeeks: [], trying: null, lighterOut: false, minutes: () => undefined,
+  coming: [coming("2026-12-21", "Upper A"), coming("2026-12-24", "Upper B")], ...over,
 });
+/** A coming day on Train, in the plan's turn. */
+const coming = (date: string, workoutId: string, from?: string) => ({ date, workoutId, position: 0, exerciseIds: ["bench"], ...(from ? { from } : {}) });
 const exercise = (over: Partial<LiftTryExercise> = {}): LiftTryExercise => ({ exerciseId: "bench", sets: 3, repMin: 8, repMax: 10, restSeconds: 150, ...over });
 const change = (name: string, day: number, to: Partial<LiftTryExercise>, minutes = 66) =>
   ({ workoutId: name, name, day, from: exercise(), to: exercise(to), minutesFrom: 62, minutesTo: minutes });
@@ -35,6 +38,16 @@ describe("the things to try", () => {
     ]);
     expect(words.rest).toBe("Weight, reps and every other exercise stay as they are.");
     expect([words.starts, words.ends, words.span, words.done]).toEqual(["Mon 21 Dec", "Mon 18 Jan: keep it or go back", "4 weeks", "4 sets from Monday"]);
+  });
+
+  it("names the day each workout comes on from the start", () => {
+    const names = (days: ReturnType<typeof coming>[]) => rows(optionWords(sets, context({ coming: days }))).slice(0, 2).map((row) => row.split(":")[0]);
+    // A missed day turned them round; the days before the start don't count.
+    expect(names([coming("2026-12-18", "Upper A"), coming("2026-12-21", "Upper B"), coming("2026-12-24", "Upper A")])).toEqual(["Thu · Upper A", "Mon · Upper B"]);
+    // Moved just for a week, it keeps its own day.
+    expect(names([coming("2026-12-22", "Upper A", "2026-12-21"), coming("2026-12-24", "Upper B")])).toEqual(["Mon · Upper A", "Thu · Upper B"]);
+    // No day coming: its name alone.
+    expect(names([coming("2026-12-21", "Upper A")])).toEqual(["Mon · Upper A", "Upper B"]);
   });
 
   it("says a start after a light week, and each workout's minutes when they differ", () => {
