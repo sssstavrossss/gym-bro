@@ -10,7 +10,7 @@ import { passedOut, raceNext, raceSkip, raceWindows, type RacePlan, type RaceWin
 import { weeksNow } from "../lib/runWeeks";
 import { NUMBERS } from "../lib/trainingNumbers";
 import {
-  daysWithout, swapNext, templateClashes, templateOf, weekly, weekShape, type Load, type PlanWeekShape, type SidePlan,
+  clashesWith, daysWithout, swapNext, templateOf, weekly, weekShape, type Load, type PlanWeekShape, type SidePlan,
   type TemplateClash, type TemplatePlan,
 } from "../lib/sideBySide";
 import { life } from "./life";
@@ -159,16 +159,17 @@ export interface UsualDays {
   legs: number;
 }
 
-/** Null when a plan's week doesn't repeat, or the usual week has no clash. */
+/** Null when a plan's week doesn't repeat, or this plan has no clash in the usual week. */
 export function usualDays(planId: string, today: string): UsualDays | null {
   const plans = sidePlans(today);
   if (!weekly(plans, plan.week, today)) return null;
   const templates = plans.map((each) => templateOf(each, plan.week, today));
-  if (!templateClashes(templates).length) return null;
-  const mine = plan.plans.find((each) => each.id === planId)!;
+  const others = templates.filter((each) => each.id !== planId);
+  if (!clashesWith(templates.find((each) => each.id === planId)!, others).length) return null;
+  const current = plan.plans.find((each) => each.id === planId)!;
   return {
-    now: mine.weekdays,
-    best: daysFor(mine, templates.filter((each) => each.id !== planId), today),
+    now: current.weekdays,
+    best: daysFor(current, others, today),
     workouts: templates.reduce((sum, each) => sum + each.days.length, 0),
     legs: templates.reduce((sum, each) => sum + each.loads.filter((load) => load === "legs").length, 0),
   };
@@ -204,7 +205,7 @@ export function daysCheck(
     loads: Object.fromEntries(workouts.map(({ id, load }) => [id, { load, read: load }])),
   };
   const rest = others.map((each) => templateOf(each, plan.week, today));
-  const clashes = templateClashes([templateOf(sidePlan(mine, today)!, plan.week, today), ...rest]).filter((clash) => clash.a.planId === planId || clash.b.planId === planId);
+  const clashes = clashesWith(templateOf(sidePlan(mine, today)!, plan.week, today), rest);
   return { clashes, suggest: clashes.length ? daysFor(mine, rest, today) : [], count: mine.weekdays.length, others: others.map((each) => each.name) };
 }
 
