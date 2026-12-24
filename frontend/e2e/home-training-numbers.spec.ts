@@ -167,6 +167,45 @@ test("Strength names a muscle's big lift that's been gone 4 weeks while others g
   expect(summary.x + summary.width).toBeLessThanOrEqual(card.x + card.width + 0.5);
 });
 
+test("A light week doesn't dip the Strength line, and holding one of its days says so", async ({ page }) => {
+  await page.goto("/");
+  const user = await setup(page);
+  // Monday and Wednesday for 7 weeks, always the same but for last week, a fifth lighter.
+  const today = new Date(`${user.days[7]}T12:00:00Z`);
+  const dayOf = (weeksAgo: number, weekday: number) =>
+    new Date(today.getTime() + (weekday - ((today.getUTCDay() + 6) % 7) - weeksAgo * 7) * 86_400_000).toISOString().slice(0, 10);
+  const sets = (share: number) => [lift("barbell-squat", 100 * share, 5), lift("barbell-bench-press-medium-grip", 70 * share, 5), lift("barbell-deadlift", 130 * share, 5)];
+  await save(page, user, [7, 6, 5, 4, 3, 2, 1].flatMap((week) => [0, 2].map((weekday) => [dayOf(week, weekday), sets(week === 1 ? 0.8 : 1)] as const)));
+  await page.goto("/today");
+  const card = page.locator("[data-home-training]");
+  const strength = card.locator('[data-page="strength"]');
+  await card.getByRole("radio", { name: "All", exact: true }).click();
+  await expect(strength.locator("[data-strength-summary] [data-num]")).toHaveText("Steady");
+
+  // WebKit can't build a Touch.
+  if (test.info().project.name === "webkit") return;
+  const chart = strength.locator("[data-progress-chart]");
+  await chart.scrollIntoViewIfNeeded();
+  const touch = (type: string, share: number) => chart.evaluate((el, at) => {
+    const box = el.getBoundingClientRect();
+    const finger = new Touch({ identifier: 1, target: el, clientX: box.x + box.width * at.share, clientY: box.y + 70 });
+    el.dispatchEvent(new TouchEvent(at.type, { bubbles: true, cancelable: true, touches: [finger], changedTouches: [finger] }));
+  }, { type, share });
+  const readout = strength.locator("[data-progress-readout]");
+  await touch("touchstart", 0.5);
+  await expect(readout).toBeVisible();
+  // The finger goes over every day, so each one's words are seen.
+  const said = new Set<string>();
+  for (let share = 0.6; share <= 1; share += 0.01) {
+    await touch("touchmove", share);
+    said.add((await readout.textContent())!.trim());
+  }
+  const word = (date: string) => [...said].find((text) => text.startsWith(`${Number(date.slice(8))} `))?.split(" · ")[1];
+  expect(word(dayOf(1, 0))).toBe("light week");
+  expect(word(dayOf(1, 1))).toBe("no workout");
+  expect(word(dayOf(2, 0))).toMatch(/^[+−]?0%$/);
+});
+
 test("Training numbers is hidden with no workouts", async ({ page }) => {
   await page.goto("/");
   await setup(page);
