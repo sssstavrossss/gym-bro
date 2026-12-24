@@ -52,6 +52,8 @@ function readRange(): string {
 
 const answer = ref<ExerciseNumbersResponse | null>(null);
 const state = ref<"loading" | "ready" | "failed">("loading");
+/** Whether the training numbers were here when the page was drawn: ones that land later would move it, so they wait for the next time. */
+const drawnWith = ref(false);
 let latest = 0;
 async function load(id: string) {
   const ticket = ++latest;
@@ -61,6 +63,7 @@ async function load(id: string) {
     // An exercise's whole history is small: one load serves every range and every move through time.
     const [next] = await Promise.all([getExerciseNumbers(id, "all"), numbersAtHand()]);
     if (ticket !== latest) return;
+    drawnWith.value = plateau.value != null;
     answer.value = next;
     state.value = "ready";
   } catch {
@@ -74,7 +77,7 @@ usePlateau();
 const lightDays = computed(() => new Set(
   trainingNumbers.value?.lifts.find((lift) => lift.exerciseId === props.exerciseId)?.points.flatMap((point) => (point.light ? [point.date] : [])),
 ));
-const read = computed(() => plateau.value?.lifts[props.exerciseId]);
+const read = computed(() => (drawnWith.value ? plateau.value?.lifts[props.exerciseId] : undefined));
 /** The records "no new best" would deny: a workout's totals aren't among them. */
 const BESTS: readonly RecordKind[] = ["estimatedMax", "heaviest", "mostReps"];
 const bestSince = computed(() => {

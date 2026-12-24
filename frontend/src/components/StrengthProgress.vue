@@ -24,6 +24,8 @@ const FIRST = 8;
 const spark = { width: 96, height: 32 };
 
 const data = ref<StrengthResponse | null>(null);
+/** Whether the training numbers were here when the lifts were drawn: ones that land later would move the rows, so they wait for the next load. */
+const drawnWith = ref(false);
 const loading = ref(true);
 const error = ref("");
 const showAll = ref(false);
@@ -35,7 +37,10 @@ async function load() {
   error.value = "";
   try {
     const [next] = await Promise.all([getStrength(props.range), numbersAtHand()]);
-    if (token === requestId) data.value = next;
+    if (token === requestId) {
+      drawnWith.value = plateau.value != null;
+      data.value = next;
+    }
   } catch (caught) {
     if (token !== requestId || data.value) return;
     error.value = caught instanceof ServerUnreachable
@@ -64,7 +69,7 @@ const lifts = computed(() => (data.value?.lifts ?? []).map((lift) => ({
 
 // The lifts under what each is doing (docs/training.md → Stuck lifts).
 usePlateau();
-const readOf = (id: string) => plateau.value?.lifts[id];
+const readOf = (id: string) => (drawnWith.value ? plateau.value?.lifts[id] : undefined);
 const groups = computed(() => liftGroups(lifts.value, (lift) => readOf(lift.exerciseId)?.kind ?? "few"));
 /** All moving up, or all too early to say: no headings, and the rows as they've always read. */
 const plain = computed(() => groups.value.length === 1 && (groups.value[0].kind === "up" || groups.value[0].kind === "few"));

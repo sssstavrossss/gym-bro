@@ -262,6 +262,30 @@ test("a light week in the middle neither hides a flat lift nor makes one", async
   await axe(page, "[data-exercise-numbers]");
 });
 
+test("numbers that land after the page is drawn wait for the next load, so nothing moves", async ({ page }) => {
+  await setup(page, { kg: flat });
+  let land = () => {};
+  const landing = new Promise<void>((done) => { land = done; });
+  await page.route("**/api/workouts/numbers?**", async (route) => { await landing; await route.continue(); });
+
+  const list = await strengthList(page);
+  await list.locator(`[data-lift="${BENCH}"] [data-lift-open]`).click();
+  const numbers = page.locator("[data-exercise-numbers]");
+  await expect(numbers.locator("[data-series-line]").first()).toBeAttached();
+  await expect(numbers.locator("[data-flat-line]")).toHaveCount(0);
+  await expect(list.locator("h3")).toHaveCount(0);
+
+  // The card under the lifts fills in from the same answer, so it has landed by then.
+  await expect(page.locator("[data-behind-card] [role=status]")).toBeAttached();
+  land();
+  await expect(page.locator("[data-behind-card] [role=status]")).toHaveCount(0);
+  await expect(numbers.locator("[data-flat-line], [data-series-mark]")).toHaveCount(0);
+  await expect(list.locator("h3")).toHaveCount(0);
+
+  const again = await benchPage(page);
+  await expect(again.locator("[data-flat-line]")).toContainText(/Flat for about \d+ weeks/);
+});
+
 test("someone new sees no headings and no flag anywhere", async ({ page }) => {
   await setup(page, { kg: () => ({ bench: 60, squat: 80, row: 50 }), weeks: 3 });
 
