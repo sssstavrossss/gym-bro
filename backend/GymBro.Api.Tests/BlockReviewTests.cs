@@ -488,4 +488,33 @@ public sealed class BlockReviewEndpointTests(ApiFactory factory)
         Assert.Equal(HttpStatusCode.Conflict, (await client.GetAsync($"/api/plans/{id}/blocks/2/review")).StatusCode);
         Assert.Equal(12, (await client.GetFromJsonAsync<JsonElement>($"/api/plans/{id}/blocks/1/review")).GetProperty("done").GetInt32());
     }
+
+    [Fact]
+    public async Task A_finished_blocks_review_is_still_offered_after_the_next_one_is_left_for_a_new_split()
+    {
+        factory.Clock.UtcNow = new DateTimeOffset(Monday.ToDateTime(new TimeOnly(8, 0)), TimeSpan.Zero);
+        var client = factory.AsUser(TestData.NewUser("block-review-split"));
+        var made = await (await client.PutAsJsonAsync("/api/plan", Answers())).Content.ReadFromJsonAsync<JsonElement>();
+        var workouts = made.GetProperty("workouts").EnumerateArray().ToList();
+
+        // Block 1 whole, and the first workout of block 2.
+        factory.Clock.UtcNow = factory.Clock.UtcNow.AddDays(42);
+        for (var place = 0; place < 25; place++)
+        {
+            await Do(client, workouts[place % workouts.Count], place, Monday.AddDays(place / 4 * 7 + new[] { 0, 1, 3, 4 }[place % 4]), 60 + place / 4 * 2.5m);
+        }
+
+        var due = GymPlan(await client.GetFromJsonAsync<JsonElement>("/api/plan")).GetProperty("review");
+        Assert.Equal(1, due.GetProperty("block").GetInt32());
+
+        // Two days a week from here: other workouts, from the first one again.
+        var changed = await client.PutAsJsonAsync("/api/plan", new { goal = "muscle", weekdays = new[] { 0, 3 }, minutes = 60, experience = "some", equipment = new[] { "gym" }, goEasy = Array.Empty<string>(), timeZone = "UTC" });
+        var plan = await changed.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(made.GetProperty("id").GetGuid(), plan.GetProperty("id").GetGuid());
+        Assert.Equal(JsonValueKind.Null, plan.GetProperty("lastPosition").ValueKind);
+
+        due = GymPlan(await client.GetFromJsonAsync<JsonElement>("/api/plan")).GetProperty("review");
+        Assert.Equal(JsonValueKind.Object, due.ValueKind);
+        Assert.Equal(1, due.GetProperty("block").GetInt32());
+    }
 }

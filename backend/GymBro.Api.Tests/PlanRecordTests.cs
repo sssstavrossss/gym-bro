@@ -323,6 +323,39 @@ public sealed class PlanRecordEndpointTests(ApiFactory factory)
     }
 
     [Fact]
+    public async Task Go_lighter_takes_the_place_of_every_lighter_week_not_begun()
+    {
+        factory.Clock.UtcNow = Start;
+        var client = factory.AsUser(TestData.NewUser("plan-record-lighter-deleted"));
+        var made = await (await client.PutAsJsonAsync("/api/plan", Answers())).Content.ReadFromJsonAsync<JsonElement>();
+        var (planId, ids) = (made.GetProperty("id").GetGuid(), Ids(made));
+        factory.Clock.UtcNow = Start.AddDays(60);
+        var workouts = new List<Guid>();
+        for (var position = 0; position < 14; position++)
+        {
+            if (position is 6 or 13)
+            {
+                Assert.Equal(HttpStatusCode.OK, (await client.PutAsJsonAsync("/api/plan/lighter", new { position })).StatusCode);
+            }
+
+            workouts.Add(Guid.NewGuid());
+            await Done(client, Today.AddDays(position), ids[position % ids.Length], position, workouts[^1]);
+        }
+
+        // Both lighter weeks' workouts are deleted, back to four done: neither has begun any more.
+        foreach (var workout in workouts.Skip(4))
+        {
+            Assert.True((await client.DeleteAsync($"/api/workouts/{workout}")).IsSuccessStatusCode);
+        }
+
+        var lighter = await (await client.PutAsJsonAsync("/api/plan/lighter", new { position = 4 })).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal([4], TestData.LighterPlaces(lighter));
+        Assert.Equal([4], (await History(client, planId)).GetProperty("events").EnumerateArray().Select(item => item.GetProperty("position").GetInt32()));
+        Assert.Equal(HttpStatusCode.OK, (await client.DeleteAsync("/api/plan/lighter")).StatusCode);
+        Assert.Empty((await History(client, planId)).GetProperty("events").EnumerateArray());
+    }
+
+    [Fact]
     public async Task Someone_elses_plans_arent_there()
     {
         factory.Clock.UtcNow = Start;

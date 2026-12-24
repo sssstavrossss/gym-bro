@@ -169,6 +169,41 @@ public sealed class PlanReturnEndpointTests(ApiFactory factory)
         Assert.Equal((1, 2), await Done(client, Today, ids[4 % ids.Length], 4));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_workout_skipped_after_Start_the_block_again_counts_in_no_block_once_that_changes(bool again)
+    {
+        var (client, ids) = await AwayFromAPlan($"plan-return-skip-{again}");
+        async Task<JsonElement> StartAgain() =>
+            await (await client.PutAsJsonAsync("/api/plan/return", new { choice = "again" })).Content.ReadFromJsonAsync<JsonElement>();
+        var plan = await StartAgain();
+        var skipped = await client.PutAsJsonAsync($"/api/workouts/{Guid.NewGuid()}", new { date = Today, timeZone = "UTC", status = "skipped", planWorkoutId = Ids(plan)[0], sequencePosition = 0 });
+        Assert.True(skipped.IsSuccessStatusCode);
+
+        async Task<(int, int, int)[]> Blocks() =>
+        [
+            .. (await client.GetFromJsonAsync<JsonElement>($"/api/plans/{plan.GetProperty("id").GetGuid()}/history")).GetProperty("blocks").EnumerateArray()
+                .Select(item => (item.GetProperty("block").GetInt32(), item.GetProperty("done").GetInt32(), item.GetProperty("skipped").GetInt32())),
+        ];
+        Assert.Equal([(1, 4, 0), (2, 0, 1)], await Blocks());
+
+        if (again)
+        {
+            // Answered the same way again: still the block after the one left.
+            plan = await StartAgain();
+            Assert.Equal((2, 1), await Done(client, Today, Ids(plan)[0], 0));
+            Assert.Equal([(1, 4, 0), (2, 1, 0)], await Blocks());
+            return;
+        }
+
+        // Changed: the block left goes on, with no block after it.
+        Assert.Equal(HttpStatusCode.OK, (await client.DeleteAsync("/api/plan/return")).StatusCode);
+        Assert.Equal([(1, 4, 0)], await Blocks());
+        Assert.Equal((1, 2), await Done(client, Today, ids[4 % ids.Length], 4));
+        Assert.Equal([(1, 5, 0)], await Blocks());
+    }
+
     [Fact]
     public async Task Make_a_new_plan_starts_over_from_today_even_with_the_same_answers()
     {
