@@ -97,6 +97,23 @@ public sealed class ScratchPlansTests(ApiFactory factory)
     }
 
     [Fact]
+    public async Task A_workout_removed_from_a_cardio_plan_keeps_its_place_in_the_sequence()
+    {
+        factory.Clock.UtcNow = Start;
+        var client = factory.AsUser(TestData.NewUser("scratch-removed"));
+        var plan = await Put(client, Scratch(PlanKinds.Cardio, [1, 3, 6], [new { name = "Run", minutes = 45 }, new { name = "Ride", minutes = 60 }, new { name = "Swim", minutes = 30 }]), HttpStatusCode.Created);
+        var ids = plan.GetProperty("workouts").EnumerateArray().Select(Id).ToArray();
+        for (var position = 0; position < 3; position++)
+        {
+            Assert.True((await client.PutAsJsonAsync($"/api/workouts/{Guid.NewGuid()}", new { date = "2026-12-12", timeZone = "UTC", status = "done", planWorkoutId = ids[position], sequencePosition = position })).IsSuccessStatusCode);
+        }
+
+        var fewer = await Put(client, Scratch(PlanKinds.Cardio, [1, 3], [new { id = ids[0], name = "Run", minutes = 45 }, new { id = ids[1], name = "Ride", minutes = 60 }], planId: Id(plan)), HttpStatusCode.OK);
+
+        Assert.Equal(2, fewer.GetProperty("lastPosition").GetInt32());
+    }
+
+    [Fact]
     public async Task A_mobility_plan_on_every_set_starts_with_whole_body_holds_fitted_to_its_time()
     {
         factory.Clock.UtcNow = Start;
