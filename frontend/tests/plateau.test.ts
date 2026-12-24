@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { DietPhase, LiftPoint, TrainingNumbersResponse } from "../src/api";
-import { addDays, range } from "../src/lib/dates";
+import { addDays, diffDays, range } from "../src/lib/dates";
 import { detailText, liftGroups, mapNote, mapWords, nextText, plateauInfo, readAll, readText, rowText, shortText, stuckIn, type Kind, type Read, type Stuck } from "../src/lib/plateau";
 
 /** A Friday, and the Monday of its week. */
@@ -76,6 +76,28 @@ describe("what a lift's line says", () => {
     expect(rowText(slip)).toMatch(/^down \d% since \d+ \w{3}$/);
   });
 
+  it("doesn't call it flat for the whole trip when it fell and climbed back", () => {
+    // Level at 100, down 12% half a year ago, back at 100 ten weeks ago.
+    const back = read({ at: (weeksAgo) => (weeksAgo > 26 ? 100 : weeksAgo > 18 ? 88 : weeksAgo > 10 ? 88 + 1.5 * (18 - weeksAgo) : 100) });
+    expect(back.kind).toBe("flat");
+    expect(back.weeks).toBeLessThanOrEqual(12);
+    expect(Math.abs(back.change)).toBeLessThan(2);
+  });
+
+  it("is flat where it is now when it came part of the way back before these weeks", () => {
+    const part = read({ at: (weeksAgo) => (weeksAgo > 24 ? 100 : weeksAgo > 16 ? 84 : 92) });
+    expect(part.kind).toBe("flat");
+    expect(part.weeks).toBeLessThanOrEqual(17);
+    expect(Math.abs(part.change)).toBeLessThan(2);
+  });
+
+  it("says since then, not since your best, when a day since was a record", () => {
+    // Level for months, then 6% down three weeks ago.
+    const sudden = read({ at: (weeksAgo) => (weeksAgo >= 3 ? 100 : 94) });
+    expect(sudden.kind).toBe("slip");
+    expect(detailText(sudden, true)).toBe(`${sudden.workouts} workouts since then`);
+  });
+
   it("counts a rise under 1% in six weeks as none", () => {
     expect(read({ at: climbing(0.1) }).kind).toBe("flat");
     expect(read({ at: climbing(0.35) }).kind).toBe("up");
@@ -106,6 +128,13 @@ describe("what a lift's line says", () => {
     expect(readText(back)).toMatch(/^At 9\d% of before your break$/);
     expect(detailText(back)).toBe("Back 4 weeks. It isn't called flat while you catch up.");
     expect(rowText(back)).toMatch(/^9\d% of before$/);
+  });
+
+  it("says nothing more of the break once it's at what it was", () => {
+    // Done every 15 days, so each time is back from a break.
+    const rare = read({ at: () => 100, days: [0, 1, 2, 3, 4, 5, 6], off: (date) => diffDays(TODAY, date) % 15 !== 0 });
+    expect(rare.kind).toBe("few");
+    expect(rowText(rare)).toBe("");
   });
 
   it("starts the top again after a break", () => {
@@ -146,6 +175,19 @@ describe("what a lift's line says", () => {
     expect(rowText(down)).toMatch(/^down \d% since /);
   });
 
+  it("holds on a cut that started after months at the same weight, and speaks of the cut alone", () => {
+    const from = addDays(TODAY, -8 * 7);
+    const cut: DietPhase[] = [{ kind: "cut", from, to: TODAY }];
+    const level = read({ at: () => 100 }, cut);
+    expect(level.kind).toBe("holding");
+    expect(level.dropped).toBe(false);
+    expect(diffDays(from, level.since)).toBeGreaterThanOrEqual(-7);
+    expect(level.weeks).toBeLessThanOrEqual(9);
+    const down = read({ at: (weeksAgo) => (weeksAgo > 7 ? 100 : 100 - 0.8 * (8 - weeksAgo)) }, cut);
+    expect(down.kind).toBe("holding");
+    expect(readText(down)).toMatch(/^Down [4-6]% on your cut$/);
+  });
+
   it("flags as usual when the cut is only the last little of that time", () => {
     expect(read({ at: stoppedAt(12) }, [{ kind: "cut", from: "2026-12-01", to: TODAY }]).kind).toBe("flat");
     expect(read({ at: slipping(10) }, [{ kind: "bulk", from: "2026-08-03", to: TODAY }]).kind).toBe("slip");
@@ -173,6 +215,16 @@ describe("what a muscle's line says", () => {
     expect(reads.muscles.shoulders).toBeUndefined();
   });
 
+  it("is stuck with its own lifts, one flat and one going down", () => {
+    const reads = readAll(answer([
+      { id: "bench", at: stoppedAt(12), main: ["chest"] },
+      { id: "fly", at: slipping(10, 0.7), main: ["chest"] },
+    ]));
+    expect(reads.lifts.bench.kind).toBe("flat");
+    expect(reads.lifts.fly.kind).toBe("slip");
+    expect(["flat", "slip"]).toContain(reads.muscles.chest.kind);
+  });
+
   it("has nothing to read with no lifts done often enough", () => {
     expect(readAll(answer([]))).toEqual({ lifts: {}, muscles: {} });
     expect(readAll(answer([{ id: "bench", at: () => 100, off: (_date, weeksAgo) => weeksAgo > 0, days: [0, 1, 2] }]))).toEqual({ lifts: {}, muscles: {} });
@@ -195,7 +247,7 @@ describe("the words", () => {
   it("says beside the map how many muscles are stuck, and each of them to a screen reader", () => {
     const muscles = { chest: stuck({ kind: "flat" }), triceps: stuck({ kind: "slip", change: -5 }), lats: stuck({ kind: "flat" }) };
     expect(mapNote(["chest"], muscles)).toBe("Chest flat 6 weeks");
-    expect(mapNote(["chest", "triceps", "lats"], muscles)).toBe("Chest and 2 more flat 6 weeks");
+    expect(mapNote(["chest", "triceps", "lats"], muscles)).toBe("Chest flat 6 weeks, and 2 more");
     expect(mapNote([], muscles)).toBe("");
     expect(mapWords(["chest", "triceps"], muscles)).toBe("Chest flat 6 weeks, Triceps down 5%");
   });

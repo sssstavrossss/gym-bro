@@ -85,7 +85,10 @@ function readLine(history: History, weights: Record<string, number>, main: reado
     const left = valueOn(whole, trained[resumed - 1]);
     const now = line.at(-1);
     if (!left || !now) return few;
-    return { ...few, kind: "back", weeks: Math.max(1, Math.round(diffDays(today, back) / 7)), change: (now.value / left.value) * 100, since: back };
+    const change = (now.value / left.value) * 100;
+    // Caught up, and too early to say more.
+    if (Math.round(change) >= 100) return few;
+    return { ...few, kind: "back", weeks: Math.max(1, Math.round(diffDays(today, back) / 7)), change, since: back };
   }
   if (few.workouts < cfg.workouts) return few;
 
@@ -101,17 +104,34 @@ function readLine(history: History, weights: Record<string, number>, main: reado
   }
 
   const now = line.at(-1)!;
-  const top = line.reduce((best, point) => (point.value >= best.value ? point : best));
-  const dropped = now.value / top.value - 1 < -noiseOf(ids.length, numbers) / 100;
-  // Falling counts from the top; flat from the first day this close to the top, or from where the weeks start.
-  const near = line.find((point) => point.value >= top.value / (1 + cfg.rise))!;
+  const noise = noiseOf(ids.length, numbers) / 100;
+  const highest = (points: Line) => points.reduce((best, point) => (point.value >= best.value ? point : best));
+  const top = highest(line);
+  const low = Math.min(...line.filter((point) => point.date >= top.date).map((point) => point.value));
   const start = valueOn(line, from)!;
-  const since = dropped ? top : near.date < start.date ? near : start;
-  const cut = history.phases
-    .filter((phase) => phase.kind === "cut")
-    .reduce((sum, phase) => sum + Math.max(0, diffDays(phase.to, phase.from > since.date ? phase.from : since.date)), 0);
+  // Under its top, and not back up from lower still by the time these weeks started.
+  const under = (value: number) => now.value < value * (1 - noise);
+  const fallen = under(top.value) && (under(start.value) || now.value <= low * (1 + noise));
+  /** Flat counts from the first day close to the best of the days it has been about here, or from where the weeks start. */
+  const flatSince = () => {
+    let first = line.length - 1;
+    while (first > 0 && Math.abs(line[first - 1].value / now.value - 1) <= noise) first--;
+    const here = line.slice(first);
+    const near = here.find((point) => point.value >= highest(here).value / (1 + cfg.rise))!;
+    return near.date < start.date ? near : start;
+  };
+  const counted = fallen ? top : flatSince();
+
+  // On a cut for most of it, or of the weeks looked at when it's longer: read from the cut's first day, as what came before isn't the cut's.
+  const looked = counted.date > from ? counted.date : from;
+  const cuts = history.phases.filter((phase) => phase.kind === "cut" && phase.to > looked);
+  const cutDays = cuts.reduce((sum, phase) => sum + diffDays(phase.to, phase.from > looked ? phase.from : looked), 0);
+  const holding = cutDays > diffDays(today, looked) / 2;
+  const began = holding ? cuts.reduce((first, phase) => (phase.from < first ? phase.from : first), today) : "";
+  const since = began > counted.date ? valueOn(line, began)! : counted;
+  const dropped = holding ? under(since.value) : fallen;
   return {
-    kind: cut > diffDays(today, since.date) / 2 ? "holding" : dropped ? "slip" : "flat",
+    kind: holding ? "holding" : dropped ? "slip" : "flat",
     weeks: Math.max(1, Math.round(diffDays(today, since.date) / 7) - lightIn(since.date, today)),
     change: (now.value / since.value - 1) * 100,
     since: since.date,
@@ -122,7 +142,7 @@ function readLine(history: History, weights: Record<string, number>, main: reado
 
 /**
  * Every lift Strength counts, and every muscle with something to say: one is only flat or slipping when a lift mainly
- * for it is the same, so a muscle's line can't say what none of its lifts does. Muscles whose own lifts are all moving
+ * for it is stuck too, so a muscle's line can't say what none of its lifts does. Muscles whose own lifts are all moving
  * aren't read at all.
  */
 export function readAll(answer: TrainingNumbersResponse, numbers: TrainingNumbers = NUMBERS): Reads {
@@ -142,7 +162,7 @@ export function readAll(answer: TrainingNumbersResponse, numbers: TrainingNumber
       const main = counted.filter((id) => muscles[id]?.main.includes(muscle));
       if (!main.some((id) => flagged(lifts[id]) || lifts[id].kind === "holding")) return [];
       const own = readLine(history, liftWeights(muscle, counted, muscles, numbers), main, numbers);
-      const unbacked = flagged(own) && !main.some((id) => lifts[id].kind === own.kind);
+      const unbacked = flagged(own) && !main.some((id) => flagged(lifts[id]));
       return [[muscle, unbacked ? { ...own, kind: "up" } : own]];
     })),
   };
@@ -171,11 +191,11 @@ export function readText(read: Read | undefined): string {
   return "";
 }
 
-/** The second line under a lift's chart. `best`: one good day since was a new best, though the line didn't follow. */
+/** The second line under a lift's chart. `best`: a day since was a new best, though the line didn't follow. */
 export function detailText(read: Read | undefined, best = false): string {
   const count = read && `${read.workouts} ${read.workouts === 1 ? "workout" : "workouts"}`;
   if (read?.kind === "flat") return `${count}, ${best ? "no lasting change" : "no new best"}`;
-  if (read?.kind === "slip") return `${count} since your best`;
+  if (read?.kind === "slip") return `${count} since ${best ? "then" : "your best"}`;
   if (read?.kind === "holding") return read.dropped ? "A small drop is normal while you lose weight." : "Keeping your strength is the goal while you lose weight.";
   if (read?.kind === "back") return `Back ${weeksText(read.weeks)}. It isn't called flat while you catch up.`;
   return "";
@@ -197,12 +217,12 @@ export function rowText(read: Read | undefined): string {
 /** Up next's line: "Bench Press flat for about 6 weeks". */
 export const nextText = (name: string, read: Stuck) => `${name} ${readText(read).replace(/^./, (first) => first.toLowerCase())}`;
 
-/** Beside Home's map: "Chest flat 6 weeks", "Chest and 2 more flat 6 weeks". "" with none. */
+/** Beside Home's map: "Chest flat 6 weeks", "Chest flat 6 weeks, and 2 more". "" with none. */
 export function mapNote(ids: readonly string[], muscles: Readonly<Record<string, Read>>): string {
   const [first] = ids;
   const read = muscles[first];
   if (!flagged(read)) return "";
-  return `${muscleLabel(first)}${ids.length > 1 ? ` and ${ids.length - 1} more` : ""} ${shortText(read)}`;
+  return `${muscleLabel(first)} ${shortText(read)}${ids.length > 1 ? `, and ${ids.length - 1} more` : ""}`;
 }
 
 /** The map's hatched muscles said in words, for a screen reader: "Chest flat 6 weeks, Triceps down 5%." */
