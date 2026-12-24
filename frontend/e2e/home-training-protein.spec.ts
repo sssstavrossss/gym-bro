@@ -143,6 +143,7 @@ test("Strength says the gain over the dates, with protein as a second line to bo
   const target = (await numbers(page, user)).weeks.at(-1)!.protein!.target;
   await expect(strength.locator("[data-protein-key]")).toHaveText(new RegExp(`Strength\\s*Protein a day\\s*target ${target} g`));
   await expect(strength.locator("[data-protein-target]")).toHaveCount(1);
+  await expect(strength.locator("[data-series-other-low]")).toHaveText(/^\d+ g$/);
   // The blank week is crossed dotted.
   await expect(strength.locator("[data-protein-bridge]")).toHaveCount(1);
 

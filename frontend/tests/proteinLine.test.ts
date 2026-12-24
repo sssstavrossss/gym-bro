@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { addDays } from "../src/lib/dates";
-import { gramsY, targetSteps, weekPoints, weekRuns, type LineWeek } from "../src/lib/proteinLine";
+import { besideLine, gramsY, targetSteps, weekPoints, weekRuns, type LineWeek } from "../src/lib/proteinLine";
 
 /** Ten weeks from a Monday, the fourth with too little logged. */
 const days = Array.from({ length: 70 }, (_, i) => addDays("2026-10-05", i));
@@ -38,6 +38,14 @@ describe("protein under the strength line", () => {
     expect(targetSteps(days, 0, [], weeks)).toEqual([{ from: 0, to: 42, target: 150 }, { from: 42, to: 70, target: 165 }]);
     expect(targetSteps(days, 7, [], weeks.slice(2))).toEqual([{ from: 7, to: 35, target: 150 }, { from: 35, to: 63, target: 165 }]);
     expect(targetSteps(days, 0, [{ from: 10, to: 20 }], weeks)[1]).toEqual({ from: 20, to: 42, target: 150 });
+  });
+
+  it("names the lowest week in the window, once there are three to be lowest of", () => {
+    // The window starts in the third week: the first two are lower, and out of it.
+    const beside = besideLine(days, 14, 35, [], weeks);
+    expect(beside.low).toEqual({ index: 3, y: gramsY(weeks)(102), text: "102 g" });
+    expect(beside.at(3)).toBe(beside.low!.y);
+    expect(besideLine(days, 56, 10, [], weeks).low).toBeNull();
   });
 
   it("keeps one grams scale for the whole history, the highest target near the top", () => {

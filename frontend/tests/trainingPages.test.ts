@@ -180,6 +180,8 @@ describe("Strength", () => {
     const base = { window: full, full, lifts: 1, muscle: "quadriceps", today: "2026-11-29", gap: null };
     const busy = strengthSummary({ ...base, week: week("2026-11-23", { muscles: { quadriceps: { sets: 7.5, days: 2 } } }), lastTrained: "2026-11-23" });
     expect(busy.note).toBe("2× this week · 7.5 sets");
+    const once = strengthSummary({ ...base, week: week("2026-11-23", { muscles: { quadriceps: { sets: 1, days: 1 } } }), lastTrained: "2026-11-23" });
+    expect(once.note).toBe("1× this week · 1 set");
     expect(strengthSummary({ ...base, week: null, lastTrained: "2026-11-23" }).note).toBe("Last trained 6 days ago");
     expect(strengthSummary({ ...base, today: "2026-12-29", week: null, lastTrained: "2026-11-23" }).note).toBe("Last trained 5 weeks ago");
     expect(strengthSummary({ ...base, week: null, lastTrained: null }).note).toBe("Not trained yet");

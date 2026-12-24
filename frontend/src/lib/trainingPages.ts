@@ -201,8 +201,10 @@ export function strengthSummary(
   let note = "";
   if (muscle) {
     const row = week?.muscles?.[muscle];
-    if (row && row.sets > 0) note = `${row.days}× this week · ${formatDecimal(Math.round(row.sets * 2) / 2, 1).replace(/\.0$/, "")} sets`;
-    else if (args.lastTrained) {
+    if (row && row.sets > 0) {
+      const sets = Math.round(row.sets * 2) / 2;
+      note = `${row.days}× this week · ${formatDecimal(sets, 1).replace(/\.0$/, "")} ${sets === 1 ? "set" : "sets"}`;
+    } else if (args.lastTrained) {
       const days = diffDays(today, args.lastTrained);
       note = `Last trained ${days < 14 ? `${days} ${days === 1 ? "day" : "days"}` : awayText(days)} ago`;
     } else note = "Not trained yet";

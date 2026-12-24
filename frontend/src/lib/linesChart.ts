@@ -145,6 +145,23 @@ export function valueAt(points: readonly { index: number; value: number }[], ind
   return a && b ? a.value + ((b.value - a.value) * (index - a.index)) / (b.index - a.index || 1) : null;
 }
 
+/** A second line on a chart's plot, in px from its top: its height at a day, and its lowest point with what it says. */
+export interface OtherLine {
+  at: (index: number) => number | null;
+  low: { index: number; y: number; text: string } | null;
+}
+
+export interface Box { left: number; top: number; width: number; height: number }
+
+const ALONG = 9;
+/** Of the places a label could go, the first with the least of the plot's lines under it. */
+export function clearest(spots: readonly Box[], lines: readonly ((x: number) => number | null)[]): Box | null {
+  const under = (box: Box) => Array.from({ length: ALONG }, (_, i) => box.left + (box.width * i) / (ALONG - 1))
+    .flatMap((x) => lines.map((line) => line(x)))
+    .filter((y) => y != null && y > box.top - 2 && y < box.top + box.height + 2).length;
+  return spots.map((box) => ({ box, count: under(box) })).reduce<{ box: Box; count: number } | null>((best, spot) => (best && best.count <= spot.count ? best : spot), null)?.box ?? null;
+}
+
 /** The dashed bridges between runs: each run's last value to the next one's first. */
 export function bridgesPath(runs: readonly (readonly { x: number; y: number }[])[]): string {
   return runs.slice(1).map((run, i) => {

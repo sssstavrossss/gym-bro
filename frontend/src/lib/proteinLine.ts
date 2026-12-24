@@ -2,7 +2,7 @@
 // scale, under the strength line, and each week's own target as a stepped line. Positions are days from the window's
 // first day (below 0 and past its end too, which the plot clips), so the line runs to both edges.
 import { addDays } from "./dates";
-import { foldRuns } from "./linesChart";
+import { foldRuns, valueAt, type OtherLine } from "./linesChart";
 import { weekStart } from "./trainingNumbers";
 
 export interface LineWeek { start: string; grams: number | null; target: number }
@@ -29,6 +29,19 @@ export function weekPoints(history: readonly string[], from: number, folds: read
     const index = oldest ? days[0] : last ? days[days.length - 1] : (days[0] + days[days.length - 1]) / 2;
     return [{ date: week.start, index, grams: week.grams }];
   });
+}
+
+/**
+ * The line as the strength chart keeps its labels off it, over the window's `length` days. Its lowest week is labelled,
+ * once there are three to be lowest of.
+ */
+export function besideLine(history: readonly string[], from: number, length: number, folds: readonly Fold[], weeks: readonly LineWeek[]): OtherLine {
+  const y = gramsY(weeks);
+  const points = weekPoints(history, from, folds, weeks);
+  const heights = points.map((point) => ({ index: point.index, value: y(point.grams) }));
+  const inside = points.filter((point) => point.index >= -0.5 && point.index <= length - 0.5);
+  const low = inside.length < 3 ? null : inside.reduce((held, point) => (point.grams < held.grams ? point : held));
+  return { at: (index) => valueAt(heights, index), low: low && { index: low.index, y: y(low.grams), text: `${low.grams} g` } };
 }
 
 /** Weeks next to each other join; a week without an average, or a fold, breaks the line and is crossed dotted. */
