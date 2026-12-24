@@ -532,16 +532,16 @@ A lift or a muscle that hasn't got stronger for a while is said so in four place
 
 `lib/plateau.ts`, numbers in `shared/training-numbers.json` → `plateau`, worked out on the phone from the training numbers (all time). It reads the same line as Home's Strength chart (*How the Strength line is worked out* above): a lift's own, or a muscle's from its lifts.
 
-- **Flat.** The line rose less than `rise` (1%) over `weeks` (6) weeks of training, and said so in `reads` (2) reads a week apart, with `workouts` (5) workouts or more in those weeks. It's counted from the earlier of 6 weeks back and the first day within 1% of its top.
-- **Going down.** As flat, but now under its top by more than day-to-day ups and downs (the chart's `steady`: 2%, or 3% for a line from 3 lifts or fewer). Counted from the top.
+- **Flat.** The line rose less than `rise` (1%) over `weeks` (6) weeks of training, and said so in `reads` (2) reads a week apart, with `workouts` (5) workouts or more in those weeks. It's counted from the earlier of 6 weeks back and the first day within 1% of the best of the days since it was last anywhere else than about here, so a lift that fell and climbed back isn't flat for the whole trip.
+- **Going down.** As flat, but now under its top by more than day-to-day ups and downs (the chart's `steady`: 2%, or 3% for a line from 3 lifts or fewer). Counted from the top. Down once but back up from lower still before these 6 weeks, it's flat where it is now.
 - **Why these numbers.** A week-to-week line moves about 1 to 2% by chance and slow stretches are normal, so a short or a small one is no news. Two reads keep one good or bad week from switching it on and off.
 - **Light weeks** (above) give no reading, don't count among the workouts, and take the 6 weeks a week further back.
-- **Breaks.** More than `card.strength.fit.breakDays` (14) days without it starts again: only the days since count, and nothing from before is a top to have fallen from. Back within the last 6 weeks it reads "At 94% of before your break". Still away, it says nothing.
-- **Cuts.** When more than half of the time counted was a cut (your diet phases), it's "Holding on your cut" and not flagged. A bigger drop is still holding, "Down 5% on your cut".
+- **Breaks.** More than `card.strength.fit.breakDays` (14) days without it starts again: only the days since count, and nothing from before is a top to have fallen from. Back within the last 6 weeks it reads "At 94% of before your break", and nothing once it's at 100%. Still away, it says nothing.
+- **Cuts.** When more than half of the time counted was a cut (your diet phases), or of the last 6 weeks when it's counted from longer ago, it's "Holding on your cut" and not flagged. Then it's counted from the cut's first day at the earliest, as what came before isn't the cut's. A bigger drop is still holding, "Down 5% on your cut".
 - **Too few workouts** to judge: nothing is said.
-- **A muscle** is only flat or going down when a lift mainly for it is the same, so its line can't say what none of its lifts does.
+- **A muscle** is only flat or going down when a lift mainly for it is one of them, so its line can't say what none of its lifts does.
 
-**Where it shows.** Only flat and going down are flagged; holding and catching up are words, not flags, and nothing is red.
+**Where it shows.** Only flat and going down are flagged; holding and catching up are words, not flags, and nothing is red. Up next's line shows only when the numbers were there as the row was drawn, so Start never moves under a thumb.
 
 ### What you try
 
