@@ -1,0 +1,661 @@
+using System.Security.Claims;
+using GymBro.Api.Data;
+using GymBro.Api.Training;
+using GymBro.Api.Users;
+using Microsoft.EntityFrameworkCore;
+
+namespace GymBro.Api.Endpoints;
+
+/// <summary>
+/// An answer about a stuck lift: a thing to try, leave, keep or back. <paramref name="Reading"/> is what the app read
+/// (flat or slip) and <paramref name="From"/> the day a try starts, today when left out.
+/// </summary>
+public sealed record LiftTryRequest(string? Answer, string? Reading, DateOnly? From);
+
+public sealed record TryReps(int RepMin, int RepMax);
+
+/// <summary>Where a lift's latest answer stands, as GET /plan lists it.</summary>
+public sealed record LiftTryView(
+    string ExerciseId,
+    string Kind,
+    string State,
+    DateOnly From,
+    DateOnly Until,
+    decimal? Kg,
+    string? SwapTo,
+    int? Sets,
+    TryReps? Reps,
+    DateOnly? QuietUntil);
+
+/// <summary>The weight a try has the workout screen start an exercise at, and which try.</summary>
+public sealed record TryStart(decimal Kg, string Kind);
+
+/// <summary>
+/// What you try for a stuck lift (docs/training.md → Stuck lifts): the options, Confirm, Undo, keep and go back.
+/// Rules in <see cref="LiftTries"/>; every query is scoped by the caller's oid.
+/// </summary>
+public static class LiftTryEndpoints
+{
+    public const string BadAnswer = "Answer with sets, reps, swap, easier, lighter, leave, keep or back.";
+    public const string BadReading = "The reading is flat or slip.";
+    public const string BadFrom = "A try starts from today to 3 weeks ahead.";
+    public const string NotOffered = "That isn't one of the things to try for this lift now.";
+    public const string NothingToKeep = "There's no try to keep.";
+    public const string NothingToEnd = "There's no try to go back from.";
+
+    public static RouteGroupBuilder MapLiftTries(this RouteGroupBuilder api)
+    {
+        api.MapGet("/plan/tries/{exerciseId}", Get);
+        api.MapPut("/plan/tries/{exerciseId}", Put);
+        api.MapDelete("/plan/tries/{exerciseId}", Delete);
+        return api;
+    }
+
+    /// <summary>What there is to try for the lift, and what each would do. No plan has it: nothing.</summary>
+    private static async Task<IResult> Get(string exerciseId, string? reading, ClaimsPrincipal principal, AppDbContext db, CancellationToken cancellationToken)
+    {
+        if (Caller.MissingOid(principal) is { } denied)
+        {
+            return denied;
+        }
+
+        if (ExerciseCatalog.Current.Find(exerciseId) is not { } exercise)
+        {
+            return ApiResults.Error(ExerciseEndpoints.UnknownExercise, StatusCodes.Status404NotFound);
+        }
+
+        if (reading is not (TryReadings.Flat or TryReadings.Slip))
+        {
+            return ApiResults.Error(BadReading);
+        }
+
+        var userId = Caller.Id(principal);
+        var active = await db.TrainingPlans.AsNoTracking().Active().Where(row => row.UserId == userId).ToListAsync(cancellationToken);
+        // Read as Confirm will find it: the lift's running try taken out of its plan first, in memory only.
+        var open = await db.LiftTries.AsNoTracking()
+            .FirstOrDefaultAsync(row => row.UserId == userId && row.ExerciseId == exercise.Id && row.State == TryStates.Open, cancellationToken);
+        if (open is not null && active.FirstOrDefault(row => row.Id == open.PlanId) is { } tried)
+        {
+            var changes = TryChanges.Parse(open.Changes);
+            if (open.Kind != TryKinds.Lighter)
+            {
+                tried.Workouts = PlanWorkouts.Serialize(
+                    LiftTries.TakeOut(PlanWorkouts.Parse(tried.Workouts), changes, PlanRules.AnswersOf(tried), ExerciseCatalog.Current).Workouts);
+            }
+            else if (tried.LighterFrom == changes.LighterFrom && (await PlanRecord.LastPositionAsync(db, tried, cancellationToken) ?? -1) < changes.LighterFrom)
+            {
+                tried.LighterFrom = changes.LighterWas;
+            }
+        }
+
+        var found = await ReadAsync(db, userId, exercise, active, cancellationToken);
+        var options = found is null ? [] : Options(reading, exercise, found.Value).Select(item => item.Option).ToList();
+        return Results.Ok(new { exerciseId = exercise.Id, planId = found?.Plan.Plan.Id, options });
+    }
+
+    private static async Task<IResult> Put(
+        string exerciseId,
+        ClaimsPrincipal principal,
+        LiftTryRequest body,
+        AppDbContext db,
+        UserDirectory users,
+        TimeProvider clock,
+        CancellationToken cancellationToken)
+    {
+        if (Caller.MissingOid(principal) is { } denied)
+        {
+            return denied;
+        }
+
+        if (ExerciseCatalog.Current.Find(exerciseId) is not { } exercise)
+        {
+            return ApiResults.Error(ExerciseEndpoints.UnknownExercise, StatusCodes.Status404NotFound);
+        }
+
+        if (body.Answer is not { } answer || !TryKinds.IsAnswer(answer))
+        {
+            return ApiResults.Error(BadAnswer);
+        }
+
+        var reading = body.Reading ?? (answer is TryKinds.Easier or TryKinds.Lighter ? TryReadings.Slip : TryReadings.Flat);
+        if (reading is not (TryReadings.Flat or TryReadings.Slip))
+        {
+            return ApiResults.Error(BadReading);
+        }
+
+        await users.UpsertAsync(principal, cancellationToken);
+        var userId = Caller.Id(principal);
+        var today = await ProgressEndpoints.TodayAsync(userId, db, clock, cancellationToken);
+        if (body.From is { } day && (day < today || day > today.AddDays(TrainingNumbers.Current.Plateau.Tries.AheadDays)))
+        {
+            return ApiResults.Error(BadFrom);
+        }
+
+        // A swap that has run its course is back before anything is answered over it.
+        await ReturnSwapsAsync(db, userId, clock, cancellationToken);
+
+        try
+        {
+            await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+            var latest = await LatestAsync(db, userId, exercise.Id, cancellationToken);
+            var now = clock.GetUtcNow();
+            var error = answer switch
+            {
+                TryKinds.Keep => await KeepAsync(db, latest, today, now, cancellationToken),
+                TryKinds.Back => await BackAsync(db, latest, today, now, cancellationToken),
+                _ => await ConfirmAsync(db, userId, exercise, latest, answer, reading, body.From ?? today, today, now, cancellationToken),
+            };
+            if (error is not null)
+            {
+                return error;
+            }
+
+            await db.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+        }
+        catch (DbUpdateException)
+        {
+            // Two taps at once: one answer is open a lift, so the other request's stands.
+            db.ChangeTracker.Clear();
+            if (!await db.LiftTries.AnyAsync(row => row.UserId == userId && row.ExerciseId == exercise.Id && row.State == TryStates.Open, cancellationToken))
+            {
+                throw;
+            }
+        }
+
+        return Results.Ok(await PlanEndpoints.AllAsync(db, userId, clock, cancellationToken));
+    }
+
+    /// <summary>
+    /// Undoes the lift's last answer. Naming it makes a second tap do nothing: by then the last answer is another.
+    /// </summary>
+    private static async Task<IResult> Delete(
+        string exerciseId,
+        string? answer,
+        ClaimsPrincipal principal,
+        AppDbContext db,
+        TimeProvider clock,
+        CancellationToken cancellationToken)
+    {
+        if (Caller.MissingOid(principal) is { } denied)
+        {
+            return denied;
+        }
+
+        if (ExerciseCatalog.Current.Find(exerciseId) is not { } exercise)
+        {
+            return ApiResults.Error(ExerciseEndpoints.UnknownExercise, StatusCodes.Status404NotFound);
+        }
+
+        if (!TryKinds.IsAnswer(answer))
+        {
+            return ApiResults.Error(BadAnswer);
+        }
+
+        var userId = Caller.Id(principal);
+        await using (var transaction = await db.Database.BeginTransactionAsync(cancellationToken))
+        {
+            var latest = await LatestAsync(db, userId, exercise.Id, cancellationToken);
+            var given = latest?.State switch
+            {
+                TryStates.Open => latest.Kind,
+                TryStates.Kept => TryKinds.Keep,
+                TryStates.Back => TryKinds.Back,
+                _ => null,
+            };
+            if (given == answer)
+            {
+                var today = await ProgressEndpoints.TodayAsync(userId, db, clock, cancellationToken);
+                var now = clock.GetUtcNow();
+                var error = answer is TryKinds.Keep or TryKinds.Back
+                    ? await ReopenAsync(db, latest!, today, now, cancellationToken)
+                    : await RemoveAsync(db, latest!, today, now, cancellationToken);
+                if (error is not null)
+                {
+                    return error;
+                }
+
+                await db.SaveChangesAsync(cancellationToken);
+                await transaction.CommitAsync(cancellationToken);
+            }
+        }
+
+        return Results.Ok(await PlanEndpoints.AllAsync(db, userId, clock, cancellationToken));
+    }
+
+    /// <summary>A thing to try, or leave: it goes in over the lift's running try, which Undo can bring back.</summary>
+    private static async Task<IResult?> ConfirmAsync(
+        AppDbContext db,
+        string userId,
+        Exercise exercise,
+        LiftTry? latest,
+        string answer,
+        string reading,
+        DateOnly from,
+        DateOnly today,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        var tries = TrainingNumbers.Current.Plateau.Tries;
+        var open = latest is { State: TryStates.Open } ? latest : null;
+        var active = await db.TrainingPlans.Active().Where(row => row.UserId == userId).ToListAsync(cancellationToken);
+        // Confirmed already, and still running.
+        if (open is not null && open.Kind == answer && today < open.Until
+            && (answer == TryKinds.Leave || Present(open, TryChanges.Parse(open.Changes), active)))
+        {
+            return null;
+        }
+
+        if (open is not null && !await ClaimAsync(db, open, TryStates.Replaced, now, cancellationToken))
+        {
+            return null;
+        }
+
+        var reverted = open is null ? null : active.FirstOrDefault(row => row.Id == open.PlanId);
+        var before = reverted?.Workouts;
+        // A lighter week that has begun can't be taken back: it stays.
+        if (reverted is not null && await TakeOutAsync(db, reverted, open!, now, cancellationToken) is { } taken)
+        {
+            open!.Changes = taken.Serialize();
+        }
+
+        TryPlanned? planned = null;
+        TrainingPlan? target = null;
+        if (answer != TryKinds.Leave)
+        {
+            var found = await ReadAsync(db, userId, exercise, active, cancellationToken);
+            planned = found is null ? null : Options(reading, exercise, found.Value).FirstOrDefault(item => item.Option.Kind == answer);
+            if (planned is null)
+            {
+                return ApiResults.Error(NotOffered);
+            }
+
+            target = found!.Value.Plan.Plan;
+            if (planned.Option.Position is { } position)
+            {
+                var last = await PlanRecord.LastPositionAsync(db, target, cancellationToken);
+                await PlanEndpoints.StartLighterAsync(db, target, position, last, today, now, cancellationToken);
+            }
+            else if (planned.Changes.Workouts.Count > 0)
+            {
+                target.Workouts = PlanWorkouts.Serialize(planned.Workouts);
+                target.UpdatedAt = now;
+                await SnapshotAsync(db, target, PlanVersionReasons.Try, today, now, cancellationToken);
+            }
+        }
+
+        if (reverted is not null && reverted.Workouts != before && (target != reverted || planned!.Changes.Workouts.Count == 0))
+        {
+            await SnapshotAsync(db, reverted, PlanVersionReasons.TryBack, today, now, cancellationToken);
+        }
+
+        var weeks = answer switch { TryKinds.Leave => tries.QuietWeeks, TryKinds.Lighter => tries.LighterWeeks, _ => tries.Weeks };
+        var start = answer == TryKinds.Leave ? today : from;
+        db.LiftTries.Add(new LiftTry
+        {
+            Id = Guid.NewGuid(),
+            UserId = userId,
+            ExerciseId = exercise.Id,
+            PlanId = target?.Id,
+            Kind = answer,
+            From = start,
+            Until = start.AddDays(weeks * 7),
+            Kg = planned?.StartKg,
+            SwapTo = planned?.Option.SwapTo,
+            Changes = (planned?.Changes ?? TryChanges.None).Serialize(),
+            // Easier sets and a lighter week change nothing to keep, so their lift just rests a while after.
+            QuietUntil = answer is TryKinds.Leave or TryKinds.Easier or TryKinds.Lighter ? start.AddDays(tries.QuietWeeks * 7) : null,
+            ReplacedId = open?.Id,
+            CreatedAt = now,
+            UpdatedAt = now,
+        });
+        return null;
+    }
+
+    /// <summary>Keep the change: the lift isn't brought up again for a while.</summary>
+    private static async Task<IResult?> KeepAsync(AppDbContext db, LiftTry? latest, DateOnly today, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        if (latest is { State: TryStates.Kept })
+        {
+            return null;
+        }
+
+        if (latest is not { State: TryStates.Open } || !TryKinds.ChangesExercises(latest.Kind))
+        {
+            return ApiResults.Error(NothingToKeep);
+        }
+
+        if (await ClaimAsync(db, latest, TryStates.Kept, now, cancellationToken))
+        {
+            latest.QuietUntil = today.AddDays(TrainingNumbers.Current.Plateau.Tries.QuietWeeks * 7);
+        }
+
+        return null;
+    }
+
+    /// <summary>Stop trying, or go back once it's over: the change comes out of the plan.</summary>
+    private static async Task<IResult?> BackAsync(AppDbContext db, LiftTry? latest, DateOnly today, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        if (latest is { State: TryStates.Back })
+        {
+            return null;
+        }
+
+        if (latest is not { State: TryStates.Open } || latest.Kind == TryKinds.Leave)
+        {
+            return ApiResults.Error(NothingToEnd);
+        }
+
+        if (!await ClaimAsync(db, latest, TryStates.Back, now, cancellationToken)
+            || await PlanOfAsync(db, latest, cancellationToken) is not { } plan)
+        {
+            return null;
+        }
+
+        var before = plan.Workouts;
+        if (await TakeOutAsync(db, plan, latest, now, cancellationToken) is not { } taken)
+        {
+            return ApiResults.Error(PlanEndpoints.LighterBegun, StatusCodes.Status409Conflict);
+        }
+
+        latest.Changes = taken.Serialize();
+        if (plan.Workouts != before)
+        {
+            await SnapshotAsync(db, plan, PlanVersionReasons.TryBack, today, now, cancellationToken);
+        }
+
+        return null;
+    }
+
+    /// <summary>Keep or go back undone: the try is open again, and after going back its change goes in again.</summary>
+    private static async Task<IResult?> ReopenAsync(AppDbContext db, LiftTry row, DateOnly today, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        var wentBack = row.State == TryStates.Back;
+        if (!await ClaimAsync(db, row, TryStates.Open, now, cancellationToken))
+        {
+            return null;
+        }
+
+        row.QuietUntil = row.Kind is TryKinds.Easier or TryKinds.Lighter
+            ? row.From.AddDays(TrainingNumbers.Current.Plateau.Tries.QuietWeeks * 7)
+            : null;
+        if (wentBack && await PlanOfAsync(db, row, cancellationToken) is { } plan)
+        {
+            var before = plan.Workouts;
+            await PutInAsync(db, plan, row, today, now, cancellationToken);
+            if (plan.Workouts != before)
+            {
+                await SnapshotAsync(db, plan, PlanVersionReasons.Try, today, now, cancellationToken);
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>Confirm or leave undone: its change comes out, the answer goes, and what it replaced is back.</summary>
+    private static async Task<IResult?> RemoveAsync(AppDbContext db, LiftTry row, DateOnly today, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        if (await db.LiftTries.Where(item => item.Id == row.Id && item.State == TryStates.Open).ExecuteDeleteAsync(cancellationToken) == 0)
+        {
+            return null;
+        }
+
+        db.Entry(row).State = EntityState.Detached;
+        var plan = await PlanOfAsync(db, row, cancellationToken);
+        var before = plan?.Workouts;
+        if (plan is not null && await TakeOutAsync(db, plan, row, now, cancellationToken) is null)
+        {
+            return ApiResults.Error(PlanEndpoints.LighterBegun, StatusCodes.Status409Conflict);
+        }
+
+        var prior = await db.LiftTries.FirstOrDefaultAsync(item => item.Id == row.ReplacedId && item.UserId == row.UserId, cancellationToken);
+        var priorPlan = prior is null ? null : await PlanOfAsync(db, prior, cancellationToken);
+        // The same instance as `plan` when both are one plan's, so this is it with the change taken out.
+        var priorBefore = priorPlan?.Workouts;
+        if (prior is not null)
+        {
+            prior.State = TryStates.Open;
+            prior.UpdatedAt = now;
+            if (priorPlan is not null)
+            {
+                await PutInAsync(db, priorPlan, prior, today, now, cancellationToken);
+            }
+        }
+
+        var putIn = priorPlan is not null && priorPlan.Workouts != priorBefore;
+        if (putIn)
+        {
+            await SnapshotAsync(db, priorPlan!, PlanVersionReasons.Try, today, now, cancellationToken);
+        }
+
+        if (plan is not null && plan.Workouts != before && !(putIn && priorPlan == plan))
+        {
+            await SnapshotAsync(db, plan, PlanVersionReasons.TryBack, today, now, cancellationToken);
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Puts back the swaps that have reached their end, before a plan is read. Each is claimed first, so two reads at
+    /// once put it back once; an ended plan is left as it was.
+    /// </summary>
+    internal static async Task ReturnSwapsAsync(AppDbContext db, string userId, TimeProvider clock, CancellationToken cancellationToken)
+    {
+        var today = await ProgressEndpoints.TodayAsync(userId, db, clock, cancellationToken);
+        var due = await db.LiftTries
+            .Where(row => row.UserId == userId && row.State == TryStates.Open && row.Kind == TryKinds.Swap && row.Until <= today
+                && db.TrainingPlans.Active().Any(plan => plan.Id == row.PlanId))
+            .ToListAsync(cancellationToken);
+        foreach (var row in due)
+        {
+            await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+            var now = clock.GetUtcNow();
+            if (await BackAsync(db, row, today, now, cancellationToken) is null)
+            {
+                await db.SaveChangesAsync(cancellationToken);
+                await transaction.CommitAsync(cancellationToken);
+            }
+        }
+    }
+
+    /// <summary>Each lift's latest answer that still says something.</summary>
+    internal static async Task<IReadOnlyList<LiftTryView>> ListAsync(
+        AppDbContext db, string userId, IReadOnlyList<TrainingPlan> active, DateOnly today, CancellationToken cancellationToken)
+    {
+        var rows = await db.LiftTries.AsNoTracking()
+            .Where(row => row.UserId == userId && row.State != TryStates.Replaced)
+            .ToListAsync(cancellationToken);
+        var views = new List<LiftTryView>();
+        foreach (var row in rows.GroupBy(row => row.ExerciseId).Select(group => Latest(group).First()).OrderBy(row => row.ExerciseId, StringComparer.Ordinal))
+        {
+            var changes = TryChanges.Parse(row.Changes);
+            if (LiftTries.Shown(row, today, Present(row, changes, active)) is not { } state)
+            {
+                continue;
+            }
+
+            var after = changes.Workouts.FirstOrDefault()?.After;
+            views.Add(new LiftTryView(
+                row.ExerciseId,
+                row.Kind,
+                state,
+                row.From,
+                row.Until,
+                row.Kg,
+                row.SwapTo,
+                row.Kind == TryKinds.Sets ? after?.Base : null,
+                row.Kind == TryKinds.Reps && after is { RepMin: { } low, RepMax: { } high } ? new TryReps(low, high) : null,
+                row.QuietUntil));
+        }
+
+        return views;
+    }
+
+    /// <summary>
+    /// The weight a running try has each asked-about exercise start at (for a swap, the one swapped to), until it has
+    /// been done since.
+    /// </summary>
+    internal static async Task<IReadOnlyDictionary<string, TryStart>> StartsAsync(
+        AppDbContext db, string userId, IReadOnlyList<string> exerciseIds, Guid? except, TimeProvider clock, CancellationToken cancellationToken)
+    {
+        var starts = new Dictionary<string, TryStart>(StringComparer.Ordinal);
+        var rows = await db.LiftTries.AsNoTracking()
+            .Where(row => row.UserId == userId && row.State == TryStates.Open && row.Kg != null && exerciseIds.Contains(row.SwapTo ?? row.ExerciseId))
+            .ToListAsync(cancellationToken);
+        if (rows.Count == 0)
+        {
+            return starts;
+        }
+
+        var today = await ProgressEndpoints.TodayAsync(userId, db, clock, cancellationToken);
+        var active = await db.TrainingPlans.AsNoTracking().Active().Where(row => row.UserId == userId).ToListAsync(cancellationToken);
+        foreach (var row in rows)
+        {
+            if (today >= row.Until || !Present(row, TryChanges.Parse(row.Changes), active))
+            {
+                continue;
+            }
+
+            var lift = row.SwapTo ?? row.ExerciseId;
+            var done = await db.WorkoutSessions.AnyAsync(
+                session => session.UserId == userId && session.Status == WorkoutStatuses.Done && session.Id != except
+                    && (session.LocalDate >= row.From || (session.StartedAt ?? session.CreatedAt) >= row.CreatedAt)
+                    && db.WorkoutSets.Any(set => set.SessionId == session.Id && set.ExerciseId == lift),
+                cancellationToken);
+            if (!done)
+            {
+                starts[lift] = new TryStart(row.Kg!.Value, row.Kind);
+            }
+        }
+
+        return starts;
+    }
+
+    private static bool Present(LiftTry row, TryChanges changes, IReadOnlyList<TrainingPlan> active) =>
+        active.FirstOrDefault(plan => plan.Id == row.PlanId) is { } plan
+        && LiftTries.Present(row.Kind, row.ExerciseId, changes, plan, PlanWorkouts.Parse(plan.Workouts));
+
+    /// <summary>The open answer first: one confirmed later would have replaced it. Else the newest.</summary>
+    private static IOrderedEnumerable<LiftTry> Latest(IEnumerable<LiftTry> rows) =>
+        rows.OrderByDescending(row => row.State == TryStates.Open).ThenByDescending(row => row.CreatedAt).ThenByDescending(row => row.UpdatedAt);
+
+    private static async Task<LiftTry?> LatestAsync(AppDbContext db, string userId, string exerciseId, CancellationToken cancellationToken) =>
+        Latest(await db.LiftTries.Where(row => row.UserId == userId && row.ExerciseId == exerciseId && row.State != TryStates.Replaced).ToListAsync(cancellationToken))
+            .FirstOrDefault();
+
+    /// <summary>
+    /// Moves an answer on only if it's still where it was read, so of two requests at once one does the work. Call in
+    /// a transaction, before changing anything.
+    /// </summary>
+    private static async Task<bool> ClaimAsync(AppDbContext db, LiftTry row, string state, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        var from = row.State;
+        var moved = await db.LiftTries
+            .Where(item => item.Id == row.Id && item.State == from)
+            .ExecuteUpdateAsync(set => set.SetProperty(item => item.State, state).SetProperty(item => item.UpdatedAt, now), cancellationToken);
+        if (moved == 0)
+        {
+            return false;
+        }
+
+        row.State = state;
+        row.UpdatedAt = now;
+        return true;
+    }
+
+    private static async Task<TrainingPlan?> PlanOfAsync(AppDbContext db, LiftTry row, CancellationToken cancellationToken) =>
+        row.PlanId is { } planId
+            ? await db.TrainingPlans.Active().FirstOrDefaultAsync(plan => plan.Id == planId && plan.UserId == row.UserId, cancellationToken)
+            : null;
+
+    /// <summary>An answer's change taken out of its plan: what was undone, or null when its lighter week has begun.</summary>
+    private static async Task<TryChanges?> TakeOutAsync(AppDbContext db, TrainingPlan plan, LiftTry row, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        var changes = TryChanges.Parse(row.Changes);
+        if (row.Kind == TryKinds.Lighter)
+        {
+            if (changes.LighterFrom is not { } from || plan.LighterFrom != from)
+            {
+                return changes;
+            }
+
+            if ((await PlanRecord.LastPositionAsync(db, plan, cancellationToken) ?? -1) >= from)
+            {
+                return null;
+            }
+
+            await PlanEndpoints.UndoLighterAsync(db, plan, changes.LighterWas, now, cancellationToken);
+            return changes;
+        }
+
+        var (workouts, taken) = LiftTries.TakeOut(PlanWorkouts.Parse(plan.Workouts), changes, PlanRules.AnswersOf(plan), ExerciseCatalog.Current);
+        if (taken.Workouts.Count > 0)
+        {
+            plan.Workouts = PlanWorkouts.Serialize(workouts);
+            plan.UpdatedAt = now;
+        }
+
+        return taken;
+    }
+
+    /// <summary>What <see cref="TakeOutAsync"/> took out made again. A lighter week whose place has passed stays off.</summary>
+    private static async Task PutInAsync(AppDbContext db, TrainingPlan plan, LiftTry row, DateOnly today, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        var changes = TryChanges.Parse(row.Changes);
+        if (row.Kind == TryKinds.Lighter)
+        {
+            var last = await PlanRecord.LastPositionAsync(db, plan, cancellationToken);
+            if (changes.LighterFrom is { } from && from > (last ?? -1) && plan.LighterFrom == changes.LighterWas)
+            {
+                await PlanEndpoints.StartLighterAsync(db, plan, from, last, today, now, cancellationToken);
+            }
+
+            return;
+        }
+
+        var workouts = PlanWorkouts.Parse(plan.Workouts);
+        var next = LiftTries.PutIn(workouts, changes, PlanRules.AnswersOf(plan), ExerciseCatalog.Current);
+        if (!ReferenceEquals(workouts, next))
+        {
+            plan.Workouts = PlanWorkouts.Serialize(next);
+            plan.UpdatedAt = now;
+        }
+    }
+
+    private static async Task SnapshotAsync(AppDbContext db, TrainingPlan plan, string reason, DateOnly today, DateTimeOffset now, CancellationToken cancellationToken) =>
+        await PlanRecord.SnapshotAsync(db, plan, reason, today, await PlanRecord.NextPositionAsync(db, plan, cancellationToken), now, cancellationToken);
+
+    /// <summary>The first active plan with the lift, read for the options, with the lift's numbers.</summary>
+    private static async Task<(TryPlan Plan, LiftFacts Facts)?> ReadAsync(
+        AppDbContext db, string userId, Exercise exercise, IReadOnlyList<TrainingPlan> active, CancellationToken cancellationToken)
+    {
+        var plan = PlanKinds.Ordered(active).FirstOrDefault(row => LiftTries.Has(row, PlanWorkouts.Parse(row.Workouts), exercise));
+        if (plan is null)
+        {
+            return null;
+        }
+
+        var read = new TryPlan(plan, PlanWorkouts.Parse(plan.Workouts), await PlanRecord.NextPositionAsync(db, plan, cancellationToken));
+        var swap = LiftTries.SwapFor(exercise, read, ExerciseCatalog.Current);
+        var lastDay = await LastDayAsync(db, userId, exercise.Id, cancellationToken);
+        var swapKg = swap is null ? null : LiftTries.TopKg(await LastDayAsync(db, userId, swap.Id, cancellationToken));
+        return (read, new LiftFacts(lastDay, swapKg));
+    }
+
+    private static IReadOnlyList<TryPlanned> Options(string reading, Exercise exercise, (TryPlan Plan, LiftFacts Facts) found) =>
+        LiftTries.Options(reading, exercise, found.Plan, found.Facts, ExerciseCatalog.Current, TrainingNumbers.Current);
+
+    /// <summary>The exercise's working sets on the last day it was done.</summary>
+    private static async Task<IReadOnlyList<LiftSet>> LastDayAsync(AppDbContext db, string userId, string exerciseId, CancellationToken cancellationToken)
+    {
+        var sets = db.WorkoutSets.AsNoTracking()
+            .Where(set => set.UserId == userId && set.ExerciseId == exerciseId && set.Type == SetTypes.Working)
+            .Join(db.WorkoutSessions.Where(row => row.UserId == userId && row.Status == WorkoutStatuses.Done),
+                set => set.SessionId, row => row.Id, (set, row) => new { row.LocalDate, set.Kg, set.Reps, set.Rir });
+        var day = await sets.MaxAsync(set => (DateOnly?)set.LocalDate, cancellationToken);
+        return day is null
+            ? []
+            : await sets.Where(set => set.LocalDate == day).Select(set => new LiftSet(set.Kg, set.Reps, set.Rir)).ToListAsync(cancellationToken);
+    }
+}

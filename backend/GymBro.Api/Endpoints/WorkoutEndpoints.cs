@@ -76,9 +76,10 @@ public sealed record BestSet(Guid WorkoutId, DateOnly Date, decimal Kg, int Reps
 /// <summary>
 /// The latest done workout with an exercise, the one before it (load suggestions need two), the best set
 /// in any done workout by estimated max, and every record so far (<see cref="Training.Records"/>).
-/// <see cref="Back"/> is set while a lift eases back in after a break (docs/training.md → Long breaks).
+/// <see cref="Back"/> is set while a lift eases back in after a break (docs/training.md → Long breaks), and
+/// <see cref="Start"/> while a try for a stuck lift has a weight to start at (docs/training.md → Stuck lifts).
 /// </summary>
-public sealed record PreviousSets(Guid WorkoutId, DateOnly Date, IReadOnlyList<WorkoutSetView> Sets, WorkoutSetsOn? Earlier, BestSet? Best, ExerciseRecords Records, EaseBackInfo? Back = null);
+public sealed record PreviousSets(Guid WorkoutId, DateOnly Date, IReadOnlyList<WorkoutSetView> Sets, WorkoutSetsOn? Earlier, BestSet? Best, ExerciseRecords Records, EaseBackInfo? Back = null, TryStart? Start = null);
 
 /// <summary>
 /// Workouts (docs/training.md, phase 2). The app makes each workout's id and sends the whole workout with
@@ -437,6 +438,7 @@ public static class WorkoutEndpoints
         var userId = Caller.Id(principal);
         var found = new Dictionary<string, PreviousSets>();
         var breaks = new EaseBackContext(db, userId, except, clock);
+        var starts = await LiftTryEndpoints.StartsAsync(db, userId, ids, except, clock, cancellationToken);
         foreach (var id in ids)
         {
             var latest = await db.WorkoutSets.AsNoTracking()
@@ -477,7 +479,9 @@ public static class WorkoutEndpoints
             var records = Training.Records.Of(
                 await RecordSetsAsync(db, userId, id, except, cancellationToken), MeasureOf(id), TrainingNumbers.Current);
             var back = MeasureOf(id) == ExerciseMeasure.WeightReps ? await breaks.ForAsync(id, cancellationToken) : null;
-            found[id] = new PreviousSets(latest[0].Id, latest[0].LocalDate, On(latest[0].Id), earlier, bestSet, records, back);
+            // A break wins over a try's weight.
+            var start = back is null ? starts.GetValueOrDefault(id) : null;
+            found[id] = new PreviousSets(latest[0].Id, latest[0].LocalDate, On(latest[0].Id), earlier, bestSet, records, back, start);
         }
 
         return Results.Ok(new { exercises = found });

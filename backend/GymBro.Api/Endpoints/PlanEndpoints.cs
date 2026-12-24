@@ -173,7 +173,16 @@ public static class PlanEndpoints
             return denied;
         }
 
-        var userId = Caller.Id(principal);
+        return Results.Ok(await AllAsync(db, Caller.Id(principal), clock, cancellationToken));
+    }
+
+    /// <summary>
+    /// What GET /plan says: the active plans, this week's moves and the answers about stuck lifts. A swap that has
+    /// reached its end is put back first.
+    /// </summary>
+    internal static async Task<object> AllAsync(AppDbContext db, string userId, TimeProvider clock, CancellationToken cancellationToken)
+    {
+        await LiftTryEndpoints.ReturnSwapsAsync(db, userId, clock, cancellationToken);
         var active = await db.TrainingPlans.AsNoTracking().Active().Where(row => row.UserId == userId).ToListAsync(cancellationToken);
         var plans = new List<PlanView>();
         foreach (var plan in PlanKinds.Ordered(active))
@@ -184,8 +193,9 @@ public static class PlanEndpoints
         // This week's changes from Fix (Plans side by side), for the app to place the plans' days with.
         var today = await ProgressEndpoints.TodayAsync(userId, db, clock, cancellationToken);
         var week = await PlanSideEndpoints.WeekAsync(db, userId, [.. active.Select(row => row.Id)], TrainingNumbers.Current.WeekStart(today), cancellationToken);
+        var tries = await LiftTryEndpoints.ListAsync(db, userId, active, today, cancellationToken);
         // `plan` is the first, for an app from before several plans.
-        return Results.Ok(new { plan = plans.FirstOrDefault(), plans, week });
+        return new { plan = plans.FirstOrDefault(), plans, week, tries };
     }
 
     /// <summary>
@@ -652,16 +662,8 @@ public static class PlanEndpoints
             return ApiResults.Error(LighterDone);
         }
 
-        // Go lighter again before it begins moves it: the earlier one didn't happen.
-        if (plan.LighterFrom > (last ?? -1))
-        {
-            await PlanRecord.DropLighterAsync(db, plan, cancellationToken);
-        }
-
-        plan.LighterFrom = body.Position;
-        plan.UpdatedAt = clock.GetUtcNow();
         var today = await ProgressEndpoints.TodayAsync(userId, db, clock, cancellationToken);
-        db.TrainingPlanEvents.Add(PlanRecord.Event(plan, PlanEventKinds.Lighter, today, plan.UpdatedAt, body.Position));
+        await StartLighterAsync(db, plan, body.Position, last, today, clock.GetUtcNow(), cancellationToken);
         await db.SaveChangesAsync(cancellationToken);
         return Results.Ok(await ViewAsync(db, plan, clock, cancellationToken));
     }
@@ -686,16 +688,39 @@ public static class PlanEndpoints
             return Results.Json(new { error = LighterBegun }, statusCode: StatusCodes.Status409Conflict);
         }
 
+        await UndoLighterAsync(db, plan, null, clock.GetUtcNow(), cancellationToken);
+        await db.SaveChangesAsync(cancellationToken);
+        return Results.Ok(await ViewAsync(db, plan, clock, cancellationToken));
+    }
+
+    /// <summary>The lighter week starts at <paramref name="position"/>, and the history says so. Saved by the caller.</summary>
+    internal static async Task StartLighterAsync(AppDbContext db, TrainingPlan plan, int position, int? last, DateOnly today, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        // Go lighter again before it begins moves it: the earlier one didn't happen.
+        if (plan.LighterFrom > (last ?? -1))
+        {
+            await PlanRecord.DropLighterAsync(db, plan, cancellationToken);
+        }
+
+        plan.LighterFrom = position;
+        plan.UpdatedAt = now;
+        db.TrainingPlanEvents.Add(PlanRecord.Event(plan, PlanEventKinds.Lighter, today, now, position));
+    }
+
+    /// <summary>
+    /// A lighter week that hasn't begun taken off, back to the one before it (<paramref name="restore"/>). Saved by
+    /// the caller.
+    /// </summary>
+    internal static async Task UndoLighterAsync(AppDbContext db, TrainingPlan plan, int? restore, DateTimeOffset now, CancellationToken cancellationToken)
+    {
         // Undone before it began: it didn't happen, so it leaves the history too.
         if (plan.LighterFrom is not null)
         {
             await PlanRecord.DropLighterAsync(db, plan, cancellationToken);
         }
 
-        plan.LighterFrom = null;
-        plan.UpdatedAt = clock.GetUtcNow();
-        await db.SaveChangesAsync(cancellationToken);
-        return Results.Ok(await ViewAsync(db, plan, clock, cancellationToken));
+        plan.LighterFrom = restore;
+        plan.UpdatedAt = now;
     }
 
     /// <summary>
