@@ -100,8 +100,14 @@ export const planDraft = reactive({ goal: defaultAnswers().goal as PlanGoal, wee
 
 export const PLAN_OFFLINE = "You're offline. Making or changing a plan needs a connection.";
 
-/** Every plan as the server has them now. */
-export function keepPlans(body: Plans): void {
+/** The order the plans were asked for in: a load still on its way when a change lands would bring back the old ones. */
+let asked = 0;
+let kept = 0;
+
+/** Every plan as the server has them now, unless newer ones are here (`order`: when they were asked for). */
+export function keepPlans(body: Plans, order = ++asked): void {
+  if (order < kept) return;
+  kept = order;
   plan.plans = sortPlans(body.plans).map((item) => markRaw(item));
   plan.week = body.week;
   plan.tries = body.tries;
@@ -110,8 +116,9 @@ export function keepPlans(body: Plans): void {
 
 export async function loadPlan(): Promise<void> {
   if (plan.state === "idle" || plan.state === "failed") plan.state = "loading";
+  const order = ++asked;
   try {
-    keepPlans(await getPlans());
+    keepPlans(await getPlans(), order);
   } catch {
     if (plan.state !== "ready") plan.state = "failed";
   }

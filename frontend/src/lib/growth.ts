@@ -34,7 +34,7 @@ export function stepWeeksOf(plan: Partial<Pick<Plan, "stepWeeks">>, numbers: Tra
 }
 
 /** An exercise's sets in week 1 and after each step, a value each time it changes: [4, 5, 6]; [3] when it doesn't grow. */
-export function setsByWeek(exercise: PlanExercise, stepWeeks: readonly number[], numbers: TrainingNumbers = NUMBERS): number[] {
+export function setsByWeek(exercise: Pick<PlanExercise, "sets" | "grow">, stepWeeks: readonly number[], numbers: TrainingNumbers = NUMBERS): number[] {
   const weeks = [1, ...stepWeeks];
   const values = weeks.map((week) => weekSets(exercise, false, week, stepWeeks, numbers));
   return values.filter((value, index) => index === 0 || value !== values[index - 1]);

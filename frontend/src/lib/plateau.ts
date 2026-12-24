@@ -158,11 +158,14 @@ function readLine(history: History, weights: Record<string, number>, main: reado
 export const lightStarts = (answer: TrainingNumbersResponse, numbers: TrainingNumbers = NUMBERS): string[] =>
   [...new Set(answer.lifts.flatMap((lift) => lift.points.filter((point) => point.light).map((point) => weekStart(point.date, numbers))))].sort();
 
-/** A lift's own line from `from` to now, as a percent; null without a reading on either day. */
+/**
+ * How far a lift's own line has moved since something began on `from`, as a percent: from its last reading before that
+ * day, or its first one when there's none. Null with no reading.
+ */
 export function changeSince(answer: TrainingNumbersResponse, id: string, from: string, numbers: TrainingNumbers = NUMBERS): number | null {
   const line = strengthSeries(cardDays(answer).filter((day) => day.lifts[id]), { [id]: 1 }, numbers)
     .flatMap(({ date, value }) => (value == null ? [] : [{ date, value }]));
-  const then = valueOn(line, from);
+  const then = valueOn(line, addDays(from, -1)) ?? line[0];
   const now = line.at(-1);
   return then && now ? (now.value / then.value - 1) * 100 : null;
 }
@@ -232,9 +235,11 @@ export function detailText(read: Read | undefined, best = false): string {
   return "";
 }
 
-/** Under the sheet's verdict: "No change since 12 Oct · 11 workouts". */
-export const sinceText = (read: Read) =>
-  `${Math.abs(read.change) < 0.05 ? "No change" : `${signed(read.change, 1)}%`} since ${dayMonth(read.since)} · ${read.workouts} ${read.workouts === 1 ? "workout" : "workouts"}`;
+/** Under the sheet's verdict: "No change since 12 Oct · 11 workouts"; after a break, "Since 7 Dec · 5 workouts". */
+export function sinceText(read: Read): string {
+  const change = read.kind === "back" ? "Since" : `${Math.abs(read.change) < 0.05 ? "No change" : `${signed(read.change, 1)}%`} since`;
+  return `${change} ${dayMonth(read.since)} · ${read.workouts} ${read.workouts === 1 ? "workout" : "workouts"}`;
+}
 
 /** The same in a few words, beside a name: "flat 6 weeks", "down 5%". */
 export const shortText = (read: Stuck) => (read.kind === "flat" ? `flat ${weeksText(read.weeks)}` : `down ${percent(read.change)}%`);

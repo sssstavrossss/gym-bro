@@ -9,19 +9,20 @@ import StallIcon from "./StallIcon.vue";
 import { ApiError, getLiftTries, type LiftReading, type LiftTryKind, type LiftTryOption } from "../api";
 import { addDays, todayInZone } from "../lib/dates";
 import { shortName } from "../lib/exercisePicker";
+import { growing, stepWeeksOf } from "../lib/growth";
 import { liftChecks, weeksWithoutLight } from "../lib/liftChecks";
 import { BY_HAND, keptText, optionWords, overTitle, plainName, sentence, startDay, tryingText, type Start } from "../lib/liftTries";
 import { blockAt, weekRir } from "../lib/plan";
 import { plateauInfo, readText, sinceText } from "../lib/plateau";
+import { volumeAim } from "../lib/priorities";
 import { NUMBERS } from "../lib/trainingNumbers";
 import { behindAim, behindCounted, loadBehind, trainingNumbers } from "../state/behind";
 import { exercises, loadExercises } from "../state/exercises";
 import { plan as plans } from "../state/plan";
 import { answerLift, plateau, tryOf } from "../state/plateau";
 import { deviceTimeZone } from "../state/profile";
-import { comingDays, planNext } from "../state/sideBySide";
-import { workout } from "../state/workout";
-import { closeStuckLift, ui } from "../ui";
+import { comingDays } from "../state/sideBySide";
+import { closeStuckLift, toastError, ui } from "../ui";
 
 const open = computed(() => (ui.sheet === "stuck" || ui.stuckOver) && ui.stuckId != null);
 const id = computed(() => ui.stuckId ?? "");
@@ -44,9 +45,15 @@ const state = ref<"loading" | "ready" | "failed">("loading");
 const failure = ref("");
 const planId = ref<string | null>(null);
 const options = ref<LiftTryOption[]>([]);
+/** The plan's lighter week with what's being tried taken back, as the options are read. */
+const lighterFrom = ref<number | null>(null);
 const pickedKind = ref<LiftTryKind | null>(null);
 const error = ref("");
+/** As it was when the sheet opened, so the dates stay the ones shown. */
+const today = ref(todayInZone(deviceTimeZone()));
 let latest = 0;
+/** Counts the times it's opened or closed: an answer that comes after is no longer this sheet's to show. */
+let opening = 0;
 
 async function load() {
   const ticket = ++latest;
@@ -56,6 +63,7 @@ async function load() {
     if (ticket !== latest) return;
     planId.value = answer.planId;
     options.value = answer.options;
+    lighterFrom.value = answer.lighterFrom;
     pickedKind.value = (answer.options.find((option) => option.kind === tried.value?.kind) ?? answer.options[0])?.kind ?? null;
     state.value = "ready";
   } catch (caught) {
@@ -65,7 +73,8 @@ async function load() {
   }
 }
 
-watch(open, (now) => {
+watch([open, id], ([now]) => {
+  opening++;
   if (!now) return;
   // An answer still on its way is about the last lift.
   latest++;
@@ -74,51 +83,54 @@ watch(open, (now) => {
   error.value = "";
   options.value = [];
   planId.value = null;
+  today.value = todayInZone(deviceTimeZone());
   if (!exercises.items.length) void loadExercises();
   void loadBehind().then(load);
 }, { immediate: true });
 
 // ---- When a try would start ----
-const today = computed(() => todayInZone(deviceTimeZone()));
-const current = computed(() => plans.plans.find((item) => item.id === planId.value) ?? null);
-const next = computed(() => (current.value ? planNext(current.value, workout.pending.flatMap((draft) => (draft.plan ? [draft.plan] : [])), today.value) : null));
+const running = computed(() => plans.plans.find((item) => item.id === planId.value) ?? null);
+const current = computed(() => (running.value ? { ...running.value, lighterFrom: lighterFrom.value } : null));
 const coming = computed(() => (current.value
   // Far enough to reach the block after a lighter week.
   ? comingDays(current.value, today.value, current.value.weekdays.length * (current.value.blockWeeks + 2))
     .map((day) => ({ date: day.date, position: day.position, exerciseIds: day.workout.exercises.map((item) => item.exerciseId) }))
   : []));
-const blockOf = (position: number, lighterFrom = current.value?.lighterFrom) => blockAt(position, { ...current.value!, lighterFrom });
+const blockOf = (position: number, from = lighterFrom.value) => blockAt(position, { ...current.value!, lighterFrom: from });
 function isLight(position: number) {
   const at = blockOf(position);
   return at.early || (current.value!.lighterWeek !== false && at.week === current.value!.blockWeeks);
 }
-/**
- * The plan's reps in reserve to hold the weeks against: as the easier option says it, else the middle working week's,
- * as the next week's alone would call every block's first weeks too hard.
- */
-const planRir = computed(() => {
-  if (!current.value) return null;
-  const blockWeeks = current.value.blockWeeks;
-  return options.value.find((option) => option.kind === "easier")?.effort?.to ?? weekRir(Math.ceil((blockWeeks - 1) / 2), blockWeeks, false);
-});
+/** The day a try counts from, as Confirm sends it: never further ahead than the server takes. */
 function startOf(option: LiftTryOption): Start {
-  return startDay(coming.value, id.value, isLight, option.position) ?? { date: today.value, afterLight: false };
+  const swap = tried.value?.kind === "swap" ? tried.value.swapTo : null;
+  const at = startDay(coming.value, swap ? [id.value, swap] : [id.value], isLight, option.position) ?? { date: today.value, afterLight: false };
+  const last = addDays(today.value, NUMBERS.plateau.tries.aheadDays);
+  return at.date > last ? { date: last, afterLight: false } : at;
 }
-/** For a lighter week: the block it ends, and the next block's first day now and with it. */
-function blocksOf(option: LiftTryOption) {
+/** For a lighter week: the block it ends, the week it takes, and the next block's first day now and with it. */
+function blockEnds(option: LiftTryOption) {
   if (option.position == null || !current.value) return null;
-  const after = blockOf(option.position).block;
-  const first = (lighterFrom: number | null | undefined) => coming.value.find((day) => blockOf(day.position, lighterFrom).block > after)?.date ?? null;
-  return { after, was: first(current.value.lighterFrom), now: first(option.position) };
+  const { blockWeeks, easeIn, lighterWeek } = current.value;
+  const { block: after, week } = blockOf(option.position);
+  const first = (from: number | null) => coming.value.find((day) => blockOf(day.position, from).block > after)?.date ?? null;
+  return { after, rir: weekRir(week, blockWeeks, easeIn && after === 1, lighterWeek !== false), was: first(lighterFrom.value), now: first(option.position) };
 }
+/** The weeks the block adds sets in, when anything in the plan grows. */
+const stepWeeks = computed(() => {
+  const weeks = current.value ? stepWeeksOf(current.value) : [];
+  return current.value?.workouts.some((item) => growing(item, weeks).length) ? weeks : [];
+});
 
 // ---- What your log says ----
 const checks = computed(() => {
   const answer = trainingNumbers.value;
   if (!answer || !read.value) return [];
   return liftChecks({
-    answer, id: id.value, read: read.value, planRir: planRir.value,
-    counted: behindCounted.value, aim: behindAim.value, lighterOff: current.value?.lighterWeek === false,
+    answer, id: id.value, read: read.value, counted: behindCounted.value,
+    // The aim the options are read with: this plan's.
+    aim: current.value ? volumeAim(current.value.experience) : behindAim.value,
+    lighterOff: current.value?.lighterWeek === false,
   });
 });
 const words = computed(() => options.value.map((option) => optionWords(option, {
@@ -132,12 +144,14 @@ const words = computed(() => options.value.map((option) => optionWords(option, {
   start: startOf(option),
   weightFell: checks.value.some((row) => row.id === "weight" && row.tag === "down"),
   withoutLight: trainingNumbers.value ? weeksWithoutLight(trainingNumbers.value, id.value) : null,
-  planRir: planRir.value,
-  blocks: blocksOf(option),
+  stepWeeks: stepWeeks.value,
+  trying: tried.value,
+  lighterOut: (running.value?.lighterFrom ?? null) !== lighterFrom.value,
+  block: blockEnds(option),
 })));
 const picked = computed(() => words.value.find((item) => item.kind === pickedKind.value) ?? words.value[0] ?? null);
 const advice = computed(() => step.value === "advice" && picked.value != null);
-const running = (kind: LiftTryKind) => tried.value?.kind === kind;
+const isTrying = (kind: LiftTryKind) => tried.value?.kind === kind;
 /** The swap running is the one that can be kept from here: it goes back by itself, so it never asks. */
 const keepSwap = computed(() => tried.value?.kind === "swap" && picked.value?.kind === "swap");
 
@@ -145,15 +159,16 @@ const keepSwap = computed(() => tried.value?.kind === "swap" && picked.value?.ki
 const saving = computed(() => plans.saving);
 async function answer(body: Parameters<typeof answerLift>[1], done: string) {
   error.value = "";
+  const at = opening;
   const failed = await answerLift(id.value, body, done);
-  if (failed === null) closeStuckLift();
+  if (at !== opening) {
+    if (failed) toastError(failed);
+  } else if (failed === null) closeStuckLift();
   else if (failed) error.value = failed;
 }
 function confirm() {
   const option = options.value.find((item) => item.kind === picked.value!.kind)!;
-  const last = addDays(today.value, NUMBERS.plateau.tries.aheadDays);
-  const from = startOf(option).date;
-  void answer({ answer: option.kind, reading: reading.value, from: from > last ? last : from }, `${short(id.value)}: ${picked.value!.done}`);
+  void answer({ answer: option.kind, reading: reading.value, from: startOf(option).date }, `${short(id.value)}: ${picked.value!.done}`);
 }
 const stop = () => void answer({ answer: "back" }, `${short(id.value)}: back to how it was`);
 const keep = () => void answer({ answer: "keep" }, `${short(id.value)}: ${keptText(tried.value!, nameOf(tried.value!.swapTo ?? id.value))}`);
@@ -201,7 +216,7 @@ const info = `${plateauInfo()} Slow stretches are normal, and come more often th
               <span class="t-label cname">{{ item.name }}</span>
               <span class="t-capn c2 grow">{{ item.text }}</span>
               <span v-if="item.tag" class="tag t-capn ctag">{{ item.tag }}</span>
-              <Icon v-else name="check" :size="16" class="ok" />
+              <Icon v-else-if="item.tag === ''" name="check" :size="16" class="ok" />
             </li>
           </ul>
         </section>
@@ -232,7 +247,7 @@ const info = `${plateauInfo()} Slow stretches are normal, and come more often th
             >
               <span class="radio" :class="{ on: picked!.kind === item.kind }"><Icon v-if="picked!.kind === item.kind" name="check" :size="12" :sw="3.2" /></span>
               <span class="col grow g2">
-                <span class="row t-body otitle">{{ item.title }}<span v-if="running(item.kind)" class="tag t-capn">trying</span><span v-else-if="index === 0" class="tag t-capn">fits best</span></span>
+                <span class="row t-body otitle">{{ item.title }}<span v-if="isTrying(item.kind)" class="tag t-capn">trying</span><span v-else-if="index === 0" class="tag t-capn">fits best</span></span>
                 <span class="t-capn c2">{{ item.text }}</span>
               </span>
             </button>
@@ -247,7 +262,7 @@ const info = `${plateauInfo()} Slow stretches are normal, and come more often th
         <section class="col">
           <h3 class="t-label c2 m0 sect">What changes</h3>
           <ul class="list">
-            <li v-for="change in item.changes" :key="change.name" class="row crow">
+            <li v-for="(change, index) in item.changes" :key="index" class="row crow">
               <span class="t-label grow">{{ change.name }}</span>
               <span class="row vals tnum"><span class="t-label c2">{{ change.from }}</span><Icon name="right" :size="14" class="c3" /><span class="sr-only">to</span><span class="t-bodys">{{ change.to }}</span></span>
             </li>
@@ -260,6 +275,7 @@ const info = `${plateauInfo()} Slow stretches are normal, and come more often th
             <li class="row crow"><span class="t-label grow">Starts</span><span class="t-label">{{ item.starts }}</span></li>
             <li class="row crow"><span class="t-label grow">Ends</span><span class="t-label">{{ item.ends }}</span></li>
           </ul>
+          <p v-if="item.light" class="t-capn c2 m0 rest">{{ item.light }}</p>
         </section>
       </div>
     </div>
@@ -279,7 +295,7 @@ const info = `${plateauInfo()} Slow stretches are normal, and come more often th
         <button v-if="keepSwap" type="button" class="btn primary t-bodys grow" :disabled="saving" data-keep-it @click="keep">Keep it</button>
         <button
           v-else-if="state !== 'ready' || words.length" type="button" class="btn primary t-bodys grow" data-try-it
-          :disabled="state !== 'ready' || running(picked!.kind)" @click="step = 'advice'"
+          :disabled="state !== 'ready' || isTrying(picked!.kind)" @click="step = 'advice'"
         >Try it</button>
       </div>
     </template>

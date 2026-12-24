@@ -18,17 +18,17 @@ export const tryOf = (id: string): LiftTry | null => {
 
 /**
  * Stuck lifts: read once from each answer of the training numbers, for every place that says so. Null until there's an
- * answer, so offline with none kept there's simply no flag, and while the plan, which has what was answered, loads.
+ * answer, so offline with none kept there's simply no flag, and until the plan, which has what was answered, is here.
  */
 export const plateau = computed(() => {
-  if (!trainingNumbers.value || plan.state === "idle" || plan.state === "loading") return null;
+  if (!trainingNumbers.value || plan.state !== "ready") return null;
   const quiet = new Set(plan.tries.filter((item) => item.state === "quiet").map((item) => item.exerciseId));
   return readAll(trainingNumbers.value, NUMBERS, quiet);
 });
 
 /** For a component that says so: loads the numbers when there are none, and again after a workout changes. */
 export function usePlateau(): void {
-  if (plan.state === "idle") void loadPlan();
+  if (plan.state === "idle" || plan.state === "failed") void loadPlan();
   watch(() => workoutHistory.changes, () => { if (numbersStale()) void loadNumbers(); }, { immediate: true });
 }
 
@@ -58,13 +58,13 @@ export async function answerLift(
   done: string,
 ): Promise<string | null> {
   const error = await send(id, () => putLiftTry(id, body));
-  if (error === null) {
-    toast(done, {
-      label: "Undo",
-      run: () => {
-        void send(id, () => deleteLiftTry(id, body.answer)).then((failed) => { if (failed) toastError(failed); });
-      },
-    });
+  const offerUndo = () => toast(done, { label: "Undo", run: () => void undo() });
+  async function undo() {
+    const failed = await send(id, () => deleteLiftTry(id, body.answer));
+    if (failed) toastError(failed);
+    // Something else was still saving: it can be tapped again.
+    else if (failed === "") offerUndo();
   }
+  if (error === null) offerUndo();
   return error;
 }

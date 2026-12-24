@@ -12,7 +12,7 @@ const SINCE = "2026-11-02";
 const points = (count: number, at: (weeksAgo: number) => Partial<LiftPoint> = () => ({})): LiftPoint[] =>
   Array.from({ length: count }, (_, index) => {
     const weeksAgo = count - 1 - index;
-    return { date: addDays(MONDAY, -7 * weeksAgo), value: 100, likely: 2, kg: 70, reps: 8, rir: 2, bodyKg: null, ...at(weeksAgo) };
+    return { date: addDays(MONDAY, -7 * weeksAgo), value: 100, likely: 2, kg: 70, reps: 8, rir: 2, planRir: 2, bodyKg: null, ...at(weeksAgo) };
   });
 
 const weeks = (sets: number, protein?: { grams: number; target: number }): CardWeek[] =>
@@ -27,7 +27,7 @@ function facts(over: Partial<CheckFacts> & { lift?: LiftPoint[]; week?: CardWeek
     weeks: over.week ?? weeks(8, { grams: 163, target: 150 }), muscles: { bench: { main: ["chest"], helping: [] } }, phases: over.phases ?? [],
   } as unknown as TrainingNumbersResponse;
   const read: Read = { kind: "flat", weeks: 6, change: 0, since: SINCE, workouts: 12 };
-  return { answer, id: "bench", read, planRir: 2, counted: [addDays(MONDAY, -7), addDays(MONDAY, -14)], aim: { low: 10, high: 14 }, lighterOff: false, ...over };
+  return { answer, id: "bench", read, counted: [addDays(MONDAY, -7), addDays(MONDAY, -14)], aim: { low: 10, high: 14 }, lighterOff: false, ...over };
 }
 
 const rows = (over?: Parameters<typeof facts>[0]) => liftChecks(facts(over)).map((row) => `${row.name}: ${row.text}${row.tag ? ` [${row.tag}]` : ""}`);
@@ -52,13 +52,27 @@ describe("what your log says", () => {
     expect(rows().some((row) => row.startsWith("Light"))).toBe(false);
     expect(rows({ read: { ...slip, since: MONDAY }, lift: points(12, (ago) => (ago === 3 ? { light: true } : {})) }).some((row) => row.startsWith("Light"))).toBe(false);
     expect(weeksWithoutLight(facts().answer, "bench")).toBe(11);
+    // From the light week's end; and nothing until it's been long enough to say.
+    const after = (ago: number) => facts({ lift: points(16, (weeksAgo) => (weeksAgo === ago ? { light: true } : {})) }).answer;
+    expect(weeksWithoutLight(after(10), "bench")).toBe(9);
+    expect(weeksWithoutLight(after(8), "bench")).toBeNull();
   });
 
   it("says effort too hard or easy from a whole rep off, and nothing when none was logged", () => {
-    expect(rows({ lift: points(12, () => ({ rir: 0 })) })).toContain("Effort: 0 reps left, your plan says 2 [too hard]");
-    expect(rows({ lift: points(12, () => ({ rir: 3 })) })).toContain("Effort: 3 reps left, your plan says 2 [easy]");
-    expect(rows({ planRir: null })).toContain("Effort: 2 reps left on your sets");
+    expect(rows({ lift: points(12, () => ({ rir: 0 })) })).toContain("Effort: 0 reps left, your plan said 2 [too hard]");
+    expect(rows({ lift: points(12, () => ({ rir: 3 })) })).toContain("Effort: 3 reps left, your plan said 2 [easy]");
+    expect(rows({ lift: points(12, () => ({ planRir: undefined })) })).toContain("Effort: 2 reps left on your sets");
+    // No plan to hold it against: no tick either.
+    expect(liftChecks(facts({ lift: points(12, () => ({ planRir: undefined })) })).find((row) => row.id === "effort")?.tag).toBeNull();
     expect(rows({ lift: points(12, () => ({ rir: null })) }).some((row) => row.startsWith("Effort"))).toBe(false);
+  });
+
+  it("holds each day against what the plan asked for that day", () => {
+    // A block's 3, 2, 1 done as asked, though the average is below its first weeks.
+    expect(rows({ lift: points(12, (ago) => ({ rir: 1 + (ago % 3), planRir: 1 + (ago % 3) })) })).toContain("Effort: 1.9 reps left, as planned");
+    expect(rows({ lift: points(12, (ago) => ({ rir: 0, planRir: 1 + (ago % 3) })) })).toContain("Effort: 0 reps left, your plan said 1–3 [too hard]");
+    // Days with no plan say nothing about one.
+    expect(rows({ lift: points(12, (ago) => (ago < 3 ? { rir: 1, planRir: 1 } : { rir: 4, planRir: undefined })) })).toContain("Effort: 1 rep left, as planned");
   });
 
   it("says what fell in the weight", () => {
