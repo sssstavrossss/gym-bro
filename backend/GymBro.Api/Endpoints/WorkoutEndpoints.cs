@@ -662,10 +662,10 @@ public static class WorkoutEndpoints
 
     /// <summary>
     /// Home's Training numbers card over a range (as Progress; the app asks for 1y or all and slices its windows out),
-    /// in one read of the caller's done workouts and weigh-ins (docs/training.md → Training numbers card): the weeks
-    /// with cardio time and records, each lift's est. max per day, the big three's total for your weight, estimated
-    /// VO2 max from runs, the picks, each week's effort and sets per muscle, each lift's muscles, and the diet phases
-    /// from the targets' history. Worked out on each request; nothing estimated is stored.
+    /// in one read of the caller's done workouts, weigh-ins, food days and targets (docs/training.md → Training numbers
+    /// card): the weeks with cardio time and records, each lift's est. max per day, the big three's total for your
+    /// weight, estimated VO2 max from runs, the picks, each week's effort, sets per muscle and protein, each lift's
+    /// muscles, and the diet phases from the targets' history. Worked out on each request; nothing estimated is stored.
     /// </summary>
     private static async Task<IResult> Numbers(
         ClaimsPrincipal principal,
@@ -764,20 +764,36 @@ public static class WorkoutEndpoints
             .ToList();
         var cardioByDay = TrainingCard.CardioByDay(sets, id => library.Find(id)?.Category == "cardio");
         var lines = await PlanWeeks.ReadAsync(db, userId, weekFrom, today, numbers, life, cancellationToken);
+        var trainingWeeks = TrainingWeeks.Of(workouts, weekFrom, today, plans, numbers, life)
+            .Select(week => week with { Plans = lines.GetValueOrDefault(week.Start) })
+            .ToList();
+
+        // The targets' history, for each week's protein and the diet phases under the Strength chart.
+        var targets = await db.TargetHistories.AsNoTracking()
+            .Where(row => row.UserId == userId && row.EffectiveDate <= today)
+            .OrderBy(row => row.EffectiveDate).ThenBy(row => row.CreatedAt).ThenBy(row => row.Id)
+            .Select(row => new { row.EffectiveDate, row.Kcal, row.ProteinGrams, row.Tdee })
+            .ToListAsync(cancellationToken);
+        var food = await db.LogEntries.AsNoTracking()
+            .Where(row => row.UserId == userId && row.DeletedAt == null && row.LocalDate >= weekFrom && row.LocalDate <= today)
+            .GroupBy(row => row.LocalDate)
+            .Select(group => new { Date = group.Key, Kcal = group.Sum(row => row.Kcal), Protein = group.Sum(row => row.Protein) })
+            .ToListAsync(cancellationToken);
+
         var weeks = TrainingCard.Weeks(
-            TrainingWeeks.Of(workouts, weekFrom, today, plans, numbers, life).Select(week => week with { Plans = lines.GetValueOrDefault(week.Start) }).ToList(),
+            trainingWeeks,
             cardioByDay,
             TrainingCard.RecordsByDay(sets, MeasureOf, numbers),
             numbers,
             TrainingCard.Efforts(sets.Where(row => row.Set.Date >= weekFrom), library, numbers),
-            TrainingCard.SoFar(workouts, cardioByDay, today, numbers));
-
-        // The targets' history, for the diet phases under the Strength chart.
-        var targets = await db.TargetHistories.AsNoTracking()
-            .Where(row => row.UserId == userId && row.EffectiveDate <= today)
-            .OrderBy(row => row.EffectiveDate)
-            .Select(row => new { row.EffectiveDate, row.Kcal, row.Tdee })
-            .ToListAsync(cancellationToken);
+            TrainingCard.SoFar(workouts, cardioByDay, today, numbers),
+            ProteinWeeks.Of(
+                food.Select(day => (day.Date, day.Kcal, day.Protein)).ToList(),
+                targets.Select(row => (row.EffectiveDate, row.Kcal, row.ProteinGrams)).ToList(),
+                WeightOn,
+                trainingWeeks.Select(week => week.Start),
+                today,
+                numbers));
         var phases = TrainingCard.Phases(targets.Select(row => (row.EffectiveDate, row.Kcal, row.Tdee)).ToList(), today, numbers.Card.Phases);
 
         var shown = bigThree.Concat(picked).ToHashSet();

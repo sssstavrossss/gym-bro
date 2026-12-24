@@ -40,7 +40,8 @@ public sealed record Vo2Point(DateOnly Date, decimal Value, decimal Likely, Date
 public sealed record CardWeek(
     DateOnly Start, int Workouts, int? Planned, int Needed, bool Met, decimal Sets, decimal VolumeKg, int Seconds, int CardioSeconds, int Records,
     decimal? Rir, IReadOnlyDictionary<string, CardMuscle> Muscles, WeekSoFar? SoFar = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<PlanWeekLine>? Plans = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<PlanWeekLine>? Plans = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] WeekProtein? Protein = null);
 
 /// <summary>A week's totals from its first day to the weekday today is (on a Wednesday: Monday to Wednesday).</summary>
 public sealed record WeekSoFar(int Workouts, decimal Sets, decimal VolumeKg, int Seconds, int CardioSeconds)
@@ -297,8 +298,8 @@ public static class TrainingCard
             .ToDictionary(day => day.Key, day => day.Sum(row => row.Set.Seconds!.Value));
 
     /// <summary>
-    /// The weeks with their cardio time, records, effort and totals so far (by week start; a week without effort has
-    /// none, one without anything so far has zeros) added.
+    /// The weeks with their cardio time, records, effort, totals so far and protein (by week start; a week without effort
+    /// or protein has none, one without anything so far has zeros) added.
     /// </summary>
     public static IReadOnlyList<CardWeek> Weeks(
         IReadOnlyList<TrainingWeek> weeks,
@@ -306,7 +307,8 @@ public static class TrainingCard
         IReadOnlyDictionary<DateOnly, int> recordsByDay,
         TrainingNumbers numbers,
         IReadOnlyDictionary<DateOnly, WeekEffort>? effortByWeek = null,
-        IReadOnlyDictionary<DateOnly, WeekSoFar>? soFarByWeek = null)
+        IReadOnlyDictionary<DateOnly, WeekSoFar>? soFarByWeek = null,
+        IReadOnlyDictionary<DateOnly, WeekProtein>? proteinByWeek = null)
     {
         int Sum(IReadOnlyDictionary<DateOnly, int> byDay, DateOnly start) =>
             byDay.Where(day => numbers.WeekStart(day.Key) == start).Sum(day => day.Value);
@@ -319,7 +321,8 @@ public static class TrainingCard
                     week.Start, week.Workouts, week.Planned, week.Needed, week.Met, week.Sets, week.VolumeKg, week.Seconds,
                     Sum(cardioByDay, week.Start), Sum(recordsByDay, week.Start), effort?.Rir, effort?.Muscles ?? none,
                     soFarByWeek is null ? null : soFarByWeek.GetValueOrDefault(week.Start) ?? WeekSoFar.None,
-                    week.Plans);
+                    week.Plans,
+                    proteinByWeek?.GetValueOrDefault(week.Start));
             })
             .ToList();
     }
