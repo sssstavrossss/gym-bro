@@ -190,6 +190,12 @@ describe("the usual week", () => {
     expect(daysWithout([1, 3], (weekdays) => usual(run({ weekdays })), [full])).toEqual([]);
   });
 
+  it("finds them beside two plans that clash with each other", () => {
+    // Lower A on Monday and the Long run on Tuesday clash; a second legs plan is clear of both from Wednesday on.
+    const hyrox = (weekdays: number[]) => usual(gym({ id: "hyrox", weekdays, workouts: [lowerA] }));
+    expect(daysWithout([0], hyrox, [usual(gym()), usual(run())])).toEqual([2]);
+  });
+
   it("repeats only when each plan's days take whole rounds and nothing moved this week", () => {
     expect(weekly([gym(), run()], [], MON)).toBe(true);
     expect(weekly([gym({ weekdays: [0, 2, 4] }), run()], [], MON)).toBe(false);
