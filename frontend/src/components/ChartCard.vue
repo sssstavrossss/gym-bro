@@ -242,8 +242,8 @@ defineExpose({ go: (index: number, behavior?: ScrollBehavior) => panels.value?.g
 /* One line on every page: nothing wraps, and nothing beside the title makes the line taller. */
 .head { flex-wrap: nowrap; min-width: 0; }
 .ttl { margin: 0; flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-/* The dates give way first, so the title is cut only once they have no room left. */
-.period { flex: 0 1000 auto; min-width: min(4em, 100%); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+/* The dates give way first, down to nothing: a minimum here pushes the button out of the card at the largest text sizes. */
+.period { flex: 0 1000 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
 .pbtn { padding: 0 var(--space-s); background: none; border: 0; color: var(--text-tertiary); cursor: pointer; }
 .pbtn:disabled { cursor: default; opacity: 1; }
 /* Moved back: the dates stand out, and tapping them comes back to now. */
