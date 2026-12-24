@@ -892,6 +892,8 @@ export interface LiftPoint {
   bodyKg: number | null;
   /** The day was light on purpose (a lighter week), so the Strength line leaves it out. Absent on a normal day, and in an answer kept from before. */
   light?: boolean;
+  /** The reps in reserve the plan asked for that day. Absent for a workout done without a plan. */
+  planRir?: number;
 }
 
 export interface CardLift { exerciseId: string; bodyWeight: boolean; points: LiftPoint[] }
@@ -2055,6 +2057,8 @@ export type LiftReading = "flat" | "slip";
 /** Where a lift's latest answer stands: running, ran its course (keep or go back?), or not to be brought up. */
 export interface LiftTry {
   exerciseId: string;
+  /** The plan it's tried in; null for a lift left be. */
+  planId: string | null;
   kind: LiftTryKind | "leave";
   state: "trying" | "over" | "quiet";
   from: string;
@@ -2067,13 +2071,14 @@ export interface LiftTry {
   quietUntil?: string | null;
 }
 
-/** An exercise in a workout as an option shows it; `sets` is a week's, lean and all. */
+/** An exercise in a workout as an option shows it: a week's `sets`, lean and all, and what each of the block's steps adds. */
 export interface LiftTryExercise {
   exerciseId: string;
   sets: number;
   repMin: number | null;
   repMax: number | null;
   restSeconds: number;
+  grow?: number;
 }
 
 /** One thing to try, as the advice page shows it. */
@@ -2090,11 +2095,13 @@ export interface LiftTryOption {
     minutesFrom: number;
     minutesTo: number;
   }[];
+  /** Other exercises it moves, when the plan grows some muscles first: no `from` for one that comes in, no `to` for one that goes. */
+  others?: { name: string; day: number | null; from: LiftTryExercise | null; to: LiftTryExercise | null }[] | null;
   kg?: { from: number; to: number } | null;
   /** `sets`: the main muscle's sets a week in the plan, against the aim. */
   muscle?: { id: string; setsFrom: number; setsTo: number; low: number; high: number } | null;
-  /** `easier`: reps in reserve, the last day's and the plan's. */
-  effort?: { from: number; to: number } | null;
+  /** `easier`: reps in reserve, the last day's, what the plan asked for that day, and what it asks for next. */
+  effort?: { from: number; planned: number; to: number } | null;
   swapTo?: string | null;
   /** `lighter`: the plan's place the lighter week starts at. */
   position?: number | null;
@@ -2102,8 +2109,13 @@ export interface LiftTryOption {
 
 const liftTryPath = (exerciseId: string) => `/api/plan/tries/${encodeURIComponent(exerciseId)}`;
 
-/** The things to try for a lift; no active plan has it: `planId` null and none. */
-export async function getLiftTries(exerciseId: string, reading: LiftReading): Promise<{ exerciseId: string; planId: string | null; options: LiftTryOption[] }> {
+/**
+ * The things to try for a lift; no active plan has it: `planId` null and none. The options are read with what's being
+ * tried taken back, `lighterFrom` too.
+ */
+export async function getLiftTries(
+  exerciseId: string, reading: LiftReading,
+): Promise<{ exerciseId: string; planId: string | null; lighterFrom: number | null; options: LiftTryOption[] }> {
   return jsonOrThrow(await request(`${liftTryPath(exerciseId)}?reading=${reading}`));
 }
 

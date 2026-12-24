@@ -2,16 +2,21 @@ import { describe, expect, it } from "vitest";
 import type { LiftTry, LiftTryExercise, LiftTryOption } from "../src/api";
 import { keptText, optionWords, overLine, overTitle, startDay, tryingDetail, tryingText, tryingWhen, type WordsContext } from "../src/lib/liftTries";
 
-const NAMES: Record<string, string> = { bench: "Barbell Bench Press - Medium Grip", dumbbell: "Dumbbell Bench Press - Neutral Grip" };
+const NAMES: Record<string, string> = {
+  bench: "Barbell Bench Press - Medium Grip", dumbbell: "Dumbbell Bench Press - Neutral Grip", wide: "Barbell Bench Press - Wide Grip",
+  curl: "Dumbbell Bicep Curl", row: "Bent Over Barbell Row",
+};
 /** A Friday; the start is the Monday after. */
 const context = (over: Partial<WordsContext> = {}): WordsContext => ({
   id: "bench", name: (id) => NAMES[id] ?? id, equipment: (id) => (id === "dumbbell" ? "dumbbell" : "barbell"), muscle: "chest",
-  reading: "flat", weeks: 6, today: "2026-12-18", start: { date: "2026-12-21", afterLight: false }, weightFell: false, withoutLight: 12, planRir: 2, ...over,
+  reading: "flat", weeks: 6, today: "2026-12-18", start: { date: "2026-12-21", afterLight: false }, weightFell: false, withoutLight: 12,
+  stepWeeks: [], trying: null, lighterOut: false, ...over,
 });
 const exercise = (over: Partial<LiftTryExercise> = {}): LiftTryExercise => ({ exerciseId: "bench", sets: 3, repMin: 8, repMax: 10, restSeconds: 150, ...over });
 const change = (name: string, day: number, to: Partial<LiftTryExercise>, minutes = 66) =>
   ({ workoutId: name, name, day, from: exercise(), to: exercise(to), minutesFrom: 62, minutesTo: minutes });
 const option = (over: Partial<LiftTryOption> & Pick<LiftTryOption, "kind">): LiftTryOption => ({ weeks: 4, changes: [], ...over });
+const rows = (words: { changes: { name: string; from: string; to: string }[] }) => words.changes.map((row) => `${row.name}: ${row.from} → ${row.to}`);
 const sets = option({
   kind: "sets", changes: [change("Upper A", 0, { sets: 4 }), change("Upper B", 3, { sets: 4 })],
   muscle: { id: "chest", setsFrom: 8, setsTo: 10, low: 10, high: 14 },
@@ -22,21 +27,23 @@ describe("the things to try", () => {
     const words = optionWords(sets, context());
     expect(words.title).toBe("Add a set");
     expect(words.text).toBe("Bench Press 3 → 4 sets both days: 10 chest sets a week");
-    expect(words.why).toContain("Your chest gets 8 sets a week and your aim is 10\u2060–\u206014.");
+    expect(words.why).toContain("Your plan gives your chest 8 sets a week, and your aim is 10\u2060–\u206014.");
     expect(words.why).toContain("for about 6 weeks");
-    expect(words.changes.map((row) => `${row.name}: ${row.from} → ${row.to}`)).toEqual([
+    expect(rows(words)).toEqual([
       "Mon · Upper A: 3 sets → 4 sets", "Thu · Upper B: 3 sets → 4 sets", "Chest a week: 8 sets → 10 sets", "Each workout: 62 min → 66 min",
     ]);
+    expect(words.rest).toBe("Weight, reps and every other exercise stay as they are.");
     expect([words.starts, words.ends, words.span, words.done]).toEqual(["Mon 21 Dec", "Mon 18 Jan: keep it or go back", "4 weeks", "4 sets from Monday"]);
   });
 
-  it("says a start after a light week, and doesn't promise one day's minutes for all", () => {
+  it("says a start after a light week, and each workout's minutes when they differ", () => {
     const words = optionWords(
       { ...sets, changes: [change("Upper A", 0, { sets: 4 }), change("Upper B", 3, { sets: 4 }, 70)] },
       context({ start: { date: "2027-01-04", afterLight: true } }),
     );
     expect(words.starts).toBe("Mon 4 Jan, after your light week");
-    expect(words.changes.some((row) => row.name === "Each workout")).toBe(false);
+    expect(words.light).toBe("The light week before it has the change already, at half the sets.");
+    expect(rows(words)).toContain("Each workout: 62 min → 66–70 min");
     expect(words.done).toBe("4 sets from 4 Jan");
   });
 
@@ -45,26 +52,87 @@ describe("the things to try", () => {
     const words = optionWords(option({ kind: "reps", changes: [change("Upper A", 0, to), change("Upper B", 3, to)], kg: { from: 70, to: 75 } }), context());
     expect(words.text).toBe("5–7 instead of 8–10, with more weight");
     expect(words.why).toContain("Heavier sets of fewer reps");
-    expect(words.changes).toEqual([{ name: "Reps a set", from: "8–10", to: "5–7" }, { name: "Weight", from: "70 kg", to: "75 kg" }, { name: "Rest", from: "2:30", to: "3:00" }]);
+    expect(rows(words)).toEqual(["Reps a set: 8–10 → 5–7", "Weight: 70 kg → 75 kg", "Rest: 2:30 → 3:00", "Each workout: 62 min → 66 min"]);
     expect(words.rest).toBe("Both days change. Sets and every other exercise stay as they are.");
   });
 
   it("words a swap by the kit that changes, dumbbells each", () => {
     const words = optionWords(option({ kind: "swap", swapTo: "dumbbell", kg: { from: 70, to: 26 }, changes: [change("Upper A", 0, { exerciseId: "dumbbell" })] }), context());
     expect(words.text).toBe("Dumbbell Bench Press, then back to this one");
-    expect(words.changes).toEqual([{ name: "Mon · Upper A", from: "Barbell", to: "Dumbbell" }, { name: "Weight", from: "70 kg", to: "26 kg each" }]);
+    expect(rows(words)).toEqual(["Mon · Upper A: Barbell → Dumbbell", "Weight: 70 kg → 26 kg each", "Each workout: 62 min → 66 min"]);
     expect(words.ends).toBe("Mon 18 Jan: Barbell Bench Press is back");
   });
 
+  it("tells two grips of one lift apart by the grip", () => {
+    const words = optionWords(option({ kind: "swap", swapTo: "wide", changes: [change("Upper A", 0, { exerciseId: "wide" }, 62)] }), context());
+    expect(words.text).toBe("Barbell Bench Press - Wide Grip, then back to this one");
+    expect(rows(words)).toEqual(["Mon · Upper A: Barbell Bench Press - Medium Grip → Barbell Bench Press - Wide Grip"]);
+    expect(words.ends).toBe("Mon 18 Jan: Barbell Bench Press - Medium Grip is back");
+  });
+
+  it("says all that moves in the lift's own workouts, and only calls the rest unchanged", () => {
+    const words = optionWords(option({
+      kind: "reps",
+      changes: [change("Upper A", 0, { repMin: 5, repMax: 7, restSeconds: 180 }), { ...change("Upper B", 3, {}), from: exercise({ repMin: 12, repMax: 15, sets: 4 }), to: exercise({ repMin: 5, repMax: 7, sets: 3 }) }],
+    }), context());
+    expect(rows(words)).toEqual([
+      "Mon · Upper A: 8–10 → 5–7", "Thu · Upper B: 12–15 → 5–7", "Thu · Upper B, sets: 4 sets → 3 sets", "Mon · Upper A, rest: 2:30 → 3:00", "Each workout: 62 min → 66 min",
+    ]);
+    expect(words.rest).toBe("Every other exercise stays as it is.");
+  });
+
+  it("says what else moves when the plan grows some muscles first", () => {
+    const other = (id: string, from: Partial<LiftTryExercise> | null, to: Partial<LiftTryExercise> | null, day: number | null = 3) =>
+      ({ name: "Upper B", day, from: from && exercise({ exerciseId: id, ...from }), to: to && exercise({ exerciseId: id, ...to }) });
+    const words = optionWords({
+      ...sets, others: [other("curl", {}, { sets: 2 }), other("row", { restSeconds: 150 }, { restSeconds: 135 }), other("curl", null, { sets: 1 }, null)],
+    }, context());
+    expect(rows(words).slice(3, 5)).toEqual(["Bicep Curl, Thu: 3 sets → 2 sets", "Bicep Curl, Upper B: 0 sets → 1 set"]);
+    expect(words.rest).toBe("Weight and reps stay as they are. Rest on another exercise gets shorter. Your plan grows some muscles first, so what's around them moves with it.");
+  });
+
+  it("shows the sets the block grows through, not just the first week's", () => {
+    const grown = (name: string, day: number) => ({ ...change(name, day, {}), from: exercise({ grow: 1 }), to: exercise({ sets: 4, grow: 1 }) });
+    const words = optionWords({ ...sets, changes: [grown("Upper A", 0), grown("Upper B", 3)] }, context({ stepWeeks: [3, 5] }));
+    expect(words.text).toBe("Bench Press 3–5 → 4–6 sets both days: 10 chest sets in week 1");
+    expect(rows(words).slice(0, 3)).toEqual(["Mon · Upper A: 3–5 sets → 4–6 sets", "Thu · Upper B: 3–5 sets → 4–6 sets", "Chest in week 1: 8 sets → 10 sets"]);
+    expect(words.rest).toContain("Your plan still adds sets through the block.");
+    expect(words.done).toBe("one more set from Monday");
+  });
+
+  it("says first that what's being tried ends", () => {
+    const trying = (over: Partial<LiftTry>): LiftTry => ({ exerciseId: "bench", planId: "plan", kind: "reps", state: "trying", from: "2026-12-01", until: "2026-12-29", ...over });
+    const rest = (over: Partial<LiftTry>, more: Partial<WordsContext> = {}) => optionWords(sets, context({ trying: trying(over), ...more })).rest;
+    expect(rest({ reps: { repMin: 5, repMax: 7 } })).toMatch(/^The 5–7 reps you're trying go back to what they were\. Every other exercise stays as it is\.$/);
+    expect(rest({ kind: "swap", swapTo: "dumbbell" })).toMatch(/^The swap you're trying ends, so Barbell Bench Press is back\. /);
+    expect(rest({ kind: "easier" })).toMatch(/^The easier sets you're trying end\. Reps and every other exercise stay as they are\.$/);
+    expect(rest({ kind: "lighter" }, { lighterOut: true })).toMatch(/^The lighter week you're trying comes out of your plan\. /);
+    // It has been, or the same one again: nothing ends.
+    expect(rest({ kind: "lighter" })).toMatch(/^Weight,/);
+    expect(rest({ kind: "sets" })).toMatch(/^Weight,/);
+  });
+
   it("words easier sets without blame, and a lighter week with its blocks", () => {
-    const easier = optionWords(option({ kind: "easier", kg: { from: 70, to: 62.5 }, effort: { from: 0, to: 2 } }), context({ reading: "slip", weightFell: true }));
+    const easier = optionWords(option({ kind: "easier", kg: { from: 70, to: 62.5 }, effort: { from: 0, planned: 2, to: 2 } }), context({ reading: "slip", weightFell: true }));
     expect(easier.title).toBe("Leave 2 reps in reserve");
-    expect(easier.why).toBe("Your last sets had 0 reps left where your plan says 2, and the weight has gone down since. A step back lets you do good sets again and climb from there.");
+    expect(easier.why).toBe("Your last sets had 0 reps left where your plan said 2, and the weight has gone down since. A step back lets you do good sets again and climb from there.");
     expect(easier.ends).toBe("Mon 18 Jan, by itself");
-    const lighter = optionWords(option({ kind: "lighter", weeks: 1, position: 12 }), context({ blocks: { after: 3, was: "2027-01-18", now: "2026-12-28" } }));
+    const lighter = optionWords(option({ kind: "lighter", weeks: 1, position: 12 }), context({ block: { after: 3, rir: 2, was: "2027-01-18", now: "2026-12-28" } }));
     expect(lighter.why).toBe("You haven't had a light week in 12 weeks. A lift that goes down like this is often just tired.");
-    expect(lighter.changes.at(-1)).toEqual({ name: "Next block", from: "Mon 18 Jan", to: "Mon 28 Dec" });
+    expect(rows(lighter)).toEqual(["Sets, every exercise: all → half", "Reps in reserve: 2 → 4", "Next block: Mon 18 Jan → Mon 28 Dec"]);
     expect([lighter.span, lighter.ends]).toEqual(["1 week", "Sun 27 Dec, then block 4"]);
+    expect(optionWords(option({ kind: "lighter", weeks: 1, position: 12 }), context({ withoutLight: null })).why).toBe("A lift that goes down like this is often just tired.");
+  });
+
+  it("holds the last sets against that day's plan, and asks for more in reserve only when the plan does next", () => {
+    const words = (effort: LiftTryOption["effort"]) => optionWords(option({ kind: "easier", kg: { from: 70, to: 62.5 }, effort }), context({ reading: "slip" }));
+    // As planned that day, though the next week asks for more.
+    expect(words({ from: 1, planned: 1, to: 3 }).title).toBe("Start a little lighter");
+    expect(words({ from: 1, planned: 1, to: 3 }).why).toBe("A step back lets you do good sets again and climb from there.");
+    expect(words({ from: 1, planned: 3, to: 1 }).title).toBe("Start a little lighter");
+    expect(words({ from: 1, planned: 3, to: 1 }).why).toMatch(/^Your last sets had 1 rep left where your plan said 3\. /);
+    expect(rows(words({ from: 1, planned: 3, to: 2 }))).toEqual(["Weight: 70 kg → 62.5 kg", "Reps in reserve: 1 → 2"]);
+    expect(optionWords(option({ kind: "easier" }), context({ start: { date: "2027-01-04", afterLight: true } })).light).toBe("The light week before it stays as it is.");
   });
 
   it("starts on the next day with the lift, past a light week", () => {
@@ -72,15 +140,17 @@ describe("the things to try", () => {
       { date: "2026-12-21", position: 4, exerciseIds: ["bench"] }, { date: "2026-12-22", position: 5, exerciseIds: ["squat"] },
       { date: "2026-12-28", position: 6, exerciseIds: ["bench"] },
     ];
-    expect(startDay(days, "bench", () => false)).toEqual({ date: "2026-12-21", afterLight: false });
-    expect(startDay(days, "bench", (position) => position < 6)).toEqual({ date: "2026-12-28", afterLight: true });
-    expect(startDay(days, "bench", () => false, 5)).toEqual({ date: "2026-12-22", afterLight: false });
-    expect(startDay(days, "curl", () => false)).toBeNull();
+    expect(startDay(days, ["bench"], () => false)).toEqual({ date: "2026-12-21", afterLight: false });
+    expect(startDay(days, ["bench"], (position) => position < 6)).toEqual({ date: "2026-12-28", afterLight: true });
+    expect(startDay(days, ["bench"], () => false, 5)).toEqual({ date: "2026-12-22", afterLight: false });
+    expect(startDay(days, ["curl"], () => false)).toBeNull();
+    // A swap running has the other exercise in its place.
+    expect(startDay(days, ["curl", "squat"], () => false)).toEqual({ date: "2026-12-22", afterLight: false });
   });
 });
 
 describe("while trying", () => {
-  const tried = (over: Partial<LiftTry> = {}): LiftTry => ({ exerciseId: "bench", kind: "sets", state: "trying", from: "2026-12-21", until: "2027-01-18", sets: 4, ...over });
+  const tried = (over: Partial<LiftTry> = {}): LiftTry => ({ exerciseId: "bench", planId: "plan", kind: "sets", state: "trying", from: "2026-12-21", until: "2027-01-18", sets: 4, ...over });
 
   it("says what's being tried, from when, and what comes next", () => {
     expect(tryingText(tried())).toBe("trying 1 more set");
@@ -99,7 +169,8 @@ describe("while trying", () => {
     expect(overLine(2.2)).toBe("Up 2% since. Keep it, or go back to how it was?");
     expect(overLine(-3)).toBe("Down 3% since. Keep it, or go back to how it was?");
     expect(overLine(0.6)).toBe("No change since. Keep it, or go back to how it was?");
-    expect(keptText(tried(), "")).toBe("4 sets stay in your plan");
+    expect(keptText(tried(), "")).toBe("the extra set stays in your plan");
+    expect(keptText(tried({ kind: "reps", reps: { repMin: 5, repMax: 7 } }), "")).toBe("5–7 reps stay in your plan");
     expect(keptText(tried({ kind: "swap" }), "Dumbbell Bench Press - Neutral Grip")).toBe("Dumbbell Bench Press stays in your plan");
   });
 });

@@ -110,7 +110,7 @@ const stuck = computed(() => {
   const short = (id: string) => shortName(nameOf(id)) || nameOf(id);
   const ids = props.next.workout.exercises.map((exercise) => exercise.exerciseId);
   // Something being tried for one of these comes first; a swap has the other exercise in the workout.
-  const tried = plans.tries.find((item) => item.state !== "quiet" && (ids.includes(item.exerciseId) || (!!item.swapTo && ids.includes(item.swapTo))));
+  const tried = plans.tries.find((item) => item.planId === props.plan.id && item.state !== "quiet" && (ids.includes(item.exerciseId) || (!!item.swapTo && ids.includes(item.swapTo))));
   if (tried) {
     const read = reads.value?.lifts[tried.exerciseId];
     return { exerciseId: tried.exerciseId, kind: read?.kind === "slip" ? "slip" as const : "flat" as const, text: `${short(tried.exerciseId)}: ${tryingText(tried)}, ${tryingWhen(tried)}`, button: "Change" };

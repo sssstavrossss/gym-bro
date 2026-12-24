@@ -244,7 +244,12 @@ describe("a lift answered about", () => {
     expect(sinceText(flat)).toMatch(/^(No change|[+−][\d.]+%) since \d+ \w+ · \d+ workouts$/);
     expect(changeSince(answer([{ id: "bench", at: climbing(1) }]), "bench", addDays(TODAY, -28))).toBeGreaterThan(1);
     expect(Math.abs(changeSince(stopped(), "bench", addDays(TODAY, -28))!)).toBeLessThan(1);
-    expect(changeSince(stopped(), "bench", "2020-01-01")).toBeNull();
+    // Against the last day before it began; begun before the first day there is, against that one.
+    const jumped = answer([{ id: "bench", at: (weeksAgo) => (weeksAgo > 3 ? 100 : 105) }]);
+    expect(changeSince(jumped, "bench", addDays(MONDAY, -21))).toBeGreaterThan(changeSince(jumped, "bench", addDays(MONDAY, -14))!);
+    expect(changeSince(stopped(), "bench", "2020-01-01")).not.toBeNull();
+    expect(changeSince(stopped(), "squat", TODAY)).toBeNull();
+    expect(sinceText({ ...flat, kind: "back", since: "2026-12-07", workouts: 5 })).toBe("Since 7 Dec · 5 workouts");
   });
 });
 

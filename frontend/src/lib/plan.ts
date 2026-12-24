@@ -680,7 +680,7 @@ export function droppingLine(names: readonly string[]): string {
  * An exercise's working sets in a week of the block (server `Growth.SetsFor`): half in a lighter week, at least one;
  * else its sets and, when it grows, `grow` more at each step week reached, never past the peak (or its sets, if more).
  */
-export function weekSets(exercise: PlanExercise, lighter: boolean, week = 1, stepWeeks: readonly number[] = [], numbers: TrainingNumbers = NUMBERS): number {
+export function weekSets(exercise: Pick<PlanExercise, "sets" | "grow">, lighter: boolean, week = 1, stepWeeks: readonly number[] = [], numbers: TrainingNumbers = NUMBERS): number {
   if (lighter) return Math.max(1, Math.ceil(exercise.sets / 2));
   const grow = exercise.grow ?? 0;
   if (grow <= 0) return exercise.sets;

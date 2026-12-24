@@ -565,12 +565,15 @@ A lift that has been flat for weeks needs one thing changed, not a new plan. The
 
 **What your log says** is worked out on the phone (`lib/liftChecks.ts`) over the weeks since the line stopped, and only says what it knows:
 
-- Effort is held against the reps in reserve the easier option names, else the plan's middle working week. One week's alone would call every block's first weeks too hard.
+- Each day's effort is held against the reps in reserve the plan asked for that day (`planRir`), as a block asks for fewer each week. Days with no plan have none to be held against, so they get no tick.
 - Weight and effort read each day's best set, which is what the training numbers carry.
-- Muscle sets use the same weeks and aim as *Muscles left behind*.
+- Muscle sets use the same weeks as *Muscles left behind*, against the aim of the plan the lift is in.
+- Weeks without a light week count from the end of the last one, and are only said from `lightWeeks` on, here and on the advice page alike.
 - A muscle's line or a lift that's quiet isn't flagged anywhere. One state (`state/plateau.ts`, from the plan's `tries`) feeds every place, so they can't disagree.
 
 The words of each option (`lib/liftTries.ts`) are made from what the server says the option does; no weight or minute is worked out twice. The day a try starts is the plan's next day with the lift, past a lighter week it's in, and is what's sent as `from` (at most `aheadDays` ahead).
+
+**What changes** lists everything the option moves, so Confirm holds no surprise: the lift's sets over the whole block ("3–5 sets → 4–6 sets" in a plan that adds sets on the way), its reps, rest and weight, each workout's minutes, and other exercises that give or take sets in a plan that grows some muscles first. Under it: what's being tried now that this ends, then only what really stays as it is.
 
 ## Phases
 
