@@ -36,7 +36,7 @@ public static class SwapStates
 /// Accessory swaps between blocks (docs/training.md → Plans that grow, Swaps). A block's review offers, for the next
 /// block, one accessory a workout swapped for the next core exercise for the same movement: on the plan's kit, away
 /// from its go-easy areas, and not one the plan already has. Each workout's main lifts (its first two as made) never
-/// swap, nor does a lift something is being tried for (<see cref="LiftTries.Holds(LiftTry)"/>). Which accessory turns
+/// swap, nor does a lift something is being tried for (<see cref="LiftTries.Holds(LiftTry, DateOnly)"/>). Which accessory turns
 /// with the block, so a plan doesn't swap the same one every time.
 /// <para>
 /// A swapped exercise remembers <see cref="PlanExercise.Origin"/>, the one the plan was made with, so remaking the
@@ -88,42 +88,66 @@ public static class AccessorySwaps
     /// <summary>
     /// What block <paramref name="block"/> could swap, from the workouts as they are before its swaps: a workout's
     /// accessories that have another exercise to go to, one of them taken in turn by the block. The
-    /// <paramref name="held"/> exercises neither go nor come in.
+    /// <paramref name="held"/> exercises neither go nor come in; a workout's turn passes to its next accessory. One
+    /// whose swap was already <paramref name="made"/> offers that one again, whatever has changed since, and one whose
+    /// swap still stands (<see cref="Revert"/>) offers nothing.
     /// </summary>
-    public static IReadOnlyList<SwapItem> Offer(IReadOnlyList<PlanWorkout> workouts, PlanAnswers answers, ExerciseLibrary library, int block, IReadOnlyCollection<string> held)
+    public static IReadOnlyList<SwapItem> Offer(
+        IReadOnlyList<PlanWorkout> workouts, PlanAnswers answers, ExerciseLibrary library, int block, IReadOnlyCollection<string> held, IReadOnlyDictionary<Guid, PlanExercise>? made = null)
     {
         var kit = EquipmentPresets.KitOf(answers.Equipment);
         var mains = MainLifts(workouts, answers, library);
-        var used = workouts.SelectMany(item => item.Exercises).Select(item => item.ExerciseId).Concat(held).ToHashSet(StringComparer.Ordinal);
+        var used = workouts.SelectMany(item => item.Exercises).Select(item => item.ExerciseId)
+            .Concat(held)
+            .Concat(made?.Values.Select(item => item.ExerciseId) ?? [])
+            .ToHashSet(StringComparer.Ordinal);
         var items = new List<SwapItem>();
-        foreach (var workout in workouts)
+        foreach (var workout in workouts.Where(workout => !workout.Exercises.Any(Swapped)))
         {
-            var choices = new List<(PlanExercise From, CoreExercise To, Slot Slot)>();
+            if (made?.GetValueOrDefault(workout.Id) is { } swap && workout.Exercises.Any(item => item.ExerciseId == swap.SwappedFrom && !item.Added))
+            {
+                items.Add(Item(workout, swap.SwappedFrom!, swap.ExerciseId, SlotOf(swap.SwappedFrom!, swap.ExerciseId)));
+                continue;
+            }
+
+            var choices = new List<(string From, string To, Slot Slot)>();
             foreach (var exercise in workout.Exercises)
             {
-                if (!Swappable(exercise) || held.Contains(exercise.ExerciseId) || mains[workout.Id].Contains(Original(exercise)) || mains[workout.Id].Contains(exercise.ExerciseId))
+                if (!Swappable(exercise) || mains[workout.Id].Contains(Original(exercise)) || mains[workout.Id].Contains(exercise.ExerciseId))
                 {
                     continue;
                 }
 
                 if (Next(exercise.ExerciseId, kit, answers, library, used) is { } next)
                 {
-                    choices.Add((exercise, next.To, next.Slot));
+                    choices.Add((exercise.ExerciseId, next.To.Id, next.Slot));
                 }
             }
 
-            if (choices.Count == 0)
+            // The held ones count for the turn, so trying something for one lift doesn't move another's.
+            var turn = choices.Count == 0 ? 0 : Math.Max(0, block - 2) % choices.Count;
+            var free = choices.Skip(turn).Concat(choices.Take(turn)).Where(choice => !held.Contains(choice.From)).ToList();
+            if (free.Count == 0)
             {
                 continue;
             }
 
-            var (from, to, slot) = choices[Math.Max(0, block - 2) % choices.Count];
-            used.Add(to.Id);
-            items.Add(new SwapItem(workout.Id, workout.Name, from.ExerciseId, to.Id, SlotName(slot), KitOn(from.ExerciseId, slot, kit), KitOf(to, kit), false));
+            var (from, to, slot) = free[0];
+            used.Add(to);
+            items.Add(Item(workout, from, to, slot));
         }
 
         return items;
+
+        SwapItem Item(PlanWorkout workout, string from, string to, Slot slot) =>
+            new(workout.Id, workout.Name, from, to, SlotName(slot), KitOn(from, slot, kit), KitOn(to, slot, kit), false);
     }
+
+    /// <summary>The swaps the block's answer made, by workout: each the exercise it brought in.</summary>
+    public static IReadOnlyDictionary<Guid, PlanExercise> Made(IReadOnlyList<PlanWorkout> workouts) =>
+        workouts.Where(workout => workout.Exercises.Any(Swapped)).ToDictionary(workout => workout.Id, workout => workout.Exercises.First(Swapped));
+
+    private static bool Swapped(PlanExercise exercise) => exercise.SwappedFrom is not null;
 
     /// <summary>The workouts with the picked swaps made, their sets and warm-ups worked out again.</summary>
     public static IReadOnlyList<PlanWorkout> Apply(IReadOnlyList<PlanWorkout> workouts, IReadOnlyList<SwapItem> picked, PlanAnswers answers, ExerciseLibrary library)
@@ -145,23 +169,27 @@ public static class AccessorySwaps
         return PlanGenerator.Grown(result, answers, library);
     }
 
-    /// <summary>The block's swaps undone: each swapped exercise back to the one it replaced.</summary>
-    public static IReadOnlyList<PlanWorkout> Revert(IReadOnlyList<PlanWorkout> workouts, PlanAnswers answers, ExerciseLibrary library)
+    /// <summary>
+    /// The block's swaps undone: each swapped exercise back to the one it replaced. One stands when either of the two
+    /// is <paramref name="held"/>.
+    /// </summary>
+    public static IReadOnlyList<PlanWorkout> Revert(IReadOnlyList<PlanWorkout> workouts, PlanAnswers answers, ExerciseLibrary library, IReadOnlyCollection<string> held)
     {
-        if (!workouts.Any(workout => workout.Exercises.Any(item => item.SwappedFrom is not null)))
+        bool Back(PlanExercise item) => item.SwappedFrom is { } was && library.Find(was) is not null && !held.Contains(was) && !held.Contains(item.ExerciseId);
+        if (!workouts.Any(workout => workout.Exercises.Any(Back)))
         {
             return workouts;
         }
 
         var result = workouts.Select(workout =>
         {
-            if (!workout.Exercises.Any(item => item.SwappedFrom is not null))
+            if (!workout.Exercises.Any(Back))
             {
                 return workout;
             }
 
-            var exercises = workout.Exercises.Select(exercise => exercise.SwappedFrom is { } was && library.Find(was) is not null
-                    ? Swap(exercise, was, answers, library) with { Origin = was == exercise.Origin ? null : exercise.Origin, SwappedFrom = null }
+            var exercises = workout.Exercises.Select(exercise => Back(exercise)
+                    ? Swap(exercise, exercise.SwappedFrom!, answers, library) with { Origin = exercise.SwappedFrom == exercise.Origin ? null : exercise.Origin, SwappedFrom = null }
                     : exercise)
                 .ToList();
             return Mobility.Attach(workout with { Exercises = exercises, Minutes = PlanGenerator.Minutes(exercises, answers.Minutes) }, answers, library);
@@ -171,7 +199,7 @@ public static class AccessorySwaps
 
     /// <summary>The last block's swaps settled: they're the plan's own now, so this block's answer can't undo them.</summary>
     public static IReadOnlyList<PlanWorkout> Settle(IReadOnlyList<PlanWorkout> workouts) =>
-        [.. workouts.Select(workout => workout.Exercises.Any(item => item.SwappedFrom is not null)
+        [.. workouts.Select(workout => workout.Exercises.Any(Swapped)
             ? workout with { Exercises = [.. workout.Exercises.Select(item => item with { SwappedFrom = null })] }
             : workout)];
 
@@ -218,10 +246,13 @@ public static class AccessorySwaps
     /// <summary>The exercise for <paramref name="id"/>, prescribed as the generator would, the rest kept.</summary>
     private static PlanExercise Swap(PlanExercise exercise, string id, PlanAnswers answers, ExerciseLibrary library)
     {
-        var slot = SlotsOf(id).Intersect(SlotsOf(exercise.ExerciseId)).Cast<Slot?>().FirstOrDefault() ?? SlotsOf(id).FirstOrDefault();
-        var made = PlanGenerator.Prescribe(library.Find(id)!, PlanGenerator.Compound(slot), first: false, answers);
+        var made = PlanGenerator.Prescribe(library.Find(id)!, PlanGenerator.Compound(SlotOf(exercise.ExerciseId, id)), first: false, answers);
         return made with { Superset = exercise.Superset };
     }
+
+    /// <summary>The movement a swap is for: one both exercises are listed under, else the new one's own.</summary>
+    private static Slot SlotOf(string from, string to) =>
+        SlotsOf(to).Intersect(SlotsOf(from)).Cast<Slot?>().FirstOrDefault() ?? SlotsOf(to).FirstOrDefault();
 
     private static IEnumerable<Slot> SlotsOf(string id) => CoreExercises.All.Where(item => item.Id == id).Select(item => item.Slot).Distinct();
 

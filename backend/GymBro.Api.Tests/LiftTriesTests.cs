@@ -319,14 +319,14 @@ public sealed class LiftTriesRulesTests
             }
 
             tried++;
-            var held = LiftTries.Holds(new LiftTry { ExerciseId = lift, Kind = TryKinds.Swap, SwapTo = swap.Option.SwapTo }).ToList();
+            var held = LiftTries.Holds(new LiftTry { ExerciseId = lift, Kind = TryKinds.Swap, SwapTo = swap.Option.SwapTo }, default).ToList();
             Assert.Equal([lift, swap.Option.SwapTo!], held);
             Assert.Contains(Offered(swap.Workouts, []), item => held.Contains(item.From) || held.Contains(item.To));
             Assert.DoesNotContain(Offered(swap.Workouts, held), item => held.Contains(item.From) || held.Contains(item.To));
         }
 
         Assert.NotEqual(0, tried);
-        Assert.Empty(LiftTries.Holds(new LiftTry { ExerciseId = Curl, Kind = TryKinds.Leave }));
+        Assert.Empty(LiftTries.Holds(new LiftTry { ExerciseId = Curl, Kind = TryKinds.Leave }, default));
     }
 
     [Fact]

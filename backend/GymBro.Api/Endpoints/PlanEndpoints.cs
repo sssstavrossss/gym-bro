@@ -1054,7 +1054,7 @@ public static class PlanEndpoints
         }
 
         var review = (await BlockReviews.ReviewsAsync(db, plan, data, [facts], today, cancellationToken))[0];
-        return Results.Ok(review with { Swaps = await BlockReviews.SwapsAsync(db, plan, data, block, cancellationToken) });
+        return Results.Ok(review with { Swaps = await BlockReviews.SwapsAsync(db, plan, data, block, today, cancellationToken) });
     }
 
     /// <summary>
@@ -1111,7 +1111,7 @@ public static class PlanEndpoints
         await db.SaveChangesAsync(cancellationToken);
         return Results.Ok(new
         {
-            swaps = await BlockReviews.SwapsAsync(db, plan, data, block, cancellationToken),
+            swaps = await BlockReviews.SwapsAsync(db, plan, data, block, today, cancellationToken),
             plan = await ViewAsync(db, plan, clock, cancellationToken),
         });
     }
