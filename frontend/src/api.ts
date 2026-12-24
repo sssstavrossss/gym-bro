@@ -2085,18 +2085,16 @@ export interface LiftTryExercise {
 export interface LiftTryOption {
   kind: LiftTryKind;
   weeks: number;
-  /** `day` is the workout's weekday this plan week, 0 Monday. */
   changes: {
     workoutId: string;
     name: string;
-    day: number | null;
     from: LiftTryExercise;
     to: LiftTryExercise;
     minutesFrom: number;
     minutesTo: number;
   }[];
   /** Other exercises it moves, when the plan grows some muscles first: no `from` for one that comes in, no `to` for one that goes. */
-  others?: { name: string; day: number | null; from: LiftTryExercise | null; to: LiftTryExercise | null }[] | null;
+  others?: { workoutId: string; name: string; from: LiftTryExercise | null; to: LiftTryExercise | null }[] | null;
   kg?: { from: number; to: number } | null;
   /** `sets`: the main muscle's sets a week in the plan, against the aim. */
   muscle?: { id: string; setsFrom: number; setsTo: number; low: number; high: number } | null;

@@ -33,7 +33,14 @@ export const plainName = (name: string) => name.replace(/ - .*$/, "").replace(/\
 
 // ---- When ----
 
-export interface ComingDay { date: string; position: number; exerciseIds: readonly string[] }
+export interface ComingDay {
+  date: string;
+  /** The day it's on otherwise, when it moved just for a week. */
+  from?: string;
+  workoutId: string;
+  position: number;
+  exerciseIds: readonly string[];
+}
 export interface Start { date: string; afterLight: boolean }
 
 /**
@@ -110,6 +117,8 @@ export interface WordsContext {
   weeks: number;
   today: string;
   start: Start;
+  /** The plan's coming days, as on Train. */
+  coming: readonly ComingDay[];
   /** The weight has gone down since the line's top. */
   weightFell: boolean;
   /** Weeks since the last light week, when that's long enough to say. */
@@ -129,8 +138,16 @@ export interface WordsContext {
 type Changes = LiftTryOption["changes"];
 
 const shortOf = (ctx: WordsContext, id: string) => shortName(ctx.name(id)) || ctx.name(id);
-const weekdayShort = (index: number) => dayShort(addDays("2024-01-01", index));
-const changeName = (change: Changes[number]) => (change.day == null ? change.name : `${weekdayShort(change.day)} · ${change.name}`);
+/**
+ * "Mon": the first day a workout comes on once the try starts. Null with none coming, or when another workout has that
+ * day first, as with fewer days a week than workouts.
+ */
+function dayOf(workoutId: string, ctx: WordsContext): string | null {
+  const days = ctx.coming.filter((item) => item.date >= ctx.start.date).map((item) => ({ workoutId: item.workoutId, day: dayShort(item.from ?? item.date) }));
+  const at = days.find((item) => item.workoutId === workoutId);
+  return at && days.find((item) => item.day === at.day) === at ? at.day : null;
+}
+const changeName = (change: Changes[number], ctx: WordsContext) => [dayOf(change.workoutId, ctx), change.name].filter(Boolean).join(" · ");
 
 /** An exercise's sets over the block: "3", or "3–5" when the plan adds some on the way. */
 const setsSpan = (item: LiftTryExercise, ctx: WordsContext) => spanText(setsByWeek(item, ctx.stepWeeks));
@@ -141,8 +158,8 @@ const setsText = (item: LiftTryExercise | null, ctx: WordsContext) => {
 const moved = (rows: readonly Row[]) => rows.filter((row) => row.from !== row.to);
 
 /** What moved of one thing: a row called `all` when every workout goes the same way, else one for each. */
-function ownRows(changes: Changes, all: string, each: string, text: (item: LiftTryExercise) => string): Row[] {
-  const rows = moved(changes.map((item) => ({ name: `${changeName(item)}${each}`, from: text(item.from), to: text(item.to) })));
+function ownRows(changes: Changes, ctx: WordsContext, all: string, each: string, text: (item: LiftTryExercise) => string): Row[] {
+  const rows = moved(changes.map((item) => ({ name: `${changeName(item, ctx)}${each}`, from: text(item.from), to: text(item.to) })));
   return rows.length === changes.length && shared(rows.map((row) => `${row.from} ${row.to}`)) != null ? [{ ...rows[0], name: all }] : rows;
 }
 const minutesRow = (changes: Changes, ctx: WordsContext): Row => ({
@@ -153,8 +170,8 @@ const minutesRow = (changes: Changes, ctx: WordsContext): Row => ({
 
 /** Other exercises whose sets or reps move with it. */
 function otherRows(option: LiftTryOption, ctx: WordsContext): Row[] {
-  return (option.others ?? []).flatMap(({ name, day: weekday, from, to }) => {
-    const who = `${shortOf(ctx, (from ?? to)!.exerciseId)}, ${weekday == null ? name : weekdayShort(weekday)}`;
+  return (option.others ?? []).flatMap(({ workoutId, name, from, to }) => {
+    const who = `${shortOf(ctx, (from ?? to)!.exerciseId)}, ${dayOf(workoutId, ctx) ?? name}`;
     return moved([
       { name: who, from: setsText(from, ctx), to: setsText(to, ctx) },
       ...(from && to ? [{ name: `${who}, reps`, from: rangeText(from), to: rangeText(to) }] : []),
@@ -214,11 +231,11 @@ function stays(option: LiftTryOption, ctx: WordsContext, own: readonly Own[]): s
 
 /** The rest of the lift's own rows, past what an option is about, and what stays. */
 function besides(option: LiftTryOption, ctx: WordsContext, about: readonly Own[]): { rows: Row[]; stay: string } {
-  const sets = about.includes("sets") ? [] : ownRows(option.changes, "Sets", ", sets", (item) => setsText(item, ctx));
-  const reps = about.includes("reps") ? [] : ownRows(option.changes, "Reps a set", ", reps", rangeText);
+  const sets = about.includes("sets") ? [] : ownRows(option.changes, ctx, "Sets", ", sets", (item) => setsText(item, ctx));
+  const reps = about.includes("reps") ? [] : ownRows(option.changes, ctx, "Reps a set", ", reps", rangeText);
   const same = { weight: true, sets: !sets.length, reps: !reps.length };
   return {
-    rows: [...sets, ...reps, ...ownRows(option.changes, "Rest", ", rest", (item) => restText(item.restSeconds)), ...otherRows(option, ctx), ...moved(option.changes.length ? [minutesRow(option.changes, ctx)] : [])],
+    rows: [...sets, ...reps, ...ownRows(option.changes, ctx, "Rest", ", rest", (item) => restText(item.restSeconds)), ...otherRows(option, ctx), ...moved(option.changes.length ? [minutesRow(option.changes, ctx)] : [])],
     stay: stays(option, ctx, (["weight", "sets", "reps"] as const).filter((item) => same[item] && !about.includes(item))),
   };
 }
@@ -240,7 +257,7 @@ function setsWords(option: LiftTryOption, ctx: WordsContext): Words {
     why: `${muscle ? `Your plan gives your ${name} ${plural(muscle.setsFrom, "set")} ${week}, and your aim is ${muscle.low}\u2060–\u2060${muscle.high}. ` : ""}`
       + `${ctx.weeks ? `It's had the same work for about ${plural(ctx.weeks, "week")}, so the` : "The"} first thing to try is a little more of it.`,
     changes: [
-      ...changes.map((item) => ({ name: changeName(item), from: setsText(item.from, ctx), to: setsText(item.to, ctx) })),
+      ...changes.map((item) => ({ name: changeName(item, ctx), from: setsText(item.from, ctx), to: setsText(item.to, ctx) })),
       ...(muscle ? [{ name: `${muscleLabel(muscle.id)} ${week}`, from: plural(muscle.setsFrom, "set"), to: plural(muscle.setsTo, "set") }] : []),
       ...rows,
     ],
@@ -253,7 +270,7 @@ function repsWords(option: LiftTryOption, ctx: WordsContext): Words {
   const { changes, kg } = option;
   const from = shared(changes.map((item) => rangeText(item.from)));
   const to = shared(changes.map((item) => rangeText(item.to)));
-  const range = ownRows(changes, "Reps a set", "", rangeText);
+  const range = ownRows(changes, ctx, "Reps a set", "", rangeText);
   const way = shared(changes.filter((item) => rangeText(item.from) !== rangeText(item.to)).map((item) => (item.to.repMin! < item.from.repMin! ? "heavier" : "lighter")));
   const weight = kg && kg.to !== kg.from ? `, with ${kg.to > kg.from ? "more" : "less"} weight` : "";
   const then = ctx.reading === "slip" ? "Your line has been going down"
@@ -287,7 +304,7 @@ function swapWords(option: LiftTryOption, ctx: WordsContext): Words {
     text: `${to}, then back to this one`,
     why: `A close movement keeps your ${muscle} working while you leave this one alone. ${from} keeps its line and its best, and goes on from there when it's back.`,
     changes: [
-      ...option.changes.map((item) => ({ name: changeName(item), from: kitOnly ? kitFrom : from, to: kitOnly ? kitTo : to })),
+      ...option.changes.map((item) => ({ name: changeName(item, ctx), from: kitOnly ? kitFrom : from, to: kitOnly ? kitTo : to })),
       ...(option.kg ? [{ name: "Weight", from: kgText(option.kg.from), to: `${kgText(option.kg.to)}${each}` }] : []),
       ...rows,
     ],

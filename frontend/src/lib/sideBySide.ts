@@ -486,7 +486,11 @@ export function giverOf(clash: Pick<Clash, "a" | "b">, main: string | null): str
 
 // --- The usual week: days that avoid clashes -------------------------------------------------------------------------
 
-/** A plan's usual week: its days in order take its workouts in turn, from the first of the week its next one is in. */
+/**
+ * A plan's usual week: next week's, as its coming days on Train give it (`projectDays`), without this week's fixes and
+ * the days life and races take out. Which workout comes on which day follows from what was done and when, not from the
+ * places in the sequence: a day missed moves every workout after it to the next of the days.
+ */
 export interface TemplatePlan {
   id: string;
   name: string;
@@ -499,24 +503,22 @@ export interface TemplatePlan {
 }
 
 export function templateOf(
-  plan: Pick<SidePlan, "id" | "name" | "kind" | "weekdays" | "workouts" | "turnShift" | "loads" | "position">,
-  days: readonly number[] = plan.weekdays,
+  plan: SidePlan,
+  changes: readonly (WeekChangeBody & { week?: string })[],
+  today: string,
+  numbers: TrainingNumbers = NUMBERS,
 ): TemplatePlan {
-  const perWeek = Math.max(1, plan.weekdays.length);
-  const start = Math.floor(plan.position / perWeek) * perWeek;
-  const sorted = [...new Set(days)].sort((a, b) => a - b);
-  const workouts = sorted.map((_, at) => workoutAt(plan, start + at)).filter(Boolean);
+  const nextWeek = addDays(weekStart(today, numbers), 7);
+  // Eight days reach past this week, whatever it still has.
+  const first = projectDays(plan, { position: plan.position }, today, plan.doneToday, 8, plan.skip, weekShape(changes, plan.id, today, numbers))
+    .find((day) => day.date >= nextWeek);
+  const week = (first ? projectDays(plan, first, first.date, false, new Set(plan.weekdays).size) : [])
+    .map(({ date, workout }) => ({ day: weekdayOf(date), workout }))
+    .sort((a, b) => a.day - b.day);
   return {
-    id: plan.id, name: plan.name, kind: plan.kind, days: sorted.slice(0, workouts.length),
-    loads: workouts.map((item) => plan.loads[item.id]?.load ?? "none"), names: workouts.map((item) => item.name),
+    id: plan.id, name: plan.name, kind: plan.kind, days: week.map((item) => item.day),
+    loads: week.map((item) => plan.loads[item.workout.id]?.load ?? "none"), names: week.map((item) => item.workout.name),
   };
-}
-
-/** A plan's usual week on other days: the same workouts in the same order. */
-export function onDays(template: TemplatePlan, days: readonly number[]): TemplatePlan {
-  const sorted = [...days].sort((a, b) => a - b);
-  const n = template.loads.length;
-  return { ...template, days: sorted, loads: sorted.map((_, at) => template.loads[at % Math.max(1, n)] ?? "none"), names: sorted.map((_, at) => template.names[at % Math.max(1, n)] ?? "Workout") };
 }
 
 /** A clash in the usual week: days from 0 (Monday), a Sunday's run into next Monday as 6 → 7. */
@@ -551,24 +553,29 @@ export function templateLine(clash: TemplateClash): string {
 }
 
 /**
- * Days for a plan with no clash beside the others: as many days, the fewest workouts moved, then the nearest. Empty
- * when no days do it.
+ * Days for a plan with no clash beside the others' usual weeks, each tried as the plan would go on with them: as many
+ * days, the fewest workouts moved, then the nearest. Empty when no days do it.
  */
-export function daysWithout(target: TemplatePlan, others: readonly TemplatePlan[], numbers: TrainingNumbers = NUMBERS): number[] {
-  const k = target.days.length;
-  if (!k) return [];
+export function daysWithout(
+  plan: SidePlan,
+  others: readonly TemplatePlan[],
+  changes: readonly (WeekChangeBody & { week?: string })[],
+  today: string,
+  numbers: TrainingNumbers = NUMBERS,
+): number[] {
+  const was = [...new Set(plan.weekdays)].sort((a, b) => a - b);
+  if (!was.length) return [];
   const combos: number[][] = [];
   const pick = (from: number, chosen: number[]) => {
-    if (chosen.length === k) return void combos.push(chosen);
+    if (chosen.length === was.length) return void combos.push(chosen);
     for (let day = from; day < 7; day++) pick(day + 1, [...chosen, day]);
   };
   pick(0, []);
-  const was = target.days;
   const moved = (days: readonly number[]) => days.filter((day, at) => day !== was[at]).length;
   const reach = (days: readonly number[]) => days.reduce((sum, day, at) => sum + Math.abs(day - was[at]), 0);
   return combos
-    .filter((days) => !templateClashes([...others, onDays(target, days)], numbers).length)
-    .sort((x, y) => moved(x) - moved(y) || reach(x) - reach(y))[0] ?? [];
+    .sort((x, y) => moved(x) - moved(y) || reach(x) - reach(y))
+    .find((weekdays) => !templateClashes([...others, templateOf({ ...plan, weekdays }, changes, today, numbers)], numbers).length) ?? [];
 }
 
 /** The week repeats: every plan's days take a whole number of rounds of its workouts, and nothing moved or swapped this week. */

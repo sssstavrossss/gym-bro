@@ -339,9 +339,9 @@ public static class PlanRecord
     /// The turn's shift once the plan goes from the workouts it <paramref name="had"/> to the ones it <paramref name="has"/>,
     /// its next one at <paramref name="next"/>. The one after the workout done last comes next, in the new order. With
     /// that one gone, now or in an edit before this one (<paramref name="lastGone"/>), the turn stays as it was, past the
-    /// workouts that are gone too.
+    /// workouts that are gone too. The app's <c>carryOn</c>, for the days a plan would have once saved.
     /// </summary>
-    private static int Turned(int shift, int next, IReadOnlyList<PlanWorkout> had, IReadOnlyList<PlanWorkout> has, bool lastGone)
+    public static int Turned(int shift, int next, IReadOnlyList<PlanWorkout> had, IReadOnlyList<PlanWorkout> has, bool lastGone)
     {
         if (next == 0)
         {

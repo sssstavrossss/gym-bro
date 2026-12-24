@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import blockCases from "../../shared/plan-blocks.cases.json";
+import turnCases from "../../shared/plan-turns.cases.json";
 import {
   blockAt,
+  carryOn,
   kindDays,
   kindGoal,
   PLAN_KINDS,
@@ -236,6 +238,17 @@ describe("up next", () => {
   it.each(blockCases.cases)("counts blocks and weeks: $about", ({ about: _, days, at, ...rest }) => {
     const shape = { ...rest, weekdays: Array.from({ length: days }, (_, day) => day), blockWeeks: 6 };
     expect(at.map(([place]) => blockAt(place as number, shape))).toEqual(at.map(([, block, week, early]) => ({ block, week, early })));
+  });
+
+  // The API's PlanRecordRulesTests checks these too.
+  it.each(turnCases.cases)("carries the turn on: $about", ({ had, has, shift, next, lastGone, comes }) => {
+    const workouts = has.map((id) => ({ id, name: id, minutes: 45, exercises: [] }));
+    const after = carryOn({ workouts: had.map((id) => ({ id })), turnShift: shift }, next, workouts, lastGone);
+    expect(upNext({ ...plan, workouts, ...after })).toMatchObject({ position: next, workout: { id: comes } });
+  });
+
+  it("starts the sequence again with none of its workouts left", () => {
+    expect(carryOn({ workouts: [{ id: "A" }, { id: "B" }], turnShift: 1 }, 5, [{ id: "C" }], false)).toEqual({ lastPosition: null, turnShift: 0 });
   });
 
   it("carries on from the block and week it was in when the days a week change", () => {

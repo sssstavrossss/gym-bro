@@ -18,6 +18,15 @@ public sealed class PlanRecordRulesTests
             File.ReadAllText(Path.Combine(WorkoutNumbersTests.RepoRoot(), "shared", "plan-blocks.cases.json")), JsonSerializerOptions.Web)!.Cases;
     }
 
+    /// <summary>shared/plan-turns.cases.json, which the app's carryOn (lib/plan.ts) is checked against too.</summary>
+    private sealed record TurnCases(IReadOnlyList<TurnCase> Cases)
+    {
+        public static IReadOnlyList<TurnCase> Read() => JsonSerializer.Deserialize<TurnCases>(
+            File.ReadAllText(Path.Combine(WorkoutNumbersTests.RepoRoot(), "shared", "plan-turns.cases.json")), JsonSerializerOptions.Web)!.Cases;
+    }
+
+    private sealed record TurnCase(string About, string[] Had, string[] Has, int Shift, int Next, bool LastGone, string Comes);
+
     private sealed record BlockCase(string About, int Days, JsonElement[][] At, int[]? LighterPlaces = null, int BlocksBefore = 0, PastDays[]? PastDays = null);
 
     public static TheoryData<string> BlockCaseNames() => [.. BlockCases.Read().Select(row => row.About)];
@@ -32,6 +41,22 @@ public sealed class PlanRecordRulesTests
         Assert.All(row.At, at => Assert.Equal(
             (at[0].GetInt32(), new BlockWeek(at[1].GetInt32(), at[2].GetInt32(), at[3].GetBoolean())),
             (at[0].GetInt32(), PlanRecord.BlockAt(at[0].GetInt32(), count))));
+    }
+
+    public static TheoryData<string> TurnCaseNames() => [.. TurnCases.Read().Select(row => row.About)];
+
+    [Theory]
+    [MemberData(nameof(TurnCaseNames))]
+    public void The_turn_carries_on_as_the_shared_cases_say(string about)
+    {
+        var row = TurnCases.Read().Single(item => item.About == about);
+        var ids = row.Had.Union(row.Has).ToDictionary(name => name, _ => Guid.NewGuid());
+        IReadOnlyList<PlanWorkout> Workouts(string[] names) => [.. names.Select(name => new PlanWorkout(ids[name], name, 45, []))];
+        var has = Workouts(row.Has);
+
+        var shift = PlanRecord.Turned(row.Shift, row.Next, Workouts(row.Had), has, row.LastGone);
+
+        Assert.Equal(row.Comes, PlanRecord.WorkoutAt(has, row.Next, shift).Name);
     }
 
     /// <summary>

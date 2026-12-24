@@ -90,19 +90,9 @@ public sealed class LiftTriesRulesTests
 
         Assert.Equal(Numbers.Plateau.Tries.Weeks, option.Weeks);
         Assert.Equal(["A", "B"], option.Changes.Select(item => item.Name));
-        Assert.Equal([0, 3], option.Changes.Select(item => item.Day));
         Assert.All(option.Changes, item => Assert.Equal((3, 4), (item.From.Sets, item.To.Sets)));
         Assert.All(option.Changes, item => Assert.True(item.MinutesTo >= item.MinutesFrom));
         Assert.Equal(new TryMuscle("chest", 6, 8, 10, 14), option.Muscle);
-    }
-
-    [Fact]
-    public void A_tries_days_are_the_ones_its_workouts_take_in_turn()
-    {
-        var plan = BenchTwice();
-        plan.Plan.TurnShift = 1;
-
-        Assert.Equal([("A", 3), ("B", 0)], Option(plan, TryKinds.Sets)!.Option.Changes.Select(item => (item.Name, item.Day!.Value)));
     }
 
     [Fact]
@@ -472,7 +462,7 @@ public sealed class LiftTriesRulesTests
         var options = Options(plan, TryReadings.Flat).ToDictionary(item => item.Option.Kind);
 
         var other = Assert.Single(options[TryKinds.Sets].Option.Others!);
-        Assert.Equal(("B", 3, Curl, Curl), (other.Name, other.Day, other.From!.ExerciseId, other.To!.ExerciseId));
+        Assert.Equal(("B", plan.Workouts[1].Id, Curl, Curl), (other.Name, other.WorkoutId, other.From!.ExerciseId, other.To!.ExerciseId));
         Assert.Equal((3, 1), (other.From.Sets, other.From.Grow));
         Assert.Equal((4, 0), (other.To.Sets, other.To.Grow));
         Assert.Empty(options[TryKinds.Swap].Option.Others!);

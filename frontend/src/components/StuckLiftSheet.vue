@@ -101,7 +101,7 @@ const current = computed(() => (running.value ? { ...running.value, lighterPlace
 const coming = computed(() => (current.value
   // Far enough to reach the block after a lighter week.
   ? comingDays(current.value, today.value, current.value.weekdays.length * (current.value.blockWeeks + 2))
-    .map((day) => ({ date: day.date, position: day.position, exerciseIds: day.workout.exercises.map((item) => item.exerciseId) }))
+    .map((day) => ({ date: day.date, from: day.from, workoutId: day.workout.id, position: day.position, exerciseIds: day.workout.exercises.map((item) => item.exerciseId) }))
   : []));
 function isLight(position: number) {
   const at = blockAt(position, current.value!);
@@ -139,6 +139,7 @@ const words = computed(() => options.value.map((option) => optionWords(option, {
   reading: reading.value,
   weeks: read.value?.kind === "flat" || read.value?.kind === "slip" ? read.value.weeks : 0,
   today: today.value,
+  coming: coming.value,
   start: startOf(option),
   weightFell: checks.value.some((row) => row.id === "weight" && row.tag === "down"),
   withoutLight: trainingNumbers.value ? weeksWithoutLight(trainingNumbers.value, id.value) : null,
