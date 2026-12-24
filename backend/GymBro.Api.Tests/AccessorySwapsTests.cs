@@ -96,7 +96,7 @@ public sealed class AccessorySwapsRulesTests
             Assert.DoesNotContain(workout.Exercises, row => row.ExerciseId == item.From && !row.Added);
         }
 
-        Assert.Equal(Shape(workouts), Shape(AccessorySwaps.Revert(swapped, answers, Library)));
+        Assert.Equal(Shape(workouts), Shape(AccessorySwaps.Revert(swapped, answers, Library, [])));
 
         // A change of priorities makes the workouts again: the swaps come back in.
         var changed = Answers(["group:arms"]);
@@ -110,12 +110,12 @@ public sealed class AccessorySwapsRulesTests
         // Settled by the next block's answer, a swap is the plan's own: undoing the next block leaves it.
         var settled = AccessorySwaps.Settle(swapped);
         Assert.DoesNotContain(settled.SelectMany(row => row.Exercises), row => row.SwappedFrom is not null);
-        Assert.Equal(Shape(settled), Shape(AccessorySwaps.Revert(settled, answers, Library)));
+        Assert.Equal(Shape(settled), Shape(AccessorySwaps.Revert(settled, answers, Library, [])));
         // The block after offers from the swapped plan, and the first exercise stays where it came from.
         var next = AccessorySwaps.Offer(settled, answers, Library, 3, []);
         Assert.NotEmpty(next);
         var further = AccessorySwaps.Apply(settled, next, answers, Library);
-        var back = AccessorySwaps.Revert(further, answers, Library);
+        var back = AccessorySwaps.Revert(further, answers, Library, []);
         Assert.Equal(Shape(settled), Shape(back));
     }
 }
@@ -227,29 +227,123 @@ public sealed class AccessorySwapsApiTests(ApiFactory factory)
         Assert.Equal(1, after.GetProperty("count").GetInt32());
     }
 
+    private static async Task<(Guid Id, IReadOnlyList<Guid> Workouts)> Plan(HttpClient client)
+    {
+        var plan = await (await client.PutAsJsonAsync("/api/plan", Answers())).Content.ReadFromJsonAsync<JsonElement>();
+        return (plan.GetProperty("id").GetGuid(), [.. plan.GetProperty("workouts").EnumerateArray().Select(item => item.GetProperty("id").GetGuid())]);
+    }
+
+    private static async Task<JsonElement> Swaps(HttpClient client, Guid plan, int block) =>
+        (await client.GetFromJsonAsync<JsonElement>($"/api/plans/{plan}/blocks/{block}/review")).GetProperty("swaps");
+
+    private static List<(Guid Workout, string From, string To, bool Swapped)> Items(JsonElement swaps) =>
+    [
+        .. swaps.GetProperty("items").EnumerateArray().Select(item =>
+            (item.GetProperty("workoutId").GetGuid(), item.GetProperty("from").GetString()!, item.GetProperty("to").GetString()!, item.GetProperty("swapped").GetBoolean())),
+    ];
+
+    private static async Task<JsonElement> Swap(HttpClient client, Guid plan, int block, params (Guid Workout, string From)[] picks)
+    {
+        var answered = await client.PutAsJsonAsync($"/api/plans/{plan}/blocks/{block}/swaps", new { swap = picks.Select(pick => new { workoutId = pick.Workout, exerciseId = pick.From }) });
+        Assert.True(answered.IsSuccessStatusCode, await answered.Content.ReadAsStringAsync());
+        return await answered.Content.ReadFromJsonAsync<JsonElement>();
+    }
+
+    private static async Task Try(HttpClient client, string lift, object answer)
+    {
+        var confirmed = await client.PutAsJsonAsync($"/api/plan/tries/{lift}", answer);
+        Assert.True(confirmed.IsSuccessStatusCode, await confirmed.Content.ReadAsStringAsync());
+    }
+
     [Fact]
     public async Task A_lift_something_is_tried_for_is_not_offered_until_the_try_goes_back()
     {
         factory.Clock.UtcNow = new DateTimeOffset(2026, 12, 14, 9, 0, 0, TimeSpan.Zero);
         using var client = factory.AsUser(TestData.NewUser("plan-swaps-try"));
-        var plan = await (await client.PutAsJsonAsync("/api/plan", Answers())).Content.ReadFromJsonAsync<JsonElement>();
-        var planId = plan.GetProperty("id").GetGuid();
-        await Skip(client, [.. plan.GetProperty("workouts").EnumerateArray().Select(item => item.GetProperty("id").GetGuid())], 0, 24);
-        async Task<List<(Guid Workout, string From)>> Offered() =>
-        [
-            .. (await client.GetFromJsonAsync<JsonElement>($"/api/plans/{planId}/blocks/1/review")).GetProperty("swaps").GetProperty("items").EnumerateArray()
-                .Select(item => (item.GetProperty("workoutId").GetGuid(), item.GetProperty("from").GetString()!)),
-        ];
+        var (plan, workouts) = await Plan(client);
+        await Skip(client, workouts, 0, 24);
 
-        var offered = await Offered();
-        var (workout, lift) = offered[0];
-        var confirmed = await client.PutAsJsonAsync($"/api/plan/tries/{lift}", new { answer = "reps" });
-        Assert.True(confirmed.IsSuccessStatusCode, await confirmed.Content.ReadAsStringAsync());
-        Assert.DoesNotContain(lift, (await Offered()).Select(item => item.From));
-        var refused = await client.PutAsJsonAsync($"/api/plans/{planId}/blocks/1/swaps", new { swap = new[] { new { workoutId = workout, exerciseId = lift } } });
+        var offered = Items(await Swaps(client, plan, 1));
+        var (workout, lift, _, _) = offered[0];
+        await Try(client, lift, new { answer = "reps" });
+        Assert.DoesNotContain(lift, Items(await Swaps(client, plan, 1)).Select(item => item.From));
+        var refused = await client.PutAsJsonAsync($"/api/plans/{plan}/blocks/1/swaps", new { swap = new[] { new { workoutId = workout, exerciseId = lift } } });
         Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
 
         Assert.True((await client.DeleteAsync($"/api/plan/tries/{lift}?answer=reps")).IsSuccessStatusCode);
-        Assert.Equal(offered, await Offered());
+        Assert.Equal(offered, Items(await Swaps(client, plan, 1)));
+    }
+
+    [Fact]
+    public async Task Easier_sets_keep_a_lift_from_being_offered_only_while_they_last()
+    {
+        factory.Clock.UtcNow = new DateTimeOffset(2026, 12, 14, 9, 0, 0, TimeSpan.Zero);
+        using var client = factory.AsUser(TestData.NewUser("plan-swaps-easier"));
+        var (plan, workouts) = await Plan(client);
+        await Skip(client, workouts, 0, 24);
+
+        var offered = Items(await Swaps(client, plan, 1));
+        var logged = await client.PutAsJsonAsync($"/api/workouts/{Guid.NewGuid()}", new
+        {
+            date = "2026-12-14",
+            timeZone = "UTC",
+            sets = new[] { new { exerciseId = offered[0].From, block = 0, type = "working", kg = 40m, reps = 8, rir = 1, doneAt = factory.Clock.UtcNow } },
+        });
+        Assert.True(logged.IsSuccessStatusCode, await logged.Content.ReadAsStringAsync());
+        await Try(client, offered[0].From, new { answer = "easier", reading = "slip" });
+        Assert.DoesNotContain(offered[0].From, Items(await Swaps(client, plan, 1)).Select(item => item.From));
+
+        factory.Clock.UtcNow = factory.Clock.UtcNow.AddDays(60);
+        Assert.Equal(offered, Items(await Swaps(client, plan, 1)));
+    }
+
+    [Fact]
+    public async Task A_swap_made_can_be_taken_back_and_made_again_after_a_try_for_another_lift()
+    {
+        factory.Clock.UtcNow = new DateTimeOffset(2026, 12, 14, 9, 0, 0, TimeSpan.Zero);
+        using var client = factory.AsUser(TestData.NewUser("plan-swaps-turn"));
+        var (plan, workouts) = await Plan(client);
+        await Skip(client, workouts, 0, 24);
+        var first = Items(await Swaps(client, plan, 1));
+        await Skip(client, workouts, 24, 48);
+        var (workout, from, to, _) = Items(await Swaps(client, plan, 2))[0];
+        var other = first.Single(item => item.Workout == workout).From;
+        Assert.NotEqual(other, from);
+
+        // The other lift comes before this one in the workout's turn, so without it the turn would move on.
+        await Swap(client, plan, 2, (workout, from));
+        await Try(client, other, new { answer = "reps" });
+        Assert.Contains((workout, from, to, true), Items(await Swaps(client, plan, 2)));
+
+        var kept = await Swap(client, plan, 2);
+        Assert.Contains(from, Ids(kept.GetProperty("plan")));
+        Assert.Contains((workout, from, to, false), Items(kept.GetProperty("swaps")));
+        var again = await Swap(client, plan, 2, (workout, from));
+        Assert.Contains(to, Ids(again.GetProperty("plan")));
+    }
+
+    [Fact]
+    public async Task A_swap_stands_while_something_is_tried_for_what_it_brought_in()
+    {
+        factory.Clock.UtcNow = new DateTimeOffset(2026, 12, 14, 9, 0, 0, TimeSpan.Zero);
+        using var client = factory.AsUser(TestData.NewUser("plan-swaps-stand"));
+        var (plan, workouts) = await Plan(client);
+        await Skip(client, workouts, 0, 24);
+        var offered = Items(await Swaps(client, plan, 1));
+        var (workout, from, to, _) = offered[0];
+        await Swap(client, plan, 1, (workout, from), (offered[1].Workout, offered[1].From));
+        await Try(client, to, new { answer = "reps" });
+
+        var kept = await Swap(client, plan, 1);
+        Assert.Contains(to, Ids(kept.GetProperty("plan")));
+        Assert.DoesNotContain(offered[1].To, Ids(kept.GetProperty("plan")));
+        var swaps = kept.GetProperty("swaps");
+        Assert.Equal(("swapped", 1), (swaps.GetProperty("state").GetString(), swaps.GetProperty("count").GetInt32()));
+        Assert.DoesNotContain(workout, Items(swaps).Select(item => item.Workout));
+
+        // The try gone back, the swap can be taken back too.
+        Assert.True((await client.DeleteAsync($"/api/plan/tries/{to}?answer=reps")).IsSuccessStatusCode);
+        Assert.Contains((workout, from, to, true), Items(await Swaps(client, plan, 1)));
+        Assert.DoesNotContain(to, Ids((await Swap(client, plan, 1)).GetProperty("plan")));
     }
 }

@@ -480,12 +480,13 @@ public static class LiftTries
     };
 
     /// <summary>
-    /// The exercises an open answer needs left as they are: the lift it's for and, for a swap, the one it brought in.
-    /// None for a lighter week or a lift left be.
+    /// The exercises an open answer needs left as they are on <paramref name="today"/>: the lift it's for and, for a
+    /// swap, the one it brought in. None for a lighter week, a lift left be, or easier sets once their weeks are over.
     /// </summary>
-    public static IEnumerable<string> Holds(LiftTry row) => row.Kind switch
+    public static IEnumerable<string> Holds(LiftTry row, DateOnly today) => row.Kind switch
     {
         TryKinds.Lighter or TryKinds.Leave => [],
+        TryKinds.Easier when today >= row.Until => [],
         _ => row.SwapTo is { } to ? [row.ExerciseId, to] : [row.ExerciseId],
     };
 
