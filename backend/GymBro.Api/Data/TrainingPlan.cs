@@ -98,6 +98,12 @@ public sealed class TrainingPlan
     public int BlocksBefore { get; set; }
 
     /// <summary>
+    /// The days a week the plan had in its sequence before these, in order, each with the place it had them until, so a
+    /// change of days doesn't recount the weeks done. Emptied when the sequence starts again.
+    /// </summary>
+    public IReadOnlyList<Training.PastDays> PastDays { get; set; } = [];
+
+    /// <summary>
     /// Back after a break (docs/training.md → Long breaks): the day the plan's question was answered, and the answer,
     /// <see cref="Training.PlanReturns"/>. A break that began before it isn't asked about again.
     /// </summary>

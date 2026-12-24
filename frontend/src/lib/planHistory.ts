@@ -6,7 +6,7 @@ import { blockTitle, historyWell, isPeriodKind } from "./blockReview";
 import type { LifeHistoryRow } from "./life";
 import type { RunWeekDone } from "./runWeeks";
 import type { PlanShare } from "./share";
-import { blockAt, goalLabel, planName, scratchKind, splitLabel, takenPlan, workoutChangeLines, workoutChanges, type PlanGoal, type PlanWorkout, type Split } from "./plan";
+import { blockAt, goalLabel, planName, scratchKind, splitLabel, takenPlan, workoutChangeLines, workoutChanges, type PastDays, type PlanGoal, type PlanWorkout, type Split } from "./plan";
 
 /** A version's whole plan, as saved (server `PlanContent`). */
 export interface PlanContent {
@@ -30,6 +30,8 @@ export interface PlanContent {
   priorities?: string[];
   /** The blocks before its first (`Plan.blocksBefore`); absent is none. */
   blocksBefore?: number;
+  /** The days a week before these (`Plan.pastDays`); absent is none. */
+  pastDays?: PastDays[];
 }
 
 /** Why a version was saved: made, Edit plan or Your training, one workout edited, back after a break, or that undone. */

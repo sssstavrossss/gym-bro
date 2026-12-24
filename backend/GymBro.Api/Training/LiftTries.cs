@@ -349,10 +349,8 @@ public static class LiftTries
     /// <summary>Go lighter from the next workout, unless the plan is in, or nearly at, a lighter week already.</summary>
     private static TryPlanned? TakeLighter(TryPlan plan, TrainingNumbers numbers)
     {
-        var perWeek = Math.Max(1, plan.Plan.Weekdays.Length);
-        var at = PlanRecord.BlockAt(plan.Plan, plan.NextPosition);
-        var takenEarly = plan.NextPosition < plan.Plan.LastLighter + perWeek;
-        if (takenEarly || (plan.Plan.LighterWeek && at.Week >= plan.Plan.BlockWeeks - 1))
+        if (PlanRecord.LighterTaken(plan.Plan, plan.NextPosition)
+            || (plan.Plan.LighterWeek && PlanRecord.BlockAt(plan.Plan, plan.NextPosition).Week >= plan.Plan.BlockWeeks - 1))
         {
             return null;
         }

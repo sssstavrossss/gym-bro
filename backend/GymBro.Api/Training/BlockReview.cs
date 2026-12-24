@@ -56,10 +56,10 @@ public static class ReviewAnswers
 public sealed record ReviewSession(Guid Id, DateOnly Date, string Status, int? Position, int? Block, int? Week, int? Version, Guid? PlanWorkoutId);
 
 /// <summary>
-/// A block's shape: days a week, its weeks, whether its last is lighter, Ease in, and the blocks before the first of its
-/// sequence (<see cref="Data.TrainingPlan.BlocksBefore"/>).
+/// A block's shape: days a week, its weeks, whether its last is lighter, Ease in, the blocks before the first of its
+/// sequence and the days a week it had before (<see cref="BlockCount"/>).
 /// </summary>
-public sealed record BlockShape(int PerWeek, int BlockWeeks, bool LighterWeek, bool EaseIn, int BlocksBefore = 0);
+public sealed record BlockShape(int PerWeek, int BlockWeeks, bool LighterWeek, bool EaseIn, int BlocksBefore = 0, IReadOnlyList<PastDays>? PastDays = null);
 
 /// <summary>
 /// What a block held, from the stamps alone (cheap enough for Up next and History): its weeks (fewer when Go lighter
@@ -218,12 +218,12 @@ public sealed record OtherSet(Guid PlanId, DateOnly Date, string ExerciseId, str
 public static class BlockReview
 {
     /// <summary>
-    /// What a block held, from its workouts' stamps. A week is <see cref="BlockShape.PerWeek"/> places. Go lighter
-    /// (a lighter event at a place in this block) makes that week the lighter one and the block's last; otherwise
-    /// the block has its <see cref="BlockShape.BlockWeeks"/>, the last lighter when the plan has a lighter week. A
-    /// block whose sequence <paramref name="ended"/> (with the plan, or as it started again) counts only the working
-    /// weeks it reached, in case it was cut short. Legs workouts left out around a race (<see cref="Races.LeftOut"/>)
-    /// aren't planned: they aren't made up.
+    /// What a block held, from its workouts' stamps. It planned the places it has in the sequence
+    /// (<see cref="PlanRecord.PlacesInBlock"/>). Go lighter (a lighter event at a place in this block) makes that week
+    /// the lighter one and the block's last; otherwise the block has its <see cref="BlockShape.BlockWeeks"/>, the last
+    /// lighter when the plan has a lighter week. A block whose sequence <paramref name="ended"/> (with the plan, or as
+    /// it started again) counts only the working weeks it reached, in case it was cut short. Legs workouts left out
+    /// around a race (<see cref="Races.LeftOut"/>) aren't planned: they aren't made up.
     /// </summary>
     public static BlockFacts? Facts(int block, IReadOnlyList<ReviewSession> sessions, BlockShape shape, IEnumerable<int> lighterPlaces, bool ended, DateOnly today, TrainingNumbers numbers, IReadOnlyList<RaceWindow>? races = null)
     {
@@ -233,15 +233,16 @@ public static class BlockReview
             return null;
         }
 
-        var perWeek = Math.Max(1, shape.PerWeek);
-        var early = lighterPlaces
-            .SelectMany(from => mine.Where(row => row.Position is { } at && at >= from && at < from + perWeek))
-            .Select(row => row.Week)
-            .FirstOrDefault(week => week is not null);
+        var count = new BlockCount(shape.PerWeek, shape.BlockWeeks, [.. lighterPlaces.Order()], shape.BlocksBefore, shape.PastDays ?? []);
+        var places = mine.Where(row => row.Position is not null).Select(row => (row.Week, At: PlanRecord.BlockAt(row.Position!.Value, count), Position: row.Position!.Value)).ToList();
+        var early = places.Where(row => row.At.Early).Select(row => row.Week).FirstOrDefault(week => week is not null);
         var weeks = early ?? Math.Max(1, shape.BlockWeeks);
         int? lighter = early is not null ? early : shape.LighterWeek && weeks > 1 ? weeks : null;
         var lastWorking = lighter is { } light ? light - 1 : weeks;
-        var planned = Math.Max(1, weeks * perWeek - Races.LeftOut(mine, races));
+        // A workout's stamp is kept, so a block can hold one from a place the plan now counts in another.
+        var held = places.Where(row => row.At.Block == block).Select(row => (int?)PlanRecord.PlacesInBlock(row.Position, count)).FirstOrDefault()
+            ?? weeks * Math.Max(1, shape.PerWeek);
+        var planned = Math.Max(1, held - Races.LeftOut(mine, races));
         var done = mine.Count(row => row.Status == WorkoutStatuses.Done);
         var skipped = mine.Count(row => row.Status == WorkoutStatuses.Skipped);
         var later = sessions.Where(row => row.Block > block).Select(row => row.Date).DefaultIfEmpty().Min();

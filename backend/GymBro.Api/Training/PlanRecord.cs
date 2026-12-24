@@ -161,9 +161,27 @@ public sealed record PlanContent(
     bool LighterWeek,
     IReadOnlyList<PlanWorkout> Workouts,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<string>? Priorities = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int BlocksBefore = 0)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int BlocksBefore = 0,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<PastDays>? PastDays = null)
 {
     public const int CurrentFormat = 1;
+}
+
+/// <summary>Up to place <paramref name="Until"/> of the sequence, a week was <paramref name="Days"/> workouts.</summary>
+public sealed record PastDays(int Until, int Days);
+
+/// <summary>
+/// What a plan's blocks are counted from: its days a week and the ones it had before, the weeks of a block, the lighter
+/// weeks taken early, and the blocks before its sequence last started again.
+/// </summary>
+public sealed record BlockCount(int Days, int BlockWeeks, IReadOnlyList<int> LighterPlaces, int BlocksBefore, IReadOnlyList<PastDays> PastDays)
+{
+    public static BlockCount Of(TrainingPlan plan) =>
+        new(plan.Weekdays.Length, plan.BlockWeeks, plan.LighterPlaces, plan.BlocksBefore, plan.PastDays);
+
+    /// <summary>As a version of the plan counted them, with the lighter weeks of its sequence.</summary>
+    public static BlockCount Of(PlanContent content, IReadOnlyList<int> lighterPlaces) =>
+        new(content.Weekdays.Count, content.BlockWeeks, lighterPlaces, content.BlocksBefore, content.PastDays ?? []);
 }
 
 /// <summary>Where a place in the sequence falls: its block and week, and whether it's an early lighter week.</summary>
@@ -198,7 +216,8 @@ public static class PlanRecord
         PlanWorkouts.Parse(plan.Workouts),
         // Balanced writes nothing, so a version from before priorities reads the same.
         plan.Priorities is { Length: > 0 } ? plan.Priorities : null,
-        plan.BlocksBefore);
+        plan.BlocksBefore,
+        plan.PastDays is { Count: > 0 } ? plan.PastDays : null);
 
     public static string Serialize(PlanContent content) => JsonSerializer.Serialize(content, Options);
 
@@ -220,56 +239,119 @@ public static class PlanRecord
     }
 
     /// <summary>
-    /// Mirrors the app's blockAt (lib/plan.ts): a week of the block is as many plan workouts as days a week. Go lighter
-    /// makes a week from each of <paramref name="lighterPlaces"/> (in order) the lighter week, then a new block starts.
-    /// The first block counts on from <paramref name="blocksBefore"/>, so a plan's blocks never share a number.
+    /// Mirrors the app's blockAt (lib/plan.ts): a week of the block is as many plan workouts as the plan had days a week
+    /// then. Where the days changed, the week the plan was in goes on at its new length, and always has the next place.
+    /// Go lighter makes a week from its place the lighter week, then a new block starts.
     /// </summary>
-    public static BlockWeek BlockAt(int position, int perWeek, int blockWeeks, IReadOnlyList<int> lighterPlaces, int blocksBefore = 0)
+    public static BlockWeek BlockAt(int position, BlockCount count)
     {
-        perWeek = Math.Max(1, perWeek);
-        blockWeeks = Math.Max(1, blockWeeks);
-        (int Block, int Week) Count(int from)
+        var blockWeeks = Math.Max(1, count.BlockWeeks);
+        int DaysAfter(int changes) => Math.Max(1, changes < count.PastDays.Count ? count.PastDays[changes].Days : count.Days);
+        // Days changed where a lighter week starts count for it, so the changes come first.
+        var marks = count.PastDays.Select((change, at) => (Place: change.Until, Days: (int?)DaysAfter(at + 1)))
+            .Concat(count.LighterPlaces.Select(place => (Place: place, Days: (int?)null)))
+            .OrderBy(mark => mark.Place);
+
+        // The week counted so far: its first place, the one after its last, and the weeks and blocks before it.
+        var days = DaysAfter(0);
+        var (start, end, weeks, blocks, early) = (0, days, 0, count.BlocksBefore, false);
+        void MoveTo(int place)
         {
-            var weeks = from / perWeek;
-            return (weeks / blockWeeks + 1, weeks % blockWeeks + 1);
+            if (place < end)
+            {
+                return;
+            }
+
+            (weeks, blocks, early) = early ? (0, blocks + weeks / blockWeeks + 1, false) : (weeks + 1, blocks, false);
+            var whole = (place - end) / days;
+            (weeks, start) = (weeks + whole, end + whole * days);
+            end = start + days;
         }
 
-        // Where the block now being counted began, and how many came before it.
-        var (start, before) = (0, blocksBefore);
-        foreach (var place in lighterPlaces)
+        foreach (var mark in marks.TakeWhile(mark => mark.Place <= position))
         {
-            if (position < place)
+            MoveTo(mark.Place);
+            if (mark.Days is { } now)
             {
-                break;
+                days = now;
+                end = Math.Max(start + days, mark.Place + 1);
             }
-
-            // Fewer days a week once made this week longer, over a place that was after it.
-            if (place < start)
+            else if (!early)
             {
-                continue;
+                (start, end, early) = (mark.Place, mark.Place + days, true);
             }
-
-            var there = Count(place - start);
-            if (position < place + perWeek)
-            {
-                return new BlockWeek(before + there.Block, there.Week, true);
-            }
-
-            (start, before) = (place + perWeek, before + there.Block);
         }
 
-        var (block, week) = Count(position - start);
-        return new BlockWeek(before + block, week, false);
+        MoveTo(position);
+        return new BlockWeek(blocks + weeks / blockWeeks + 1, weeks % blockWeeks + 1, early);
     }
 
     /// <summary>Where a place in the plan's sequence now falls.</summary>
-    public static BlockWeek BlockAt(TrainingPlan plan, int position) =>
-        BlockAt(position, plan.Weekdays.Length, plan.BlockWeeks, plan.LighterPlaces, plan.BlocksBefore);
+    public static BlockWeek BlockAt(TrainingPlan plan, int position) => BlockAt(position, BlockCount.Of(plan));
+
+    /// <summary>How many places the block with <paramref name="position"/> in it has.</summary>
+    public static int PlacesInBlock(int position, BlockCount count)
+    {
+        var block = BlockAt(position, count).Block;
+        var (first, after) = (position, position + 1);
+        while (first > 0 && BlockAt(first - 1, count).Block == block)
+        {
+            first--;
+        }
+
+        while (BlockAt(after, count).Block == block)
+        {
+            after++;
+        }
+
+        return after - first;
+    }
+
+    /// <summary>
+    /// The past days once the plan goes from <paramref name="was"/> to <paramref name="now"/> days a week, its next
+    /// workout at <paramref name="next"/>: that workout keeps its block and week. Changing again before it's done
+    /// replaces the change there.
+    /// </summary>
+    public static IReadOnlyList<PastDays> Changed(IReadOnlyList<PastDays> past, int next, int was, int now)
+    {
+        if (was == now)
+        {
+            return past;
+        }
+
+        if (next == 0)
+        {
+            return [];
+        }
+
+        var kept = past.Where(change => change.Until < next);
+        var before = past.FirstOrDefault(change => change.Until >= next)?.Days ?? was;
+        return before == now ? [.. kept] : [.. kept, new PastDays(next, before)];
+    }
+
+    /// <summary>
+    /// After an edit gave the plan its days and workouts: the sequence carries on, its weeks so far as long as they were,
+    /// or starts again when none of the workouts it <paramref name="had"/> is left. Call before the version is saved.
+    /// Returns the next place.
+    /// </summary>
+    public static async Task<int> CarryOnAsync(AppDbContext db, TrainingPlan plan, IReadOnlyList<PlanWorkout> had, int daysWere, CancellationToken cancellationToken)
+    {
+        if (had.Count > 0 && !PlanWorkouts.Parse(plan.Workouts).Any(item => had.Any(was => was.Id == item.Id)))
+        {
+            await RestartAsync(db, plan, cancellationToken);
+            // There's no Start the block again left to undo.
+            plan.ReturnUndo = null;
+        }
+
+        var next = await NextPositionAsync(db, plan, cancellationToken);
+        plan.PastDays = Changed(plan.PastDays, next, daysWere, plan.Weekdays.Length);
+        return next;
+    }
 
     /// <summary>
     /// The plan's sequence starts again (Start the block again, a new split), with its workouts' new ids: no lighter
-    /// week taken early, and its first block numbered on from the last one with a workout. Call before the version is
-    /// saved.
+    /// week taken early or days changed, and its first block numbered on from the last one with a workout. Call before
+    /// the version is saved.
     /// </summary>
     public static async Task RestartAsync(AppDbContext db, TrainingPlan plan, CancellationToken cancellationToken)
     {
@@ -278,6 +360,7 @@ public static class PlanRecord
             .MaxAsync(row => row.PlanBlock, cancellationToken);
         plan.BlocksBefore = Math.Max(plan.BlocksBefore, reached ?? 0);
         plan.LighterPlaces = [];
+        plan.PastDays = [];
     }
 
     /// <summary>
@@ -389,6 +472,9 @@ public static class PlanRecord
         CreatedAt = now,
     };
 
+    /// <summary>The place is in a lighter week taken early, or before the last one.</summary>
+    public static bool LighterTaken(TrainingPlan plan, int position) => position < plan.LastLighter || BlockAt(plan, position).Early;
+
     /// <summary>
     /// A lighter week starts at <paramref name="position"/>, and the history says so. Any that hadn't begun make way:
     /// they didn't happen. Nothing changes at a place in, or before, one that has. Saved by the caller.
@@ -401,7 +487,7 @@ public static class PlanRecord
             await DropLighterAsync(db, plan, now, cancellationToken);
         }
 
-        if (position < plan.LastLighter + Math.Max(1, plan.Weekdays.Length))
+        if (LighterTaken(plan, position))
         {
             return;
         }
@@ -486,7 +572,7 @@ public static class PlanRecord
             .Where(row => row.UserId == session.UserId)
             .OrderByDescending(row => row.Status == PlanStatuses.Active)
             .ThenByDescending(row => row.UpdatedAt)
-            .Select(row => new { row.Id, row.Workouts, row.Weekdays, row.BlockWeeks, row.LighterPlaces, row.BlocksBefore })
+            .Select(row => new { row.Id, row.Workouts, row.Weekdays, row.BlockWeeks, row.LighterPlaces, row.BlocksBefore, row.PastDays })
             .ToListAsync(cancellationToken);
         var versions = await db.TrainingPlanVersions.AsNoTracking()
             .Where(row => row.UserId == session.UserId)
@@ -507,9 +593,9 @@ public static class PlanRecord
             }
 
             // The plan's own days and lighter weeks when the workout is from its current workouts; else the version's.
-            var perWeek = current ? plan.Weekdays.Length : version!.Content!.Weekdays.Count;
-            var blockWeeks = current ? plan.BlockWeeks : version!.Content!.BlockWeeks;
-            var at = BlockAt(position, perWeek, blockWeeks, current ? plan.LighterPlaces : [], current ? plan.BlocksBefore : version!.Content!.BlocksBefore);
+            var at = BlockAt(position, current
+                ? new BlockCount(plan.Weekdays.Length, plan.BlockWeeks, plan.LighterPlaces, plan.BlocksBefore, plan.PastDays)
+                : BlockCount.Of(version!.Content!, []));
             session.PlanId = plan.Id;
             session.PlanVersion = version?.Number;
             session.PlanBlock = at.Block;

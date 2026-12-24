@@ -296,19 +296,15 @@ public static class PlanWeeks
     private static BlockWeek PlaceOf(PlanWeekPlan plan, int position, int? block, int? week, PlanContent shape) =>
         block is { } b && week is { } w
             ? new BlockWeek(b, w, false)
-            : PlanRecord.BlockAt(position, shape.Weekdays.Count, shape.BlockWeeks, LighterIn(plan, shape), shape.BlocksBefore);
+            : PlanRecord.BlockAt(position, CountOf(plan, shape));
 
     /// <summary>A place is in a lighter week: one taken early, or the block's last when the plan has them.</summary>
     private static bool Lighter(PlanWeekPlan plan, int position, BlockWeek at, PlanContent shape) =>
-        at.Early || LighterEarly(plan, position, shape) || (shape.LighterWeek && at.Week >= Math.Max(1, shape.BlockWeeks));
+        PlanRecord.BlockAt(position, CountOf(plan, shape)).Early || (shape.LighterWeek && at.Week >= Math.Max(1, shape.BlockWeeks));
 
-    /// <summary>A week of workouts from a place where a lighter week was taken early (Go lighter).</summary>
-    private static bool LighterEarly(PlanWeekPlan plan, int position, PlanContent shape) =>
-        LighterIn(plan, shape).Any(from => position >= from && position < from + Math.Max(1, shape.Weekdays.Count));
-
-    /// <summary>The places a lighter week was taken early in <paramref name="shape"/>'s sequence, in order.</summary>
-    private static IReadOnlyList<int> LighterIn(PlanWeekPlan plan, PlanContent shape) =>
-        [.. (plan.LighterAt ?? []).Where(item => item.In(shape.Workouts)).Select(item => item.Position).Order()];
+    /// <summary>What <paramref name="shape"/>'s blocks are counted from, with the lighter weeks taken early in its sequence.</summary>
+    private static BlockCount CountOf(PlanWeekPlan plan, PlanContent shape) =>
+        BlockCount.Of(shape, [.. (plan.LighterAt ?? []).Where(item => item.In(shape.Workouts)).Select(item => item.Position).Order()]);
 
     /// <summary>
     /// The weeks of <paramref name="block"/> that add a step, as the plan has them (Plans that grow): by the block

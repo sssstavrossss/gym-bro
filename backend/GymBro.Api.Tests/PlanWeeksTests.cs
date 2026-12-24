@@ -35,7 +35,7 @@ public sealed class PlanWeeksTests
     /// <summary>A plan workout done on <paramref name="day"/> at <paramref name="position"/>, with its stamp.</summary>
     private static PlanWeekSession Done(PlanWeekPlan plan, DateOnly day, int position, decimal sets = 12, int seconds = 3300, string status = WorkoutStatuses.Done)
     {
-        var at = PlanRecord.BlockAt(position, plan.Current.Weekdays.Count, plan.Current.BlockWeeks, []);
+        var at = PlanRecord.BlockAt(position, BlockCount.Of(plan.Current, []));
         return new(plan.Id, day, status, null, plan.Current.Workouts[position % plan.Current.Workouts.Count].Id, position, at.Block, at.Week, null, sets, seconds);
     }
 

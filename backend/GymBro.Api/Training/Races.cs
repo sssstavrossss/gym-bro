@@ -136,16 +136,16 @@ public static class Races
     /// lighter week then starts there, as Go lighter would, and the next block after it. A race nested in another's
     /// days has no race week of its own. The app reads the same (lib/race.ts raceLighter).
     /// </summary>
-    public static bool LighterEarly(DateOnly date, int position, int perWeek, int blockWeeks, bool lighterWeek, IReadOnlyList<int> lighterPlaces, IReadOnlyList<RaceWindow> races, RaceSettings settings)
+    public static bool LighterEarly(DateOnly date, int position, bool lighterWeek, BlockCount count, IReadOnlyList<RaceWindow> races, RaceSettings settings)
     {
-        if (!lighterWeek || blockWeeks < 2
+        if (!lighterWeek || count.BlockWeeks < 2
             || !races.Any(race => !race.Skipped && race.InWeek(date)))
         {
             return false;
         }
 
-        var at = PlanRecord.BlockAt(position, perWeek, blockWeeks, lighterPlaces);
-        return !at.Early && at.Week >= blockWeeks - settings.EarlyWithin && at.Week <= blockWeeks - 1;
+        var at = PlanRecord.BlockAt(position, count);
+        return !at.Early && at.Week >= count.BlockWeeks - settings.EarlyWithin && at.Week <= count.BlockWeeks - 1;
     }
 
     /// <summary>
@@ -169,7 +169,7 @@ public static class Races
         }
 
         var races = (await LifeCalendar.ReadAsync(db, session.UserId, cancellationToken)).RaceDays;
-        if (!LighterEarly(session.LocalDate, position, plan.Weekdays.Length, plan.BlockWeeks, plan.LighterWeek, plan.LighterPlaces, races, TrainingNumbers.Current.Race))
+        if (!LighterEarly(session.LocalDate, position, plan.LighterWeek, BlockCount.Of(plan), races, TrainingNumbers.Current.Race))
         {
             return;
         }

@@ -164,7 +164,7 @@ public sealed class RaceRulesTests
     public void Race_week_is_the_lighter_week_when_one_is_due_within_two_weeks(int week, bool early)
     {
         var races = Races.Windows([Race(Sunday)], Settings);
-        Assert.Equal(early, Races.LighterEarly(new DateOnly(2027, 1, 5), (week - 1) * 3, 3, 6, true, [], races, Settings));
+        Assert.Equal(early, Races.LighterEarly(new DateOnly(2027, 1, 5), (week - 1) * 3, true, new BlockCount(3, 6, [], 0, []), races, Settings));
     }
 
     [Fact]
@@ -172,14 +172,14 @@ public sealed class RaceRulesTests
     {
         var races = Races.Windows([Race(Sunday)], Settings);
         // The Sunday before race week, a plan with no lighter week, or Go lighter already there.
-        Assert.False(Races.LighterEarly(new DateOnly(2027, 1, 3), 9, 3, 6, true, [], races, Settings));
-        Assert.False(Races.LighterEarly(new DateOnly(2027, 1, 5), 9, 3, 6, false, [], races, Settings));
-        Assert.False(Races.LighterEarly(new DateOnly(2027, 1, 5), 10, 3, 6, true, [9], races, Settings));
+        Assert.False(Races.LighterEarly(new DateOnly(2027, 1, 3), 9, true, new BlockCount(3, 6, [], 0, []), races, Settings));
+        Assert.False(Races.LighterEarly(new DateOnly(2027, 1, 5), 9, false, new BlockCount(3, 6, [], 0, []), races, Settings));
+        Assert.False(Races.LighterEarly(new DateOnly(2027, 1, 5), 10, true, new BlockCount(3, 6, [9], 0, []), races, Settings));
         // A race nested in another's days has no race week of its own.
         var nested = Races.Windows([Race(Sunday, RaceTypes.Marathon), Race(Sunday.AddDays(-14), RaceTypes.FiveK)], Settings);
-        Assert.False(Races.LighterEarly(new DateOnly(2026, 12, 22), 9, 3, 6, true, [], [.. nested.Where(window => window.Nested)], Settings));
+        Assert.False(Races.LighterEarly(new DateOnly(2026, 12, 22), 9, true, new BlockCount(3, 6, [], 0, []), [.. nested.Where(window => window.Nested)], Settings));
         // In the second block, after an early lighter week in the first (from place 9): place 24 is its week 5.
-        Assert.True(Races.LighterEarly(new DateOnly(2027, 1, 5), 24, 3, 6, true, [9], races, Settings));
+        Assert.True(Races.LighterEarly(new DateOnly(2027, 1, 5), 24, true, new BlockCount(3, 6, [9], 0, []), races, Settings));
     }
 
     [Fact]

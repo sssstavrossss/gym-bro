@@ -119,7 +119,7 @@ public static class BlockReviews
     public static BlockShape ShapeOf(TrainingPlan plan, PlanBlocks data, int block) => ShapeOf(ContentOf(plan, data, block));
 
     private static BlockShape ShapeOf(PlanContent content) =>
-        new(content.Weekdays.Count, content.BlockWeeks, content.LighterWeek, content.EaseIn, content.BlocksBefore);
+        new(content.Weekdays.Count, content.BlockWeeks, content.LighterWeek, content.EaseIn, content.BlocksBefore, content.PastDays);
 
     /// <summary>
     /// A block's facts. Its lighter week is one taken early in its own sequence: Start the block again and a new split

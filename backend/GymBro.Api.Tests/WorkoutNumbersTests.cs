@@ -240,7 +240,7 @@ public sealed class WorkoutNumbersTests
     }
 
     /// <summary>Up from this source file, or from the test binaries when the build maps source paths.</summary>
-    private static string RepoRoot([CallerFilePath] string here = "")
+    internal static string RepoRoot([CallerFilePath] string here = "")
     {
         foreach (var start in new[] { Path.GetDirectoryName(here), AppContext.BaseDirectory })
         {

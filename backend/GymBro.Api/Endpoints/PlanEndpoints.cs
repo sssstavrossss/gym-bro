@@ -28,6 +28,7 @@ public sealed record PlanView(
     bool LighterWeek,
     IReadOnlyList<int> LighterPlaces,
     int BlocksBefore,
+    IReadOnlyList<PastDays> PastDays,
     LiftTrend Lifts,
     string Kind,
     string Log,
@@ -232,7 +233,7 @@ public static class PlanEndpoints
             ? await db.TrainingPlans.AsNoTracking().Active().FirstOrDefaultAsync(row => row.Id == planId && row.UserId == userId, cancellationToken)
             : null;
         var workouts = before is not null && !PlanKinds.Scratch(before.Kind)
-            ? WorkoutsFor(before, answers, body.LighterWeek, startOver: false).Workouts
+            ? WorkoutsFor(before, answers, body.LighterWeek, startOver: false)
             : PlanGenerator.Generate(answers, ExerciseCatalog.Current);
         var loads = SideBySide.Loads(PlanKinds.Of(answers.Split, body.Kind?.Trim(), before?.Kind), workouts, ExerciseCatalog.Current, TrainingNumbers.Current.SideBySide);
         return Results.Ok(new PlanPreview(
@@ -330,7 +331,9 @@ public static class PlanEndpoints
             db.TrainingPlans.Add(plan);
         }
 
-        var (workouts, keep) = WorkoutsFor(before, answers, body.LighterWeek, startOver);
+        var workouts = WorkoutsFor(before, answers, body.LighterWeek, startOver);
+        var had = PlanWorkouts.Parse(plan.Workouts);
+        var daysWere = plan.Weekdays.Length;
         plan.Kind = kind;
         plan.Goal = answers.Goal;
         plan.Weekdays = [.. answers.Weekdays];
@@ -345,13 +348,6 @@ public static class PlanEndpoints
         plan.Priorities = [.. answers.Priorities ?? []];
         plan.BlockWeeks = PlanRules.BlockWeeks;
         plan.LighterWeek = body.LighterWeek ?? plan.LighterWeek;
-        // A new split's workouts start the sequence again: there's no Start the block again left to undo.
-        if (keep is null && !created)
-        {
-            await PlanRecord.RestartAsync(db, plan, cancellationToken);
-            plan.ReturnUndo = null;
-        }
-
         if (startOver)
         {
             workouts = PlanReturns.Renewed(workouts);
@@ -359,7 +355,8 @@ public static class PlanEndpoints
 
         plan.Workouts = PlanWorkouts.Serialize(workouts);
         plan.UpdatedAt = now;
-        await PlanRecord.SnapshotAsync(db, plan, PlanVersionReasons.Answers, clientToday, await NextPositionAsync(db, plan, cancellationToken), now, cancellationToken);
+        var next = await PlanRecord.CarryOnAsync(db, plan, had, daysWere, cancellationToken);
+        await PlanRecord.SnapshotAsync(db, plan, PlanVersionReasons.Answers, clientToday, next, now, cancellationToken);
         // The next plan starts from these answers (Your training).
         if (await db.Profiles.FirstOrDefaultAsync(row => row.UserId == userId, cancellationToken) is { } profile)
         {
@@ -372,10 +369,10 @@ public static class PlanEndpoints
 
     /// <summary>
     /// The workouts a save of these answers gives the plan: <paramref name="before"/>'s, kept through a change that
-    /// keeps them, or made again (new ones with none, or starting over). Also the ids a same-split change keeps, null
-    /// when the sequence starts again. The preview of a change shows these too, so Update plan shows what saving does.
+    /// keeps them, or made again (new ones with none, or starting over). The preview of a change shows these too, so
+    /// Update plan shows what saving does.
     /// </summary>
-    private static (IReadOnlyList<PlanWorkout> Workouts, List<Guid>? Keep) WorkoutsFor(TrainingPlan? before, PlanAnswers answers, bool? lighterWeek, bool startOver)
+    private static IReadOnlyList<PlanWorkout> WorkoutsFor(TrainingPlan? before, PlanAnswers answers, bool? lighterWeek, bool startOver)
     {
         // The same split keeps its workout ids, so the sequence and the block carry on after a change.
         // Your own plan keeps the workouts you made; a generated one is made again from the answers.
@@ -402,7 +399,7 @@ public static class PlanEndpoints
 
         // A kept workout keeps its own way to log, its usual time and what it was set to be next to other plans.
         var logs = current.ToDictionary(item => item.Id);
-        return ([.. workouts.Select(item => logs.TryGetValue(item.Id, out var was) ? item with { Log = was.Log, SessionMinutes = was.SessionMinutes, Load = was.Load } : item)], keep);
+        return [.. workouts.Select(item => logs.TryGetValue(item.Id, out var was) ? item with { Log = was.Log, SessionMinutes = was.SessionMinutes, Load = was.Load } : item)];
     }
 
     /// <summary>
@@ -491,6 +488,7 @@ public static class PlanEndpoints
         var before = PlanWorkouts.Parse(plan.Workouts);
         var workouts = RunWeeks.Kept(before, ScratchPlans.Workouts(answers, before, plan.Experience, plan.GoEasy, ExerciseCatalog.Current));
         plan.Name = answers.Name;
+        var daysWere = plan.Weekdays.Length;
         plan.Weekdays = [.. answers.Weekdays];
         plan.Minutes = ScratchPlans.Minutes(answers);
         plan.EaseIn = false;
@@ -502,7 +500,8 @@ public static class PlanEndpoints
         plan.Log = answers.Log;
         plan.Workouts = PlanWorkouts.Serialize([.. workouts.Select(item => item.Log == answers.Log ? item with { Log = null } : item)]);
         plan.UpdatedAt = now;
-        await PlanRecord.SnapshotAsync(db, plan, PlanVersionReasons.Answers, clientToday, await NextPositionAsync(db, plan, cancellationToken), now, cancellationToken);
+        var next = await PlanRecord.CarryOnAsync(db, plan, before, daysWere, cancellationToken);
+        await PlanRecord.SnapshotAsync(db, plan, PlanVersionReasons.Answers, clientToday, next, now, cancellationToken);
         await db.SaveChangesAsync(cancellationToken);
         return Results.Json(await ViewAsync(db, plan, clock, cancellationToken), statusCode: created ? StatusCodes.Status201Created : StatusCodes.Status200OK);
     }
@@ -809,6 +808,8 @@ public static class PlanEndpoints
                 plan.Workouts = PlanWorkouts.Serialize(restored);
                 plan.LighterPlaces = undo.LighterPlaces ?? [];
                 plan.BlocksBefore = undo.BlocksBefore;
+                plan.PastDays = PlanRecord.Changed(
+                    undo.PastDays ?? [], await NextPositionAsync(db, plan, cancellationToken), undo.Days ?? plan.Weekdays.Length, plan.Weekdays.Length);
                 await BlockReviews.ForgetRunningAsync(db, plan, today, cancellationToken);
             }
         }
@@ -1358,6 +1359,7 @@ public static class PlanEndpoints
         plan.LighterWeek,
         plan.LighterPlaces,
         plan.BlocksBefore,
+        plan.PastDays,
         lifts,
         plan.Kind,
         plan.Log,
