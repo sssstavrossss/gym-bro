@@ -119,10 +119,7 @@ const up = computed(() => liftsUp(data.value?.lifts ?? []));
           <ul class="col rows">
             <li v-for="lift in group.rows" :key="lift.exerciseId" :data-lift="lift.exerciseId">
               <!-- A lift opens its page on Numbers: its chart, records and workouts. -->
-              <button
-                type="button" class="row lrow" data-lift-open
-                :aria-label="`${lift.name}, ${group.title ? `${lift.line}, ` : ''}${maxText(lift.current)}. Numbers`" @click="openExercise(lift.exerciseId, 'numbers')"
-              >
+              <button type="button" class="row lrow" data-lift-open @click="openExercise(lift.exerciseId, 'numbers')">
                 <span class="col grow ltext">
                   <span class="t-body">{{ lift.name }}</span>
                   <span class="t-capn" :class="lift.stuck ? '' : 'c2'">{{ lift.line }}</span>
@@ -133,6 +130,7 @@ const up = computed(() => liftsUp(data.value?.lifts ?? []));
                   <circle :cx="lift.spark.x" :cy="lift.spark.y" r="3" fill="var(--chart-line)" />
                 </svg>
                 <Icon name="right" :size="16" class="c3 chev" />
+                <span class="sr-only">Numbers</span>
               </button>
             </li>
           </ul>
