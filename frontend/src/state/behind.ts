@@ -22,10 +22,11 @@ let loading: { changes: number; done: Promise<void> } | null = null;
 /** The one copy of the training numbers, for what else is read from them (state/plateau.ts). */
 export const trainingNumbers = computed(() => numbers.value);
 
-/** Home's card hands over what it loaded, so the rings need no load of their own. */
-export function keepNumbers(answer: TrainingNumbersResponse): void {
+/** Keeps an answer, unless one asked for later is here. Home's card hands over its own, so the rings need no load of theirs. */
+export function keepNumbers(answer: TrainingNumbersResponse, changes: number): void {
+  if (changes < asOf) return;
   numbers.value = answer;
-  asOf = workoutHistory.changes;
+  asOf = changes;
 }
 
 /** No answer yet, or a workout has changed since it was asked for. */
@@ -36,19 +37,19 @@ export function loadNumbers(): Promise<void> {
   const changes = workoutHistory.changes;
   if (loading?.changes === changes) return loading.done;
   const done = getTrainingNumbers("all")
-    .then((answer) => {
-      if (changes < asOf) return;
-      numbers.value = answer;
-      asOf = changes;
-    })
+    .then((answer) => keepNumbers(answer, changes))
     .catch(() => undefined)
     .finally(() => { if (loading?.done === done) loading = null; });
   loading = { changes, done };
   return done;
 }
 
+/** The longest a page waits for the numbers before it shows without them. */
+const WAIT_MS = 1500;
+
 /** Waits for the first answer only: a page that loads with it shows what's read from it from the start, not a moment later. */
-export const numbersAtHand = () => (numbers.value ? Promise.resolve() : loadNumbers());
+export const numbersAtHand = () =>
+  numbers.value ? Promise.resolve() : Promise.race([loadNumbers(), new Promise<void>((done) => { setTimeout(done, WAIT_MS); })]);
 
 /** Loads the numbers, and Life happens for the days away. */
 export function loadBehind(): Promise<void> {

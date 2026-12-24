@@ -100,8 +100,10 @@ const weekHidden = computed(() => (hardWeek.value ? againLine(hardWeek.value) : 
 // A lift in this workout that hasn't got stronger (docs/training.md → Stuck lifts). One thing at a time: not while the
 // row already speaks of a lighter or a hard week, or of coming back.
 usePlateau();
+/** Numbers that land after the row is drawn would push Start down under a thumb, so their line waits until the next time. */
+const readAtFirst = plateau.value != null;
 const stuck = computed(() => {
-  if (offer.value || props.next.early || hardWeek.value || repeating.value || props.backDay || props.plan.back) return null;
+  if (!readAtFirst || offer.value || props.next.early || hardWeek.value || repeating.value || props.backDay || props.plan.back) return null;
   const found = stuckIn(props.next.workout.exercises.map((exercise) => exercise.exerciseId), plateau.value?.lifts ?? {});
   if (!found) return null;
   // The short name, so the line stays one line; the full ones are just above it.

@@ -75,7 +75,12 @@ const lightDays = computed(() => new Set(
   trainingNumbers.value?.lifts.find((lift) => lift.exerciseId === props.exerciseId)?.points.flatMap((point) => (point.light ? [point.date] : [])),
 ));
 const read = computed(() => plateau.value?.lifts[props.exerciseId]);
-const bestSince = computed(() => !!answer.value?.days.some((day) => read.value && day.date > read.value.since && day.new.includes("estimatedMax")));
+/** The records "no new best" would deny: a workout's totals aren't among them. */
+const BESTS: readonly RecordKind[] = ["estimatedMax", "heaviest", "mostReps"];
+const bestSince = computed(() => {
+  const since = read.value?.since;
+  return since != null && !!answer.value?.days.some((day) => day.date > since && day.new.some((kind) => BESTS.includes(kind)));
+});
 const mark = computed(() => (flagged(read.value) && answer.value ? { from: read.value.since, to: answer.value.to, text: shortText(read.value) } : null));
 
 const LIGHT_INFO = "A pale dot is a workout in a light week, left out of the line.";
