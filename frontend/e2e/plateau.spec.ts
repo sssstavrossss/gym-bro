@@ -112,8 +112,10 @@ const benchPage = async (page: Page) => {
   return numbers;
 };
 
+/** Up next on Train, come to with the numbers loaded: it says a lift is stuck only when it knows as it's drawn. */
 const upNext = async (page: Page) => {
-  await page.goto("/train");
+  await strengthList(page);
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Train" }).click();
   const row = page.locator("[data-up-next-plan]");
   await expect(row.locator("[data-next-line]")).toBeVisible();
   return row;
