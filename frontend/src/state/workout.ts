@@ -86,6 +86,8 @@ export const workout = reactive({
 export const workoutHistory = reactive({
   state: "idle" as "idle" | "loading" | "ready" | "failed",
   rows: [] as WorkoutSummary[],
+  /** Counts the workouts saved, edited, deleted or imported, for what's read from them elsewhere. */
+  changes: 0,
 });
 
 let account = "";
@@ -1293,8 +1295,14 @@ export async function editDone(): Promise<boolean> {
 
 /** After a workout is saved, changed or deleted: the history, and the plan's place in its sequence. */
 function refresh(): void {
-  void loadHistory();
+  reloadHistory();
   void loadPlan();
+}
+
+/** The history again, after workouts changed. */
+export function reloadHistory(): void {
+  workoutHistory.changes++;
+  void loadHistory();
 }
 
 function today(): string {
