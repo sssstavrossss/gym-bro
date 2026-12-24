@@ -546,6 +546,11 @@ export function templateClashes(list: readonly TemplatePlan[], numbers: Training
   return out.sort((x, y) => x.a.day - y.a.day || x.b.day - y.b.day);
 }
 
+/** One plan's clashes with the others in the usual week. The others' with each other are left out: no days of its own change those. */
+export function clashesWith(mine: TemplatePlan, others: readonly TemplatePlan[], numbers: TrainingNumbers = NUMBERS): TemplateClash[] {
+  return templateClashes([mine, ...others], numbers).filter((clash) => clash.a.planId === mine.id || clash.b.planId === mine.id);
+}
+
 /** "Sun Long run → Mon Lower A", or "Sat: Lower B and Long run". */
 export function templateLine(clash: TemplateClash): string {
   const day = (value: number) => WEEKDAYS[value % 7].slice(0, 3);
@@ -575,7 +580,7 @@ export function daysWithout(
   const reach = (days: readonly number[]) => days.reduce((sum, day, at) => sum + Math.abs(day - was[at]), 0);
   return combos
     .sort((x, y) => moved(x) - moved(y) || reach(x) - reach(y))
-    .find((days) => !templateClashes([...others, usual(days)], numbers).length) ?? [];
+    .find((days) => !clashesWith(usual(days), others, numbers).length) ?? [];
 }
 
 /** The week repeats: every plan's days take a whole number of rounds of its workouts, and nothing moved or swapped this week. */
