@@ -135,6 +135,8 @@ describe("what a lift's line says", () => {
     expect(back.kind).toBe("back");
     expect(back.since).toBe("2026-11-17");
     expect(readText(back)).toMatch(/^At 9\d% of before your break$/);
+    // Tuesday and Thursday, then Monday, Tuesday and Thursday in the four weeks after.
+    expect(back.workouts).toBe(14);
     expect(detailText(back)).toBe("Back 4 weeks. It isn't called flat while you catch up.");
     expect(rowText(back)).toMatch(/^9\d% of before$/);
   });

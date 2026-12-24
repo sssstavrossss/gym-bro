@@ -20,7 +20,7 @@ export interface Read {
   change: number;
   /** The day it's counted from. */
   since: string;
-  /** Workouts since then, light ones left out. */
+  /** Workouts since then, light ones left out; back: from that day on. */
   workouts: number;
   /** It's down by more than day-to-day ups and downs. */
   dropped?: boolean;
@@ -88,7 +88,10 @@ function readLine(history: History, weights: Record<string, number>, main: reado
     const change = (now.value / left.value) * 100;
     // Caught up, and too early to say more.
     if (Math.round(change) >= 100) return few;
-    return { ...few, kind: "back", weeks: Math.max(1, Math.round(diffDays(today, back) / 7)), change, since: back };
+    return {
+      kind: "back", weeks: Math.max(1, Math.round(diffDays(today, back) / 7)), change, since: back,
+      workouts: workouts.filter((date) => date >= back).length,
+    };
   }
   if (few.workouts < cfg.workouts) return few;
 
