@@ -109,17 +109,20 @@ test("Strength is there from the first lift, and says its line starts at the 4th
   const strength = page.locator('[data-home-training] [data-page="strength"]');
   await expect(strength).toContainText("Strength starts at your 4th time on an exercise.");
   await expect(strength.locator("[data-strength-summary] [data-num]")).toHaveText("–");
-  await expect(strength.locator("[data-strength-summary]")).not.toContainText("in these dates");
+  await expect(strength.locator("[data-strength-summary]")).not.toContainText("since");
 
   await save(page, user, [[user.days[7], [lift("barbell-squat", 100, 5)]]]);
   await page.reload();
-  await expect(strength.locator("[data-strength-summary] [data-num]")).toHaveText("100%");
+  // One day on the line: nothing has changed, and it's your best.
+  await expect(strength.locator("[data-strength-summary] [data-num]")).toHaveText("Steady");
+  await expect(strength.locator("[data-strength-best]")).toHaveText("At your best");
   await expect(strength).not.toContainText("Strength starts at");
-  // A level line still has 10 points of axis, so no label repeats, and none is over 100.
+  // A level line still has 10 points of axis around no change, so no label repeats.
   const labels = (await strength.locator(".ylab").allTextContents()).filter(Boolean);
   expect(labels.length).toBeGreaterThan(1);
   expect(new Set(labels).size).toBe(labels.length);
-  expect(Math.max(...labels.map(Number))).toBe(100);
+  expect(labels).toContain("0%");
+  for (const label of labels) expect(label).toMatch(/^([+−][\d.]+|0)%$/);
 });
 
 test("Strength names a muscle's big lift that's been gone 4 weeks while others go on, in the note's two lines", async ({ page }) => {
@@ -137,6 +140,7 @@ test("Strength names a muscle's big lift that's been gone 4 weeks while others g
 
   await strength.locator('[data-muscle="quadriceps"]').first().click();
   await expect(note).toHaveText(new RegExp(`^Without Barbell Squat\\s*since ${Number(back(63).slice(8))} \\w+$`));
+  await expect(strength.locator("[data-strength-best]")).toHaveText(/^From\s+Leg Extensions\s+now$/);
   const top = await keyTop();
   const height = (await note.boundingBox())!.height;
   // A name too long for the row is cut short in it, so nothing under it moves.
@@ -185,7 +189,10 @@ test("Training numbers shows Strength by muscle and This week against your usual
   // Strength: all muscles until one is tapped; the rows are push, pull, legs, the diet and upper/lower.
   const strength = card.locator('[data-page="strength"]');
   await expect(strength.locator("[data-strength-who]")).toHaveText("All muscles · tap one");
-  await expect(strength.locator("[data-strength-summary] [data-num]")).toHaveText(/^\d+%$/);
+  await expect(strength.locator("[data-strength-summary] [data-num]")).toHaveText(/^([+−]\d+%|Steady)$/);
+  await expect(strength.locator("[data-strength-summary]")).toContainText(/since \d+ \w+/);
+  await expect(strength.locator("[data-strength-rows]")).toContainText(/(steady|[+−]\d+%) · /);
+  await expect(strength).not.toContainText(/of your best|% of best|100%/);
   await expect(strength.locator("[data-diet-row]")).toBeVisible();
   await expect(strength.locator("[data-phase]").first()).toBeAttached();
   // The strip is the page's last part, under the rows, so a finger on it doesn't cover them.
@@ -211,7 +218,8 @@ test("Training numbers shows Strength by muscle and This week against your usual
   await expect(strength.locator('[data-map-key="picked"]')).toHaveText(/picked\s*others/);
   // Picking doesn't resize the map.
   expect((await map.locator("svg").first().boundingBox())!.height).toBeCloseTo(figure!.height, 0);
-  // A muscle's rows are its lifts.
+  // A muscle's rows are its lifts, each with its best.
+  await expect(strength.locator('[data-lift-row="barbell-squat"]')).toContainText(/best \d+(\.5)? kg/);
   await expect(strength.locator('[data-lift-row="barbell-squat"]')).toBeVisible();
   // Outside the map is all of them again.
   await strength.locator("[data-strength-summary]").click();
