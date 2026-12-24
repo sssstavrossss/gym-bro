@@ -43,11 +43,15 @@ export interface ComingDay {
 }
 export interface Start { date: string; afterLight: boolean }
 
-/** A plan's coming day for its tries: what's done on it, and the workout whose turn it is, which a swap this week doesn't change. */
-export const tryDay = (day: PlannedDay): ComingDay => ({
-  date: day.date, ...(day.from ? { from: day.from } : {}), workoutId: day.turnId ?? day.workout.id, position: day.position,
+/**
+ * A plan's coming days for its tries: what's done on each, and the workout whose turn it is, which a swap this week
+ * doesn't change. The turn of one the plan has dropped is the workout's that takes it.
+ */
+export const tryDays = (plan: Pick<Plan, "workouts">, days: readonly PlannedDay[]): ComingDay[] => days.map((day) => ({
+  date: day.date, ...(day.from ? { from: day.from } : {}), position: day.position,
+  workoutId: plan.workouts.find((item) => item.id === day.turnId)?.id ?? day.workout.id,
   exerciseIds: day.workout.exercises.map((item) => item.exerciseId),
-});
+}));
 
 /**
  * When a try starts: the plan's next day with the lift, past a lighter week it's in (`isLight`), or for a lighter week
