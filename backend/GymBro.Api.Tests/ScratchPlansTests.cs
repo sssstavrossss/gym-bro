@@ -134,8 +134,54 @@ public sealed class ScratchPlansTests(ApiFactory factory)
         var workouts = list.Split(',').Select(name => new { id = ids.TryGetValue(name, out var id) ? id : (Guid?)null, name, minutes = 45 }).ToArray();
         var changed = await Put(client, Scratch(PlanKinds.Cardio, [.. Enumerable.Range(0, workouts.Length)], workouts, planId: Id(plan)), HttpStatusCode.OK);
 
-        var shift = changed.TryGetProperty("turnShift", out var value) ? value.GetInt32() : 0;
-        Assert.Equal(next, workouts[(changed.GetProperty("lastPosition").GetInt32() + 1 + shift) % workouts.Length].name);
+        Assert.Equal(next, UpNext(changed));
+    }
+
+    /// <summary>The name of the workout Up next shows.</summary>
+    private static string UpNext(JsonElement plan)
+    {
+        var workouts = plan.GetProperty("workouts").EnumerateArray().Select(item => item.GetProperty("name").GetString()!).ToArray();
+        var shift = plan.TryGetProperty("turnShift", out var value) ? value.GetInt32() : 0;
+        return workouts[(plan.GetProperty("lastPosition").GetInt32() + 1 + shift) % workouts.Length];
+    }
+
+    [Theory]
+    // C and D swapped, D done in C's place: C is still to come, in D's.
+    [InlineData("A,B,D for C", "D", "C,A,B")]
+    [InlineData("A,B,D for C", null, "C,A,B,C,D")]
+    // B and C swapped, C done in B's place: B was still to come, in C's.
+    [InlineData("A,C for B", "B", "D,A,C")]
+    [InlineData("A,C for B", null, "B,D,A,B,C")]
+    public async Task The_other_half_of_a_swap_comes_in_its_place(string done, string? drop, string comes)
+    {
+        factory.Clock.UtcNow = Start;
+        var client = factory.AsUser(TestData.NewUser("scratch-swap"));
+        string[] names = ["A", "B", "C", "D"];
+        var plan = await Put(client, Scratch(PlanKinds.Cardio, [0, 1, 3, 4], [.. names.Select(name => new { name, minutes = 45 })]), HttpStatusCode.Created);
+        var ids = plan.GetProperty("workouts").EnumerateArray().ToDictionary(item => item.GetProperty("name").GetString()!, Id);
+        var position = 0;
+        async Task Do(string workout, string? turn = null) => Assert.True((await client.PutAsJsonAsync(
+            $"/api/workouts/{Guid.NewGuid()}",
+            new { date = "2026-12-12", timeZone = "UTC", status = "done", planWorkoutId = ids[workout], planTurnId = turn is null ? (Guid?)null : ids[turn], sequencePosition = position++ })).IsSuccessStatusCode);
+        foreach (var item in done.Split(','))
+        {
+            var parts = item.Split(" for ");
+            await Do(parts[0], parts.ElementAtOrDefault(1));
+        }
+
+        if (drop is not null)
+        {
+            await Put(client, Scratch(PlanKinds.Cardio, [0, 2, 4], [.. names.Where(name => name != drop).Select(name => new { id = ids[name], name, minutes = 45 })], planId: Id(plan)), HttpStatusCode.OK);
+        }
+
+        var went = new List<string>();
+        foreach (var _ in comes.Split(','))
+        {
+            went.Add(UpNext((await Plans(client)).Single()));
+            await Do(went[^1]);
+        }
+
+        Assert.Equal(comes, string.Join(",", went));
     }
 
     [Fact]

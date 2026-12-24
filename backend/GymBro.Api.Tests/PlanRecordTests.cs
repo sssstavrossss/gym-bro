@@ -616,6 +616,76 @@ public sealed class PlanRecordEndpointTests(ApiFactory factory)
         Assert.Equal(0, UpNext(await Saved(client, DaysAWeek(4, split: "custom"))));
     }
 
+    private static async Task<int> UpNextNow(HttpClient client) =>
+        UpNext((await client.GetFromJsonAsync<JsonElement>("/api/plan")).GetProperty("plan"));
+
+    [Theory]
+    // D is under way and goes with its day: once it's done, A.
+    [InlineData(4, 3, 3, 0)]
+    // A is under way when a new D joins at the end: once it's done, B.
+    [InlineData(3, 4, 0, 1)]
+    public async Task The_turn_goes_on_from_the_workout_under_way_while_the_days_changed(int days, int changed, int underWay, int next)
+    {
+        factory.Clock.UtcNow = Start;
+        var client = factory.AsUser(TestData.NewUser($"plan-turn-under-way-{days}"));
+        var ids = Ids(await Saved(client, DaysAWeek(days, split: "custom")));
+        factory.Clock.UtcNow = Start.AddDays(60);
+        await Places(client, ids, 0, 3);
+        await Saved(client, DaysAWeek(changed, split: "custom"));
+
+        await Done(client, Today.AddDays(3), ids[underWay], 3);
+
+        Assert.Equal(next, await UpNextNow(client));
+    }
+
+    [Theory]
+    [InlineData("deleted")]
+    [InlineData("unlinked")]
+    public async Task A_dropped_workout_taken_off_the_history_leaves_the_same_workout_next(string how)
+    {
+        factory.Clock.UtcNow = Start;
+        var client = factory.AsUser(TestData.NewUser($"plan-turn-{how}"));
+        var ids = Ids(await Saved(client, DaysAWeek(4, split: "custom")));
+        factory.Clock.UtcNow = Start.AddDays(60);
+        await Places(client, ids, 0, 2);
+        var third = Guid.NewGuid();
+        var fourth = Guid.NewGuid();
+        await Done(client, Today.AddDays(2), ids[2], 2, third);
+        await Done(client, Today.AddDays(3), ids[3], 3, fourth);
+        Assert.Equal(0, UpNext(await Saved(client, DaysAWeek(3, split: "custom"))));
+
+        async Task TakeOff(Guid workout) => Assert.True((how == "deleted"
+            ? await client.DeleteAsync($"/api/workouts/{workout}")
+            : await client.PutAsJsonAsync($"/api/workouts/{workout}", new { date = Today, timeZone = "UTC", status = "done" })).IsSuccessStatusCode);
+
+        await TakeOff(fourth);
+        Assert.Equal(0, await UpNextNow(client));
+
+        // One that's still in the plan is offered again.
+        await TakeOff(third);
+        Assert.Equal(2, await UpNextNow(client));
+    }
+
+    [Fact]
+    public async Task Undoing_Start_the_block_again_takes_a_skipped_workout_dropped_since_out_of_its_block()
+    {
+        factory.Clock.UtcNow = Start;
+        var client = factory.AsUser(TestData.NewUser("plan-turn-skipped-dropped"));
+        var made = await Saved(client, DaysAWeek(4, split: "custom"));
+        factory.Clock.UtcNow = Start.AddDays(60);
+        await Places(client, Ids(made), 0, 4);
+        var again = Ids(await (await client.PutAsJsonAsync("/api/plan/return", new { choice = "again" })).Content.ReadFromJsonAsync<JsonElement>());
+        var skipped = await client.PutAsJsonAsync($"/api/workouts/{Guid.NewGuid()}", new { date = Today.AddDays(60), timeZone = "UTC", status = "skipped", planWorkoutId = again[3], sequencePosition = 0 });
+        Assert.Equal((2, 1), Stamp(await skipped.Content.ReadFromJsonAsync<JsonElement>()));
+        await Saved(client, DaysAWeek(3, split: "custom"));
+        await Saved(client, DaysAWeek(4, split: "custom"));
+
+        Assert.Equal(HttpStatusCode.OK, (await client.DeleteAsync("/api/plan/return")).StatusCode);
+
+        var blocks = (await History(client, made.GetProperty("id").GetGuid())).GetProperty("blocks").EnumerateArray();
+        Assert.Equal([1], blocks.Select(item => item.GetProperty("block").GetInt32()));
+    }
+
     [Fact]
     public async Task Start_the_block_again_starts_the_turn_at_the_first_workout_and_undoing_it_brings_the_turn_back()
     {
