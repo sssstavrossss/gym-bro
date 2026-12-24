@@ -71,8 +71,11 @@ test("the weekly reminder shows on Today and Profile until it is dismissed", asy
 
   // ✕ dismisses it for the week; Profile then shows it as done.
   await recent.first().getByRole("link", { name: "On Today" }).click();
+  // It goes before it's saved, and a reload in between would cancel the save.
+  const saved = page.waitForResponse((response) => response.url().endsWith("/api/recalculate/banner/dismiss") && response.ok());
   await page.getByRole("region", { name: "Recalculate this week" }).getByRole("button", { name: "Dismiss for this week" }).click();
   await expect(page.getByRole("region", { name: "Recalculate this week" })).toHaveCount(0);
+  await saved;
   await page.reload();
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
   await expect(page.getByRole("region", { name: "Recalculate this week" })).toHaveCount(0);
