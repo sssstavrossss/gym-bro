@@ -51,13 +51,14 @@ export function takeTurns(turns: PlanTurns, taken: readonly PlanPlace[]): PlanTu
   let { last, lastPosition } = turns;
   for (const item of [...places.values()].sort((a, b) => a.position - b.position)) {
     const takes = item.turnId && order.includes(item.turnId) ? item.turnId : item.workoutId;
-    for (const passed of after(order, last)) {
-      if (passed === takes) break;
-      delete instead[passed];
-    }
+    const lap = after(order, last);
+    const passed = lap.slice(0, lap.indexOf(takes));
+    // It missed the turn it was to come in, and comes in this one: the one passed over isn't owed a turn for it.
+    const late = passed.some((turn) => (instead[turn] ?? turn) === item.workoutId);
+    for (const turn of passed) delete instead[turn];
     const offered = instead[takes] ?? takes;
     delete instead[takes];
-    if (item.workoutId !== offered) {
+    if (item.workoutId !== offered && !late) {
       // The one passed over comes where this one would have.
       const due = Object.keys(instead).find((turn) => instead[turn] === item.workoutId) ?? item.workoutId;
       delete instead[due];

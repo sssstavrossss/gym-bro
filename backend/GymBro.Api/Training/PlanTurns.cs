@@ -63,14 +63,14 @@ public sealed record PlanTurns(IReadOnlyList<Guid> Order, int? LastPosition, Gui
         foreach (var item in taken.Where(item => order.Contains(item.WorkoutId)).GroupBy(item => item.Place).OrderBy(place => place.Key).Select(place => place.Last()))
         {
             var takes = item.TurnId is { } id && order.Contains(id) ? id : item.WorkoutId;
-            foreach (var passed in After(order, turn).TakeWhile(each => each != takes))
-            {
-                instead.Remove(passed);
-            }
+            var passed = After(order, turn).TakeWhile(each => each != takes).ToList();
+            // It missed the turn it was to come in, and comes in this one: the one passed over isn't owed a turn for it.
+            var late = passed.Any(each => instead.GetValueOrDefault(each, each) == item.WorkoutId);
+            passed.ForEach(each => instead.Remove(each));
 
             var offered = instead.GetValueOrDefault(takes, takes);
             instead.Remove(takes);
-            if (item.WorkoutId != offered)
+            if (item.WorkoutId != offered && !late)
             {
                 // The one passed over comes where this one would have.
                 var due = instead.Where(pair => pair.Value == item.WorkoutId).Select(pair => (Guid?)pair.Key).FirstOrDefault() ?? item.WorkoutId;
