@@ -398,6 +398,23 @@ export async function unskipPlanWorkout(id: string): Promise<boolean> {
   return true;
 }
 
+/**
+ * "Last time" read again for these, where it's held: an answer about a stuck lift changes the weight a lift starts at.
+ * One in the workout going on is read at once; offline, what's held stays.
+ */
+export async function rereadPrevious(exerciseIds: readonly string[]): Promise<void> {
+  const held = exerciseIds.filter((id) => id in workout.previous);
+  const going = held.filter((id) => workout.active?.exercises.some((each) => each.exerciseId === id));
+  for (const id of held) if (!going.includes(id)) delete workout.previous[id];
+  if (!going.length) return;
+  try {
+    const found = await getPreviousSets(going, workout.active?.id);
+    for (const id of going) workout.previous[id] = found[id] ? markRaw(found[id]) : null;
+  } catch {
+    // Offline: the next workout reads it.
+  }
+}
+
 async function loadPrevious(exerciseId: string): Promise<void> {
   if (exerciseId in workout.previous) return;
   try {
@@ -978,7 +995,7 @@ export function exerciseSuggestion(exercise: DraftExercise, evenOff = false): Lo
   const last = workout.previous[exercise.exerciseId];
   const target = exerciseLoadTarget(exercise);
   if (!last || !target) return null;
-  return suggestLoad(last.sets, last.earlier?.sets ?? null, target, exerciseItem(exercise.exerciseId)?.equipment, easeFrom(last, evenOff));
+  return suggestLoad(last.sets, last.earlier?.sets ?? null, target, exerciseItem(exercise.exerciseId)?.equipment, easeFrom(last, evenOff), NUMBERS, last.start);
 }
 
 /**
