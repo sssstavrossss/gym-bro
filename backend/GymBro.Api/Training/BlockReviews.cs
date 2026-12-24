@@ -27,8 +27,7 @@ public sealed record PlanBlocks(
     IReadOnlyList<RaceWindow>? Races = null)
 {
     /// <summary>The places of the lighter weeks taken early in the sequence <paramref name="content"/> is of.</summary>
-    public IReadOnlyList<int> LighterIn(PlanContent content) =>
-        [.. Lighter.Values.Where(item => item.In(content.Workouts)).Select(item => item.Position).Order()];
+    public IReadOnlyList<int> LighterIn(PlanContent content) => PlanWeekLighter.PlacesIn(content, Lighter.Values);
 
     /// <summary>The block and week a lighter week started in, or null when no version says what the plan held then.</summary>
     public BlockWeek? StartOf(PlanWeekLighter lighter) =>

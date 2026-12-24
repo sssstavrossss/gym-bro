@@ -51,6 +51,10 @@ public sealed record PlanWeekLighter(int Position, PlanContent? Plan = null)
 
     /// <summary>It was taken in the sequence of these workouts.</summary>
     public bool In(IReadOnlyList<PlanWorkout> workouts) => Plan is null || workouts.Any(item => Plan.Workouts.Any(had => had.Id == item.Id));
+
+    /// <summary>The places of those taken in the sequence <paramref name="content"/> is of.</summary>
+    public static IReadOnlyList<int> PlacesIn(PlanContent content, IEnumerable<PlanWeekLighter> lighter) =>
+        [.. lighter.Where(item => item.In(content.Workouts)).Select(item => item.Position).Order()];
 }
 
 /// <summary>
@@ -308,7 +312,7 @@ public static class PlanWeeks
 
     /// <summary>What <paramref name="shape"/>'s blocks are counted from, with the lighter weeks taken early in its sequence.</summary>
     private static BlockCount CountOf(PlanWeekPlan plan, PlanContent shape) =>
-        BlockCount.Of(shape, [.. (plan.LighterAt ?? []).Where(item => item.In(shape.Workouts)).Select(item => item.Position).Order()]);
+        BlockCount.Of(shape, PlanWeekLighter.PlacesIn(shape, plan.LighterAt ?? []));
 
     /// <summary>
     /// The weeks of <paramref name="block"/> that add a step, as the plan has them (Plans that grow): by the block
