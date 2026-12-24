@@ -196,6 +196,21 @@ public sealed class LiftTriesRulesTests
     }
 
     [Theory]
+    // Only the first block is eased into: its first week asks for 4 left.
+    [InlineData(0, null, 4, 100)]
+    // Its lighter week, due or taken early, is next, so what counts is the second block's first week.
+    [InlineData(10, null, 3, 102.5)]
+    [InlineData(5, 4, 3, 102.5)]
+    public void A_plan_eased_into_asks_for_its_next_working_weeks_effort(int next, int? lighterFrom, int rir, double kg)
+    {
+        var plan = Plan(BenchTwice().Workouts, next, lighterFrom);
+        plan.Plan.EaseIn = true;
+        var facts = new LiftFacts([new LiftSet(100, 8, 2)], PlannedRir: 3);
+        Assert.Equal(rir, Option(plan, TryKinds.Easier, facts: facts)!.Option.Effort!.To);
+        Assert.Equal((decimal)kg, Option(plan, TryKinds.Reps, facts: facts)!.StartKg);
+    }
+
+    [Theory]
     [InlineData(0, null, true)]
     [InlineData(6, null, true)]
     // The fifth week of six: the lighter week is next anyway.

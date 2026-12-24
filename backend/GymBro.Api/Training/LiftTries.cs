@@ -645,12 +645,12 @@ public static class LiftTries
         return MuscleVolume.Count(sets, library).FirstOrDefault(item => item.Muscle == muscle)?.Sets ?? 0;
     }
 
-    /// <summary>The reps in reserve of the next working week: a lighter week next counts as the block after it.</summary>
+    /// <summary>The reps in reserve of the next working week: a lighter week next counts as the block after it, which isn't eased into.</summary>
     private static int PlanRir(TryPlan plan)
     {
         var at = PlanRecord.BlockAt(plan.NextPosition, plan.Plan.Weekdays.Length, plan.Plan.BlockWeeks, plan.Plan.LighterFrom);
-        var week = at.Early || (plan.Plan.LighterWeek && at.Week >= plan.Plan.BlockWeeks) ? 1 : at.Week;
-        return BlockReview.WeekRir(week, plan.Plan.BlockWeeks, plan.Plan.EaseIn && at.Block == 1, plan.Plan.LighterWeek);
+        var light = at.Early || (plan.Plan.LighterWeek && at.Week >= plan.Plan.BlockWeeks);
+        return BlockReview.WeekRir(light ? 1 : at.Week, plan.Plan.BlockWeeks, plan.Plan.EaseIn && at.Block == 1 && !light, plan.Plan.LighterWeek);
     }
 
     /// <summary>The weekday the workout falls on in the plan week the next one is in, or null.</summary>
