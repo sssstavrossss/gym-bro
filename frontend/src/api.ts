@@ -1921,6 +1921,8 @@ export interface PreviousSets {
   records?: ExerciseRecords;
   /** Set while the lift eases back in after a break (docs/training.md → Long breaks). */
   back?: EaseBackInfo | null;
+  /** The weight a try for a stuck lift starts it at, until it's done again; never with `back`. */
+  start?: { kg: number; kind: LiftTryKind } | null;
 }
 
 /**
@@ -2015,13 +2017,107 @@ export async function deleteWorkout(id: string): Promise<void> {
   await jsonOrThrow(response);
 }
 
+interface PlansBody {
+  plan: Plan | null;
+  plans?: Plan[];
+  week?: WeekChange[];
+  tries?: LiftTry[];
+}
+
+export interface Plans {
+  plans: Plan[];
+  week: WeekChange[];
+  tries: LiftTry[];
+}
+
+const plansOf = (body: PlansBody): Plans => ({
+  plans: (body.plans ?? (body.plan ? [body.plan] : [])).map(asShown),
+  week: body.week ?? [],
+  tries: body.tries ?? [],
+});
+
 /**
- * Every active plan, one per kind, Gym first (an older server sends only `plan`), and this week's fixes to them (Plans
- * side by side). Kept for offline use.
+ * Every active plan, one per kind, Gym first (an older server sends only `plan`), this week's fixes to them (Plans
+ * side by side) and the answers about stuck lifts. Kept for offline use.
  */
-export async function getPlans(): Promise<{ plans: Plan[]; week: WeekChange[] }> {
-  const body = await cachedJson<{ plan: Plan | null; plans?: Plan[]; week?: WeekChange[] }>("/api/plan");
-  return { plans: (body.plans ?? (body.plan ? [body.plan] : [])).map(asShown), week: body.week ?? [] };
+export async function getPlans(): Promise<Plans> {
+  return plansOf(await cachedJson<PlansBody>("/api/plan"));
+}
+
+/** What can be tried for a stuck lift (docs/training.md → Stuck lifts). */
+export type LiftTryKind = "sets" | "reps" | "swap" | "easier" | "lighter";
+
+export type LiftTryAnswer = LiftTryKind | "leave" | "keep" | "back";
+
+/** What the numbers say about a lift: the same for weeks, or going down. */
+export type LiftReading = "flat" | "slip";
+
+/** Where a lift's latest answer stands: running, ran its course (keep or go back?), or not to be brought up. */
+export interface LiftTry {
+  exerciseId: string;
+  kind: LiftTryKind | "leave";
+  state: "trying" | "over" | "quiet";
+  from: string;
+  until: string;
+  kg?: number | null;
+  swapTo?: string | null;
+  sets?: number | null;
+  reps?: { repMin: number; repMax: number } | null;
+  quietUntil?: string | null;
+}
+
+/** An exercise in a workout as an option shows it; `sets` is a week's, lean and all. */
+export interface LiftTryExercise {
+  exerciseId: string;
+  sets: number;
+  repMin: number | null;
+  repMax: number | null;
+  restSeconds: number;
+}
+
+/** One thing to try, as the advice page shows it. */
+export interface LiftTryOption {
+  kind: LiftTryKind;
+  weeks: number;
+  /** `day` is the workout's weekday this plan week, 0 Monday. */
+  changes: {
+    workoutId: string;
+    name: string;
+    day: number | null;
+    from: LiftTryExercise;
+    to: LiftTryExercise;
+    minutesFrom: number;
+    minutesTo: number;
+  }[];
+  kg?: { from: number; to: number } | null;
+  /** `sets`: the main muscle's sets a week in the plan, against the aim. */
+  muscle?: { id: string; setsFrom: number; setsTo: number; low: number; high: number } | null;
+  /** `easier`: reps in reserve, the last day's and the plan's. */
+  effort?: { from: number; to: number } | null;
+  swapTo?: string | null;
+  /** `lighter`: the plan's place the lighter week starts at. */
+  position?: number | null;
+}
+
+const liftTryPath = (exerciseId: string) => `/api/plan/tries/${encodeURIComponent(exerciseId)}`;
+
+/** The things to try for a lift; no active plan has it: `planId` null and none. */
+export async function getLiftTries(exerciseId: string, reading: LiftReading): Promise<{ exerciseId: string; planId: string | null; options: LiftTryOption[] }> {
+  return jsonOrThrow(await request(`${liftTryPath(exerciseId)}?reading=${reading}`));
+}
+
+/** Confirms a try, leaves the lift be, keeps the change or goes back. `from` is the day a try starts, today if left out. */
+export async function putLiftTry(exerciseId: string, body: { answer: LiftTryAnswer; reading?: LiftReading; from?: string }): Promise<Plans> {
+  return plansOf(await jsonOrThrow<PlansBody>(await request(liftTryPath(exerciseId), {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  })));
+}
+
+/** Undoes `answer`, when it's still the lift's last one. */
+export async function deleteLiftTry(exerciseId: string, answer: LiftTryAnswer): Promise<Plans> {
+  return plansOf(await jsonOrThrow<PlansBody>(await request(`${liftTryPath(exerciseId)}?answer=${answer}`, { method: "DELETE" })));
 }
 
 /** Makes a plan the main one: on a clash, the others give way first. Every running plan comes back. */
