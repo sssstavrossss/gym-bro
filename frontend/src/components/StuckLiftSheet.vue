@@ -10,7 +10,7 @@ import { ApiError, getLiftTries, type LiftReading, type LiftTryKind, type LiftTr
 import { addDays, todayInZone } from "../lib/dates";
 import { shortName } from "../lib/exercisePicker";
 import { liftChecks, weeksWithoutLight } from "../lib/liftChecks";
-import { BY_HAND, keptText, optionWords, overTitle, plainName, startDay, tryingText, type Start } from "../lib/liftTries";
+import { BY_HAND, keptText, optionWords, overTitle, plainName, sentence, startDay, tryingText, type Start } from "../lib/liftTries";
 import { blockAt, weekRir } from "../lib/plan";
 import { plateauInfo, readText, sinceText } from "../lib/plateau";
 import { NUMBERS } from "../lib/trainingNumbers";
@@ -162,8 +162,7 @@ const back = () => {
   step.value = "choose";
   error.value = "";
 };
-const cap = (text: string) => text.replace(/^./, (first) => first.toUpperCase());
-const verdict = computed(() => readText(read.value) || (tried.value ? cap(tryingText(tried.value)) : ""));
+const verdict = computed(() => readText(read.value) || (tried.value ? sentence(tryingText(tried.value)) : ""));
 const kind = computed(() => (read.value && readText(read.value) ? read.value.kind : "flat"));
 const info = `${plateauInfo()} Slow stretches are normal, and come more often the longer you've trained. It's never said on a cut or right after a break.`;
 </script>
@@ -175,7 +174,7 @@ const info = `${plateauInfo()} Slow stretches are normal, and come more often th
         <button v-if="advice" type="button" class="cbtn" aria-label="Back to what to try" data-advice-back @click="back"><Icon name="left" :size="18" /></button>
         <div class="col grow g2">
           <h2 class="t-head m0">{{ advice ? picked!.title : plainName(nameOf(id)) }}</h2>
-          <span class="t-label c2">{{ advice ? `${short(id)} · ${picked!.span}` : reading === "slip" ? "Why it may be going down" : "Why it may be stuck" }}</span>
+          <span class="t-label c2">{{ advice ? `${plainName(nameOf(id))} · ${picked!.span}` : reading === "slip" ? "Why it may be going down" : "Why it may be stuck" }}</span>
         </div>
         <button type="button" class="cbtn" aria-label="Close" @click="closeStuckLift"><Icon name="x" :size="18" /></button>
       </div>
@@ -313,10 +312,14 @@ const info = `${plateauInfo()} Slow stretches are normal, and come more often th
 .otitle { gap: var(--space-s); }
 .radio { width: 22px; height: 22px; border-radius: var(--radius-m); border: 1.5px solid var(--text-tertiary); display: flex; align-items: center; justify-content: center; flex: none; }
 .radio.on { background: var(--color-action); border-color: var(--color-action); color: var(--color-on-action); }
-.vals { gap: var(--space-xs); flex-wrap: nowrap; align-items: center; }
+/* Two full exercise names don't fit beside the day: they take the line under it instead. */
+.crow:has(.vals) { flex-wrap: wrap; }
+.crow:has(.vals) > .grow { flex: 1 0 auto; }
+.vals { gap: var(--space-xs); flex-wrap: wrap; align-items: center; justify-content: flex-end; margin-left: auto; }
 .rest { padding-top: var(--space-xs); }
 .foot { flex-wrap: nowrap; width: 100%; }
 .foot .btn { flex: 1 1 0; }
 html.dt-xl .crow { flex-wrap: wrap; padding-block: var(--space-xs); }
-html.dt-xl .vals { flex-wrap: wrap; }
+/* The circle stays beside its option. */
+html.dt-xl .opt { flex-wrap: nowrap; }
 </style>

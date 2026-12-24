@@ -194,6 +194,9 @@ function lighterWords(ctx: WordsContext): Partial<OptionWords> {
   };
 }
 
+/** `text` with a capital, for a line that starts with it. */
+export const sentence = (text: string) => text.replace(/^./, (first) => first.toUpperCase());
+
 export function optionWords(option: LiftTryOption, ctx: WordsContext): OptionWords {
   const full = ctx.name(ctx.id);
   const lift = shortName(full) || full;

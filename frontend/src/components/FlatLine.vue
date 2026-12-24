@@ -4,7 +4,7 @@
 import { computed } from "vue";
 import StallIcon from "./StallIcon.vue";
 import { shortName } from "../lib/exercisePicker";
-import { keptText, overLine, overTitle, tryingDetail, tryingText } from "../lib/liftTries";
+import { keptText, overLine, overTitle, sentence, tryingDetail, tryingText } from "../lib/liftTries";
 import { changeSince, detailText, flagged, readText, type Read } from "../lib/plateau";
 import { trainingNumbers } from "../state/behind";
 import { exercises } from "../state/exercises";
@@ -15,8 +15,7 @@ import { openStuckLift, toastError } from "../ui";
 const props = defineProps<{ exerciseId: string; read: Read | undefined; /** There was a new best since then. */ best?: boolean }>();
 const tried = computed(() => tryOf(props.exerciseId));
 const over = computed(() => tried.value?.state === "over");
-const cap = (text: string) => text.replace(/^./, (first) => first.toUpperCase());
-const title = computed(() => (!tried.value ? readText(props.read) : over.value ? overTitle(tried.value) : cap(tryingText(tried.value))));
+const title = computed(() => (!tried.value ? readText(props.read) : over.value ? overTitle(tried.value) : sentence(tryingText(tried.value))));
 const line = computed(() => {
   if (!tried.value) return detailText(props.read, props.best);
   if (!over.value) return tryingDetail(tried.value);
