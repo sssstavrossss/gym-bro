@@ -165,6 +165,27 @@ public sealed class PlanWeeksTests
     }
 
     [Fact]
+    public void A_week_after_your_own_plan_drops_the_workout_done_last_plans_the_places_after_it()
+    {
+        // Four weeks of four, the last one lighter, then three days a week without Lower B, done last.
+        var four = Content([0, 1, 3, 4], Gym, blockWeeks: 4);
+        var three = Content([0, 2, 4], [.. Gym.Take(3)], blockWeeks: 4) with { PastDays = [new(16, 4)] };
+        var plan = GymPlan(Monday.AddDays(-28)) with
+        {
+            Current = three,
+            Versions = [new(1, Monday.AddDays(-28), 0, four), new(2, Monday, 16, three)],
+        };
+        var before = Enumerable.Range(0, 16)
+            .Select(place => new PlanWeekSession(plan.Id, Monday.AddDays(-28 + place / 4 * 7 + four.Weekdays[place % 4]), WorkoutStatuses.Done, null, Gym[place % 4].Id, place, 1, place / 4 + 1, 1, 12, 3300))
+            .ToList();
+
+        var line = PlanWeeks.Line(plan, Monday, before, Monday, Numbers)!;
+
+        // The new block's first week plans every set.
+        Assert.Equal((3, 36), (line.Days.Count, line.Planned));
+    }
+
+    [Fact]
     public void Weeks_list_the_main_plan_first_then_by_kind()
     {
         var mobility = new PlanWeekPlan(Guid.NewGuid(), PlanKinds.Mobility, false, Monday, null, Content([0, 2, 4], [Workout("Hips", 15)], PlanLogs.Session, split: Splits.Custom));
