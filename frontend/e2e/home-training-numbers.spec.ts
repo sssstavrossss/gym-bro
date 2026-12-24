@@ -140,10 +140,11 @@ test("Strength names a muscle's big lift that's been gone 4 weeks while others g
   await expect(note.getByText(/^since \d+ \w+$/)).toBeVisible();
   expect(await keyTop()).toBeCloseTo(top, 0);
   expect((await note.boundingBox())!.height).toBeCloseTo(height, 0);
-  // All muscles miss one too.
+  // All muscles have lifts enough: it's a muscle's note only.
   await strength.locator("[data-strength-summary]").click();
   await expect(strength.locator("[data-strength-who]")).toHaveText("All muscles · tap one");
-  await expect(note).toBeVisible();
+  await expect(note).toHaveCount(0);
+  expect(await keyTop()).toBeCloseTo(top, 0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 
   // At the largest text size the summary goes under the map, and the name is still cut short inside the card.
