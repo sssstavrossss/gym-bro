@@ -245,7 +245,7 @@ const summary = computed(() => strengthSummary({
   today: today.value,
   gap: folded.value.folds.at(-1) ?? null,
 }));
-const gone = computed(() => (data.value && picked.value ? liftGone(data.value, weights.value, liftMuscles.value, first.value, today.value) : null));
+const gone = computed(() => (data.value && picked.value ? liftGone(data.value, weights.value, liftMuscles.value, { from: first.value, to: last.value }, today.value) : null));
 const groups = computed(() => {
   const change = (muscles: readonly string[]) => windowChange(lineOf.value(groupWeights(muscles, counted.value, liftMuscles.value))
     .filter((day) => day.date >= first.value && day.date <= last.value));
@@ -255,7 +255,8 @@ const groups = computed(() => {
 const diet = computed(() => phaseRow(allStrength.value, data.value?.phases ?? []));
 const lifts = computed(() => (picked.value ? liftRows(weights.value, raw.value, bests.value, names.value) : []));
 const pctText = (value: number) => share(value);
-const pctAxis = (value: number) => String(Math.round(value));
+/** The axis has room over the line's highest day, which is 100%: nothing to label there. */
+const pctAxis = (value: number) => (value > 100 ? "" : String(Math.round(value)));
 
 // ---- This week ----
 const tile = ref<Tile>((Object.keys(TILE_LABELS) as Tile[]).includes(read(tileKey) as Tile) ? (read(tileKey) as Tile) : "sets");
@@ -470,6 +471,7 @@ onBeforeUnmount(() => {
           :selected="readout?.date ?? ''"
           :format="pctText"
           :axis="pctAxis"
+          :min-span="NUMBERS.card.strength.minSpan"
           :empty="strengthEmpty"
           @span="span = $event"
         />

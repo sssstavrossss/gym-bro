@@ -115,6 +115,11 @@ test("Strength is there from the first lift, and says its line starts at the 4th
   await page.reload();
   await expect(strength.locator("[data-strength-summary] [data-num]")).toHaveText("100%");
   await expect(strength).not.toContainText("Strength starts at");
+  // A level line still has 10 points of axis, so no label repeats, and none is over 100.
+  const labels = (await strength.locator(".ylab").allTextContents()).filter(Boolean);
+  expect(labels.length).toBeGreaterThan(1);
+  expect(new Set(labels).size).toBe(labels.length);
+  expect(Math.max(...labels.map(Number))).toBe(100);
 });
 
 test("Strength names a muscle's big lift that's been gone 4 weeks while others go on, in the note's two lines", async ({ page }) => {
