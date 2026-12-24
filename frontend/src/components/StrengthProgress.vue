@@ -9,6 +9,7 @@ import { dayMonth, spanLabel } from "../lib/dates";
 import { flagged, liftGroups, plateauInfo, rowText } from "../lib/plateau";
 import { maxText } from "../lib/records";
 import { changeLine, liftsUp, sparkline } from "../lib/strength";
+import { numbersAtHand } from "../state/behind";
 import { exercises, loadExercises } from "../state/exercises";
 import { plateau, usePlateau } from "../state/plateau";
 import { openExercise } from "../ui";
@@ -33,7 +34,7 @@ async function load() {
   if (!data.value) loading.value = true;
   error.value = "";
   try {
-    const next = await getStrength(props.range);
+    const [next] = await Promise.all([getStrength(props.range), numbersAtHand()]);
     if (token === requestId) data.value = next;
   } catch (caught) {
     if (token !== requestId || data.value) return;
