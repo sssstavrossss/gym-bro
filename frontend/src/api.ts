@@ -2061,6 +2061,7 @@ export interface LiftTry {
   until: string;
   kg?: number | null;
   swapTo?: string | null;
+  /** What `sets` or `reps` went to; null when that differs between its workouts. */
   sets?: number | null;
   reps?: { repMin: number; repMax: number } | null;
   quietUntil?: string | null;
@@ -2106,7 +2107,7 @@ export async function getLiftTries(exerciseId: string, reading: LiftReading): Pr
   return jsonOrThrow(await request(`${liftTryPath(exerciseId)}?reading=${reading}`));
 }
 
-/** Confirms a try, leaves the lift be, keeps the change or goes back. `from` is the day a try starts, today if left out. */
+/** Confirms a try, leaves the lift be, keeps the change or goes back. `from` is the day its weeks count from, today if left out. */
 export async function putLiftTry(exerciseId: string, body: { answer: LiftTryAnswer; reading?: LiftReading; from?: string }): Promise<Plans> {
   return plansOf(await jsonOrThrow<PlansBody>(await request(liftTryPath(exerciseId), {
     method: "PUT",
