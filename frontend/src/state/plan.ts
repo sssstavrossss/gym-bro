@@ -416,9 +416,15 @@ export const PLAN_BUSY = "The plan is still saving. Try again in a moment.";
  * line for it goes at once. Returns null when kept, else what went wrong.
  */
 export async function markReview(planId: string, block: number, answer: number | null): Promise<string | null> {
-  plan.plans = plan.plans.map((item) => (item.id === planId && item.review?.block === block ? markRaw({ ...item, review: null }) : item));
+  const opened = () => {
+    plan.plans = plan.plans.map((item) => (item.id === planId && item.review?.block === block ? markRaw({ ...item, review: null }) : item));
+  };
+  opened();
   try {
     await putBlockReview(planId, block, answer);
+    // Plans that landed meanwhile may still offer it, and so may ones still on their way.
+    changed();
+    opened();
     return null;
   } catch (error) {
     return error instanceof ApiError ? error.message : REVIEW_OFFLINE;
