@@ -2,11 +2,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { LiftTry, Plans } from "../src/api";
 import type { Plan } from "../src/lib/plan";
 
-const api = vi.hoisted(() => ({ getPlans: vi.fn(), putPlanLighter: vi.fn(), deletePlanLighter: vi.fn() }));
+const api = vi.hoisted(() => ({ getPlans: vi.fn(), putPlanLighter: vi.fn(), deletePlanLighter: vi.fn(), putBlockReview: vi.fn() }));
 vi.mock("../src/api", async (original) => ({ ...await original<object>(), ...api }));
 
 const { ServerUnreachable } = await import("../src/api");
-const { keepPlans, loadPlan, plan, setLighter } = await import("../src/state/plan");
+const { keepPlans, loadPlan, markReview, plan, setLighter } = await import("../src/state/plan");
 
 const LIGHTER: LiftTry = { exerciseId: "bench", planId: "gym", kind: "lighter", state: "trying", from: "2026-12-21", until: "2026-12-28" };
 const plans = (lastPosition: number, tries: LiftTry[] = []): Plans => ({ plans: [{ id: "gym", kind: "gym", workouts: [], lastPosition } as unknown as Plan], week: [], tries });
@@ -37,6 +37,20 @@ describe("the plans as they load", () => {
     land(plans(1));
     await loading;
     expect(plan.plans[0].lastPosition).toBe(2);
+  });
+
+  it("never offers a review again that was opened while the plans loaded", async () => {
+    const due = plans(1);
+    due.plans[0].review = { block: 1, verdict: "worked", weeks: 6 };
+    keepPlans(due);
+    let land = (_body: Plans) => {};
+    api.getPlans.mockReturnValueOnce(new Promise<Plans>((done) => { land = done; })).mockResolvedValueOnce(plans(1));
+    const loading = loadPlan();
+    api.putBlockReview.mockResolvedValue(undefined);
+    expect(await markReview("gym", 1, null)).toBeNull();
+    land(due);
+    await loading;
+    expect(plan.plans[0].review ?? null).toBeNull();
   });
 
   it("reads what's being tried again after a change that can end it", async () => {
