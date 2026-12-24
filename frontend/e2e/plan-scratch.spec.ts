@@ -133,3 +133,56 @@ test("a Mobility plan on Every set starts each workout with holds for the whole 
   expect(mobility.workouts.map((item: { exercises: unknown[] }) => item.exercises.length)).toEqual([20, 20]);
   await expect(page.locator('[data-up-next] [data-up-next-plan="Mobility"]')).toContainText("Mobility · Week 1");
 });
+
+test("a workout under way when Edit plan drops it still takes its turn: the first one is next", async ({ page }) => {
+  const oid = await setup(page);
+  const when = await page.evaluate(() => {
+    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+    return { zone, today: new Intl.DateTimeFormat("en-CA", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date()) };
+  });
+  const made = await page.request.put("/api/plan", {
+    headers: headers(oid),
+    data: {
+      kind: "mobility", name: "Stretch", log: "sets", weekdays: [0, 1, 2, 3], timeZone: when.zone, add: true,
+      workouts: ["Hips", "Back", "Shoulders", "Ankles"].map((name) => ({ id: null, name, minutes: 20 })),
+    },
+  });
+  expect(made.status(), await made.text()).toBe(201);
+  const { workouts } = await made.json() as { workouts: { id: string; name: string }[] };
+  for (const place of [0, 1, 2]) {
+    const date = new Date(`${when.today}T12:00:00Z`);
+    date.setUTCDate(date.getUTCDate() - 3 + place);
+    const saved = await page.request.put(`/api/workouts/${crypto.randomUUID()}`, {
+      headers: headers(oid),
+      data: { date: date.toISOString().slice(0, 10), timeZone: when.zone, name: workouts[place].name, status: "done", planWorkoutId: workouts[place].id, sequencePosition: place, sets: [{ exerciseId: "childs-pose", block: 0, seconds: 45 }] },
+    });
+    expect(saved.ok(), await saved.text()).toBeTruthy();
+  }
+  await page.goto("/train");
+  const next = page.locator('[data-up-next] [data-up-next-plan="Stretch"]');
+  await next.getByRole("button", { name: "Start Ankles" }).click();
+  const workout = page.getByRole("dialog", { name: "Ankles" });
+  await settled(workout);
+  await workout.getByRole("button", { name: "Set 1 done" }).first().click();
+  await workout.getByRole("button", { name: "Hide the workout" }).click();
+  await expect(next.locator("[data-up-next-running]")).toBeVisible();
+
+  // Its day comes off the plan while it's going.
+  await page.locator('[data-plan-card] [data-plan-open="Stretch"]').click();
+  await page.locator("[data-plan-edit]").click();
+  const edit = page.getByRole("dialog", { name: "Edit plan" });
+  await settled(edit);
+  await edit.locator("[data-scratch-days]").getByRole("button", { name: "Thursday" }).click();
+  await edit.locator("[data-scratch-save]").click();
+  await expect(page.getByText("Plan saved", { exact: true })).toBeVisible();
+
+  await page.goto("/train");
+  await expect(next).toContainText("End the workout in progress to start this one.");
+  await page.getByRole("button", { name: "Resume", exact: true }).click();
+  await workout.getByRole("button", { name: /^End now/ }).click();
+  await workout.getByRole("alertdialog").getByRole("button", { name: "End workout" }).click();
+  const done = page.getByRole("dialog", { name: "Workout done" });
+  await expect(done).toContainText("Next: Hips");
+  await done.getByRole("button", { name: "Done", exact: true }).click();
+  await expect(next.getByRole("button", { name: "Start Hips" })).toBeVisible();
+});

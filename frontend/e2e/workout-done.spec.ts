@@ -58,16 +58,23 @@ test("a plan day just finished: against last time, the record, next time, the we
   const plan = (await (await page.request.get("/api/plan", { headers: headers(oid) })).json()).plan;
   const upperA = plan.workouts[0];
 
-  // Upper A a week ago, as the cycle's last place, so it's up next again: 60 × 10 twice.
+  // Upper A a week ago, 60 × 10 twice, and the rest of the cycle skipped, so it's up next again.
   const saved = await page.request.put(`/api/workouts/${crypto.randomUUID()}`, {
     headers: headers(oid),
     data: {
       date: days[1], timeZone: zone, kind: "strength", status: "done", name: upperA.name,
       startedAt: `${days[1]}T17:00:00Z`, endedAt: `${days[1]}T17:50:00Z`,
-      planWorkoutId: upperA.id, sequencePosition: plan.workouts.length - 1, sets: [set(60, 10, 2), set(60, 10, 2)],
+      planWorkoutId: upperA.id, sequencePosition: 0, sets: [set(60, 10, 2), set(60, 10, 2)],
     },
   });
   expect(saved.ok(), await saved.text()).toBeTruthy();
+  for (const [at, workout] of plan.workouts.slice(1).entries()) {
+    const skipped = await page.request.put(`/api/workouts/${crypto.randomUUID()}`, {
+      headers: headers(oid),
+      data: { date: days[1], timeZone: zone, name: workout.name, status: "skipped", planWorkoutId: workout.id, sequencePosition: at + 1 },
+    });
+    expect(skipped.ok(), await skipped.text()).toBeTruthy();
+  }
 
   await page.goto("/train");
   await page.locator("[data-up-next]").getByRole("button", { name: `Start ${upperA.name}` }).click();
