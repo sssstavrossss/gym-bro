@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "./base";
-import { editPlan } from "./planView";
+import { editPlan, openPlanView } from "./planView";
 
 // A lighter week early (docs/training.md, Rules → A lighter week early), and the lighter week as a setting.
 
@@ -81,6 +81,11 @@ test("Up next offers a lighter week early when two lifts dropped, Go lighter tak
   await expect(next).toContainText("Week 3 of 6 · lighter week, early");
   await expect(next.locator("[data-undo-lighter]")).toHaveCount(0);
   await expect(next.locator("[data-lighter-after]")).toBeVisible();
+
+  // The plan's history says where it was.
+  const view = await openPlanView(page);
+  await view.getByRole("radio", { name: "History" }).click();
+  await expect(view.locator("[data-plan-history-row]").filter({ hasText: "Lighter week, taken early" })).toContainText("In block 1, week 3: a new block after it");
 });
 
 test("Edit plan turns the lighter week off and on, keeping the workouts", async ({ page }) => {

@@ -39,18 +39,18 @@ public sealed record PlanWeekLine(
 public sealed record PlanWeekVersion(int Number, DateOnly FromDate, int FromPosition, PlanContent Content);
 
 /// <summary>
-/// A place a lighter week was taken early (Go lighter, race week), and the ids of the plan's workouts then. Starting
-/// the sequence again (a new split, Start the block again) gives the plan new ones and counts its places from 0, so
-/// the same place in another sequence isn't in that week. Null when no version says what the plan held.
+/// A place a lighter week was taken early (Go lighter, race week), and what the plan held then. Starting the sequence
+/// again (a new split, Start the block again) gives the workouts new ids and counts its places from 0, so the same
+/// place in another sequence isn't in that week. Null when no version says what the plan held.
 /// </summary>
-public sealed record PlanWeekLighter(int Position, IReadOnlySet<Guid>? Workouts = null)
+public sealed record PlanWeekLighter(int Position, PlanContent? Plan = null)
 {
     /// <summary>The lighter week taken at <paramref name="at"/>, with what the plan's latest version by then held.</summary>
     public static PlanWeekLighter Of(int position, DateTimeOffset at, IEnumerable<(DateTimeOffset CreatedAt, int Number, PlanContent Content)> versions) =>
-        new(position, versions.Where(row => row.CreatedAt <= at).OrderByDescending(row => row.Number).Select(row => row.Content.Workouts.Select(item => item.Id).ToHashSet()).FirstOrDefault());
+        new(position, versions.Where(row => row.CreatedAt <= at).OrderByDescending(row => row.Number).Select(row => row.Content).FirstOrDefault());
 
     /// <summary>It was taken in the sequence of these workouts.</summary>
-    public bool In(IReadOnlyList<PlanWorkout> workouts) => Workouts is null || workouts.Any(item => Workouts.Contains(item.Id));
+    public bool In(IReadOnlyList<PlanWorkout> workouts) => Plan is null || workouts.Any(item => Plan.Workouts.Any(had => had.Id == item.Id));
 }
 
 /// <summary>
