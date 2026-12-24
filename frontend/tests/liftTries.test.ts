@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { LiftTry, LiftTryExercise, LiftTryOption } from "../src/api";
 import { addDays } from "../src/lib/dates";
-import { blockEnd, keptText, optionWords, overLine, overTitle, startDay, tryDay, tryingDetail, tryingText, tryingWhen, type ComingDay, type WordsContext } from "../src/lib/liftTries";
+import { blockEnd, keptText, optionWords, overLine, overTitle, startDay, tryDays, tryingDetail, tryingText, tryingWhen, type ComingDay, type WordsContext } from "../src/lib/liftTries";
 import { projectDays, type PlanWorkout } from "../src/lib/plan";
 
 const NAMES: Record<string, string> = {
@@ -52,10 +52,13 @@ describe("the things to try", () => {
     expect(names([coming("2026-12-21", "Upper A"), coming("2026-12-28", "Upper B")])).toEqual(["Mon · Upper A", "Upper B"]);
     // Swapped just for a week, each keeps its own day, and the exercises are those done on it.
     const workouts = ["Upper A", "Upper B"].map((name): PlanWorkout => ({ id: name, name, minutes: 45, exercises: [{ exerciseId: name } as PlanWorkout["exercises"][number]] }));
-    const swapped = projectDays({ workouts, weekdays: [0, 3] }, { position: 0 }, "2026-12-21", false, 4, undefined, { moves: [], swaps: { 0: 1, 1: 0 } })
-      .map(tryDay);
+    const plan = { workouts, weekdays: [0, 3] };
+    const swapped = tryDays(plan, projectDays(plan, { position: 0 }, "2026-12-21", false, 4, undefined, { moves: [], swaps: { 0: 1, 1: 0 } }));
     expect(names(swapped)).toEqual(["Mon · Upper A", "Thu · Upper B"]);
     expect(swapped[0].exerciseIds).toEqual(["Upper B"]);
+    // Swapped with one the plan has dropped since: its own day is the one it comes on.
+    const turns = { order: ["Upper A", "Upper B", "Arms"], lastPosition: 1, last: "Upper B", instead: { Arms: "Upper B" } };
+    expect(names(tryDays(plan, projectDays(plan, { position: 2, turns }, "2026-12-21", false, 4)))).toEqual(["Thu · Upper A", "Mon · Upper B"]);
   });
 
   it("says a start after a light week, and each workout's minutes when they differ", () => {
