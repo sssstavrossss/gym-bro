@@ -67,6 +67,9 @@ async function load() {
 
 watch(open, (now) => {
   if (!now) return;
+  // An answer still on its way is about the last lift.
+  latest++;
+  state.value = "loading";
   step.value = "choose";
   error.value = "";
   options.value = [];
@@ -313,13 +316,14 @@ const info = `${plateauInfo()} Slow stretches are normal, and come more often th
 .radio { width: 22px; height: 22px; border-radius: var(--radius-m); border: 1.5px solid var(--text-tertiary); display: flex; align-items: center; justify-content: center; flex: none; }
 .radio.on { background: var(--color-action); border-color: var(--color-action); color: var(--color-on-action); }
 /* Two full exercise names don't fit beside the day: they take the line under it instead. */
-.crow:has(.vals) { flex-wrap: wrap; }
+.crow:has(.vals) { flex-wrap: wrap; padding-block: var(--space-xs); }
 .crow:has(.vals) > .grow { flex: 1 0 auto; }
 .vals { gap: var(--space-xs); flex-wrap: wrap; align-items: center; justify-content: flex-end; margin-left: auto; }
 .rest { padding-top: var(--space-xs); }
 .foot { flex-wrap: nowrap; width: 100%; }
 .foot .btn { flex: 1 1 0; }
 html.dt-xl .crow { flex-wrap: wrap; padding-block: var(--space-xs); }
+html.dt-xl .cname { width: 100%; }
 /* The circle stays beside its option. */
 html.dt-xl .opt { flex-wrap: nowrap; }
 </style>
