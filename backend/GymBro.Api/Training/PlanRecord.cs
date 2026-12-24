@@ -350,6 +350,22 @@ public static class PlanRecord
         CreatedAt = now,
     };
 
+    /// <summary>
+    /// Drops the event of the plan's lighter week now (<see cref="TrainingPlan.LighterFrom"/>) from its history, when it
+    /// was moved or undone before it began. One at the same place from before the sequence started again stays.
+    /// </summary>
+    public static async Task DropLighterAsync(AppDbContext db, TrainingPlan plan, CancellationToken cancellationToken)
+    {
+        var dropped = await db.TrainingPlanEvents
+            .Where(row => row.PlanId == plan.Id && row.UserId == plan.UserId && row.Kind == PlanEventKinds.Lighter && row.Position == plan.LighterFrom)
+            .OrderByDescending(row => row.CreatedAt)
+            .FirstOrDefaultAsync(cancellationToken);
+        if (dropped is not null)
+        {
+            db.TrainingPlanEvents.Remove(dropped);
+        }
+    }
+
     /// <summary>Ends a plan: kept with its versions, events and workouts, and listed under Past plans.</summary>
     public static void End(AppDbContext db, TrainingPlan plan, string reason, DateOnly today, DateTimeOffset now)
     {

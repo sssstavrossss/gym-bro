@@ -39,6 +39,13 @@ public sealed record PlanWeekLine(
 public sealed record PlanWeekVersion(int Number, DateOnly FromDate, int FromPosition, PlanContent Content);
 
 /// <summary>
+/// A place a lighter week was taken early (Go lighter, race week), and the ids of the plan's workouts then. Starting
+/// the sequence again (a new split, Start the block again) gives the plan new ones and counts its places from 0, so
+/// the same place in another sequence isn't in that week. Null when no version says what the plan held.
+/// </summary>
+public sealed record PlanWeekLighter(int Position, IReadOnlySet<Guid>? Workouts = null);
+
+/// <summary>
 /// A plan as its weeks are read: what it holds now, when it ran, whether it's the main plan, its Go lighter place now
 /// and every place a lighter week was taken early, its versions (oldest first), and each block's "How was this
 /// block?" answer (for the steps of the block after).
@@ -51,7 +58,7 @@ public sealed record PlanWeekPlan(
     DateOnly? EndedOn,
     PlanContent Current,
     int? LighterFrom = null,
-    IReadOnlyList<int>? LighterAt = null,
+    IReadOnlyList<PlanWeekLighter>? LighterAt = null,
     IReadOnlyList<PlanWeekVersion>? Versions = null,
     IReadOnlyDictionary<int, int?>? Answers = null);
 
@@ -247,11 +254,12 @@ public static class PlanWeeks
 
     /// <summary>A place is in a lighter week: one taken early, or the block's last when the plan has them.</summary>
     private static bool Lighter(PlanWeekPlan plan, int position, BlockWeek at, PlanContent shape) =>
-        at.Early || LighterEarly(plan, position, shape.Weekdays.Count) || (shape.LighterWeek && at.Week >= Math.Max(1, shape.BlockWeeks));
+        at.Early || LighterEarly(plan, position, shape) || (shape.LighterWeek && at.Week >= Math.Max(1, shape.BlockWeeks));
 
     /// <summary>A week of workouts from a place where a lighter week was taken early (Go lighter).</summary>
-    private static bool LighterEarly(PlanWeekPlan plan, int position, int perWeek) =>
-        plan.LighterAt?.Any(from => position >= from && position < from + Math.Max(1, perWeek)) == true;
+    private static bool LighterEarly(PlanWeekPlan plan, int position, PlanContent shape) =>
+        plan.LighterAt?.Any(from => position >= from.Position && position < from.Position + Math.Max(1, shape.Weekdays.Count)
+            && (from.Workouts is null || shape.Workouts.Any(item => from.Workouts.Contains(item.Id)))) == true;
 
     /// <summary>
     /// The weeks of <paramref name="block"/> that add a step, as the plan has them (Plans that grow): by the block
@@ -268,15 +276,16 @@ public static class PlanWeeks
     }
 
     /// <summary>
-    /// Every plan the caller has had, whenever it ended, with its versions and events, and the workouts stamped with
+    /// The caller's plans that ran since <paramref name="from"/> (active, or ended since), or with
+    /// <paramref name="everyPlan"/> all they have had, with their versions and events, and the workouts stamped with
     /// them. What a workout counted is only read from <paramref name="from"/>'s week on. Every query is scoped by the
     /// caller's id.
     /// </summary>
     public static async Task<PlanWeekHistory> LoadAsync(
-        AppDbContext db, string userId, DateOnly from, DateOnly today, TrainingNumbers numbers, CancellationToken cancellationToken)
+        AppDbContext db, string userId, DateOnly from, DateOnly today, TrainingNumbers numbers, CancellationToken cancellationToken, bool everyPlan = false)
     {
         var rows = await db.TrainingPlans.AsNoTracking()
-            .Where(row => row.UserId == userId && row.StartDate <= today)
+            .Where(row => row.UserId == userId && row.StartDate <= today && (everyPlan || row.Status == PlanStatuses.Active || row.EndedOn >= from))
             .ToListAsync(cancellationToken);
         if (rows.Count == 0)
         {
@@ -286,14 +295,14 @@ public static class PlanWeeks
         var ids = rows.Select(row => row.Id).ToList();
         var versions = (await db.TrainingPlanVersions.AsNoTracking()
                 .Where(row => row.UserId == userId && ids.Contains(row.PlanId))
-                .Select(row => new { row.PlanId, row.Number, row.FromDate, row.FromPosition, row.Content })
+                .Select(row => new { row.PlanId, row.Number, row.FromDate, row.FromPosition, row.Content, row.CreatedAt })
                 .ToListAsync(cancellationToken))
-            .Select(row => (row.PlanId, Version: PlanRecord.Parse(row.Content) is { } content ? new PlanWeekVersion(row.Number, row.FromDate, row.FromPosition, content) : null))
+            .Select(row => (row.PlanId, row.CreatedAt, Version: PlanRecord.Parse(row.Content) is { } content ? new PlanWeekVersion(row.Number, row.FromDate, row.FromPosition, content) : null))
             .Where(row => row.Version is not null)
-            .ToLookup(row => row.PlanId, row => row.Version!);
+            .ToLookup(row => row.PlanId, row => (row.CreatedAt, Version: row.Version!));
         var events = (await db.TrainingPlanEvents.AsNoTracking()
                 .Where(row => row.UserId == userId && ids.Contains(row.PlanId) && row.Position != null && (row.Kind == PlanEventKinds.Lighter || row.Kind == ReviewEvents.Review))
-                .Select(row => new { row.PlanId, row.Kind, row.Position, row.Detail })
+                .Select(row => new { row.PlanId, row.Kind, row.Position, row.Detail, row.CreatedAt })
                 .ToListAsync(cancellationToken))
             .ToLookup(row => row.PlanId);
         var main = SideBySide.MainOf(rows.Where(row => row.Status == PlanStatuses.Active))?.Id;
@@ -305,8 +314,12 @@ public static class PlanWeeks
             row.Status == PlanStatuses.Ended ? row.EndedOn : null,
             PlanRecord.ContentOf(row),
             row.LighterFrom,
-            [.. events[row.Id].Where(item => item.Kind == PlanEventKinds.Lighter).Select(item => item.Position!.Value)],
-            [.. versions[row.Id].OrderBy(item => item.Number)],
+            [
+                .. events[row.Id].Where(item => item.Kind == PlanEventKinds.Lighter).Select(item => new PlanWeekLighter(
+                    item.Position!.Value,
+                    versions[row.Id].Where(version => version.CreatedAt <= item.CreatedAt).Select(version => version.Version).MaxBy(version => version.Number)?.Content.Workouts.Select(workout => workout.Id).ToHashSet())),
+            ],
+            [.. versions[row.Id].Select(item => item.Version).OrderBy(item => item.Number)],
             events[row.Id]
                 .Where(item => item.Kind == ReviewEvents.Review)
                 .GroupBy(item => item.Position!.Value)

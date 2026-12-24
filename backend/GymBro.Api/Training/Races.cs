@@ -75,8 +75,11 @@ public sealed record RaceWindow(
         return kind is PlanKinds.Gym or PlanKinds.Hybrid && NoLegsFrom <= day && day <= EasyTo;
     }
 
-    /// <summary>In race week, before the race: lifting is lighter. A race nested in another's days has none, nor one not raced.</summary>
-    public bool InWeek(DateOnly day) => !Nested && !Skipped && WeekFrom <= day && day < Day;
+    /// <summary>
+    /// In race week, before the race: lifting is lighter. A race nested in another's days has none. One not raced had
+    /// its week all the same, as that's only said once the day has come.
+    /// </summary>
+    public bool InWeek(DateOnly day) => !Nested && WeekFrom <= day && day < Day;
 
     /// <summary>
     /// Days a review leaves out (Race day): for lifting, race week to the easy days' end, so its fewer sets and the
@@ -136,7 +139,7 @@ public static class Races
     public static bool LighterEarly(DateOnly date, int position, int perWeek, int blockWeeks, bool lighterWeek, int? lighterFrom, IReadOnlyList<RaceWindow> races, RaceSettings settings)
     {
         if (!lighterWeek || blockWeeks < 2
-            || !races.Any(race => race.InWeek(date)))
+            || !races.Any(race => !race.Skipped && race.InWeek(date)))
         {
             return false;
         }
@@ -176,7 +179,11 @@ public static class Races
             return;
         }
 
-        await db.TrainingPlanEvents.Where(row => row.PlanId == plan.Id && row.Kind == PlanEventKinds.Lighter && row.Position >= position).ExecuteDeleteAsync(cancellationToken);
+        if (plan.LighterFrom >= position)
+        {
+            await PlanRecord.DropLighterAsync(db, plan, cancellationToken);
+        }
+
         plan.LighterFrom = position;
         plan.UpdatedAt = now;
         db.TrainingPlanEvents.Add(PlanRecord.Event(plan, PlanEventKinds.Lighter, session.LocalDate, now, position, RaceLighter));

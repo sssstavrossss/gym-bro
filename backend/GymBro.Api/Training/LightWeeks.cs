@@ -8,10 +8,10 @@ namespace GymBro.Api.Training;
 public static class LightWeeks
 {
     /// <summary>Every light day of the lifts' whole history. <paramref name="lifts"/> as <see cref="TrainingCard.Lifts"/> gives them, before any range.</summary>
-    public static IReadOnlySet<DateOnly> Days(IReadOnlyList<CardLift> lifts, PlanWeekHistory plans, LifeCalendar life, TrainingNumbers numbers)
+    public static IReadOnlySet<DateOnly> Days(IReadOnlyList<CardLift> lifts, PlanWeekHistory plans, LifeCalendar life, DateOnly today, TrainingNumbers numbers)
     {
         var made = Made(lifts, plans, life);
-        return Seen(lifts, made, numbers).Concat(made).ToHashSet();
+        return Seen(lifts, made, today, numbers).Concat(made).ToHashSet();
     }
 
     /// <summary>
@@ -32,18 +32,19 @@ public static class LightWeeks
     /// <summary>
     /// The days of the weeks the log shows were light (<see cref="LightWeekSettings"/>): most lifts well under their own
     /// normal weeks at once. A second low week running was a real drop, so neither is light and every lift starts again
-    /// from there, as it does after a break, so what a drop or a break cost isn't called light. Days in
-    /// <paramref name="made"/> are known already and say nothing about a normal week, so they're left out, but someone who
-    /// trained on them wasn't on a break.
+    /// from there. A lift not done for a break starts again too, whatever else was, so what a drop, a break or a spell
+    /// without a lift cost isn't called light. The week <paramref name="today"/> is in can still turn, so it takes nothing
+    /// back from the one before. Days in <paramref name="made"/> are known already and say nothing about a normal week, so
+    /// they're left out, but a lift done on them wasn't on a break.
     /// </summary>
-    public static IReadOnlySet<DateOnly> Seen(IReadOnlyList<CardLift> lifts, IReadOnlySet<DateOnly> made, TrainingNumbers numbers)
+    public static IReadOnlySet<DateOnly> Seen(IReadOnlyList<CardLift> lifts, IReadOnlySet<DateOnly> made, DateOnly today, TrainingNumbers numbers)
     {
         var rule = numbers.Card.Strength.LightWeek;
         var normal = new Dictionary<string, List<decimal>>();
+        var lastDone = new Dictionary<string, DateOnly>();
         var light = new HashSet<DateOnly>();
         // The last week, when it was low: light unless the next one is low too.
         (IReadOnlyList<DateOnly> Days, IReadOnlyDictionary<string, decimal> Best)? held = null;
-        DateOnly? last = null;
 
         void Join(IReadOnlyDictionary<string, decimal> week)
         {
@@ -64,15 +65,14 @@ public static class LightWeeks
             .OrderBy(day => day.Key);
         foreach (var week in trained.GroupBy(day => numbers.WeekStart(day.Key)))
         {
-            foreach (var day in week)
+            foreach (var (id, date, _) in week.SelectMany(day => day))
             {
-                if (last is { } before && day.Key.DayNumber - before.DayNumber > numbers.Card.Strength.Fit.BreakDays)
+                if (lastDone.TryGetValue(id, out var before) && date.DayNumber - before.DayNumber > numbers.Card.Strength.Fit.BreakDays)
                 {
-                    normal.Clear();
-                    held = null;
+                    normal.Remove(id);
                 }
 
-                last = day.Key;
+                lastDone[id] = date;
             }
 
             var days = week.Where(day => !made.Contains(day.Key)).ToList();
@@ -85,7 +85,7 @@ public static class LightWeeks
             var judged = best.Where(lift => normal.TryGetValue(lift.Key, out var values) && values.Count >= rule.Earlier).ToList();
             var low = judged.Count(lift => lift.Value < Median(normal[lift.Key].TakeLast(rule.Of)) * (1 - rule.Drop));
             var isLow = judged.Count >= rule.Lifts && days.Count >= rule.Days && low >= rule.Share * judged.Count;
-            if (isLow && held is null)
+            if (isLow && (held is null || week.Key == numbers.WeekStart(today)))
             {
                 held = ([.. days.Select(day => day.Key)], best);
                 light.UnionWith(held.Value.Days);
