@@ -624,5 +624,5 @@ html.dt-xl .lift, html.dt-xl .srow { flex-wrap: nowrap; }
 /* The summary's text is too wide to sit beside the map: it goes under it, and the map takes the room above. */
 html.dt-xl .stop { flex-direction: column; }
 html.dt-xl .map { flex: 1 1 0; min-height: var(--muscle-map-height); width: 100%; }
-html.dt-xl .sum { flex: none; }
+html.dt-xl .sum { flex: none; max-width: 100%; }
 </style>
