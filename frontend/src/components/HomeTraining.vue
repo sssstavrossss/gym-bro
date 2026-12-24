@@ -396,7 +396,8 @@ const { held, readout, chartRef, end: endHold } = useChartHold(
     if (kind === "strength") {
       const value = strength.value[index]?.value;
       const grams = proteinByStart.value.get(weekStart(day.date))?.grams;
-      const said = [dayMonth(day.date), value == null ? "no workout" : change(gainOf.value(value)), grams == null ? "" : `protein ${grams} g`];
+      const light = Object.keys(weights.value).some((id) => day.lifts[id]?.light);
+      const said = [dayMonth(day.date), value != null ? change(gainOf.value(value)) : light ? "light week" : "no workout", grams == null ? "" : `protein ${grams} g`];
       return { date: day.date, text: said.filter(Boolean).join(" · ") };
     }
     if (tile.value === "protein") {
