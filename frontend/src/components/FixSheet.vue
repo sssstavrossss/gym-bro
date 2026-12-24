@@ -7,13 +7,13 @@ import TrainBadge from "./TrainBadge.vue";
 import { addDays, todayInZone } from "../lib/dates";
 import { planBadgeKind, scratchKind, type PlanKindId } from "../lib/plan";
 import {
-  CLASH_RESEARCH, CLASH_SHORT, CLASH_WHY, clashesOf, dayShort, daysText, daysWithout, fixOptions, giverOf, ITEM_WORDS, pairLine, templateClashes,
+  CLASH_RESEARCH, CLASH_SHORT, CLASH_WHY, clashesOf, dayShort, daysText, fixOptions, giverOf, ITEM_WORDS, pairLine, templateClashes,
   templateOf, weekItems, weekly,
 } from "../lib/sideBySide";
 import { weekStart } from "../lib/trainingNumbers";
 import { addWeekChange, mainPlanId, plan, undoWeekChange } from "../state/plan";
 import { deviceTimeZone } from "../state/profile";
-import { sidePlans } from "../state/sideBySide";
+import { daysFor, sidePlans } from "../state/sideBySide";
 import { closeSheet, openPlan, openPlanScratch, toast, toastError, ui } from "../ui";
 
 // Fix on a clash between plans (docs/training.md → Plans side by side): the week around it, why it matters, and what
@@ -65,11 +65,11 @@ const usual = computed(() => {
   if (!clash.value || !giver.value || !weekly(plans.value, plan.week, today.value)) return null;
   const templates = plans.value.map((each) => templateOf(each, plan.week, today.value));
   if (!templateClashes(templates).length) return null;
-  const mine = plans.value.find((each) => each.id === giver.value)!;
-  const best = daysWithout(mine, templates.filter((each) => each.id !== mine.id), plan.week, today.value);
+  const mine = plan.plans.find((each) => each.id === giver.value)!;
+  const best = daysFor(mine, templates.filter((each) => each.id !== mine.id), today.value);
   const workouts = templates.reduce((sum, each) => sum + each.days.length, 0);
   const legs = templates.reduce((sum, each) => sum + each.loads.filter((load) => load === "legs").length, 0);
-  return { name: mine.name, now: daysText(mine.weekdays), best: best.length ? daysText(best) : "", workouts, legs };
+  return { name: nameOf(mine.id), now: daysText(mine.weekdays), best: best.length ? daysText(best) : "", workouts, legs };
 });
 function changeDays() {
   const id = giver.value;

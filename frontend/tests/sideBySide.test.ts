@@ -184,10 +184,10 @@ describe("the usual week", () => {
   });
 
   it("finds as many days with no clash, moving the fewest", () => {
-    expect(daysWithout(run(), [usual(gym())], [], MON)).toEqual([2, 3]);
+    expect(daysWithout([1, 3], (weekdays) => usual(run({ weekdays })), [usual(gym())])).toEqual([2, 3]);
     // Seven days of legs and key runs: no days do it.
     const full = usual(gym({ weekdays: [0, 1, 2, 3, 4, 5, 6], workouts: [lowerA] }));
-    expect(daysWithout(run(), [full], [], MON)).toEqual([]);
+    expect(daysWithout([1, 3], (weekdays) => usual(run({ weekdays })), [full])).toEqual([]);
   });
 
   it("repeats only when each plan's days take whole rounds and nothing moved this week", () => {

@@ -196,8 +196,8 @@ const daysClash = computed(() => {
   if (!current || !editing.value) return null;
   const shown = preview.value && previewState.value === "ready" && preview.value.loads ? preview.value : null;
   const workouts = shown
-    ? shown.workouts.map((item, at) => ({ id: item.id, name: item.name, load: shown.loads![at] ?? "none" }))
-    : current.workouts.map((item) => ({ id: item.id, name: item.name, load: current.loads?.[item.id]?.load ?? "none" }));
+    ? shown.workouts.map((item, at) => ({ ...item, load: shown.loads![at] ?? "none" }))
+    : current.workouts.map((item) => ({ ...item, load: current.loads?.[item.id]?.load ?? "none" }));
   return daysCheck(current.id, answers.value.weekdays, workouts);
 });
 /** The plan of its kind it takes over from, if any. */

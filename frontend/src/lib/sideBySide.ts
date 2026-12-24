@@ -553,17 +553,17 @@ export function templateLine(clash: TemplateClash): string {
 }
 
 /**
- * Days for a plan with no clash beside the others' usual weeks, each tried as the plan would go on with them: as many
- * days, the fewest workouts moved, then the nearest. Empty when no days do it.
+ * Days for a plan with no clash beside the others' usual weeks: as many days, the fewest workouts moved, then the
+ * nearest. Empty when no days do it.
  */
 export function daysWithout(
-  plan: SidePlan,
+  weekdays: readonly number[],
+  /** The plan's usual week if it went on with other days. */
+  usual: (weekdays: number[]) => TemplatePlan,
   others: readonly TemplatePlan[],
-  changes: readonly (WeekChangeBody & { week?: string })[],
-  today: string,
   numbers: TrainingNumbers = NUMBERS,
 ): number[] {
-  const was = [...new Set(plan.weekdays)].sort((a, b) => a - b);
+  const was = [...new Set(weekdays)].sort((a, b) => a - b);
   if (!was.length) return [];
   const combos: number[][] = [];
   const pick = (from: number, chosen: number[]) => {
@@ -575,7 +575,7 @@ export function daysWithout(
   const reach = (days: readonly number[]) => days.reduce((sum, day, at) => sum + Math.abs(day - was[at]), 0);
   return combos
     .sort((x, y) => moved(x) - moved(y) || reach(x) - reach(y))
-    .find((weekdays) => !templateClashes([...others, templateOf({ ...plan, weekdays }, changes, today, numbers)], numbers).length) ?? [];
+    .find((days) => !templateClashes([...others, usual(days)], numbers).length) ?? [];
 }
 
 /** The week repeats: every plan's days take a whole number of rounds of its workouts, and nothing moved or swapped this week. */

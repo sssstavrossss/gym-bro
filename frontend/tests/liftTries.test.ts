@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { LiftTry, LiftTryExercise, LiftTryOption } from "../src/api";
 import { addDays } from "../src/lib/dates";
-import { blockEnd, keptText, optionWords, overLine, overTitle, startDay, tryingDetail, tryingText, tryingWhen, type WordsContext } from "../src/lib/liftTries";
+import { blockEnd, keptText, optionWords, overLine, overTitle, startDay, tryDay, tryingDetail, tryingText, tryingWhen, type ComingDay, type WordsContext } from "../src/lib/liftTries";
+import { projectDays, type PlanWorkout } from "../src/lib/plan";
 
 const NAMES: Record<string, string> = {
   bench: "Barbell Bench Press - Medium Grip", dumbbell: "Dumbbell Bench Press - Neutral Grip", wide: "Barbell Bench Press - Wide Grip",
@@ -41,7 +42,7 @@ describe("the things to try", () => {
   });
 
   it("names the day each workout comes on from the start", () => {
-    const names = (days: ReturnType<typeof coming>[]) => rows(optionWords(sets, context({ coming: days }))).slice(0, 2).map((row) => row.split(":")[0]);
+    const names = (days: ComingDay[]) => rows(optionWords(sets, context({ coming: days }))).slice(0, 2).map((row) => row.split(":")[0]);
     // A missed day turned them round; the days before the start don't count.
     expect(names([coming("2026-12-18", "Upper A"), coming("2026-12-21", "Upper B"), coming("2026-12-24", "Upper A")])).toEqual(["Thu · Upper A", "Mon · Upper B"]);
     // Moved just for a week, it keeps its own day.
@@ -49,6 +50,12 @@ describe("the things to try", () => {
     // No day coming, or on a day another workout has first: its name alone.
     expect(names([coming("2026-12-21", "Upper A")])).toEqual(["Mon · Upper A", "Upper B"]);
     expect(names([coming("2026-12-21", "Upper A"), coming("2026-12-28", "Upper B")])).toEqual(["Mon · Upper A", "Upper B"]);
+    // Swapped just for a week, each keeps its own day, and the exercises are those done on it.
+    const workouts = ["Upper A", "Upper B"].map((name): PlanWorkout => ({ id: name, name, minutes: 45, exercises: [{ exerciseId: name } as PlanWorkout["exercises"][number]] }));
+    const swapped = projectDays({ workouts, weekdays: [0, 3] }, { position: 0 }, "2026-12-21", false, 4, undefined, { moves: [], swaps: { 0: 1, 1: 0 } })
+      .map((day) => tryDay({ workouts }, day));
+    expect(names(swapped)).toEqual(["Mon · Upper A", "Thu · Upper B"]);
+    expect(swapped[0].exerciseIds).toEqual(["Upper B"]);
   });
 
   it("says a start after a light week, and each workout's minutes when they differ", () => {

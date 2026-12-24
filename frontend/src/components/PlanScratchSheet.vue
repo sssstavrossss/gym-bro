@@ -52,7 +52,7 @@ const daysLine = computed(() => sharedDaysNote(days.value, beside.value));
 const daysClash = computed(() => {
   const current = target.value;
   if (!current || kind.value !== "cardio") return null;
-  const workouts = rows.value.map((row, at) => ({ id: row.id ?? `new-${at}`, name: row.name, load: (row.id ? current.loads?.[row.id]?.load : null) ?? nameLoad(row.name) }));
+  const workouts = rows.value.map((row, at) => ({ id: row.id ?? `new-${at}`, name: row.name, minutes: minutesOf(row), exercises: [], load: (row.id ? current.loads?.[row.id]?.load : null) ?? nameLoad(row.name) }));
   return daysCheck(current.id, rows.value.map((row) => row.day), workouts);
 });
 /** Use the days with no clash: the workouts keep their order. */
