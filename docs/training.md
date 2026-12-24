@@ -524,6 +524,18 @@ Issue #345 asked to point out neglected muscles: statistics (sets a week per mus
 - **Screens** (#345b). `state/behind.ts` keeps one copy of the training numbers (Home's card hands over what it loaded; Progress and Priorities load it when nothing has), so the card, Priorities and Home's rings always agree. The aim is the first Gym or Hybrid plan's experience, as This week's card; "grown first" is any plan's priorities and Your training's, so a muscle picked but not yet in a plan isn't nagged about. Priorities' list is a copy taken when it opens, so numbers arriving later move nothing. Grow first sets `ui.trainingPick` and opens Your training (`openGrowFirst`), which goes straight to Priorities with the muscle picked.
 - **Built in two PRs:** #345a the rules (server streak, `lib/behind.ts`, settings), #345b the screens.
 
+## Stuck lifts → What you try (#330, agreed 2026-12-24)
+
+A lift that has been flat for weeks needs one thing changed, not a new plan. The app offers a few, the person picks one and reads what it will do, and nothing changes before Confirm. It runs for 4 weeks and then they keep it or go back. The numbers are in `shared/training-numbers.json` → `plateau.tries`; how a lift is read as flat or slipping is its own part.
+
+- **What's offered.** Flat: **another set** (+1 in each workout with the lift, up to 5 a workout, and only where the main muscle's week stays within its aim), **another rep range** (compound: from a low end of 8 go to 5–7, else 8–10; isolation: from 10 go to 7–9, else 12–15; going heavier rests 30 s longer, up to 3:00, and starts at the weight the last day's best set gives for the middle of the range), or **a swap** (the first other exercise for the movement, on the plan's kit, not one the plan has, never a step down to body weight; same sets, reps and rest). Slipping: **easier sets** (a tenth off the last weight, at least one step, the plan as it is), **a lighter week** (Go lighter from the next workout) or another range. What can't be done isn't offered.
+- **One plan, as a hand edit.** The change goes in the first active plan that has the lift, in every workout of it that has the lift, the priorities are worked out again over it, and the plan gets a version. So the advice page shows the plan as Confirm will leave it.
+- **Going back only takes back what the try did.** An exercise edited by hand since, or a workout that's gone, is left alone. A workout nothing else changed gets back its minutes and its edited mark.
+- **A try over a try** puts the first one back before it goes in, and Undo brings the first one back. A try whose change is nowhere in an active plan any more (the plan ended or was remade) is over.
+- **A swap comes back by itself** after its 4 weeks, when the plan is next read. Sets and reps wait for Keep it or Go back.
+- **Quiet for 8 weeks** after Leave it be or Keep it, and after easier sets or a lighter week (from the day they started): there's nothing to keep, so the lift just gets time.
+- **The weight to start at** shows on the workout screen until the lift is done again. Easing back in after a break wins over it.
+
 ## Phases
 
 1. Tabs, data model, exercise library (browse, search, how-to).
