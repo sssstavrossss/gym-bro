@@ -26,7 +26,8 @@ export interface FitSettings {
 
 export interface FitDay {
   date: string;
-  lifts: Readonly<Record<string, { value: number }>>;
+  /** `light`: done light on purpose, so it says nothing of how strong you are. */
+  lifts: Readonly<Record<string, { value: number; light?: boolean }>>;
 }
 
 /** A lift's est. max on a day that counts, as a log (`y`): `part` of the way from the start of `week` to the next. */
@@ -42,7 +43,8 @@ const NEAR = 3;
 
 /**
  * How strong you are on each of `days` (oldest first), from the lifts in `weights`, each counting as much as it weighs.
- * The scale is the fit's own: only one day against another means anything. Null on a day none of the lifts counted.
+ * The scale is the fit's own: only one day against another means anything. Null on a day none of the lifts counted. A
+ * light day doesn't count, but it's still a time each of its lifts was done, and not a day off.
  */
 export function fitStrength(days: readonly FitDay[], weights: Readonly<Record<string, number>>, cfg: FitSettings): (number | null)[] {
   const ids = Object.keys(weights);
@@ -58,7 +60,7 @@ export function fitStrength(days: readonly FitDay[], weights: Readonly<Record<st
     done.push(day);
     for (const id of today) {
       const lift = place.get(id)!;
-      if (++times[lift] >= cfg.fromTime) counted.push({ index, day, lift, value: lifts[id].value });
+      if (++times[lift] >= cfg.fromTime && !lifts[id].light) counted.push({ index, day, lift, value: lifts[id].value });
     }
   });
   const line = days.map((): number | null => null);

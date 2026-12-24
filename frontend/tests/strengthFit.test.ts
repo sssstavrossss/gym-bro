@@ -81,6 +81,26 @@ describe("strength read from all lifts at once", () => {
     expect([13, 14].map(isBreak)).toEqual([false, true]);
   });
 
+  describe("with a light week", () => {
+    const light = ({ date, lifts }: FitDay): FitDay => ({ date, lifts: Object.fromEntries(Object.entries(lifts).map(([id, { value }]) => [id, { value: value * 0.85, light: true }])) });
+
+    it("isn't a break next to a week off", () => {
+      // Weeks 8 and 9 have no day on the line: 18 days from one that is to the next.
+      const isBreak = (days: FitDay[]) => JSON.stringify(line(days)) !== JSON.stringify(line(days, { squat: 1 }, { ...SETTINGS, breakPace: 1 }));
+      const before = twiceAWeek(0, 8, () => ({ squat: 100 }));
+      const after = twiceAWeek(10, 18, () => ({ squat: 90 }));
+      expect(isBreak([...before, ...twiceAWeek(8, 9, () => ({ squat: 100 })).map(light), ...after])).toBe(false);
+      expect(isBreak([...before, ...after])).toBe(true);
+    });
+
+    it("counts its days as times done, so a line can start on the 5th", () => {
+      const days = twiceAWeek(0, 8, () => ({ squat: 100 }));
+      const read = line(days.map((done, i) => (i === 3 ? light(done) : done)));
+      expect(read.findIndex((value) => value != null)).toBe(4);
+      expect(read.at(-1)).toBeCloseTo(100, 6);
+    });
+  });
+
   it("has no line with no lift that counts", () => {
     expect(fitStrength([], { squat: 1 }, SETTINGS)).toEqual([]);
     const days = twiceAWeek(0, 8, () => ({ squat: 100 }));

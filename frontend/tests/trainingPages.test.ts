@@ -50,6 +50,12 @@ describe("Strength", () => {
     expect(groupWeights(["chest", "shoulders", "triceps"], ["bench", "press"], MUSCLES)).toEqual({ bench: 1, press: 1 });
   });
 
+  it("doesn't count a lift with no normal day from its 4th time on", () => {
+    const squat = weekly("squat", [100, 100, 100, 85, 100]);
+    const until = (times: number) => countedLifts(answer([{ ...squat, points: squat.points.slice(0, times).map((done, i) => (i === 3 ? { ...done, light: true } : done)) }]));
+    expect([3, 4, 5].map(until)).toEqual([[], [], ["squat"]]);
+  });
+
   it("reads the chart as the change since the first value in the dates, or since the one before when they have none", () => {
     expect(gainSince(full)(100)).toBeCloseTo(10, 1);
     expect(gainSince(full, { value: 50 })(90.91)).toBe(0);
@@ -272,6 +278,10 @@ describe("Strength", () => {
     expect(rows.map((row) => row.id)).toEqual(["press", "bench"]);
     expect(rows[1]).toEqual({ id: "bench", name: "Bench Press", sub: "76 kg est. max", best: "best 80 kg" });
     expect(rows[0]).toMatchObject({ sub: "", best: "–" });
+    // A light day isn't how strong you are now, unless there's no other.
+    const light = (...dates: string[]) => cardDays(answer(lifts.map((lift) => ({ ...lift, points: lift.points.map((done) => ({ ...done, light: dates.includes(done.date) })) }))));
+    expect(liftRows(weights, light("2026-11-18"), bests, {}, "2026-11-29")[1].sub).toBe("80 kg est. max");
+    expect(liftRows(weights, light("2026-11-04", "2026-11-18"), bests, {}, "2026-11-29")[1].sub).toBe("76 kg est. max");
     // The bench's last day is 18 November: named once it's over 28 days ago.
     expect(liftRows(weights, days, bests, {}, "2026-12-16")[1].sub).toBe("76 kg est. max");
     expect(liftRows(weights, days, bests, {}, "2026-12-17")[1].sub).toBe("76 kg est. max · 18 Nov");
