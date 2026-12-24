@@ -34,10 +34,10 @@ public sealed class PlanReturnEndpointTests(ApiFactory factory)
 {
     private static readonly DateTimeOffset Start = new(2026, 10, 1, 12, 0, 0, TimeSpan.Zero);
 
-    private static object Answers(bool? startOver = null) => new
+    private static object Answers(bool? startOver = null, int[]? weekdays = null) => new
     {
         goal = "muscle",
-        weekdays = new[] { 0, 2, 4 },
+        weekdays = weekdays ?? [0, 2, 4],
         minutes = 60,
         experience = "some",
         equipment = new[] { "gym" },
@@ -134,6 +134,21 @@ public sealed class PlanReturnEndpointTests(ApiFactory factory)
         var history = await client.GetFromJsonAsync<JsonElement>($"/api/plans/{before.GetProperty("id").GetGuid()}/history");
         var blocks = history.GetProperty("blocks").EnumerateArray().ToList();
         Assert.Equal([(1, 4), (2, 1)], blocks.Select(item => (item.GetProperty("block").GetInt32(), item.GetProperty("done").GetInt32())));
+    }
+
+    [Fact]
+    public async Task Undoing_Start_the_block_again_after_changing_the_days_carries_on_from_the_week_it_was_in()
+    {
+        var (client, ids) = await AwayFromAPlan("plan-return-days");
+        Assert.True((await client.PutAsJsonAsync("/api/plan/return", new { choice = "again" })).IsSuccessStatusCode);
+        Assert.True((await client.PutAsJsonAsync("/api/plan", Answers(weekdays: [0, 3]))).IsSuccessStatusCode);
+        var undone = await client.DeleteAsync("/api/plan/return");
+        Assert.True(undone.IsSuccessStatusCode);
+        Assert.Equal(ids, Ids(await undone.Content.ReadFromJsonAsync<JsonElement>()));
+
+        // One of week 2's three was done before the break. At two a week, one more ends it.
+        Assert.Equal((1, 2), await Done(client, Today, ids[0], 4));
+        Assert.Equal((1, 3), await Done(client, Today, ids[1], 5));
     }
 
     [Fact]

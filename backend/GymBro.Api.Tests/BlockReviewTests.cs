@@ -451,6 +451,62 @@ public sealed class BlockReviewEndpointTests(ApiFactory factory)
     private static async Task<List<JsonElement>> Blocks(HttpClient client, Guid id) =>
         [.. (await client.GetFromJsonAsync<JsonElement>($"/api/plans/{id}/history")).GetProperty("blocks").EnumerateArray()];
 
+    /// <summary>Block 1's review is out only once the last of its places is done, and counts them all.</summary>
+    private static async Task OverAfter(HttpClient client, Guid id, List<JsonElement> workouts, int next, int places)
+    {
+        for (var place = next; place < places; place++)
+        {
+            Assert.Equal((place, HttpStatusCode.Conflict), (place, (await client.GetAsync($"/api/plans/{id}/blocks/1/review")).StatusCode));
+            await Do(client, workouts[place % workouts.Count], place, Monday.AddDays(place), 60);
+        }
+
+        var review = await client.GetFromJsonAsync<JsonElement>($"/api/plans/{id}/blocks/1/review");
+        Assert.Equal(places, review.GetProperty("planned").GetInt32());
+        Assert.Equal(places, review.GetProperty("done").GetInt32());
+    }
+
+    [Fact]
+    public async Task A_block_whose_days_changed_is_over_after_the_weeks_it_had()
+    {
+        factory.Clock.UtcNow = new DateTimeOffset(Monday.ToDateTime(new TimeOnly(8, 0)), TimeSpan.Zero);
+        var client = factory.AsUser(TestData.NewUser("block-review-days"));
+        object Days(params int[] weekdays) => new
+        {
+            goal = "muscle", split = "full_body", weekdays, minutes = 60, experience = "some", equipment = new[] { "gym" }, goEasy = Array.Empty<string>(), timeZone = "UTC",
+        };
+        var made = await (await client.PutAsJsonAsync("/api/plan", Days(0, 3))).Content.ReadFromJsonAsync<JsonElement>();
+        var workouts = made.GetProperty("workouts").EnumerateArray().ToList();
+        factory.Clock.UtcNow = factory.Clock.UtcNow.AddDays(30);
+        // Four weeks of two, then two weeks of three: 14 workouts.
+        for (var place = 0; place < 8; place++)
+        {
+            await Do(client, workouts[place % workouts.Count], place, Monday.AddDays(place), 60);
+        }
+
+        Assert.True((await client.PutAsJsonAsync("/api/plan", Days(0, 2, 4))).IsSuccessStatusCode);
+
+        await OverAfter(client, made.GetProperty("id").GetGuid(), workouts, 8, 14);
+    }
+
+    [Fact]
+    public async Task A_lighter_week_taken_partway_through_a_week_is_done_before_the_block_is_over()
+    {
+        factory.Clock.UtcNow = new DateTimeOffset(Monday.ToDateTime(new TimeOnly(8, 0)), TimeSpan.Zero);
+        var client = factory.AsUser(TestData.NewUser("block-review-mid-week"));
+        var made = await (await client.PutAsJsonAsync("/api/plan", Answers())).Content.ReadFromJsonAsync<JsonElement>();
+        var workouts = made.GetProperty("workouts").EnumerateArray().ToList();
+        factory.Clock.UtcNow = factory.Clock.UtcNow.AddDays(30);
+        for (var place = 0; place < 6; place++)
+        {
+            await Do(client, workouts[place % workouts.Count], place, Monday.AddDays(place), 60);
+        }
+
+        // Halfway through week 2 of four: its lighter week is the four from here.
+        Assert.True((await client.PutAsJsonAsync("/api/plan/lighter", new { position = 6 })).IsSuccessStatusCode);
+
+        await OverAfter(client, made.GetProperty("id").GetGuid(), workouts, 6, 10);
+    }
+
     [Fact]
     public async Task A_block_left_for_Start_the_block_again_is_judged_on_its_own_weeks()
     {

@@ -355,6 +355,116 @@ public sealed class PlanRecordEndpointTests(ApiFactory factory)
         Assert.Empty((await History(client, planId)).GetProperty("events").EnumerateArray());
     }
 
+    private static object DaysAWeek(int days, string goal = "muscle", string? split = "full_body") => new
+    {
+        goal,
+        split,
+        weekdays = Enumerable.Range(0, days).ToArray(),
+        minutes = 60,
+        experience = "some",
+        equipment = new[] { "gym" },
+        goEasy = Array.Empty<string>(),
+        timeZone = "UTC",
+    };
+
+    private static async Task<JsonElement> Saved(HttpClient client, object answers)
+    {
+        var response = await client.PutAsJsonAsync("/api/plan", answers);
+        Assert.True(response.IsSuccessStatusCode);
+        return await response.Content.ReadFromJsonAsync<JsonElement>();
+    }
+
+    /// <summary>The plan's places from <paramref name="from"/> up to <paramref name="to"/>, done a day apart, with their stamps.</summary>
+    private static async Task<List<(int Block, int Week)>> Places(HttpClient client, Guid[] ids, int from, int to)
+    {
+        var stamps = new List<(int, int)>();
+        for (var position = from; position < to; position++)
+        {
+            stamps.Add(Stamp(await Done(client, Today.AddDays(position), ids[position % ids.Length], position)));
+        }
+
+        return stamps;
+    }
+
+    [Fact]
+    public async Task More_days_a_week_carry_on_from_the_block_and_week_the_plan_was_in()
+    {
+        factory.Clock.UtcNow = Start;
+        var client = factory.AsUser(TestData.NewUser("plan-record-more-days"));
+        var made = await Saved(client, DaysAWeek(2));
+        var (planId, ids) = (made.GetProperty("id").GetGuid(), Ids(made));
+        factory.Clock.UtcNow = Start.AddDays(60);
+        // Seven weeks of two: block 1 and the first week of block 2.
+        Assert.Equal((2, 1), (await Places(client, ids, 0, 14))[^1]);
+
+        var changed = await Saved(client, DaysAWeek(3));
+        Assert.Equal(ids, Ids(changed));
+
+        Assert.Equal([(2, 2), (2, 2), (2, 2), (2, 3)], await Places(client, ids, 14, 18));
+        var blocks = (await History(client, planId)).GetProperty("blocks").EnumerateArray().ToList();
+        Assert.Equal([(1, 12), (2, 6)], blocks.Select(item => (item.GetProperty("block").GetInt32(), item.GetProperty("done").GetInt32())));
+    }
+
+    [Fact]
+    public async Task Days_changed_partway_through_a_week_finish_it()
+    {
+        factory.Clock.UtcNow = Start;
+        var client = factory.AsUser(TestData.NewUser("plan-record-mid-week"));
+        var ids = Ids(await Saved(client, DaysAWeek(4)));
+        factory.Clock.UtcNow = Start.AddDays(60);
+        // Two of week 2's four done, then two a week: the next one ends week 2.
+        Assert.Equal((1, 2), (await Places(client, ids, 0, 6))[^1]);
+        await Saved(client, DaysAWeek(2));
+        Assert.Equal([(1, 2), (1, 3)], await Places(client, ids, 6, 8));
+
+        // One of week 3's two done, then four a week: three more in week 3.
+        await Saved(client, DaysAWeek(4));
+        Assert.Equal([(1, 3), (1, 3), (1, 3), (1, 4)], await Places(client, ids, 8, 12));
+    }
+
+    [Fact]
+    public async Task Days_changed_and_changed_back_leave_the_blocks_as_they_were()
+    {
+        factory.Clock.UtcNow = Start;
+        var client = factory.AsUser(TestData.NewUser("plan-record-days-back"));
+        var ids = Ids(await Saved(client, DaysAWeek(2)));
+        factory.Clock.UtcNow = Start.AddDays(60);
+        await Places(client, ids, 0, 5);
+
+        await Saved(client, DaysAWeek(3));
+        await Saved(client, DaysAWeek(2));
+
+        Assert.Equal([(1, 3), (1, 4), (1, 4), (1, 5)], await Places(client, ids, 5, 9));
+    }
+
+    [Fact]
+    public async Task Days_changed_before_the_first_workout_count_from_the_start()
+    {
+        factory.Clock.UtcNow = Start;
+        var client = factory.AsUser(TestData.NewUser("plan-record-days-first"));
+        await Saved(client, DaysAWeek(2));
+        var ids = Ids(await Saved(client, DaysAWeek(3)));
+        factory.Clock.UtcNow = Start.AddDays(60);
+
+        Assert.Equal([(1, 1), (1, 1), (1, 1), (1, 2)], await Places(client, ids, 0, 4));
+    }
+
+    [Fact]
+    public async Task Days_that_give_every_workout_anew_start_a_block_of_its_own()
+    {
+        factory.Clock.UtcNow = Start;
+        var client = factory.AsUser(TestData.NewUser("plan-record-hyrox-days"));
+        // Hyrox turns through six workouts at three days a week and four at two: none of them carries on.
+        var before = Ids(await Saved(client, DaysAWeek(3, "hyrox", split: null)));
+        factory.Clock.UtcNow = Start.AddDays(60);
+        Assert.Equal((1, 2), (await Places(client, before, 0, 4))[^1]);
+
+        var ids = Ids(await Saved(client, DaysAWeek(2, "hyrox", split: null)));
+        Assert.Empty(ids.Intersect(before));
+
+        Assert.Equal((2, 1), Stamp(await Done(client, Today.AddDays(30), ids[0], 0)));
+    }
+
     [Fact]
     public async Task Someone_elses_plans_arent_there()
     {

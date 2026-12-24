@@ -1,0 +1,85 @@
+{
+  "about": "Where a place in a plan's sequence falls (docs/training.md → Stamps). The server's PlanRecord.BlockAt and the app's blockAt (lib/plan.ts) both check these. Each `at` is place, block, week, in an early lighter week.",
+  "cases": [
+    {
+      "about": "Three a week, six weeks a block",
+      "days": 3,
+      "at": [[0, 1, 1, false], [2, 1, 1, false], [3, 1, 2, false], [17, 1, 6, false], [18, 2, 1, false]]
+    },
+    {
+      "about": "No days reads as one a week",
+      "days": 0,
+      "at": [[5, 1, 6, false], [6, 2, 1, false]]
+    },
+    {
+      "about": "Go lighter at place 7: a week from there, then block 2 from week 1",
+      "days": 3,
+      "lighterPlaces": [7],
+      "at": [[6, 1, 3, false], [7, 1, 3, true], [9, 1, 3, true], [10, 2, 1, false], [13, 2, 2, false]]
+    },
+    {
+      "about": "And again at place 13: block 3 after it",
+      "days": 3,
+      "lighterPlaces": [7, 13],
+      "at": [[12, 2, 1, false], [13, 2, 2, true], [15, 2, 2, true], [16, 3, 1, false], [34, 4, 1, false]]
+    },
+    {
+      "about": "A sequence that started again after block 2 counts on from it",
+      "days": 3,
+      "lighterPlaces": [7],
+      "blocksBefore": 2,
+      "at": [[0, 3, 1, false], [7, 3, 3, true], [10, 4, 1, false], [28, 5, 1, false]]
+    },
+    {
+      "about": "Two a week until place 14, in block 2's week 2, then three",
+      "days": 3,
+      "pastDays": [{ "until": 14, "days": 2 }],
+      "at": [[0, 1, 1, false], [11, 1, 6, false], [12, 2, 1, false], [13, 2, 1, false], [14, 2, 2, false], [16, 2, 2, false], [17, 2, 3, false], [28, 2, 6, false], [29, 3, 1, false]]
+    },
+    {
+      "about": "Four a week, then two with two of week 2 done: the next one ends it",
+      "days": 2,
+      "pastDays": [{ "until": 6, "days": 4 }],
+      "at": [[5, 1, 2, false], [6, 1, 2, false], [7, 1, 3, false], [8, 1, 3, false], [9, 1, 4, false], [15, 2, 1, false]]
+    },
+    {
+      "about": "Two a week, then four with one of week 3 done: three more in it",
+      "days": 4,
+      "pastDays": [{ "until": 5, "days": 2 }],
+      "at": [[4, 1, 3, false], [5, 1, 3, false], [7, 1, 3, false], [8, 1, 4, false], [12, 1, 5, false]]
+    },
+    {
+      "about": "Two a week, then three for one week, then two again",
+      "days": 2,
+      "pastDays": [{ "until": 14, "days": 2 }, { "until": 17, "days": 3 }],
+      "at": [[13, 2, 1, false], [14, 2, 2, false], [16, 2, 2, false], [17, 2, 3, false], [18, 2, 3, false], [19, 2, 4, false]]
+    },
+    {
+      "about": "Days changed in the middle of an early lighter week end it with the next one, and block 2 starts",
+      "days": 2,
+      "lighterPlaces": [5],
+      "pastDays": [{ "until": 7, "days": 4 }],
+      "at": [[4, 1, 2, false], [5, 1, 2, true], [7, 1, 2, true], [8, 2, 1, false], [9, 2, 1, false], [10, 2, 2, false]]
+    },
+    {
+      "about": "Days changed where an early lighter week starts: it's as long as the new week",
+      "days": 3,
+      "lighterPlaces": [14],
+      "pastDays": [{ "until": 14, "days": 2 }],
+      "at": [[13, 2, 1, false], [14, 2, 2, true], [16, 2, 2, true], [17, 3, 1, false], [20, 3, 2, false]]
+    },
+    {
+      "about": "Days changed after an early lighter week",
+      "days": 3,
+      "lighterPlaces": [4],
+      "pastDays": [{ "until": 9, "days": 2 }],
+      "at": [[5, 1, 3, true], [6, 2, 1, false], [8, 2, 2, false], [9, 2, 2, false], [10, 2, 2, false], [11, 2, 3, false]]
+    },
+    {
+      "about": "A place far ahead",
+      "days": 3,
+      "pastDays": [{ "until": 14, "days": 2 }],
+      "at": [[100000, 5556, 6, false]]
+    }
+  ]
+}

@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
+import blockCases from "../../shared/plan-blocks.cases.json";
 import {
+  blockAt,
   kindDays,
   kindGoal,
   PLAN_KINDS,
@@ -228,6 +230,19 @@ describe("up next", () => {
     expect(upNext({ ...twice, lastPosition: 11 })).toMatchObject({ position: 12, block: 2, week: 1, early: false });
     expect(upNext({ ...twice, lastPosition: 19 })).toMatchObject({ position: 20, block: 2, week: 3, early: true });
     expect(upNext({ ...twice, lastPosition: 23 })).toMatchObject({ position: 24, block: 3, week: 1, early: false });
+  });
+
+  // The API's PlanRecordRulesTests checks the same cases.
+  it.each(blockCases.cases)("counts blocks and weeks: $about", ({ about: _, days, at, ...rest }) => {
+    const shape = { ...rest, weekdays: Array.from({ length: days }, (_, day) => day), blockWeeks: 6 };
+    expect(at.map(([place]) => blockAt(place as number, shape))).toEqual(at.map(([, block, week, early]) => ({ block, week, early })));
+  });
+
+  it("carries on from the block and week it was in when the days a week change", () => {
+    // Two a week for 14 workouts, now four.
+    const changed = { ...plan, pastDays: [{ until: 14, days: 2 }] };
+    expect(upNext({ ...changed, lastPosition: 13 })).toMatchObject({ position: 14, block: 2, week: 2 });
+    expect(upNext({ ...changed, lastPosition: 17 })).toMatchObject({ position: 18, block: 2, week: 3 });
   });
 
   it("counts the blocks on after Start the block again, easing in as at the start", () => {
