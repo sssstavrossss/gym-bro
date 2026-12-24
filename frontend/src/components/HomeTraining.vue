@@ -565,11 +565,11 @@ onBeforeUnmount(() => {
 .map path { transition: fill 0.15s; }
 /* A fixed width, so a longer muscle name doesn't move the map. */
 .sum { gap: 2px; min-width: 0; flex: 0 0 min(9rem, 48%); justify-content: center; }
-.who { min-height: 1.3em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.who { min-height: 1lh; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .big { font-size: 2rem; line-height: 1.1; font-weight: 650; }
-.chg { min-height: 1.3em; color: var(--color-hit); }
+.chg { min-height: 1lh; color: var(--color-hit); }
 /* Two lines kept, so a note that's shorter or none doesn't move the key. A lift's name keeps to the first. */
-.note { min-height: 2.6em; }
+.note { min-height: 2lh; }
 .note > span { display: block; }
 .key { gap: 3px; align-items: center; margin-top: var(--space-2xs); }
 .key i { width: 14px; height: 8px; border-radius: 2px; display: block; }
@@ -583,7 +583,8 @@ onBeforeUnmount(() => {
 /* The plan strip and the diet ribbon (StripRow), pulled up under the chart's dates. */
 .under { gap: var(--space-xs); margin-top: calc(-1 * var(--space-xs)); }
 .rows { gap: 0; }
-.srow { min-height: var(--control-hit); gap: var(--space-s); align-items: center; flex-wrap: nowrap; border-top: 1px solid var(--color-border); }
+/* A 44px button and the line above it: a row with none is as tall, so picking a muscle moves nothing. */
+.srow { min-height: calc(var(--control-hit) + 1px); gap: var(--space-s); align-items: center; flex-wrap: nowrap; border-top: 1px solid var(--color-border); }
 .lift { gap: var(--space-s); align-items: center; flex-wrap: nowrap; min-height: var(--control-hit); min-width: 0; padding: 0; background: none; border: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .lname { gap: 0; min-width: 0; }
 
