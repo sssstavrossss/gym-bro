@@ -2,9 +2,11 @@ import { beforeEach, describe, expect, it } from "vitest";
 import type { WorkoutSummary } from "../src/api";
 import { addDays } from "../src/lib/dates";
 import { weekdayOf, type Plan, type PlanWorkout } from "../src/lib/plan";
-import { daysText, templateLine, type Load } from "../src/lib/sideBySide";
+import type { LifeEntry } from "../src/lib/life";
+import { daysText, templateClashes, templateLine, templateOf, type Load } from "../src/lib/sideBySide";
+import { life } from "../src/state/life";
 import { keepPlans, plan } from "../src/state/plan";
-import { comingDays, daysCheck, type DaysCheck } from "../src/state/sideBySide";
+import { comingDays, daysCheck, sidePlans, type DaysCheck } from "../src/state/sideBySide";
 import { workoutHistory } from "../src/state/workout";
 
 // Edit plan's day picker beside another plan (docs/training.md → Days that avoid clashes): what its days clash with in
@@ -36,6 +38,8 @@ const train = (count: number, today = TUE) =>
 describe("the day picker's clashes", () => {
   beforeEach(() => {
     workoutHistory.rows = [];
+    workoutHistory.state = "ready";
+    life.events = [];
   });
 
   it("reads the days the workouts come on after a missed one", () => {
@@ -85,6 +89,21 @@ describe("the day picker's clashes", () => {
     expect(lines(check([0, 2, 4], after, MON))).toEqual(["Wed Lower A → Thu Long run"]);
   });
 
+  it("keeps the turn when the workout done last was dropped before", () => {
+    // Rows was the first and only one done, then dropped: Lower A is next, and a workout added at the end comes later.
+    running(gym({ lastPosition: 0, turnShift: 1 }), run([1]));
+    expect(lines(check([0, 2, 4], ["Lower A", "Upper A", "Upper B"], MON))).toEqual(["Mon Lower A → Tue Long run"]);
+  });
+
+  it("takes the last workout as one of the plan's while the history isn't there", () => {
+    workoutHistory.state = "loading";
+    LOADS["Lower B"] = "legs";
+    // Upper B was the last one done, so the new Lower B comes next.
+    const three = ["Lower A", "Upper A", "Upper B"];
+    running(gym({ lastPosition: 2, weekdays: [0, 2, 4] }, three), run([1]));
+    expect(lines(check([0, 1, 2, 4], [...three, "Lower B"], "2026-12-20"))).toEqual(["Mon Lower B → Tue Long run", "Tue: Lower A and Long run"]);
+  });
+
   it("starts from the first workout when none of the plan's is left", () => {
     workoutHistory.rows = [done(4, "Lower A", "2026-12-11")];
     running(gym({ lastPosition: 4 }), run([1]));
@@ -115,17 +134,54 @@ describe("the day picker's clashes", () => {
     expect(clashes).toBeGreaterThan(50);
   });
 
-  it("offers days that have no clash once they're picked", () => {
-    for (let last = 0; last < 6; last++) {
-      for (let at = 0; at < 7; at++) {
-        const today = addDays(MON, at);
-        workoutHistory.rows = [done(last, ["Lower A", "Upper A"][last % 2], addDays(today, -1))];
-        running(gym({ lastPosition: last }), run([1, 4], ["Long run", "Easy run"]));
-        for (const days of [[0, 2], [0, 3], [1, 4], [3, 6]]) {
-          const said = check(days, undefined, today)!;
-          if (said.clashes.length) expect(lines(check(said.suggest, undefined, today)), `${last} ${today} ${days}`).toEqual([]);
+  const race = (day: string, mode: string) => ({ id: "race", kind: "race", from: day, to: day, mode, equipment: [], joints: [], planDays: {} }) as unknown as LifeEntry;
+
+  it("names the usual week's clashes with nothing changed, a circuit before a race too", () => {
+    LOADS.Stations = "legs";
+    const circuit = { exerciseId: "wall-balls", sets: 3, format: "for_time" } as PlanWorkout["exercises"][number];
+    const names = ["Lower A", "Upper A", "Stations"];
+    const workouts = names.map((name) => ({ ...workout(name), exercises: name === "Stations" ? [circuit] : [] }));
+    let clashes = 0;
+    for (const mode of ["10k", "marathon", "hyrox"]) {
+      for (let last = 0; last < 6; last++) {
+        for (let at = 0; at < 14; at++) {
+          const today = addDays(MON, at);
+          for (const ago of [1, 4]) {
+            life.events = [race("2026-12-20", mode)];
+            workoutHistory.rows = [done(last, names[last % 3], addDays(today, -ago))];
+            running({ ...gym({ kind: "hybrid", lastPosition: last, weekdays: [0, 2, 4] }, names), workouts }, run([1, 3]));
+            const usual = templateClashes(sidePlans(today).map((each) => templateOf(each, plan.week, today)));
+            expect(lines(daysCheck("Gym", [0, 2, 4], workouts, today)), `${mode} ${last} ${today} ${ago}`).toEqual(usual.map(templateLine));
+            clashes += usual.length;
+          }
         }
       }
     }
+    expect(clashes).toBeGreaterThan(50);
+  });
+
+  it("offers days that have no clash once they're picked, around a race too", () => {
+    let offered = 0;
+    for (const events of [[], [race("2026-12-20", "10k")]]) {
+      life.events = events;
+      for (const last of [0, 1]) {
+        for (let at = 0; at < 14; at++) {
+          const today = addDays(MON, at);
+          for (const ago of [1, 9]) {
+            workoutHistory.rows = [done(last, ["Lower A", "Upper A"][last], addDays(today, -ago))];
+            for (let runs = 0; runs < 7; runs++) {
+              running(gym({ lastPosition: last }), run([runs]));
+              for (const days of [[0, 2], [0, 3], [1, 4], [3, 6]]) {
+                const said = check(days, undefined, today)!;
+                if (!said.suggest.length) continue;
+                expect(lines(check(said.suggest, undefined, today)), `${events.length} ${last} ${today} ${ago} ${runs} ${days}`).toEqual([]);
+                offered++;
+              }
+            }
+          }
+        }
+      }
+    }
+    expect(offered).toBeGreaterThan(50);
   });
 });
