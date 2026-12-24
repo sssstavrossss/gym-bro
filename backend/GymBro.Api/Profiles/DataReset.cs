@@ -39,6 +39,7 @@ public static class DataReset
         await db.WorkoutSessions.Where(row => row.UserId == userId).ExecuteDeleteAsync(cancellationToken);
         var plans = await db.TrainingPlans.Where(row => row.UserId == userId).ExecuteDeleteAsync(cancellationToken);
         await db.LifeEvents.Where(row => row.UserId == userId).ExecuteDeleteAsync(cancellationToken);
+        await db.LiftTries.Where(row => row.UserId == userId).ExecuteDeleteAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return new ResetDone(workouts, plans > 0, 0, 0, 0, 0);
     }

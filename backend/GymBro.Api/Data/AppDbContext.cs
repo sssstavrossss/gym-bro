@@ -67,6 +67,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
 
     public DbSet<PlanWeekChange> PlanWeekChanges => Set<PlanWeekChange>();
 
+    public DbSet<LiftTry> LiftTries => Set<LiftTry>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         var user = modelBuilder.Entity<AppUser>();
@@ -919,5 +921,30 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
         change.HasIndex(e => e.PlanId);
         change.HasOne<TrainingPlan>().WithMany().HasForeignKey(e => e.PlanId).OnDelete(DeleteBehavior.Cascade);
         change.HasOne<AppUser>().WithMany().HasForeignKey(e => e.UserId).OnDelete(DeleteBehavior.Cascade);
+
+        // Stuck lifts (docs/training.md → Stuck lifts): one open answer a lift, and a plan's go with it.
+        var attempt = modelBuilder.Entity<LiftTry>();
+        attempt.ToTable("lift_tries");
+        attempt.HasKey(e => e.Id);
+        attempt.Property(e => e.Id).HasColumnName("id").ValueGeneratedNever();
+        attempt.Property(e => e.UserId).HasColumnName("user_id").HasMaxLength(64);
+        attempt.Property(e => e.ExerciseId).HasColumnName("exercise_id").HasMaxLength(128);
+        attempt.Property(e => e.PlanId).HasColumnName("plan_id");
+        attempt.Property(e => e.Kind).HasColumnName("kind").HasMaxLength(16);
+        attempt.Property(e => e.From).HasColumnName("from_date");
+        attempt.Property(e => e.Until).HasColumnName("until_date");
+        attempt.Property(e => e.Kg).HasColumnName("kg").HasPrecision(6, 2);
+        attempt.Property(e => e.SwapTo).HasColumnName("swap_to").HasMaxLength(128);
+        attempt.Property(e => e.Changes).HasColumnName("changes").HasColumnType("jsonb");
+        attempt.Property(e => e.State).HasColumnName("state").HasMaxLength(16);
+        attempt.Property(e => e.QuietUntil).HasColumnName("quiet_until");
+        attempt.Property(e => e.ReplacedId).HasColumnName("replaced_id");
+        attempt.Property(e => e.CreatedAt).HasColumnName("created_at");
+        attempt.Property(e => e.UpdatedAt).HasColumnName("updated_at");
+        attempt.HasIndex(e => new { e.UserId, e.ExerciseId }).IsUnique().HasFilter("state = 'open'");
+        attempt.HasIndex(e => e.UserId);
+        attempt.HasIndex(e => e.PlanId);
+        attempt.HasOne<TrainingPlan>().WithMany().HasForeignKey(e => e.PlanId).OnDelete(DeleteBehavior.Cascade);
+        attempt.HasOne<AppUser>().WithMany().HasForeignKey(e => e.UserId).OnDelete(DeleteBehavior.Cascade);
     }
 }
