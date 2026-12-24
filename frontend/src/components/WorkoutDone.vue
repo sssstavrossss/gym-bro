@@ -11,13 +11,14 @@ import { doneCard, endsBlock, endsPeriod, periodAfter } from "../lib/blockReview
 import { NUMBERS } from "../lib/trainingNumbers";
 import { dayLabel, planName, projectDays, scratchKind } from "../lib/plan";
 import { scoreLine } from "../lib/timed";
+import { ownIds } from "../lib/turns";
 import { exerciseGroups, type DraftSet, type DraftWorkout } from "../lib/workout";
 import {
   againstLine, beforeFromPrevious, doneRow, draftTotals, lastSameDay, muscleRows, proteinLine, recordCard, rowTotals, runLine, tilesOf, weekLine,
   type Before, type DoneRow,
 } from "../lib/workoutDone";
 import { log, totalsOf, viewed } from "../state/log";
-import { plan, planOfWorkout } from "../state/plan";
+import { plan } from "../state/plan";
 import { planNext, planSkip, weekOf } from "../state/sideBySide";
 import { deviceTimeZone, shownTargets } from "../state/profile";
 import { doneNext, exerciseItem, workout, workoutHistory } from "../state/workout";
@@ -80,7 +81,7 @@ onMounted(async () => {
 const week = computed(() => (weeks.value ? weekLine(weeks.value.run) : weekFailed.value ? "Couldn't load this week" : ""));
 const run = computed(() => (weeks.value ? runLine(weeks.value.run) : ""));
 // The next of this workout's plan; for a workout off the plans, the soonest of any.
-const ownPlan = computed(() => planOfWorkout(props.draft.plan?.workoutId));
+const ownPlan = computed(() => plan.plans.find((each) => ownIds(each).has(props.draft.plan?.workoutId ?? "")) ?? null);
 const coming = computed(() => {
   const own = ownPlan.value;
   const plans = own ? [own] : plan.plans;

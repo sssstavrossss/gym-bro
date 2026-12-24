@@ -1899,6 +1899,8 @@ export interface WorkoutResponse {
   notes: string | null;
   planWorkoutId: string | null;
   sequencePosition: number | null;
+  /** Whose turn of the plan it took, when that was another's. */
+  planTurnId?: string | null;
   updatedAt: string;
   sets: SavedSet[];
   /** How it felt: 1, 5 or 10, or null. Missing from a copy kept before it was added. */
@@ -1991,6 +1993,8 @@ export interface WorkoutSummary {
   endedAt: string | null;
   planWorkoutId: string | null;
   sequencePosition: number | null;
+  /** Whose turn of the plan it took, when that was another's. */
+  planTurnId?: string | null;
   updatedAt: string;
   exercises: string[];
   sets: number;

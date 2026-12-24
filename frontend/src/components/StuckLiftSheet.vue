@@ -101,7 +101,7 @@ const current = computed(() => (running.value ? { ...running.value, lighterPlace
 const coming = computed(() => (current.value
   // Far enough to reach the block after a lighter week.
   ? comingDays(current.value, today.value, current.value.weekdays.length * (current.value.blockWeeks + 2))
-    .map((day) => tryDay(current.value!, day))
+    .map(tryDay)
   : []));
 function isLight(position: number) {
   const at = blockAt(position, current.value!);

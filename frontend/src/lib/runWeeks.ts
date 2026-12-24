@@ -3,6 +3,7 @@
 // the plan has days, so skipped or missed ones wait. This words it: "6 × (3 min run, 1½ min walk) · ~32 min",
 // "Run 3 · walk 1½ · run 5 min", "Week 3 of 9 · 2nd of 3".
 import { NUMBERS } from "./trainingNumbers";
+import { ownIds, type PlanTurns } from "./turns";
 
 /** One piece of a mixed run: minutes running, then walking (none after the last). */
 export interface RunPart {
@@ -232,11 +233,11 @@ export function withPending(weeks: RunWeeks, done: number): RunWeeks {
 
 /** A plan's weeks now: the server's, with its workouts done on the phone and not sent yet counted in. */
 export function weeksNow(
-  plan: { weeks?: RunWeeks | null; workouts: readonly { id: string }[] },
+  plan: { weeks?: RunWeeks | null; workouts: readonly { id: string }[]; turns?: Pick<PlanTurns, "order"> },
   pending: readonly { plan?: { workoutId: string } | null; skipped?: boolean }[],
 ): RunWeeks | null {
   if (!plan.weeks) return null;
-  const ids = new Set(plan.workouts.map((item) => item.id));
+  const ids = ownIds(plan);
   return withPending(plan.weeks, pending.filter((draft) => draft.plan && ids.has(draft.plan.workoutId) && !draft.skipped).length);
 }
 

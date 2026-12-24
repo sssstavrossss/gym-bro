@@ -5,7 +5,7 @@ import { addDays, dayMonth, diffDays } from "./dates";
 import { shortName } from "./exercisePicker";
 import { muscleLabel } from "./exercises";
 import { setsByWeek } from "./growth";
-import { WEEKDAYS, blockAt, easesIn, weekRir, weekdayOf, workoutAt, type BlockShape, type Plan, type PlanWorkout, type PlannedDay } from "./plan";
+import { WEEKDAYS, blockAt, easesIn, weekRir, weekdayOf, type BlockShape, type Plan, type PlanWorkout, type PlannedDay } from "./plan";
 import { listed } from "./priorities";
 import { dayShort } from "./sideBySide";
 
@@ -43,9 +43,9 @@ export interface ComingDay {
 }
 export interface Start { date: string; afterLight: boolean }
 
-/** A plan's coming day for its tries: what's done on it, and the workout whose place it is, which a swap this week doesn't change. */
-export const tryDay = (plan: { workouts: readonly PlanWorkout[]; turnShift?: number }, day: PlannedDay): ComingDay => ({
-  date: day.date, ...(day.from ? { from: day.from } : {}), workoutId: workoutAt(plan, day.position).id, position: day.position,
+/** A plan's coming day for its tries: what's done on it, and the workout whose turn it is, which a swap this week doesn't change. */
+export const tryDay = (day: PlannedDay): ComingDay => ({
+  date: day.date, ...(day.from ? { from: day.from } : {}), workoutId: day.turnId ?? day.workout.id, position: day.position,
   exerciseIds: day.workout.exercises.map((item) => item.exerciseId),
 });
 

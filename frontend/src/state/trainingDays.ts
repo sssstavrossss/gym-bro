@@ -1,6 +1,7 @@
 // Training on Home's week strip and calendar: the history, workouts waiting to send and the plan's coming days, as
 // lib/trainingDays.ts reads them. Reactive: call it inside a computed and it follows the stores.
 import { trainingByDay, type ComingWorkout, type DayWorkout } from "../lib/trainingDays";
+import { ownIds } from "../lib/turns";
 import { life, loadLife } from "./life";
 import { loadPlan, plan } from "./plan";
 import { comingDays } from "./sideBySide";
@@ -22,7 +23,7 @@ export function trainingDays(today: string): Record<string, DayWorkout[]> {
   const coming: ComingWorkout[] = [];
   // Every plan's coming days (docs/training.md → Several plans), each done today by its own workouts only.
   for (const current of plan.plans) {
-    for (const item of current.workouts) owners[item.id] = current.id;
+    for (const id of ownIds(current)) owners[id] = current.id;
     Object.assign(kinds, current.kinds);
     coming.push(...comingDays(current, today, current.weekdays.length * WEEKS_AHEAD).map((day) => ({ ...day, planId: current.id })));
   }
