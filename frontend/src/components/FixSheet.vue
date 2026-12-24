@@ -7,13 +7,12 @@ import TrainBadge from "./TrainBadge.vue";
 import { addDays, todayInZone } from "../lib/dates";
 import { planBadgeKind, scratchKind, type PlanKindId } from "../lib/plan";
 import {
-  CLASH_RESEARCH, CLASH_SHORT, CLASH_WHY, clashesOf, dayShort, daysText, fixOptions, giverOf, ITEM_WORDS, pairLine, templateClashes,
-  templateOf, weekItems, weekly,
+  CLASH_RESEARCH, CLASH_SHORT, CLASH_WHY, clashesOf, dayShort, daysText, fixOptions, giverOf, ITEM_WORDS, pairLine, weekItems,
 } from "../lib/sideBySide";
 import { weekStart } from "../lib/trainingNumbers";
 import { addWeekChange, mainPlanId, plan, undoWeekChange } from "../state/plan";
 import { deviceTimeZone } from "../state/profile";
-import { daysFor, sidePlans } from "../state/sideBySide";
+import { sidePlans, usualDays } from "../state/sideBySide";
 import { closeSheet, openPlan, openPlanScratch, toast, toastError, ui } from "../ui";
 
 // Fix on a clash between plans (docs/training.md → Plans side by side): the week around it, why it matters, and what
@@ -59,18 +58,7 @@ const days = computed(() => {
 const hot = (date: string) => !!clash.value && (clash.value.a.date === date || clash.value.b.date === date);
 const inClash = (key: string) => !!clash.value && (clash.value.a.key === key || clash.value.b.key === key);
 
-// The usual week (docs/training.md → Plans side by side → Days that avoid clashes): when every plan's week repeats and
-// the clash is in it, the days for the plan that gives way that avoid it, or why none do.
-const usual = computed(() => {
-  if (!clash.value || !giver.value || !weekly(plans.value, plan.week, today.value)) return null;
-  const templates = plans.value.map((each) => templateOf(each, plan.week, today.value));
-  if (!templateClashes(templates).length) return null;
-  const mine = plan.plans.find((each) => each.id === giver.value)!;
-  const best = daysFor(mine, templates.filter((each) => each.id !== mine.id), today.value);
-  const workouts = templates.reduce((sum, each) => sum + each.days.length, 0);
-  const legs = templates.reduce((sum, each) => sum + each.loads.filter((load) => load === "legs").length, 0);
-  return { name: nameOf(mine.id), now: daysText(mine.weekdays), best: best.length ? daysText(best) : "", workouts, legs };
-});
+const usual = computed(() => (giver.value ? usualDays(giver.value, today.value) : null));
 function changeDays() {
   const id = giver.value;
   if (!id) return;
@@ -143,11 +131,11 @@ async function apply() {
 
       <div v-if="usual" class="col g8 well" data-fix-usual>
         <span class="t-label">Every week, with these days</span>
-        <template v-if="usual.best">
-          <span class="t-capn c2">{{ usual.name }} on {{ usual.best }} instead of {{ usual.now }} has no clash at all.</span>
+        <template v-if="usual.best.length">
+          <span class="t-capn c2">{{ nameOf(giver!) }} on {{ daysText(usual.best) }} instead of {{ daysText(usual.now) }} has no clash at all.</span>
           <button type="button" class="btn sm secondary t-label self" data-fix-days @click="changeDays">Change days</button>
         </template>
-        <span v-else class="t-capn c2">No days for {{ usual.name }} avoid it: {{ usual.workouts }} workouts in 7 days, {{ usual.legs }} of them legs. Fix it each week, or a plan with fewer legs days would.</span>
+        <span v-else class="t-capn c2">No days for {{ nameOf(giver!) }} avoid it: {{ usual.workouts }} workouts in 7 days, {{ usual.legs }} of them legs. Fix it each week, or a plan with fewer legs days would.</span>
       </div>
     </div>
     <template #footer>
