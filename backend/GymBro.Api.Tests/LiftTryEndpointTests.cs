@@ -140,6 +140,43 @@ public sealed class LiftTryEndpointTests(ApiFactory factory)
     }
 
     [Fact]
+    public async Task Answers_given_at_once_all_count_once()
+    {
+        var (client, _, plan) = await Someone("try-at-once");
+        var versions = (await Reasons(client, plan)).Length;
+
+        await Task.WhenAll(Answer(client, "sets"), Answer(client, "sets"), Answer(client, "sets", Row));
+        var all = await All(client);
+        Assert.Equal([("sets", "trying"), ("sets", "trying")], Tries(all));
+        Assert.All(Workouts(all.GetProperty("plan")), workout =>
+            Assert.Equal([4, 4], workout.GetProperty("exercises").EnumerateArray().Select(item => item.GetProperty("sets").GetInt32())));
+        Assert.Equal(versions + 2, (await Reasons(client, plan)).Length);
+
+        // No plan to change, so nothing holds them one after the other.
+        await Task.WhenAll(Answer(client, "leave", "dumbbell-bicep-curl"), Answer(client, "leave", "dumbbell-bicep-curl"));
+        Assert.Equal(3, Tries(await All(client)).Length);
+    }
+
+    [Fact]
+    public async Task A_try_follows_the_block_started_again_and_its_undo()
+    {
+        var (client, _, _) = await Someone("try-again");
+        await Answer(client, "sets");
+        // The plan's break starts from a workout done in it.
+        await Log(client, Today, (Row, 50));
+
+        factory.Clock.UtcNow = Start.AddDays(22);
+        await Json(await client.PutAsJsonAsync("/api/plan/return", new { choice = "again" }));
+        Assert.Equal([("sets", "trying")], Tries(await All(client)));
+        await Json(await client.DeleteAsync("/api/plan/return"));
+        Assert.Equal([("sets", "trying")], Tries(await All(client)));
+
+        await Json(await client.PutAsJsonAsync("/api/plan/return", new { choice = "again" }));
+        Assert.All(Firsts(await Answer(client, "back")), first => Assert.Equal((Bench, 3, 8), first));
+        Assert.All(Firsts(await Undo(client, "back")), first => Assert.Equal((Bench, 4, 8), first));
+    }
+
+    [Fact]
     public async Task A_try_that_is_over_is_kept_and_the_lift_left_alone_for_a_while()
     {
         var (client, _, _) = await Someone("try-keep");
@@ -259,6 +296,19 @@ public sealed class LiftTryEndpointTests(ApiFactory factory)
     }
 
     [Fact]
+    public async Task A_lighter_week_undone_from_the_plan_ends_the_try()
+    {
+        var (client, _, _) = await Someone("try-lighter-plan");
+        await Answer(client, "lighter");
+        await Json(await client.DeleteAsync("/api/plan/lighter"));
+        Assert.Empty(Tries(await All(client)));
+
+        // Nor is the lift left alone for a while after the week it never had.
+        factory.Clock.UtcNow = Start.AddDays(7);
+        Assert.Empty(Tries(await All(client)));
+    }
+
+    [Fact]
     public async Task The_workout_screen_starts_at_a_trys_weight_until_the_lift_is_done_again()
     {
         var (client, _, _) = await Someone("try-start");
@@ -266,9 +316,10 @@ public sealed class LiftTryEndpointTests(ApiFactory factory)
             (await client.GetFromJsonAsync<JsonElement>($"/api/workouts/previous?exercise={Bench}")).GetProperty("exercises").GetProperty(Bench);
 
         Assert.Equal(JsonValueKind.Null, (await Previous()).GetProperty("start").ValueKind);
-        // Confirmed after the workout already logged.
+        // Confirmed after the lift was done, on the same day.
+        await Log(client, Today, (Bench, 70));
         factory.Clock.UtcNow = Start.AddHours(1);
-        await Json(await client.PutAsJsonAsync($"/api/plan/tries/{Bench}", new { answer = "easier", from = Today.AddDays(1) }));
+        await Answer(client, "easier");
         var start = (await Previous()).GetProperty("start");
         Assert.Equal((62.5m, "easier"), (start.GetProperty("kg").GetDecimal(), start.GetProperty("kind").GetString()));
 
@@ -364,5 +415,12 @@ public sealed class LiftTryEndpointTests(ApiFactory factory)
         await Error(client.PutAsJsonAsync($"/api/plan/tries/{Bench}", new { answer = "back" }));
         Assert.Equal(before, await Shape(client));
         Assert.Empty(Tries(await All(client)));
+
+        // Refused over a running try, that try runs on.
+        await Answer(client, "sets");
+        var tried = await Shape(client);
+        await Error(client.PutAsJsonAsync($"/api/plan/tries/{Bench}", new { answer = "easier", reading = "flat" }));
+        Assert.Equal(tried, await Shape(client));
+        Assert.Equal([("sets", "trying")], Tries(await All(client)));
     }
 }

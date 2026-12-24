@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using GymBro.Api.Data;
 
 namespace GymBro.Api.Training;
@@ -77,11 +78,15 @@ public sealed record TryOption(
     int? Position = null);
 
 /// <summary>
-/// What a try did to one workout: the exercise it replaced and the one it put in, the workout's own
-/// <paramref name="Edited"/> and minutes before, and <paramref name="Left"/>, the workout as the try left it
-/// (<see cref="LiftTries.ByHand"/>), so going back knows whether anything else was changed since.
+/// What a try did to one workout: the exercise before and after, and the workout with no try in it, as
+/// <paramref name="Before"/> (<see cref="LiftTries.ByHand"/>) with its own <paramref name="Edited"/> and minutes. Two
+/// tries in a workout share those, so whichever goes back last gives the workout its marks back.
 /// </summary>
-public sealed record TryChange(Guid WorkoutId, PlanExercise Was, PlanExercise After, bool Edited, int Minutes, string Left);
+public sealed record TryChange(Guid WorkoutId, PlanExercise Was, PlanExercise After, bool Edited, int Minutes, string Before)
+{
+    [JsonIgnore]
+    public bool IsSwap => Was.ExerciseId != After.ExerciseId;
+}
 
 /// <summary>What a try did: to the workouts, or the lighter week it started and the place it took over from.</summary>
 public sealed record TryChanges(IReadOnlyList<TryChange> Workouts, int? LighterFrom = null, int? LighterWas = null)
@@ -93,13 +98,20 @@ public sealed record TryChanges(IReadOnlyList<TryChange> Workouts, int? LighterF
     public string Serialize() => JsonSerializer.Serialize(this, Json);
 
     public static TryChanges Parse(string json) => JsonSerializer.Deserialize<TryChanges>(json, Json) ?? None;
+
+    /// <summary>The changes under the workouts' new ids, for a plan whose sequence starts again.</summary>
+    public TryChanges Renamed(IReadOnlyDictionary<Guid, Guid> ids) =>
+        this with { Workouts = [.. Workouts.Select(change => change with { WorkoutId = ids.GetValueOrDefault(change.WorkoutId, change.WorkoutId) })] };
 }
 
 /// <summary>An option with what Confirm does: the plan's workouts after it, what to remember, and the weight to start at.</summary>
 public sealed record TryPlanned(TryOption Option, IReadOnlyList<PlanWorkout> Workouts, TryChanges Changes, decimal? StartKg = null);
 
-/// <summary>A plan as a try reads it, with the lift's open try already taken out.</summary>
-public sealed record TryPlan(TrainingPlan Plan, IReadOnlyList<PlanWorkout> Workouts, int NextPosition);
+/// <summary>
+/// A plan as a try reads it, with the lift's open try already taken out. <paramref name="Others"/> are what the open
+/// tries of other lifts did to it.
+/// </summary>
+public sealed record TryPlan(TrainingPlan Plan, IReadOnlyList<PlanWorkout> Workouts, int NextPosition, IReadOnlyList<TryChange> Others);
 
 /// <summary>A working set from the last day a lift was done.</summary>
 public sealed record LiftSet(decimal? Kg, int? Reps, int? Rir);
@@ -150,12 +162,15 @@ public static class LiftTries
 
     /// <summary>
     /// The exercise a swap would bring in: the first of <see cref="Swaps.For"/> the plan doesn't have, that records
-    /// the same way and isn't a step down to your body weight.
+    /// the same way and isn't a step down to your body weight. One another swap holds out will be back, so it isn't
+    /// taken either.
     /// </summary>
     public static Exercise? SwapFor(Exercise exercise, TryPlan plan, ExerciseLibrary library)
     {
         var kit = EquipmentPresets.KitOf(plan.Plan.Equipment);
-        var have = plan.Workouts.SelectMany(item => item.Exercises).Select(item => item.ExerciseId).ToHashSet(StringComparer.Ordinal);
+        var have = plan.Workouts.SelectMany(item => item.Exercises).Select(item => item.ExerciseId)
+            .Concat(Running(plan).Where(change => change.IsSwap).Select(change => change.Was.ExerciseId))
+            .ToHashSet(StringComparer.Ordinal);
         string KitOn(Exercise item) => CoreExercises.All.Where(core => core.Id == item.Id).SelectMany(core => core.Kit).FirstOrDefault(kit.Contains)
             ?? Swaps.KitOf(item.Equipment) ?? "";
         return Swaps.For(exercise, library, kit, plan.Plan.GoEasy)
@@ -186,8 +201,8 @@ public static class LiftTries
             // and the muscle's week stays within the aim.
             var trial = new Dictionary<Guid, PlanExercise>(chosen) { [workout.Id] = lift with { Sets = lift.Sets + 1 } };
             var next = Apply(plan, exercise.Id, trial, library);
-            var gained = trial.All(edit => Find(next, edit.Key, edit.Value) is { } now
-                && now.Base > Lift(plan.Workouts, edit.Key, exercise.Id).Base && now.Base <= tries.MaxSets);
+            var gained = trial.All(edit => Lift(plan.Workouts, edit.Key, exercise.Id) is var was
+                && Find(next, edit.Key, was, edit.Value) is { } now && now.Base > was.Base && now.Base <= tries.MaxSets);
             if (gained && Math.Round(Weekly(next, plan, muscle, library), MidpointRounding.AwayFromZero) <= aim.High)
             {
                 chosen = trial;
@@ -238,6 +253,12 @@ public static class LiftTries
         if (Changed(TryKinds.Reps, exercise, plan, result, edits, numbers) is not { } planned)
         {
             return null;
+        }
+
+        // One weight for every day, so days that go to different ranges get none.
+        if (planned.Option.Changes.Select(change => (change.To.RepMin, change.To.RepMax)).Distinct().Count() > 1)
+        {
+            return planned;
         }
 
         // The weight for the middle of the new range at the plan's effort, from the last day's best set.
@@ -332,14 +353,16 @@ public static class LiftTries
         foreach (var (workout, at) in Spots(plan, exercise.Id))
         {
             var after = result.First(item => item.Id == workout.Id);
-            if (!edits.TryGetValue(workout.Id, out var edit) || Find(result, workout.Id, edit) is not { } now)
+            var was = workout.Exercises[at];
+            if (!edits.TryGetValue(workout.Id, out var edit) || Find(result, workout.Id, was, edit) is not { } now)
             {
                 continue;
             }
 
-            var was = workout.Exercises[at];
             views.Add(new TryWorkout(workout.Id, workout.Name, DayOf(plan, workout.Id), View(was), View(now), workout.Minutes, after.Minutes));
-            changes.Add(new TryChange(workout.Id, was, now, workout.Edited, workout.Minutes, ByHand(after)));
+            changes.Add(Running(plan).FirstOrDefault(change => change.WorkoutId == workout.Id) is { } other
+                ? other with { Was = was, After = now }
+                : new TryChange(workout.Id, was, now, workout.Edited, workout.Minutes, ByHand(workout)));
         }
 
         return views.Count == 0 ? null : new TryPlanned(new TryOption(kind, numbers.Plateau.Tries.Weeks, views), result, new TryChanges(changes));
@@ -367,9 +390,10 @@ public static class LiftTries
     }
 
     /// <summary>
-    /// The try's changes taken out: only where the plan still has the exercise as the try left it. One changed by hand
-    /// since, or a workout that's gone, is left alone. A workout nothing else changed gets back its minutes and whether
-    /// it was edited. <c>Taken</c> are the changes undone, for <see cref="PutIn"/> to make again.
+    /// The try's changes taken out, wherever the plan still has them (<see cref="IndexOf"/>). Only what the try changed
+    /// goes back: the rest of the exercise and the workout stay as they are now. A workout that's then as it was before
+    /// any try gets back its minutes and whether it was edited. <c>Taken</c> are the changes undone, for
+    /// <see cref="PutIn"/> to make again.
     /// </summary>
     public static (IReadOnlyList<PlanWorkout> Workouts, TryChanges Taken) TakeOut(
         IReadOnlyList<PlanWorkout> workouts, TryChanges changes, PlanAnswers answers, ExerciseLibrary library)
@@ -378,14 +402,13 @@ public static class LiftTries
         var result = workouts.Select(workout =>
         {
             if (changes.Workouts.FirstOrDefault(item => item.WorkoutId == workout.Id) is not { } change
-                || IndexOf(workout, change.After) is not (>= 0 and var at))
+                || Turned(workout, change.Was, change.After, answers, library) is not { } restored)
             {
                 return workout;
             }
 
             taken.Add(change);
-            var restored = Edit(workout, at, change.Was, answers, library);
-            return ByHand(workout) == change.Left ? restored with { Edited = change.Edited, Minutes = change.Minutes } : restored;
+            return ByHand(restored) == change.Before ? restored with { Edited = change.Edited, Minutes = change.Minutes } : restored;
         }).ToList();
         return (taken.Count == 0 ? workouts : PlanGenerator.Grown(result, answers, library), changes with { Workouts = taken });
     }
@@ -397,27 +420,69 @@ public static class LiftTries
         var result = workouts.Select(workout =>
         {
             if (changes.Workouts.FirstOrDefault(item => item.WorkoutId == workout.Id) is not { } change
-                || IndexOf(workout, change.Was) is not (>= 0 and var at))
+                || Turned(workout, change.After, change.Was, answers, library) is not { } again)
             {
                 return workout;
             }
 
             made = true;
-            return Edit(workout, at, change.After, answers, library);
+            return again;
         }).ToList();
         return made ? PlanGenerator.Grown(result, answers, library) : workouts;
     }
 
     /// <summary>
-    /// Whether an open try is still in its plan: its lighter week, the lift for easier sets, else an exercise as the
-    /// try left it. One no longer anywhere is over.
+    /// The workout with its exercise as <paramref name="now"/> turned to <paramref name="to"/>, or null when it doesn't
+    /// have it so, or already has the one it would become.
+    /// </summary>
+    private static PlanWorkout? Turned(PlanWorkout workout, PlanExercise to, PlanExercise now, PlanAnswers answers, ExerciseLibrary library)
+    {
+        if (IndexOf(workout, to, now) is not (>= 0 and var at)
+            || (to.ExerciseId != now.ExerciseId && workout.Exercises.Any(item => item.ExerciseId == to.ExerciseId && !item.Added)))
+        {
+            return null;
+        }
+
+        var turned = workout.Exercises[at];
+        if (to.ExerciseId != now.ExerciseId)
+        {
+            turned = turned with { ExerciseId = to.ExerciseId, Origin = to.Origin, SwappedFrom = to.SwappedFrom };
+        }
+
+        if (to.Sets != now.Sets)
+        {
+            turned = turned with { Sets = to.Sets };
+        }
+
+        if (Range(to) != Range(now))
+        {
+            turned = turned with { RepMin = to.RepMin, RepMax = to.RepMax };
+            // The rest goes with the range, unless it was set by hand since.
+            if (Rest(turned) == Rest(now))
+            {
+                turned = turned with { RestSeconds = Rest(to), RestCut = 0 };
+            }
+        }
+
+        return Edit(workout, at, turned, answers, library);
+    }
+
+    /// <summary>
+    /// Whether an open try is still in its plan: its lighter week, the lift for easier sets, else what it changed in an
+    /// exercise. One no longer anywhere is over.
     /// </summary>
     public static bool Present(string kind, string exerciseId, TryChanges changes, TrainingPlan plan, IReadOnlyList<PlanWorkout> workouts) => kind switch
     {
         TryKinds.Lighter => changes.LighterFrom is { } from && plan.LighterFrom == from,
         TryKinds.Easier => workouts.Any(workout => At(workout, exerciseId) >= 0),
-        _ => changes.Workouts.Any(change => workouts.Any(workout => workout.Id == change.WorkoutId && IndexOf(workout, change.After) >= 0)),
+        _ => changes.Workouts.Any(change => Holds(workouts, change)),
     };
+
+    private static bool Holds(IReadOnlyList<PlanWorkout> workouts, TryChange change) =>
+        workouts.Any(workout => workout.Id == change.WorkoutId && IndexOf(workout, change.Was, change.After) >= 0);
+
+    /// <summary>What the open tries of other lifts still have in the plan.</summary>
+    private static IEnumerable<TryChange> Running(TryPlan plan) => plan.Others.Where(change => Holds(plan.Workouts, change));
 
     /// <summary>What the lift's latest answer is on <paramref name="today"/>, or null when there's nothing to say.</summary>
     public static string? Shown(LiftTry row, DateOnly today, bool present)
@@ -426,7 +491,8 @@ public static class LiftTries
         return (row.State, row.Kind) switch
         {
             (TryStates.Kept, _) or (TryStates.Open, TryKinds.Leave) => quiet,
-            (TryStates.Open, TryKinds.Easier or TryKinds.Lighter) when today >= row.Until => quiet,
+            (TryStates.Open, TryKinds.Easier) when today >= row.Until => present ? quiet : null,
+            (TryStates.Open, TryKinds.Lighter) when today >= row.Until => quiet,
             (TryStates.Open, TryKinds.Sets or TryKinds.Reps) when today >= row.Until => present ? TryShown.Over : null,
             // A swap past its end is put back before it's read; one that couldn't be has nothing left to say.
             (TryStates.Open, _) => present && today < row.Until ? TryShown.Trying : null,
@@ -449,25 +515,33 @@ public static class LiftTries
             SessionMinutes: workout.SessionMinutes),
     ]);
 
-    private static bool Same(PlanExercise a, PlanExercise b) =>
-        a.ExerciseId == b.ExerciseId && a.Sets == b.Sets && a.RepMin == b.RepMin && a.RepMax == b.RepMax
-        && a.RestSeconds + a.RestCut == b.RestSeconds + b.RestCut;
+    private static (int? Min, int? Max) Range(PlanExercise item) => (item.RepMin, item.RepMax);
 
-    private static int IndexOf(PlanWorkout workout, PlanExercise like)
+    /// <summary>The rest as made, with what a priority cut off it.</summary>
+    private static int Rest(PlanExercise item) => item.RestSeconds + item.RestCut;
+
+    /// <summary>
+    /// Where the workout has the exercise as <paramref name="now"/>, outside a timed block, or -1. Only what differs
+    /// from <paramref name="other"/>, the try's other side, has to match, so an exercise given another rest or put in a
+    /// superset by hand is still the try's. So is the one a block's review swapped it for
+    /// (<see cref="PlanExercise.Origin"/>).
+    /// </summary>
+    private static int IndexOf(PlanWorkout workout, PlanExercise other, PlanExercise now)
     {
-        for (var at = 0; at < workout.Exercises.Count; at++)
-        {
-            if (Same(workout.Exercises[at], like))
-            {
-                return at;
-            }
-        }
-
-        return -1;
+        bool Matches(int at) => workout.Exercises[at] is var item && !item.Added
+            && (item.Origin ?? item.ExerciseId) == (now.Origin ?? now.ExerciseId)
+            && (other.Sets == now.Sets || item.Sets == now.Sets)
+            && (Range(other) == Range(now) || Range(item) == Range(now))
+            && !SetsAcross.InCircuit(workout, at);
+        return Enumerable.Range(0, workout.Exercises.Count)
+            .Where(Matches)
+            .OrderByDescending(at => workout.Exercises[at].ExerciseId == now.ExerciseId)
+            .DefaultIfEmpty(-1)
+            .First();
     }
 
-    private static PlanExercise? Find(IReadOnlyList<PlanWorkout> workouts, Guid workoutId, PlanExercise like) =>
-        workouts.First(item => item.Id == workoutId) is var workout && IndexOf(workout, like) is >= 0 and var at ? workout.Exercises[at] : null;
+    private static PlanExercise? Find(IReadOnlyList<PlanWorkout> workouts, Guid workoutId, PlanExercise was, PlanExercise now) =>
+        workouts.First(item => item.Id == workoutId) is var workout && IndexOf(workout, was, now) is >= 0 and var at ? workout.Exercises[at] : null;
 
     private static PlanExercise Lift(IReadOnlyList<PlanWorkout> workouts, Guid workoutId, string exerciseId)
     {
@@ -491,11 +565,13 @@ public static class LiftTries
 
     /// <summary>
     /// The workouts whose lift a try can change. One a priority brought in is left out: it's brought in again from
-    /// nothing each time, so a change to it wouldn't stay.
+    /// nothing each time, so a change to it wouldn't stay. So is one another lift's swap brought in, which leaves when
+    /// that swap ends.
     /// </summary>
     private static IEnumerable<(PlanWorkout Workout, int At)> Spots(TryPlan plan, string exerciseId) =>
         plan.Workouts.Select(workout => (workout, at: At(workout, exerciseId)))
-            .Where(spot => spot.at >= 0 && !spot.workout.Exercises[spot.at].Added);
+            .Where(spot => spot.at >= 0 && !spot.workout.Exercises[spot.at].Added
+                && !Running(plan).Any(change => change.IsSwap && change.WorkoutId == spot.workout.Id && IndexOf(spot.workout, change.Was, change.After) == spot.at));
 
     /// <summary>The big movements by their slot, else what the library calls them.</summary>
     private static bool Compound(Exercise exercise) =>
