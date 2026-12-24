@@ -167,4 +167,22 @@ describe("exercise numbers", () => {
     const pullups = workoutRows([{ ...day("p", "2026-12-01", [set(null, 8), set(null, 7)]), values: { mostReps: 8 } }], "2026-11-01", TODAY, "reps");
     expect(pullups[0]).toMatchObject({ sets: "8 · 7 reps", value: "8 reps" });
   });
+
+  it("keeps a light day off Est. max's line, numbers and strip, and says so when held", () => {
+    const light = new Set(["2026-12-01"]);
+    const days = chartDays(BENCH, TODAY, light);
+    const at = days.findIndex((row) => row.date === "2026-12-01");
+    const point = seriesOf("estimatedMax", days)[at];
+    expect(point.value).toBeNull();
+    expect(point.light).toBeCloseTo(85.4, 0);
+    // The range reads from the last normal day, and its strip stops there too.
+    expect(statsOf("estimatedMax", days, [])[0].value).toBe("78 kg");
+    expect(statsOf("estimatedMax", days, [])[1].sub).toBe("since 19 Nov");
+    expect(stripOf("estimatedMax", days)).toEqual(stripOf("estimatedMax", chartDays(BENCH.slice(0, 2), TODAY)));
+    expect(readoutOf("estimatedMax", days, days.length - 1)!.text).toBe("1 Dec · 85.5 kg · 62.5 × 10 · light week");
+    // Other pages keep it: what was lifted was lifted.
+    expect(seriesOf("heaviest", days)[at].value).toBe(62.5);
+    expect(statsOf("heaviest", days, [])[0].value).toBe("62.5 kg");
+    expect(readoutOf("heaviest", days, at)!.text).toBe("1 Dec · 62.5 kg");
+  });
 });

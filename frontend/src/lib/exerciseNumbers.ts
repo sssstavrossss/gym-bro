@@ -119,8 +119,11 @@ export interface DayNumbers {
   beat: RecordKind[];
 }
 
-/** A day of the chart's history; most have no workout. */
-export interface ChartDay { date: string; day: DayNumbers | null }
+/** A day of the chart's history; most have no workout. `light`: its workout was light on purpose (a lighter week). */
+export interface ChartDay { date: string; day: DayNumbers | null; light?: boolean }
+
+/** A light day says nothing of how strong you are, so Est. max keeps it out of its line, numbers and strip. */
+const aside = (kind: RecordKind, { light }: ChartDay) => !!light && kind === "estimatedMax";
 
 function merge(a: DayNumbers, b: ExerciseDay): DayNumbers {
   const values = { ...a.values };
@@ -133,22 +136,28 @@ function merge(a: DayNumbers, b: ExerciseDay): DayNumbers {
 }
 
 /** Every day from the first workout to today, oldest first: the history the card's window slides over. */
-export function chartDays(days: readonly ExerciseDay[], today: string): ChartDay[] {
+export function chartDays(days: readonly ExerciseDay[], today: string, light: ReadonlySet<string> = new Set()): ChartDay[] {
   if (!days.length) return [];
   const byDate = new Map<string, DayNumbers>();
   for (const day of days) {
     const held = byDate.get(day.date);
     byDate.set(day.date, held ? merge(held, day) : { date: day.date, values: { ...day.values }, best: day.best, beat: [...day.new] });
   }
-  return range(days[0].date, today).map((date) => ({ date, day: byDate.get(date) ?? null }));
+  return range(days[0].date, today).map((date) => {
+    const day = byDate.get(date) ?? null;
+    return day && light.has(date) ? { date, day, light: true } : { date, day };
+  });
 }
 
 /**
  * A page's points in the window, as SeriesChart takes them. Est. max carries the estimate's range: all of it is
- * possible, and the likely part is `likelyShare` of it (the Training numbers card's setting, so the two agree).
+ * possible, and the likely part is `likelyShare` of it (the Training numbers card's setting, so the two agree). A light
+ * day's is a pale dot off the line (`light`).
  */
 export function seriesOf(kind: RecordKind, window: readonly ChartDay[], numbers: TrainingNumbers = NUMBERS) {
-  return window.map(({ date, day }) => {
+  return window.map((at) => {
+    const { date, day } = at;
+    if (aside(kind, at)) return { date, value: null, light: day?.values[kind] ?? null };
     const value = day?.values[kind] ?? null;
     const band = kind === "estimatedMax" && value != null ? day?.best?.estimate ?? null : null;
     const likely = band && value != null ? likelyRange(value, band.low, band.high, numbers.card.likelyShare) : null;
@@ -162,8 +171,9 @@ export function seriesOf(kind: RecordKind, window: readonly ChartDay[], numbers:
 /** The strip: each day carries the last workout's value forward, so the miniature is one line, broken where the chart's is. */
 export function stripOf(kind: RecordKind, strip: readonly ChartDay[]): StripShape {
   const dates = strip.map((day) => day.date);
-  const values = strip.map(({ day }) => {
-    const value = day?.values[kind];
+  const values = strip.map((at) => {
+    const { day } = at;
+    const value = aside(kind, at) ? null : day?.values[kind];
     if (value == null) return null;
     const estimate = kind === "estimatedMax" ? day?.best?.estimate : null;
     return { value, spread: estimate ? (estimate.high - estimate.low) / 2 : null };
@@ -175,7 +185,7 @@ export interface Stat { label: string; value: string; sub: string }
 
 /** A page's three numbers over the window: Now (or Last), the change and the best; for a total, Last, Average, Workouts. */
 export function statsOf(kind: RecordKind, window: readonly ChartDay[], records: readonly ExerciseRecord[]): Stat[] {
-  const done = window.flatMap(({ day }) => (day?.values[kind] != null ? [{ date: day.date, value: day.values[kind]!, estimate: day.best?.estimate ?? null }] : []));
+  const done = window.flatMap((at) => (!aside(kind, at) && at.day?.values[kind] != null ? [{ date: at.day.date, value: at.day.values[kind]!, estimate: at.day.best?.estimate ?? null }] : []));
   const last = done[done.length - 1];
   const first = done[0];
   const now: Stat = kind === "estimatedMax" && last?.estimate
@@ -206,6 +216,9 @@ export function readoutOf(kind: RecordKind, window: readonly ChartDay[], index: 
     const value = day?.values[kind];
     if (day == null || value == null) continue;
     const best = day.best;
+    if (aside(kind, window[i])) {
+      return { date: day.date, text: [dayMonth(day.date), maxText(value), best && `${fmt(best.kg)} × ${best.reps}`, "light week"].filter(Boolean).join(" · ") };
+    }
     const text = kind === "estimatedMax" && best
       ? `${dayMonth(day.date)} · ${maxText(value)} (${Math.round(best.estimate.low)}–${Math.round(best.estimate.high)}) · ${fmt(best.kg)} × ${best.reps}`
       : `${dayMonth(day.date)} · ${valueText(kind, value)}`;
