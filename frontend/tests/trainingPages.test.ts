@@ -108,6 +108,43 @@ describe("Strength", () => {
     expect(moved(on(23, 0), on(37, 4))).toBeLessThan(2); // the squats stop
   });
 
+  describe("in a light week", () => {
+    const LIFTS = Array.from({ length: 8 }, (_, i) => `lift${i}`);
+    const WEIGHTS = Object.fromEntries(LIFTS.map((id) => [id, 1]));
+    const LIGHT = 24;
+    /** 8 lifts, each twice a week and up 0.4% a week. `share` is what the light week lifts, null for a week off; `marked` is what the API says. */
+    const history = (weeks: number, share: number | null, marked: boolean) => cardDays(answer(LIFTS.map((exerciseId, i) => ({
+      exerciseId, bodyWeight: false,
+      points: Array.from({ length: weeks }, (_, week) => week).filter((week) => week !== LIGHT || share != null).flatMap((week) => [i % 4, (i % 4) + 3].map((at) => {
+        const light = week === LIGHT;
+        const done = point(addDays("2026-01-05", week * 7 + at), 100 * Math.exp(0.004 * week) * (light ? share! : 1));
+        return light && marked ? { ...done, light: true } : done;
+      })),
+    })), "2026-01-05", addDays("2026-01-05", weeks * 7 - 1)));
+    /** How far the line's end is from its start. */
+    const end = (days: CardDay[]) => {
+      const line = strengthSeries(days, WEIGHTS).filter((day) => day.value != null);
+      return line.at(-1)!.value! / line[0].value!;
+    };
+    /** How far off, in percent, the light week puts the line's end `after` weeks later. */
+    const off = (after: number, marked: boolean) => (end(history(LIGHT + 1 + after, 0.85, marked)) / end(history(LIGHT + 1 + after, null, marked)) - 1) * 100;
+
+    it("doesn't dip, then or two weeks later", () => {
+      expect(Math.abs(off(0, true))).toBeLessThan(0.5);
+      expect(Math.abs(off(2, true))).toBeLessThan(0.5);
+      // Read as any other week, it pulls the line down with it.
+      expect(off(0, false)).toBeLessThan(-8);
+    });
+
+    it("passes over its days", () => {
+      const line = strengthSeries(history(LIGHT + 3, 0.85, true), WEIGHTS);
+      const from = addDays("2026-01-05", LIGHT * 7);
+      const inWeek = line.filter((day) => day.date >= from && day.date < addDays(from, 7));
+      expect(inWeek.map((day) => day.value)).toEqual(inWeek.map(() => null));
+      expect(line.at(-1)!.value).not.toBeNull();
+    });
+  });
+
   it("shades the map by % of best, idle with nothing lately", () => {
     expect(toneOf(null)).toBe("idle");
     expect(toneOf(80)).toBe("t1");
