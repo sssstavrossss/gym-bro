@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import Icon from "./Icon.vue";
+import StallIcon from "./StallIcon.vue";
 import { fewerLine } from "../lib/across";
 import { dueLine } from "../lib/blockReview";
 import { stepLine } from "../lib/growth";
 import { jointWords, lifeTag } from "../lib/life";
 import { dayShort } from "../lib/sideBySide";
+import { nextText, stuckIn } from "../lib/plateau";
 import { awayText } from "../lib/progression";
 import { dayLabel, droppingLine, emptyScratch, kindOfPlan, lighterOffer, nextLine, placeLine, planBadgeKind, planName, returnChoices, returnLine, usualLine, type Plan, type ReturnChoice, type UpNext } from "../lib/plan";
 import { againLine, buildsOn, doneLine, hardLine, isBike, keepLine, pickLine, placeLine as weeksPlace, repeatPending, runWords, showsWhatNext, targetLine, targetOf, weeksNow, type RunTarget } from "../lib/runWeeks";
@@ -16,6 +18,7 @@ import { logsSession, sessionLine } from "../lib/workoutLog";
 import { exercises } from "../state/exercises";
 import { library, loadLibrary } from "../state/library";
 import { answerReturn, endPlan, keepWeeks, plan as plans, repeatWeek, setLighter } from "../state/plan";
+import { plateau, usePlateau } from "../state/plateau";
 import { skipPlanWorkout, startPlanWorkout, unskipPlanWorkout, workout } from "../state/workout";
 import { openBlockReview, openPlanAfresh, openPlans, openPlanWorkout, openSessionLog, openWorkout, toast, toastError } from "../ui";
 
@@ -92,6 +95,15 @@ const hardWeek = computed(() => (props.backDay || !weeks.value ? null : weeks.va
 const repeating = computed(() => (weeks.value && repeatPending(weeks.value) ? weeks.value.week : null));
 // The offer and the line after it swap in one slot, as tall as the taller, so the buttons stay put.
 const weekHidden = computed(() => (hardWeek.value ? againLine(hardWeek.value) : repeating.value ? hardLine(repeating.value) : null));
+
+// A lift in this workout that hasn't got stronger (docs/training.md → Stuck lifts). One thing at a time: not while the
+// row already speaks of a lighter or a hard week, or of coming back.
+usePlateau();
+const stuck = computed(() => {
+  if (offer.value || props.next.early || hardWeek.value || repeating.value || props.backDay || props.plan.back) return null;
+  const found = stuckIn(props.next.workout.exercises.map((exercise) => exercise.exerciseId), plateau.value?.lifts ?? {});
+  return found && { kind: found.read.kind, text: nextText(nameOf(found.id), found.read) };
+});
 
 async function repeat(week: number | null) {
   const error = await repeatWeek(props.plan.id, week);
@@ -278,6 +290,7 @@ async function skip() {
           <span class="t-capn c2" data-next-line>{{ line }}</span>
           <span class="t-capn c2" data-next-place>{{ several ? `${name} · ` : "" }}{{ place }}{{ backDay ? "" : racePlace(next) }}{{ busyLine }}<template v-if="step && !backDay"> · <span class="c1" data-next-step>{{ step }}</span></template><template v-if="fewer && !backDay"> · <span class="c1" data-next-across>{{ fewer }}</span></template></span>
           <span v-if="next.workout.exercises.length && !session && !backDay" class="t-capn c3 names">{{ next.workout.exercises.map((exercise) => nameOf(exercise.exerciseId)).join(" · ") }}</span>
+          <span v-if="stuck" class="row t-capn c2 drop" data-next-stuck><StallIcon :kind="stuck.kind" :size="14" class="c2" /> {{ stuck.text }}</span>
           <span v-if="raceNote && !backDay" class="t-capn c3" data-race-note>{{ raceNote }}</span>
           <span v-if="offer || next.early" class="swap">
             <span v-if="offer" class="row t-capn c2 drop" data-lighter-offer><Icon name="alert" :size="14" class="c2" /> {{ offer }}</span>
