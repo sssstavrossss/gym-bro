@@ -4,6 +4,7 @@ import Icon from "./Icon.vue";
 import StallIcon from "./StallIcon.vue";
 import { fewerLine } from "../lib/across";
 import { dueLine } from "../lib/blockReview";
+import { shortName } from "../lib/exercisePicker";
 import { stepLine } from "../lib/growth";
 import { jointWords, lifeTag } from "../lib/life";
 import { dayShort } from "../lib/sideBySide";
@@ -102,7 +103,9 @@ usePlateau();
 const stuck = computed(() => {
   if (offer.value || props.next.early || hardWeek.value || repeating.value || props.backDay || props.plan.back) return null;
   const found = stuckIn(props.next.workout.exercises.map((exercise) => exercise.exerciseId), plateau.value?.lifts ?? {});
-  return found && { kind: found.read.kind, text: nextText(nameOf(found.id), found.read) };
+  if (!found) return null;
+  // The short name, so the line stays one line; the full ones are just above it.
+  return { kind: found.read.kind, text: nextText(shortName(nameOf(found.id)) || nameOf(found.id), found.read) };
 });
 
 async function repeat(week: number | null) {
