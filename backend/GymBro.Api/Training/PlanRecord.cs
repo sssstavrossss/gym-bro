@@ -118,6 +118,12 @@ public static class PlanVersionReasons
 
     /// <summary>Accessories swapped for the next block, or the swaps changed or undone (<see cref="AccessorySwaps"/>).</summary>
     public const string Swaps = "swaps";
+
+    /// <summary>A thing to try for a stuck lift went into the plan (<see cref="LiftTries"/>).</summary>
+    public const string Try = "try";
+
+    /// <summary>A try was taken back out: stopped, undone, or a swap that reached its end.</summary>
+    public const string TryBack = "tryBack";
 }
 
 /// <summary>Things that happen to a plan besides its versions (<see cref="TrainingPlanEvent.Kind"/>).</summary>

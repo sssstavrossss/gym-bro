@@ -270,6 +270,25 @@ public sealed record SideBySideSettings(
     decimal LongestShare,
     int MaxChanges);
 
+/// <summary>Stuck lifts: see <c>plateau</c> in <c>shared/training-numbers.json</c>.</summary>
+public sealed record PlateauSettings(TrySettings Tries);
+
+/// <summary>What you try for a stuck lift: see <c>plateau.tries._about</c>.</summary>
+public sealed record TrySettings(
+    int Weeks,
+    int LighterWeeks,
+    int QuietWeeks,
+    int AheadDays,
+    int MaxSets,
+    RangeSwitch Compound,
+    RangeSwitch Isolation,
+    int RestUp,
+    int RestMax,
+    decimal Easier);
+
+/// <summary>Another range to try: from a low end of <paramref name="From"/> reps or more, heavy, else light.</summary>
+public sealed record RangeSwitch(int From, IReadOnlyList<int> Heavy, IReadOnlyList<int> Light);
+
 /// <summary>
 /// Working sets per muscle a week to aim for, by experience ("new", "some", "experienced"): see <c>volume._about</c> in
 /// <c>shared/training-numbers.json</c>.
@@ -299,7 +318,8 @@ public sealed record TrainingNumbers(
     ImportSettings Imports,
     SideBySideSettings SideBySide,
     VolumeSettings Volume,
-    RaceSettings Race)
+    RaceSettings Race,
+    PlateauSettings Plateau)
 {
     public const string File = "training-numbers.json";
 
