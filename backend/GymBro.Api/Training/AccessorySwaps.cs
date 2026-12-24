@@ -36,7 +36,8 @@ public static class SwapStates
 /// Accessory swaps between blocks (docs/training.md → Plans that grow, Swaps). A block's review offers, for the next
 /// block, one accessory a workout swapped for the next core exercise for the same movement: on the plan's kit, away
 /// from its go-easy areas, and not one the plan already has. Each workout's main lifts (its first two as made) never
-/// swap. Which accessory turns with the block, so a plan doesn't swap the same one every time.
+/// swap, nor does a lift something is being tried for (<see cref="LiftTries.Holds(LiftTry)"/>). Which accessory turns
+/// with the block, so a plan doesn't swap the same one every time.
 /// <para>
 /// A swapped exercise remembers <see cref="PlanExercise.Origin"/>, the one the plan was made with, so remaking the
 /// workouts (a change of priorities) swaps it in again; and <see cref="PlanExercise.SwappedFrom"/>, the one it
@@ -86,20 +87,21 @@ public static class AccessorySwaps
 
     /// <summary>
     /// What block <paramref name="block"/> could swap, from the workouts as they are before its swaps: a workout's
-    /// accessories that have another exercise to go to, one of them taken in turn by the block.
+    /// accessories that have another exercise to go to, one of them taken in turn by the block. The
+    /// <paramref name="held"/> exercises neither go nor come in.
     /// </summary>
-    public static IReadOnlyList<SwapItem> Offer(IReadOnlyList<PlanWorkout> workouts, PlanAnswers answers, ExerciseLibrary library, int block)
+    public static IReadOnlyList<SwapItem> Offer(IReadOnlyList<PlanWorkout> workouts, PlanAnswers answers, ExerciseLibrary library, int block, IReadOnlyCollection<string> held)
     {
         var kit = EquipmentPresets.KitOf(answers.Equipment);
         var mains = MainLifts(workouts, answers, library);
-        var used = workouts.SelectMany(item => item.Exercises).Select(item => item.ExerciseId).ToHashSet(StringComparer.Ordinal);
+        var used = workouts.SelectMany(item => item.Exercises).Select(item => item.ExerciseId).Concat(held).ToHashSet(StringComparer.Ordinal);
         var items = new List<SwapItem>();
         foreach (var workout in workouts)
         {
             var choices = new List<(PlanExercise From, CoreExercise To, Slot Slot)>();
             foreach (var exercise in workout.Exercises)
             {
-                if (!Swappable(exercise) || mains[workout.Id].Contains(Original(exercise)) || mains[workout.Id].Contains(exercise.ExerciseId))
+                if (!Swappable(exercise) || held.Contains(exercise.ExerciseId) || mains[workout.Id].Contains(Original(exercise)) || mains[workout.Id].Contains(exercise.ExerciseId))
                 {
                     continue;
                 }

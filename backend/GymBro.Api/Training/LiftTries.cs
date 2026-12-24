@@ -79,8 +79,9 @@ public sealed record TryOption(
 
 /// <summary>
 /// What a try did to one workout: the exercise before and after, and the workout with no try in it, as
-/// <paramref name="Before"/> (<see cref="LiftTries.ByHand"/>) with its own <paramref name="Edited"/> and minutes. Two
-/// tries in a workout share those, so whichever goes back last gives the workout its marks back.
+/// <paramref name="Before"/> (<see cref="LiftTries.ByHand"/>) with its own <paramref name="Edited"/> and its minutes
+/// before any priorities. Two tries in a workout share those, so whichever goes back last gives the workout its marks
+/// back.
 /// </summary>
 public sealed record TryChange(Guid WorkoutId, PlanExercise Was, PlanExercise After, bool Edited, int Minutes, string Before)
 {
@@ -362,7 +363,7 @@ public static class LiftTries
             views.Add(new TryWorkout(workout.Id, workout.Name, DayOf(plan, workout.Id), View(was), View(now), workout.Minutes, after.Minutes));
             changes.Add(Running(plan).FirstOrDefault(change => change.WorkoutId == workout.Id) is { } other
                 ? other with { Was = was, After = now }
-                : new TryChange(workout.Id, was, now, workout.Edited, workout.Minutes, ByHand(workout)));
+                : new TryChange(workout.Id, was, now, workout.Edited, Growth.Strip([workout], plan.Plan.Minutes)[0].Minutes, ByHand(workout)));
         }
 
         return views.Count == 0 ? null : new TryPlanned(new TryOption(kind, numbers.Plateau.Tries.Weeks, views), result, new TryChanges(changes));
@@ -478,6 +479,16 @@ public static class LiftTries
         _ => changes.Workouts.Any(change => Holds(workouts, change)),
     };
 
+    /// <summary>
+    /// The exercises an open answer needs left as they are: the lift it's for and, for a swap, the one it brought in.
+    /// None for a lighter week or a lift left be.
+    /// </summary>
+    public static IEnumerable<string> Holds(LiftTry row) => row.Kind switch
+    {
+        TryKinds.Lighter or TryKinds.Leave => [],
+        _ => row.SwapTo is { } to ? [row.ExerciseId, to] : [row.ExerciseId],
+    };
+
     private static bool Holds(IReadOnlyList<PlanWorkout> workouts, TryChange change) =>
         workouts.Any(workout => workout.Id == change.WorkoutId && IndexOf(workout, change.Was, change.After) >= 0);
 
@@ -491,8 +502,7 @@ public static class LiftTries
         return (row.State, row.Kind) switch
         {
             (TryStates.Kept, _) or (TryStates.Open, TryKinds.Leave) => quiet,
-            (TryStates.Open, TryKinds.Easier) when today >= row.Until => present ? quiet : null,
-            (TryStates.Open, TryKinds.Lighter) when today >= row.Until => quiet,
+            (TryStates.Open, TryKinds.Easier or TryKinds.Lighter) when today >= row.Until => present ? quiet : null,
             (TryStates.Open, TryKinds.Sets or TryKinds.Reps) when today >= row.Until => present ? TryShown.Over : null,
             // A swap past its end is put back before it's read; one that couldn't be has nothing left to say.
             (TryStates.Open, _) => present && today < row.Until ? TryShown.Trying : null,
@@ -523,21 +533,16 @@ public static class LiftTries
     /// <summary>
     /// Where the workout has the exercise as <paramref name="now"/>, outside a timed block, or -1. Only what differs
     /// from <paramref name="other"/>, the try's other side, has to match, so an exercise given another rest or put in a
-    /// superset by hand is still the try's. So is the one a block's review swapped it for
-    /// (<see cref="PlanExercise.Origin"/>).
+    /// superset by hand is still the try's.
     /// </summary>
     private static int IndexOf(PlanWorkout workout, PlanExercise other, PlanExercise now)
     {
         bool Matches(int at) => workout.Exercises[at] is var item && !item.Added
-            && (item.Origin ?? item.ExerciseId) == (now.Origin ?? now.ExerciseId)
+            && item.ExerciseId == now.ExerciseId
             && (other.Sets == now.Sets || item.Sets == now.Sets)
             && (Range(other) == Range(now) || Range(item) == Range(now))
             && !SetsAcross.InCircuit(workout, at);
-        return Enumerable.Range(0, workout.Exercises.Count)
-            .Where(Matches)
-            .OrderByDescending(at => workout.Exercises[at].ExerciseId == now.ExerciseId)
-            .DefaultIfEmpty(-1)
-            .First();
+        return Enumerable.Range(0, workout.Exercises.Count).Where(Matches).DefaultIfEmpty(-1).First();
     }
 
     private static PlanExercise? Find(IReadOnlyList<PlanWorkout> workouts, Guid workoutId, PlanExercise was, PlanExercise now) =>

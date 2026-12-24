@@ -33,7 +33,7 @@ public sealed class AccessorySwapsRulesTests
     {
         var answers = Answers();
         var workouts = PlanGenerator.Generate(answers, Library);
-        var offer = AccessorySwaps.Offer(workouts, answers, Library, 2);
+        var offer = AccessorySwaps.Offer(workouts, answers, Library, 2, []);
         var mains = AccessorySwaps.MainLifts(workouts, answers, Library);
         var kit = EquipmentPresets.KitOf(answers.Equipment);
         var inPlan = workouts.SelectMany(item => item.Exercises).Select(item => item.ExerciseId).ToHashSet();
@@ -64,8 +64,8 @@ public sealed class AccessorySwapsRulesTests
     {
         var answers = Answers();
         var workouts = PlanGenerator.Generate(answers, Library);
-        var two = AccessorySwaps.Offer(workouts, answers, Library, 2);
-        var three = AccessorySwaps.Offer(workouts, answers, Library, 3);
+        var two = AccessorySwaps.Offer(workouts, answers, Library, 2, []);
+        var three = AccessorySwaps.Offer(workouts, answers, Library, 3, []);
         Assert.NotEqual(two.Select(item => item.From), three.Select(item => item.From));
     }
 
@@ -74,7 +74,7 @@ public sealed class AccessorySwapsRulesTests
     {
         var answers = Answers(goEasy: [Joints.Knees, Joints.Shoulders]);
         var workouts = PlanGenerator.Generate(answers, Library);
-        foreach (var item in AccessorySwaps.Offer(workouts, answers, Library, 2))
+        foreach (var item in AccessorySwaps.Offer(workouts, answers, Library, 2, []))
         {
             Assert.DoesNotContain(CoreExercises.All.Where(row => row.Id == item.To).SelectMany(row => row.Loads), load => load is Joints.Knees or Joints.Shoulders);
         }
@@ -85,7 +85,7 @@ public sealed class AccessorySwapsRulesTests
     {
         var answers = Answers(["group:chest"]);
         var workouts = PlanGenerator.Generate(answers, Library);
-        var offer = AccessorySwaps.Offer(workouts, answers, Library, 2);
+        var offer = AccessorySwaps.Offer(workouts, answers, Library, 2, []);
         var swapped = AccessorySwaps.Apply(workouts, offer, answers, Library);
         foreach (var item in offer)
         {
@@ -112,7 +112,7 @@ public sealed class AccessorySwapsRulesTests
         Assert.DoesNotContain(settled.SelectMany(row => row.Exercises), row => row.SwappedFrom is not null);
         Assert.Equal(Shape(settled), Shape(AccessorySwaps.Revert(settled, answers, Library)));
         // The block after offers from the swapped plan, and the first exercise stays where it came from.
-        var next = AccessorySwaps.Offer(settled, answers, Library, 3);
+        var next = AccessorySwaps.Offer(settled, answers, Library, 3, []);
         Assert.NotEmpty(next);
         var further = AccessorySwaps.Apply(settled, next, answers, Library);
         var back = AccessorySwaps.Revert(further, answers, Library);
@@ -225,5 +225,31 @@ public sealed class AccessorySwapsApiTests(ApiFactory factory)
         Assert.False(after.GetProperty("open").GetBoolean());
         Assert.Equal("swapped", after.GetProperty("state").GetString());
         Assert.Equal(1, after.GetProperty("count").GetInt32());
+    }
+
+    [Fact]
+    public async Task A_lift_something_is_tried_for_is_not_offered_until_the_try_goes_back()
+    {
+        factory.Clock.UtcNow = new DateTimeOffset(2026, 12, 14, 9, 0, 0, TimeSpan.Zero);
+        using var client = factory.AsUser(TestData.NewUser("plan-swaps-try"));
+        var plan = await (await client.PutAsJsonAsync("/api/plan", Answers())).Content.ReadFromJsonAsync<JsonElement>();
+        var planId = plan.GetProperty("id").GetGuid();
+        await Skip(client, [.. plan.GetProperty("workouts").EnumerateArray().Select(item => item.GetProperty("id").GetGuid())], 0, 24);
+        async Task<List<(Guid Workout, string From)>> Offered() =>
+        [
+            .. (await client.GetFromJsonAsync<JsonElement>($"/api/plans/{planId}/blocks/1/review")).GetProperty("swaps").GetProperty("items").EnumerateArray()
+                .Select(item => (item.GetProperty("workoutId").GetGuid(), item.GetProperty("from").GetString()!)),
+        ];
+
+        var offered = await Offered();
+        var (workout, lift) = offered[0];
+        var confirmed = await client.PutAsJsonAsync($"/api/plan/tries/{lift}", new { answer = "reps" });
+        Assert.True(confirmed.IsSuccessStatusCode, await confirmed.Content.ReadAsStringAsync());
+        Assert.DoesNotContain(lift, (await Offered()).Select(item => item.From));
+        var refused = await client.PutAsJsonAsync($"/api/plans/{planId}/blocks/1/swaps", new { swap = new[] { new { workoutId = workout, exerciseId = lift } } });
+        Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
+
+        Assert.True((await client.DeleteAsync($"/api/plan/tries/{lift}?answer=reps")).IsSuccessStatusCode);
+        Assert.Equal(offered, await Offered());
     }
 }
