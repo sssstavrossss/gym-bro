@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { projectDays, type PlanExercise, type PlanWorkout, type UpNext } from "../src/lib/plan";
+import { projectDays, upNext, type PlanExercise, type PlanWorkout, type UpNext } from "../src/lib/plan";
 import {
   clashesOf, daysWithout, fixOptions, legsNext, loadCaption, loadOptions, nameLoad, pairLine, readLine, replaces, sameDayTips, swapNext,
   templateClashes, templateLine, templateOf, tipLine, weekItems, weekly, weekShape, withChange, type SidePlan, type WeekChange,
@@ -45,7 +45,8 @@ describe("this week across plans", () => {
   });
 
   it("places them in the plan's turn", () => {
-    expect(weekItems([gym({ turnShift: 1 })], [], MON).map((item) => `${item.date} ${item.name}`)).toEqual([`${MON} Upper A`, `${WED} Lower A`]);
+    const turns = { order: ["lower", "upper"], lastPosition: 3, last: "lower", instead: {} };
+    expect(weekItems([gym({ position: 4, turns })], [], MON).map((item) => `${item.date} ${item.name}`)).toEqual([`${MON} Upper A`, `${WED} Lower A`]);
   });
 
   it("finds the other rules, each only between plans", () => {
@@ -99,12 +100,14 @@ describe("this week's fixes", () => {
     expect(week.swaps).toEqual({ 0: 1, 1: 0 });
     const days = projectDays({ workouts: [lowerA, upperA], weekdays: [0, 2] }, { position: 0 }, MON, false, 2, undefined, week);
     expect(days.map((day) => day.workout.name)).toEqual(["Upper A", "Lower A"]);
-    const next = { workout: lowerA, position: 0 } as UpNext;
-    const plan = { workouts: [lowerA, upperA] };
-    expect(swapNext(next, plan, week)?.workout.name).toBe("Upper A");
+    const plan = { workouts: [lowerA, upperA], weekdays: [0, 2], blockWeeks: 6, easeIn: false, lastPosition: null };
+    const next = upNext(plan)!;
+    // Upper A comes in Lower A's turn.
+    expect(swapNext(next, plan, week)).toMatchObject({ workout: { name: "Upper A" }, turnId: "lower" });
     expect(swapNext(next, plan, { moves: [], swaps: {} })).toBe(next);
-    // With the plan's turn one on, Upper A is at place 0 and Lower A at 1.
-    expect(swapNext({ ...next, workout: upperA }, { ...plan, turnShift: 1 }, week)?.workout.name).toBe("Lower A");
+    // Upper A done in it, then Lower A in Upper A's, though this week's swap is still there.
+    const second = upNext({ ...plan, lastPosition: 0, turns: { order: ["lower", "upper"], last: "lower", instead: { upper: "lower" } } })!;
+    expect(swapNext(second, plan, week)).toMatchObject({ position: 1, workout: { name: "Lower A" }, turnId: "upper" });
   });
 
   it("makes the legs lighter: a third fewer sets of them, the rest kept", () => {
@@ -168,7 +171,7 @@ describe("the usual week", () => {
 
   it("starts at the workout the plan's turn has there", () => {
     expect(usual(gym()).names).toEqual(["Lower A", "Upper A"]);
-    expect(usual(gym({ turnShift: 1 })).names).toEqual(["Upper A", "Lower A"]);
+    expect(usual(gym({ position: 4, turns: { order: ["lower", "upper"], lastPosition: 3, last: "lower", instead: {} } })).names).toEqual(["Upper A", "Lower A"]);
   });
 
   it("is next week as its coming days give it, by weekday", () => {

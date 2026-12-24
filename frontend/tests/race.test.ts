@@ -27,7 +27,9 @@ const lower = work("lower", "Lower A", [lift("squat", 4), lift("rdl", 3)]);
 const easyRun = work("easy", "Easy run", [], 60);
 const intervals = work("int", "Intervals", [{ exerciseId: "running", sets: 6, repMin: 1, repMax: 1, seconds: 180, restSeconds: 90, grow: 0 }], 45);
 const loadOf = (id: string) => (id === "lower" ? "legs" : id === "upper" ? "none" : "easy") as Load;
-const next = (workout: PlanWorkout, position = 0): UpNext => ({ workout, position, block: 1, week: 1, rir: 3, lighter: false, early: false, easing: false });
+const next = (workout: PlanWorkout, position = 0): UpNext => ({
+  workout, position, turnId: workout.id, turns: { order: [workout.id], lastPosition: null, last: null, instead: {} }, block: 1, week: 1, rir: 3, lighter: false, early: false, easing: false,
+});
 
 describe("Race day: a race's days", () => {
   it("lays out the taper, race week, the legs days, the day before and after, and the easy days", () => {
@@ -92,8 +94,9 @@ describe("Race day: a race's days", () => {
     expect(passedOut(plan, 1, "2027-03-01", "2027-03-05", windows, loadOf)).toBe(2);
     expect(passedOut(plan, 0, "2027-03-01", "2027-03-05", windows, loadOf)).toBe(0);
     expect(passedOut({ ...plan, kind: "cardio" }, 1, "2027-03-01", "2027-03-05", windows, loadOf)).toBe(1);
-    // With its turn one on, Lower A is at the even places.
-    expect(passedOut({ ...plan, turnShift: 1 }, 0, "2027-03-01", "2027-03-05", windows, loadOf)).toBe(1);
+    // Upper A was the last one done, at place 3: Lower A's turn is at 4.
+    const turns = { order: [upper.id, lower.id], lastPosition: 3, last: upper.id, instead: {} };
+    expect(passedOut(plan, 4, "2027-03-01", "2027-03-05", windows, loadOf, undefined, turns)).toBe(5);
   });
 
   it("keeps the left-out days marked in the coming days when asked, each still taking its place", () => {

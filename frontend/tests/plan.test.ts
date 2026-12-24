@@ -3,7 +3,6 @@ import blockCases from "../../shared/plan-blocks.cases.json";
 import turnCases from "../../shared/plan-turns.cases.json";
 import {
   blockAt,
-  carryOn,
   kindDays,
   kindGoal,
   PLAN_KINDS,
@@ -40,6 +39,7 @@ import {
   workoutLine,
   type Plan,
   type PlanWorkout,
+  type UpNext,
 } from "../src/lib/plan";
 
 const workout = (name: string, sets: number[], minutes = 50): PlanWorkout => ({
@@ -240,15 +240,50 @@ describe("up next", () => {
     expect(at.map(([place]) => blockAt(place as number, shape))).toEqual(at.map(([, block, week, early]) => ({ block, week, early })));
   });
 
-  // The API's PlanRecordRulesTests checks these too.
-  it.each(turnCases.cases)("carries the turn on: $about", ({ had, has, shift, next, lastGone, comes }) => {
-    const workouts = has.map((id) => ({ id, name: id, minutes: 45, exercises: [] }));
-    const after = carryOn({ workouts: had.map((id) => ({ id })), turnShift: shift }, next, workouts, lastGone);
-    expect(upNext({ ...plan, workouts, ...after })).toMatchObject({ position: next, workout: { id: comes } });
-  });
+  describe("whose turn it is", () => {
+    const week = [0, 1, 2, 3, 4, 5, 6];
+    const list = (ids: readonly string[]) => ids.map((id) => ({ id, name: id, minutes: 45, exercises: [] }));
+    /** "D for C" at this place: D, in C's turn. */
+    const place = (said: string, position: number) => {
+      const [workoutId, turnId] = said.split(" for ");
+      return { workoutId, position, ...(turnId ? { turnId } : {}) };
+    };
+    /** The next workouts, as Up next and the days after it list them. */
+    const coming = (next: UpNext, ids: readonly string[], count: number) => {
+      const days = projectDays({ workouts: list(ids), weekdays: week }, next, "2026-12-14", false, count).map((day) => day.workout.name);
+      expect(next.workout.name).toBe(days[0]);
+      return days;
+    };
 
-  it("starts the sequence again with none of its workouts left", () => {
-    expect(carryOn({ workouts: [{ id: "A" }, { id: "B" }], turnShift: 1 }, 5, [{ id: "C" }], false)).toEqual({ lastPosition: null, turnShift: 0 });
+    // The API's PlanTurnsTests checks the same cases.
+    it.each(turnCases.cases)("$about", ({ lists, done, comes }) => {
+      const has = lists[lists.length - 1];
+      // The order as the server keeps it, through every edit.
+      const order = lists.reduce<readonly string[]>((before, ids) => upNext({ ...plan, workouts: list(ids), turns: { order: before, last: null, instead: {} } })!.turns.order, []);
+      const given = { ...plan, workouts: list(has), turns: { order, last: null, instead: {} } };
+      const taken = done.map(place);
+      // The same whether the server has counted the workouts done, or the app still has them to send.
+      for (let sent = 0; sent <= done.length; sent++) {
+        const { lastPosition, ...turns } = upNext(given, taken.slice(0, sent))!.turns;
+        expect(coming(upNext({ ...given, lastPosition, turns }, taken.slice(sent))!, has, comes.length), `${sent} sent`).toEqual(comes);
+      }
+    });
+
+    it("counts a dropped workout done before the edit and still waiting to send", () => {
+      // A, B and C are in, D done offline; then an edit from another phone dropped D.
+      const dropped = { ...plan, workouts: list(["A", "B", "C"]), lastPosition: 2, turns: { order: ["A", "B", "C", "D"], last: "C", instead: {} } };
+      expect(upNext(dropped, [{ workoutId: "D", position: 3 }])).toMatchObject({ position: 4, workout: { id: "A" } });
+    });
+
+    it("starts the sequence again with none of its workouts left", () => {
+      const gone = { ...plan, workouts: list(["E", "F"]), lastPosition: 5, turns: { order: ["A", "B"], last: "B", instead: {} } };
+      expect(upNext(gone)).toMatchObject({ position: 0, workout: { id: "E" } });
+    });
+
+    it("takes turns by its places on a plan from an older server", () => {
+      const old = { ...plan, workouts: list(["A", "B", "C"]), lastPosition: 4 };
+      expect(coming(upNext(old)!, ["A", "B", "C"], 4)).toEqual(["C", "A", "B", "C"]);
+    });
   });
 
   it("carries on from the block and week it was in when the days a week change", () => {
@@ -263,12 +298,6 @@ describe("up next", () => {
     expect(upNext(again)).toMatchObject({ position: 0, block: 3, week: 1, rir: 4, easing: true });
     expect(upNext({ ...again, lastPosition: 23 })).toMatchObject({ block: 4, week: 1, rir: 3, easing: false });
     expect(upNext({ ...again, lighterPlaces: [8], lastPosition: 11 })).toMatchObject({ block: 4, week: 1 });
-  });
-
-  it("carries the turn on from the last workout done when the plan gained or lost one", () => {
-    // Four done, then the fourth dropped: the first one is next, not the second.
-    const dropped = { ...plan, workouts: workouts.slice(0, 3), turnShift: 2 };
-    expect([3, 4, 5, 6].map((lastPosition) => upNext({ ...dropped, lastPosition })!.workout.name)).toEqual(["Upper A", "Lower A", "Upper B", "Upper A"]);
   });
 
   it("offers a lighter week early when at least 2 lifts, and a third of them, dropped", () => {
@@ -325,7 +354,7 @@ describe("up next", () => {
 describe("the plan's calendar", () => {
   const workouts = ["Upper A", "Lower A", "Upper B", "Lower B"].map((name) => workout(name, [3]));
   // Monday, Tuesday, Thursday, Friday. 25 Nov 2026 is a Wednesday.
-  const plan = { workouts, weekdays: [0, 1, 3, 4] };
+  const plan = { workouts, weekdays: [0, 1, 3, 4], blockWeeks: 6, easeIn: false, lastPosition: null };
 
   it("reads a date's weekday from Monday", () => {
     expect(weekdayOf("2026-11-23")).toBe(0);
@@ -343,9 +372,19 @@ describe("the plan's calendar", () => {
     ]);
   });
 
-  it("lists the days to come in the plan's turn", () => {
-    const days = projectDays({ ...plan, turnShift: 3 }, { position: 5 }, "2026-11-25", false, 3);
-    expect(days.map((day) => day.workout.name)).toEqual(["Upper A", "Lower A", "Upper B"]);
+  it("puts a swapped place's partner there just this week, and the turns after as they were", () => {
+    const next = upNext({ ...plan, lastPosition: 1 })!;
+    const days = projectDays(plan, next, "2026-11-25", false, 5, undefined, { moves: [], swaps: { 2: 3, 3: 2 } });
+    expect(days.map((day) => [day.position, day.workout.name])).toEqual([[2, "Lower B"], [3, "Upper B"], [4, "Upper A"], [5, "Lower A"], [6, "Upper B"]]);
+  });
+
+  it("keeps the other half of a swap once the first is done, this week and after it", () => {
+    // Lower B was done in Upper B's turn: Upper B comes in Lower B's, with this week's swap still there or gone.
+    const next = upNext({ ...plan, lastPosition: 1 }, [{ workoutId: workouts[3].id, position: 2, turnId: workouts[2].id }])!;
+    for (const swaps of [{ 2: 3, 3: 2 }, {}]) {
+      const days = projectDays(plan, next, "2026-11-25", false, 4, undefined, { moves: [], swaps });
+      expect(days.map((day) => [day.position, day.workout.name])).toEqual([[3, "Upper B"], [4, "Upper A"], [5, "Lower A"], [6, "Upper B"]]);
+    }
   });
 
   it("starts today on a training day, and tomorrow once a plan workout is done today", () => {
