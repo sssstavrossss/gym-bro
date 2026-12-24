@@ -547,10 +547,11 @@ test("a lighter week undone in Up next is no longer being tried", async ({ page 
   await confirmTry(await whatToTry(page), "lighter");
 
   const row = await upNext(page);
-  await expect(row.locator("[data-next-stuck]")).toContainText("Bench Press: trying a lighter week");
+  await expect(row).toContainText("lighter week, early");
+  await expect(row.locator("[data-next-stuck]")).toHaveCount(0);
   await page.locator("[data-undo-lighter]").click();
-  await expect(page.locator("[data-undo-lighter]")).toHaveCount(0);
-  await expect(row).not.toContainText("trying a lighter week");
+  await expect(row).not.toContainText("lighter week, early");
+  await expect(row.locator("[data-next-stuck]")).toHaveText(/^\s*Bench Press down \d+% in \d+ weeks$/);
 });
 
 test("a lift going down starts lighter in the next workout", async ({ page }) => {

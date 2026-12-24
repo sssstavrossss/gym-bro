@@ -493,15 +493,15 @@ export async function ping(): Promise<void> {
 /**
  * A GET the app can show offline. Online, it asks the server and keeps the answer on the phone.
  * When the server can't be reached, it returns the last kept answer, or throws ServerUnreachable
- * when there is none.
+ * when there is none (or the kept one won't do: `orKept` false).
  */
-async function cachedJson<T>(path: string): Promise<T> {
+async function cachedJson<T>(path: string, orKept = true): Promise<T> {
   try {
     const body = await jsonOrThrow<T>(await request(path));
     void rememberAnswer(path, body);
     return body;
   } catch (error) {
-    if (!(error instanceof ServerUnreachable)) throw error;
+    if (!orKept || !(error instanceof ServerUnreachable)) throw error;
     const kept = await recallAnswer<T>(path);
     if (kept === null) throw error;
     return kept;
@@ -2040,10 +2040,10 @@ const plansOf = (body: PlansBody): Plans => ({
 
 /**
  * Every active plan, one per kind, Gym first (an older server sends only `plan`), this week's fixes to them (Plans
- * side by side) and the answers about stuck lifts. Kept for offline use.
+ * side by side) and the answers about stuck lifts. Kept for offline use; `orKept` false asks only the server.
  */
-export async function getPlans(): Promise<Plans> {
-  return plansOf(await cachedJson<PlansBody>("/api/plan"));
+export async function getPlans(orKept = true): Promise<Plans> {
+  return plansOf(await cachedJson<PlansBody>("/api/plan", orKept));
 }
 
 /** What can be tried for a stuck lift (docs/training.md → Stuck lifts). */
