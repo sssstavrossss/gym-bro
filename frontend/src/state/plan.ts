@@ -43,11 +43,12 @@ function changed(): void {
   kept = ++asked;
 }
 
-/** Takes the plans as a change left them. It may have ended what's tried for a lift, so that's asked for again. */
+/** Takes the plans as a change left them. It may have ended what's tried for a lift, or brought it back, so that's asked for again. */
 export function take(plans: Plan[]): void {
   changed();
   plan.plans = plans;
-  if (plan.tries.length) void loadPlan();
+  plan.state = "ready";
+  void loadPlan();
 }
 
 /** Puts a plan the server sent back in its place. */
@@ -154,7 +155,6 @@ export async function savePlan(answers: PlanAnswers, planId: string | null, star
     const before = plan.plans.length;
     const saved = markRaw(await putPlan(answers, deviceTimeZone(), planId, startOver));
     take(withSaved(plan.plans, saved, startOver ? planId : null));
-    plan.state = "ready";
     // One ended (started over, or taken over from): Past plans has it now.
     if (startOver || plan.plans.length < before + (planId ? 0 : 1)) void loadPastPlans();
     // The server keeps the answers as Your training, for the next plan.
@@ -178,7 +178,6 @@ export async function saveScratchPlan(body: ScratchPlanBody, planId: string | nu
     const before = plan.plans.length;
     const saved = markRaw(await putScratchPlan(body, deviceTimeZone(), planId));
     take(withSaved(plan.plans, saved));
-    plan.state = "ready";
     if (plan.plans.length < before + (planId ? 0 : 1)) void loadPastPlans();
     return null;
   } catch (error) {
@@ -329,7 +328,6 @@ export async function useAgain(id: string): Promise<string | null> {
   plan.saving = true;
   try {
     take(withSaved(plan.plans, markRaw(await postPlanAgain(id))));
-    plan.state = "ready";
     await loadPastPlans();
     return null;
   } catch (error) {
@@ -350,7 +348,6 @@ export async function startLibraryPlan(id: string, weekdays: number[]): Promise<
     const before = plan.plans.length;
     const saved = markRaw(await postLibraryPlan(id, weekdays));
     take(withSaved(plan.plans, saved));
-    plan.state = "ready";
     if (plan.plans.length < before + 1) void loadPastPlans();
     return { id: saved.id };
   } catch (error) {

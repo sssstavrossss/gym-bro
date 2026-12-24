@@ -326,7 +326,6 @@ export async function startImported(id: string, weekdays: number[]): Promise<{ i
     const before = plan.plans.length;
     const saved = markRaw(await postImportedStart(id, weekdays));
     take(withSaved(plan.plans, saved));
-    plan.state = "ready";
     if (plan.plans.length < before + 1) void loadPastPlans();
     void loadImported();
     return { id: saved.id };

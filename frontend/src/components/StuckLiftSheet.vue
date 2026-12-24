@@ -55,31 +55,38 @@ let latest = 0;
 /** Counts the times it's opened or closed: an answer that comes after is no longer this sheet's to show. */
 let opening = 0;
 
+/** Asks for the options. Ones already shown stay until the answer, and what's picked stays picked while it's still offered. */
 async function load() {
   const ticket = ++latest;
-  state.value = "loading";
+  if (state.value !== "ready") state.value = "loading";
   try {
     const answer = await getLiftTries(id.value, reading.value);
     if (ticket !== latest) return;
     planId.value = answer.planId;
     options.value = answer.options;
     lighterPlaces.value = answer.lighterPlaces;
-    pickedKind.value = (answer.options.find((option) => option.kind === tried.value?.kind) ?? answer.options[0])?.kind ?? null;
+    if (!answer.options.some((option) => option.kind === pickedKind.value)) {
+      pickedKind.value = (answer.options.find((option) => option.kind === tried.value?.kind) ?? answer.options[0])?.kind ?? null;
+      step.value = "choose";
+    }
     state.value = "ready";
   } catch (caught) {
-    if (ticket !== latest) return;
+    if (ticket !== latest || state.value === "ready") return;
     failure.value = caught instanceof ApiError ? caught.message : "What to try needs a connection.";
     state.value = "failed";
   }
 }
 
-watch([open, id], ([now]) => {
+watch([open, id, reading, () => plans.plans], ([now, lift], [was, before]) => {
+  // Still the same sheet: the plan the options were worked out from has changed, or how the lift is read.
+  if (now && was && lift === before) return void load();
   opening++;
-  if (!now) return;
   // An answer still on its way is about the last lift.
   latest++;
+  if (!now) return;
   state.value = "loading";
   step.value = "choose";
+  pickedKind.value = null;
   error.value = "";
   options.value = [];
   planId.value = null;
