@@ -390,13 +390,13 @@ public static class PlanRecord
     };
 
     /// <summary>
-    /// A lighter week starts at <paramref name="position"/>, and the history says so. One that hadn't begun makes way:
-    /// it didn't happen. Nothing changes at a place in, or before, one that has. Saved by the caller.
+    /// A lighter week starts at <paramref name="position"/>, and the history says so. Any that hadn't begun make way:
+    /// they didn't happen. Nothing changes at a place in, or before, one that has. Saved by the caller.
     /// </summary>
     public static async Task StartLighterAsync(
         AppDbContext db, TrainingPlan plan, int position, int? last, DateOnly on, DateTimeOffset now, CancellationToken cancellationToken, string? detail = null)
     {
-        if (plan.LastLighter > (last ?? -1))
+        while (plan.LastLighter > (last ?? -1))
         {
             await DropLighterAsync(db, plan, now, cancellationToken);
         }

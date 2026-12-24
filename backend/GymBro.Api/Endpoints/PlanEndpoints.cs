@@ -794,8 +794,17 @@ public static class PlanEndpoints
             var workouts = PlanWorkouts.Parse(plan.Workouts);
             if (PlanReturns.Restored(workouts, undo) is { } restored)
             {
-                // A lighter week asked for since belongs to the sequence that goes.
-                await UndoLighterAsync(db, plan, now, cancellationToken);
+                // Every lighter week asked for since belongs to the sequence that goes.
+                while (plan.LastLighter is not null)
+                {
+                    await UndoLighterAsync(db, plan, now, cancellationToken);
+                }
+
+                // So does a workout skipped since: like an extra, it's in no block.
+                var going = workouts.Select(item => (Guid?)item.Id).ToList();
+                await db.WorkoutSessions
+                    .Where(row => row.UserId == plan.UserId && row.PlanId == plan.Id && going.Contains(row.PlanWorkoutId))
+                    .ExecuteUpdateAsync(set => set.SetProperty(row => row.PlanBlock, (int?)null).SetProperty(row => row.PlanWeek, (int?)null), cancellationToken);
                 await LiftTryEndpoints.FollowAsync(db, plan, workouts, restored, cancellationToken);
                 plan.Workouts = PlanWorkouts.Serialize(restored);
                 plan.LighterPlaces = undo.LighterPlaces ?? [];

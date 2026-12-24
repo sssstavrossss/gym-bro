@@ -507,14 +507,10 @@ public static class BlockReviews
         }
 
         var data = await ReadAsync(db, plan, cancellationToken);
-        var over = AllFacts(plan, data, today).Where(facts => facts.Over).LastOrDefault();
+        // One left before its end for a new sequence has its review in Plan history; Up next doesn't ask for it.
+        var over = AllFacts(plan, data, today)
+            .LastOrDefault(facts => facts.Over && !(Restarted(plan, facts.Block) && facts.Done + facts.Skipped < facts.Planned));
         if (over is null || data.Answers.ContainsKey(over.Block) || over.To.AddDays(TrainingNumbers.Current.Review.OfferDays) < today)
-        {
-            return null;
-        }
-
-        // Left before its end for a new sequence: Plan history has its review, Up next doesn't ask for it.
-        if (Restarted(plan, over.Block) && over.Done + over.Skipped < over.Planned)
         {
             return null;
         }
