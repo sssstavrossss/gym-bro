@@ -193,12 +193,14 @@ public static class PlanWeeks
             var workout = shape.Workouts.FirstOrDefault(item => item.Id == row.WorkoutId) ?? WorkoutOf(plan, row.WorkoutId);
             return PlannedAt(workout, row.Position!.Value, row.Block, row.Week, shape);
         });
+        // The version may start after the last place of its own workouts: the plan dropped the one done there.
         var ids = content.Workouts.Select(item => item.Id).ToHashSet();
         var last = places.Count > 0
             ? places.Max(row => row.Position!.Value)
             : mine.Where(row => row.Date < start && row.Link != PlanLinks.Extra && row.Position is not null && row.WorkoutId is { } id && ids.Contains(id))
-                .Select(row => (int?)row.Position!.Value)
-                .Max() ?? fromPosition - 1;
+                .Select(row => row.Position!.Value)
+                .Append(fromPosition - 1)
+                .Max();
         for (var place = 1; place <= days.Count - taken.Count && content.Workouts.Count > 0; place++)
         {
             var position = last + place;
