@@ -63,13 +63,13 @@ const inClash = (key: string) => !!clash.value && (clash.value.a.key === key || 
 // the clash is in it, the days for the plan that gives way that avoid it, or why none do.
 const usual = computed(() => {
   if (!clash.value || !giver.value || !weekly(plans.value, plan.week, today.value)) return null;
-  const templates = plans.value.map((each) => templateOf(each));
+  const templates = plans.value.map((each) => templateOf(each, plan.week, today.value));
   if (!templateClashes(templates).length) return null;
-  const mine = templates.find((each) => each.id === giver.value)!;
-  const best = daysWithout(mine, templates.filter((each) => each.id !== mine.id));
+  const mine = plans.value.find((each) => each.id === giver.value)!;
+  const best = daysWithout(mine, templates.filter((each) => each.id !== mine.id), plan.week, today.value);
   const workouts = templates.reduce((sum, each) => sum + each.days.length, 0);
   const legs = templates.reduce((sum, each) => sum + each.loads.filter((load) => load === "legs").length, 0);
-  return { name: mine.name, now: daysText(mine.days), best: best.length ? daysText(best) : "", workouts, legs };
+  return { name: mine.name, now: daysText(mine.weekdays), best: best.length ? daysText(best) : "", workouts, legs };
 });
 function changeDays() {
   const id = giver.value;

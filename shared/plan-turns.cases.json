@@ -1,0 +1,16 @@
+{
+  "about": "Which workout comes next once an edit changed a plan's list of them (docs/training.md → Where the plan is). The server's PlanRecord.Turned and the app's carryOn (lib/plan.ts) both check these. `had` and `has` are the workouts before and after, `next` the place of the next one, `shift` the turn's shift before, `lastGone` when the one done last was dropped in an earlier edit, and `comes` the workout at `next` after.",
+  "cases": [
+    { "about": "Nothing done yet: the first of the new order", "had": ["A", "B"], "has": ["C", "B", "A"], "shift": 0, "next": 0, "lastGone": false, "comes": "C" },
+    { "about": "The same workouts carry on", "had": ["A", "B", "C"], "has": ["A", "B", "C"], "shift": 0, "next": 5, "lastGone": false, "comes": "C" },
+    { "about": "The same workouts keep a turn that moved before", "had": ["A", "B", "C"], "has": ["A", "B", "C"], "shift": 1, "next": 4, "lastGone": false, "comes": "C" },
+    { "about": "The last one dropped after a whole round: the first again", "had": ["A", "B", "C", "D"], "has": ["A", "B", "C"], "shift": 0, "next": 4, "lastGone": false, "comes": "A" },
+    { "about": "One added at the end, the last one done just before", "had": ["A", "B", "C"], "has": ["A", "B", "C", "D"], "shift": 0, "next": 3, "lastGone": false, "comes": "D" },
+    { "about": "One added earlier in the order doesn't come again", "had": ["A", "B", "C"], "has": ["D", "A", "B", "C"], "shift": 0, "next": 5, "lastGone": false, "comes": "C" },
+    { "about": "Moved about: the one after the last one done, in the new order", "had": ["A", "B", "C"], "has": ["B", "A", "C"], "shift": 0, "next": 5, "lastGone": false, "comes": "A" },
+    { "about": "The next one dropped: the one after the last one done", "had": ["A", "B", "C", "D"], "has": ["A", "B", "D"], "shift": 0, "next": 6, "lastGone": false, "comes": "D" },
+    { "about": "The one done last dropped: what was next stays next", "had": ["A", "B", "C", "D"], "has": ["A", "C", "D"], "shift": 0, "next": 6, "lastGone": false, "comes": "C" },
+    { "about": "The one done last and the next one dropped: the first after them that's left", "had": ["A", "B", "C", "D"], "has": ["A", "D"], "shift": 0, "next": 6, "lastGone": false, "comes": "D" },
+    { "about": "The one done last dropped in an earlier edit: what was next stays next", "had": ["A", "C", "D"], "has": ["A", "D", "C"], "shift": 1, "next": 6, "lastGone": true, "comes": "C" }
+  ]
+}

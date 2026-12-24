@@ -60,14 +60,14 @@ public sealed record TryExercise(
     string ExerciseId, int Sets, int? RepMin, int? RepMax, int RestSeconds,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int Grow = 0);
 
-/// <summary>What an option does to one workout. <paramref name="Day"/> is its weekday this plan week, 0 Monday.</summary>
-public sealed record TryWorkout(Guid WorkoutId, string Name, int? Day, TryExercise From, TryExercise To, int MinutesFrom, int MinutesTo);
+/// <summary>What an option does to one workout. The app says which day it comes on, from the coming days on Train.</summary>
+public sealed record TryWorkout(Guid WorkoutId, string Name, TryExercise From, TryExercise To, int MinutesFrom, int MinutesTo);
 
 /// <summary>
 /// Another exercise the option moves, as priorities worked out again over the change can: null <paramref name="From"/>
 /// when it comes in, null <paramref name="To"/> when it goes.
 /// </summary>
-public sealed record TryOther(string Name, int? Day, TryExercise? From, TryExercise? To);
+public sealed record TryOther(Guid WorkoutId, string Name, TryExercise? From, TryExercise? To);
 
 public sealed record TryKg(decimal From, decimal To);
 
@@ -381,7 +381,7 @@ public static class LiftTries
                 continue;
             }
 
-            views.Add(new TryWorkout(workout.Id, workout.Name, DayOf(plan, workout.Id), View(was), View(now), workout.Minutes, after.Minutes));
+            views.Add(new TryWorkout(workout.Id, workout.Name, View(was), View(now), workout.Minutes, after.Minutes));
             changes.Add(Running(plan).FirstOrDefault(change => change.WorkoutId == workout.Id) is { } other
                 ? other with { Was = was, After = now }
                 : new TryChange(workout.Id, was, now, workout.Edited, Growth.Strip([workout], plan.Plan.Minutes)[0].Minutes, ByHand(workout)));
@@ -410,7 +410,7 @@ public static class LiftTries
                     var (was, now) = (before[id].ElementAtOrDefault(at), after[id].ElementAtOrDefault(at));
                     if (was != now)
                     {
-                        others.Add(new TryOther(workout.Name, DayOf(plan, workout.Id), was, now));
+                        others.Add(new TryOther(workout.Id, workout.Name, was, now));
                     }
                 }
             }
@@ -649,22 +649,6 @@ public static class LiftTries
         var at = PlanRecord.BlockAt(plan.Plan, plan.NextPosition);
         var light = at.Early || (plan.Plan.LighterWeek && at.Week >= plan.Plan.BlockWeeks);
         return BlockReview.WeekRir(light ? 1 : at.Week, plan.Plan.BlockWeeks, plan.Plan.EaseIn && at.Block == plan.Plan.BlocksBefore + 1 && !light, plan.Plan.LighterWeek);
-    }
-
-    /// <summary>The weekday the workout falls on in the plan week the next one is in, or null.</summary>
-    private static int? DayOf(TryPlan plan, Guid workoutId)
-    {
-        var days = plan.Plan.Weekdays.Distinct().Order().ToList();
-        var start = plan.NextPosition / Math.Max(1, days.Count) * days.Count;
-        for (var at = 0; at < days.Count; at++)
-        {
-            if (PlanRecord.WorkoutAt(plan.Workouts, start + at, plan.Plan.TurnShift).Id == workoutId)
-            {
-                return days[at];
-            }
-        }
-
-        return null;
     }
 
     /// <summary>The heaviest weight among the sets, or null.</summary>

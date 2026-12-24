@@ -157,25 +157,37 @@ describe("Fix", () => {
 });
 
 describe("the usual week", () => {
-  const templates = () => [templateOf(gym()), templateOf(run())];
+  const usual = (plan: SidePlan) => templateOf(plan, [], MON);
+  const templates = () => [usual(gym()), usual(run())];
 
   it("finds clashes in it, Sunday into Monday too", () => {
     expect(templateClashes(templates()).map(templateLine)).toEqual(["Mon Lower A → Tue Long run"]);
-    const wrap = templateClashes([templateOf(gym({ weekdays: [6], workouts: [lowerA] })), templateOf(run({ weekdays: [0], workouts: [longRun] }))]);
+    const wrap = templateClashes([usual(gym({ weekdays: [6], workouts: [lowerA] })), usual(run({ weekdays: [0], workouts: [longRun] }))]);
     expect(wrap.map(templateLine)).toEqual(["Sun Lower A → Mon Long run"]);
   });
 
   it("starts at the workout the plan's turn has there", () => {
-    expect(templateOf(gym()).names).toEqual(["Lower A", "Upper A"]);
-    expect(templateOf(gym({ turnShift: 1 })).names).toEqual(["Upper A", "Lower A"]);
+    expect(usual(gym()).names).toEqual(["Lower A", "Upper A"]);
+    expect(usual(gym({ turnShift: 1 })).names).toEqual(["Upper A", "Lower A"]);
+  });
+
+  it("is next week as its coming days give it, by weekday", () => {
+    const names = (plan: SidePlan, today: string, changes: WeekChange[] = []) => templateOf(plan, changes, today).names;
+    // Monday missed: Lower A comes on Wednesday and Upper A next Monday.
+    expect(names(gym(), TUE)).toEqual(["Upper A", "Lower A"]);
+    // Done today, the next one is on Wednesday.
+    expect(names(gym({ position: 1, doneToday: true }), MON)).toEqual(["Lower A", "Upper A"]);
+    // A swap is only for this week.
+    expect(names(gym(), MON, [change({ kind: "swap", position: 0, other: 1 })])).toEqual(["Lower A", "Upper A"]);
+    // Away until next Tuesday: Lower A waits for that Wednesday, and Upper A has the Mondays.
+    expect(templateOf(gym({ skip: (date) => date <= "2026-12-22" }), [], MON)).toMatchObject({ days: [0, 2], names: ["Upper A", "Lower A"], loads: ["none", "legs"] });
   });
 
   it("finds as many days with no clash, moving the fewest", () => {
-    const [mine, theirs] = [templates()[1], templates()[0]];
-    expect(daysWithout(mine, [theirs])).toEqual([2, 3]);
+    expect(daysWithout(run(), [usual(gym())], [], MON)).toEqual([2, 3]);
     // Seven days of legs and key runs: no days do it.
-    const full = templateOf(gym({ weekdays: [0, 1, 2, 3, 4, 5, 6], workouts: [lowerA] }));
-    expect(daysWithout(mine, [full])).toEqual([]);
+    const full = usual(gym({ weekdays: [0, 1, 2, 3, 4, 5, 6], workouts: [lowerA] }));
+    expect(daysWithout(run(), [full], [], MON)).toEqual([]);
   });
 
   it("repeats only when each plan's days take whole rounds and nothing moved this week", () => {

@@ -679,6 +679,26 @@ export const workoutAt = <T>(plan: { workouts: readonly T[]; turnShift?: number 
   plan.workouts[(position + (plan.turnShift ?? 0)) % plan.workouts.length];
 
 /**
+ * Where a plan's sequence goes on once an edit gives it the workouts `has`, its next one at `next` (server
+ * `PlanRecord.CarryOnAsync` and `Turned`). The one after the workout done last comes next, in the new order. With that
+ * one gone, now or in an edit before this one (`lastGone`), the turn stays as it was, past the workouts that are gone
+ * too. With none of its workouts left it starts again.
+ */
+export function carryOn(
+  plan: { workouts: readonly { id: string }[]; turnShift?: number },
+  next: number,
+  has: readonly { id: string }[],
+  lastGone: boolean,
+): { lastPosition: number | null; turnShift: number } {
+  const now = (position: number) => has.findIndex((item) => item.id === workoutAt(plan, position).id);
+  const turn = plan.workouts.map((_, at) => now(next + at)).find((at) => at >= 0);
+  if (!next || turn === undefined) return { lastPosition: null, turnShift: 0 };
+  const last = lastGone ? -1 : now(next - 1);
+  const at = last >= 0 ? last + 1 : turn;
+  return { lastPosition: next - 1, turnShift: (((at - next) % has.length) + has.length) % has.length };
+}
+
+/**
  * The next workout: the one after the latest done or skipped, counting the finished ones still waiting to
  * send. A week of the block is as many plan workouts as days a week, so a missed day doesn't move it on.
  * With the lighter week off, the block's last week works like the others; Go lighter puts one in early.

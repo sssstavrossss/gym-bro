@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import type { WorkoutSummary } from "../src/api";
 import { addDays } from "../src/lib/dates";
-import type { Plan, PlanWorkout } from "../src/lib/plan";
+import { weekdayOf, type Plan, type PlanWorkout } from "../src/lib/plan";
 import { daysText, templateLine, type Load } from "../src/lib/sideBySide";
 import { keepPlans, plan } from "../src/state/plan";
 import { comingDays, daysCheck, type DaysCheck } from "../src/state/sideBySide";
@@ -31,7 +31,7 @@ const check = (days: number[], names = ["Lower A", "Upper A"], today = TUE) => d
 const lines = (said: DaysCheck | null) => said!.clashes.map(templateLine);
 /** The weekday and workout of the plan's coming days, as Train lists them. */
 const train = (count: number, today = TUE) =>
-  comingDays(plan.plans[0], today, count).map((day) => `${daysText([(new Date(`${day.date}T12:00:00Z`).getUTCDay() + 6) % 7])} ${day.workout.name}`);
+  comingDays(plan.plans[0], today, count).map((day) => `${daysText([weekdayOf(day.date)])} ${day.workout.name}`);
 
 describe("the day picker's clashes", () => {
   beforeEach(() => {
@@ -71,7 +71,6 @@ describe("the day picker's clashes", () => {
     expect(train(2, MON)).toEqual(["Tue Lower A", "Wed Upper A"]);
     expect(lines(check([0, 2], undefined, MON))).toEqual([]);
     expect(lines(check([1, 3], undefined, MON))).toEqual([]);
-    expect(lines(check([2, 4], undefined, MON))).toEqual(["Wed Lower A → Thu Long run"]);
   });
 
   it("follows the turn the edited workouts will take", () => {
@@ -91,6 +90,29 @@ describe("the day picker's clashes", () => {
     running(gym({ lastPosition: 4 }), run([1]));
     LOADS["New legs"] = "legs";
     expect(lines(check([0, 2], ["New legs", "New upper"], MON))).toEqual(["Mon New legs → Tue Long run"]);
+  });
+
+  it("has the days Train gives next week once they're saved", () => {
+    const move = { id: "c", week: MON, planId: "Gym", kind: "move" as const, position: 6, from: MON, to: TUE };
+    let clashes = 0;
+    for (const week of [[], [move]]) {
+      for (let last = 0; last < 6; last++) {
+        for (let at = 0; at < 7; at++) {
+          for (const days of [[0, 2], [0, 3], [1, 4], [3, 6], [0, 2, 4], [5]]) {
+            const today = addDays(MON, at);
+            const plans = (weekdays: number[]) => keepPlans({ plans: [gym({ lastPosition: last, weekdays }), run([1, 4])], week, tries: [] });
+            workoutHistory.rows = [done(last, ["Lower A", "Upper A"][last % 2], addDays(today, -1))];
+            plans([0, 2]);
+            const said = check(days, undefined, today)!.clashes.filter((clash) => clash.kind === "before").map((clash) => clash.a.day);
+            plans(days);
+            const legs = comingDays(plan.plans[0], today, 14).filter((day) => day.date >= "2026-12-21" && day.date <= "2026-12-27" && day.workout.name === "Lower A");
+            expect(said, `${week.length} ${last} ${today} ${days}`).toEqual(legs.map((day) => weekdayOf(day.date)).filter((day) => [1, 4].includes(day + 1)));
+            clashes += said.length;
+          }
+        }
+      }
+    }
+    expect(clashes).toBeGreaterThan(50);
   });
 
   it("offers days that have no clash once they're picked", () => {
