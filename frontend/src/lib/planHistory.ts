@@ -305,6 +305,8 @@ export function historyRows(
       rows.push({ ...base, icon: "swap", title: swapped.length ? "Accessories swapped" : "Swaps undone", line: swapped.join(" · ") || "Back to how it was", rank: 1 });
     } else if (version.reason === "return") rows.push({ ...base, icon: "undo", title: "Back after a break", line: line || "The block started again", rank: 1 });
     else if (version.reason === "undo") rows.push({ ...base, icon: "undo", title: "Change undone", line: line || "Back to how it was", rank: 1 });
+    else if (version.reason === "try") rows.push({ ...base, icon: "edit", title: "Trying something for a lift", line: line || "Its workouts changed", rank: 1 });
+    else if (version.reason === "tryBack") rows.push({ ...base, icon: "undo", title: "A try taken back", line: line || "Back to how it was", rank: 1 });
     else rows.push({ ...base, icon: "user", title: "You changed the plan", line: line || "Its workouts were made again", rank: 1 });
   });
 

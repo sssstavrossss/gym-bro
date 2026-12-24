@@ -99,6 +99,21 @@ describe("historyRows", () => {
     expect(rows[0]).toMatchObject({ version: 1, used: "No workouts with it yet", line: "Muscle · Upper / Lower · 4 days · 45 min", date: "2 Nov" });
   });
 
+  it("says when a try for a stuck lift went in, and when it came out", () => {
+    const more = content({ workouts: [{ ...workout("ua", "Upper A", ["bench", "row"]), exercises: [{ ...ex("bench"), sets: 4 }, ex("row")] }, workout("la", "Lower A", ["squat", "rdl"])] });
+    const rows = historyRows(history({
+      versions: [
+        { number: 1, fromDate: "2026-11-02", fromPosition: 0, reason: "started", workoutId: null, content: content() },
+        { number: 2, fromDate: "2026-12-13", fromPosition: 24, reason: "try", workoutId: null, content: more },
+        { number: 3, fromDate: "2026-12-14", fromPosition: 24, reason: "tryBack", workoutId: null, content: content() },
+      ],
+    }), { nameOf });
+    expect(rows.slice(0, 2).map((row) => [row.icon, row.title, row.line])).toEqual([
+      ["undo", "A try taken back", "Upper A changed"],
+      ["edit", "Trying something for a lift", "Upper A changed"],
+    ]);
+  });
+
   it("shows a block's accessory swaps, and their undo", () => {
     const swapped = content({ workouts: [workout("ua", "Upper A", ["bench", "row"]), { ...workout("la", "Lower A", ["squat", "split"]), exercises: [ex("squat"), { ...ex("split"), origin: "curl", swappedFrom: "curl" }] }] });
     const rows = historyRows(history({
