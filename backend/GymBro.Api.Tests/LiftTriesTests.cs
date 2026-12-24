@@ -97,6 +97,15 @@ public sealed class LiftTriesRulesTests
     }
 
     [Fact]
+    public void A_tries_days_are_the_ones_its_workouts_take_in_turn()
+    {
+        var plan = BenchTwice();
+        plan.Plan.TurnShift = 1;
+
+        Assert.Equal([("A", 3), ("B", 0)], Option(plan, TryKinds.Sets)!.Option.Changes.Select(item => (item.Name, item.Day!.Value)));
+    }
+
+    [Fact]
     public void Another_set_never_takes_the_muscle_past_the_aim_and_stops_at_five_a_workout()
     {
         // 13 chest sets a week: one more fits, a second doesn't.

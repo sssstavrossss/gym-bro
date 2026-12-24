@@ -162,7 +162,8 @@ public sealed record PlanContent(
     IReadOnlyList<PlanWorkout> Workouts,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<string>? Priorities = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int BlocksBefore = 0,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<PastDays>? PastDays = null)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<PastDays>? PastDays = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int TurnShift = 0)
 {
     public const int CurrentFormat = 1;
 }
@@ -217,7 +218,8 @@ public static class PlanRecord
         // Balanced writes nothing, so a version from before priorities reads the same.
         plan.Priorities is { Length: > 0 } ? plan.Priorities : null,
         plan.BlocksBefore,
-        plan.PastDays is { Count: > 0 } ? plan.PastDays : null);
+        plan.PastDays is { Count: > 0 } ? plan.PastDays : null,
+        plan.TurnShift);
 
     public static string Serialize(PlanContent content) => JsonSerializer.Serialize(content, Options);
 
@@ -329,10 +331,34 @@ public static class PlanRecord
         return before == now ? [.. kept] : [.. kept, new PastDays(next, before)];
     }
 
+    /// <summary>The workout at <paramref name="position"/> of the sequence: the plan's take turns (the app's <c>workoutAt</c>).</summary>
+    public static PlanWorkout WorkoutAt(IReadOnlyList<PlanWorkout> workouts, int position, int turnShift) =>
+        workouts[(position + turnShift) % workouts.Count];
+
     /// <summary>
-    /// After an edit gave the plan its days and workouts: the sequence carries on, its weeks so far as long as they were,
-    /// or starts again when none of the workouts it <paramref name="had"/> is left. Call before the version is saved.
-    /// Returns the next place.
+    /// The turn's shift once the plan goes from the workouts it <paramref name="had"/> to the ones it <paramref name="has"/>,
+    /// its next one at <paramref name="next"/>. The one after the workout done last comes next, in the new order. With
+    /// that one gone, now or in an edit before this one (<paramref name="lastGone"/>), the turn stays as it was, past the
+    /// workouts that are gone too.
+    /// </summary>
+    private static int Turned(int shift, int next, IReadOnlyList<PlanWorkout> had, IReadOnlyList<PlanWorkout> has, bool lastGone)
+    {
+        if (next == 0)
+        {
+            return 0;
+        }
+
+        var now = has.Select(item => item.Id).ToList();
+        int Now(int position) => now.IndexOf(WorkoutAt(had, position, shift).Id);
+        var last = lastGone ? -1 : Now(next - 1);
+        var at = last >= 0 ? last + 1 : Enumerable.Range(next, had.Count).Select(Now).FirstOrDefault(place => place >= 0);
+        return (((at - next) % has.Count) + has.Count) % has.Count;
+    }
+
+    /// <summary>
+    /// After an edit gave the plan its days and workouts: the sequence carries on, its weeks so far as long as they were
+    /// and its workouts in turn from the one done last, or starts again when none of the workouts it
+    /// <paramref name="had"/> is left. Call before the version is saved. Returns the next place.
     /// </summary>
     public static async Task<int> CarryOnAsync(AppDbContext db, TrainingPlan plan, IReadOnlyList<PlanWorkout> had, int daysWere, CancellationToken cancellationToken)
     {
@@ -345,13 +371,17 @@ public static class PlanRecord
 
         var next = await NextPositionAsync(db, plan, cancellationToken);
         plan.PastDays = Changed(plan.PastDays, next, daysWere, plan.Weekdays.Length);
+        var ids = had.Select(item => (Guid?)item.Id).ToList();
+        var lastGone = !await db.WorkoutSessions.AnyAsync(
+            row => row.UserId == plan.UserId && row.SequencePosition == next - 1 && ids.Contains(row.PlanWorkoutId), cancellationToken);
+        plan.TurnShift = Turned(plan.TurnShift, next, had, PlanWorkouts.Parse(plan.Workouts), lastGone);
         return next;
     }
 
     /// <summary>
     /// The plan's sequence starts again (Start the block again, a new split), with its workouts' new ids: no lighter
-    /// week taken early or days changed, and its first block numbered on from the last one with a workout. Call before
-    /// the version is saved.
+    /// week taken early, days changed or turn moved, and its first block numbered on from the last one with a workout.
+    /// Call before the version is saved.
     /// </summary>
     public static async Task RestartAsync(AppDbContext db, TrainingPlan plan, CancellationToken cancellationToken)
     {
@@ -361,6 +391,7 @@ public static class PlanRecord
         plan.BlocksBefore = Math.Max(plan.BlocksBefore, reached ?? 0);
         plan.LighterPlaces = [];
         plan.PastDays = [];
+        plan.TurnShift = 0;
     }
 
     /// <summary>

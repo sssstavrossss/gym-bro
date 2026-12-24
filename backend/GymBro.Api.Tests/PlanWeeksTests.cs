@@ -186,6 +186,17 @@ public sealed class PlanWeeksTests
     }
 
     [Fact]
+    public void The_days_left_plan_the_workouts_whose_turn_they_are()
+    {
+        // Four done, then three days a week: A is at place 4, so B and C are the ones left.
+        PlanWorkout[] workouts = [Workout("A", 55, Lift("a", 12)), Workout("B", 55, Lift("b")), Workout("C", 55, Lift("c"))];
+        var plan = GymPlan() with { Current = Content([0, 2, 4], workouts) with { PastDays = [new(4, 4)], TurnShift = 2 } };
+        var done = new PlanWeekSession(plan.Id, Monday, WorkoutStatuses.Done, null, workouts[0].Id, 4, 1, 2, null, 12, 3300);
+
+        Assert.Equal(18, PlanWeeks.Line(plan, Monday, [done], Monday, Numbers)!.Planned);
+    }
+
+    [Fact]
     public void Weeks_list_the_main_plan_first_then_by_kind()
     {
         var mobility = new PlanWeekPlan(Guid.NewGuid(), PlanKinds.Mobility, false, Monday, null, Content([0, 2, 4], [Workout("Hips", 15)], PlanLogs.Session, split: Splits.Custom));

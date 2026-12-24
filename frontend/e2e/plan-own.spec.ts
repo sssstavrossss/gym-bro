@@ -85,3 +85,34 @@ test("Build your own: empty workouts in turn, fill and rename one, and fewer day
   await expect(card.locator("[data-plan-workout]").first()).toHaveAttribute("data-plan-workout", "Push day");
   await expect(card.locator("[data-plan-workout]").nth(1)).toHaveAttribute("data-plan-workout", "Workout B");
 });
+
+test("Dropping the workout done last brings the first one next", async ({ page }) => {
+  await page.goto("/");
+  const oid = await setup(page);
+  const saved = await page.request.put("/api/plan", {
+    headers: headers(oid),
+    data: { goal: "muscle", weekdays: [0, 2, 4], minutes: 60, experience: "some", equipment: ["gym"], goEasy: [], split: "custom", timeZone: "UTC" },
+  });
+  expect(saved.ok(), await saved.text()).toBeTruthy();
+  const { workouts } = await saved.json() as { workouts: { id: string; name: string }[] };
+  const day = new Date(Date.now() - 2 * 86_400_000).toISOString().slice(0, 10);
+  for (const [position, workout] of workouts.entries()) {
+    const done = await page.request.put(`/api/workouts/${crypto.randomUUID()}`, {
+      headers: headers(oid),
+      data: { date: day, timeZone: "UTC", name: workout.name, status: "done", planWorkoutId: workout.id, sequencePosition: position },
+    });
+    expect(done.ok(), await done.text()).toBeTruthy();
+  }
+
+  await page.goto("/train");
+  const next = page.locator("[data-up-next]");
+  await expect(next).toContainText("Workout A");
+  await openPlanView(page);
+  await editPlan(page);
+  const sheet = page.getByRole("dialog", { name: "Edit plan" });
+  await settled(sheet);
+  await sheet.getByRole("button", { name: "Friday" }).click();
+  await sheet.locator("[data-plan-save]").click();
+  await expect(page.locator("[data-plan-workout]")).toHaveCount(2);
+  await expect(next).toContainText("Workout A");
+});

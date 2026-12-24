@@ -29,6 +29,7 @@ public sealed record PlanView(
     IReadOnlyList<int> LighterPlaces,
     int BlocksBefore,
     IReadOnlyList<PastDays> PastDays,
+    int TurnShift,
     LiftTrend Lifts,
     string Kind,
     string Log,
@@ -809,6 +810,7 @@ public static class PlanEndpoints
                 plan.Workouts = PlanWorkouts.Serialize(restored);
                 plan.LighterPlaces = undo.LighterPlaces ?? [];
                 plan.BlocksBefore = undo.BlocksBefore;
+                plan.TurnShift = undo.TurnShift;
                 plan.PastDays = PlanRecord.Changed(
                     undo.PastDays ?? [], await NextPositionAsync(db, plan, cancellationToken), undo.Days ?? plan.Weekdays.Length, plan.Weekdays.Length);
                 await BlockReviews.ForgetRunningAsync(db, plan, today, cancellationToken);
@@ -1367,6 +1369,7 @@ public static class PlanEndpoints
         plan.LighterPlaces,
         plan.BlocksBefore,
         plan.PastDays,
+        plan.TurnShift,
         lifts,
         plan.Kind,
         plan.Log,

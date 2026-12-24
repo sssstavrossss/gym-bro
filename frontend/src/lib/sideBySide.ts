@@ -2,7 +2,7 @@
 // plans (heavy legs, a key run, easy or neither) and keeps the main plan and this week's fixes; here the app finds the
 // clashes between plans across this week, words them, and works out what Fix offers. Nothing changes by itself.
 import { addDays, diffDays } from "./dates";
-import { WEEKDAYS, projectDays, weekdayOf, weekSets, type PlannedDay, type PlanWorkout, type UpNext } from "./plan";
+import { WEEKDAYS, projectDays, weekdayOf, weekSets, workoutAt, type Plan, type PlannedDay, type PlanWorkout, type UpNext } from "./plan";
 import { estimateMinutes } from "./planEdit";
 import { listed } from "./priorities";
 import { NUMBERS, weekStart, type TrainingNumbers } from "./trainingNumbers";
@@ -114,10 +114,10 @@ export function weekShape(
 }
 
 /** The next workout with this week's swap: at a swapped place, the partner's workout. */
-export function swapNext<T extends UpNext>(next: T | null, workouts: readonly PlanWorkout[], shape: PlanWeekShape): T | null {
+export function swapNext<T extends UpNext>(next: T | null, plan: Pick<Plan, "workouts" | "turnShift">, shape: PlanWeekShape): T | null {
   const to = next ? shape.swaps[next.position] : undefined;
-  if (!next || to == null || !workouts.length) return next;
-  return { ...next, workout: workouts[to % workouts.length] };
+  if (!next || to == null || !plan.workouts.length) return next;
+  return { ...next, workout: workoutAt(plan, to) };
 }
 
 /**
@@ -200,6 +200,8 @@ export interface SidePlan {
   kind: string;
   weekdays: readonly number[];
   workouts: readonly PlanWorkout[];
+  /** Where its turn is in them (lib/plan.ts `workoutAt`). */
+  turnShift?: number;
   loads: Readonly<Record<string, WorkoutLoad>>;
   /** Its next place in the sequence. */
   position: number;
@@ -497,14 +499,13 @@ export interface TemplatePlan {
 }
 
 export function templateOf(
-  plan: Pick<SidePlan, "id" | "name" | "kind" | "weekdays" | "workouts" | "loads" | "position">,
+  plan: Pick<SidePlan, "id" | "name" | "kind" | "weekdays" | "workouts" | "turnShift" | "loads" | "position">,
   days: readonly number[] = plan.weekdays,
 ): TemplatePlan {
-  const n = plan.workouts.length;
   const perWeek = Math.max(1, plan.weekdays.length);
-  const start = n ? (Math.floor(plan.position / perWeek) * perWeek) % n : 0;
+  const start = Math.floor(plan.position / perWeek) * perWeek;
   const sorted = [...new Set(days)].sort((a, b) => a - b);
-  const workouts = sorted.map((_, at) => plan.workouts[(start + at) % Math.max(1, n)]).filter(Boolean);
+  const workouts = sorted.map((_, at) => workoutAt(plan, start + at)).filter(Boolean);
   return {
     id: plan.id, name: plan.name, kind: plan.kind, days: sorted.slice(0, workouts.length),
     loads: workouts.map((item) => plan.loads[item.id]?.load ?? "none"), names: workouts.map((item) => item.name),

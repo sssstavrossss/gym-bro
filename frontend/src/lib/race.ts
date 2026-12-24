@@ -5,7 +5,7 @@
 // and the day after rest, then every plan goes on from where it is.
 import { addDays, diffDays } from "./dates";
 import type { LifeEntry } from "./life";
-import { blockAt, conditioning, weekdayOf, weekRir, weekSets, WEEKDAYS, type BlockShape, type PlannedDay, type PlanExercise, type PlanWorkout, type UpNext } from "./plan";
+import { blockAt, conditioning, weekdayOf, weekRir, weekSets, WEEKDAYS, workoutAt, type BlockShape, type PlannedDay, type PlanExercise, type PlanWorkout, type UpNext } from "./plan";
 import { estimateMinutes } from "./planEdit";
 import { endsWithRace, frac, isRunName, runWords, type RunTarget, type RunWeeks } from "./runWeeks";
 import type { Load } from "./sideBySide";
@@ -149,7 +149,7 @@ export function raceSkip(windows: readonly RaceWindow[], kind: string, loadOf: (
  * other days missed, don't.
  */
 export function passedOut(
-  plan: { kind: string; weekdays: readonly number[]; workouts: readonly PlanWorkout[] },
+  plan: { kind: string; weekdays: readonly number[]; workouts: readonly PlanWorkout[]; turnShift?: number },
   position: number,
   from: string,
   today: string,
@@ -163,7 +163,7 @@ export function passedOut(
   let day = from > first ? from : first;
   for (let guard = 0; day < today && guard < 400; guard++, day = addDays(day, 1)) {
     if (!plan.weekdays.includes(weekdayOf(day)) || waits(day) || raceWaits(windows, day, plan.kind)) continue;
-    const workout = plan.workouts[at % plan.workouts.length];
+    const workout = workoutAt(plan, at);
     if (!runsFor(plan.kind, workout) && loadOf(workout.id) === "legs" && legsOut(windows, day)) at++;
   }
   return at;
