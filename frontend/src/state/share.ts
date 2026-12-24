@@ -107,7 +107,6 @@ export async function startSharedPlan(token: string, weekdays: number[], name: s
     const before = plan.plans.length;
     const saved = markRaw(await postSharedPlan(token, weekdays, name));
     take(withSaved(plan.plans, saved));
-    plan.state = "ready";
     if (plan.plans.length < before + 1) void loadPastPlans();
     if (shared.token === token && shared.plan) shared.plan = markRaw({ ...shared.plan, started: { planId: saved.id, on: saved.startDate } });
     return { id: saved.id };
