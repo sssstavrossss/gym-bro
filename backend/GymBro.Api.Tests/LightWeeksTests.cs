@@ -4,6 +4,190 @@ using GymBro.Api.Training;
 
 namespace GymBro.Api.Tests;
 
+/// <summary>Which days were light on purpose (docs/training.md → How the Strength line is worked out → Light weeks).</summary>
+public sealed class LightWeeksTests
+{
+    private static readonly TrainingNumbers Numbers = TrainingNumbers.Current;
+
+    private static readonly DateOnly Monday = new(2026, 1, 5);
+
+    private static DateOnly On(int week, int weekday = 0) => Monday.AddDays(week * 7 + weekday);
+
+    /// <summary>
+    /// Lifts a, b, c… on the Monday and Thursday of each week, up 0.4% a week. <paramref name="shares"/> is what a week
+    /// lifts of that: 1 a normal week, 0 a week off.
+    /// </summary>
+    private static IReadOnlyList<CardLift> History(decimal[] shares, int lifts = 4) => History(shares, lifts, (share, _, _) => share);
+
+    /// <summary>The same, with each lift's share on each day read from its week's by <paramref name="lifted"/>.</summary>
+    private static IReadOnlyList<CardLift> History(decimal[] shares, int lifts, Func<decimal, int, int, decimal> lifted) =>
+    [
+        .. Enumerable.Range(0, lifts).Select(lift => new CardLift(((char)('a' + lift)).ToString(), false,
+        [
+            .. from week in Enumerable.Range(0, shares.Length)
+               from weekday in new[] { 0, 3 }
+               let share = lifted(shares[week], lift, weekday)
+               where share > 0
+               select new LiftPoint(On(week, weekday), 100 * (1 + 0.004m * week) * share, 2, 80, 5, 1, null),
+        ])),
+    ];
+
+    private static IReadOnlyList<DateOnly> Seen(IReadOnlyList<CardLift> lifts, params DateOnly[] made) => [.. LightWeeks.Seen(lifts, made.ToHashSet(), Numbers).Order()];
+
+    private static DateOnly[] Weeks(params int[] weeks) => [.. weeks.SelectMany(week => new[] { On(week), On(week, 3) })];
+
+    [Fact]
+    public void The_settings_can_judge_a_week()
+    {
+        var rule = Numbers.Card.Strength.LightWeek;
+        Assert.InRange(rule.Earlier, 1, rule.Of);
+        Assert.InRange(rule.Drop, 0.01m, 0.5m);
+        Assert.InRange(rule.Share, 0.5m, 1m);
+        Assert.True(rule.Lifts >= 1 && rule.Days >= 1 && Numbers.Card.Strength.Fit.BreakDays >= 7);
+    }
+
+    [Fact]
+    public void A_week_well_under_the_ones_before_is_light()
+    {
+        Assert.Equal(Weeks(5), Seen(History([1, 1, 1, 1, 1, 0.85m, 1, 1])));
+        Assert.Equal(Weeks(5), Seen(History([1, 1, 1, 1, 1, 0.9m, 1, 1])));
+        Assert.Empty(Seen(History([1, 1, 1, 1, 1, 1, 1, 1])));
+        // Still the last one: light until the next week says otherwise.
+        Assert.Equal(Weeks(5), Seen(History([1, 1, 1, 1, 1, 0.85m])));
+    }
+
+    [Fact]
+    public void A_light_week_isnt_what_the_next_ones_are_held_against()
+    {
+        // 7% down every other week: with those weeks among the normal ones, the third would look normal.
+        Assert.Equal(Weeks(3, 5, 7), Seen(History([1, 1, 1, 0.93m, 1, 0.93m, 1, 0.93m, 1])));
+    }
+
+    [Fact]
+    public void Two_low_weeks_running_are_a_real_drop()
+    {
+        Assert.Empty(Seen(History([1, 1, 1, 1, 1, 0.9m, 0.9m])));
+        Assert.Empty(Seen(History([1, 1, 1, 1, 1, 0.85m, 0.85m, 0.85m, 0.85m, 0.85m])));
+        // The usual is halfway down by the third week, so with a 10% drop that one still reads as light.
+        Assert.Equal(Weeks(7), Seen(History([1, 1, 1, 1, 1, 0.9m, 0.9m, 0.9m, 0.9m, 0.9m])));
+    }
+
+    [Fact]
+    public void One_low_session_isnt_a_light_week()
+    {
+        decimal[] shares = [1, 1, 1, 1, 1, 0.85m, 1, 1];
+        // The Monday is low and the Thursday isn't; then only the Monday is trained.
+        Assert.Empty(Seen(History(shares, 4, (share, _, weekday) => weekday == 0 ? share : 1)));
+        Assert.Empty(Seen(History(shares, 4, (share, _, weekday) => share < 1 && weekday == 3 ? 0 : share)));
+    }
+
+    [Fact]
+    public void Too_few_lifts_or_too_few_of_them_low_isnt_a_light_week()
+    {
+        decimal[] shares = [1, 1, 1, 1, 1, 0.85m, 1, 1];
+        Assert.Empty(Seen(History(shares, 2)));
+        Assert.Equal(Weeks(5), Seen(History(shares, 3)));
+        // Two of three low, then three of four.
+        Assert.Empty(Seen(History(shares, 3, (share, lift, _) => lift < 2 ? share : 1)));
+        Assert.Equal(Weeks(5), Seen(History(shares, 4, (share, lift, _) => lift < 3 ? share : 1)));
+        // Only two weeks to hold it against.
+        Assert.Empty(Seen(History([1, 1, 0.85m, 1, 1])));
+    }
+
+    [Fact]
+    public void What_a_break_cost_isnt_a_light_week()
+    {
+        Assert.Empty(Seen(History([1, 1, 1, 1, 0, 0, 0, 0, 0.9m, 1, 1])));
+        // A week off isn't a break.
+        Assert.Equal(Weeks(5), Seen(History([1, 1, 1, 1, 0, 0.9m, 1, 1])));
+    }
+
+    [Fact]
+    public void Days_the_app_made_lighter_say_nothing_of_a_normal_week_but_arent_a_break()
+    {
+        // Week 4 is known to be light, so week 5 isn't the second low one running.
+        Assert.Equal(Weeks(5), Seen(History([1, 1, 1, 1, 0.9m, 0.9m, 1]), Weeks(4)));
+        // From week 2 to week 5 is a break, but week 3 was trained.
+        Assert.Equal(Weeks(5), Seen(History([1, 1, 1, 0.9m, 0, 0.9m, 1]), Weeks(3)));
+    }
+
+    // ---- From the plan and from life ----
+
+    private static PlanContent Content(int blockWeeks, bool lighterWeek = true) =>
+        new(PlanContent.CurrentFormat, null, PlanLogs.Sets, PlanGoals.Muscle, [0, 3], 60, Experience.Some, [], [], false, Splits.UpperLower, false, false, blockWeeks, lighterWeek, []);
+
+    private static PlanWeekPlan Plan(PlanContent content, string kind = PlanKinds.Gym, IReadOnlyList<int>? lighterAt = null, IReadOnlyList<PlanWeekVersion>? versions = null) =>
+        new(Guid.NewGuid(), kind, true, Monday, null, content, LighterAt: lighterAt, Versions: versions);
+
+    /// <summary>A workout done from the plan on its place's day, stamped as the plan is now.</summary>
+    private static PlanWeekSession Done(PlanWeekPlan plan, int position, int? version = null, string status = WorkoutStatuses.Done, string? link = null) =>
+        new(plan.Id, On(position / 2, position % 2 * 3), status, link, Guid.NewGuid(), position, position / 2 / plan.Current.BlockWeeks + 1, position / 2 % plan.Current.BlockWeeks + 1, version);
+
+    private static IReadOnlyList<DateOnly> Made(PlanWeekPlan plan, IEnumerable<PlanWeekSession> sessions) =>
+        [.. LightWeeks.Made([], new([plan], [.. sessions]), LifeCalendar.None).Order()];
+
+    [Fact]
+    public void A_plans_lighter_week_is_light()
+    {
+        var plan = Plan(Content(4));
+        var places = Enumerable.Range(0, 10).ToList();
+        Assert.Equal(Weeks(3), Made(plan, places.Select(place => Done(plan, place))));
+
+        // Go lighter, or race week, in week 2 of the block.
+        var early = Plan(Content(4), lighterAt: [2]);
+        Assert.Equal(Weeks(1, 3), Made(early, places.Select(place => Done(early, place))));
+
+        var without = Plan(Content(4, lighterWeek: false));
+        Assert.Empty(Made(without, places.Select(place => Done(without, place))));
+    }
+
+    [Fact]
+    public void Only_workouts_done_in_the_plans_own_places_are_light()
+    {
+        var plan = Plan(Content(4));
+        Assert.Equal([On(3)], Made(plan, [Done(plan, 6), Done(plan, 7, status: WorkoutStatuses.Skipped)]));
+        Assert.Empty(Made(plan, [Done(plan, 6, link: PlanLinks.Extra)]));
+        var cardio = Plan(Content(4), PlanKinds.Cardio);
+        Assert.Empty(Made(cardio, [Done(cardio, 6)]));
+    }
+
+    [Fact]
+    public void The_version_a_workout_was_done_from_says_which_week_is_lighter()
+    {
+        // Blocks were 6 weeks when week 4 was done, and are 4 now.
+        var plan = Plan(Content(4), versions: [new(1, Monday, 0, Content(6)), new(2, On(4), 8, Content(4))]);
+        Assert.Empty(Made(plan, [Done(plan, 6, version: 1)]));
+        Assert.Equal([On(3)], Made(plan, [Done(plan, 6, version: 2)]));
+        // With no version on the workout, the plan as it was that day.
+        Assert.Empty(Made(plan, [Done(plan, 6)]));
+    }
+
+    private static LifeEntry Life(string kind, string mode, DateOnly from, DateOnly to, string? answer = null) =>
+        new(Guid.NewGuid(), kind, from, to, mode, [], null, [], new Dictionary<Guid, int>(), answer, null);
+
+    [Fact]
+    public void Days_life_made_lighter_are_light()
+    {
+        var lifts = History([1, 1, 1]);
+        IReadOnlyList<DateOnly> Of(params LifeEntry[] events) => [.. LightWeeks.Days(lifts, new([], []), new LifeCalendar(events), Numbers).Order()];
+
+        Assert.Equal([On(1)], Of(Life(LifeKinds.Sick, LifeModes.Lighter, On(1), On(1, 1))));
+        Assert.Empty(Of(Life(LifeKinds.Sick, LifeModes.Rest, On(1), On(1, 1)), Life(LifeKinds.Busy, LifeModes.Short, On(2), On(2, 6))));
+
+        // A race on the Thursday of week 2: its week is from the Friday before to the Wednesday, and not the day itself.
+        Assert.Equal([On(2)], Of(Life(LifeKinds.Race, RaceTypes.TenK, On(2, 3), On(2, 3))));
+        Assert.Empty(Of(Life(LifeKinds.Race, RaceTypes.TenK, On(2, 3), On(2, 3), RaceResults.Skipped)));
+    }
+
+    [Fact]
+    public void Marks_every_lift_on_a_light_day_and_nothing_else()
+    {
+        var marked = LightWeeks.Mark(History([1, 1], lifts: 2), new HashSet<DateOnly> { On(1) });
+        Assert.All(marked, lift => Assert.Equal([false, false, true, false], lift.Points.Select(point => point.Light)));
+    }
+}
+
+/// <summary>GET /api/workouts/numbers saying which of a lift's points were light.</summary>
 [Collection(ApiCollection.Name)]
 public sealed class LightWeeksEndpointTests(ApiFactory factory)
 {

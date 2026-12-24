@@ -647,7 +647,8 @@ public static class WorkoutEndpoints
             .Select(row => new PlanDays(row.Weekdays, row.StartDate, row.Id, row.Kind))
             .ToListAsync(cancellationToken);
         var life = await LifeCalendar.ReadAsync(db, userId, cancellationToken);
-        var lines = await PlanWeeks.ReadAsync(db, userId, from, today, numbers, life, cancellationToken);
+        var history = await PlanWeeks.LoadAsync(db, userId, from, today, numbers, cancellationToken);
+        var lines = await PlanWeeks.ReadAsync(db, userId, history, from, today, numbers, life, cancellationToken);
 
         return Results.Ok(new
         {
@@ -663,9 +664,9 @@ public static class WorkoutEndpoints
     /// <summary>
     /// Home's Training numbers card over a range (as Progress; the app asks for 1y or all and slices its windows out),
     /// in one read of the caller's done workouts, weigh-ins, food days and targets (docs/training.md → Training numbers
-    /// card): the weeks with cardio time and records, each lift's est. max per day, the big three's total for your
-    /// weight, estimated VO2 max from runs, the picks, each week's effort, sets per muscle and protein, each lift's
-    /// muscles, and the diet phases from the targets' history. Worked out on each request; nothing estimated is stored.
+    /// card): the weeks with cardio time and records, each lift's est. max per day (light days marked), the big three's
+    /// total for your weight, estimated VO2 max from runs, the picks, each week's effort, sets per muscle and protein, each
+    /// lift's muscles, and the diet phases from the targets' history. Worked out on each request; nothing estimated is stored.
     /// </summary>
     private static async Task<IResult> Numbers(
         ClaimsPrincipal principal,
@@ -763,7 +764,8 @@ public static class WorkoutEndpoints
             })
             .ToList();
         var cardioByDay = TrainingCard.CardioByDay(sets, id => library.Find(id)?.Category == "cardio");
-        var lines = await PlanWeeks.ReadAsync(db, userId, weekFrom, today, numbers, life, cancellationToken);
+        var history = await PlanWeeks.LoadAsync(db, userId, weekFrom, today, numbers, cancellationToken);
+        var lines = await PlanWeeks.ReadAsync(db, userId, history, weekFrom, today, numbers, life, cancellationToken);
         var trainingWeeks = TrainingWeeks.Of(workouts, weekFrom, today, plans, numbers, life)
             .Select(week => week with { Plans = lines.GetValueOrDefault(week.Start) })
             .ToList();
@@ -806,7 +808,7 @@ public static class WorkoutEndpoints
             plan = plans.Count == 0 ? null : new { days = plans.Sum(item => item.Weekdays.Distinct().Count()), startDate = plans.Min(item => item.StartDate) },
             weeks,
             run = TrainingWeeks.Run(sessions.Select(row => row.LocalDate), today, plans, numbers, life),
-            lifts = lifts
+            lifts = LightWeeks.Mark(lifts, LightWeeks.Days(lifts, history, life, numbers))
                 .Select(lift => lift with { Points = lift.Points.Where(point => point.Date >= from).ToList() })
                 .Where(lift => lift.Points.Count > 0 || shown.Contains(lift.ExerciseId))
                 .ToList(),

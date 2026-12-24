@@ -73,6 +73,9 @@ public sealed record PlanWeekSession(
     decimal Sets = 0,
     int Seconds = 0);
 
+/// <summary>Every plan someone has had and the workouts stamped with them (<see cref="PlanWeeks.LoadAsync"/>).</summary>
+public sealed record PlanWeekHistory(IReadOnlyList<PlanWeekPlan> Plans, IReadOnlyList<PlanWeekSession> Sessions);
+
 /// <summary>
 /// Planned against done, plan by plan, week by week (docs/training.md → Workout numbers → Your plans this week).
 /// A plan's days are its weekdays in the week (as the version it had then says), less the days life makes it wait
@@ -160,10 +163,8 @@ public static class PlanWeeks
                 return workout.SessionMinutes ?? workout.Minutes;
             }
 
-            var at = block is { } b && week is { } w
-                ? new BlockWeek(b, w, false)
-                : PlanRecord.BlockAt(position, shape.Weekdays.Count, shape.BlockWeeks, plan.LighterFrom);
-            var lighter = at.Early || LighterEarly(plan, position, shape.Weekdays.Count) || (shape.LighterWeek && at.Week >= Math.Max(1, shape.BlockWeeks));
+            var at = PlaceOf(plan, position, block, week, shape);
+            var lighter = Lighter(plan, position, at, shape);
             IReadOnlyList<int> steps = workout.Exercises.Any(exercise => exercise.Grow > 0) ? StepsOf(plan, mine, at.Block, seen, phases, numbers) : [];
             return workout.Exercises.Sum(exercise => Growth.SetsFor(exercise, at.Week, steps, lighter, numbers.Priorities))
                 + (workout.WarmUp?.Sum(move => move.Sets) ?? 0)
@@ -209,6 +210,22 @@ public static class PlanWeeks
         return version is null ? (0, plan.Current) : (version.FromPosition, version.Content);
     }
 
+    /// <summary>
+    /// A workout done from the plan was in one of its lighter weeks: the block's last, or one taken early (Go lighter,
+    /// race week). It reads the version the workout was done from, so changing the plan later changes nothing. An extra
+    /// has no place in the block, and Cardio and Mobility plans have no lighter week.
+    /// </summary>
+    public static bool InLighterWeek(PlanWeekPlan plan, PlanWeekSession session)
+    {
+        if (session.Link == PlanLinks.Extra || session.Position is not { } position || PlanKinds.Scratch(plan.Kind))
+        {
+            return false;
+        }
+
+        var shape = VersionContent(plan, session.Version) ?? ContentAt(plan, session.Date).Content;
+        return Lighter(plan, position, PlaceOf(plan, position, session.Block, session.Week, shape), shape);
+    }
+
     /// <summary>The seconds a workout counts: start to end when it has both, else its ticked-off timed sets'.</summary>
     public static int SecondsOf(DateTimeOffset? started, DateTimeOffset? ended, int setSeconds) =>
         started is { } from && ended is { } to && to > from ? (int)(to - from).TotalSeconds : setSeconds;
@@ -221,6 +238,16 @@ public static class PlanWeeks
         id is not { } workoutId ? null
             : plan.Current.Workouts.FirstOrDefault(item => item.Id == workoutId)
                 ?? plan.Versions?.OrderByDescending(row => row.Number).SelectMany(row => row.Content.Workouts).FirstOrDefault(item => item.Id == workoutId);
+
+    /// <summary>A place's block and week: as its workout was stamped, else as <paramref name="shape"/> counts it.</summary>
+    private static BlockWeek PlaceOf(PlanWeekPlan plan, int position, int? block, int? week, PlanContent shape) =>
+        block is { } b && week is { } w
+            ? new BlockWeek(b, w, false)
+            : PlanRecord.BlockAt(position, shape.Weekdays.Count, shape.BlockWeeks, plan.LighterFrom);
+
+    /// <summary>A place is in a lighter week: one taken early, or the block's last when the plan has them.</summary>
+    private static bool Lighter(PlanWeekPlan plan, int position, BlockWeek at, PlanContent shape) =>
+        at.Early || LighterEarly(plan, position, shape.Weekdays.Count) || (shape.LighterWeek && at.Week >= Math.Max(1, shape.BlockWeeks));
 
     /// <summary>A week of workouts from a place where a lighter week was taken early (Go lighter).</summary>
     private static bool LighterEarly(PlanWeekPlan plan, int position, int perWeek) =>
@@ -241,19 +268,19 @@ public static class PlanWeeks
     }
 
     /// <summary>
-    /// Every plan's weeks from <paramref name="from"/>'s to today's, for the caller: the plans that ran in them (active,
-    /// or ended since), their versions and events, and the workouts stamped with them. Every query is scoped by the
+    /// Every plan the caller has had, whenever it ended, with its versions and events, and the workouts stamped with
+    /// them. What a workout counted is only read from <paramref name="from"/>'s week on. Every query is scoped by the
     /// caller's id.
     /// </summary>
-    public static async Task<IReadOnlyDictionary<DateOnly, IReadOnlyList<PlanWeekLine>>> ReadAsync(
-        AppDbContext db, string userId, DateOnly from, DateOnly today, TrainingNumbers numbers, LifeCalendar life, CancellationToken cancellationToken)
+    public static async Task<PlanWeekHistory> LoadAsync(
+        AppDbContext db, string userId, DateOnly from, DateOnly today, TrainingNumbers numbers, CancellationToken cancellationToken)
     {
         var rows = await db.TrainingPlans.AsNoTracking()
-            .Where(row => row.UserId == userId && row.StartDate <= today && (row.Status == PlanStatuses.Active || row.EndedOn >= from))
+            .Where(row => row.UserId == userId && row.StartDate <= today)
             .ToListAsync(cancellationToken);
         if (rows.Count == 0)
         {
-            return new Dictionary<DateOnly, IReadOnlyList<PlanWeekLine>>();
+            return new([], []);
         }
 
         var ids = rows.Select(row => row.Id).ToList();
@@ -323,6 +350,21 @@ public static class PlanWeeks
             row.PlanVersion,
             sets[row.Id].Sum(set => WorkoutRules.Worth(set.Type)),
             SecondsOf(row.StartedAt, row.EndedAt, sets[row.Id].Sum(set => set.Seconds ?? 0)))).ToList();
+        return new(plans, sessions);
+    }
+
+    /// <summary>
+    /// Every plan's weeks from <paramref name="from"/>'s to today's, for the caller, from their <paramref name="history"/>:
+    /// the plans that ran in them (active, or ended since).
+    /// </summary>
+    public static async Task<IReadOnlyDictionary<DateOnly, IReadOnlyList<PlanWeekLine>>> ReadAsync(
+        AppDbContext db, string userId, PlanWeekHistory history, DateOnly from, DateOnly today, TrainingNumbers numbers, LifeCalendar life, CancellationToken cancellationToken)
+    {
+        var plans = history.Plans.Where(plan => plan.EndedOn is null || plan.EndedOn >= from).ToList();
+        if (plans.Count == 0)
+        {
+            return new Dictionary<DateOnly, IReadOnlyList<PlanWeekLine>>();
+        }
 
         // Growth that follows your diet reads the diet phases, from the targets' history.
         IReadOnlyList<DietPhase>? phases = null;
@@ -338,11 +380,11 @@ public static class PlanWeeks
         }
 
         var starts = new List<DateOnly>();
-        for (var start = weekFrom; start <= today; start = start.AddDays(7))
+        for (var start = numbers.WeekStart(from); start <= today; start = start.AddDays(7))
         {
             starts.Add(start);
         }
 
-        return Of(starts, plans, sessions, today, numbers, life, phases);
+        return Of(starts, plans, history.Sessions, today, numbers, life, phases);
     }
 }
