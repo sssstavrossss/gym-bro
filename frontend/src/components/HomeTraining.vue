@@ -161,7 +161,7 @@ async function load(quiet = false) {
 }
 onMounted(() => {
   // What's been answered about a stuck lift comes with the plan.
-  if (planState.state === "idle") void loadPlan();
+  if (planState.state === "idle" || planState.state === "failed") void loadPlan();
   void load();
   void loadPlanBlocks();
   if (life.state === "idle" || life.state === "failed") void loadLife();

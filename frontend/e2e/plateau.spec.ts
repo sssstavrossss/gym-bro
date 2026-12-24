@@ -539,13 +539,23 @@ test("a swap can be stopped from Up next's Change", async ({ page }) => {
   await expect.poll(async () => shape(await planNow(page, oid))).toEqual(shape(before));
 });
 
+/** The bench has lost 2.5 kg a week for five weeks. */
+const slipping = (weeksAgo: number) => ({ bench: weeksAgo > 6 ? 80 : 80 - (6 - weeksAgo) * 2.5, squat: 120 - weeksAgo * 1.5, row: 80 - weeksAgo });
+
+test("a lighter week undone in Up next is no longer being tried", async ({ page }) => {
+  await setup(page, { kg: slipping });
+  await confirmTry(await whatToTry(page), "lighter");
+
+  const row = await upNext(page);
+  await expect(row.locator("[data-next-stuck]")).toContainText("Bench Press: trying a lighter week");
+  await page.locator("[data-undo-lighter]").click();
+  await expect(page.locator("[data-undo-lighter]")).toHaveCount(0);
+  await expect(row).not.toContainText("trying a lighter week");
+});
+
 test("a lift going down starts lighter in the next workout", async ({ page }) => {
   await dragMode(page); // The exercise's menu, which says why the weight is what it is.
-  // The bench has lost 2.5 kg a week for five weeks, with nothing left in reserve.
-  await setup(page, {
-    kg: (weeksAgo) => ({ bench: weeksAgo > 6 ? 80 : 80 - (6 - weeksAgo) * 2.5, squat: 120 - weeksAgo * 1.5, row: 80 - weeksAgo }),
-    rir: 0,
-  });
+  await setup(page, { kg: slipping, rir: 0 }); // Nothing left in reserve.
   const sheet = await whatToTry(page);
   await expect(sheet.locator("[data-stuck-verdict]")).toContainText(/Down \d+% in \d+ weeks/);
   await expect(sheet.locator('[data-check="effort"]')).toContainText("0 reps left on your sets");

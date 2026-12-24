@@ -38,9 +38,19 @@ export function planOfKind(kind: string): Plan | null {
   return plan.plans.find((item) => kindOfPlan(item) === kind) ?? null;
 }
 
+/**
+ * Takes the plans as a change left them, over any load still on its way. The change may have ended what's tried for a
+ * lift, so that's asked for again.
+ */
+function take(plans: Plan[]): void {
+  kept = ++asked;
+  plan.plans = plans;
+  if (plan.tries.length) void loadPlan();
+}
+
 /** Puts a plan the server sent back in its place. */
 function put(saved: Plan): void {
-  plan.plans = plan.plans.map((item) => (item.id === saved.id ? markRaw(saved) : item));
+  take(plan.plans.map((item) => (item.id === saved.id ? markRaw(saved) : item)));
 }
 
 // Plans side by side (docs/training.md → Plans side by side): the main plan, a workout's tag, and this week's fixes.
@@ -118,7 +128,10 @@ export async function loadPlan(): Promise<void> {
   if (plan.state === "idle" || plan.state === "failed") plan.state = "loading";
   const order = ++asked;
   try {
-    keepPlans(await getPlans(), order);
+    const body = await getPlans();
+    // An answer landed while this was on its way: which of the two is newer can't be told, so it's asked again.
+    if (order < kept && kept === asked) return loadPlan();
+    keepPlans(body, order);
   } catch {
     if (plan.state !== "ready") plan.state = "failed";
   }
@@ -134,7 +147,7 @@ export async function savePlan(answers: PlanAnswers, planId: string | null, star
   try {
     const before = plan.plans.length;
     const saved = markRaw(await putPlan(answers, deviceTimeZone(), planId, startOver));
-    plan.plans = withSaved(plan.plans, saved, startOver ? planId : null);
+    take(withSaved(plan.plans, saved, startOver ? planId : null));
     plan.state = "ready";
     // One ended (started over, or taken over from): Past plans has it now.
     if (startOver || plan.plans.length < before + (planId ? 0 : 1)) void loadPastPlans();
@@ -158,7 +171,7 @@ export async function saveScratchPlan(body: ScratchPlanBody, planId: string | nu
   try {
     const before = plan.plans.length;
     const saved = markRaw(await putScratchPlan(body, deviceTimeZone(), planId));
-    plan.plans = withSaved(plan.plans, saved);
+    take(withSaved(plan.plans, saved));
     plan.state = "ready";
     if (plan.plans.length < before + (planId ? 0 : 1)) void loadPastPlans();
     return null;
@@ -271,7 +284,7 @@ export async function endPlan(planId: string): Promise<string | null> {
   } catch (error) {
     return error instanceof ApiError ? error.message : PLAN_OFFLINE;
   }
-  plan.plans = plan.plans.filter((item) => item.id !== planId);
+  take(plan.plans.filter((item) => item.id !== planId));
   void loadPastPlans();
   return null;
 }
@@ -306,7 +319,7 @@ export async function useAgain(id: string): Promise<string | null> {
   if (plan.saving) return null;
   plan.saving = true;
   try {
-    plan.plans = withSaved(plan.plans, markRaw(await postPlanAgain(id)));
+    take(withSaved(plan.plans, markRaw(await postPlanAgain(id))));
     plan.state = "ready";
     await loadPastPlans();
     return null;
@@ -327,7 +340,7 @@ export async function startLibraryPlan(id: string, weekdays: number[]): Promise<
   try {
     const before = plan.plans.length;
     const saved = markRaw(await postLibraryPlan(id, weekdays));
-    plan.plans = withSaved(plan.plans, saved);
+    take(withSaved(plan.plans, saved));
     plan.state = "ready";
     if (plan.plans.length < before + 1) void loadPastPlans();
     return { id: saved.id };

@@ -160,14 +160,14 @@ export const lightStarts = (answer: TrainingNumbersResponse, numbers: TrainingNu
 
 /**
  * How far a lift's own line has moved since something began on `from`, as a percent: from its last reading before that
- * day, or its first one when there's none. Null with no reading.
+ * day, or its first one when there's none. Null with no reading since.
  */
 export function changeSince(answer: TrainingNumbersResponse, id: string, from: string, numbers: TrainingNumbers = NUMBERS): number | null {
   const line = strengthSeries(cardDays(answer).filter((day) => day.lifts[id]), { [id]: 1 }, numbers)
     .flatMap(({ date, value }) => (value == null ? [] : [{ date, value }]));
   const then = valueOn(line, addDays(from, -1)) ?? line[0];
   const now = line.at(-1);
-  return then && now ? (now.value / then.value - 1) * 100 : null;
+  return then && now && now.date >= from ? (now.value / then.value - 1) * 100 : null;
 }
 
 /**
