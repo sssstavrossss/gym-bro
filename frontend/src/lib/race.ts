@@ -5,11 +5,12 @@
 // and the day after rest, then every plan goes on from where it is.
 import { addDays, diffDays } from "./dates";
 import type { LifeEntry } from "./life";
-import { blockAt, conditioning, weekdayOf, weekRir, weekSets, WEEKDAYS, workoutAt, type BlockShape, type PlannedDay, type PlanExercise, type PlanWorkout, type UpNext } from "./plan";
+import { blockAt, conditioning, weekdayOf, weekRir, weekSets, WEEKDAYS, workoutsFrom, type BlockShape, type PlannedDay, type PlanExercise, type PlanWorkout, type UpNext } from "./plan";
 import { estimateMinutes } from "./planEdit";
 import { endsWithRace, frac, isRunName, runWords, type RunTarget, type RunWeeks } from "./runWeeks";
 import type { Load } from "./sideBySide";
 import { NUMBERS, type TrainingNumbers } from "./trainingNumbers";
+import type { PlanTurns } from "./turns";
 
 export type RaceType = "5k" | "10k" | "half" | "marathon" | "hyrox" | "other";
 
@@ -149,21 +150,23 @@ export function raceSkip(windows: readonly RaceWindow[], kind: string, loadOf: (
  * other days missed, don't.
  */
 export function passedOut(
-  plan: { kind: string; weekdays: readonly number[]; workouts: readonly PlanWorkout[]; turnShift?: number },
+  plan: { kind: string; weekdays: readonly number[]; workouts: readonly PlanWorkout[] },
   position: number,
   from: string,
   today: string,
   windows: readonly RaceWindow[],
   loadOf: (workoutId: string) => Load,
   waits: (day: string) => boolean = () => false,
+  turns?: PlanTurns,
 ): number {
   if (!windows.length || !lifting(plan.kind) || !plan.workouts.length) return position;
   const first = windows.reduce((min, race) => (race.noLegsFrom < min ? race.noLegsFrom : min), today);
+  const comes = workoutsFrom(plan.workouts, turns);
   let at = position;
   let day = from > first ? from : first;
   for (let guard = 0; day < today && guard < 400; guard++, day = addDays(day, 1)) {
     if (!plan.weekdays.includes(weekdayOf(day)) || waits(day) || raceWaits(windows, day, plan.kind)) continue;
-    const workout = workoutAt(plan, at);
+    const { workout } = comes(at);
     if (!runsFor(plan.kind, workout) && loadOf(workout.id) === "legs" && legsOut(windows, day)) at++;
   }
   return at;

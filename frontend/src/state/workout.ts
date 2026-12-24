@@ -18,6 +18,7 @@ import {
   resumeAt,
   roundDone,
   roundOf,
+  savedPlace,
   copySet,
   toggleSuperset as joinNext,
   atLocal,
@@ -35,7 +36,7 @@ import {
   type SetType,
   type WorkoutPart,
 } from "../lib/workout";
-import { targetOf, weekSets, type PlanExercise, type UpNext } from "../lib/plan";
+import { placeOf, targetOf, weekSets, type PlanExercise, type UpNext } from "../lib/plan";
 import { sessionTimes, type PlanLink } from "../lib/workoutLog";
 import type { RepeatSource } from "../lib/train";
 import { loadStep, loadTargetOf, suggestLoad, suggestMore, type EaseFrom, type LoadSuggestion, type LoadTarget, type MoreSuggestion } from "../lib/progression";
@@ -47,6 +48,7 @@ import { setUnit, workingAt } from "../lib/timelineMove";
 import { NUMBERS } from "../lib/trainingNumbers";
 import { undoKeeping, type EditedSet } from "../lib/undoKeeping";
 import type { ToastAction } from "../lib/toastQueue";
+import type { PlanPlace } from "../lib/turns";
 import { fitSets, MAX_EVERY, MAX_EXTRA_REPS, MAX_MINUTES, MIN_MINUTES, newTimed, nextRoundSet, plannedRounds, stopped, type BlockFormat, type TimedState } from "../lib/timed";
 import { exercises } from "./exercises";
 import { rememberedRest, rememberRest } from "./exerciseRests";
@@ -203,7 +205,7 @@ export function startPlanWorkout(next: UpNext, now = new Date()): DraftWorkout {
   if (workout.active) return workout.active;
   const active = startWorkout(now);
   active.name = next.workout.name;
-  active.plan = { workoutId: next.workout.id, position: next.position };
+  active.plan = placeOf(next);
   active.exercises = planExercises(next);
   // An EMOM gets a set each round, whatever the plan's (or the lighter week's) count.
   for (const exercise of [...active.exercises]) if (exercise.timed) fitEmom(active, exercise.key);
@@ -238,7 +240,7 @@ export const SKIP_OFFLINE = "You're offline. Skipping a workout needs a connecti
 export async function skipPlanWorkout(next: UpNext): Promise<{ id: string } | { error: string }> {
   const skipped: DraftWorkout = {
     id: newId(), date: today(), startedAt: null, endedAt: null, name: next.workout.name, exercises: [], restEndsAt: null, restFor: 0,
-    plan: { workoutId: next.workout.id, position: next.position }, skipped: true,
+    plan: placeOf(next), skipped: true,
   };
   try {
     await putWorkout(skipped.id, toRequest(skipped, deviceTimeZone()));
@@ -272,7 +274,7 @@ export async function logSession(
     : [];
   const logged: DraftWorkout = {
     id: newId(), date: input.date, ...times, name: next.workout.name, exercises: distance,
-    restEndsAt: null, restFor: 0, plan: { workoutId: next.workout.id, position: next.position }, kind, effort: input.effort, notes: input.notes.trim() || null,
+    restEndsAt: null, restFor: 0, plan: placeOf(next), kind, effort: input.effort, notes: input.notes.trim() || null,
   };
   try {
     await putWorkout(logged.id, toRequest(logged, deviceTimeZone()));
@@ -297,7 +299,7 @@ export async function logRace(
   race: { id: string; day: string; title: string; km: number | null },
   seconds: number | null,
   usual: number,
-  link: { workoutId: string; position: number } | null | "keep",
+  link: PlanPlace | null | "keep",
   now = new Date(),
 ): Promise<string | null> {
   // A new time for a race logged already keeps the run it took the place of.
@@ -305,7 +307,7 @@ export async function logRace(
   if (link === "keep") {
     try {
       const was = await getWorkout(race.id);
-      plan = was.planWorkoutId != null && was.sequencePosition != null ? { workoutId: was.planWorkoutId, position: was.sequencePosition } : null;
+      plan = savedPlace(was);
     } catch {
       plan = null;
     }
@@ -382,7 +384,7 @@ export async function linkDone(
   const counted = draft.planLink === "instead" ? draft.plan : null;
   const change: Parameters<typeof changeDone>[1] =
     link === "instead" && next
-      ? { planLink: "instead", linkPlanId: null, plan: counted ?? { workoutId: next.workout.id, position: next.position }, name: draft.name ?? next.workout.name }
+      ? { planLink: "instead", linkPlanId: null, plan: counted ?? placeOf(next), name: draft.name ?? next.workout.name }
       : { planLink: link === "instead" ? null : link, linkPlanId: link === "extra" ? planId : null, plan: null };
   return { undo, error: await changeDone(draft, change) };
 }
@@ -529,7 +531,7 @@ export function copyPlanDay(next: UpNext): Copied | null {
   if (added[0]?.superset) added[0] = { ...added[0], superset: false };
   const skipped = new Set(all.filter((exercise) => have.has(exercise.exerciseId)).map((exercise) => exercise.exerciseId)).size;
   // Only a live workout becomes the plan's: a past one is saved as it is, off the plan.
-  const plan = active === workout.active && !active.exercises.length && !active.plan ? { workoutId: next.workout.id, position: next.position } : null;
+  const plan = active === workout.active && !active.exercises.length && !active.plan ? placeOf(next) : null;
   const copied = putIn(active, added, skipped, next.workout.name, plan);
   for (const exercise of added) {
     if (exercise.timed) fitEmom(active, exercise.key);

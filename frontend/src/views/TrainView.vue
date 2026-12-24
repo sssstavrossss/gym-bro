@@ -20,6 +20,7 @@ import { CLASH_SHORT, clashesOf, legsNext, pairLine, sameDayTips, tipLine, weekI
 import { behindNames, planBehindLine, plansBehind, usingLine } from "../lib/training";
 import { DONE_ALREADY, lastWorkout, repeatName, startText, trainCards, weekDiscs } from "../lib/train";
 import { NUMBERS } from "../lib/trainingNumbers";
+import { ownIds } from "../lib/turns";
 import { historyLine, shortDay, workoutStatus, workoutTotals } from "../lib/workout";
 import { asksLink, historyRowLine } from "../lib/workoutLog";
 import { describe, loadDescribe } from "../state/describe";
@@ -116,7 +117,7 @@ const upNexts = computed(() => {
     if (!planned) return [];
     // Life events, then this week's lighter legs (docs/training.md → Plans side by side).
     const next = legsNext(lifeNext(planned, current, shaped.value), current, plan.week, today.value);
-    const ids = new Set(current.workouts.map((item) => item.id));
+    const ids = ownIds(current);
     const doneToday = workoutHistory.rows.some((row) => row.planWorkoutId != null && ids.has(row.planWorkoutId) && row.date === today.value)
       || workout.pending.some((draft) => draft.plan && ids.has(draft.plan.workoutId) && draft.date === today.value);
     // A plan without blocks (Cardio, Mobility) counts its week instead: done from the history and waiting to send.
@@ -136,7 +137,11 @@ const upNexts = computed(() => {
   return rows.sort((a, b) => (a.day ?? "9999") < (b.day ?? "9999") ? -1 : (a.day ?? "9999") > (b.day ?? "9999") ? 1 : 0);
 });
 /** The workout running is one of a plan's: that plan doesn't ask its break question until it's done. */
-const runningIn = (id: string) => workout.active?.plan != null && plan.plans.find((item) => item.id === id)?.workouts.some((each) => each.id === workout.active?.plan?.workoutId);
+const runningIn = (id: string) => {
+  const doing = workout.active?.plan;
+  const current = plan.plans.find((item) => item.id === id);
+  return !!doing && !!current && ownIds(current).has(doing.workoutId);
+};
 // Back after a break (docs/training.md → Long breaks): one plan asks at a time, the soonest first; the rest wait a line.
 // A break told about (Away, Not 100%) isn't asked about: the plan picks up where it was.
 const asksBack = (back: (typeof plan.plans)[number]["back"]) => !!back && back.choice == null && !back.told;

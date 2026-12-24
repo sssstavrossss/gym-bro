@@ -7,6 +7,7 @@ import { lifeNext, lifeTag, lifeToday, waitsOn } from "../lib/life";
 import { dayLabel, doneThisWeek, emptyScratch, kindOfPlan, placeLine, planBadgeKind, planName, projectDays, usualLine, workoutLine, type PlanKindId, type UpNext } from "../lib/plan";
 import { legsNext } from "../lib/sideBySide";
 import { KIND_ICONS } from "../lib/trainingDays";
+import { ownIds } from "../lib/turns";
 import { workoutStatus } from "../lib/workout";
 import { effortName, logsSession, sessionLine, sessionMinutes } from "../lib/workoutLog";
 import { life, loadLife } from "../state/life";
@@ -59,7 +60,7 @@ const plans = computed<PlanToday[]>(() => {
     if (!planned) return [];
     // Life events, then this week's lighter legs (docs/training.md → Plans side by side).
     const next = legsNext(lifeNext(planned, current, shaped), current, plan.week, today.value);
-    const ids = new Set(current.workouts.map((item) => item.id));
+    const ids = ownIds(current);
     const done = doneOf(ids);
     const weekDone = doneThisWeek(ids, [
       ...workoutHistory.rows,

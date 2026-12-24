@@ -11,6 +11,7 @@ import { whereLine as weeksWhere, type RunTarget, type RunWeeks } from "./runWee
 import type { PlanShare } from "./share";
 import type { Load, PlanWeekShape, WorkoutLoad } from "./sideBySide";
 import { NUMBERS, type TrainingNumbers } from "./trainingNumbers";
+import { comingTurns, mergeOrder, takeTurns, type PlanPlace, type PlanTurns } from "./turns";
 
 export type PlanGoal = "muscle" | "strength" | "fitness" | "hyrox";
 export type Experience = "new" | "some" | "experienced";
@@ -128,8 +129,8 @@ export interface Plan {
   blocksBefore?: number;
   /** The days a week it had before these, and until which place in the sequence, in order. */
   pastDays?: PastDays[];
-  /** How far on in `workouts` its turn is from its places (`workoutAt`), once an edit added, dropped or moved some. */
-  turnShift?: number;
+  /** Whose turn it is, after its last place (lib/turns.ts). Absent from an older server. */
+  turns?: Omit<PlanTurns, "lastPosition">;
   lifts?: LiftTrend;
   /** Back after a break (docs/training.md → Long breaks): set while there's one, with the answer once given. */
   back?: PlanBack | null;
@@ -548,6 +549,10 @@ export interface UpNext {
   workout: PlanWorkout;
   /** Its place in the sequence, from 0, as the session will store it. */
   position: number;
+  /** Whose turn it takes: its own, or another's (a swap). */
+  turnId: string;
+  /** The plan's turns before it, for its coming days. */
+  turns: PlanTurns;
   /** The block, from 1. */
   block: number;
   /** The week in the block, from 1 to blockWeeks. */
@@ -674,51 +679,62 @@ export function blockAt(position: number, plan: BlockShape): { block: number; we
 /** A block the plan eases into (Ease in): its first since it began, or started again. */
 export const easesIn = (plan: Pick<Plan, "easeIn"> & BlockShape, block: number) => plan.easeIn && block === (plan.blocksBefore ?? 0) + 1;
 
-/** The workout at `position` of a plan's sequence: its workouts take turns (server `PlanRecord.WorkoutAt`). */
-export const workoutAt = <T>(plan: { workouts: readonly T[]; turnShift?: number }, position: number): T =>
-  plan.workouts[(position + (plan.turnShift ?? 0)) % plan.workouts.length];
-
-/**
- * Where a plan's sequence goes on once an edit gives it the workouts `has`, its next one at `next` (server
- * `PlanRecord.CarryOnAsync` and `Turned`). The one after the workout done last comes next, in the new order. With that
- * one gone, now or in an edit before this one (`lastGone`), the turn stays as it was, past the workouts that are gone
- * too. With none of its workouts left it starts again.
- */
-export function carryOn(
-  plan: { workouts: readonly { id: string }[]; turnShift?: number },
-  next: number,
-  has: readonly { id: string }[],
-  lastGone: boolean,
-): { lastPosition: number | null; turnShift: number } {
-  const now = (position: number) => has.findIndex((item) => item.id === workoutAt(plan, position).id);
-  const turn = plan.workouts.map((_, at) => now(next + at)).find((at) => at >= 0);
-  if (!next || turn === undefined) return { lastPosition: null, turnShift: 0 };
-  const last = lastGone ? -1 : now(next - 1);
-  const at = last >= 0 ? last + 1 : turn;
-  return { lastPosition: next - 1, turnShift: (((at - next) % has.length) + has.length) % has.length };
+/** Whose turn it is in a plan, counting the finished workouts still `waiting` to send. */
+export function turnsOf(plan: { workouts: readonly { id: string }[]; lastPosition: number | null; turns?: Plan["turns"] }, waiting: readonly PlanPlace[] = []): PlanTurns {
+  const ids = plan.workouts.map((item) => item.id);
+  const order = mergeOrder(ids, plan.turns?.order ?? ids);
+  // An older server says only the last place: its workouts take turns from the first.
+  const { last, instead } = plan.turns ?? { last: plan.lastPosition === null ? null : ids[plan.lastPosition % ids.length], instead: {} };
+  // With none of its workouts left it starts again.
+  const now = last !== null && order.includes(last) ? { order, lastPosition: plan.lastPosition, last, instead } : { order, lastPosition: null, last: null, instead: {} };
+  return takeTurns(now, waiting);
 }
 
 /**
+ * A plan's workout at each place to come, and whose turn it takes: its workouts take turns (lib/turns.ts), from the
+ * first with no `turns`. This week's `swaps` put a place's partner there, while both are still to come.
+ */
+export function workoutsFrom<T extends { id: string }>(
+  workouts: readonly T[],
+  turns: PlanTurns = { order: workouts.map((item) => item.id), lastPosition: null, last: null, instead: {} },
+  swaps: PlanWeekShape["swaps"] = {},
+): (position: number) => { workout: T; turnId: string } {
+  const byId = new Map(workouts.map((item) => [item.id, item]));
+  const coming = comingTurns(turns, new Set(byId.keys()));
+  return (position) => {
+    const { workoutId, turnId } = coming(position);
+    const partner = swaps[position];
+    const swapped = partner !== undefined && partner > (turns.lastPosition ?? -1);
+    return { workout: byId.get(swapped ? coming(partner).workoutId : workoutId)!, turnId };
+  };
+}
+
+/** Where a workout is in its plan's sequence, as its draft keeps it. */
+export const placeOf = (next: Pick<UpNext, "workout" | "position" | "turnId">): PlanPlace =>
+  ({ workoutId: next.workout.id, position: next.position, ...(next.turnId === next.workout.id ? {} : { turnId: next.turnId }) });
+
+/**
  * The next workout: the one after the latest done or skipped, counting the finished ones still waiting to
- * send. A week of the block is as many plan workouts as days a week, so a missed day doesn't move it on.
+ * send, or the one at `place`, further on. A week of the block is as many plan workouts as days a week, so a missed day doesn't move it on.
  * With the lighter week off, the block's last week works like the others; Go lighter puts one in early.
  */
 export function upNext(
-  plan: Pick<Plan, "workouts" | "weekdays" | "blockWeeks" | "easeIn" | "lastPosition"> & Partial<Pick<Plan, "lighterWeek" | "lighterPlaces" | "blocksBefore" | "pastDays" | "turnShift" | "stepWeeks">>,
-  waiting: readonly { workoutId: string; position: number }[] = [],
+  plan: Pick<Plan, "workouts" | "weekdays" | "blockWeeks" | "easeIn" | "lastPosition"> & Partial<Pick<Plan, "lighterWeek" | "lighterPlaces" | "blocksBefore" | "pastDays" | "turns" | "stepWeeks">>,
+  waiting: readonly PlanPlace[] = [],
+  place?: number,
 ): UpNext | null {
   if (!plan.workouts.length) return null;
-  const ids = new Set(plan.workouts.map((item) => item.id));
-  const last = Math.max(plan.lastPosition ?? -1, ...waiting.filter((item) => ids.has(item.workoutId)).map((item) => item.position));
-  const position = last + 1;
+  const turns = turnsOf(plan, waiting);
+  const position = place ?? (turns.lastPosition ?? -1) + 1;
   const blockWeeks = Math.max(1, plan.blockWeeks);
   const lighterWeek = plan.lighterWeek ?? true;
   const { block, week, early } = blockAt(position, plan);
   const lighter = early || (lighterWeek && week === blockWeeks);
   const easing = easesIn(plan, block);
   return {
-    workout: workoutAt(plan, position),
+    ...workoutsFrom(plan.workouts, turns)(position),
     position,
+    turns,
     block,
     week,
     rir: lighter ? 4 : weekRir(week, blockWeeks, easing, lighterWeek),
@@ -842,6 +858,8 @@ export interface PlannedDay {
   date: string;
   workout: PlanWorkout;
   position: number;
+  /** Whose turn the workout takes, when that's another's (a swap). */
+  turnId?: string;
   /** Moved here from this day, just this week (Fix on a clash with another plan). */
   from?: string;
   /** Not a workout (lib/race.ts): its heavy-legs workout is left out for a race, or the race takes the run's place. */
@@ -860,8 +878,8 @@ export function weekdayOf(date: string): number {
  * the projection, never the sequence.
  */
 export function projectDays(
-  plan: { workouts: readonly PlanWorkout[]; weekdays: readonly number[]; turnShift?: number },
-  next: Pick<UpNext, "position"> & Partial<Pick<UpNext, "head">>,
+  plan: { workouts: readonly PlanWorkout[]; weekdays: readonly number[] },
+  next: Pick<UpNext, "position"> & Partial<Pick<UpNext, "head" | "turns">>,
   today: string,
   doneToday: boolean,
   count: number,
@@ -880,14 +898,15 @@ export function projectDays(
   // Life events (lib/life.ts `skipDay`) can take days out: the plan waits, or a busy week has fewer. A long Away
   // looks further ahead. A race (lib/race.ts) can leave a heavy-legs workout out, or take a run's place: its place
   // goes, and the day isn't one of the `count` (kept, marked, with `keepOut`).
+  const at = workoutsFrom(plan.workouts, next.turns, week.swaps);
   let position = next.head ?? next.position;
   for (let guard = 0; taken.length < count && guard < 7 * (count + 1) + 400; guard++, date = addDays(date, 1)) {
     if (!trains(date)) continue;
-    const workout = workoutAt(plan, week.swaps[position] ?? position);
+    const { workout, turnId } = at(position);
     const skipped = skip(date, taken, workout);
     if (skipped === true) continue;
     const from = movedTo(date)?.from;
-    const day: PlannedDay = { date, workout, position, ...(from ? { from } : {}) };
+    const day: PlannedDay = { date, workout, position, ...(turnId === workout.id ? {} : { turnId }), ...(from ? { from } : {}) };
     position++;
     if (skipped === "out" || skipped === "race") {
       if (keepOut) days.push({ ...day, out: skipped === "out" ? "legs" : "race" });

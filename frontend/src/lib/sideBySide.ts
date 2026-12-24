@@ -2,10 +2,11 @@
 // plans (heavy legs, a key run, easy or neither) and keeps the main plan and this week's fixes; here the app finds the
 // clashes between plans across this week, words them, and works out what Fix offers. Nothing changes by itself.
 import { addDays, diffDays } from "./dates";
-import { WEEKDAYS, projectDays, weekdayOf, weekSets, workoutAt, type Plan, type PlannedDay, type PlanWorkout, type UpNext } from "./plan";
+import { WEEKDAYS, projectDays, weekdayOf, weekSets, workoutsFrom, type Plan, type PlannedDay, type PlanWorkout, type UpNext } from "./plan";
 import { estimateMinutes } from "./planEdit";
 import { listed } from "./priorities";
 import { NUMBERS, weekStart, type TrainingNumbers } from "./trainingNumbers";
+import type { PlanTurns } from "./turns";
 
 /** What a workout is next to other plans: heavy legs, a key run, an easy run, or neither. */
 export type Load = "legs" | "key" | "easy" | "none";
@@ -114,10 +115,9 @@ export function weekShape(
 }
 
 /** The next workout with this week's swap: at a swapped place, the partner's workout. */
-export function swapNext<T extends UpNext>(next: T | null, plan: Pick<Plan, "workouts" | "turnShift">, shape: PlanWeekShape): T | null {
-  const to = next ? shape.swaps[next.position] : undefined;
-  if (!next || to == null || !plan.workouts.length) return next;
-  return { ...next, workout: workoutAt(plan, to) };
+export function swapNext(next: UpNext, plan: Pick<Plan, "workouts">, shape: PlanWeekShape): UpNext {
+  if (shape.swaps[next.position] == null) return next;
+  return { ...next, ...workoutsFrom(plan.workouts, next.turns, shape.swaps)(next.position) };
 }
 
 /**
@@ -200,8 +200,8 @@ export interface SidePlan {
   kind: string;
   weekdays: readonly number[];
   workouts: readonly PlanWorkout[];
-  /** Where its turn is in them (lib/plan.ts `workoutAt`). */
-  turnShift?: number;
+  /** Whose turn it is (lib/turns.ts); from the first of them without. */
+  turns?: PlanTurns;
   loads: Readonly<Record<string, WorkoutLoad>>;
   /** Its next place in the sequence. */
   position: number;
@@ -248,7 +248,7 @@ export function weekItems(
     };
     const done = plan.done.filter((row) => row.date >= monday && row.date <= sunday && row.date <= today)
       .map((row) => item(row.workoutId, row.date, row.position, true, null));
-    const coming = projectDays(plan, { position: plan.position }, today, plan.doneToday, 7, plan.skip, weekShape(changes, plan.id, today, numbers))
+    const coming = projectDays(plan, plan, today, plan.doneToday, 7, plan.skip, weekShape(changes, plan.id, today, numbers))
       .filter((day) => day.date <= sunday)
       .map((day) => item(day.workout.id, day.date, day.position, false, day.from ?? null));
     return [...done, ...coming];
@@ -439,7 +439,7 @@ export function fixOptions(clash: Clash, context: FixContext, numbers: TrainingN
 
     // Swap: with another of the plan's workouts this week that isn't the same kind, if the plan keeps its legs days apart.
     const swaps = items.filter((each) => each.planId === plan.id && each.key !== item.key && !each.done && each.position != null && each.date >= today
-      && each.load !== item.load && each.from == null && Math.abs(each.position - position) < Math.max(1, new Set(plan.weekdays).size));
+      && each.load !== item.load && each.from == null && Math.abs(each.position - position) < Math.max(1, Math.min(new Set(plan.weekdays).size, plan.workouts.length)));
     for (const partner of swaps) {
       const change: WeekChangeBody = { planId: plan.id, kind: "swap", position, other: partner.position };
       const next = withChange(changes, change);
@@ -510,9 +510,9 @@ export function templateOf(
 ): TemplatePlan {
   const nextWeek = addDays(weekStart(today, numbers), 7);
   // Eight days reach past this week, whatever it still has.
-  const first = projectDays(plan, { position: plan.position }, today, plan.doneToday, 8, plan.skip, weekShape(changes, plan.id, today, numbers))
+  const first = projectDays(plan, plan, today, plan.doneToday, 8, plan.skip, weekShape(changes, plan.id, today, numbers))
     .find((day) => day.date >= nextWeek);
-  const week = (first ? projectDays(plan, first, first.date, false, new Set(plan.weekdays).size) : [])
+  const week = (first ? projectDays(plan, { position: first.position, turns: plan.turns }, first.date, false, new Set(plan.weekdays).size) : [])
     .map(({ date, workout }) => ({ day: weekdayOf(date), workout }))
     .sort((a, b) => a.day - b.day);
   return {

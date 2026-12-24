@@ -381,7 +381,7 @@ describe("the plan's calendar", () => {
   it("keeps the other half of a swap once the first is done, this week and after it", () => {
     // Lower B was done in Upper B's turn: Upper B comes in Lower B's, with this week's swap still there or gone.
     const next = upNext({ ...plan, lastPosition: 1 }, [{ workoutId: workouts[3].id, position: 2, turnId: workouts[2].id }])!;
-    for (const swaps of [{ 2: 3, 3: 2 }, {}]) {
+    for (const swaps of [{ 2: 3, 3: 2 }, {}] as Record<number, number>[]) {
       const days = projectDays(plan, next, "2026-11-25", false, 4, undefined, { moves: [], swaps });
       expect(days.map((day) => [day.position, day.workout.name])).toEqual([[3, "Upper B"], [4, "Upper A"], [5, "Lower A"], [6, "Upper B"]]);
     }
