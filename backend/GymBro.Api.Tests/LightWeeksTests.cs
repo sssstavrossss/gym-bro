@@ -68,8 +68,10 @@ public sealed class LightWeeksTests
     {
         Assert.Empty(Seen(History([1, 1, 1, 1, 1, 0.9m, 0.9m])));
         Assert.Empty(Seen(History([1, 1, 1, 1, 1, 0.85m, 0.85m, 0.85m, 0.85m, 0.85m])));
-        // The usual is halfway down by the third week, so with a 10% drop that one still reads as light.
-        Assert.Equal(Weeks(7), Seen(History([1, 1, 1, 1, 1, 0.9m, 0.9m, 0.9m, 0.9m, 0.9m])));
+        // The usual starts again from the drop: held against weeks from before it, the third would read as light.
+        Assert.Empty(Seen(History([1, 1, 1, 1, 1, 0.9m, 0.9m, 0.9m, 0.9m, 0.9m])));
+        // And a light week after it is still seen.
+        Assert.Equal(Weeks(9), Seen(History([1, 1, 1, 1, 1, 0.9m, 0.9m, 0.9m, 0.9m, 0.75m, 0.9m])));
     }
 
     [Fact]

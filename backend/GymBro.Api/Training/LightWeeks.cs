@@ -31,9 +31,10 @@ public static class LightWeeks
 
     /// <summary>
     /// The days of the weeks the log shows were light (<see cref="LightWeekSettings"/>): most lifts well under their own
-    /// normal weeks at once. A second low week running was a real drop, so neither is light, and after a break every lift
-    /// starts again, so what the break cost isn't called light. Days in <paramref name="made"/> are known already and say
-    /// nothing about a normal week, so they're left out, but someone who trained on them wasn't on a break.
+    /// normal weeks at once. A second low week running was a real drop, so neither is light and every lift starts again
+    /// from there, as it does after a break, so what a drop or a break cost isn't called light. Days in
+    /// <paramref name="made"/> are known already and say nothing about a normal week, so they're left out, but someone who
+    /// trained on them wasn't on a break.
     /// </summary>
     public static IReadOnlySet<DateOnly> Seen(IReadOnlyList<CardLift> lifts, IReadOnlySet<DateOnly> made, TrainingNumbers numbers)
     {
@@ -94,6 +95,7 @@ public static class LightWeeks
             if (isLow && held is { } first)
             {
                 light.ExceptWith(first.Days);
+                normal.Clear();
                 Join(first.Best);
             }
 
