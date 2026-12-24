@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from "vue";
 import BehindRing from "./BehindRing.vue";
 import ChartCard, { type ChartStat } from "./ChartCard.vue";
 import Icon from "./Icon.vue";
@@ -22,6 +22,7 @@ import { signed } from "../lib/format";
 import { awaySpans } from "../lib/life";
 import type { Edges } from "../lib/linesChart";
 import { MUSCLE_SHAPES, type MuscleView } from "../lib/muscleMap";
+import { flagged, mapNote, mapWords, readText, shortText } from "../lib/plateau";
 import { foldCut, liftingPlans, planBands, STRIP_INFO, type StripSeg } from "../lib/planBands";
 import { linesRoom } from "../lib/planLines";
 import type { StripShape } from "../lib/progressWindow";
@@ -34,7 +35,7 @@ import {
 } from "../lib/trainingCard";
 import { NUMBERS, weekStart } from "../lib/trainingNumbers";
 import {
-  change, countedLifts, gainSince, gainText, groupWeights, heatOf, lastTrained, liftBests, liftGone, liftRows, liftWeights, muscleGrid, muscleShares,
+  change, countedLifts, gainSince, gainText, groupWeights, heatOf, lastTrained, lastValue, liftBests, liftGone, liftRows, liftWeights, muscleGrid, muscleShares,
   PHASE_NAMES, phaseRow, phaseRuns, readFrom, shownWeek, strengthLines, strengthSummary, TILE_LABELS, tileBars, toneOf, usualWeeks, weekPeriod, weekTiles,
   windowChange,
   type Tile, type Tone,
@@ -46,6 +47,7 @@ import { behindMuscles, keepNumbers } from "../state/behind";
 import { cardPages, pageOrder } from "../state/cardPages";
 import { connection } from "../state/connection";
 import { life, loadLife } from "../state/life";
+import { plateau } from "../state/plateau";
 import { onLogChange } from "../state/log";
 import { loadPlanBlocks, planBlocks } from "../state/planBlocks";
 import { profile } from "../state/profile";
@@ -277,11 +279,38 @@ const strengthEdges = computed((): Edges => {
   const { before, after } = rawEdges.value;
   return { before: before && { ...before, value: gainOf.value(before.value) }, after: after && { ...after, value: gainOf.value(after.value) } };
 });
-const pctText = (value: number) => gainText(value, lifted.value);
+/** "Steady" would argue with a muscle marked flat or going down, so that one keeps its number. */
+const pctText = (value: number) => (hatched(picked.value) ? change(value) : gainText(value, lifted.value));
 /** A y label: "+5%", "0%", "−2.5%". */
 const pctAxis = (value: number) => {
   const tidy = Math.abs(value) < 0.05 ? 0 : value;
   return `${signed(tidy, Number.isInteger(tidy) ? 0 : 1)}%`;
+};
+
+// ---- Stuck lifts (docs/training.md → Stuck lifts) ----
+const muscleRead = (id: string | null) => (id ? plateau.value?.muscles[id] : undefined);
+/** The muscles hatched on the map: flat or going down, the most trained first. */
+const stalled = computed(() => Object.keys(plateau.value?.muscles ?? {}).filter((id) => mapMuscles.includes(id) && flagged(muscleRead(id))));
+const hatched = (id: string | null) => !!id && stalled.value.includes(id);
+const hatch = useId();
+/** Beside the map with no muscle picked. */
+const stallNote = computed(() => (picked.value ? "" : mapNote(stalled.value, plateau.value?.muscles ?? {})));
+const bigGain = computed(() => {
+  const now = lastValue(drawn.value);
+  return hatched(picked.value) && now?.value != null ? change(now.value) : summary.value.gain;
+});
+/** A picked muscle that isn't moving says so where its best would be. After a break its best line already does. */
+const pickedLine = computed(() => {
+  const read = muscleRead(picked.value);
+  return (read?.kind !== "back" && readText(read)) || summary.value.best;
+});
+const mark = computed(() => {
+  const read = muscleRead(picked.value);
+  return flagged(read) ? { from: read.since, to: today.value, text: shortText(read) } : null;
+});
+const liftSub = (id: string, sub: string) => {
+  const read = plateau.value?.lifts[id];
+  return flagged(read) ? `${sub} · ${shortText(read)}` : sub;
 };
 
 // ---- Protein (docs/training.md → Training card pages) ----
@@ -481,22 +510,34 @@ onBeforeUnmount(() => {
       <div v-if="item === 'strength'" class="row stop" data-strength-top @click="picked = null">
         <div class="map row" role="group" aria-label="Pick a muscle" data-strength-map>
           <svg v-for="view in views" :key="view" viewBox="12 0 76 210" :data-muscle-view="view" @click="tapMuscle(null, $event)">
+            <defs>
+              <!-- Stripes of the card's colour over the shade, so a stuck muscle doesn't rest on colour alone. -->
+              <pattern :id="`${hatch}-${view}`" width="4.4" height="4.4" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+                <path d="M0 0V4.4" stroke="var(--color-surface)" stroke-width="3.6" />
+              </pattern>
+            </defs>
             <template v-for="(shape, index) in MUSCLE_SHAPES[view]" :key="index">
               <path :d="shape.d" :data-muscle="shape.muscle ?? undefined" :style="paint(shape.muscle)" @click="tapMuscle(shape.muscle, $event)" />
               <path v-if="shape.mirror" :d="shape.d" transform="matrix(-1 0 0 1 100 0)" :style="paint(shape.muscle)" @click="tapMuscle(shape.muscle, $event)" />
+              <template v-if="hatched(shape.muscle)">
+                <path :d="shape.d" class="hatch" :fill="`url(#${hatch}-${view})`" :data-stalled="shape.muscle" />
+                <path v-if="shape.mirror" :d="shape.d" class="hatch" transform="matrix(-1 0 0 1 100 0)" :fill="`url(#${hatch}-${view})`" />
+              </template>
             </template>
           </svg>
+          <span v-if="stalled.length" class="sr-only" data-strength-stalled>{{ mapWords(stalled, plateau?.muscles ?? {}) }}</span>
         </div>
         <div class="col grow sum" data-strength-summary>
           <span class="t-capn c2 who" data-strength-who>{{ picked ? muscleLabel(picked) : "All muscles · tap one" }}</span>
-          <span class="big tnum" data-num>{{ summary.gain }}</span>
+          <span class="big tnum" data-num>{{ bigGain }}</span>
           <span class="t-capn c2 since">{{ summary.since }}</span>
           <!-- Three lines kept between them, so the best taking two, or a note that's shorter or none, doesn't move the key. -->
           <span class="t-capn col verdict">
             <!-- With the big lift gone, its best can't be judged: what the line is read from instead, on one line. -->
             <span v-if="gone" class="t-capn chg row from" data-strength-best>From&nbsp;<span class="ell">{{ readFrom(gone.now, names) }}</span>&nbsp;now</span>
-            <span v-else class="t-capn tnum chg" data-strength-best>{{ summary.best }}</span>
+            <span v-else class="t-capn tnum chg" data-strength-best>{{ pickedLine }}</span>
             <span v-if="gone" class="t-capn c2 note" data-strength-without><span class="ell">Without {{ names[gone.id] }}</span> <span>since {{ dayMonth(gone.since) }}</span></span>
+            <span v-else-if="stallNote" class="t-capn note stall" data-stall-note><i class="hatchkey" aria-hidden="true" />{{ stallNote }}</span>
             <span v-else class="t-capn c2 note">{{ summary.note }}</span>
           </span>
           <!-- The key says what the colours mean: the shades to your best, or the picked muscle against the rest. -->
@@ -545,6 +586,7 @@ onBeforeUnmount(() => {
           :axis="pctAxis"
           :other="proteinBeside"
           :min-span="NUMBERS.card.strength.minSpan"
+          :mark="mark"
           :empty="strengthEmpty"
           @span="span = $event"
         />
@@ -588,7 +630,7 @@ onBeforeUnmount(() => {
           <!-- Always three rows, so picking a muscle with fewer lifts doesn't move what's under it. -->
           <div v-for="index in 3" :key="index" class="srow row">
             <button v-if="lifts[index - 1]" type="button" class="row lift grow" :data-lift-row="lifts[index - 1].id" @click.stop="openExercise(lifts[index - 1].id)">
-              <span class="col grow lname"><span class="t-label ell">{{ lifts[index - 1].name }}</span><span class="t-capn c2">{{ lifts[index - 1].sub }}</span></span>
+              <span class="col grow lname"><span class="t-label ell">{{ lifts[index - 1].name }}</span><span class="t-capn c2">{{ liftSub(lifts[index - 1].id, lifts[index - 1].sub) }}</span></span>
               <span class="t-label tnum best">{{ lifts[index - 1].best }}</span>
               <Icon name="right" :size="16" class="c3" />
             </button>
@@ -639,6 +681,12 @@ onBeforeUnmount(() => {
 /* Cropped to the figure (x 12–88 of 100), so its height, not its empty sides, takes the width. */
 .map svg { height: min(100cqh, (100cqw - var(--space-xs)) / 2 * 210 / 76); aspect-ratio: 76 / 210; display: block; flex: none; }
 .map path { transition: fill 0.15s; }
+.hatch { pointer-events: none; }
+.stall { color: var(--text-primary); }
+.hatchkey {
+  display: inline-block; width: 14px; height: 8px; margin-right: var(--space-xs); border-radius: 2px;
+  background: repeating-linear-gradient(135deg, var(--color-hit) 0 1.6px, transparent 1.6px 4.2px);
+}
 /* A fixed width, so a longer muscle name doesn't move the map. */
 .sum { gap: 2px; min-width: 0; flex: 0 0 min(9rem, 48%); justify-content: center; }
 .who { min-height: 1lh; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
