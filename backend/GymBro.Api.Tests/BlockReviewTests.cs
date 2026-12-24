@@ -490,6 +490,43 @@ public sealed class BlockReviewEndpointTests(ApiFactory factory)
     }
 
     [Fact]
+    public async Task A_block_that_runs_again_after_Change_has_its_review_offered_once_it_ends()
+    {
+        factory.Clock.UtcNow = new DateTimeOffset(Monday.ToDateTime(new TimeOnly(8, 0)), TimeSpan.Zero);
+        var client = factory.AsUser(TestData.NewUser("block-review-change"));
+        var made = await (await client.PutAsJsonAsync("/api/plan", Answers())).Content.ReadFromJsonAsync<JsonElement>();
+        var id = made.GetProperty("id").GetGuid();
+        var workouts = made.GetProperty("workouts").EnumerateArray().ToList();
+        async Task DoPlaces(int from, int to, DateOnly start)
+        {
+            for (var place = from; place < to; place++)
+            {
+                await Do(client, workouts[place % workouts.Count], place, start.AddDays((place - from) / 4 * 7 + new[] { 0, 1, 3, 4 }[place % 4]), 60);
+            }
+        }
+
+        // Block 1 whole, its review opened, half of block 2, then four weeks away.
+        factory.Clock.UtcNow = factory.Clock.UtcNow.AddDays(60);
+        await DoPlaces(0, 36, Monday);
+        Assert.True((await client.PutAsJsonAsync($"/api/plans/{id}/blocks/1/review", new { answer = 5 })).IsSuccessStatusCode);
+        factory.Clock.UtcNow = factory.Clock.UtcNow.AddDays(28);
+
+        // The block Start the block again leaves has its review opened in Plan history, then the answer is changed.
+        Assert.True((await client.PutAsJsonAsync("/api/plan/return", new { choice = "again" })).IsSuccessStatusCode);
+        Assert.True((await client.PutAsJsonAsync($"/api/plans/{id}/blocks/2/review", new { answer = 10 })).IsSuccessStatusCode);
+        Assert.True((await client.DeleteAsync("/api/plan/return")).IsSuccessStatusCode);
+
+        // The block goes on and ends: that review is a new one. Block 1's stays opened.
+        factory.Clock.UtcNow = factory.Clock.UtcNow.AddDays(21);
+        await DoPlaces(36, 48, Monday.AddDays(88));
+        var due = GymPlan(await client.GetFromJsonAsync<JsonElement>("/api/plan")).GetProperty("review");
+        Assert.Equal(JsonValueKind.Object, due.ValueKind);
+        Assert.Equal(2, due.GetProperty("block").GetInt32());
+        Assert.Equal([(1, true), (2, false)], (await Blocks(client, id)).Select(item => (item.GetProperty("block").GetInt32(), item.GetProperty("seen").GetBoolean())));
+        Assert.Equal(JsonValueKind.Null, (await client.GetFromJsonAsync<JsonElement>($"/api/plans/{id}/blocks/2/review")).GetProperty("answer").ValueKind);
+    }
+
+    [Fact]
     public async Task A_finished_blocks_review_is_still_offered_after_the_next_one_is_left_for_a_new_split()
     {
         factory.Clock.UtcNow = new DateTimeOffset(Monday.ToDateTime(new TimeOnly(8, 0)), TimeSpan.Zero);
