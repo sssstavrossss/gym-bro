@@ -2694,6 +2694,13 @@ namespace GymBro.Api.Data.Migrations
                         .HasColumnType("character varying(80)")
                         .HasColumnName("name");
 
+                    b.Property<string>("PastDays")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("past_days")
+                        .HasDefaultValueSql("'[]'");
+
                     b.PrimitiveCollection<string[]>("Priorities")
                         .IsRequired()
                         .HasColumnType("text[]")

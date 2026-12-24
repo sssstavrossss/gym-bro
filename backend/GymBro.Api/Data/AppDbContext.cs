@@ -1,4 +1,7 @@
+using System.Text.Json;
+using GymBro.Api.Training;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Metadata;
 
 namespace GymBro.Api.Data;
@@ -789,6 +792,10 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
         plan.Property(p => p.LighterWeek).HasColumnName("lighter_week");
         plan.Property(p => p.LighterPlaces).HasColumnName("lighter_places").HasColumnType("integer[]").HasDefaultValueSql("'{}'");
         plan.Property(p => p.BlocksBefore).HasColumnName("blocks_before").HasDefaultValue(0);
+        plan.Property(p => p.PastDays).HasColumnName("past_days").HasColumnType("jsonb").HasDefaultValueSql("'[]'").HasConversion(
+            past => JsonSerializer.Serialize(past, JsonSerializerOptions.Web),
+            json => JsonSerializer.Deserialize<List<PastDays>>(json, JsonSerializerOptions.Web)!,
+            new ValueComparer<IReadOnlyList<PastDays>>((a, b) => a!.SequenceEqual(b!), past => past.Aggregate(0, HashCode.Combine), past => past));
         plan.Property(p => p.ReturnOn).HasColumnName("return_on");
         plan.Property(p => p.ReturnChoice).HasColumnName("return_choice").HasMaxLength(16);
         plan.Property(p => p.ReturnUndo).HasColumnName("return_undo");

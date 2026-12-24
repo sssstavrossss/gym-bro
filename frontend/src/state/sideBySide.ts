@@ -211,7 +211,7 @@ export function racePlans(until: string, except: string | null, today: string = 
       .filter((day) => day.date <= until);
     return [{
       name: planName(current), kind: kindOfPlan(current), coming, weekdays: current.weekdays, blockWeeks: current.blockWeeks,
-      lighterWeek: current.lighterWeek, lighterPlaces: current.lighterPlaces, blocksBefore: current.blocksBefore,
+      lighterWeek: current.lighterWeek, lighterPlaces: current.lighterPlaces, blocksBefore: current.blocksBefore, pastDays: current.pastDays,
       workouts: current.workouts, weeks: weeksNow(current, workout.pending),
     }];
   });

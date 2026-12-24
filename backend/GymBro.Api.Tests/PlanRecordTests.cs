@@ -11,29 +11,64 @@ namespace GymBro.Api.Tests;
 
 public sealed class PlanRecordRulesTests
 {
-    // PlanRecord.BlockAt mirrors blockAt in the app (lib/plan.ts).
-    [Theory]
-    [InlineData(0, 3, 6, new int[0], 1, 1, false)]
-    [InlineData(2, 3, 6, new int[0], 1, 1, false)]
-    [InlineData(3, 3, 6, new int[0], 1, 2, false)]
-    [InlineData(17, 3, 6, new int[0], 1, 6, false)]
-    [InlineData(18, 3, 6, new int[0], 2, 1, false)]
-    [InlineData(5, 0, 6, new int[0], 1, 6, false)]
-    // Go lighter at place 7 (block 1, week 3): a week of lighter workouts, then block 2 from week 1.
-    [InlineData(6, 3, 6, new[] { 7 }, 1, 3, false)]
-    [InlineData(7, 3, 6, new[] { 7 }, 1, 3, true)]
-    [InlineData(9, 3, 6, new[] { 7 }, 1, 3, true)]
-    [InlineData(10, 3, 6, new[] { 7 }, 2, 1, false)]
-    [InlineData(13, 3, 6, new[] { 7 }, 2, 2, false)]
-    // And again at place 13 (block 2, week 2): block 3 after it.
-    [InlineData(13, 3, 6, new[] { 7, 13 }, 2, 2, true)]
-    [InlineData(16, 3, 6, new[] { 7, 13 }, 3, 1, false)]
-    [InlineData(34, 3, 6, new[] { 7, 13 }, 4, 1, false)]
-    public void Block_and_week_follow_the_app(int position, int perWeek, int blockWeeks, int[] lighterPlaces, int block, int week, bool early)
+    /// <summary>shared/plan-blocks.cases.json, which the app's blockAt (lib/plan.ts) is checked against too.</summary>
+    private sealed record BlockCases(IReadOnlyList<BlockCase> Cases)
     {
-        Assert.Equal(new BlockWeek(block, week, early), PlanRecord.BlockAt(position, perWeek, blockWeeks, lighterPlaces));
-        // After a sequence that reached block 2, the same places are two blocks on.
-        Assert.Equal(new BlockWeek(block + 2, week, early), PlanRecord.BlockAt(position, perWeek, blockWeeks, lighterPlaces, 2));
+        public static IReadOnlyList<BlockCase> Read() => JsonSerializer.Deserialize<BlockCases>(
+            File.ReadAllText(Path.Combine(WorkoutNumbersTests.RepoRoot(), "shared", "plan-blocks.cases.json")), JsonSerializerOptions.Web)!.Cases;
+    }
+
+    private sealed record BlockCase(string About, int Days, JsonElement[][] At, int[]? LighterPlaces = null, int BlocksBefore = 0, PastDays[]? PastDays = null);
+
+    public static TheoryData<string> BlockCaseNames() => [.. BlockCases.Read().Select(row => row.About)];
+
+    [Theory]
+    [MemberData(nameof(BlockCaseNames))]
+    public void Block_and_week_follow_the_shared_cases(string about)
+    {
+        var row = BlockCases.Read().Single(item => item.About == about);
+        var count = new BlockCount(row.Days, 6, row.LighterPlaces ?? [], row.BlocksBefore, row.PastDays ?? []);
+
+        Assert.All(row.At, at => Assert.Equal(
+            (at[0].GetInt32(), new BlockWeek(at[1].GetInt32(), at[2].GetInt32(), at[3].GetBoolean())),
+            (at[0].GetInt32(), PlanRecord.BlockAt(at[0].GetInt32(), count))));
+    }
+
+    /// <summary>
+    /// Whatever order the days change and lighter weeks come in, the next workout keeps its block and week, and the
+    /// ones done stay where they were.
+    /// </summary>
+    [Fact]
+    public void Changing_the_days_never_moves_a_workout_to_another_block()
+    {
+        for (var seed = 0; seed < 300; seed++)
+        {
+            var random = new Random(seed);
+            var count = new BlockCount(random.Next(1, 8), 6, [], random.Next(0, 3), []);
+            var stamps = new List<BlockWeek>();
+            for (var step = 0; step < 120; step++)
+            {
+                var next = PlanRecord.BlockAt(stamps.Count, count);
+                switch (random.Next(8))
+                {
+                    case 0:
+                        var days = random.Next(1, 8);
+                        count = count with { PastDays = PlanRecord.Changed(count.PastDays, stamps.Count, count.Days, days), Days = days };
+                        Assert.Equal((seed, step, next), (seed, step, PlanRecord.BlockAt(stamps.Count, count)));
+                        break;
+                    case 1 when !next.Early:
+                        count = count with { LighterPlaces = [.. count.LighterPlaces, stamps.Count] };
+                        Assert.Equal((seed, step, next with { Early = true }), (seed, step, PlanRecord.BlockAt(stamps.Count, count)));
+                        break;
+                    default:
+                        stamps.Add(next);
+                        break;
+                }
+            }
+
+            Assert.Equal(stamps, stamps.Select((_, at) => PlanRecord.BlockAt(at, count)));
+            Assert.Equal(stamps.Select(at => (at.Block, at.Week)).Order(), stamps.Select(at => (at.Block, at.Week)));
+        }
     }
 
     [Fact]

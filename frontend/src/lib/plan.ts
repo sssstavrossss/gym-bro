@@ -126,6 +126,8 @@ export interface Plan {
   lighterPlaces?: number[];
   /** The blocks before its first: from the plan's days before it started again (Start the block again, a new split). */
   blocksBefore?: number;
+  /** The days a week it had before these, and until which place in the sequence, in order. */
+  pastDays?: PastDays[];
   lifts?: LiftTrend;
   /** Back after a break (docs/training.md → Long breaks): set while there's one, with the answer once given. */
   back?: PlanBack | null;
@@ -601,40 +603,70 @@ export function weekRir(week: number, blockWeeks: number, easing: boolean, light
   return 3 - Math.floor(((week - 1) * 2) / Math.max(1, working - 1));
 }
 
+/** Up to place `until` of the sequence, a week was `days` workouts. */
+export interface PastDays { until: number; days: number }
+
 /** What a plan's blocks are counted from. */
 export interface BlockShape {
   weekdays: readonly number[];
   blockWeeks: number;
   lighterPlaces?: readonly number[];
   blocksBefore?: number;
+  pastDays?: readonly PastDays[];
 }
 
 /**
  * Where a place in the sequence sits (server `PlanRecord.BlockAt`): its block and week, from 1, and whether it's an
- * early lighter week. Go lighter makes a week of workouts from each of `lighterPlaces` the lighter week, in the week it
- * took over, then a new block starts. The first block counts on from `blocksBefore`.
+ * early lighter week. A week is as many workouts as the plan had days a week then: where the days changed (`pastDays`),
+ * the week it was in goes on at its new length, and always has the next place. Go lighter makes a week from each of
+ * `lighterPlaces` the lighter week, in the week it took over, then a new block starts. The first block counts on from
+ * `blocksBefore`.
  */
 export function blockAt(position: number, plan: BlockShape): { block: number; week: number; early: boolean } {
-  const perWeek = Math.max(1, plan.weekdays.length);
   const blockWeeks = Math.max(1, plan.blockWeeks);
-  const count = (from: number) => {
-    const weeks = Math.floor(from / perWeek);
-    return { block: Math.floor(weeks / blockWeeks) + 1, week: (weeks % blockWeeks) + 1 };
-  };
-  // Where the block now being counted began, and how many came before it.
+  const past = plan.pastDays ?? [];
+  const daysAfter = (changes: number) => Math.max(1, past[changes]?.days ?? plan.weekdays.length);
+  // Days changed where a lighter week starts count for it, so the changes come first.
+  const marks = [
+    ...past.map((change, at) => ({ place: change.until, days: daysAfter(at + 1) })),
+    ...(plan.lighterPlaces ?? []).map((place) => ({ place, days: null })),
+  ].sort((a, b) => a.place - b.place);
+
+  // The week counted so far: its first place, the one after its last, and the weeks and blocks before it.
+  let days = daysAfter(0);
   let start = 0;
-  let before = plan.blocksBefore ?? 0;
-  for (const place of plan.lighterPlaces ?? []) {
-    if (position < place) break;
-    // Fewer days a week once made this week longer, over a place that was after it.
-    if (place < start) continue;
-    const there = count(place - start);
-    if (position < place + perWeek) return { block: before + there.block, week: there.week, early: true };
-    start = place + perWeek;
-    before += there.block;
+  let end = days;
+  let weeks = 0;
+  let blocks = plan.blocksBefore ?? 0;
+  let early = false;
+  const moveTo = (place: number) => {
+    if (place < end) return;
+    if (early) {
+      blocks += Math.floor(weeks / blockWeeks) + 1;
+      weeks = 0;
+      early = false;
+    } else {
+      weeks += 1;
+    }
+    const whole = Math.floor((place - end) / days);
+    weeks += whole;
+    start = end + whole * days;
+    end = start + days;
+  };
+  for (const mark of marks) {
+    if (mark.place > position) break;
+    moveTo(mark.place);
+    if (mark.days !== null) {
+      days = mark.days;
+      end = Math.max(start + days, mark.place + 1);
+    } else if (!early) {
+      start = mark.place;
+      end = start + days;
+      early = true;
+    }
   }
-  const { block, week } = count(position - start);
-  return { block: before + block, week, early: false };
+  moveTo(position);
+  return { block: blocks + Math.floor(weeks / blockWeeks) + 1, week: (weeks % blockWeeks) + 1, early };
 }
 
 /** A block the plan eases into (Ease in): its first since it began, or started again. */
@@ -646,7 +678,7 @@ export const easesIn = (plan: Pick<Plan, "easeIn"> & BlockShape, block: number) 
  * With the lighter week off, the block's last week works like the others; Go lighter puts one in early.
  */
 export function upNext(
-  plan: Pick<Plan, "workouts" | "weekdays" | "blockWeeks" | "easeIn" | "lastPosition"> & Partial<Pick<Plan, "lighterWeek" | "lighterPlaces" | "blocksBefore" | "stepWeeks">>,
+  plan: Pick<Plan, "workouts" | "weekdays" | "blockWeeks" | "easeIn" | "lastPosition"> & Partial<Pick<Plan, "lighterWeek" | "lighterPlaces" | "blocksBefore" | "pastDays" | "stepWeeks">>,
   waiting: readonly { workoutId: string; position: number }[] = [],
 ): UpNext | null {
   if (!plan.workouts.length) return null;
