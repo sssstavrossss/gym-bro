@@ -6,6 +6,9 @@ import Icon from "./Icon.vue";
 import InfoTip from "./InfoTip.vue";
 import PlanLines from "./PlanLines.vue";
 import PlanTints from "./PlanTints.vue";
+import ProteinKey from "./ProteinKey.vue";
+import ProteinLine from "./ProteinLine.vue";
+import ProteinTile from "./ProteinTile.vue";
 import SeriesChart from "./SeriesChart.vue";
 import StripRow from "./StripRow.vue";
 import WeekBarsChart from "./WeekBarsChart.vue";
@@ -15,22 +18,25 @@ import { followPage, visiblePages } from "../lib/cardPages";
 import { addDays, dayMonth, diffDays, weekdayShort } from "../lib/dates";
 import { muscleLabel } from "../lib/exercises";
 import { countLength, FOLD, foldForPlot, windowFolds } from "../lib/folds";
-import { formatDecimal } from "../lib/format";
+import { signed } from "../lib/format";
 import { awaySpans } from "../lib/life";
-import type { Edges } from "../lib/linesChart";
+import { valueAt, type Edges } from "../lib/linesChart";
 import { MUSCLE_SHAPES, type MuscleView } from "../lib/muscleMap";
 import { foldCut, liftingPlans, planBands, STRIP_INFO, type StripSeg } from "../lib/planBands";
 import { linesRoom } from "../lib/planLines";
 import type { StripShape } from "../lib/progressWindow";
+import { hasProtein, lineWeeks, proteinBars, proteinWords } from "../lib/protein";
+import { gramsY, weekPoints } from "../lib/proteinLine";
 import { ordinal } from "../lib/runWeeks";
 import {
-  axisText, cardDays, hasData, lineEdges, seriesStrip, trainedDay as trained, TRAINING_INFO, TRAINING_PAGES, TRAINING_TITLES, weekStrip, weekWords,
+  axisText, barStrip, cardDays, hasData, lineEdges, seriesStrip, trainedDay as trained, TRAINING_PAGES, TRAINING_TITLES, trainingInfo, weekStrip, weekWords,
   type CardDay, type TrainingPage,
 } from "../lib/trainingCard";
 import { NUMBERS, weekStart } from "../lib/trainingNumbers";
 import {
-  countedLifts, groupWeights, heatOf, lastTrained, liftBests, liftGone, liftRows, liftWeights, muscleGrid, muscleShares, PHASE_NAMES, phaseRow, phaseRuns,
-  share, shownWeek, strengthLines, strengthSummary, TILE_LABELS, tileBars, toneOf, usualWeeks, weekPeriod, weekTiles, windowChange,
+  change, countedLifts, firstValue, gainText, groupWeights, heatOf, lastTrained, liftBests, liftGone, liftRows, liftWeights, muscleGrid, muscleShares, percentFrom,
+  PHASE_NAMES, phaseRow, phaseRuns, readFrom, shownWeek, strengthLines, strengthSummary, TILE_LABELS, tileBars, toneOf, usualWeeks, weekPeriod, weekTiles,
+  windowChange,
   type Tile, type Tone,
 } from "../lib/trainingPages";
 import { useChartHold } from "../lib/useChartHold";
@@ -40,14 +46,15 @@ import { behindMuscles, keepNumbers } from "../state/behind";
 import { cardPages, pageOrder } from "../state/cardPages";
 import { connection } from "../state/connection";
 import { life, loadLife } from "../state/life";
+import { onLogChange } from "../state/log";
 import { loadPlanBlocks, planBlocks } from "../state/planBlocks";
 import { profile } from "../state/profile";
 import { workoutHistory } from "../state/workout";
 import { openBlockReview, openCardPages, openExercise, openOffline, openPlanView, toastError } from "../ui";
 
 /**
- * Home's Training card (README → Training numbers on Home): Strength (% of your best, by muscle) and This week (the
- * week against your usual, sets per muscle), on the chart card the Progress card uses, with the strip at the bottom
+ * Home's Training card (README → Training numbers on Home): Strength (your gain, by muscle, over your protein) and This
+ * week (the week against your usual, protein a day, sets per muscle), on the chart card the Progress card uses, with the strip at the bottom
  * so a finger dragging it doesn't cover the page.
  * Hidden until a workout is done. It loads everything once and slices each window from it. Stretches of 14 days or
  * more with no workout fold, and the ranges count workouts (README → Gaps fold on Home's charts). This week's numbers
@@ -157,6 +164,11 @@ watch(() => workoutHistory.rows, () => {
   void load();
   void loadPlanBlocks();
 });
+// Food logged, edited or deleted moves a week's protein, on a card that shows it or could now; the dates, the muscle
+// and the tile are the card's own, so they stay.
+onLogChange((dates) => {
+  if (!data.value || (data.value.earliest != null && (hasProtein(data.value.weeks) || dates.some((date) => date <= today.value)))) void load();
+});
 watch(() => `${profile.weight?.latestDate ?? ""}:${profile.weight?.trendKg ?? ""}:${profile.targets?.effectiveDate ?? ""}:${profile.targets?.kcal ?? ""}`, () => { void load(); });
 
 function pickRange(value: string) {
@@ -189,7 +201,7 @@ const fullStrength = computed(() => lineOf.value(weights.value));
 const strengthByDate = computed(() => new Map(fullStrength.value.map((day) => [day.date, day.value])));
 const strengthOn = (date: string) => ({ date, value: strengthByDate.value.get(date) ?? null });
 const strength = computed(() => days.value.map((day) => strengthOn(day.date)));
-const strengthEdges = computed((): Edges => lineEdges(
+const rawEdges = computed((): Edges => lineEdges(
   history.value, winFrom.value, days.value.length,
   (list) => list.map((day) => strengthOn(day.date)),
   (day) => strengthOn(day.date).value != null,
@@ -236,9 +248,11 @@ function tapMuscle(id: string | null, event: Event) {
 const views: MuscleView[] = ["front", "back"];
 
 const thisWeek = computed(() => (today.value ? data.value?.weeks.find((week) => week.start === weekStart(today.value)) ?? null : null));
+const lifted = computed(() => Object.keys(weights.value).length);
 const summary = computed(() => strengthSummary({
   window: strength.value,
   full: fullStrength.value,
+  lifts: lifted.value,
   muscle: picked.value,
   week: thisWeek.value,
   lastTrained: picked.value ? lastTrained(raw.value, picked.value, liftMuscles.value) : null,
@@ -247,23 +261,60 @@ const summary = computed(() => strengthSummary({
 }));
 const gone = computed(() => (data.value && picked.value ? liftGone(data.value, weights.value, liftMuscles.value, { from: first.value, to: last.value }, today.value) : null));
 const groups = computed(() => {
-  const change = (muscles: readonly string[]) => windowChange(lineOf.value(groupWeights(muscles, counted.value, liftMuscles.value))
-    .filter((day) => day.date >= first.value && day.date <= last.value));
+  const moved = (muscles: readonly string[]) => {
+    const of = groupWeights(muscles, counted.value, liftMuscles.value);
+    return windowChange(lineOf.value(of).filter((day) => day.date >= first.value && day.date <= last.value), Object.keys(of).length);
+  };
   const { push, pull, legs } = NUMBERS.card.strength.groups;
-  return { push: change(push), pull: change(pull), legs: change(legs), upper: change([...push, ...pull]) };
+  return { push: moved(push), pull: moved(pull), legs: moved(legs), upper: moved([...push, ...pull]) };
 });
-const diet = computed(() => phaseRow(allStrength.value, data.value?.phases ?? []));
-const lifts = computed(() => (picked.value ? liftRows(weights.value, raw.value, bests.value, names.value) : []));
-const pctText = (value: number) => share(value);
-/** The axis has room over the line's highest day, which is 100%: nothing to label there. */
-const pctAxis = (value: number) => (value > 100 ? "" : String(Math.round(value)));
+const diet = computed(() => phaseRow(allStrength.value, data.value?.phases ?? [], counted.value.length));
+const lifts = computed(() => (picked.value ? liftRows(weights.value, raw.value, bests.value, names.value, today.value) : []));
+/** The chart draws the change since the first value in the dates, so it reads as the big number does. */
+const base = computed(() => firstValue(strength.value)?.value ?? null);
+const gainOf = (value: number) => (base.value ? percentFrom(base.value, value) : 0);
+const drawn = computed(() => strength.value.map((day) => ({ ...day, value: day.value == null ? null : gainOf(day.value) })));
+const strengthEdges = computed((): Edges => {
+  const { before, after } = rawEdges.value;
+  return { before: before && { ...before, value: gainOf(before.value) }, after: after && { ...after, value: gainOf(after.value) } };
+});
+const pctText = (value: number) => gainText(value, lifted.value);
+/** A y label: "+5%", "0%", "−2.5%". */
+const pctAxis = (value: number) => {
+  const tidy = Math.abs(value) < 0.05 ? 0 : value;
+  return `${signed(tidy, Number.isInteger(tidy) ? 0 : 1)}%`;
+};
+
+// ---- Protein (docs/training.md → Training card pages) ----
+const proteinWeeks = computed(() => lineWeeks(data.value?.weeks ?? []));
+const historyDates = computed(() => history.value.map((day) => day.date));
+/** The line needs a strength chart to lie under, and a week with an average. */
+const proteinShown = computed(() => proteinWeeks.value.some((week) => week.grams != null));
+const proteinDrawn = computed(() => proteinShown.value
+  && (strength.value.some((day) => day.value != null) || (!!rawEdges.value.before && !!rawEdges.value.after)));
+/** The target of the window's last week, or the last before it. */
+const keyTarget = computed(() => ([...proteinWeeks.value].reverse().find((week) => week.start <= last.value) ?? proteinWeeks.value[0])?.target ?? 0);
+/** Where the protein line is at a day, for the last value's pill to keep off it. */
+const proteinAt = computed(() => {
+  const y = gramsY(proteinWeeks.value);
+  const points = weekPoints(historyDates.value, winFrom.value, folds.value.lines, proteinWeeks.value)
+    .map((point) => ({ index: point.index, value: y(point.grams) }));
+  return (index: number) => valueAt(points, index);
+});
+const proteinByStart = computed(() => new Map(proteinWeeks.value.map((week) => [week.start, week])));
+const weekByStart = computed(() => new Map((data.value?.weeks ?? []).map((week) => [week.start, week])));
 
 // ---- This week ----
-const tile = ref<Tile>((Object.keys(TILE_LABELS) as Tile[]).includes(read(tileKey) as Tile) ? (read(tileKey) as Tile) : "sets");
-function pickTile(item: Tile) {
-  tile.value = item;
+type Picked = Tile | "protein";
+const stored = read(tileKey) as Picked;
+const chosen = ref<Picked>(stored === "protein" || Object.keys(TILE_LABELS).includes(stored) ? stored : "sets");
+function pickTile(item: Picked) {
+  chosen.value = item;
   write(tileKey, item);
 }
+/** The protein tile is there once a week says how it went; until then, or with it gone, its choice reads as Hard sets. */
+const proteinOn = computed(() => !!data.value && hasProtein(data.value.weeks));
+const tile = computed((): Picked => (chosen.value === "protein" && !proteinOn.value ? "sets" : chosen.value));
 const shown = computed(() => (last.value ? shownWeek(last.value) : today.value ? weekStart(today.value) : ""));
 const bars = computed(() => tileBars(data.value?.weeks ?? [], first.value, last.value, today.value));
 /** Your usual: the 8 counted weeks before the shown one, whatever the range (docs/training.md → Your usual). */
@@ -278,7 +329,10 @@ const grid = computed(() => muscleGrid(data.value?.weeks ?? [], shown.value, fol
 /** A ring by a muscle left behind lately (docs/training.md → Muscles left behind), in a column kept for it. */
 const ringed = computed(() => NUMBERS.card.week.gridRows.map((muscles) => behindMuscles.value.includes(rowIdOf(muscles) ?? "")));
 const gridTemplate = computed(() => grid.value.cols.map((col) => (col.kind === "gap" ? "14px" : "minmax(0, 1fr)")).join(" "));
-const tileAxis = (value: number) => axisText(tile.value, value);
+const tileAxis = (value: number) => axisText(tile.value === "protein" ? "sets" : tile.value, value);
+const weekBarsShown = computed(() => (tile.value === "protein"
+  ? proteinBars(data.value?.weeks ?? [], first.value, last.value, today.value)
+  : bars.value[tile.value]));
 /**
  * Your plans this week (docs/training.md → Your plans this week): the shown week's line per plan, under the tiles.
  * Their room is the most lines any week has, so moving the strip moves nothing below; until the numbers load, as the
@@ -328,6 +382,10 @@ const strips = computed(() => Object.fromEntries(pages.value.map((item): [Traini
   const list = stripDays.value;
   const stripDates = list.map((day) => day.date);
   if (item === "strength") return [item, seriesStrip(stripDates, stripDates.map(strengthOn))];
+  if (tile.value === "protein") {
+    const weeks = data.value?.weeks ?? [];
+    return [item, barStrip(stripDates, proteinBars(weeks, stripDates[0] ?? "", stripDates.at(-1) ?? "", today.value), undefined, folds.value.strip)];
+  }
   return [item, weekStrip(tile.value, stripDates, data.value?.weeks ?? [], undefined, undefined, folds.value.strip)];
 })) as Record<TrainingPage, StripShape>);
 
@@ -342,9 +400,15 @@ const { held, readout, chartRef, end: endHold } = useChartHold(
     const kind = item as TrainingPage;
     if (kind === "strength") {
       const value = strength.value[index]?.value;
-      return { date: day.date, text: value == null ? `${dayMonth(day.date)} · no workout` : `${dayMonth(day.date)} · ${formatDecimal(value, 1)}% of best` };
+      const grams = proteinByStart.value.get(weekStart(day.date))?.grams;
+      const said = [dayMonth(day.date), value == null ? "no workout" : change(gainOf(value)), grams == null ? "" : `protein ${grams} g`];
+      return { date: day.date, text: said.filter(Boolean).join(" · ") };
     }
-    const bar = bars.value[tile.value].find((row) => row.start === weekStart(day.date));
+    if (tile.value === "protein") {
+      const start = weekStart(day.date);
+      return { date: day.date, text: proteinWords(start, weekByStart.value.get(start)?.protein, start === weekStart(today.value)) };
+    }
+    const bar = weekBarsShown.value.find((row) => row.start === weekStart(day.date));
     return { date: day.date, text: bar ? `Week of ${dayMonth(bar.start)} · ${weekWords(tile.value, bar.value)}` : `${dayMonth(day.date)} · no workouts` };
   },
   // All fits the plot, so it holds too.
@@ -413,7 +477,7 @@ onBeforeUnmount(() => {
       </button>
     </template>
     <template #info="{ page: item }">
-      <InfoTip :label="`About ${TRAINING_TITLES[item]}`">{{ TRAINING_INFO[item] }}{{ bands.length ? ` ${STRIP_INFO}` : "" }}{{ item === "week" && behindMuscles.length ? ` ${RING_INFO}` : "" }}</InfoTip>
+      <InfoTip :label="`About ${TRAINING_TITLES[item]}`">{{ trainingInfo(item, item === "week" ? proteinOn : proteinShown) }}{{ bands.length ? ` ${STRIP_INFO}` : "" }}{{ item === "week" && behindMuscles.length ? ` ${RING_INFO}` : "" }}</InfoTip>
     </template>
 
     <template #top="{ page: item }">
@@ -429,11 +493,16 @@ onBeforeUnmount(() => {
         </div>
         <div class="col grow sum" data-strength-summary>
           <span class="t-capn c2 who" data-strength-who>{{ picked ? muscleLabel(picked) : "All muscles · tap one" }}</span>
-          <span class="big tnum" data-num>{{ summary.now == null ? "–" : share(summary.now) }}</span>
-          <span class="t-capn c2">of your best{{ summary.best ? ` (${summary.best})` : "" }}</span>
-          <span class="t-capn tnum chg">{{ summary.now == null ? "" : `${summary.change >= 0 ? "▲" : "▼"} ${formatDecimal(Math.abs(summary.change), 1)}% in these dates` }}</span>
-          <span v-if="gone" class="t-capn c2 note" data-strength-without><span class="ell">Without {{ names[gone.id] }}</span> <span>since {{ dayMonth(gone.since) }}</span></span>
-          <span v-else class="t-capn c2 note">{{ summary.note }}</span>
+          <span class="big tnum" data-num>{{ summary.gain }}</span>
+          <span class="t-capn c2 since">{{ summary.since }}</span>
+          <!-- Three lines kept between them, so the best taking two, or a note that's shorter or none, doesn't move the key. -->
+          <span class="t-capn col verdict">
+            <!-- With the big lift gone, its best can't be judged: what the line is read from instead, on one line. -->
+            <span v-if="gone" class="t-capn chg row from" data-strength-best>From&nbsp;<span class="ell">{{ readFrom(gone.now, names) }}</span>&nbsp;now</span>
+            <span v-else class="t-capn tnum chg" data-strength-best>{{ summary.best }}</span>
+            <span v-if="gone" class="t-capn c2 note" data-strength-without><span class="ell">Without {{ names[gone.id] }}</span> <span>since {{ dayMonth(gone.since) }}</span></span>
+            <span v-else class="t-capn c2 note">{{ summary.note }}</span>
+          </span>
           <!-- The key says what the colours mean: the shades to your best, or the picked muscle against the rest. -->
           <span v-if="!picked" class="key row" aria-hidden="true" data-map-key="shades">
             <i class="t1" /><i class="t2" /><i class="t3" /><i class="t4" />
@@ -452,6 +521,10 @@ onBeforeUnmount(() => {
             <span class="tval tnum" data-num>{{ row.value }}</span>
             <span class="t-capn c2 tnum tus"><span v-if="row.trend !== 'same'" aria-hidden="true">{{ row.trend === "up" ? "▲" : "▼" }} </span>{{ row.sub }}</span>
           </button>
+          <ProteinTile
+            v-if="proteinOn" class="tile" :start="shown" :week="weekByStart.get(shown)?.protein ?? null" :current="shown === weekStart(today)"
+            :aria-pressed="tile === 'protein'" @click="pickTile('protein')"
+          />
         </div>
         <!-- Each plan's own week: its days, and what got done against what it planned. -->
         <PlanLines :lines="weekLines" :today="today" :room="planRoom" />
@@ -460,10 +533,13 @@ onBeforeUnmount(() => {
 
     <template #chart="{ page: item }">
       <PlanTints :tints="tints">
+        <ProteinLine
+          v-if="item === 'strength' && proteinDrawn" :weeks="proteinWeeks" :history="historyDates" :from="winFrom" :length="days.length" :folds="folds.lines"
+        />
         <SeriesChart
           v-if="item === 'strength'"
           v-model:pan="pan"
-          :days="strength"
+          :days="drawn"
           :folds="folds.lines"
           :edges="strengthEdges"
           :range="axisRange"
@@ -471,6 +547,7 @@ onBeforeUnmount(() => {
           :selected="readout?.date ?? ''"
           :format="pctText"
           :axis="pctAxis"
+          :other="proteinDrawn ? proteinAt : undefined"
           :min-span="NUMBERS.card.strength.minSpan"
           :empty="strengthEmpty"
           @span="span = $event"
@@ -479,13 +556,13 @@ onBeforeUnmount(() => {
           v-else
           v-model:pan="pan"
           :dates="dates"
-          :bars="bars[tile]"
+          :bars="weekBarsShown"
           :folds="folds.chart"
           :range="axisRange"
-          :title="TILE_LABELS[tile]"
+          :title="tile === 'protein' ? 'Protein' : TILE_LABELS[tile]"
           :selected="readout?.date ?? props.selected"
           :axis="tileAxis"
-          empty="No workouts in these dates."
+          :empty="tile === 'protein' ? 'Not enough food logged in these dates.' : 'No workouts in these dates.'"
           @span="span = $event"
         />
       </PlanTints>
@@ -495,6 +572,7 @@ onBeforeUnmount(() => {
          targets. Both lined up with the plot's days. -->
     <template #under="{ page: item, plotW, perDay }">
       <div v-if="stripShown || item === 'strength'" class="col under">
+        <ProteinKey v-if="item === 'strength' && proteinShown" :target="keyTarget" />
         <StripRow
           v-if="stripShown" tappable :segs="strip(plotW).segs" :names="strip(plotW).names" role="group" aria-label="Plans" data-plan-row
           @tap="tapBlock"
@@ -515,7 +593,7 @@ onBeforeUnmount(() => {
           <div v-for="index in 3" :key="index" class="srow row">
             <button v-if="lifts[index - 1]" type="button" class="row lift grow" :data-lift-row="lifts[index - 1].id" @click.stop="openExercise(lifts[index - 1].id)">
               <span class="col grow lname"><span class="t-label ell">{{ lifts[index - 1].name }}</span><span class="t-capn c2">{{ lifts[index - 1].sub }}</span></span>
-              <span class="t-label tnum">{{ lifts[index - 1].share }}</span>
+              <span class="t-label tnum best">{{ lifts[index - 1].best }}</span>
               <Icon name="right" :size="16" class="c3" />
             </button>
           </div>
@@ -569,9 +647,11 @@ onBeforeUnmount(() => {
 .sum { gap: 2px; min-width: 0; flex: 0 0 min(9rem, 48%); justify-content: center; }
 .who { min-height: 1lh; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .big { font-size: 2rem; line-height: 1.1; font-weight: 650; }
+.since { min-height: 1lh; }
 .chg { min-height: 1lh; color: var(--color-hit); }
-/* Two lines kept, so a note that's shorter or none doesn't move the key. A lift's name keeps to the first. */
-.note { min-height: 2lh; }
+.from { flex-wrap: nowrap; white-space: nowrap; min-width: 0; }
+.verdict { gap: 2px; min-height: calc(3lh + 4px); }
+/* A lift's name keeps to the first of the note's lines. */
 .note > span { display: block; }
 .key { gap: 3px; align-items: center; margin-top: var(--space-2xs); }
 .key i { width: 14px; height: 8px; border-radius: 2px; display: block; }
@@ -589,6 +669,7 @@ onBeforeUnmount(() => {
 .srow { min-height: calc(var(--control-hit) + 1px); gap: var(--space-s); align-items: center; flex-wrap: nowrap; border-top: 1px solid var(--color-border); }
 .lift { gap: var(--space-s); align-items: center; flex-wrap: nowrap; min-height: var(--control-hit); min-width: 0; padding: 0; background: none; border: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .lname { gap: 0; min-width: 0; }
+.best { white-space: nowrap; }
 
 /* This week: six tiles, your plans' lines, the grid. */
 .weektop { gap: var(--space-s); }

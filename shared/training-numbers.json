@@ -177,6 +177,7 @@
       "helping": 0.5,
       "isolation": 0.5,
       "fit": { "fromTime": 4, "paceChange": 0.004, "perWeek": 0.03, "dayNoise": 0.04, "farOff": 1.5, "rounds": 6, "breakDays": 14, "breakPace": 5 },
+      "steady": { "share": 0.02, "few": 0.03, "fewLifts": 3 },
       "withoutDays": 28,
       "minSpan": 10,
       "tones": [90, 94, 97],

@@ -138,6 +138,13 @@ export function edgeValues(list: readonly { index: number; value: number }[], le
   return [at(-0.5), at(length - 0.5)].filter((v): v is number => v != null);
 }
 
+/** A line's value at day `index`, between the points either side of it; null past its ends. */
+export function valueAt(points: readonly { index: number; value: number }[], index: number): number | null {
+  const at = points.findIndex((point) => point.index >= index);
+  const [a, b] = [points[at - 1], points[at]];
+  return a && b ? a.value + ((b.value - a.value) * (index - a.index)) / (b.index - a.index || 1) : null;
+}
+
 /** The dashed bridges between runs: each run's last value to the next one's first. */
 export function bridgesPath(runs: readonly (readonly { x: number; y: number }[])[]): string {
   return runs.slice(1).map((run, i) => {

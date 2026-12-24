@@ -1,4 +1,4 @@
-// Home's Training card's own pages (docs/training.md → Training card pages): Strength (% of your best, by muscle, with
+// Home's Training card's own pages (docs/training.md → Training card pages): Strength (your gain, by muscle, with
 // the diet phases under it) and This week (six numbers against your usual, then sets per muscle a week). Pure: the card
 // hands in the API's answer and its window; every threshold is in shared/training-numbers.json (card.strength,
 // card.week).
@@ -87,10 +87,22 @@ export function strengthLines(days: readonly CardDay[], numbers: TrainingNumbers
 export const lastValue = (series: readonly SeriesDay[]) => [...series].reverse().find((day) => day.value != null) ?? null;
 export const firstValue = (series: readonly SeriesDay[]) => series.find((day) => day.value != null) ?? null;
 
-/** "96%". */
-export const share = (value: number) => `${Math.round(value)}%`;
-/** "+3%", "−2%", "0%": a change in % of best. */
+/** "+3%", "−2%", "0%": a change in percent. */
 export const change = (value: number) => `${signed(Math.round(value), 0)}%`;
+
+/** How far `value` is from `base`, in percent. */
+export const percentFrom = (base: number, value: number) => (value / base - 1) * 100;
+/** The change, in percent, that a line read from `lifts` lifts can't tell from day-to-day ups and downs. */
+export function noiseOf(lifts: number, numbers: TrainingNumbers = NUMBERS): number {
+  const { share, few, fewLifts } = numbers.card.strength.steady;
+  return (lifts <= fewLifts ? few : share) * 100;
+}
+/** A change as the Strength page says it in a row: "+4%", or "steady" under the noise. */
+export const movedText = (percent: number, lifts: number, numbers: TrainingNumbers = NUMBERS) =>
+  Math.abs(percent) < noiseOf(lifts, numbers) ? "steady" : change(percent);
+/** The same as its big number: "+13%" or "Steady". */
+export const gainText = (percent: number, lifts: number, numbers: TrainingNumbers = NUMBERS) =>
+  Math.abs(percent) < noiseOf(lifts, numbers) ? "Steady" : change(percent);
 
 /** The body map's shade for a muscle's % of best: idle with none (or none lately), else a step darker at each tone. */
 export type Tone = "idle" | "t1" | "t2" | "t3" | "t4";
@@ -136,27 +148,43 @@ export function liftGone(
   dates: { from: string; to: string },
   today: string,
   numbers: TrainingNumbers = NUMBERS,
-): { id: string; since: string } | null {
+): { id: string; since: string; now: string[] } | null {
   // The answer lists the most done first.
   const lifts = answer.lifts.filter((lift) => weights[lift.exerciseId]).map((lift) => ({ id: lift.exerciseId, since: lift.points.at(-1)!.date }));
   const old = (lift: { since: string }) => diffDays(today, lift.since) > numbers.card.strength.withoutDays;
   const big = lifts.find((lift) => weights[lift.id] === 1 && !muscles[lift.id]?.isolation);
   if (!big || big.since < dates.from || big.since > dates.to) return null;
-  return old(big) && lifts.some((lift) => !old(lift)) ? big : null;
+  if (!old(big) || lifts.every(old)) return null;
+  return { ...big, now: lifts.filter((lift) => !old(lift) && weights[lift.id] === 1).map((lift) => lift.id) };
 }
 
-export interface StrengthSummary { now: number | null; change: number; note: string; best: string | null }
+/** What a line without its big lift is read from: "Leg Extensions", "3 other lifts", or only "helping lifts". */
+export function readFrom(now: readonly string[], names: Record<string, string>): string {
+  if (!now.length) return "helping lifts";
+  return now.length === 1 ? names[now[0]] ?? now[0] : `${now.length} other lifts`;
+}
+
+export interface StrengthSummary {
+  /** The change over the dates shown: "+13%", "Steady", or "–" with no value in them. */
+  gain: string;
+  /** The first day it's counted from, "" with no gain. */
+  since: string;
+  /** Where the dates' last value stands against the highest day there has been, "" with no gain. */
+  best: string;
+  note: string;
+}
 
 /**
- * The Strength page's summary beside the map: the % of best at the window's end (or the last there is), its change
- * over the window, and a note. A picked muscle's note is its week ("2× this week · 9 sets") or when it was last
- * trained; with all muscles, how you're doing against before your last break. A picked muscle also says when its line
- * was last at its best.
+ * The Strength page's summary beside the map: the change from the first value in the dates shown to the last, where
+ * that last one stands against your best, and a note. A picked muscle's note is its week ("2× this week · 9 sets") or
+ * when it was last trained; with all muscles, how you're doing against before your last break. `full` is % of its
+ * highest day (`strengthSeries`), and `lifts` how many lifts the line is read from.
  */
 export function strengthSummary(
   args: {
     window: readonly SeriesDay[];
     full: readonly SeriesDay[];
+    lifts: number;
     muscle: string | null;
     /** This week's (the calendar week's) row. */
     week: CardWeek | null;
@@ -167,9 +195,9 @@ export function strengthSummary(
   },
   numbers: TrainingNumbers = NUMBERS,
 ): StrengthSummary {
-  const { window, full, muscle, week, today, gap } = args;
-  const now = lastValue(window) ?? lastValue(full);
+  const { window, full, lifts, muscle, week, today, gap } = args;
   const start = firstValue(window);
+  const end = lastValue(window);
   let note = "";
   if (muscle) {
     const row = week?.muscles?.[muscle];
@@ -178,22 +206,33 @@ export function strengthSummary(
       const days = diffDays(today, args.lastTrained);
       note = `Last trained ${days < 14 ? `${days} ${days === 1 ? "day" : "days"}` : awayText(days)} ago`;
     } else note = "Not trained yet";
-  } else if (gap && now && now.date > gap.start) {
+  } else if (gap && end && end.date > gap.start) {
     const before = [...full].reverse().find((day) => day.value != null && day.date < gap.start);
     if (before?.value) {
-      const kept = (now.value! / before.value) * 100;
-      note = kept >= 100 ? `${change(kept - 100)} on before your ${gap.short} break` : `Back to ${share(kept)} of before your ${gap.short} break`;
+      const kept = Math.round((end.value! / before.value) * 100);
+      note = kept >= 100 ? `${change(kept - 100)} on before your ${gap.short} break` : `Back to ${kept}% of before your ${gap.short} break`;
     }
   }
-  const best = muscle ? [...full].reverse().find((day) => day.value != null && day.value >= numbers.card.strength.atBest)?.date ?? null : null;
-  return { now: now?.value ?? null, change: now && start ? now.value! - start.value! : 0, note, best: best ? dayMonth(best) : null };
+  if (!start || !end) return { gain: "–", since: "", best: "", note };
+  const gain = gainText(percentFrom(start.value!, end.value!), lifts, numbers);
+  return { gain, since: `since ${dayMonth(start.date)}`, best: underBest(full, end.value!, lifts, numbers), note };
 }
 
-/** A line's change over the window ("+3%"), or "–" with fewer than one value. */
-export function windowChange(window: readonly SeriesDay[]): string {
+/** "At your best", "Close to your best" (under the noise), or "9% under your best (2 Nov)". */
+function underBest(full: readonly SeriesDay[], value: number, lifts: number, numbers: TrainingNumbers): string {
+  const under = 100 - value;
+  if (under < 100 - numbers.card.strength.atBest) return "At your best";
+  if (under < noiseOf(lifts, numbers)) return "Close to your best";
+  const top = full.find((day) => day.value === 100);
+  // The date stays whole when the line takes two.
+  return `${Math.round(under)}% under your best${top ? ` (${dayMonth(top.date).replace(" ", "\u00a0")})` : ""}`;
+}
+
+/** A line's change over the window in a row's words ("+4%", "steady"), or "–" with fewer than one value. */
+export function windowChange(window: readonly SeriesDay[], lifts: number, numbers: TrainingNumbers = NUMBERS): string {
   const a = firstValue(window);
   const b = lastValue(window);
-  return a && b ? change(b.value! - a.value!) : "–";
+  return a && b ? movedText(percentFrom(a.value!, b.value!), lifts, numbers) : "–";
 }
 
 /** The diet phases over the window's days, as runs of one phase each, in px; days without a phase have none. */
@@ -211,11 +250,11 @@ export function phaseRuns(dates: readonly string[], phases: readonly DietPhase[]
 export const PHASE_NAMES: Record<DietPhase["kind"], string> = { cut: "Cut", maintain: "Maintain", bulk: "Bulk" };
 
 /**
- * The Strength page's diet row: how strength went through your last cut ("kept 97%": its % of best at the cut's end
- * over the last before it) or bulk ("+4%"), "Cutting since 9 Nov" while it's still going; with neither, since you started
- * maintaining; with no targets, none.
+ * The Strength page's diet row: how strength went through your last cut or bulk ("+4%", "steady": its end against the
+ * last day before it), "Cutting since 9 Nov" while it's still going; with neither, since you started maintaining; with
+ * no targets, none. `lifts` is how many the line is read from.
  */
-export function phaseRow(full: readonly SeriesDay[], phases: readonly DietPhase[]): { label: string; value: string } {
+export function phaseRow(full: readonly SeriesDay[], phases: readonly DietPhase[], lifts: number, numbers: TrainingNumbers = NUMBERS): { label: string; value: string } {
   const valued = (phase: DietPhase) => full.some((day) => day.value != null && day.date >= phase.from && day.date <= phase.to);
   const phase = [...phases].reverse().find((item) => item.kind !== "maintain" && valued(item)) ?? [...phases].reverse().find(valued);
   if (!phase) return { label: phases.length ? "Diet phases" : "Diet phases from your targets", value: "–" };
@@ -225,29 +264,37 @@ export function phaseRow(full: readonly SeriesDay[], phases: readonly DietPhase[
   // The last phase runs to today, so it's still going.
   const going = phase === phases.at(-1);
   const dates = `${dayMonth(phase.from)} – ${dayMonth(phase.to)}`;
-  if (phase.kind === "cut") return { label: going ? `Cutting since ${dayMonth(phase.from)}` : `Through your cut (${dates})`, value: `kept ${share((end.value! / start.value!) * 100)}` };
-  if (phase.kind === "bulk") return { label: going ? `Bulking since ${dayMonth(phase.from)}` : `Through your bulk (${dates})`, value: change(end.value! - start.value!) };
-  return { label: `Maintaining since ${dayMonth(phase.from)}`, value: change(end.value! - start.value!) };
+  const value = movedText(percentFrom(start.value!, end.value!), lifts, numbers);
+  if (phase.kind === "cut") return { label: going ? `Cutting since ${dayMonth(phase.from)}` : `Through your cut (${dates})`, value };
+  if (phase.kind === "bulk") return { label: going ? `Bulking since ${dayMonth(phase.from)}` : `Through your bulk (${dates})`, value };
+  return { label: `Maintaining since ${dayMonth(phase.from)}`, value };
 }
 
-export interface LiftRow { id: string; name: string; sub: string; share: string }
+export interface LiftRow { id: string; name: string; sub: string; best: string }
 
-/** A picked muscle's lifts: its heaviest-weighted, then most done, three; each with its est. max now and % of best. */
+/**
+ * A picked muscle's lifts: its heaviest-weighted, then most done, three; each with its est. max now (and the day of it,
+ * once that's over `withoutDays` old) and its best.
+ */
 export function liftRows(
   weights: Record<string, number>,
   days: readonly CardDay[],
   bests: ReadonlyMap<string, { value: number }>,
   names: Record<string, string>,
+  today: string,
   count = 3,
+  numbers: TrainingNumbers = NUMBERS,
 ): LiftRow[] {
   const done = (id: string) => days.filter((day) => day.lifts[id]).length;
   return Object.entries(weights)
     .sort((a, b) => b[1] - a[1] || done(b[0]) - done(a[0]))
     .slice(0, count)
     .map(([id]) => {
-      const latest = [...days].reverse().find((day) => day.lifts[id])?.lifts[id];
+      const day = [...days].reverse().find((day) => day.lifts[id]);
       const best = bests.get(id);
-      return { id, name: names[id] ?? id, sub: latest ? `${kgText(latest.value)} est. max` : "", share: latest && best ? share((latest.value / best.value) * 100) : "–" };
+      const old = day && diffDays(today, day.date) > numbers.card.strength.withoutDays;
+      const sub = day ? `${kgText(day.lifts[id].value)} est. max${old ? ` · ${dayMonth(day.date)}` : ""}` : "";
+      return { id, name: names[id] ?? id, sub, best: best ? `best ${kgText(best.value)}` : "–" };
     });
 }
 

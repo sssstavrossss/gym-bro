@@ -111,6 +111,11 @@ export interface TrainingNumbers {
       isolation: number;
       /** How the line is read from the lifts (lib/strengthFit.ts). */
       fit: FitSettings;
+      /**
+       * A change smaller than this share is day-to-day wobble and reads "Steady"; a line read from `fewLifts` lifts or
+       * fewer is noisier, so it takes `few`.
+       */
+      steady: { share: number; few: number; fewLifts: number };
       /** A main compound lift not done for more than this many days, while others go on, is named beside the map. */
       withoutDays: number;
       /** The least the chart's axis covers, so day-to-day wobble on a level line doesn't look like a swing. */

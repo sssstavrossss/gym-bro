@@ -4,7 +4,7 @@ import { addDays } from "../src/lib/dates";
 import { cardDays, type CardDay } from "../src/lib/trainingCard";
 import { NUMBERS } from "../src/lib/trainingNumbers";
 import {
-  countedLifts, groupWeights, heatOf, lastTrained, liftBests, liftGone, liftRows, liftWeights, muscleGrid, muscleShares, phaseRow, phaseRuns, rowName,
+  countedLifts, groupWeights, heatOf, lastTrained, liftBests, liftGone, liftRows, liftWeights, muscleGrid, muscleShares, phaseRow, phaseRuns, readFrom, rowName,
   strengthLines, strengthSeries, strengthSummary, tileBars, tileValue, toneOf, usualWeeks, weekPeriod, weekTiles, windowChange,
 } from "../src/lib/trainingPages";
 
@@ -119,15 +119,16 @@ describe("Strength", () => {
   it("names the big lift a line goes on without", () => {
     const muscles = { ...MUSCLES, extensions: { main: ["quadriceps"], helping: [], isolation: true }, lunge: { main: ["quadriceps"], helping: [] } };
     const squats = weekly("squat", [100, 100, 100, 100, 100, 100]); // the last on 9 February
-    const since = { id: "squat", since: "2026-02-09" };
+    const since = { id: "squat", since: "2026-02-09", now: [] };
     const gone = (rows: TrainingNumbersResponse["lifts"], weights: Record<string, number>, today: string, dates = { from: "2026-01-01", to: "2026-12-31" }) => liftGone(answer(rows), weights, muscles, dates, today);
     const extensions = weekly("extensions", [60, 60, 60, 60, 60], 5); // to 9 March
     const quads = { squat: 1, extensions: 1 };
-    expect(gone([squats, extensions], quads, "2026-03-10")).toEqual(since);
+    // The extensions, an isolation lift of weight 1, are what the line is read from now.
+    expect(gone([squats, extensions], quads, "2026-03-10")).toEqual({ ...since, now: ["extensions"] });
     // 28 days isn't over them.
     expect(gone([squats, extensions], quads, "2026-03-09")).toBeNull();
     // Named when its last day is in the dates shown: not on dates after it, nor on ones it was still done in.
-    expect(gone([squats, extensions], quads, "2026-03-10", { from: since.since, to: since.since })).toEqual(since);
+    expect(gone([squats, extensions], quads, "2026-03-10", { from: since.since, to: since.since })).toMatchObject({ id: since.id, since: since.since });
     expect(gone([squats, extensions], quads, "2026-03-10", { from: "2026-02-10", to: "2026-03-10" })).toBeNull();
     expect(gone([squats, extensions], quads, "2026-03-10", { from: "2026-01-01", to: "2026-02-08" })).toBeNull();
     // Nothing else went on either: that's a break, not a lift gone.
@@ -140,12 +141,45 @@ describe("Strength", () => {
     expect(gone([weekly("extensions", [60, 60, 60, 60, 60, 60]), weekly("lunge", [40, 40, 40, 40], 6)], { extensions: 1, lunge: 1 }, "2026-03-10")).toBeNull();
   });
 
+  it("says what a line without its big lift is read from", () => {
+    const names = { extensions: "Leg Extensions" };
+    expect(readFrom(["extensions"], names)).toBe("Leg Extensions");
+    expect(readFrom(["extensions", "lunge", "press"], names)).toBe("3 other lifts");
+    expect(readFrom([], names)).toBe("helping lifts");
+  });
+
+  /** A line at `values` % of its best, a day apart from 2 November. */
+  const line = (...values: number[]) => values.map((value, i) => ({ date: addDays("2026-11-02", i), value }));
+  const summaryOf = (values: number[], lifts = 4) => strengthSummary({
+    window: line(...values), full: line(...values), lifts, muscle: null, week: null, lastTrained: null, today: "2026-11-29", gap: null,
+  });
+
+  it("says strength as the change over the dates, Steady under the noise", () => {
+    expect(summaryOf([88.5, 100])).toMatchObject({ gain: "+13%", since: "since 2 Nov" });
+    expect(summaryOf([100, 90]).gain).toBe("−10%");
+    // 2% with 4 lifts or more; 3% for a line read from 3 or fewer.
+    expect(summaryOf([98.04, 100]).gain).toBe("Steady");
+    expect(summaryOf([97.9, 100]).gain).toBe("+2%");
+    expect(summaryOf([97.9, 100], 3).gain).toBe("Steady");
+    expect(summaryOf([97, 100], 3).gain).toBe("+3%");
+    expect(summaryOf([100, 98.1]).gain).toBe("Steady");
+    expect(strengthSummary({ window: [], full: line(100), lifts: 4, muscle: null, week: null, lastTrained: null, today: "2026-11-29", gap: null }))
+      .toEqual({ gain: "–", since: "", best: "", note: "" });
+  });
+
+  it("says where the last value stands against your best", () => {
+    expect(summaryOf([100, 99.51]).best).toBe("At your best");
+    expect(summaryOf([100, 99.49]).best).toBe("Close to your best");
+    expect(summaryOf([100, 98.1]).best).toBe("Close to your best");
+    expect(summaryOf([100, 97.9]).best).toBe("2% under your best (2\u00a0Nov)");
+    expect(summaryOf([100, 97.9], 3).best).toBe("Close to your best");
+    expect(summaryOf([80, 100, 91]).best).toBe("9% under your best (3\u00a0Nov)");
+  });
+
   it("sums up a picked muscle's week, or when it was last trained", () => {
-    const base = { window: full, full, muscle: "quadriceps", today: "2026-11-29", gap: null };
+    const base = { window: full, full, lifts: 1, muscle: "quadriceps", today: "2026-11-29", gap: null };
     const busy = strengthSummary({ ...base, week: week("2026-11-23", { muscles: { quadriceps: { sets: 7.5, days: 2 } } }), lastTrained: "2026-11-23" });
     expect(busy.note).toBe("2× this week · 7.5 sets");
-    expect(busy.best).toBe("12 Nov");
-    expect(busy.change).toBeCloseTo(4.54, 6);
     expect(strengthSummary({ ...base, week: null, lastTrained: "2026-11-23" }).note).toBe("Last trained 6 days ago");
     expect(strengthSummary({ ...base, today: "2026-12-29", week: null, lastTrained: "2026-11-23" }).note).toBe("Last trained 5 weeks ago");
     expect(strengthSummary({ ...base, week: null, lastTrained: null }).note).toBe("Not trained yet");
@@ -153,16 +187,19 @@ describe("Strength", () => {
   });
 
   it("says how you're doing against before your last break", () => {
-    const summary = strengthSummary({ window: full, full, muscle: null, week: null, lastTrained: null, today: "2026-11-29", gap: { start: "2026-11-13", short: "10d" } });
-    expect(summary.note).toBe("Back to 95% of before your 10d break");
-    expect(summary.best).toBeNull();
-    const up = strengthSummary({ window: full.slice(0, 11), full, muscle: null, week: null, lastTrained: null, today: "2026-11-29", gap: { start: "2026-11-05", short: "4d" } });
-    expect(up.note).toBe("+10% on before your 4d break");
+    const base = { full, lifts: 1, muscle: null, week: null, lastTrained: null, today: "2026-11-29" };
+    expect(strengthSummary({ ...base, window: full, gap: { start: "2026-11-13", short: "10d" } }).note).toBe("Back to 95% of before your 10d break");
+    expect(strengthSummary({ ...base, window: full.slice(0, 11), gap: { start: "2026-11-05", short: "4d" } }).note).toBe("+10% on before your 4d break");
   });
 
   it("gives a line's change over the window, the phases under the chart, and the diet row", () => {
-    expect(windowChange(full)).toBe("+5%");
-    expect(windowChange([])).toBe("–");
+    expect(windowChange(full, 4)).toBe("+5%");
+    expect(windowChange(full, 3)).toBe("+5%");
+    expect(windowChange([], 4)).toBe("–");
+    const flat = [{ date: "2026-11-02", value: 97.5 }, { date: "2026-11-03", value: 100 }];
+    expect(windowChange(flat, 4)).toBe("+3%");
+    // The same wobble in a line read from 3 lifts is noise.
+    expect(windowChange(flat, 3)).toBe("steady");
     const phases = [
       { kind: "maintain" as const, from: "2026-10-01", to: "2026-11-08" },
       { kind: "cut" as const, from: "2026-11-09", to: "2026-11-25" },
@@ -171,21 +208,26 @@ describe("Strength", () => {
     const dates = days.map((day) => day.date).slice(0, 10);
     expect(phaseRuns(dates, phases, 4)).toEqual([{ kind: "maintain", left: 0, width: 28 }, { kind: "cut", left: 28, width: 12 }]);
     expect(phaseRuns(dates, [{ kind: "cut", from: "2026-11-05", to: "2026-11-06" }], 4)).toEqual([{ kind: "cut", left: 12, width: 8 }]);
-    // Into the cut at 90.9% (2 Nov), out of it at 95.5%: kept all of it and more.
-    expect(phaseRow(full, phases)).toEqual({ label: "Through your cut (9 Nov – 25 Nov)", value: "kept 105%" });
+    // Into the cut at 90.9% (2 Nov), out of it at 95.5%: 5% up through it.
+    expect(phaseRow(full, phases, 4)).toEqual({ label: "Through your cut (9 Nov – 25 Nov)", value: "+5%" });
     // The last phase is still going.
-    expect(phaseRow(full, [{ kind: "bulk", from: "2026-11-09", to: "2026-11-29" }])).toEqual({ label: "Bulking since 9 Nov", value: "+5%" });
-    expect(phaseRow(full, [{ kind: "cut", from: "2026-11-09", to: "2026-11-29" }]).label).toBe("Cutting since 9 Nov");
-    expect(phaseRow(full, [{ kind: "maintain", from: "2026-11-01", to: "2026-11-29" }]).label).toBe("Maintaining since 1 Nov");
-    expect(phaseRow(full, [])).toEqual({ label: "Diet phases from your targets", value: "–" });
+    expect(phaseRow(full, [{ kind: "bulk", from: "2026-11-09", to: "2026-11-29" }], 4)).toEqual({ label: "Bulking since 9 Nov", value: "+5%" });
+    expect(phaseRow(full, [{ kind: "cut", from: "2026-11-09", to: "2026-11-29" }], 4).label).toBe("Cutting since 9 Nov");
+    expect(phaseRow(full, [{ kind: "maintain", from: "2026-11-01", to: "2026-11-29" }], 4).label).toBe("Maintaining since 1 Nov");
+    expect(phaseRow([{ date: "2026-11-02", value: 100 }, { date: "2026-11-10", value: 98.5 }], [{ kind: "cut", from: "2026-11-09", to: "2026-11-29" }], 4).value).toBe("steady");
+    expect(phaseRow(full, [], 4)).toEqual({ label: "Diet phases from your targets", value: "–" });
   });
 
   it("lists a picked muscle's lifts, main ones first", () => {
     const bests = liftBests(days);
-    const rows = liftRows(liftWeights("triceps", ["bench", "press"], { ...MUSCLES, press: { main: ["triceps"], helping: [] } }), days, bests, answer(lifts).names);
+    const weights = liftWeights("triceps", ["bench", "press"], { ...MUSCLES, press: { main: ["triceps"], helping: [] } });
+    const rows = liftRows(weights, days, bests, answer(lifts).names, "2026-11-29");
     expect(rows.map((row) => row.id)).toEqual(["press", "bench"]);
-    expect(rows[1]).toEqual({ id: "bench", name: "Bench Press", sub: "76 kg est. max", share: "95%" });
-    expect(rows[0].share).toBe("–");
+    expect(rows[1]).toEqual({ id: "bench", name: "Bench Press", sub: "76 kg est. max", best: "best 80 kg" });
+    expect(rows[0]).toMatchObject({ sub: "", best: "–" });
+    // The bench's last day is 18 November: named once it's over 28 days ago.
+    expect(liftRows(weights, days, bests, {}, "2026-12-16")[1].sub).toBe("76 kg est. max");
+    expect(liftRows(weights, days, bests, {}, "2026-12-17")[1].sub).toBe("76 kg est. max · 18 Nov");
   });
 });
 
