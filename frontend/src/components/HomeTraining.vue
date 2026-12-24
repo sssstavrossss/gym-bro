@@ -20,13 +20,13 @@ import { muscleLabel } from "../lib/exercises";
 import { countLength, FOLD, foldForPlot, windowFolds } from "../lib/folds";
 import { signed } from "../lib/format";
 import { awaySpans } from "../lib/life";
-import { valueAt, type Edges } from "../lib/linesChart";
+import type { Edges } from "../lib/linesChart";
 import { MUSCLE_SHAPES, type MuscleView } from "../lib/muscleMap";
 import { foldCut, liftingPlans, planBands, STRIP_INFO, type StripSeg } from "../lib/planBands";
 import { linesRoom } from "../lib/planLines";
 import type { StripShape } from "../lib/progressWindow";
 import { hasProtein, lineWeeks, proteinBars, proteinWords } from "../lib/protein";
-import { gramsY, weekPoints } from "../lib/proteinLine";
+import { besideLine } from "../lib/proteinLine";
 import { ordinal } from "../lib/runWeeks";
 import {
   axisText, barStrip, cardDays, hasData, lineEdges, seriesStrip, trainedDay as trained, TRAINING_PAGES, TRAINING_TITLES, trainingInfo, weekStrip, weekWords,
@@ -294,13 +294,9 @@ const proteinDrawn = computed(() => proteinShown.value
   && (strength.value.some((day) => day.value != null) || (!!rawEdges.value.before && !!rawEdges.value.after)));
 /** The target of the window's last week, or the last before it. */
 const keyTarget = computed(() => ([...proteinWeeks.value].reverse().find((week) => week.start <= last.value) ?? proteinWeeks.value[0])?.target ?? 0);
-/** Where the protein line is at a day, for the last value's pill to keep off it. */
-const proteinAt = computed(() => {
-  const y = gramsY(proteinWeeks.value);
-  const points = weekPoints(historyDates.value, winFrom.value, folds.value.lines, proteinWeeks.value)
-    .map((point) => ({ index: point.index, value: y(point.grams) }));
-  return (index: number) => valueAt(points, index);
-});
+const proteinBeside = computed(() => (proteinDrawn.value
+  ? besideLine(historyDates.value, winFrom.value, days.value.length, folds.value.lines, proteinWeeks.value)
+  : undefined));
 const proteinByStart = computed(() => new Map(proteinWeeks.value.map((week) => [week.start, week])));
 const weekByStart = computed(() => new Map((data.value?.weeks ?? []).map((week) => [week.start, week])));
 
@@ -547,7 +543,7 @@ onBeforeUnmount(() => {
           :selected="readout?.date ?? ''"
           :format="pctText"
           :axis="pctAxis"
-          :other="proteinDrawn ? proteinAt : undefined"
+          :other="proteinBeside"
           :min-span="NUMBERS.card.strength.minSpan"
           :empty="strengthEmpty"
           @span="span = $event"

@@ -2,7 +2,7 @@
 import { computed, ref } from "vue";
 import ChartFrame from "./ChartFrame.vue";
 import { axisBounds } from "../lib/chartScale";
-import { bandPaths, bridgesPath, edgeValues, foldRuns, joinedRuns, runsPath, valueAt, withEdges, type Edges } from "../lib/linesChart";
+import { bandPaths, bridgesPath, clearest, edgeValues, foldRuns, joinedRuns, runsPath, valueAt, withEdges, type Edges, type OtherLine } from "../lib/linesChart";
 import { evenAxisLabels, valueY } from "../lib/progressChart";
 
 /**
@@ -40,8 +40,8 @@ const props = defineProps<{
   axis: (value: number) => string;
   /** The least the axis covers, so a line that hardly moved doesn't look like it did. */
   minSpan?: number;
-  /** Another line drawn on this plot: its height at a day from the window's first, for the pill to keep off it. */
-  other?: (index: number) => number | null;
+  /** Another line drawn on this plot, by day from the window's first: the labels keep off it, and its lowest is named. */
+  other?: OtherLine;
   /** Said when the window has no value. */
   empty: string;
   /** Folded gaps by day from the window's first day, those outside it too (README → Gaps fold on Home's charts). */
@@ -80,6 +80,14 @@ const dots = computed(() => points.value.slice(0, -1)
   .map((p) => ({ key: p.date, x: xAt(p.index), y: y(p.value), record: !!p.record })));
 /** With folds, a line passing through the window without a value in it still draws. */
 const passes = computed(() => !!props.folds && !!props.edges?.before && !!props.edges?.after);
+/** This chart's line and the other one, by x in the plot. */
+const lines = [
+  (at: number) => {
+    const own = valueAt(through.value, at / slot.value - 0.5);
+    return own == null ? null : y(own);
+  },
+  (at: number) => props.other?.at(at / slot.value - 0.5) ?? null,
+];
 const PILL_H = 19;
 /** The last value's pill sits left of its dot, above it, or below it where that covers less of the lines. */
 const last = computed(() => {
@@ -89,17 +97,27 @@ const last = computed(() => {
   const width = Math.round(text.length * 6.2 + 14);
   const x = xAt(p.index);
   const left = Math.max(0, x - width - 6);
-  const above = Math.max(0, y(p.value) - 27);
-  const below = y(p.value) + 8;
-  /** How many places along a pill at `top` have a line under it. */
-  const covered = (top: number) => Array.from({ length: 9 }, (_, i) => (left + (width * i) / 8) / slot.value - 0.5)
-    .flatMap((index) => {
-      const own = valueAt(through.value, index);
-      return [own == null ? null : y(own), props.other?.(index) ?? null];
-    })
-    .filter((at) => at != null && at > top - 2 && at < top + PILL_H + 2).length;
-  const top = props.other && below + PILL_H <= H && covered(below) < covered(above) ? below : above;
+  const above = { left, top: Math.max(0, y(p.value) - 27), width, height: PILL_H };
+  const below = { ...above, top: y(p.value) + 8 };
+  const { top } = (props.other && below.top + PILL_H <= H ? clearest([above, below], lines) : null) ?? above;
   return { x, y: y(p.value), text, width, left, top, record: !!p.record };
+});
+const LOW_H = 12;
+/** The other line's lowest value: under its point, beside it or over it, clear of the pill and as clear of the lines as can be. */
+const low = computed(() => {
+  const point = props.other?.low;
+  if (!point || !slot.value) return null;
+  const x = xAt(point.index);
+  const width = Math.round(point.text.length * 5.6 + 4);
+  const middle = Math.min(W.value - width, Math.max(0, x - width / 2));
+  const beside = point.y - LOW_H / 2;
+  const pill = last.value;
+  const spots = [[middle, point.y + 5], [x + 6, beside], [x - 6 - width, beside], [middle, point.y - 5 - LOW_H]]
+    .map(([left, top]) => ({ left, top, width, height: LOW_H }))
+    .filter(({ left, top }) => left >= 0 && left + width <= W.value && top >= 0 && top + LOW_H <= H)
+    .filter(({ left, top }) => !pill || left + width < pill.left || left > pill.x + 6 || top + LOW_H < pill.top || top > pill.top + PILL_H);
+  const spot = clearest(spots, lines);
+  return spot && { x: spot.left + width / 2, y: spot.top + 9.5, text: point.text };
 });
 const yLabels = computed(() => {
   const s = scale.value;
@@ -120,6 +138,7 @@ const yLabels = computed(() => {
       <circle v-if="dot.record" :cx="dot.x" :cy="dot.y" r="3.6" fill="var(--chart-line)" data-series-record />
       <circle v-else :cx="dot.x" :cy="dot.y" r="2.8" fill="var(--color-surface)" stroke="var(--chart-line)" stroke-width="1.6" data-series-dot />
     </template>
+    <text v-if="low" :x="low.x" :y="low.y" text-anchor="middle" class="tag" data-series-other-low>{{ low.text }}</text>
     <template v-if="last">
       <circle :cx="last.x" :cy="last.y" r="4" :fill="last.record ? 'var(--chart-line)' : 'var(--color-surface)'" stroke="var(--chart-line)" stroke-width="2.2" :data-series-record="last.record ? '' : undefined" />
       <!-- Held, the readout says the day's value, so the pill steps aside rather than sit under it. -->

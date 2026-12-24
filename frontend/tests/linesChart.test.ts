@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  LINE_COLORS, LINE_GAP_DAYS, bandPath, bandPaths, bridgesPath, carriedForward, edgeValues, foldRuns, joinedRuns, likelyRange, nextFocus, runsPath,
-  spreadLabels, withEdges,
+  LINE_COLORS, LINE_GAP_DAYS, bandPath, bandPaths, bridgesPath, carriedForward, clearest, edgeValues, foldRuns, joinedRuns, likelyRange, nextFocus, runsPath,
+  spreadLabels, valueAt, withEdges,
 } from "../src/lib/linesChart";
 import { FRESH_START_GAP_DAYS } from "../src/lib/progressWindow";
 import { NUMBERS } from "../src/lib/trainingNumbers";
@@ -62,6 +62,24 @@ describe("linesChart", () => {
     expect(spreadLabels([138, 136, 139], 14, 140)).toEqual([119, 105, 133]);
     // At the top, down.
     expect(spreadLabels([0], 14, 140)).toEqual([7]);
+  });
+
+  it("reads a line between its points, and nothing past its ends", () => {
+    const points = [{ index: 2, value: 10 }, { index: 6, value: 30 }, { index: 7, value: 0 }];
+    expect([2.5, 4, 6, 6.5].map((index) => valueAt(points, index))).toEqual([12.5, 20, 30, 15]);
+    expect([1.9, 7.1].map((index) => valueAt(points, index))).toEqual([null, null]);
+  });
+
+  it("puts a label where the fewest lines run under it, in the first such place", () => {
+    const box = (top: number) => ({ left: 0, top, width: 20, height: 12 });
+    const flat = () => 50;
+    const steep = (x: number) => (x < 6 ? 80 : null);
+    expect(clearest([box(45), box(20), box(0)], [flat, steep])).toEqual(box(20));
+    // Under part of a line is better than under the whole of one.
+    expect(clearest([box(45), box(75)], [flat, steep])).toEqual(box(75));
+    // Right against a line counts as on it.
+    expect(clearest([box(37), box(30)], [flat])).toEqual(box(30));
+    expect(clearest([], [flat])).toBeNull();
   });
 
   it("picks a line from the key, and puts them all back on a second tap", () => {
