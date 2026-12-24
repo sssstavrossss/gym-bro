@@ -293,6 +293,19 @@ public sealed class PlanShareEndpointTests(ApiFactory factory)
     }
 
     [Fact]
+    public async Task A_library_plan_changed_to_try_something_for_a_stuck_lift_shares_as_it_is()
+    {
+        factory.Clock.UtcNow = Start;
+        var sharer = factory.AsUser(TestData.NewUser("share-library-try"));
+        var plan = await Json(await sharer.PostAsJsonAsync("/api/plans/library/strength-3", new { weekdays = new[] { 0, 2, 4 } }), HttpStatusCode.Created);
+        var token = (await Json(await sharer.PostAsync($"/api/plans/{Id(plan)}/share", null), HttpStatusCode.Created)).GetProperty("token").GetString();
+        await Json(await sharer.PutAsJsonAsync("/api/plan/tries/barbell-squat", new { answer = "reps" }), HttpStatusCode.OK);
+
+        var shared = await factory.AsUser(TestData.NewUser("share-library-try-friend")).GetFromJsonAsync<JsonElement>($"/api/shared/{token}");
+        Assert.Equal(JsonValueKind.Null, shared.GetProperty("library").ValueKind);
+    }
+
+    [Fact]
     public async Task A_running_plan_that_follows_its_weeks_shares_them()
     {
         factory.Clock.UtcNow = Start;

@@ -54,8 +54,8 @@ public static class PlanShares
     // Letters and digits without the look-alikes (0 O, 1 I l), in case a code is read out or typed.
     private const string Alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
 
-    /// <summary>Hand edits that make a library plan the sharer's own, so it no longer shares as written.</summary>
-    private static readonly string[] Edits = [PlanVersionReasons.Workout, PlanVersionReasons.Swaps];
+    /// <summary>Changes to its workouts that make a library plan the sharer's own, so it no longer shares as written.</summary>
+    private static readonly string[] Edits = [PlanVersionReasons.Workout, PlanVersionReasons.Swaps, PlanVersionReasons.Try];
 
     public static string NewToken() => RandomNumberGenerator.GetString(Alphabet, TokenLength);
 
