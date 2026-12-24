@@ -252,6 +252,12 @@ describe("up next", () => {
     expect(upNext({ ...again, lighterPlaces: [8], lastPosition: 11 })).toMatchObject({ block: 4, week: 1 });
   });
 
+  it("carries the turn on from the last workout done when the plan gained or lost one", () => {
+    // Four done, then the fourth dropped: the first one is next, not the second.
+    const dropped = { ...plan, workouts: workouts.slice(0, 3), turnShift: 2 };
+    expect([3, 4, 5, 6].map((lastPosition) => upNext({ ...dropped, lastPosition })!.workout.name)).toEqual(["Upper A", "Lower A", "Upper B", "Upper A"]);
+  });
+
   it("offers a lighter week early when at least 2 lifts, and a third of them, dropped", () => {
     const lifts = (dropping: string[], tracked: number) => ({ blockWeeks: 6, lifts: { dropping, tracked } });
     const week = (number: number) => ({ week: number, lighter: false });
@@ -322,6 +328,11 @@ describe("the plan's calendar", () => {
       ["2026-11-30", "Lower B", 7],
       ["2026-12-01", "Upper A", 8],
     ]);
+  });
+
+  it("lists the days to come in the plan's turn", () => {
+    const days = projectDays({ ...plan, turnShift: 3 }, { position: 5 }, "2026-11-25", false, 3);
+    expect(days.map((day) => day.workout.name)).toEqual(["Upper A", "Lower A", "Upper B"]);
   });
 
   it("starts today on a training day, and tomorrow once a plan workout is done today", () => {

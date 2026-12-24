@@ -113,6 +113,31 @@ public sealed class ScratchPlansTests(ApiFactory factory)
         Assert.Equal(2, fewer.GetProperty("lastPosition").GetInt32());
     }
 
+    [Theory]
+    // Ride is the last one done.
+    [InlineData("Ride,Run,Swim", "Run")]
+    [InlineData("Run,Ride,Row,Swim", "Row")]
+    [InlineData("Run,Swim", "Swim")]
+    [InlineData("Swim,Run", "Swim")]
+    public async Task The_turn_goes_on_after_the_latest_workout_still_in_the_plan(string list, string next)
+    {
+        factory.Clock.UtcNow = Start;
+        var client = factory.AsUser(TestData.NewUser("scratch-turn"));
+        string[] names = ["Run", "Ride", "Swim"];
+        var plan = await Put(client, Scratch(PlanKinds.Cardio, [1, 3, 6], [.. names.Select(name => new { name, minutes = 45 })]), HttpStatusCode.Created);
+        var ids = plan.GetProperty("workouts").EnumerateArray().ToDictionary(item => item.GetProperty("name").GetString()!, Id);
+        for (var position = 0; position < 5; position++)
+        {
+            Assert.True((await client.PutAsJsonAsync($"/api/workouts/{Guid.NewGuid()}", new { date = "2026-12-12", timeZone = "UTC", status = "done", planWorkoutId = ids[names[position % 3]], sequencePosition = position })).IsSuccessStatusCode);
+        }
+
+        var workouts = list.Split(',').Select(name => new { id = ids.TryGetValue(name, out var id) ? id : (Guid?)null, name, minutes = 45 }).ToArray();
+        var changed = await Put(client, Scratch(PlanKinds.Cardio, [.. Enumerable.Range(0, workouts.Length)], workouts, planId: Id(plan)), HttpStatusCode.OK);
+
+        var shift = changed.TryGetProperty("turnShift", out var value) ? value.GetInt32() : 0;
+        Assert.Equal(next, workouts[(changed.GetProperty("lastPosition").GetInt32() + 1 + shift) % workouts.Length].name);
+    }
+
     [Fact]
     public async Task A_mobility_plan_on_every_set_starts_with_whole_body_holds_fitted_to_its_time()
     {

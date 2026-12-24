@@ -44,6 +44,10 @@ describe("this week across plans", () => {
     expect(pairLine(clashes[0])).toBe("Mon Lower A → Tue Long run");
   });
 
+  it("places them in the plan's turn", () => {
+    expect(weekItems([gym({ turnShift: 1 })], [], MON).map((item) => `${item.date} ${item.name}`)).toEqual([`${MON} Upper A`, `${WED} Lower A`]);
+  });
+
   it("finds the other rules, each only between plans", () => {
     const same = clashesOf(weekItems([gym(), run({ weekdays: [0, 3] })], [], MON), [], MON);
     expect(same.map((clash) => [clash.kind, clash.a.planId])).toEqual([["same", "gym"]]);
@@ -96,8 +100,11 @@ describe("this week's fixes", () => {
     const days = projectDays({ workouts: [lowerA, upperA], weekdays: [0, 2] }, { position: 0 }, MON, false, 2, undefined, week);
     expect(days.map((day) => day.workout.name)).toEqual(["Upper A", "Lower A"]);
     const next = { workout: lowerA, position: 0 } as UpNext;
-    expect(swapNext(next, [lowerA, upperA], week)?.workout.name).toBe("Upper A");
-    expect(swapNext(next, [lowerA, upperA], { moves: [], swaps: {} })).toBe(next);
+    const plan = { workouts: [lowerA, upperA] };
+    expect(swapNext(next, plan, week)?.workout.name).toBe("Upper A");
+    expect(swapNext(next, plan, { moves: [], swaps: {} })).toBe(next);
+    // With the plan's turn one on, Upper A is at place 0 and Lower A at 1.
+    expect(swapNext({ ...next, workout: upperA }, { ...plan, turnShift: 1 }, week)?.workout.name).toBe("Lower A");
   });
 
   it("makes the legs lighter: a third fewer sets of them, the rest kept", () => {
@@ -156,6 +163,11 @@ describe("the usual week", () => {
     expect(templateClashes(templates()).map(templateLine)).toEqual(["Mon Lower A → Tue Long run"]);
     const wrap = templateClashes([templateOf(gym({ weekdays: [6], workouts: [lowerA] })), templateOf(run({ weekdays: [0], workouts: [longRun] }))]);
     expect(wrap.map(templateLine)).toEqual(["Sun Lower A → Mon Long run"]);
+  });
+
+  it("starts at the workout the plan's turn has there", () => {
+    expect(templateOf(gym()).names).toEqual(["Lower A", "Upper A"]);
+    expect(templateOf(gym({ turnShift: 1 })).names).toEqual(["Upper A", "Lower A"]);
   });
 
   it("finds as many days with no clash, moving the fewest", () => {

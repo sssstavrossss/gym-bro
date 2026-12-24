@@ -92,6 +92,8 @@ describe("Race day: a race's days", () => {
     expect(passedOut(plan, 1, "2027-03-01", "2027-03-05", windows, loadOf)).toBe(2);
     expect(passedOut(plan, 0, "2027-03-01", "2027-03-05", windows, loadOf)).toBe(0);
     expect(passedOut({ ...plan, kind: "cardio" }, 1, "2027-03-01", "2027-03-05", windows, loadOf)).toBe(1);
+    // With its turn one on, Lower A is at the even places.
+    expect(passedOut({ ...plan, turnShift: 1 }, 0, "2027-03-01", "2027-03-05", windows, loadOf)).toBe(1);
   });
 
   it("keeps the left-out days marked in the coming days when asked, each still taking its place", () => {
