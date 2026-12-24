@@ -22,6 +22,8 @@
     { "about": "Two swapped, both done: as before", "lists": [["A", "B", "C", "D"]], "done": ["B for A", "A for B"], "comes": ["C", "D", "A", "B"] },
     { "about": "The next two swapped with others: the one passed over waits for the turn of the last of them", "lists": [["A", "B", "C", "D"]], "done": ["B for A", "C for B"], "comes": ["A", "D", "A", "B", "C"] },
     { "about": "One done already this round copied in: the one passed over comes in its next turn, once", "lists": [["A", "B", "C", "D"]], "done": ["A", "B", "A for C"], "comes": ["D", "C", "B", "C", "D", "A"] },
+    { "about": "Two swapped, only the second on record: the first doesn't come for it as well", "lists": [["A", "B", "C"]], "done": ["A for B"], "comes": ["C", "A", "B", "C"] },
+    { "about": "The same for one that was to come in another's turn, that turn missed", "lists": [["A", "B", "C", "D"]], "done": ["B for A", "A for C"], "comes": ["D", "A", "B", "C", "D"] },
     { "about": "Two swapped, and the turn the other had is passed: it waits for its own", "lists": [["A", "B", "C", "D"]], "done": ["A", "C for B", "D"], "comes": ["A", "B", "C", "D"] },
     { "about": "The turn of one that was never in the plan: its own", "lists": [["A", "B", "C"]], "done": ["A", "C for Z"], "comes": ["A", "B", "C"] }
   ]
