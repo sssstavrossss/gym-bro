@@ -266,6 +266,26 @@
     "pairs": [["chest", "back"], ["quads", "hamstrings"]],
     "pairWithin": 0.7
   },
+  "plateau": {
+    "_about": "Stuck lifts (docs/training.md → Stuck lifts): a lift or muscle is flat when its Strength line rose less than rise over weeks weeks of training (light weeks come on top) in reads reads in a row, a week apart, with workouts workouts or more in those weeks. A break is card.strength.fit.breakDays.",
+    "weeks": 6,
+    "rise": 0.01,
+    "reads": 2,
+    "workouts": 5,
+    "tries": {
+      "_about": "Stuck lifts, what you try (docs/training.md). A try lasts weeks, a lighter week lighterWeeks, and starts up to aheadDays from today. Leave it be and Keep it are quiet for quietWeeks. Another set stops at maxSets a workout. Another range: from a low end of from reps or more, heavy, else light; going heavier rests restUp seconds longer, up to restMax. Easier sets take easier off the last weight.",
+      "weeks": 4,
+      "lighterWeeks": 1,
+      "quietWeeks": 8,
+      "aheadDays": 21,
+      "maxSets": 5,
+      "compound": { "from": 8, "heavy": [5, 7], "light": [8, 10] },
+      "isolation": { "from": 10, "heavy": [7, 9], "light": [12, 15] },
+      "restUp": 30,
+      "restMax": 180,
+      "easier": 0.1
+    }
+  },
   "race": {
     "_about": "Race day (docs/training.md → Plans side by side → Race day), a life event every running plan follows. By type (5k, 10k, half, marathon, hyrox, other): its distance in km (null for none), the taper's days before the race, the days before it with no heavy legs, and the easy days after it. A Cardio plan's runs in the taper step down from taperFrom of their length at its first day to taperTo two days out, by the day; intervals keep their pace and lose repeats; the day before, a run is dayBeforeMinutes easy; in the easy days, every run is easy at easyShare. Gym and Hybrid plans lift at half the sets (weights kept) in race week, the weekDays to the race; it's the block's lighter week, a new block after, when that's due within earlyWithin weeks. Heavy-legs workouts are left out from the race's legs days to the easy days' end, and after a type in backLighter the first one back within backDays of them is lighter (life.lighterSets and life.lighterRir). Every plan waits on the race day and the day after (Mobility only on the race day); Gym and Hybrid wait the day before. A race inside another race's taper or easy days has no taper, race week or legs days of its own. The time is minSeconds to maxSeconds; a name up to nameMax characters. Runs round to roundMinutes, at least minMinutes.",
     "types": {
@@ -289,20 +309,5 @@
     "maxSeconds": 36000,
     "roundMinutes": 5,
     "minMinutes": 10
-  },
-  "plateau": {
-    "tries": {
-      "_about": "Stuck lifts, what you try (docs/training.md). A try lasts weeks, a lighter week lighterWeeks, and starts up to aheadDays from today. Leave it be and Keep it are quiet for quietWeeks. Another set stops at maxSets a workout. Another range: from a low end of from reps or more, heavy, else light; going heavier rests restUp seconds longer, up to restMax. Easier sets take easier off the last weight.",
-      "weeks": 4,
-      "lighterWeeks": 1,
-      "quietWeeks": 8,
-      "aheadDays": 21,
-      "maxSets": 5,
-      "compound": { "from": 8, "heavy": [5, 7], "light": [8, 10] },
-      "isolation": { "from": 10, "heavy": [7, 9], "light": [12, 15] },
-      "restUp": 30,
-      "restMax": 180,
-      "easier": 0.1
-    }
   }
 }

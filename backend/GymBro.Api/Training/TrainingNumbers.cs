@@ -270,8 +270,12 @@ public sealed record SideBySideSettings(
     decimal LongestShare,
     int MaxChanges);
 
-/// <summary>Stuck lifts: see <c>plateau</c> in <c>shared/training-numbers.json</c>.</summary>
-public sealed record PlateauSettings(TrySettings Tries);
+/// <summary>
+/// Stuck lifts (docs/training.md → Stuck lifts): a lift is flat when its Strength line rose less than <c>Rise</c> over
+/// <c>Weeks</c> weeks of training in <c>Reads</c> reads in a row a week apart, with <c>Workouts</c> workouts or more in
+/// them. The app works it out. <c>Tries</c> is what you try for one.
+/// </summary>
+public sealed record PlateauSettings(int Weeks, decimal Rise, int Reads, int Workouts, TrySettings Tries);
 
 /// <summary>What you try for a stuck lift: see <c>plateau.tries._about</c>.</summary>
 public sealed record TrySettings(
