@@ -539,6 +539,75 @@ public sealed class PlanRecordEndpointTests(ApiFactory factory)
         Assert.Equal([(1, 2)], await Places(client, ids[..3], 4, 5));
     }
 
+    /// <summary>The place in the plan's list of the workout Up next shows, as the app reads it (lib/plan.ts, workoutAt).</summary>
+    private static int UpNext(JsonElement plan)
+    {
+        var shift = plan.TryGetProperty("turnShift", out var value) ? value.GetInt32() : 0;
+        return ((LastPosition(plan) ?? -1) + 1 + shift) % Ids(plan).Length;
+    }
+
+    [Theory]
+    // Four, and D was the last one done: A.
+    [InlineData(4, 3, 4, new[] { 0, 1, 2, 0 })]
+    // Four, and B was the last one done: C, which stays.
+    [InlineData(4, 3, 6, new[] { 2, 0, 1, 2 })]
+    // Four, and C was the last one done, which goes with D: A.
+    [InlineData(4, 2, 3, new[] { 0, 1, 0 })]
+    // Three, and C was the last one done: the new D.
+    [InlineData(3, 4, 6, new[] { 3, 0, 1, 2, 3 })]
+    // Three, and B was the last one done: C, then the new D.
+    [InlineData(3, 4, 5, new[] { 2, 3, 0, 1 })]
+    public async Task Your_own_plans_workouts_take_turns_through_a_change_of_days(int days, int changed, int done, int[] turn)
+    {
+        factory.Clock.UtcNow = Start;
+        var client = factory.AsUser(TestData.NewUser($"plan-turn-{days}-{changed}-{done}"));
+        var ids = Ids(await Saved(client, DaysAWeek(days, split: "custom")));
+        factory.Clock.UtcNow = Start.AddDays(60);
+        await Places(client, ids, 0, done);
+
+        var plan = await Saved(client, DaysAWeek(changed, split: "custom"));
+
+        var went = new List<int>();
+        for (var place = done; place < done + turn.Length; place++)
+        {
+            went.Add(UpNext(plan));
+            await Done(client, Today.AddDays(place), Ids(plan)[went[^1]], place);
+            plan = (await client.GetFromJsonAsync<JsonElement>("/api/plan")).GetProperty("plan");
+        }
+
+        Assert.Equal(turn, went);
+    }
+
+    [Fact]
+    public async Task A_day_dropped_and_added_again_leaves_the_same_workout_next()
+    {
+        factory.Clock.UtcNow = Start;
+        var client = factory.AsUser(TestData.NewUser("plan-turn-back"));
+        var ids = Ids(await Saved(client, DaysAWeek(4, split: "custom")));
+        factory.Clock.UtcNow = Start.AddDays(60);
+        await Places(client, ids, 0, 4);
+
+        Assert.Equal(0, UpNext(await Saved(client, DaysAWeek(3, split: "custom"))));
+        Assert.Equal(0, UpNext(await Saved(client, DaysAWeek(4, split: "custom"))));
+    }
+
+    [Fact]
+    public async Task Start_the_block_again_starts_the_turn_at_the_first_workout_and_undoing_it_brings_the_turn_back()
+    {
+        factory.Clock.UtcNow = Start;
+        var client = factory.AsUser(TestData.NewUser("plan-turn-again"));
+        var ids = Ids(await Saved(client, DaysAWeek(3, split: "custom")));
+        factory.Clock.UtcNow = Start.AddDays(60);
+        await Places(client, ids, 0, 5);
+        Assert.Equal(2, UpNext(await Saved(client, DaysAWeek(4, split: "custom"))));
+
+        var again = await client.PutAsJsonAsync("/api/plan/return", new { choice = "again" });
+        Assert.Equal(0, UpNext(await again.Content.ReadFromJsonAsync<JsonElement>()));
+
+        var undone = await client.DeleteAsync("/api/plan/return");
+        Assert.Equal(2, UpNext(await undone.Content.ReadFromJsonAsync<JsonElement>()));
+    }
+
     [Theory]
     [InlineData(0)]
     [InlineData(23)]
