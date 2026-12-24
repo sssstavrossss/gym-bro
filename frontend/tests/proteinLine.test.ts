@@ -23,6 +23,18 @@ describe("protein under the strength line", () => {
     expect(points.at(-1)).toMatchObject({ index: 69, grams: 109 });
   });
 
+  it("runs last week's average on to today while this week has none, whatever the weekday", () => {
+    for (let today = 63; today < 70; today++) {
+      const history = days.slice(0, today + 1);
+      const points = weekPoints(history, 0, [], weeks.map((week, at) => (at === 9 ? { ...week, grams: null } : week)));
+      expect(points.at(-1)).toMatchObject({ index: today, grams: 108 });
+      expect(points.at(-2)).toMatchObject({ index: 52, grams: 107 });
+    }
+    // Older than last week it stays where it was: the weeks since have too little logged to say anything.
+    const quiet = weekPoints(days, 0, [], weeks.map((week, at) => (at > 7 ? { ...week, grams: null } : week)));
+    expect(quiet.at(-1)).toMatchObject({ index: 52, grams: 107 });
+  });
+
   it("breaks at a week without an average", () => {
     expect(weekRuns(weekPoints(days, 0, [], weeks), []).map((run) => run.length)).toEqual([3, 6]);
   });

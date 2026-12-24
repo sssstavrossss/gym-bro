@@ -36,7 +36,7 @@ describe("this week's protein tile", () => {
     const empty = protein({ grams: null, perKg: null, days: Array.from({ length: 7 }, () => none) });
     expect(proteinTile("2026-12-07", empty, true, 30)).toMatchObject({ value: "–", sub: "no full day yet" });
     expect(proteinTile("2026-12-07", empty, false, 30)).toMatchObject({ value: "–", sub: "not enough logged" });
-    expect(proteinTile("2026-12-07", empty, false, 30).label).toBe("Protein, target 164 g a day, not enough logged, reached on 0 of 0 days logged");
+    expect(proteinTile("2026-12-07", empty, false, 30).label).toBe("Protein, target 164 g a day, not enough logged");
     // A week before the first target.
     expect(proteinTile("2026-12-07", null, false, 30)).toMatchObject({ value: "–", sub: "not enough logged", target: "", targetPx: null, label: "Protein, not enough logged" });
   });

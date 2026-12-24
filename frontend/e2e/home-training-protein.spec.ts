@@ -159,9 +159,9 @@ test("Strength says the gain over the dates, with protein as a second line to bo
     }
   }
 
-  // A held day reads its gain and its week's protein.
+  // A held day reads its gain and its week's protein: about 5 weeks back, before the blank week on any weekday.
   await card(page).getByRole("radio", { name: "30", exact: true }).click();
-  await held(page, "strength", 0.7, /^\d+ \w+ · ([+−]?\d+%|no workout) · protein \d+ g$/);
+  await held(page, "strength", 0.5, /^\d+ \w+ · ([+−]?\d+%|no workout) · protein \d+ g$/);
 
   // It stays with a muscle picked.
   await strength.locator('[data-muscle="quadriceps"]').first().click();
@@ -184,7 +184,7 @@ test("This week's protein tile shows the average and each day, and puts its week
   await expect(tile.locator("[data-num]")).toContainText(current.grams == null ? "no full day yet" : `${current.grams} g`);
   await expect(tile).toContainText(`target ${current.target} g`);
   await expect(tile.locator("i")).toHaveCount(7);
-  await expect(tile).toHaveAttribute("aria-label", /^Protein, (\d+ of \d+ g a day, [\d.]+ g\/kg|target \d+ g a day, no full day yet), reached on \d of \d days? logged$/);
+  await expect(tile).toHaveAttribute("aria-label", /^Protein, (\d+ of \d+ g a day, [\d.]+ g\/kg, reached on \d of \d days? logged|target \d+ g a day, no full day yet)$/);
 
   await tile.click();
   await expect(tile).toHaveAttribute("aria-pressed", "true");
@@ -242,19 +242,34 @@ test("Food deleted on a past day moves the protein without moving the window", a
   const at = await strip(page, "week").getAttribute("aria-valuenow");
   const before = (await tile.getAttribute("aria-label"))!;
 
-  const tuesday = addDays(lastWeek, 1);
-  const strip7 = page.getByRole("group", { name: "This week" });
-  const day = strip7.getByRole("button", { name: new RegExp(`Tuesday ${Number(tuesday.slice(8))},`) });
-  if (!(await day.count())) await page.getByRole("button", { name: "Previous week" }).click();
-  await day.click();
-  await page.locator("main button.frow").filter({ hasText: "Fictional dinner" }).click();
-  await page.getByRole("button", { name: "Delete", exact: true }).click();
+  const deleteDinner = async (name: string, date: string) => {
+    const day = page.getByRole("group", { name: "This week" }).getByRole("button", { name: new RegExp(`${name} ${Number(date.slice(8))},`) });
+    if (!(await day.count())) await page.getByRole("button", { name: "Previous week" }).click();
+    await day.click();
+    await page.locator("main button.frow").filter({ hasText: "Fictional dinner" }).click();
+    await page.getByRole("button", { name: "Delete", exact: true }).click();
+  };
+  await deleteDinner("Tuesday", addDays(lastWeek, 1));
 
   await expect(tile).not.toHaveAttribute("aria-label", before);
   await expect(tile).toHaveAttribute("aria-label", /of 6 days logged$/);
   await expect(title).toHaveText(ofLastWeek);
   await expect(tile).toHaveAttribute("aria-pressed", "true");
   expect(await strip(page, "week").getAttribute("aria-valuenow")).toBe(at);
+
+  // The card's own reload failing is nothing to tell someone who deleted food: it keeps the numbers it has.
+  await page.route("**/api/workouts/numbers*", (route) => route.fulfill({ status: 500, json: { error: "Numbers are down" } }));
+  await page.evaluate(() => {
+    new MutationObserver(() => {
+      if (document.body.textContent!.includes("Numbers are down")) document.body.dataset.saidDown = "";
+    }).observe(document.body, { childList: true, subtree: true });
+  });
+  const failed = page.waitForResponse((response) => response.url().includes("/api/workouts/numbers") && response.status() === 500);
+  await deleteDinner("Wednesday", addDays(lastWeek, 2));
+  await failed;
+  await page.waitForTimeout(300);
+  await expect(page.locator("body")).not.toHaveAttribute("data-said-down");
+  await expect(tile).toHaveAttribute("aria-label", /of 6 days logged$/);
 });
 
 test("Someone who logs no food sees no protein, and nor does an answer saved before it was sent", async ({ page }) => {

@@ -92,6 +92,15 @@ export const change = (value: number) => `${signed(Math.round(value), 0)}%`;
 
 /** How far `value` is from `base`, in percent. */
 export const percentFrom = (base: number, value: number) => (value / base - 1) * 100;
+
+/**
+ * How the chart reads a value: as the change since the first one in the dates, like the big number. With none in the
+ * dates its line only passes through them, so there it's the change since the last one `before`.
+ */
+export function gainSince(window: readonly SeriesDay[], before?: { value: number }): (value: number) => number {
+  const base = firstValue(window)?.value ?? before?.value;
+  return (value) => (base ? percentFrom(base, value) : 0);
+}
 /** The change, in percent, that a line read from `lifts` lifts can't tell from day-to-day ups and downs. */
 export function noiseOf(lifts: number, numbers: TrainingNumbers = NUMBERS): number {
   const { share, few, fewLifts } = numbers.card.strength.steady;

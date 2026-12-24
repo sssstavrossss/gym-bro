@@ -56,7 +56,7 @@ export function proteinTile(start: string, protein: WeekProtein | null, current:
   const logged = states.filter((day) => day.state === "hit" || day.state === "short").length;
   const hit = states.filter((day) => day.state === "hit").length;
   const aim = target == null ? null : grams == null ? `target ${int(target)} g a day` : `${int(grams)} of ${int(target)} g a day`;
-  const label = ["Protein", aim, sub, target == null ? null : `reached on ${hit} of ${logged} ${logged === 1 ? "day" : "days"} logged`]
+  const label = ["Protein", aim, sub, target == null || !logged ? null : `reached on ${hit} of ${logged} ${logged === 1 ? "day" : "days"} logged`]
     .filter(Boolean).join(", ");
   return {
     value: grams == null ? "–" : `${int(grams)} g`,

@@ -39,9 +39,11 @@ const text = computed(() => proteinTile(props.start, props.week, props.current, 
 .bars { position: relative; display: grid; grid-template-columns: repeat(7, 12px); column-gap: var(--space-s); align-items: end; }
 .day { display: flex; flex-direction: column; align-items: center; gap: 1px; }
 .day i { width: 12px; display: block; border-radius: 3px; box-sizing: border-box; }
+/* A day with food but no protein in it still shows as logged. */
+.day i.hit, .day i.short, .day i.today { min-height: 3px; }
 .day i.hit { background: var(--chart-line); }
 .day i.short { background: color-mix(in srgb, var(--chart-line) 45%, transparent); }
-.day i.today { border: 1.5px solid var(--chart-line); min-height: 3px; }
+.day i.today { border: 1.5px solid var(--chart-line); }
 .day i.none { height: 2px; border-radius: 1px; background: var(--text-tertiary); }
 .day i.coming { height: 2px; border-radius: 1px; background: color-mix(in srgb, var(--text-tertiary) 35%, transparent); }
 .letter { font-size: 10px; line-height: 12px; color: var(--text-tertiary); }
