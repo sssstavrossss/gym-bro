@@ -145,6 +145,16 @@ test("Strength names a muscle's big lift that's been gone 4 weeks while others g
   await expect(strength.locator("[data-strength-who]")).toHaveText("All muscles · tap one");
   await expect(note).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+
+  // At the largest text size the summary goes under the map, and the name is still cut short inside the card.
+  await page.addStyleTag({ content: "html { font-size: 30px }" });
+  await page.setViewportSize({ width: 390, height: 1400 });
+  await expect(page.locator("html")).toHaveClass(/dt-xl/);
+  await strength.locator('[data-muscle="chest"]').first().click();
+  await expect(note).toContainText("Without Barbell Bench Press - Medium Grip");
+  const summary = (await strength.locator("[data-strength-summary]").boundingBox())!;
+  const card = (await strength.boundingBox())!;
+  expect(summary.x + summary.width).toBeLessThanOrEqual(card.x + card.width + 0.5);
 });
 
 test("Training numbers is hidden with no workouts", async ({ page }) => {
