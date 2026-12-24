@@ -106,12 +106,13 @@ function readLine(history: History, weights: Record<string, number>, main: reado
   const now = line.at(-1)!;
   const noise = noiseOf(ids.length, numbers) / 100;
   const highest = (points: Line) => points.reduce((best, point) => (point.value >= best.value ? point : best));
-  const top = highest(line);
-  const low = Math.min(...line.filter((point) => point.date >= top.date).map((point) => point.value));
   const start = valueOn(line, from)!;
-  // Under its top, and not back up from lower still by the time these weeks started.
   const under = (value: number) => now.value < value * (1 - noise);
-  const fallen = under(top.value) && (under(start.value) || now.value <= low * (1 + noise));
+  /** Before these weeks, a top counts back to where the line was last clearly under today's: it has climbed since then. */
+  let climbed = line.indexOf(start);
+  while (climbed > 0 && line[climbed - 1].value >= now.value * (1 - noise)) climbed--;
+  const top = highest(line.slice(climbed));
+  const fallen = under(top.value);
   /** Flat counts from the first day close to the best of the days it has been about here, or from where the weeks start. */
   const flatSince = () => {
     let first = line.length - 1;
@@ -122,21 +123,28 @@ function readLine(history: History, weights: Record<string, number>, main: reado
   };
   const counted = fallen ? top : flatSince();
 
-  // On a cut for most of it, or of the weeks looked at when it's longer: read from the cut's first day, as what came before isn't the cut's.
+  // On a cut for most of it, or of the weeks looked at when it's longer, until the cut is out of those weeks: read from
+  // the cut's first day, as what came before isn't the cut's. Flat after a cut that was most of it counts from its end.
   const looked = counted.date > from ? counted.date : from;
-  const cuts = history.phases.filter((phase) => phase.kind === "cut" && phase.to > looked);
-  const cutDays = cuts.reduce((sum, phase) => sum + diffDays(phase.to, phase.from > looked ? phase.from : looked), 0);
-  const holding = cutDays > diffDays(today, looked) / 2;
-  const began = holding ? cuts.reduce((first, phase) => (phase.from < first ? phase.from : first), today) : "";
-  const since = began > counted.date ? valueOn(line, began)! : counted;
-  const dropped = holding ? under(since.value) : fallen;
+  const cutsPast = (day: string) => history.phases.filter((phase) => phase.kind === "cut" && phase.to > day);
+  const mostly = (cuts: readonly DietPhase[], day: string) =>
+    cuts.reduce((sum, phase) => sum + diffDays(phase.to, phase.from > day ? phase.from : day), 0) > diffDays(today, day) / 2;
+  const recent = cutsPast(looked);
+  const holding = mostly(recent, looked) || mostly(recent, counted.date);
+  const over = cutsPast(counted.date);
+  const readFrom = holding ? recent.map((phase) => phase.from).sort()[0]
+    : !fallen && mostly(over, counted.date) ? over.map((phase) => phase.to).sort().at(-1)!
+      : counted.date;
+  const since = readFrom > counted.date ? valueOn(line, readFrom)! : counted;
+  const change = now.value / since.value - 1;
+  const onCut: Kind = change >= cfg.rise ? "up" : "holding";
   return {
-    kind: holding ? "holding" : dropped ? "slip" : "flat",
+    kind: holding ? onCut : fallen ? "slip" : "flat",
     weeks: Math.max(1, Math.round(diffDays(today, since.date) / 7) - lightIn(since.date, today)),
-    change: (now.value / since.value - 1) * 100,
+    change: change * 100,
     since: since.date,
     workouts: workouts.filter((date) => date > since.date).length,
-    dropped,
+    dropped: holding ? under(since.value) : fallen,
   };
 }
 

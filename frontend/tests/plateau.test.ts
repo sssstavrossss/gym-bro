@@ -91,6 +91,15 @@ describe("what a lift's line says", () => {
     expect(Math.abs(part.change)).toBeLessThan(2);
   });
 
+  it("sees a fall from its last top, whatever it climbed back from before", () => {
+    // Down 30% a year ago, back at 98, then 98 to 88 between 14 and 7 weeks ago, and level since.
+    const trip = (weeksAgo: number) => (weeksAgo > 60 ? 100 : weeksAgo > 52 ? 70 : weeksAgo > 24 ? 98 - (weeksAgo - 24) : weeksAgo > 14 ? 98 : 98 - (10 / 7) * (14 - Math.max(7, weeksAgo)));
+    const fell = readAll(answer([{ id: "bench", at: trip }], [], 70)).lifts.bench;
+    expect(fell.kind).toBe("slip");
+    expect(fell.weeks).toBeLessThanOrEqual(24);
+    expect(readText(fell)).toMatch(/^Down (9|10|11)% in \d+ weeks$/);
+  });
+
   it("says since then, not since your best, when a day since was a record", () => {
     // Level for months, then 6% down three weeks ago.
     const sudden = read({ at: (weeksAgo) => (weeksAgo >= 3 ? 100 : 94) });
@@ -186,6 +195,29 @@ describe("what a lift's line says", () => {
     const down = read({ at: (weeksAgo) => (weeksAgo > 7 ? 100 : 100 - 0.8 * (8 - weeksAgo)) }, cut);
     expect(down.kind).toBe("holding");
     expect(readText(down)).toMatch(/^Down [4-6]% on your cut$/);
+  });
+
+  it("still holds after a long cut until six weeks have gone since, then counts flat from its end", () => {
+    const cutOver = (weeks: number): DietPhase[] => [{ kind: "cut", from: addDays(TODAY, -7 * (weeks + 16)), to: addDays(TODAY, -7 * weeks) }];
+    const held = (weeks: number) => read({ at: stoppedAt(16 + Math.round(weeks)) }, cutOver(weeks));
+    expect(readText(held(2))).toBe("Holding on your cut");
+    expect(readText(held(4))).toBe("Holding on your cut");
+    const flat = held(7);
+    expect(flat.kind).toBe("flat");
+    expect(flat.weeks).toBe(7);
+    expect(flat.workouts).toBeLessThanOrEqual(15);
+    // What was lost on the cut is the cut's too.
+    const lost = read({ at: (weeksAgo) => 100 - (6 / 16) * (20 - Math.min(20, Math.max(4, weeksAgo))) }, cutOver(4));
+    expect(readText(lost)).toMatch(/^Down [4-6]% on your cut$/);
+  });
+
+  it("is moving up when it has climbed since the cut began", () => {
+    // Down 12% just before the cut, and climbing since it began five weeks ago: six weeks ago isn't lower yet, its start is.
+    const cut: DietPhase[] = [{ kind: "cut", from: addDays(TODAY, -5 * 7), to: TODAY }];
+    const up = read({ at: (weeksAgo) => (weeksAgo > 9 ? 100 : weeksAgo > 5 ? 100 - 3 * (10 - weeksAgo) : 88 + 1.5 * (5 - weeksAgo)) }, cut);
+    expect(up.kind).toBe("up");
+    expect(up.weeks).toBe(5);
+    expect(rowText(up)).toBe("+1% in 5 weeks");
   });
 
   it("flags as usual when the cut is only the last little of that time", () => {
