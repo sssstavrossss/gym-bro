@@ -377,6 +377,7 @@ public static class PlanWeeks
         var weekFrom = numbers.WeekStart(from);
         var stamped = await db.WorkoutSessions.AsNoTracking()
             .Where(row => row.UserId == userId && row.PlanId != null && ids.Contains(row.PlanId.Value) && row.LocalDate <= today)
+            .OrderBy(row => row.LocalDate).ThenBy(row => row.CreatedAt)
             .Select(row => new
             {
                 row.Id,
