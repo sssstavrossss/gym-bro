@@ -5,7 +5,7 @@
 // and the day after rest, then every plan goes on from where it is.
 import { addDays, diffDays } from "./dates";
 import type { LifeEntry } from "./life";
-import { blockAt, conditioning, weekdayOf, weekRir, weekSets, WEEKDAYS, type PlannedDay, type PlanExercise, type PlanWorkout, type UpNext } from "./plan";
+import { blockAt, conditioning, weekdayOf, weekRir, weekSets, WEEKDAYS, type BlockShape, type PlannedDay, type PlanExercise, type PlanWorkout, type UpNext } from "./plan";
 import { estimateMinutes } from "./planEdit";
 import { endsWithRace, frac, isRunName, runWords, type RunTarget, type RunWeeks } from "./runWeeks";
 import type { Load } from "./sideBySide";
@@ -293,7 +293,7 @@ function taperLine(was: RunSize, now: RunSize): string {
  * and Go lighter doesn't already cover it. The server starts the lighter week there once it's done.
  */
 export function raceLighter(
-  plan: { weekdays: readonly number[]; blockWeeks: number; lighterWeek?: boolean; lighterFrom?: number | null },
+  plan: BlockShape & { lighterWeek?: boolean },
   position: number,
   date: string,
   windows: readonly RaceWindow[],
@@ -301,10 +301,7 @@ export function raceLighter(
 ): boolean {
   if (!(plan.lighterWeek ?? true) || plan.blockWeeks < 2) return false;
   if (!windows.some((race) => !race.nested && !race.skipped && race.weekFrom != null && race.weekFrom <= date && date < race.day)) return false;
-  const perWeek = Math.max(1, plan.weekdays.length);
-  const from = plan.lighterFrom ?? null;
-  if (from != null && position >= from && position < from + perWeek) return false;
-  const at = blockAt(position, { weekdays: [...plan.weekdays], blockWeeks: plan.blockWeeks, lighterFrom: from != null && from <= position ? from : null });
+  const at = blockAt(position, plan);
   return !at.early && at.week >= plan.blockWeeks - numbers.race.earlyWithin && at.week <= plan.blockWeeks - 1;
 }
 
@@ -318,7 +315,7 @@ export function raceLighter(
  */
 export function raceNext(
   next: UpNext,
-  plan: { kind: string; weekdays: readonly number[]; blockWeeks: number; lighterWeek?: boolean; lighterFrom?: number | null; minutes: number; workouts?: readonly PlanWorkout[] },
+  plan: BlockShape & { kind: string; lighterWeek?: boolean; minutes: number; workouts?: readonly PlanWorkout[] },
   on: string | null,
   windows: readonly RaceWindow[],
   load: Load,
@@ -358,8 +355,7 @@ export function raceNext(
     if (next.lighter) return { ...next, race };
     const lighterRir = weekRir(plan.blockWeeks, plan.blockWeeks, false);
     if (raceLighter(plan, next.position, on, windows, numbers)) {
-      const at = blockAt(next.position, { weekdays: [...plan.weekdays], blockWeeks: plan.blockWeeks, lighterFrom: next.position });
-      return { ...next, block: at.block, week: at.week, early: true, lighter: true, rir: lighterRir, easing: false, race };
+      return { ...next, early: true, lighter: true, rir: lighterRir, easing: false, race };
     }
     return { ...next, lighter: true, rir: lighterRir, easing: false, race };
   }
@@ -526,14 +522,11 @@ export interface RaceStep {
 }
 
 /** A running plan as the Race sheet reads it: its coming days (as the plan has them, before the race shapes them). */
-export interface RacePlan {
+export interface RacePlan extends BlockShape {
   name: string;
   kind: string;
   coming: readonly PlannedDay[];
-  weekdays: readonly number[];
-  blockWeeks: number;
   lighterWeek?: boolean;
-  lighterFrom?: number | null;
   /** A plan with weeks: its workouts' sessions and where it is, for a plan that writes its own taper. */
   workouts?: readonly PlanWorkout[];
   weeks?: RunWeeks | null;
@@ -546,7 +539,7 @@ const weeksWords = (weeks: readonly number[]) => (weeks.length === 1 ? `week ${w
 function blockLine(plan: RacePlan, from: string, race: string, nested: boolean, numbers: TrainingNumbers): string {
   const first = plan.coming.find((day) => day.date >= from && day.date < race);
   if (!first || !(plan.lighterWeek ?? true)) return "An extra lighter week: the block goes on after.";
-  const at = blockAt(first.position, { weekdays: [...plan.weekdays], blockWeeks: plan.blockWeeks, lighterFrom: plan.lighterFrom ?? null });
+  const at = blockAt(first.position, plan);
   if (at.early || at.week === plan.blockWeeks) return "It's the block's lighter week anyway.";
   const window: RaceWindow = {
     id: "", day: race, type: "other", title: "", km: null, nested, skipped: false, raced: false, seconds: null,

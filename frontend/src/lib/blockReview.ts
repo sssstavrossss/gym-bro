@@ -3,7 +3,7 @@
 import { paceText, paceUnit } from "./cardio";
 import { addDays, dayMonth, spanLabel } from "./dates";
 import { muscleLabel } from "./exercises";
-import { blockAt, type Plan } from "./plan";
+import { blockAt, type BlockShape } from "./plan";
 import { ordinal } from "./runWeeks";
 import type { ReviewSwaps } from "./swaps";
 import { NUMBERS } from "./trainingNumbers";
@@ -404,7 +404,7 @@ export const reviewSub = (planName: string, review: Pick<BlockReview, "from" | "
   `${planName} · ${dateSpan(review.from, review.to)} · ${plural(review.weeks, "week")}`;
 
 /** The block a place in the sequence ends (its last place: the next one starts a new block), or null. */
-export function endsBlock(position: number, plan: Pick<Plan, "weekdays" | "blockWeeks"> & Partial<Pick<Plan, "lighterFrom">>): number | null {
+export function endsBlock(position: number, plan: BlockShape): number | null {
   const here = blockAt(position, plan).block;
   return blockAt(position + 1, plan).block !== here ? here : null;
 }

@@ -22,7 +22,7 @@ public sealed class LiftTriesRulesTests
         new(Guid.NewGuid(), name, PlanGenerator.Minutes(exercises, 60), exercises);
 
     /// <summary>A plan of two workouts on Monday and Thursday, at its first workout.</summary>
-    private static TryPlan Plan(IReadOnlyList<PlanWorkout> workouts, int next = 0, int? lighterFrom = null, string[]? priorities = null, IReadOnlyList<TryChange>? others = null) => new(
+    private static TryPlan Plan(IReadOnlyList<PlanWorkout> workouts, int next = 0, int[]? lighterPlaces = null, string[]? priorities = null, IReadOnlyList<TryChange>? others = null) => new(
         new TrainingPlan
         {
             Id = Guid.NewGuid(),
@@ -35,7 +35,7 @@ public sealed class LiftTriesRulesTests
             Split = Splits.FullBody,
             Priorities = priorities ?? [],
             BlockWeeks = PlanRules.BlockWeeks,
-            LighterFrom = lighterFrom,
+            LighterPlaces = lighterPlaces ?? [],
         },
         workouts,
         next,
@@ -201,9 +201,9 @@ public sealed class LiftTriesRulesTests
     // Its lighter week, due or taken early, is next, so what counts is the second block's first week.
     [InlineData(10, null, 3, 102.5)]
     [InlineData(5, 4, 3, 102.5)]
-    public void A_plan_eased_into_asks_for_its_next_working_weeks_effort(int next, int? lighterFrom, int rir, double kg)
+    public void A_plan_eased_into_asks_for_its_next_working_weeks_effort(int next, int? lighterAt, int rir, double kg)
     {
-        var plan = Plan(BenchTwice().Workouts, next, lighterFrom);
+        var plan = Plan(BenchTwice().Workouts, next, lighterAt is { } at ? [at] : []);
         plan.Plan.EaseIn = true;
         var facts = new LiftFacts([new LiftSet(100, 8, 2)], PlannedRir: 3);
         Assert.Equal(rir, Option(plan, TryKinds.Easier, facts: facts)!.Option.Effort!.To);
@@ -220,10 +220,10 @@ public sealed class LiftTriesRulesTests
     [InlineData(3, 4, false)]
     [InlineData(5, 4, false)]
     [InlineData(6, 4, true)]
-    public void A_lighter_week_is_offered_when_none_is_on_or_about_to_start(int next, int? lighterFrom, bool offered)
+    public void A_lighter_week_is_offered_when_none_is_on_or_about_to_start(int next, int? lighterAt, bool offered)
     {
         var workouts = BenchTwice().Workouts;
-        var option = Option(Plan(workouts, next, lighterFrom), TryKinds.Lighter)?.Option;
+        var option = Option(Plan(workouts, next, lighterAt is { } at ? [at] : []), TryKinds.Lighter)?.Option;
         Assert.Equal(offered, option is not null);
         if (option is not null)
         {

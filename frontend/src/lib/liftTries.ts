@@ -5,7 +5,7 @@ import { addDays, dayMonth, diffDays } from "./dates";
 import { shortName } from "./exercisePicker";
 import { muscleLabel } from "./exercises";
 import { setsByWeek } from "./growth";
-import { WEEKDAYS, blockAt, weekRir, weekdayOf, type Plan } from "./plan";
+import { WEEKDAYS, blockAt, easesIn, weekRir, weekdayOf, type BlockShape, type Plan } from "./plan";
 import { listed } from "./priorities";
 import { dayShort } from "./sideBySide";
 
@@ -63,13 +63,13 @@ export interface BlockEnd {
 
 /** What a lighter week from `position` does to the plan's block. */
 export function blockEnd(
-  plan: Pick<Plan, "weekdays" | "blockWeeks" | "easeIn" | "lighterWeek" | "lighterFrom">, position: number, days: readonly ComingDay[],
+  plan: Pick<Plan, "easeIn" | "lighterWeek"> & BlockShape, position: number, days: readonly ComingDay[],
 ): BlockEnd {
   const { block, week } = blockAt(position, plan);
   const over = position + Math.max(1, plan.weekdays.length);
   return {
-    next: blockAt(over, { ...plan, lighterFrom: position }).block,
-    rir: weekRir(week, plan.blockWeeks, plan.easeIn && block === 1, plan.lighterWeek !== false),
+    next: block + 1,
+    rir: weekRir(week, plan.blockWeeks, easesIn(plan, block), plan.lighterWeek !== false),
     was: days.find((item) => blockAt(item.position, plan).block > block)?.date ?? null,
     now: days.find((item) => item.position >= over)?.date ?? null,
   };

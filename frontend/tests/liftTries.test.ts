@@ -163,13 +163,14 @@ describe("the things to try", () => {
 
   it("starts a new block right after a lighter week, whatever came before", () => {
     // Four days a week, a day a place; blocks of six weeks, the last one lighter.
-    const plan = { weekdays: [0, 1, 3, 4], blockWeeks: 6, easeIn: false, lighterWeek: true, lighterFrom: null as number | null };
+    const plan = { weekdays: [0, 1, 3, 4], blockWeeks: 6, easeIn: false, lighterWeek: true };
     const days = (from: number) => Array.from({ length: 32 }, (_, index) => ({ date: addDays("2026-12-21", index), position: from + index, exerciseIds: ["bench"] }));
     expect(blockEnd(plan, 8, days(8))).toEqual({ next: 2, rir: 2, was: addDays("2026-12-21", 16), now: addDays("2026-12-21", 4) });
     // One was taken at 8 already, so the block now ends at 36.
-    expect(blockEnd({ ...plan, lighterFrom: 8 }, 20, days(20))).toMatchObject({ was: addDays("2026-12-21", 16), now: addDays("2026-12-21", 4) });
-    // The first week of a plan eased into asks for 4 already.
+    expect(blockEnd({ ...plan, lighterPlaces: [8] }, 20, days(20))).toMatchObject({ was: addDays("2026-12-21", 16), now: addDays("2026-12-21", 4) });
+    // The first week of a plan eased into asks for 4 already, as does the first after Start the block again.
     expect(blockEnd({ ...plan, easeIn: true }, 0, days(0)).rir).toBe(4);
+    expect(blockEnd({ ...plan, easeIn: true, blocksBefore: 1 }, 0, days(0))).toMatchObject({ next: 3, rir: 4 });
   });
 
   it("starts on the next day with the lift, past a light week", () => {

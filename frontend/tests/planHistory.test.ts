@@ -130,6 +130,24 @@ describe("historyRows", () => {
     ]);
   });
 
+  it("places each lighter week by the ones before it in the same sequence", () => {
+    // Taken at 8 and at 20, then the block started again (new workout ids) and another at 4.
+    const again = content({ easeIn: true, blocksBefore: 3, workouts: [workout("ua2", "Upper A", ["bench"]), workout("la2", "Lower A", ["squat"])] });
+    const lighter = (on: string, position: number) => ({ kind: "lighter", on, position, detail: null });
+    const rows = historyRows(history({
+      versions: [
+        { number: 1, fromDate: "2026-11-02", fromPosition: 0, reason: "started", workoutId: null, content: content() },
+        { number: 2, fromDate: "2027-01-18", fromPosition: 0, reason: "return", workoutId: null, content: again },
+      ],
+      events: [lighter("2026-11-16", 8), lighter("2026-12-07", 20), lighter("2027-01-25", 4)],
+    }), { nameOf });
+    expect(rows.filter((row) => row.icon === "feather").map((row) => row.line)).toEqual([
+      "In block 4, week 2: a new block after it",
+      "In block 2, week 3: a new block after it",
+      "In block 1, week 3: a new block after it",
+    ]);
+  });
+
   it("puts now first, then the record newest first", () => {
     const v2 = content({ minutes: 60 });
     const v3 = content({ minutes: 60, workouts: [workout("ua", "Upper A", ["bench", "row"]), workout("la", "Lower A", ["squat", "split"])] });

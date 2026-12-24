@@ -43,12 +43,20 @@ public sealed record PlanWeekVersion(int Number, DateOnly FromDate, int FromPosi
 /// the sequence again (a new split, Start the block again) gives the plan new ones and counts its places from 0, so
 /// the same place in another sequence isn't in that week. Null when no version says what the plan held.
 /// </summary>
-public sealed record PlanWeekLighter(int Position, IReadOnlySet<Guid>? Workouts = null);
+public sealed record PlanWeekLighter(int Position, IReadOnlySet<Guid>? Workouts = null)
+{
+    /// <summary>The lighter week taken at <paramref name="at"/>, with what the plan's latest version by then held.</summary>
+    public static PlanWeekLighter Of(int position, DateTimeOffset at, IEnumerable<(DateTimeOffset CreatedAt, int Number, PlanContent Content)> versions) =>
+        new(position, versions.Where(row => row.CreatedAt <= at).OrderByDescending(row => row.Number).Select(row => row.Content.Workouts.Select(item => item.Id).ToHashSet()).FirstOrDefault());
+
+    /// <summary>It was taken in the sequence of these workouts.</summary>
+    public bool In(IReadOnlyList<PlanWorkout> workouts) => Workouts is null || workouts.Any(item => Workouts.Contains(item.Id));
+}
 
 /// <summary>
-/// A plan as its weeks are read: what it holds now, when it ran, whether it's the main plan, its Go lighter place now
-/// and every place a lighter week was taken early, its versions (oldest first), and each block's "How was this
-/// block?" answer (for the steps of the block after).
+/// A plan as its weeks are read: what it holds now, when it ran, whether it's the main plan, every place a lighter week
+/// was taken early, its versions (oldest first), and each block's "How was this block?" answer (for the steps of the
+/// block after).
 /// </summary>
 public sealed record PlanWeekPlan(
     Guid Id,
@@ -57,7 +65,6 @@ public sealed record PlanWeekPlan(
     DateOnly StartDate,
     DateOnly? EndedOn,
     PlanContent Current,
-    int? LighterFrom = null,
     IReadOnlyList<PlanWeekLighter>? LighterAt = null,
     IReadOnlyList<PlanWeekVersion>? Versions = null,
     IReadOnlyDictionary<int, int?>? Answers = null);
@@ -172,7 +179,7 @@ public static class PlanWeeks
 
             var at = PlaceOf(plan, position, block, week, shape);
             var lighter = Lighter(plan, position, at, shape);
-            IReadOnlyList<int> steps = workout.Exercises.Any(exercise => exercise.Grow > 0) ? StepsOf(plan, mine, at.Block, seen, phases, numbers) : [];
+            IReadOnlyList<int> steps = workout.Exercises.Any(exercise => exercise.Grow > 0) ? StepsOf(plan, mine, at.Block, shape.BlocksBefore, seen, phases, numbers) : [];
             return workout.Exercises.Sum(exercise => Growth.SetsFor(exercise, at.Week, steps, lighter, numbers.Priorities))
                 + (workout.WarmUp?.Sum(move => move.Sets) ?? 0)
                 + (workout.CoolDown?.Sum(move => move.Sets) ?? 0);
@@ -269,7 +276,7 @@ public static class PlanWeeks
         var shape = VersionContent(plan, session.Version) ?? ContentAt(plan, session.Date).Content;
         var at = PlaceOf(plan, position, session.Block, session.Week, shape);
         var lighter = Lighter(plan, position, at, shape);
-        return BlockReview.WeekRir(lighter ? shape.BlockWeeks : at.Week, shape.BlockWeeks, shape.EaseIn && at.Block == 1, lighter || shape.LighterWeek);
+        return BlockReview.WeekRir(lighter ? shape.BlockWeeks : at.Week, shape.BlockWeeks, shape.EaseIn && at.Block == shape.BlocksBefore + 1, lighter || shape.LighterWeek);
     }
 
     /// <summary>The seconds a workout counts: start to end when it has both, else its ticked-off timed sets'.</summary>
@@ -289,7 +296,7 @@ public static class PlanWeeks
     private static BlockWeek PlaceOf(PlanWeekPlan plan, int position, int? block, int? week, PlanContent shape) =>
         block is { } b && week is { } w
             ? new BlockWeek(b, w, false)
-            : PlanRecord.BlockAt(position, shape.Weekdays.Count, shape.BlockWeeks, plan.LighterFrom);
+            : PlanRecord.BlockAt(position, shape.Weekdays.Count, shape.BlockWeeks, LighterIn(plan, shape), shape.BlocksBefore);
 
     /// <summary>A place is in a lighter week: one taken early, or the block's last when the plan has them.</summary>
     private static bool Lighter(PlanWeekPlan plan, int position, BlockWeek at, PlanContent shape) =>
@@ -297,16 +304,20 @@ public static class PlanWeeks
 
     /// <summary>A week of workouts from a place where a lighter week was taken early (Go lighter).</summary>
     private static bool LighterEarly(PlanWeekPlan plan, int position, PlanContent shape) =>
-        plan.LighterAt?.Any(from => position >= from.Position && position < from.Position + Math.Max(1, shape.Weekdays.Count)
-            && (from.Workouts is null || shape.Workouts.Any(item => from.Workouts.Contains(item.Id)))) == true;
+        LighterIn(plan, shape).Any(from => position >= from && position < from + Math.Max(1, shape.Weekdays.Count));
+
+    /// <summary>The places a lighter week was taken early in <paramref name="shape"/>'s sequence, in order.</summary>
+    private static IReadOnlyList<int> LighterIn(PlanWeekPlan plan, PlanContent shape) =>
+        [.. (plan.LighterAt ?? []).Where(item => item.In(shape.Workouts)).Select(item => item.Position).Order()];
 
     /// <summary>
     /// The weeks of <paramref name="block"/> that add a step, as the plan has them (Plans that grow): by the block
-    /// before's answer, and the diet when growth follows it (<paramref name="phases"/> null when it doesn't).
+    /// before's answer (<see cref="BlockReviews.AnswerBefore"/>), and the diet when growth follows it
+    /// (<paramref name="phases"/> null when it doesn't).
     /// </summary>
-    private static IReadOnlyList<int> StepsOf(PlanWeekPlan plan, IReadOnlyList<PlanWeekSession> mine, int block, DateOnly upTo, IReadOnlyList<DietPhase>? phases, TrainingNumbers numbers)
+    private static IReadOnlyList<int> StepsOf(PlanWeekPlan plan, IReadOnlyList<PlanWeekSession> mine, int block, int blocksBefore, DateOnly upTo, IReadOnlyList<DietPhase>? phases, TrainingNumbers numbers)
     {
-        var steps = Growth.StepWeeks(plan.Answers?.GetValueOrDefault(block - 1), numbers.Priorities);
+        var steps = Growth.StepWeeks(BlockReviews.AnswerBefore(plan.Answers, block, blocksBefore), numbers.Priorities);
         var rows = mine
             .Where(row => row.Block == block && row.Date <= upTo && row.Status is WorkoutStatuses.Done or WorkoutStatuses.Skipped)
             .Select(row => (row.Date, row.Week ?? 1))
@@ -352,11 +363,9 @@ public static class PlanWeeks
             row.StartDate,
             row.Status == PlanStatuses.Ended ? row.EndedOn : null,
             PlanRecord.ContentOf(row),
-            row.LighterFrom,
             [
-                .. events[row.Id].Where(item => item.Kind == PlanEventKinds.Lighter).Select(item => new PlanWeekLighter(
-                    item.Position!.Value,
-                    versions[row.Id].Where(version => version.CreatedAt <= item.CreatedAt).Select(version => version.Version).MaxBy(version => version.Number)?.Content.Workouts.Select(workout => workout.Id).ToHashSet())),
+                .. events[row.Id].Where(item => item.Kind == PlanEventKinds.Lighter).Select(item =>
+                    PlanWeekLighter.Of(item.Position!.Value, item.CreatedAt, versions[row.Id].Select(version => (version.CreatedAt, version.Version.Number, version.Version.Content)))),
             ],
             [.. versions[row.Id].Select(item => item.Version).OrderBy(item => item.Number)],
             events[row.Id]

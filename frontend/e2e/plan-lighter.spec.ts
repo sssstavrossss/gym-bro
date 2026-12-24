@@ -67,8 +67,8 @@ test("Up next offers a lighter week early when two lifts dropped, Go lighter tak
   await expect(next).toContainText("Week 3 of 6 · lighter week, early");
   await expect(next.locator("[data-lighter-after]")).toHaveText("After it, a new block starts at week 1");
   await expect(next.locator("[data-lighter-offer]")).toHaveCount(0);
-  const taken = (await (await page.request.get("/api/plan", { headers: headers(oid) })).json()) as { plan: { lighterFrom: number } };
-  expect(taken.plan.lighterFrom).toBe(8);
+  const taken = (await (await page.request.get("/api/plan", { headers: headers(oid) })).json()) as { plan: { lighterPlaces: number[] } };
+  expect(taken.plan.lighterPlaces).toEqual([8]);
 
   await next.getByRole("button", { name: "Undo the lighter week" }).click();
   await expect(next).toContainText("Week 3 of 6 · 2 reps in reserve");

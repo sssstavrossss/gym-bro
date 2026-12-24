@@ -26,7 +26,8 @@ public sealed record PlanView(
     int? LastPosition,
     IReadOnlyDictionary<Guid, string> Kinds,
     bool LighterWeek,
-    int? LighterFrom,
+    IReadOnlyList<int> LighterPlaces,
+    int BlocksBefore,
     LiftTrend Lifts,
     string Kind,
     string Log,
@@ -344,10 +345,11 @@ public static class PlanEndpoints
         plan.Priorities = [.. answers.Priorities ?? []];
         plan.BlockWeeks = PlanRules.BlockWeeks;
         plan.LighterWeek = body.LighterWeek ?? plan.LighterWeek;
-        // A new split's workouts start the sequence again, and an early lighter week with it.
-        if (keep is null)
+        // A new split's workouts start the sequence again: there's no Start the block again left to undo.
+        if (keep is null && !created)
         {
-            plan.LighterFrom = null;
+            await PlanRecord.RestartAsync(db, plan, cancellationToken);
+            plan.ReturnUndo = null;
         }
 
         if (startOver)
@@ -496,7 +498,6 @@ public static class PlanEndpoints
         plan.CoolDown = false;
         plan.BlockWeeks = PlanRules.BlockWeeks;
         plan.LighterWeek = false;
-        plan.LighterFrom = null;
         // A workout whose own way is now the plan's follows the plan again.
         plan.Log = answers.Log;
         plan.Workouts = PlanWorkouts.Serialize([.. workouts.Select(item => item.Log == answers.Log ? item with { Log = null } : item)]);
@@ -659,7 +660,7 @@ public static class PlanEndpoints
         }
 
         var today = await ProgressEndpoints.TodayAsync(userId, db, clock, cancellationToken);
-        await StartLighterAsync(db, plan, body.Position, last, today, clock.GetUtcNow(), cancellationToken);
+        await PlanRecord.StartLighterAsync(db, plan, body.Position, last, today, clock.GetUtcNow(), cancellationToken);
         await db.SaveChangesAsync(cancellationToken);
         return Results.Ok(await ViewAsync(db, plan, clock, cancellationToken));
     }
@@ -679,50 +680,24 @@ public static class PlanEndpoints
             return Results.NotFound();
         }
 
-        if (plan.LighterFrom is { } from && (await LastPositionAsync(db, plan, cancellationToken) ?? -1) >= from)
+        if (plan.LastLighter <= await LastPositionAsync(db, plan, cancellationToken))
         {
             return Results.Json(new { error = LighterBegun }, statusCode: StatusCodes.Status409Conflict);
         }
 
-        var now = clock.GetUtcNow();
-        if (plan.LighterFrom is { } undone)
-        {
-            await LiftTryEndpoints.LighterUndoneAsync(db, plan, undone, now, cancellationToken);
-        }
-
-        await UndoLighterAsync(db, plan, null, now, cancellationToken);
+        await UndoLighterAsync(db, plan, clock.GetUtcNow(), cancellationToken);
         await db.SaveChangesAsync(cancellationToken);
         return Results.Ok(await ViewAsync(db, plan, clock, cancellationToken));
     }
 
-    /// <summary>The lighter week starts at <paramref name="position"/>, and the history says so. Saved by the caller.</summary>
-    internal static async Task StartLighterAsync(AppDbContext db, TrainingPlan plan, int position, int? last, DateOnly today, DateTimeOffset now, CancellationToken cancellationToken)
+    /// <summary>The plan's last lighter week, not begun, undone from the plan itself, with a try that asked for it. Saved by the caller.</summary>
+    private static async Task UndoLighterAsync(AppDbContext db, TrainingPlan plan, DateTimeOffset now, CancellationToken cancellationToken)
     {
-        // Go lighter again before it begins moves it: the earlier one didn't happen.
-        if (plan.LighterFrom > (last ?? -1))
+        if (plan.LastLighter is { } undone)
         {
-            await PlanRecord.DropLighterAsync(db, plan, cancellationToken);
+            await LiftTryEndpoints.LighterUndoneAsync(db, plan, undone, now, cancellationToken);
+            await PlanRecord.DropLighterAsync(db, plan, now, cancellationToken);
         }
-
-        plan.LighterFrom = position;
-        plan.UpdatedAt = now;
-        db.TrainingPlanEvents.Add(PlanRecord.Event(plan, PlanEventKinds.Lighter, today, now, position));
-    }
-
-    /// <summary>
-    /// A lighter week that hasn't begun taken off, back to the one before it (<paramref name="restore"/>). Saved by
-    /// the caller.
-    /// </summary>
-    internal static async Task UndoLighterAsync(AppDbContext db, TrainingPlan plan, int? restore, DateTimeOffset now, CancellationToken cancellationToken)
-    {
-        // Undone before it began: it didn't happen, so it leaves the history too.
-        if (plan.LighterFrom is not null)
-        {
-            await PlanRecord.DropLighterAsync(db, plan, cancellationToken);
-        }
-
-        plan.LighterFrom = restore;
-        plan.UpdatedAt = now;
     }
 
     /// <summary>
@@ -756,16 +731,16 @@ public static class PlanEndpoints
             return Results.Json(new { error = PlanReturns.NotAway }, statusCode: StatusCodes.Status409Conflict);
         }
 
-        await UndoReturnAsync(db, plan, back, cancellationToken);
+        await UndoReturnAsync(db, plan, back, clock.GetUtcNow(), cancellationToken);
         if (choice == PlanReturns.Again)
         {
             var workouts = PlanWorkouts.Parse(plan.Workouts);
             var renewed = PlanReturns.Renewed(workouts);
             await LiftTryEndpoints.FollowAsync(db, plan, workouts, renewed, cancellationToken);
-            plan.ReturnUndo = new PlanReturns.Undo([.. workouts.Select(item => item.Id)], plan.EaseIn).Serialize();
+            plan.ReturnUndo = PlanReturns.Undo.Of(plan, workouts).Serialize();
             plan.Workouts = PlanWorkouts.Serialize(renewed);
             plan.EaseIn = true;
-            plan.LighterFrom = null;
+            await PlanRecord.RestartAsync(db, plan, cancellationToken);
         }
 
         plan.ReturnOn = today;
@@ -798,7 +773,7 @@ public static class PlanEndpoints
             return Results.Json(new { error = PlanReturns.NotAway }, statusCode: StatusCodes.Status409Conflict);
         }
 
-        await UndoReturnAsync(db, plan, back, cancellationToken);
+        await UndoReturnAsync(db, plan, back, clock.GetUtcNow(), cancellationToken);
         plan.ReturnOn = null;
         plan.ReturnChoice = null;
         plan.UpdatedAt = clock.GetUtcNow();
@@ -811,15 +786,21 @@ public static class PlanEndpoints
     /// Puts back what Start the block again replaced, when that was this break's answer. The answer it undoes leaves
     /// the history's events; the versions stay, with one more for what's back.
     /// </summary>
-    private static async Task UndoReturnAsync(AppDbContext db, TrainingPlan plan, PlanBack back, CancellationToken cancellationToken)
+    private static async Task UndoReturnAsync(AppDbContext db, TrainingPlan plan, PlanBack back, DateTimeOffset now, CancellationToken cancellationToken)
     {
         if (back.Choice == PlanReturns.Again && PlanReturns.Undo.Parse(plan.ReturnUndo) is { } undo)
         {
-            var workouts = PlanWorkouts.Parse(plan.Workouts);
-            var restored = PlanReturns.Restored(workouts, undo);
-            await LiftTryEndpoints.FollowAsync(db, plan, workouts, restored, cancellationToken);
-            plan.Workouts = PlanWorkouts.Serialize(restored);
             plan.EaseIn = undo.EaseIn;
+            var workouts = PlanWorkouts.Parse(plan.Workouts);
+            if (PlanReturns.Restored(workouts, undo) is { } restored)
+            {
+                // A lighter week asked for since belongs to the sequence that goes.
+                await UndoLighterAsync(db, plan, now, cancellationToken);
+                await LiftTryEndpoints.FollowAsync(db, plan, workouts, restored, cancellationToken);
+                plan.Workouts = PlanWorkouts.Serialize(restored);
+                plan.LighterPlaces = undo.LighterPlaces ?? [];
+                plan.BlocksBefore = undo.BlocksBefore;
+            }
         }
 
         if (back.Choice is not null && plan.ReturnOn is { } answered)
@@ -1282,8 +1263,9 @@ public static class PlanEndpoints
         var today = await ProgressEndpoints.TodayAsync(plan.UserId, db, clock, cancellationToken);
         var review = await BlockReviews.DueAsync(db, plan, today, cancellationToken);
         // The steps of the block the next workout is in follow how the block before was answered (Plans that grow).
-        var block = PlanRecord.BlockAt((last ?? -1) + 1, plan.Weekdays.Length, plan.BlockWeeks, plan.LighterFrom).Block;
-        var answered = block <= 1 ? null : await db.TrainingPlanEvents.AsNoTracking()
+        // The first after the sequence started again follows none.
+        var block = PlanRecord.BlockAt(plan, (last ?? -1) + 1).Block;
+        var answered = block == plan.BlocksBefore + 1 ? null : await db.TrainingPlanEvents.AsNoTracking()
             .Where(row => row.UserId == plan.UserId && row.PlanId == plan.Id && row.Kind == ReviewEvents.Review && row.Position == block - 1)
             .Select(row => row.Detail)
             .FirstOrDefaultAsync(cancellationToken);
@@ -1364,7 +1346,8 @@ public static class PlanEndpoints
         lastPosition,
         PlanWorkouts.Kinds(workouts, ExerciseCatalog.Current),
         plan.LighterWeek,
-        plan.LighterFrom,
+        plan.LighterPlaces,
+        plan.BlocksBefore,
         lifts,
         plan.Kind,
         plan.Log,

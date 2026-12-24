@@ -2596,6 +2596,12 @@ namespace GymBro.Api.Data.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("block_weeks");
 
+                    b.Property<int>("BlocksBefore")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("blocks_before");
+
                     b.Property<bool>("CoolDown")
                         .HasColumnType("boolean")
                         .HasColumnName("cool_down");
@@ -2656,9 +2662,12 @@ namespace GymBro.Api.Data.Migrations
                         .HasColumnType("character varying(64)")
                         .HasColumnName("library_id");
 
-                    b.Property<int?>("LighterFrom")
-                        .HasColumnType("integer")
-                        .HasColumnName("lighter_from");
+                    b.PrimitiveCollection<int[]>("LighterPlaces")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer[]")
+                        .HasColumnName("lighter_places")
+                        .HasDefaultValueSql("'{}'");
 
                     b.Property<bool>("LighterWeek")
                         .HasColumnType("boolean")

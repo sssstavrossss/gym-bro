@@ -13,20 +13,28 @@ public sealed class PlanRecordRulesTests
 {
     // PlanRecord.BlockAt mirrors blockAt in the app (lib/plan.ts).
     [Theory]
-    [InlineData(0, 3, 6, null, 1, 1, false)]
-    [InlineData(2, 3, 6, null, 1, 1, false)]
-    [InlineData(3, 3, 6, null, 1, 2, false)]
-    [InlineData(17, 3, 6, null, 1, 6, false)]
-    [InlineData(18, 3, 6, null, 2, 1, false)]
-    [InlineData(5, 0, 6, null, 1, 6, false)]
+    [InlineData(0, 3, 6, new int[0], 1, 1, false)]
+    [InlineData(2, 3, 6, new int[0], 1, 1, false)]
+    [InlineData(3, 3, 6, new int[0], 1, 2, false)]
+    [InlineData(17, 3, 6, new int[0], 1, 6, false)]
+    [InlineData(18, 3, 6, new int[0], 2, 1, false)]
+    [InlineData(5, 0, 6, new int[0], 1, 6, false)]
     // Go lighter at place 7 (block 1, week 3): a week of lighter workouts, then block 2 from week 1.
-    [InlineData(6, 3, 6, 7, 1, 3, false)]
-    [InlineData(7, 3, 6, 7, 1, 3, true)]
-    [InlineData(9, 3, 6, 7, 1, 3, true)]
-    [InlineData(10, 3, 6, 7, 2, 1, false)]
-    [InlineData(13, 3, 6, 7, 2, 2, false)]
-    public void Block_and_week_follow_the_app(int position, int perWeek, int blockWeeks, int? lighterFrom, int block, int week, bool early) =>
-        Assert.Equal(new BlockWeek(block, week, early), PlanRecord.BlockAt(position, perWeek, blockWeeks, lighterFrom));
+    [InlineData(6, 3, 6, new[] { 7 }, 1, 3, false)]
+    [InlineData(7, 3, 6, new[] { 7 }, 1, 3, true)]
+    [InlineData(9, 3, 6, new[] { 7 }, 1, 3, true)]
+    [InlineData(10, 3, 6, new[] { 7 }, 2, 1, false)]
+    [InlineData(13, 3, 6, new[] { 7 }, 2, 2, false)]
+    // And again at place 13 (block 2, week 2): block 3 after it.
+    [InlineData(13, 3, 6, new[] { 7, 13 }, 2, 2, true)]
+    [InlineData(16, 3, 6, new[] { 7, 13 }, 3, 1, false)]
+    [InlineData(34, 3, 6, new[] { 7, 13 }, 4, 1, false)]
+    public void Block_and_week_follow_the_app(int position, int perWeek, int blockWeeks, int[] lighterPlaces, int block, int week, bool early)
+    {
+        Assert.Equal(new BlockWeek(block, week, early), PlanRecord.BlockAt(position, perWeek, blockWeeks, lighterPlaces));
+        // After a sequence that reached block 2, the same places are two blocks on.
+        Assert.Equal(new BlockWeek(block + 2, week, early), PlanRecord.BlockAt(position, perWeek, blockWeeks, lighterPlaces, 2));
+    }
 
     [Fact]
     public void Kinds_follow_the_split()

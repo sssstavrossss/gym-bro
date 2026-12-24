@@ -2111,11 +2111,11 @@ const liftTryPath = (exerciseId: string) => `/api/plan/tries/${encodeURIComponen
 
 /**
  * The things to try for a lift; no active plan has it: `planId` null and none. The options are read with what's being
- * tried taken back, `lighterFrom` too.
+ * tried taken back, `lighterPlaces` (`Plan.lighterPlaces`) too.
  */
 export async function getLiftTries(
   exerciseId: string, reading: LiftReading,
-): Promise<{ exerciseId: string; planId: string | null; lighterFrom: number | null; options: LiftTryOption[] }> {
+): Promise<{ exerciseId: string; planId: string | null; lighterPlaces: number[]; options: LiftTryOption[] }> {
   return jsonOrThrow(await request(`${liftTryPath(exerciseId)}?reading=${reading}`));
 }
 

@@ -146,9 +146,9 @@ public sealed class BlockReviewRulesTests
         return sets;
     }
 
-    private static ReviewInput Input(List<ReviewSession> sessions, List<CardSet> sets, IReadOnlyList<DietPhase>? phases = null, IReadOnlyList<int>? lighterFrom = null)
+    private static ReviewInput Input(List<ReviewSession> sessions, List<CardSet> sets, IReadOnlyList<DietPhase>? phases = null, IReadOnlyList<int>? lighterPlaces = null)
     {
-        var facts = BlockReview.Facts(1, sessions, FourDays, lighterFrom ?? [], false, Monday.AddDays(60), Numbers)!;
+        var facts = BlockReview.Facts(1, sessions, FourDays, lighterPlaces ?? [], false, Monday.AddDays(60), Numbers)!;
         return new ReviewInput(
             1,
             facts,
@@ -446,5 +446,46 @@ public sealed class BlockReviewEndpointTests(ApiFactory factory)
         Assert.Equal(HttpStatusCode.NotFound, (await other.GetAsync($"/api/plans/{id}/blocks/1/review")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await other.PutAsJsonAsync($"/api/plans/{id}/blocks/1/review", new { answer = 5 })).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/api/plans/{id}/blocks/2/review")).StatusCode);
+    }
+
+    private static async Task<List<JsonElement>> Blocks(HttpClient client, Guid id) =>
+        [.. (await client.GetFromJsonAsync<JsonElement>($"/api/plans/{id}/history")).GetProperty("blocks").EnumerateArray()];
+
+    [Fact]
+    public async Task A_block_left_for_Start_the_block_again_is_judged_on_its_own_weeks()
+    {
+        factory.Clock.UtcNow = new DateTimeOffset(Monday.ToDateTime(new TimeOnly(8, 0)), TimeSpan.Zero);
+        var client = factory.AsUser(TestData.NewUser("block-review-again"));
+        var made = await (await client.PutAsJsonAsync("/api/plan", Answers())).Content.ReadFromJsonAsync<JsonElement>();
+        var id = made.GetProperty("id").GetGuid();
+        var workouts = made.GetProperty("workouts").EnumerateArray().ToList();
+
+        // Three weeks of the block, then four weeks away.
+        factory.Clock.UtcNow = factory.Clock.UtcNow.AddDays(18);
+        for (var place = 0; place < 12; place++)
+        {
+            await Do(client, workouts[place % workouts.Count], place, Monday.AddDays(place / 4 * 7 + new[] { 0, 1, 3, 4 }[place % 4]), 60 + place / 4 * 2.5m);
+        }
+
+        factory.Clock.UtcNow = factory.Clock.UtcNow.AddDays(28);
+        var again = await (await client.PutAsJsonAsync("/api/plan/return", new { choice = "again" })).Content.ReadFromJsonAsync<JsonElement>();
+
+        // The block left is over, half done and judged on the three weeks it had. Up next doesn't ask about it.
+        Assert.Equal(JsonValueKind.Null, again.GetProperty("review").ValueKind);
+        var left = Assert.Single(await Blocks(client, id));
+        Assert.Equal(ReviewVerdicts.Worked, left.GetProperty("verdict").GetString());
+        var review = await client.GetFromJsonAsync<JsonElement>($"/api/plans/{id}/blocks/1/review");
+        Assert.Equal((12, 24, 3), (review.GetProperty("done").GetInt32(), review.GetProperty("planned").GetInt32(), review.GetProperty("lastWorking").GetInt32()));
+        Assert.True((await client.PutAsJsonAsync($"/api/plans/{id}/blocks/1/review", new { answer = 5 })).IsSuccessStatusCode);
+
+        // The one begun again is a block of its own: a week in, with none of the first one's workouts or answer.
+        var today = Monday.AddDays(46);
+        await Do(client, again.GetProperty("workouts")[0], 0, today, 50);
+        var blocks = await Blocks(client, id);
+        Assert.Equal([(1, 12), (2, 1)], blocks.Select(item => (item.GetProperty("block").GetInt32(), item.GetProperty("done").GetInt32())));
+        Assert.Equal(today, DateOnly.Parse(blocks[1].GetProperty("from").GetString()!));
+        Assert.Equal((JsonValueKind.Null, false), (blocks[1].GetProperty("verdict").ValueKind, blocks[1].GetProperty("seen").GetBoolean()));
+        Assert.Equal(HttpStatusCode.Conflict, (await client.GetAsync($"/api/plans/{id}/blocks/2/review")).StatusCode);
+        Assert.Equal(12, (await client.GetFromJsonAsync<JsonElement>($"/api/plans/{id}/blocks/1/review")).GetProperty("done").GetInt32());
     }
 }

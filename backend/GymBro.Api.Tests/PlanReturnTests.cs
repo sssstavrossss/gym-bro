@@ -155,6 +155,21 @@ public sealed class PlanReturnEndpointTests(ApiFactory factory)
     }
 
     [Fact]
+    public async Task Undoing_Start_the_block_again_takes_a_lighter_week_asked_for_since_with_it()
+    {
+        var (client, ids) = await AwayFromAPlan("plan-return-lighter-since");
+        var again = await (await client.PutAsJsonAsync("/api/plan/return", new { choice = "again" })).Content.ReadFromJsonAsync<JsonElement>();
+        var lighter = await (await client.PutAsJsonAsync("/api/plan/lighter", new { position = 0 })).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal([0], TestData.LighterPlaces(lighter));
+
+        var plan = await (await client.DeleteAsync("/api/plan/return")).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Empty(TestData.LighterPlaces(plan));
+        var history = await client.GetFromJsonAsync<JsonElement>($"/api/plans/{again.GetProperty("id").GetGuid()}/history");
+        Assert.DoesNotContain("lighter", history.GetProperty("events").EnumerateArray().Select(item => item.GetProperty("kind").GetString()));
+        Assert.Equal((1, 2), await Done(client, Today, ids[4 % ids.Length], 4));
+    }
+
+    [Fact]
     public async Task Make_a_new_plan_starts_over_from_today_even_with_the_same_answers()
     {
         var (client, ids) = await AwayFromAPlan("plan-return-new");
