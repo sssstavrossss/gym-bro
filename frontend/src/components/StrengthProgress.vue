@@ -80,7 +80,7 @@ const shown = computed(() => {
   return all.flatMap((group) => {
     const rows = group.rows.slice(0, room).map((lift) => {
       const read = readOf(lift.exerciseId);
-      const tried = tryOf(lift.exerciseId);
+      const tried = drawnWith.value ? tryOf(lift.exerciseId) : null;
       if (tried) return { ...lift, line: `${tryingText(tried)} · ${tryingWhen(tried)}`, stuck: false };
       return { ...lift, line: (!plain.value && rowText(read)) || lift.line, stuck: flagged(read) };
     });

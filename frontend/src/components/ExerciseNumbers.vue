@@ -243,7 +243,7 @@ async function openRow(id: string) {
       </ChartCard>
 
       <template v-if="answer">
-        <FlatLine :exercise-id="exerciseId" :read="read" :best="bestSince" />
+        <FlatLine v-if="drawnWith" :exercise-id="exerciseId" :read="read" :best="bestSince" />
 
         <section v-if="recordList.length" class="col" aria-labelledby="ex-records">
           <h3 id="ex-records" class="t-label c2 m0 sect">Records</h3>
