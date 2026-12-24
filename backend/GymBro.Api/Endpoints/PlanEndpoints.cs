@@ -688,7 +688,13 @@ public static class PlanEndpoints
             return Results.Json(new { error = LighterBegun }, statusCode: StatusCodes.Status409Conflict);
         }
 
-        await UndoLighterAsync(db, plan, null, clock.GetUtcNow(), cancellationToken);
+        var now = clock.GetUtcNow();
+        if (plan.LighterFrom is { } undone)
+        {
+            await LiftTryEndpoints.LighterUndoneAsync(db, plan, undone, now, cancellationToken);
+        }
+
+        await UndoLighterAsync(db, plan, null, now, cancellationToken);
         await db.SaveChangesAsync(cancellationToken);
         return Results.Ok(await ViewAsync(db, plan, clock, cancellationToken));
     }
@@ -758,8 +764,10 @@ public static class PlanEndpoints
         if (choice == PlanReturns.Again)
         {
             var workouts = PlanWorkouts.Parse(plan.Workouts);
+            var renewed = PlanReturns.Renewed(workouts);
+            await LiftTryEndpoints.FollowAsync(db, plan, workouts, renewed, cancellationToken);
             plan.ReturnUndo = new PlanReturns.Undo([.. workouts.Select(item => item.Id)], plan.EaseIn).Serialize();
-            plan.Workouts = PlanWorkouts.Serialize(PlanReturns.Renewed(workouts));
+            plan.Workouts = PlanWorkouts.Serialize(renewed);
             plan.EaseIn = true;
             plan.LighterFrom = null;
         }
@@ -811,7 +819,10 @@ public static class PlanEndpoints
     {
         if (back.Choice == PlanReturns.Again && PlanReturns.Undo.Parse(plan.ReturnUndo) is { } undo)
         {
-            plan.Workouts = PlanWorkouts.Serialize(PlanReturns.Restored(PlanWorkouts.Parse(plan.Workouts), undo));
+            var workouts = PlanWorkouts.Parse(plan.Workouts);
+            var restored = PlanReturns.Restored(workouts, undo);
+            await LiftTryEndpoints.FollowAsync(db, plan, workouts, restored, cancellationToken);
+            plan.Workouts = PlanWorkouts.Serialize(restored);
             plan.EaseIn = undo.EaseIn;
         }
 
