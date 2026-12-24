@@ -500,6 +500,63 @@ public sealed class PlanRecordEndpointTests(ApiFactory factory)
         Assert.Equal((2, 1), Stamp(await Done(client, Today.AddDays(30), ids[0], 0)));
     }
 
+    private static int? LastPosition(JsonElement plan) => plan.GetProperty("lastPosition") is { ValueKind: JsonValueKind.Number } last ? last.GetInt32() : null;
+
+    [Theory]
+    [InlineData(4, 3, 24, 2, 1)]
+    [InlineData(4, 3, 12, 1, 4)]
+    [InlineData(5, 3, 30, 2, 1)]
+    public async Task Fewer_days_of_your_own_plan_carry_on_after_the_workouts_it_drops(int days, int fewer, int done, int block, int week)
+    {
+        factory.Clock.UtcNow = Start;
+        var client = factory.AsUser(TestData.NewUser($"plan-record-drop-{days}-{done}"));
+        var ids = Ids(await Saved(client, DaysAWeek(days, split: "custom")));
+        factory.Clock.UtcNow = Start.AddDays(60);
+        await Places(client, ids, 0, done);
+
+        var changed = await Saved(client, DaysAWeek(fewer, split: "custom"));
+
+        Assert.Equal(ids[..fewer], Ids(changed));
+        Assert.Equal(done - 1, LastPosition(changed));
+        Assert.Equal([(block, week)], await Places(client, Ids(changed), done, done + 1));
+    }
+
+    [Fact]
+    public async Task Workouts_dropped_before_Start_the_block_again_count_once_that_changes()
+    {
+        factory.Clock.UtcNow = Start;
+        var client = factory.AsUser(TestData.NewUser("plan-record-drop-again"));
+        var ids = Ids(await Saved(client, DaysAWeek(4, split: "custom")));
+        factory.Clock.UtcNow = Start.AddDays(60);
+        await Places(client, ids, 0, 4);
+        await Saved(client, DaysAWeek(3, split: "custom"));
+
+        var again = await client.PutAsJsonAsync("/api/plan/return", new { choice = "again" });
+        Assert.Null(LastPosition(await again.Content.ReadFromJsonAsync<JsonElement>()));
+
+        var changed = await client.DeleteAsync("/api/plan/return");
+        Assert.Equal(3, LastPosition(await changed.Content.ReadFromJsonAsync<JsonElement>()));
+        Assert.Equal([(1, 2)], await Places(client, ids[..3], 4, 5));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(23)]
+    public async Task Workouts_sent_late_from_the_split_before_leave_the_new_one_where_it_is(int done)
+    {
+        factory.Clock.UtcNow = Start;
+        var client = factory.AsUser(TestData.NewUser($"plan-record-sent-late-{done}"));
+        var before = Ids(await Saved(client, DaysAWeek(4)));
+        factory.Clock.UtcNow = Start.AddDays(60);
+        await Places(client, before, 0, done);
+        await Saved(client, DaysAWeek(4, split: "upper_lower"));
+
+        // Done offline before the change: with 23 done, into the old split's block 2.
+        await Places(client, before, done, done + 2);
+
+        Assert.Null(LastPosition((await client.GetFromJsonAsync<JsonElement>("/api/plan")).GetProperty("plan")));
+    }
+
     /// <summary>The lighter weeks in the plan's history: each one's place, and the block and week it's in.</summary>
     private static async Task<List<(int? Position, int? Block, int? Week)>> LighterWeeks(HttpClient client, Guid planId)
     {
