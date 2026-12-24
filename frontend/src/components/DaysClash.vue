@@ -28,7 +28,7 @@ const more = computed(() => ((props.check?.clashes.length ?? 0) > 1 ? `, and ${p
       <Icon name="check" :size="16" class="c2 cicon" />
       <span class="col grow g2">
         <span class="t-label">No clashes with {{ listed(check.others) }}</span>
-        <span class="t-capn c2">Heavy legs are never the day before a key run.</span>
+        <span class="t-capn c2">These days put no heavy legs the day before a key run.</span>
       </span>
     </div>
   </div>

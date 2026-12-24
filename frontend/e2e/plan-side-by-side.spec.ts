@@ -192,4 +192,6 @@ test("a run plan gets days beside two plans whose heavy legs clash with each oth
   await expect(edit.locator("[data-days-clash-line]")).toContainText(`and 1 more. ${better} has none.`);
   await edit.locator("[data-days-clash-use]").click();
   await expect(edit.locator("[data-days-clash-none]")).toContainText("No clashes with");
+  // The other two still clash, so the line is about this plan's days alone.
+  await expect(edit.locator("[data-days-clash-none]")).toContainText("These days put no heavy legs the day before a key run.");
 });

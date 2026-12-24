@@ -135,7 +135,7 @@ async function apply() {
           <span class="t-capn c2">{{ nameOf(giver!) }} on {{ daysText(usual.best) }} instead of {{ daysText(usual.now) }} has no clash at all.</span>
           <button type="button" class="btn sm secondary t-label self" data-fix-days @click="changeDays">Change days</button>
         </template>
-        <span v-else class="t-capn c2">No days for {{ nameOf(giver!) }} avoid it: {{ usual.workouts }} workouts in 7 days, {{ usual.legs }} of them legs. Fix it each week, or a plan with fewer legs days would.</span>
+        <span v-else class="t-capn c2">No days for {{ nameOf(giver!) }} avoid a clash: {{ usual.workouts }} workouts in 7 days, {{ usual.legs }} of them legs. Fix it each week, or a plan with fewer legs days would.</span>
       </div>
     </div>
     <template #footer>
