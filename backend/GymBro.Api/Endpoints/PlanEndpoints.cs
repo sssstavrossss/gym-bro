@@ -731,7 +731,7 @@ public static class PlanEndpoints
             return Results.Json(new { error = PlanReturns.NotAway }, statusCode: StatusCodes.Status409Conflict);
         }
 
-        await UndoReturnAsync(db, plan, back, clock.GetUtcNow(), cancellationToken);
+        await UndoReturnAsync(db, plan, back, today, clock.GetUtcNow(), cancellationToken);
         if (choice == PlanReturns.Again)
         {
             var workouts = PlanWorkouts.Parse(plan.Workouts);
@@ -773,7 +773,7 @@ public static class PlanEndpoints
             return Results.Json(new { error = PlanReturns.NotAway }, statusCode: StatusCodes.Status409Conflict);
         }
 
-        await UndoReturnAsync(db, plan, back, clock.GetUtcNow(), cancellationToken);
+        await UndoReturnAsync(db, plan, back, today, clock.GetUtcNow(), cancellationToken);
         plan.ReturnOn = null;
         plan.ReturnChoice = null;
         plan.UpdatedAt = clock.GetUtcNow();
@@ -786,7 +786,7 @@ public static class PlanEndpoints
     /// Puts back what Start the block again replaced, when that was this break's answer. The answer it undoes leaves
     /// the history's events; the versions stay, with one more for what's back.
     /// </summary>
-    private static async Task UndoReturnAsync(AppDbContext db, TrainingPlan plan, PlanBack back, DateTimeOffset now, CancellationToken cancellationToken)
+    private static async Task UndoReturnAsync(AppDbContext db, TrainingPlan plan, PlanBack back, DateOnly today, DateTimeOffset now, CancellationToken cancellationToken)
     {
         if (back.Choice == PlanReturns.Again && PlanReturns.Undo.Parse(plan.ReturnUndo) is { } undo)
         {
@@ -809,6 +809,7 @@ public static class PlanEndpoints
                 plan.Workouts = PlanWorkouts.Serialize(restored);
                 plan.LighterPlaces = undo.LighterPlaces ?? [];
                 plan.BlocksBefore = undo.BlocksBefore;
+                await BlockReviews.ForgetRunningAsync(db, plan, today, cancellationToken);
             }
         }
 

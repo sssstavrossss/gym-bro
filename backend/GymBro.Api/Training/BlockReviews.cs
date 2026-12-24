@@ -540,6 +540,18 @@ public static class BlockReviews
     }
 
     /// <summary>
+    /// Takes back the review marks of blocks that aren't over: one cut short, its review opened, then running again
+    /// has a new review once it ends.
+    /// </summary>
+    public static async Task ForgetRunningAsync(AppDbContext db, TrainingPlan plan, DateOnly today, CancellationToken cancellationToken)
+    {
+        var running = AllFacts(plan, await ReadAsync(db, plan, cancellationToken), today).Where(facts => !facts.Over).Select(facts => (int?)facts.Block).ToList();
+        await db.TrainingPlanEvents
+            .Where(row => row.UserId == plan.UserId && row.PlanId == plan.Id && row.Kind == ReviewEvents.Review && running.Contains(row.Position))
+            .ExecuteDeleteAsync(cancellationToken);
+    }
+
+    /// <summary>
     /// The accessory swaps block <paramref name="block"/>'s review offers for the next block (<see cref="AccessorySwaps"/>):
     /// open until the next block's first workout, then only the answer. Null for a plan they don't apply to, an ended
     /// one, or nothing to offer or answer.
