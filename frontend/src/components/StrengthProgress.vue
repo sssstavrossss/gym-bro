@@ -6,12 +6,13 @@ import MuscleWeek from "./MuscleWeek.vue";
 import MusclesBehind from "./MusclesBehind.vue";
 import { ApiError, getStrength, ServerUnreachable, type StrengthResponse } from "../api";
 import { dayMonth, spanLabel } from "../lib/dates";
+import { tryingText, tryingWhen } from "../lib/liftTries";
 import { flagged, liftGroups, plateauInfo, rowText } from "../lib/plateau";
 import { maxText } from "../lib/records";
 import { changeLine, liftsUp, sparkline } from "../lib/strength";
 import { numbersAtHand } from "../state/behind";
 import { exercises, loadExercises } from "../state/exercises";
-import { plateau, usePlateau } from "../state/plateau";
+import { plateau, tryOf, usePlateau } from "../state/plateau";
 import { openExercise } from "../ui";
 
 // Progress → Strength (docs/training.md, phase 4): workouts and sets in the range, then each lift's estimated max.
@@ -79,6 +80,8 @@ const shown = computed(() => {
   return all.flatMap((group) => {
     const rows = group.rows.slice(0, room).map((lift) => {
       const read = readOf(lift.exerciseId);
+      const tried = tryOf(lift.exerciseId);
+      if (tried) return { ...lift, line: `${tryingText(tried)} · ${tryingWhen(tried)}`, stuck: false };
       return { ...lift, line: (!plain.value && rowText(read)) || lift.line, stuck: flagged(read) };
     });
     room -= rows.length;

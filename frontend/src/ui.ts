@@ -143,6 +143,10 @@ export const ui = reactive({
   fixKey: null as string | null,
   /** The block review open (components/BlockReviewSheet.vue): its plan, its block, and what opened it, for Back. */
   review: null as { planId: string; block: number; from: ReviewFrom } | null,
+  /** The lift "What to try" is about (components/StuckLiftSheet.vue). */
+  stuckId: null as string | null,
+  /** It's open over the exercise page, which stays open under it. */
+  stuckOver: false,
   /** The block review is open over the exercise page (from its plan strip), which stays open under it, as it was. */
   reviewOver: false,
   /** The swipe card whose pages the card pages sheet picks. */
@@ -399,6 +403,25 @@ export function openBlockReview(planId: string, block: number, from: ReviewFrom)
 /** The review closes: back to the exercise page it opened over, else shut. */
 export function closeReview(): void {
   if (ui.reviewOver) ui.reviewOver = false;
+  else closeSheet();
+}
+
+/**
+ * What to try for a stuck lift (components/StuckLiftSheet.vue; docs/training.md → Stuck lifts). From the exercise's
+ * page it opens over it, and × goes back there.
+ */
+export function openStuckLift(exerciseId: string): void {
+  ui.stuckId = exerciseId;
+  if (ui.exercise != null && (ui.sheet === "exercise" || ui.exerciseOver)) {
+    ui.stuckOver = true;
+    return;
+  }
+  ui.stuckOver = false;
+  ui.sheet = "stuck";
+}
+
+export function closeStuckLift(): void {
+  if (ui.stuckOver) ui.stuckOver = false;
   else closeSheet();
 }
 

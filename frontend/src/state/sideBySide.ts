@@ -39,6 +39,17 @@ export function planNext(current: Plan, waiting: readonly { workoutId: string; p
   return across ? raceShaped(across, current, on) : null;
 }
 
+/**
+ * A plan's next `count` training days: its own order, with this week's fixes, the days life and races take out, and
+ * nothing today once a workout of it is done. Empty with no workout coming.
+ */
+export function comingDays(current: Plan, today: string, count: number): PlannedDay[] {
+  const next = planNext(current, workout.pending.flatMap((draft) => (draft.plan ? [draft.plan] : [])), today);
+  if (!next) return [];
+  const doneToday = planRows(current).some((row) => row.date === today);
+  return projectDays(current, next, today, doneToday, count, planSkip(current, today), weekOf(current.id, today));
+}
+
 /** Every race's days (lib/race.ts), from the life events. */
 export const races = computed(() => raceWindows(life.events));
 

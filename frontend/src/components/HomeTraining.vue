@@ -22,6 +22,7 @@ import { signed } from "../lib/format";
 import { awaySpans } from "../lib/life";
 import type { Edges } from "../lib/linesChart";
 import { MUSCLE_SHAPES, type MuscleView } from "../lib/muscleMap";
+import { tryingText, tryName, tryingWhen } from "../lib/liftTries";
 import { flagged, mapNote, mapWords, readText, shortText } from "../lib/plateau";
 import { foldCut, liftingPlans, planBands, STRIP_INFO, type StripSeg } from "../lib/planBands";
 import { linesRoom } from "../lib/planLines";
@@ -47,7 +48,8 @@ import { behindMuscles, keepNumbers } from "../state/behind";
 import { cardPages, pageOrder } from "../state/cardPages";
 import { connection } from "../state/connection";
 import { life, loadLife } from "../state/life";
-import { plateau } from "../state/plateau";
+import { loadPlan, plan as planState } from "../state/plan";
+import { plateau, tryOf } from "../state/plateau";
 import { onLogChange } from "../state/log";
 import { loadPlanBlocks, planBlocks } from "../state/planBlocks";
 import { profile } from "../state/profile";
@@ -158,6 +160,8 @@ async function load(quiet = false) {
   }
 }
 onMounted(() => {
+  // What's been answered about a stuck lift comes with the plan.
+  if (planState.state === "idle") void loadPlan();
   void load();
   void loadPlanBlocks();
   if (life.state === "idle" || life.state === "failed") void loadLife();
@@ -295,7 +299,14 @@ const stalled = computed(() => Object.keys(plateau.value?.muscles ?? {}).filter(
 const hatched = (id: string | null) => !!id && stalled.value.includes(id);
 const hatch = useId();
 /** Beside the map with no muscle picked. */
-const stallNote = computed(() => (picked.value ? "" : mapNote(stalled.value, plateau.value?.muscles ?? {})));
+const stallNote = computed(() => {
+  const [first] = stalled.value;
+  if (picked.value || !first) return "";
+  // With something being tried for one of its lifts, the note says that instead.
+  const tried = Object.keys(plateau.value?.lifts ?? {}).map((id) => (data.value?.muscles?.[id]?.main.includes(first) ? tryOf(id) : null)).find((item) => item);
+  if (!tried) return mapNote(stalled.value, plateau.value?.muscles ?? {});
+  return `${muscleLabel(first)}: ${tried.state === "over" ? `${tryName(tried)}, ${tryingWhen(tried)}` : tryingText(tried)}`;
+});
 const bigGain = computed(() => {
   const now = lastValue(drawn.value);
   return hatched(picked.value) && now?.value != null ? change(now.value) : summary.value.gain;
@@ -310,6 +321,8 @@ const mark = computed(() => {
   return flagged(read) ? { from: read.since, to: today.value, text: shortText(read) } : null;
 });
 const liftSub = (id: string, sub: string) => {
+  const tried = tryOf(id);
+  if (tried) return `${sub} · ${tried.state === "over" ? tryingWhen(tried) : tryingText(tried)}`;
   const read = plateau.value?.lifts[id];
   return flagged(read) ? `${sub} · ${shortText(read)}` : sub;
 };

@@ -28,6 +28,7 @@ import LifeSheet from "./components/LifeSheet.vue";
 import PlanViewSheet from "./components/PlanViewSheet.vue";
 import PastPlansSheet from "./components/PastPlansSheet.vue";
 import BlockReviewSheet from "./components/BlockReviewSheet.vue";
+import StuckLiftSheet from "./components/StuckLiftSheet.vue";
 import FixSheet from "./components/FixSheet.vue";
 import PlanAddSheet from "./components/PlanAddSheet.vue";
 import PlanScratchSheet from "./components/PlanScratchSheet.vue";
@@ -56,7 +57,7 @@ import { sendFoodPicker } from "./state/foodPicker";
 import { sendSetPicker } from "./state/setPicker";
 import { openKeptLink } from "./state/share";
 import { startSync } from "./state/sync";
-import { closeCardPages, closeCopy, closeExercise, closeFanPages, closeFoodLayer, closeGroupSheet, closeImport, closeLife, closeRecipeSheet, closeReview, closeSheet, closeTraining, endSelect, openFood, openWeight, toast, ui } from "./ui";
+import { closeCardPages, closeCopy, closeExercise, closeFanPages, closeFoodLayer, closeGroupSheet, closeImport, closeLife, closeRecipeSheet, closeReview, closeSheet, closeStuckLift, closeTraining, endSelect, openFood, openWeight, toast, ui } from "./ui";
 import SignInView from "./views/SignInView.vue";
 
 const route = useRoute();
@@ -164,6 +165,7 @@ function onKey(event: KeyboardEvent) {
     cardPagesOver: ui.cardPagesOver,
     exerciseOver: ui.exerciseOver,
     reviewOver: ui.reviewOver,
+    stuckOver: ui.stuckOver,
     fanPagesOver: ui.fanPagesOver,
     trainingOver: ui.trainingOver,
     importOver: ui.importOver,
@@ -184,6 +186,7 @@ function onKey(event: KeyboardEvent) {
   else if (effect.action === "close-card-pages") closeCardPages();
   else if (effect.action === "close-review") closeReview();
   else if (effect.action === "close-exercise") closeExercise();
+  else if (effect.action === "close-stuck") closeStuckLift();
   else if (effect.action === "close-fan-pages") closeFanPages();
   else if (effect.action === "close-training") closeTraining();
   else if (effect.action === "close-import") closeImport();
@@ -235,6 +238,7 @@ function onKey(event: KeyboardEvent) {
     <ExerciseSheet />
     <!-- After the exercise page: a block's review opens over it from its plan strip. -->
     <BlockReviewSheet />
+    <StuckLiftSheet />
     <OfflineSheet />
     <AddChooser />
     <FoodSheet />
