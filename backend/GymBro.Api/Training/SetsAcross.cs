@@ -256,7 +256,7 @@ public static class SetsAcross
                 }
 
                 var kind = !counting.Trains(exercise, muscle) ? AcrossReasons.Helps
-                    : !counting.CanGive(workout, index) ? (index == 0 && counting.Counts(exercise) && exercise.Metres is null && !counting.InCircuit(workout, index) ? AcrossReasons.First : AcrossReasons.Stations)
+                    : !counting.CanGive(workout, index) ? (index == 0 && counting.Counts(exercise) && exercise.Metres is null && !InCircuit(workout, index) ? AcrossReasons.First : AcrossReasons.Stations)
                     : counting.Mains(exercise).Any(priority.Contains) ? AcrossReasons.Priority
                     : Floor(workout, exercise, left) ? AcrossReasons.Keep
                     : AcrossReasons.Others;
@@ -272,6 +272,25 @@ public static class SetsAcross
 
         var most = parts.OrderByDescending(pair => pair.Value.Sets).First();
         return most.Key == AcrossReasons.Keep ? (most.Key, null) : (most.Key, most.Value.Ids.Count > 0 ? most.Value.Ids : null);
+    }
+
+    /// <summary>Part of a circuit: it carries the clock, or follows one that does, in a superset.</summary>
+    internal static bool InCircuit(PlanWorkout workout, int index)
+    {
+        for (var at = index; at >= 0; at--)
+        {
+            if (workout.Exercises[at].Format is not null)
+            {
+                return true;
+            }
+
+            if (!workout.Exercises[at].Superset)
+            {
+                return false;
+            }
+        }
+
+        return false;
     }
 
     private static int Round(decimal value) => (int)Math.Round(value, MidpointRounding.AwayFromZero);
@@ -309,25 +328,6 @@ public static class SetsAcross
             Primary(exercise).Concat(Secondary(exercise)).Select(item => Priorities.MuscleOf(item, settings)).OfType<string>().Distinct(StringComparer.Ordinal);
 
         public bool Isolation(PlanExercise exercise) => library.Find(exercise.ExerciseId)?.Mechanic == "isolation";
-
-        /// <summary>Part of a circuit: it carries the clock, or follows one that does, in a superset.</summary>
-        public bool InCircuit(PlanWorkout workout, int index)
-        {
-            for (var at = index; at >= 0; at--)
-            {
-                if (workout.Exercises[at].Format is not null)
-                {
-                    return true;
-                }
-
-                if (!workout.Exercises[at].Superset)
-                {
-                    return false;
-                }
-            }
-
-            return false;
-        }
 
         /// <summary>
         /// Can give sets up: counted, not the workout's first (its main lift), not over a distance (a station, a

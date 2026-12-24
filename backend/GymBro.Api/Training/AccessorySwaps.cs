@@ -235,7 +235,8 @@ public static class AccessorySwaps
     /// <summary>What a kettlebell exercise may swap to: anything but your body weight alone.</summary>
     private static readonly HashSet<string> AfterKettlebell = [.. Weighted, Kit.Kettlebell, Kit.Bar];
 
-    private static bool StepsDown(string from, string to) =>
+    /// <summary>A swap to less to load it with: weighted to your body weight alone, a kettlebell to nothing.</summary>
+    internal static bool StepsDown(string from, string to) =>
         (Weighted.Contains(from) && !AfterWeighted.Contains(to)) || (from == Kit.Kettlebell && !AfterKettlebell.Contains(to));
 
     /// <summary>
