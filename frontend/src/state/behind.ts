@@ -1,4 +1,4 @@
-import { computed, shallowRef } from "vue";
+import { computed, shallowRef, watch } from "vue";
 import { getTrainingNumbers, type TrainingNumbersResponse } from "../api";
 import { behindIds, behindOf, behindWeeks, type Behind } from "../lib/behind";
 import { awaySpans } from "../lib/life";
@@ -47,9 +47,25 @@ export function loadNumbers(): Promise<void> {
 /** The longest a page waits for the numbers before it shows without them. */
 const WAIT_MS = 1500;
 
-/** Waits for the first answer only: a page that loads with it shows what's read from it from the start, not a moment later. */
-export const numbersAtHand = () =>
-  numbers.value ? Promise.resolve() : Promise.race([loadNumbers(), new Promise<void>((done) => { setTimeout(done, WAIT_MS); })]);
+const planSettled = () => plan.state === "ready" || plan.state === "failed";
+/** The plan's first load, joined when it's already on its way. */
+function planAtHand(): Promise<void> {
+  if (plan.state === "idle") void loadPlan();
+  if (planSettled()) return Promise.resolve();
+  return new Promise((done) => {
+    const stop = watch(planSettled, () => { stop(); done(); }, { flush: "sync" });
+  });
+}
+
+/**
+ * Waits for the first answer only, and for the plan, which has what's being tried: a page that loads with them shows
+ * what's read from them from the start, not a moment later.
+ */
+export async function numbersAtHand(): Promise<void> {
+  if (numbers.value && planSettled()) return;
+  const both = Promise.all([numbers.value ? undefined : loadNumbers(), planAtHand()]);
+  await Promise.race([both, new Promise((done) => { setTimeout(done, WAIT_MS); })]);
+}
 
 /** Loads the numbers, and Life happens for the days away. */
 export function loadBehind(): Promise<void> {
