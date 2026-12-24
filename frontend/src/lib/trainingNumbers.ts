@@ -98,6 +98,11 @@ export interface TrainingNumbers {
     };
     /** A target's calories over its burn: under `cutBelow` is a cut, over `bulkAbove` a bulk (the API works the phases out). */
     phases: { cutBelow: number; bulkAbove: number };
+    /**
+     * A week's protein (the API works it out): a day counts when its logged calories are at least `enoughKcal` of its
+     * calorie target, and a past week has an average from `minDays` counted days.
+     */
+    protein: { enoughKcal: number; minDays: number };
     /** The Strength page (lib/trainingCard.ts → Strength). */
     strength: {
       /** A lift's weight in a muscle it helps (a main muscle's lift weighs 1). */
