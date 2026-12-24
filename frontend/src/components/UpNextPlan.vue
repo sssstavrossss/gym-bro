@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, ref, shallowRef, watch } from "vue";
 import Icon from "./Icon.vue";
 import StallIcon from "./StallIcon.vue";
 import { fewerLine } from "../lib/across";
@@ -100,11 +100,12 @@ const weekHidden = computed(() => (hardWeek.value ? againLine(hardWeek.value) : 
 // A lift in this workout that hasn't got stronger (docs/training.md → Stuck lifts). One thing at a time: not while the
 // row already speaks of a lighter or a hard week, or of coming back.
 usePlateau();
-/** Numbers that land after the row is drawn would push Start down under a thumb, so their line waits until the next time. */
-const readAtFirst = plateau.value != null;
+/** The reads as the row was drawn: ones that land after would move Start under a thumb, so they wait for the next workout, or the next time. */
+const reads = shallowRef(plateau.value);
+watch(() => props.next.position, () => { reads.value = plateau.value; });
 const stuck = computed(() => {
-  if (!readAtFirst || offer.value || props.next.early || hardWeek.value || repeating.value || props.backDay || props.plan.back) return null;
-  const found = stuckIn(props.next.workout.exercises.map((exercise) => exercise.exerciseId), plateau.value?.lifts ?? {});
+  if (offer.value || props.next.early || hardWeek.value || repeating.value || props.backDay || props.plan.back) return null;
+  const found = stuckIn(props.next.workout.exercises.map((exercise) => exercise.exerciseId), reads.value?.lifts ?? {});
   if (!found) return null;
   // The short name, so the line stays one line; the full ones are just above it.
   return { kind: found.read.kind, text: nextText(shortName(nameOf(found.id)) || nameOf(found.id), found.read) };
