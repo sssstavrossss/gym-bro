@@ -16,7 +16,7 @@ public static class ProfileEndpoints
         api.MapGet("/profile", Get);
         api.MapGet("/profile/history", History);
         api.MapPut("/profile", Put);
-        api.MapPut("/profile/settings", PutSettings);
+        api.MapPut("/profile/settings", PutSettings).HoldsPlans();
         api.MapPost("/targets/preview", Preview);
         api.MapGet("/targets", GetTargets);
         return api;

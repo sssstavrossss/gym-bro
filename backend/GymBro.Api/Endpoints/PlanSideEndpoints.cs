@@ -20,7 +20,7 @@ public static class PlanSideEndpoints
     public static RouteGroupBuilder MapPlanSides(this RouteGroupBuilder api)
     {
         api.MapPut("/plan/main", PutMain);
-        api.MapPut("/plan/workouts/{id:guid}/load", PutLoad);
+        api.MapPut("/plan/workouts/{id:guid}/load", PutLoad).HoldsPlans();
         api.MapPost("/plan/week", PostChange);
         api.MapDelete("/plan/week/{id:guid}", DeleteChange);
         return api;

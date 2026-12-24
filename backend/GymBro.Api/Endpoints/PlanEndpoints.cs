@@ -146,21 +146,21 @@ public static class PlanEndpoints
     {
         api.MapGet("/plan", Get);
         api.MapPost("/plan/preview", Preview);
-        api.MapPut("/plan", Put);
-        api.MapPut("/plan/workouts/{id:guid}", PutWorkout);
-        api.MapPut("/plan/log", PutLog);
-        api.MapPut("/plan/lighter", PutLighter);
-        api.MapDelete("/plan/lighter", DeleteLighter);
-        api.MapPut("/plan/return", PutReturn);
-        api.MapDelete("/plan/return", DeleteReturn);
+        api.MapPut("/plan", Put).HoldsPlans();
+        api.MapPut("/plan/workouts/{id:guid}", PutWorkout).HoldsPlans();
+        api.MapPut("/plan/log", PutLog).HoldsPlans();
+        api.MapPut("/plan/lighter", PutLighter).HoldsPlans();
+        api.MapDelete("/plan/lighter", DeleteLighter).HoldsPlans();
+        api.MapPut("/plan/return", PutReturn).HoldsPlans();
+        api.MapDelete("/plan/return", DeleteReturn).HoldsPlans();
         api.MapDelete("/plan", Delete);
         api.MapGet("/plans/past", Past);
         api.MapGet("/plans/blocks", Blocks);
         api.MapGet("/plans/{id:guid}/history", History);
         api.MapGet("/plans/{id:guid}/blocks/{block:int}/review", Review);
         api.MapPut("/plans/{id:guid}/blocks/{block:int}/review", PutReview);
-        api.MapPut("/plans/{id:guid}/blocks/{block:int}/swaps", PutSwaps);
-        api.MapDelete("/plans/{id:guid}/blocks/{block:int}/swaps", DeleteSwaps);
+        api.MapPut("/plans/{id:guid}/blocks/{block:int}/swaps", PutSwaps).HoldsPlans();
+        api.MapDelete("/plans/{id:guid}/blocks/{block:int}/swaps", DeleteSwaps).HoldsPlans();
         api.MapPost("/plans/{id:guid}/again", Again);
         api.MapDelete("/plans/{id:guid}", DeletePast);
         return api;
@@ -288,7 +288,6 @@ public static class PlanEndpoints
         }
 
         var kind = PlanKinds.Of(answers.Split, body.Kind?.Trim(), active?.Kind);
-        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         // Make a new plan after a break starts over: the plan so far ends, kept under Past plans, and a new one
         // starts from today with new workout ids.
         var startOver = active is not null && body.StartOver == true;
@@ -366,7 +365,6 @@ public static class PlanEndpoints
         }
 
         await db.SaveChangesAsync(cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
         return Results.Json(await ViewAsync(db, plan, clock, cancellationToken), statusCode: created ? StatusCodes.Status201Created : StatusCodes.Status200OK);
     }
 
@@ -454,7 +452,6 @@ public static class PlanEndpoints
             return ApiResults.Error(NotScratch);
         }
 
-        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         var ended = actives.Where(row => row != active && row.Kind == answers.Kind).ToList();
         foreach (var other in ended)
         {
@@ -506,7 +503,6 @@ public static class PlanEndpoints
         plan.UpdatedAt = now;
         await PlanRecord.SnapshotAsync(db, plan, PlanVersionReasons.Answers, clientToday, await NextPositionAsync(db, plan, cancellationToken), now, cancellationToken);
         await db.SaveChangesAsync(cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
         return Results.Json(await ViewAsync(db, plan, clock, cancellationToken), statusCode: created ? StatusCodes.Status201Created : StatusCodes.Status200OK);
     }
 

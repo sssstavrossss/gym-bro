@@ -152,9 +152,45 @@ public sealed class LiftTryEndpointTests(ApiFactory factory)
             Assert.Equal([4, 4], workout.GetProperty("exercises").EnumerateArray().Select(item => item.GetProperty("sets").GetInt32())));
         Assert.Equal(versions + 2, (await Reasons(client, plan)).Length);
 
-        // No plan to change, so nothing holds them one after the other.
-        await Task.WhenAll(Answer(client, "leave", "dumbbell-bicep-curl"), Answer(client, "leave", "dumbbell-bicep-curl"));
-        Assert.Equal(3, Tries(await All(client)).Length);
+    }
+
+    [Fact]
+    public async Task Answers_and_undos_at_once_count_once_with_no_plan()
+    {
+        var client = factory.AsUser(TestData.NewUser("try-no-plan"));
+        for (var round = 0; round < 3; round++)
+        {
+            await Task.WhenAll(Answer(client, "leave"), Answer(client, "leave"));
+            Assert.Equal([("leave", "quiet")], Tries(await All(client)));
+            await Task.WhenAll(Undo(client, "leave"), Undo(client, "leave"));
+            Assert.Empty(Tries(await All(client)));
+        }
+    }
+
+    [Fact]
+    public async Task A_hand_edit_at_the_same_moment_as_Confirm_loses_neither()
+    {
+        var (client, _, _) = await Someone("try-and-edit");
+        var first = Workouts(await Plan(client))[0].GetProperty("id").GetGuid();
+        async Task Rows(int sets) => await Json(await client.PutAsJsonAsync($"/api/plan/workouts/{first}", new
+        {
+            exercises = new object[]
+            {
+                new { exerciseId = Bench, sets = 3, repMin = 8, repMax = 10, restSeconds = 120 },
+                new { exerciseId = Row, sets, repMin = 8, repMax = 10, restSeconds = 120 },
+            },
+        }));
+
+        for (var round = 0; round < 3; round++)
+        {
+            await Task.WhenAll(Rows(2), Answer(client, "sets"));
+            var workouts = Workouts(await Plan(client));
+            // The edit is of the first workout, so the second one's bench has its set whichever came first.
+            Assert.Equal(2, workouts[0].GetProperty("exercises")[1].GetProperty("sets").GetInt32());
+            Assert.Equal(4, workouts[1].GetProperty("exercises")[0].GetProperty("sets").GetInt32());
+            await Undo(client, "sets");
+            await Rows(3);
+        }
     }
 
     [Fact]

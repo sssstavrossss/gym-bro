@@ -3,8 +3,6 @@ using GymBro.Api.Data;
 using GymBro.Api.Training;
 using GymBro.Api.Users;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Storage;
-using Npgsql;
 
 namespace GymBro.Api.Endpoints;
 
@@ -48,14 +46,11 @@ public static class LiftTryEndpoints
     public const string NothingToKeep = "There's no try to keep.";
     public const string NothingToEnd = "There's no try to go back from.";
 
-    /// <summary>The index that allows a lift one open answer.</summary>
-    private const string OpenIndex = "IX_lift_tries_user_id_exercise_id";
-
     public static RouteGroupBuilder MapLiftTries(this RouteGroupBuilder api)
     {
         api.MapGet("/plan/tries/{exerciseId}", Get);
-        api.MapPut("/plan/tries/{exerciseId}", Put);
-        api.MapDelete("/plan/tries/{exerciseId}", Delete);
+        api.MapPut("/plan/tries/{exerciseId}", Put).HoldsPlans();
+        api.MapDelete("/plan/tries/{exerciseId}", Delete).HoldsPlans();
         return api;
     }
 
@@ -143,31 +138,20 @@ public static class LiftTryEndpoints
         // A swap that has run its course is back before anything is answered over it.
         await ReturnSwapsAsync(db, userId, clock, cancellationToken);
 
-        try
+        var latest = await LatestAsync(db, userId, exercise.Id, cancellationToken);
+        var now = clock.GetUtcNow();
+        var error = answer switch
         {
-            await using var transaction = await HoldAsync(db, userId, cancellationToken);
-            var latest = await LatestAsync(db, userId, exercise.Id, cancellationToken);
-            var now = clock.GetUtcNow();
-            var error = answer switch
-            {
-                TryKinds.Keep => Keep(latest, today, now),
-                TryKinds.Back => await BackAsync(db, latest, today, now, cancellationToken),
-                _ => await ConfirmAsync(db, userId, exercise, latest, answer, reading, body.From ?? today, today, now, cancellationToken),
-            };
-            if (error is not null)
-            {
-                return error;
-            }
-
-            await db.SaveChangesAsync(cancellationToken);
-            await transaction.CommitAsync(cancellationToken);
-        }
-        catch (DbUpdateException exception) when (exception.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: OpenIndex })
+            TryKinds.Keep => Keep(latest, today, now),
+            TryKinds.Back => await BackAsync(db, latest, today, now, cancellationToken),
+            _ => await ConfirmAsync(db, userId, exercise, latest, answer, reading, body.From ?? today, today, now, cancellationToken),
+        };
+        if (error is not null)
         {
-            // Two taps at once with no plan to hold: one answer is open a lift, so the other request's stands.
-            db.ChangeTracker.Clear();
+            return error;
         }
 
+        await db.SaveChangesAsync(cancellationToken);
         return Results.Ok(await PlanEndpoints.AllAsync(db, userId, clock, cancellationToken));
     }
 
@@ -198,31 +182,27 @@ public static class LiftTryEndpoints
         }
 
         var userId = Caller.Id(principal);
-        await using (var transaction = await HoldAsync(db, userId, cancellationToken))
+        var latest = await LatestAsync(db, userId, exercise.Id, cancellationToken);
+        var given = latest?.State switch
         {
-            var latest = await LatestAsync(db, userId, exercise.Id, cancellationToken);
-            var given = latest?.State switch
+            TryStates.Open => latest.Kind,
+            TryStates.Kept => TryKinds.Keep,
+            TryStates.Back => TryKinds.Back,
+            _ => null,
+        };
+        if (given == answer)
+        {
+            var today = await ProgressEndpoints.TodayAsync(userId, db, clock, cancellationToken);
+            var now = clock.GetUtcNow();
+            var error = answer is TryKinds.Keep or TryKinds.Back
+                ? await ReopenAsync(db, latest!, today, now, cancellationToken)
+                : await RemoveAsync(db, latest!, today, now, cancellationToken);
+            if (error is not null)
             {
-                TryStates.Open => latest.Kind,
-                TryStates.Kept => TryKinds.Keep,
-                TryStates.Back => TryKinds.Back,
-                _ => null,
-            };
-            if (given == answer)
-            {
-                var today = await ProgressEndpoints.TodayAsync(userId, db, clock, cancellationToken);
-                var now = clock.GetUtcNow();
-                var error = answer is TryKinds.Keep or TryKinds.Back
-                    ? await ReopenAsync(db, latest!, today, now, cancellationToken)
-                    : await RemoveAsync(db, latest!, today, now, cancellationToken);
-                if (error is not null)
-                {
-                    return error;
-                }
-
-                await db.SaveChangesAsync(cancellationToken);
-                await transaction.CommitAsync(cancellationToken);
+                return error;
             }
+
+            await db.SaveChangesAsync(cancellationToken);
         }
 
         return Results.Ok(await PlanEndpoints.AllAsync(db, userId, clock, cancellationToken));
@@ -434,7 +414,8 @@ public static class LiftTryEndpoints
 
     /// <summary>
     /// Puts back the swaps that have reached their end, before a plan is read. An ended plan is left as it was. A swap
-    /// that another change to the plan got in the way of waits for the next read.
+    /// that another change to the plan got in the way of waits for the next read. In a request that holds the plans
+    /// (<see cref="PlanHold"/>) it's part of it.
     /// </summary>
     internal static async Task ReturnSwapsAsync(AppDbContext db, string userId, TimeProvider clock, CancellationToken cancellationToken)
     {
@@ -448,14 +429,17 @@ public static class LiftTryEndpoints
 
         try
         {
-            await using var transaction = await HoldAsync(db, userId, cancellationToken);
+            await using var hold = db.Database.CurrentTransaction is null ? await PlanHold.BeginAsync(db, userId, cancellationToken) : null;
             foreach (var row in await due.ToListAsync(cancellationToken))
             {
                 await BackAsync(db, row, today, clock.GetUtcNow(), cancellationToken);
             }
 
             await db.SaveChangesAsync(cancellationToken);
-            await transaction.CommitAsync(cancellationToken);
+            if (hold is not null)
+            {
+                await hold.CommitAsync(cancellationToken);
+            }
         }
         catch (DbUpdateException)
         {
@@ -576,18 +560,6 @@ public static class LiftTryEndpoints
     private static async Task<LiftTry?> LatestAsync(AppDbContext db, string userId, string exerciseId, CancellationToken cancellationToken) =>
         Latest(await db.LiftTries.Where(row => row.UserId == userId && row.ExerciseId == exerciseId && row.State != TryStates.Replaced).ToListAsync(cancellationToken))
             .FirstOrDefault();
-
-    /// <summary>
-    /// Begins a transaction that holds the person's plans, so of two requests at once the second reads what the first
-    /// left. Read the plans and answers after it: what was read before is dropped.
-    /// </summary>
-    private static async Task<IDbContextTransaction> HoldAsync(AppDbContext db, string userId, CancellationToken cancellationToken)
-    {
-        var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
-        db.ChangeTracker.Clear();
-        await db.Database.ExecuteSqlAsync($"SELECT 1 FROM training_plans WHERE user_id = {userId} ORDER BY id FOR UPDATE", cancellationToken);
-        return transaction;
-    }
 
     private static void Move(LiftTry row, string state, DateTimeOffset now)
     {
