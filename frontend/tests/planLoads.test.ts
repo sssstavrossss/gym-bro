@@ -47,6 +47,15 @@ describe("the plans as they load", () => {
     await vi.waitFor(() => expect(plan.tries).toEqual([]));
   });
 
+  it("shows a try again once its exercise is changed back by hand", async () => {
+    // Changed by hand, the exercise left the try out: nothing here says there was one.
+    keepPlans(plans(1, []));
+    api.putPlanLighter.mockResolvedValue(plans(1).plans[0]);
+    api.getPlans.mockResolvedValue(plans(1, [LIGHTER]));
+    expect(await setLighter("gym", 8)).toBeNull();
+    await vi.waitFor(() => expect(plan.tries).toEqual([LIGHTER]));
+  });
+
   it("ends a lighter week being tried at once when the week is undone", async () => {
     const reps: LiftTry = { ...LIGHTER, exerciseId: "row", kind: "reps" };
     keepPlans(plans(1, [LIGHTER, reps]));
