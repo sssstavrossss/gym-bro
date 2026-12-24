@@ -4,7 +4,7 @@ import { computed } from "vue";
 import { acrossNext } from "../lib/across";
 import { addDays, diffDays, todayInZone } from "../lib/dates";
 import { skipDay, waitsOn } from "../lib/life";
-import { carryOn, doneThisWeek, kindOfPlan, planName, projectDays, upNext, weekdayOf, type Plan, type PlannedDay, type PlanWorkout, type UpNext } from "../lib/plan";
+import { besidePlans, carryOn, doneThisWeek, kindOfPlan, planName, projectDays, upNext, weekdayOf, type Plan, type PlanKindId, type PlannedDay, type PlanWorkout, type UpNext } from "../lib/plan";
 import { listed } from "../lib/priorities";
 import { passedOut, raceNext, raceSkip, raceWindows, type RacePlan, type RaceWindow } from "../lib/race";
 import { weeksNow } from "../lib/runWeeks";
@@ -160,22 +160,23 @@ export interface DaysCheck {
 }
 
 /**
- * The plan as it would go on with `days` and `workouts` (in order, a kept one by its id), its usual week against the
- * other running plans'. Null with no other plan, or for a plan not running.
+ * The plan as it would go on with `days` and `workouts` (in order, a kept one by its id), as the `kind` its goal makes
+ * it: its usual week against the plans that stay beside it. Null with none, or for a plan not running.
  */
 export function daysCheck(
   planId: string,
+  kind: PlanKindId,
   days: readonly number[],
   workouts: readonly (PlanWorkout & { load: Load })[],
   today: string = todayHere(),
 ): DaysCheck | null {
   const current = plan.plans.find((each) => each.id === planId);
   const next = current && upNext(current, waitingPlaces())?.position;
-  const others = sidePlans(today).filter((each) => each.id !== planId);
+  const others = besidePlans(kind, plan.plans, planId).flatMap((each) => sidePlan(each, today) ?? []);
   if (!current || next == null || !others.length || !days.length || !workouts.length) return null;
   const lastGone = workoutHistory.state === "ready" && !planRows(current).some((row) => row.position === next - 1);
   const mine: Plan = {
-    ...current, ...carryOn(current, next, workouts, lastGone), weekdays: [...new Set(days)], workouts: [...workouts],
+    ...current, kind, ...carryOn(current, next, workouts, lastGone), weekdays: [...new Set(days)], workouts: [...workouts],
     loads: Object.fromEntries(workouts.map(({ id, load }) => [id, { load, read: load }])),
   };
   const rest = others.map((each) => templateOf(each, plan.week, today));
