@@ -44,6 +44,9 @@ public sealed class WorkoutSession
     /// <summary>Its place in the plan's sequence, with <see cref="PlanWorkoutId"/>.</summary>
     public int? SequencePosition { get; set; }
 
+    /// <summary>The plan workout whose turn it took, when that isn't its own: a swap, or a plan day copied in.</summary>
+    public Guid? PlanTurnId { get; set; }
+
     /// <summary>
     /// Where it sat in its plan when it was saved (docs/training.md, Plan history): the plan, the version it was done
     /// with, and its block and week. Stamped by the server once and kept, so a later change can't rewrite the past.

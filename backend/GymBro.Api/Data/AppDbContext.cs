@@ -729,6 +729,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
         session.Property(w => w.PlanLink).HasColumnName("plan_link").HasMaxLength(8);
         session.Property(w => w.PlanWorkoutId).HasColumnName("plan_workout_id");
         session.Property(w => w.SequencePosition).HasColumnName("sequence_position");
+        session.Property(w => w.PlanTurnId).HasColumnName("plan_turn_id");
         session.Property(w => w.PlanId).HasColumnName("plan_id");
         session.Property(w => w.PlanVersion).HasColumnName("plan_version");
         session.Property(w => w.PlanBlock).HasColumnName("plan_block");
@@ -796,7 +797,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             past => JsonSerializer.Serialize(past, JsonSerializerOptions.Web),
             json => JsonSerializer.Deserialize<List<PastDays>>(json, JsonSerializerOptions.Web)!,
             new ValueComparer<IReadOnlyList<PastDays>>((a, b) => a!.SequenceEqual(b!), past => past.Aggregate(0, HashCode.Combine), past => past));
-        plan.Property(p => p.TurnShift).HasColumnName("turn_shift").HasDefaultValue(0);
+        plan.Property(p => p.TurnOrder).HasColumnName("turn_order").HasColumnType("uuid[]").HasDefaultValueSql("'{}'");
         plan.Property(p => p.ReturnOn).HasColumnName("return_on");
         plan.Property(p => p.ReturnChoice).HasColumnName("return_choice").HasMaxLength(16);
         plan.Property(p => p.ReturnUndo).HasColumnName("return_undo");

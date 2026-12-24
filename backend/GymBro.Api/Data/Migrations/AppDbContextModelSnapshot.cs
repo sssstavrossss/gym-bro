@@ -2753,11 +2753,12 @@ namespace GymBro.Api.Data.Migrations
                         .HasDefaultValue("active")
                         .HasColumnName("status");
 
-                    b.Property<int>("TurnShift")
+                    b.PrimitiveCollection<Guid[]>("TurnOrder")
+                        .IsRequired()
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("integer")
-                        .HasDefaultValue(0)
-                        .HasColumnName("turn_shift");
+                        .HasColumnType("uuid[]")
+                        .HasColumnName("turn_order")
+                        .HasDefaultValueSql("'{}'");
 
                     b.Property<DateTimeOffset>("UpdatedAt")
                         .HasColumnType("timestamp with time zone")
@@ -3108,6 +3109,10 @@ namespace GymBro.Api.Data.Migrations
                         .HasMaxLength(8)
                         .HasColumnType("character varying(8)")
                         .HasColumnName("plan_link");
+
+                    b.Property<Guid?>("PlanTurnId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("plan_turn_id");
 
                     b.Property<int?>("PlanVersion")
                         .HasColumnType("integer")

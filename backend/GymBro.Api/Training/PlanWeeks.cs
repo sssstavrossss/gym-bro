@@ -35,8 +35,8 @@ public sealed record PlanWeekLine(
     int Planned,
     decimal Amount);
 
-/// <summary>A version of a plan as its weeks read it: its number, its first day and place, and what it held.</summary>
-public sealed record PlanWeekVersion(int Number, DateOnly FromDate, int FromPosition, PlanContent Content);
+/// <summary>A version of a plan as its weeks read it: its number, its first day, and what it held.</summary>
+public sealed record PlanWeekVersion(int Number, DateOnly FromDate, PlanContent Content);
 
 /// <summary>
 /// A place a lighter week was taken early (Go lighter, race week), and what the plan held then. Starting the sequence
@@ -71,7 +71,7 @@ public sealed record PlanWeekPlan(
 
 /// <summary>
 /// A workout stamped with a plan, as its weeks read it: done or skipped, how it was linked, its stamp (plan workout,
-/// place, block, week, version), and what it counted: hard sets (<see cref="WorkoutRules.Worth"/>) and seconds
+/// place and whose turn it took, block, week, version), and what it counted: hard sets (<see cref="WorkoutRules.Worth"/>) and seconds
 /// (start to end, or its timed sets').
 /// </summary>
 public sealed record PlanWeekSession(
@@ -85,7 +85,8 @@ public sealed record PlanWeekSession(
     int? Week = null,
     int? Version = null,
     decimal Sets = 0,
-    int Seconds = 0);
+    int Seconds = 0,
+    Guid? TurnId = null);
 
 /// <summary>Every plan someone has had and the workouts stamped with them (<see cref="PlanWeeks.LoadAsync"/>).</summary>
 public sealed record PlanWeekHistory(IReadOnlyList<PlanWeekPlan> Plans, IReadOnlyList<PlanWeekSession> Sessions);
@@ -94,7 +95,8 @@ public sealed record PlanWeekHistory(IReadOnlyList<PlanWeekPlan> Plans, IReadOnl
 /// Planned against done, plan by plan, week by week (docs/training.md → Workout numbers → Your plans this week).
 /// A plan's days are its weekdays in the week (as the version it had then says), less the days life makes it wait
 /// and no more than a Busy week keeps (<see cref="TrainingWeeks.PlannedDays"/>). Each day takes a place in the
-/// sequence: the places done or skipped that week first, then the places after the last one. What a place plans is
+/// sequence: the places done or skipped that week first, then the places after the last one, each its turn's
+/// workout (<see cref="PlanTurns"/>). What a place plans is
 /// its workout's sets for its week of the block (a lighter week halves them, growth adds, warm-up moves and stretches
 /// one each, <see cref="Growth.SetsFor"/>) or its usual minutes. What got done counts every workout from the plan done
 /// that week, and the extras.
@@ -150,11 +152,11 @@ public static class PlanWeeks
         }
 
         var seen = end < today ? end : today;
-        var (fromPosition, content) = ContentAt(plan, seen);
+        var content = ContentAt(plan, seen);
         var days = TrainingWeeks.PlannedDays(start, new PlanDays(content.Weekdays, plan.StartDate, plan.Id, plan.Kind, plan.EndedOn), numbers, life);
         var inWeek = mine.Where(row => row.Date >= start && row.Date <= end).ToList();
         var places = inWeek
-            .Where(row => row.Link != PlanLinks.Extra && row.Position is not null && row.Status is WorkoutStatuses.Done or WorkoutStatuses.Skipped)
+            .Where(InSequence)
             .OrderBy(row => row.Position)
             .ToList();
         var done = places.Where(row => row.Status == WorkoutStatuses.Done).ToList();
@@ -193,18 +195,17 @@ public static class PlanWeeks
             var workout = shape.Workouts.FirstOrDefault(item => item.Id == row.WorkoutId) ?? WorkoutOf(plan, row.WorkoutId);
             return PlannedAt(workout, row.Position!.Value, row.Block, row.Week, shape);
         });
-        // The version may start after the last place of its own workouts: the plan dropped the one done there.
-        var ids = content.Workouts.Select(item => item.Id).ToHashSet();
-        var last = places.Count > 0
-            ? places.Max(row => row.Position!.Value)
-            : mine.Where(row => row.Date < start && row.Link != PlanLinks.Extra && row.Position is not null && row.WorkoutId is { } id && ids.Contains(id))
-                .Select(row => row.Position!.Value)
-                .Append(fromPosition - 1)
-                .Max();
-        for (var place = 1; place <= days.Count - taken.Count && content.Workouts.Count > 0; place++)
+        // Everything its sequence took by the week's end, the places of a workout dropped since too.
+        var turns = PlanTurns.Of(PlanTurns.OrderOf(content), mine
+            .Where(row => row.Date <= end && InSequence(row) && row.WorkoutId is not null)
+            .OrderBy(row => row.Date)
+            .Select(row => new TurnTaken(row.Position!.Value, row.WorkoutId!.Value, row.TurnId)));
+        var workouts = content.Workouts.ToDictionary(item => item.Id);
+        var position = turns.LastPosition ?? -1;
+        foreach (var id in turns.Coming(workouts.Keys).Take(Math.Max(0, days.Count - taken.Count)))
         {
-            var position = last + place;
-            planned += PlannedAt(PlanRecord.WorkoutAt(content.Workouts, position, content.TurnShift), position, null, null, content);
+            position++;
+            planned += PlannedAt(workouts[id], position, null, null, content);
         }
 
         var counted = done.Concat(extras).ToList();
@@ -216,15 +217,16 @@ public static class PlanWeeks
             (int)Math.Round(planned, MidpointRounding.AwayFromZero), amount);
     }
 
+    /// <summary>A workout done or skipped at a place of its plan's sequence, which an extra has none in.</summary>
+    private static bool InSequence(PlanWeekSession session) =>
+        session.Link != PlanLinks.Extra && session.Position is not null && session.Status is WorkoutStatuses.Done or WorkoutStatuses.Skipped;
+
     /// <summary>
-    /// The plan as it was on <paramref name="day"/>: the latest version saved by then (and the place it began at), or
-    /// the plan as it is when it has none from then.
+    /// The plan as it was on <paramref name="day"/>: the latest version saved by then, or the plan as it is when it has
+    /// none from then.
     /// </summary>
-    public static (int FromPosition, PlanContent Content) ContentAt(PlanWeekPlan plan, DateOnly day)
-    {
-        var version = plan.Versions?.Where(row => row.FromDate <= day).MaxBy(row => row.Number);
-        return version is null ? (0, plan.Current) : (version.FromPosition, version.Content);
-    }
+    public static PlanContent ContentAt(PlanWeekPlan plan, DateOnly day) =>
+        plan.Versions?.Where(row => row.FromDate <= day).MaxBy(row => row.Number)?.Content ?? plan.Current;
 
     /// <summary>
     /// A workout done from the plan was in one of its lighter weeks: the block's last, or one taken early (Go lighter,
@@ -238,7 +240,7 @@ public static class PlanWeeks
             return false;
         }
 
-        var shape = VersionContent(plan, session.Version) ?? ContentAt(plan, session.Date).Content;
+        var shape = VersionContent(plan, session.Version) ?? ContentAt(plan, session.Date);
         return Lighter(plan, position, PlaceOf(plan, position, session.Block, session.Week, shape), shape);
     }
 
@@ -275,7 +277,7 @@ public static class PlanWeeks
             return null;
         }
 
-        var shape = VersionContent(plan, session.Version) ?? ContentAt(plan, session.Date).Content;
+        var shape = VersionContent(plan, session.Version) ?? ContentAt(plan, session.Date);
         var at = PlaceOf(plan, position, session.Block, session.Week, shape);
         var lighter = Lighter(plan, position, at, shape);
         return BlockReview.WeekRir(lighter ? shape.BlockWeeks : at.Week, shape.BlockWeeks, shape.EaseIn && at.Block == shape.BlocksBefore + 1, lighter || shape.LighterWeek);
@@ -343,9 +345,9 @@ public static class PlanWeeks
         var ids = rows.Select(row => row.Id).ToList();
         var versions = (await db.TrainingPlanVersions.AsNoTracking()
                 .Where(row => row.UserId == userId && ids.Contains(row.PlanId))
-                .Select(row => new { row.PlanId, row.Number, row.FromDate, row.FromPosition, row.Content, row.CreatedAt })
+                .Select(row => new { row.PlanId, row.Number, row.FromDate, row.Content, row.CreatedAt })
                 .ToListAsync(cancellationToken))
-            .Select(row => (row.PlanId, row.CreatedAt, Version: PlanRecord.Parse(row.Content) is { } content ? new PlanWeekVersion(row.Number, row.FromDate, row.FromPosition, content) : null))
+            .Select(row => (row.PlanId, row.CreatedAt, Version: PlanRecord.Parse(row.Content) is { } content ? new PlanWeekVersion(row.Number, row.FromDate, content) : null))
             .Where(row => row.Version is not null)
             .ToLookup(row => row.PlanId, row => (row.CreatedAt, Version: row.Version!));
         var events = (await db.TrainingPlanEvents.AsNoTracking()
@@ -384,6 +386,7 @@ public static class PlanWeeks
                 row.PlanLink,
                 row.PlanWorkoutId,
                 row.SequencePosition,
+                row.PlanTurnId,
                 row.PlanBlock,
                 row.PlanWeek,
                 row.PlanVersion,
@@ -408,7 +411,8 @@ public static class PlanWeeks
             row.PlanWeek,
             row.PlanVersion,
             sets[row.Id].Sum(set => WorkoutRules.Worth(set.Type)),
-            SecondsOf(row.StartedAt, row.EndedAt, sets[row.Id].Sum(set => set.Seconds ?? 0)))).ToList();
+            SecondsOf(row.StartedAt, row.EndedAt, sets[row.Id].Sum(set => set.Seconds ?? 0)),
+            row.PlanTurnId)).ToList();
         return new(plans, sessions);
     }
 

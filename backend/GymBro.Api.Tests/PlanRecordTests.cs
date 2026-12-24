@@ -18,14 +18,14 @@ public sealed class PlanRecordRulesTests
             File.ReadAllText(Path.Combine(WorkoutNumbersTests.RepoRoot(), "shared", "plan-blocks.cases.json")), JsonSerializerOptions.Web)!.Cases;
     }
 
-    /// <summary>shared/plan-turns.cases.json, which the app's carryOn (lib/plan.ts) is checked against too.</summary>
+    /// <summary>shared/plan-turns.cases.json, which the app's lib/turns.ts is checked against too.</summary>
     private sealed record TurnCases(IReadOnlyList<TurnCase> Cases)
     {
         public static IReadOnlyList<TurnCase> Read() => JsonSerializer.Deserialize<TurnCases>(
             File.ReadAllText(Path.Combine(WorkoutNumbersTests.RepoRoot(), "shared", "plan-turns.cases.json")), JsonSerializerOptions.Web)!.Cases;
     }
 
-    private sealed record TurnCase(string About, string[] Had, string[] Has, int Shift, int Next, bool LastGone, string Comes);
+    private sealed record TurnCase(string About, string[][] Lists, string[] Done, string[] Comes);
 
     private sealed record BlockCase(string About, int Days, JsonElement[][] At, int[]? LighterPlaces = null, int BlocksBefore = 0, PastDays[]? PastDays = null);
 
@@ -47,16 +47,22 @@ public sealed class PlanRecordRulesTests
 
     [Theory]
     [MemberData(nameof(TurnCaseNames))]
-    public void The_turn_carries_on_as_the_shared_cases_say(string about)
+    public void The_workouts_take_turns_as_the_shared_cases_say(string about)
     {
         var row = TurnCases.Read().Single(item => item.About == about);
-        var ids = row.Had.Union(row.Has).ToDictionary(name => name, _ => Guid.NewGuid());
-        IReadOnlyList<PlanWorkout> Workouts(string[] names) => [.. names.Select(name => new PlanWorkout(ids[name], name, 45, []))];
-        var has = Workouts(row.Has);
+        var ids = new[] { "A", "B", "C", "D", "E", "Z" }.ToDictionary(name => name, _ => Guid.NewGuid());
+        var names = ids.ToDictionary(pair => pair.Value, pair => pair.Key);
+        IReadOnlyList<Guid> order = [];
+        foreach (var list in row.Lists)
+        {
+            order = PlanTurns.Merge([.. list.Select(name => ids[name])], order);
+        }
 
-        var shift = PlanRecord.Turned(row.Shift, row.Next, Workouts(row.Had), has, row.LastGone);
+        var turns = PlanTurns.Of(order, row.Done.Select((item, place) =>
+            item.Split(" for ") is [var workout, var turn] ? new TurnTaken(place, ids[workout], ids[turn]) : new TurnTaken(place, ids[item])));
 
-        Assert.Equal(row.Comes, PlanRecord.WorkoutAt(has, row.Next, shift).Name);
+        Assert.Equal(row.Done.Length, (turns.LastPosition ?? -1) + 1);
+        Assert.Equal(row.Comes, turns.Coming([.. row.Lists[^1].Select(name => ids[name])]).Take(row.Comes.Length).Select(id => names[id]));
     }
 
     /// <summary>
@@ -564,12 +570,8 @@ public sealed class PlanRecordEndpointTests(ApiFactory factory)
         Assert.Equal([(1, 2)], await Places(client, ids[..3], 4, 5));
     }
 
-    /// <summary>The place in the plan's list of the workout Up next shows, as the app reads it (lib/plan.ts, workoutAt).</summary>
-    private static int UpNext(JsonElement plan)
-    {
-        var shift = plan.TryGetProperty("turnShift", out var value) ? value.GetInt32() : 0;
-        return ((LastPosition(plan) ?? -1) + 1 + shift) % Ids(plan).Length;
-    }
+    /// <summary>The place in the plan's list of the workout Up next shows.</summary>
+    private static int UpNext(JsonElement plan) => Array.IndexOf(Ids(plan), TestData.UpNext(plan).Workout);
 
     [Theory]
     // Four, and D was the last one done: A.

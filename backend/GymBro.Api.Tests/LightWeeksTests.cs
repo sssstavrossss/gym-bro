@@ -184,7 +184,7 @@ public sealed class LightWeeksTests
     public void The_version_a_workout_was_done_from_says_which_week_is_lighter()
     {
         // Blocks were 6 weeks when week 4 was done, and are 4 now.
-        var plan = Plan(Content(4), versions: [new(1, Monday, 0, Content(6)), new(2, On(4), 8, Content(4))]);
+        var plan = Plan(Content(4), versions: [new(1, Monday, Content(6)), new(2, On(4), Content(4))]);
         Assert.Empty(Made(plan, [Done(plan, 6, version: 1)]));
         Assert.Equal([On(3)], Made(plan, [Done(plan, 6, version: 2)]));
         // With no version on the workout, the plan as it was that day.
@@ -199,7 +199,7 @@ public sealed class LightWeeksTests
         var plan = Plan(
             Content(4, workouts: second),
             lighterAt: [new(2, Content(4, workouts: first))],
-            versions: [new(1, Monday, 0, Content(4, workouts: first)), new(2, On(8), 0, Content(4, workouts: second))]);
+            versions: [new(1, Monday, Content(4, workouts: first)), new(2, On(8), Content(4, workouts: second))]);
         Assert.Equal([On(1)], Made(plan, [Done(plan, 2, version: 1)]));
         Assert.Empty(Made(plan, [Done(plan, 2, version: 2)]));
     }

@@ -7,6 +7,12 @@ using Microsoft.EntityFrameworkCore;
 
 namespace GymBro.Api.Endpoints;
 
+/// <summary>
+/// Whose turn it is in a plan, <see cref="PlanTurns"/>: its workouts in order with the ones it dropped, whose turn was
+/// taken last, and the workouts to come in another's turn.
+/// </summary>
+public sealed record PlanTurnsView(IReadOnlyList<Guid> Order, Guid? Last, IReadOnlyDictionary<Guid, Guid> Instead);
+
 public sealed record PlanView(
     Guid Id,
     string Goal,
@@ -29,7 +35,7 @@ public sealed record PlanView(
     IReadOnlyList<int> LighterPlaces,
     int BlocksBefore,
     IReadOnlyList<PastDays> PastDays,
-    int TurnShift,
+    PlanTurnsView Turns,
     LiftTrend Lifts,
     string Kind,
     string Log,
@@ -802,7 +808,7 @@ public static class PlanEndpoints
                 }
 
                 // So does a workout skipped since: like an extra, it's in no block.
-                var going = workouts.Select(item => (Guid?)item.Id).ToList();
+                var going = PlanTurns.OrderOf(plan).Select(id => (Guid?)id).ToList();
                 await db.WorkoutSessions
                     .Where(row => row.UserId == plan.UserId && row.PlanId == plan.Id && going.Contains(row.PlanWorkoutId))
                     .ExecuteUpdateAsync(set => set.SetProperty(row => row.PlanBlock, (int?)null).SetProperty(row => row.PlanWeek, (int?)null), cancellationToken);
@@ -810,7 +816,7 @@ public static class PlanEndpoints
                 plan.Workouts = PlanWorkouts.Serialize(restored);
                 plan.LighterPlaces = undo.LighterPlaces ?? [];
                 plan.BlocksBefore = undo.BlocksBefore;
-                plan.TurnShift = undo.TurnShift;
+                plan.TurnOrder = [.. undo.TurnOrder ?? []];
                 plan.PastDays = PlanRecord.Changed(
                     undo.PastDays ?? [], await NextPositionAsync(db, plan, cancellationToken), undo.Days ?? plan.Weekdays.Length, plan.Weekdays.Length);
                 await BlockReviews.ForgetRunningAsync(db, plan, today, cancellationToken);
@@ -1272,12 +1278,13 @@ public static class PlanEndpoints
     }
 
     /// <summary>
-    /// The plan with how far its sequence has got (<see cref="PlanRecord.LastPositionAsync"/>).
+    /// The plan with how far its sequence has got and whose turn it is (<see cref="PlanTurns"/>).
     /// </summary>
     internal static async Task<PlanView> ViewAsync(AppDbContext db, TrainingPlan plan, TimeProvider clock, CancellationToken cancellationToken)
     {
         var workouts = PlanWorkouts.Parse(plan.Workouts);
-        var last = await LastPositionAsync(db, plan, cancellationToken);
+        var turns = await PlanTurns.ReadAsync(db, plan, cancellationToken);
+        var last = turns.LastPosition;
         var (back, _) = await BackAsync(db, plan, clock, cancellationToken);
         var version = await db.TrainingPlanVersions.Where(row => row.PlanId == plan.Id).MaxAsync(row => (int?)row.Number, cancellationToken) ?? 0;
         var today = await ProgressEndpoints.TodayAsync(plan.UserId, db, clock, cancellationToken);
@@ -1305,7 +1312,7 @@ public static class PlanEndpoints
             : SetsAcross.All(
                 [.. running.Select(row => new AcrossPlan(row.Id, row.Weekdays.Length, row.Id == plan.Id ? workouts : PlanWorkouts.Parse(row.Workouts), row.Experience, row.Priorities))],
                 ExerciseCatalog.Current).GetValueOrDefault(plan.Id);
-        return ToView(plan, workouts, last, await TrendAsync(db, plan, workouts, clock, cancellationToken), version) with
+        return ToView(plan, workouts, turns, await TrendAsync(db, plan, workouts, clock, cancellationToken), version) with
         {
             Back = back,
             Review = review,
@@ -1347,7 +1354,7 @@ public static class PlanEndpoints
         return LiftTrends.Of(sets, lifts);
     }
 
-    private static PlanView ToView(TrainingPlan plan, IReadOnlyList<PlanWorkout> workouts, int? lastPosition, LiftTrend lifts, int version) => new(
+    private static PlanView ToView(TrainingPlan plan, IReadOnlyList<PlanWorkout> workouts, PlanTurns turns, LiftTrend lifts, int version) => new(
         plan.Id,
         plan.Goal,
         plan.Weekdays,
@@ -1363,13 +1370,13 @@ public static class PlanEndpoints
         plan.StartDate,
         plan.UpdatedAt,
         workouts,
-        lastPosition,
+        turns.LastPosition,
         PlanWorkouts.Kinds(workouts, ExerciseCatalog.Current),
         plan.LighterWeek,
         plan.LighterPlaces,
         plan.BlocksBefore,
         plan.PastDays,
-        plan.TurnShift,
+        new PlanTurnsView(turns.Order, turns.Last, turns.Instead),
         lifts,
         plan.Kind,
         plan.Log,

@@ -135,6 +135,32 @@ public sealed class PlanLoggingTests(ApiFactory factory)
     }
 
     [Fact]
+    public async Task A_plan_workout_keeps_whose_turn_it_took()
+    {
+        factory.Clock.UtcNow = Start;
+        var client = factory.AsUser(TestData.NewUser("plan-turn"));
+        var plan = await Json(await client.PutAsJsonAsync("/api/plan", Answers("muscle", [0, 1, 3, 4])), HttpStatusCode.Created);
+        var ids = Workouts(plan).Select(item => (Guid?)item.GetProperty("id").GetGuid()).ToArray();
+        var url = $"/api/workouts/{Guid.NewGuid()}";
+        async Task<Guid?> Saved(object body)
+        {
+            Assert.True((await client.PutAsJsonAsync(url, body)).IsSuccessStatusCode);
+            var turn = (await client.GetFromJsonAsync<JsonElement>(url)).GetProperty("planTurnId");
+            return turn.ValueKind == JsonValueKind.Null ? null : turn.GetGuid();
+        }
+
+        // The second one, swapped in for the first.
+        Assert.Equal(ids[0], await Saved(new { date = Today, timeZone = "UTC", status = "done", planWorkoutId = ids[1], sequencePosition = 0, planTurnId = ids[0] }));
+        // Saved again by an app that doesn't know of turns: it keeps it.
+        Assert.Equal(ids[0], await Saved(new { date = Today, timeZone = "UTC", status = "done", planWorkoutId = ids[1], sequencePosition = 0, notes = "Good" }));
+        // Its own turn is none of another's.
+        Assert.Null(await Saved(new { date = Today, timeZone = "UTC", status = "done", planWorkoutId = ids[1], sequencePosition = 1, planTurnId = ids[1] }));
+        // Off the plan it took nobody's.
+        Assert.Null(await Saved(new { date = Today, timeZone = "UTC", status = "done" }));
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PutAsJsonAsync(url, new { date = Today, timeZone = "UTC", status = "done", planTurnId = ids[0] })).StatusCode);
+    }
+
+    [Fact]
     public async Task A_free_workout_counts_as_an_extra_for_a_plan_or_for_none()
     {
         factory.Clock.UtcNow = Start;

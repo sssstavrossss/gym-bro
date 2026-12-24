@@ -37,7 +37,8 @@ public sealed record WorkoutView(
     IReadOnlyList<TimedBlock> Blocks,
     PlanStamp? Plan = null,
     int? Effort = null,
-    string? PlanLink = null);
+    string? PlanLink = null,
+    Guid? PlanTurnId = null);
 
 /// <summary>Where a workout sat in its plan when it was saved (docs/training.md, Plan history).</summary>
 public sealed record PlanStamp(Guid Id, int? Version, int? Block, int? Week)
@@ -194,6 +195,9 @@ public static class WorkoutEndpoints
         {
             session.PlanId = draft.LinkPlanId;
         }
+        // An app from before turns were sent leaves it out: the workout keeps the turn it took there.
+        var moved = session.PlanWorkoutId != draft.PlanWorkoutId || session.SequencePosition != draft.SequencePosition;
+        session.PlanTurnId = draft.PlanTurnId ?? (moved ? null : session.PlanTurnId);
         session.PlanWorkoutId = draft.PlanWorkoutId;
         session.SequencePosition = draft.SequencePosition;
         session.Blocks = TimedBlocks.Serialize(draft.Blocks);
@@ -892,7 +896,8 @@ public static class WorkoutEndpoints
         TimedBlocks.Deserialize(session.Blocks),
         PlanStamp.Of(session),
         session.Effort,
-        session.PlanLink);
+        session.PlanLink,
+        session.PlanTurnId);
 
     private static WorkoutSetView ToView(WorkoutSet set) => new(
         set.ExerciseId, set.Block, set.Type, set.Reps, set.Kg, set.Rir, set.Seconds, set.Metres, set.Calories, set.DoneAt);
