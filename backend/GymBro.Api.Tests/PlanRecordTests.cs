@@ -723,6 +723,43 @@ public sealed class PlanRecordEndpointTests(ApiFactory factory)
         Assert.Null(LastPosition((await client.GetFromJsonAsync<JsonElement>("/api/plan")).GetProperty("plan")));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_workout_sent_late_from_the_split_before_keeps_the_block_an_early_lighter_week_gave_it(bool lighterSince)
+    {
+        var (client, _, before) = await AfterAnEarlyLighterWeek($"record-late-{lighterSince}");
+        factory.Clock.UtcNow = factory.Clock.UtcNow.AddMinutes(1);
+        var ids = Ids(await Saved(client, DaysAWeek(4)));
+        if (lighterSince)
+        {
+            // The new split's own early lighter week isn't the old one's.
+            factory.Clock.UtcNow = factory.Clock.UtcNow.AddMinutes(1);
+            await Places(client, ids, 0, 4);
+            Assert.Equal(HttpStatusCode.OK, (await client.PutAsJsonAsync("/api/plan/lighter", new { position = 4 })).StatusCode);
+        }
+
+        // Done offline before the change.
+        Assert.Equal([(2, 3)], await Places(client, before, 20, 21));
+    }
+
+    [Fact]
+    public async Task A_workout_sent_late_after_the_plan_dropped_it_keeps_the_block_an_early_lighter_week_gave_it()
+    {
+        factory.Clock.UtcNow = Start;
+        var client = factory.AsUser(TestData.NewUser("plan-record-late-dropped"));
+        var ids = Ids(await Saved(client, DaysAWeek(4, split: "custom")));
+        factory.Clock.UtcNow = Start.AddDays(60);
+        await Places(client, ids, 0, 8);
+        Assert.Equal(HttpStatusCode.OK, (await client.PutAsJsonAsync("/api/plan/lighter", new { position = 8 })).StatusCode);
+        await Places(client, ids, 8, 15);
+        factory.Clock.UtcNow = factory.Clock.UtcNow.AddMinutes(1);
+        Assert.Equal(ids[..3], Ids(await Saved(client, DaysAWeek(3, split: "custom"))));
+
+        // Done offline before the change: the last workout of block 2's first week.
+        Assert.Equal([(2, 1)], await Places(client, ids, 15, 16));
+    }
+
     /// <summary>The lighter weeks in the plan's history: each one's place, and the block and week it's in.</summary>
     private static async Task<List<(int? Position, int? Block, int? Week)>> LighterWeeks(HttpClient client, Guid planId)
     {
