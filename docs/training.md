@@ -526,7 +526,7 @@ Issue #345 asked to point out neglected muscles: statistics (sets a week per mus
 
 ## Stuck lifts (#330, agreed 2026-12-24)
 
-A lift or a muscle that hasn't got stronger for a while is said so in four places: Home's Strength chart, the lift's own page, the Strength list on Progress and Up next. Agreed with the user over a local mock. What to do about it is *What you try* below; its screens come next.
+A lift or a muscle that hasn't got stronger for a while is said so in four places: Home's Strength chart, the lift's own page, the Strength list on Progress and Up next. Agreed with the user over a local mock. What to do about it is *What you try* below.
 
 ### How it's read
 
@@ -558,6 +558,19 @@ A lift that has been flat for weeks needs one thing changed, not a new plan. The
 - **A swap comes back by itself** after its 4 weeks, when the plan is next read. Sets and reps wait for Keep it or Go back.
 - **Quiet for 8 weeks** after Leave it be or Keep it, and after easier sets or a lighter week (from the day they started): there's nothing to keep, so the lift just gets time.
 - **The weight to start at** shows on the workout screen until the lift is done again. A lighter week keeps its own weights, so it waits until that's over. Easing back in after a break wins over it.
+
+### The screens
+
+`StuckLiftSheet.vue`, opened from a lift's page and Up next. One sheet of one height with two steps, so nothing changes by accident: the choice, then an advice page with what changes and Cancel or Confirm.
+
+**What your log says** is worked out on the phone (`lib/liftChecks.ts`) over the weeks since the line stopped, and only says what it knows:
+
+- Effort is held against the reps in reserve the easier option names, else the plan's middle working week. One week's alone would call every block's first weeks too hard.
+- Weight and effort read each day's best set, which is what the training numbers carry.
+- Muscle sets use the same weeks and aim as *Muscles left behind*.
+- A muscle's line or a lift that's quiet isn't flagged anywhere. One state (`state/plateau.ts`, from the plan's `tries`) feeds every place, so they can't disagree.
+
+The words of each option (`lib/liftTries.ts`) are made from what the server says the option does; no weight or minute is worked out twice. The day a try starts is the plan's next day with the lift, past a lighter week it's in, and is what's sent as `from` (at most `aheadDays` ahead).
 
 ## Phases
 
