@@ -10,7 +10,7 @@ import { todayInZone } from "../lib/dates";
 import { exercises, loadExercises } from "../state/exercises";
 import { deviceTimeZone } from "../state/profile";
 import { weightUnit } from "../state/units";
-import { loadHistory } from "../state/workout";
+import { reloadHistory } from "../state/workout";
 import { closeImport, openPlanImport, toast, ui } from "../ui";
 
 // Train → Trained before? → Import: read a Strong or Hevy export on the phone, match its exercises to the library
@@ -146,11 +146,11 @@ async function send() {
     const kept = done ? ` ${count(done)} went in; import the file again for the rest.` : "";
     if (error instanceof ServerUnreachable) sendError.value = `Server unreachable, so the import stopped.${kept}`;
     else sendError.value = `${error instanceof ApiError ? error.message : "Couldn't import the workouts."}${kept}`;
-    if (done) void loadHistory();
+    if (done) reloadHistory();
     return;
   }
   sending.value = null;
-  void loadHistory();
+  reloadHistory();
   closeImport();
   const text = skipped && !added ? "Those workouts are already here" : `Imported ${count(added)}${skipped ? ` · ${skipped} already here` : ""}`;
   // With workouts in, a plan can be made from the ones that repeat (docs/training.md → Importing a plan).

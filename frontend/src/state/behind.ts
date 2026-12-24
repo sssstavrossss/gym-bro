@@ -7,6 +7,7 @@ import { musclesOf, picksOf, volumeAim } from "../lib/priorities";
 import { life, loadLife } from "./life";
 import { loadPlan, plan } from "./plan";
 import { training } from "./training";
+import { workoutHistory } from "./workout";
 
 /**
  * Muscles left behind (docs/training.md → Muscles left behind): worked out on the phone from the training numbers
@@ -14,22 +15,43 @@ import { training } from "./training";
  * read this one copy, so they always agree.
  */
 const numbers = shallowRef<TrainingNumbersResponse | null>(null);
-let loading: Promise<void> | null = null;
+/** `workoutHistory.changes` when the answer was asked for. */
+let asOf = 0;
+let loading: { changes: number; done: Promise<void> } | null = null;
+
+/** The one copy of the training numbers, for what else is read from them (state/plateau.ts). */
+export const trainingNumbers = computed(() => numbers.value);
 
 /** Home's card hands over what it loaded, so the rings need no load of their own. */
 export function keepNumbers(answer: TrainingNumbersResponse): void {
   numbers.value = answer;
+  asOf = workoutHistory.changes;
 }
 
-/** Loads the numbers (and Life happens, for the days away) when nothing has yet. Kept offline, like Home's card. */
+/** No answer yet, or a workout has changed since it was asked for. */
+export const numbersStale = () => !numbers.value || asOf !== workoutHistory.changes;
+
+/** Asks for the numbers, or joins the ask already on the way. Kept offline, like Home's card; a failure says nothing. */
+export function loadNumbers(): Promise<void> {
+  const changes = workoutHistory.changes;
+  if (loading?.changes === changes) return loading.done;
+  const done = getTrainingNumbers("all")
+    .then((answer) => {
+      if (changes < asOf) return;
+      numbers.value = answer;
+      asOf = changes;
+    })
+    .catch(() => undefined)
+    .finally(() => { if (loading?.done === done) loading = null; });
+  loading = { changes, done };
+  return done;
+}
+
+/** Loads the numbers, and Life happens for the days away. */
 export function loadBehind(): Promise<void> {
   if (life.state === "idle" || life.state === "failed") void loadLife();
   if (plan.state === "idle") void loadPlan();
-  loading ??= getTrainingNumbers("all")
-    .then((answer) => { numbers.value = answer; })
-    .catch(() => undefined)
-    .finally(() => { loading = null; });
-  return loading;
+  return loadNumbers();
 }
 
 /** Whether there's an answer yet: until then the card shows Loading. */
