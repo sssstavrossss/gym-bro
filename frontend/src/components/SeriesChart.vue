@@ -38,6 +38,8 @@ const props = defineProps<{
   format: (value: number) => string;
   /** A y label's text (no unit). */
   axis: (value: number) => string;
+  /** The least the axis covers, so a line that hardly moved doesn't look like it did. */
+  minSpan?: number;
   /** Said when the window has no value. */
   empty: string;
   /** Folded gaps by day from the window's first day, those outside it too (README → Gaps fold on Home's charts). */
@@ -57,7 +59,10 @@ const points = computed(() => props.days.flatMap((day, index) => (day.value == n
 const through = computed(() => (props.folds ? withEdges(points.value, props.edges) : points.value));
 const scale = computed(() => {
   const values = [...points.value.flatMap((p) => [p.value, p.low ?? p.value, p.high ?? p.value]), ...(props.folds ? edgeValues(through.value, props.days.length) : [])];
-  return values.length ? axisBounds(values) : null;
+  if (!values.length) return null;
+  const [low, high] = [Math.min(...values), Math.max(...values)];
+  const spare = Math.max(0, (props.minSpan ?? 0) - (high - low)) / 2;
+  return axisBounds(spare ? [low - spare, high + spare] : values);
 });
 const y = (value: number) => (scale.value ? valueY(value, scale.value.lo, scale.value.hi, H) : H);
 const runs = computed(() => (props.folds ? foldRuns(through.value, props.folds) : joinedRuns(points.value)));
