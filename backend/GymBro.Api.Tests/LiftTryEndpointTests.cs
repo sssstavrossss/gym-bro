@@ -1,0 +1,368 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using GymBro.Api.Data;
+using GymBro.Api.Endpoints;
+using GymBro.Api.Training;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace GymBro.Api.Tests;
+
+/// <summary>What you try for a stuck lift, from Confirm to keep or go back.</summary>
+[Collection(ApiCollection.Name)]
+public sealed class LiftTryEndpointTests(ApiFactory factory)
+{
+    private const string Bench = "barbell-bench-press-medium-grip";
+    private const string Row = "seated-cable-rows";
+
+    /// <summary>A Wednesday.</summary>
+    private static readonly DateTimeOffset Start = new(2026, 12, 16, 12, 0, 0, TimeSpan.Zero);
+    private static readonly DateOnly Today = new(2026, 12, 16);
+
+    private static async Task<JsonElement> Json(HttpResponseMessage response, HttpStatusCode expected = HttpStatusCode.OK)
+    {
+        Assert.True(response.StatusCode == expected, $"{response.StatusCode}: {await response.Content.ReadAsStringAsync()}");
+        return await response.Content.ReadFromJsonAsync<JsonElement>();
+    }
+
+    private static object Answers(string goal = "muscle") => new
+    {
+        goal,
+        weekdays = new[] { 0, 3 },
+        minutes = 60,
+        experience = "some",
+        equipment = new[] { "gym" },
+        goEasy = Array.Empty<string>(),
+        timeZone = "UTC",
+    };
+
+    /// <summary>
+    /// Someone with a plan whose two workouts each bench and row, who did both lifts yesterday: the bench 70 × 8 with
+    /// 1 left.
+    /// </summary>
+    private async Task<(HttpClient Client, string User, Guid Plan)> Someone(string name)
+    {
+        factory.Clock.UtcNow = Start;
+        var user = TestData.NewUser(name);
+        var client = factory.AsUser(user);
+        await Json(await client.PutAsJsonAsync("/api/plan", Answers()), HttpStatusCode.Created);
+        foreach (var workout in Workouts(await Plan(client)))
+        {
+            object[] exercises =
+            [
+                new { exerciseId = Bench, sets = 3, repMin = 8, repMax = 10, restSeconds = 120 },
+                new { exerciseId = Row, sets = 3, repMin = 8, repMax = 10, restSeconds = 120 },
+            ];
+            await Json(await client.PutAsJsonAsync($"/api/plan/workouts/{workout.GetProperty("id").GetGuid()}", new { exercises }));
+        }
+
+        await Log(client, Today.AddDays(-1), (Bench, 70), (Row, 50));
+        return (client, user, (await Plan(client)).GetProperty("id").GetGuid());
+    }
+
+    private static async Task Log(HttpClient client, DateOnly date, params (string Exercise, decimal Kg)[] sets) =>
+        await Json(await client.PutAsJsonAsync($"/api/workouts/{Guid.NewGuid()}", new
+        {
+            date,
+            timeZone = "UTC",
+            sets = sets.Select((set, index) => new { exerciseId = set.Exercise, block = index, type = "working", kg = set.Kg, reps = 8, rir = 1, doneAt = Start }).ToArray(),
+        }), HttpStatusCode.Created);
+
+    private static async Task<JsonElement> All(HttpClient client) => await client.GetFromJsonAsync<JsonElement>("/api/plan");
+
+    private static async Task<JsonElement> Plan(HttpClient client) => (await All(client)).GetProperty("plan");
+
+    private static JsonElement[] Workouts(JsonElement plan) => [.. plan.GetProperty("workouts").EnumerateArray()];
+
+    private static async Task<string> Shape(HttpClient client) => (await Plan(client)).GetProperty("workouts").GetRawText();
+
+    /// <summary>The first exercise of each workout, with its sets and low end.</summary>
+    private static (string? Id, int Sets, int RepMin)[] Firsts(JsonElement all) =>
+    [
+        .. Workouts(all.GetProperty("plan")).Select(workout =>
+        {
+            var first = workout.GetProperty("exercises")[0];
+            return (first.GetProperty("exerciseId").GetString(), first.GetProperty("sets").GetInt32(), first.GetProperty("repMin").GetInt32());
+        }),
+    ];
+
+    private static (string? Kind, string? State)[] Tries(JsonElement all) =>
+        [.. all.GetProperty("tries").EnumerateArray().Select(item => (item.GetProperty("kind").GetString(), item.GetProperty("state").GetString()))];
+
+    private static async Task<string?[]> Reasons(HttpClient client, Guid plan) =>
+    [
+        .. (await client.GetFromJsonAsync<JsonElement>($"/api/plans/{plan}/history")).GetProperty("versions").EnumerateArray()
+            .Select(item => item.GetProperty("reason").GetString()),
+    ];
+
+    private static async Task<JsonElement> Answer(HttpClient client, string answer, string exercise = Bench) =>
+        await Json(await client.PutAsJsonAsync($"/api/plan/tries/{exercise}", new { answer }));
+
+    private static async Task<JsonElement> Undo(HttpClient client, string answer, string exercise = Bench) =>
+        await Json(await client.DeleteAsync($"/api/plan/tries/{exercise}?answer={answer}"));
+
+    private static async Task<string> Error(Task<HttpResponseMessage> request, HttpStatusCode status = HttpStatusCode.BadRequest) =>
+        (await Json(await request, status)).GetProperty("error").GetString()!;
+
+    [Fact]
+    public async Task Confirm_changes_the_plan_with_a_version_and_Undo_puts_it_back()
+    {
+        var (client, _, plan) = await Someone("try-confirm");
+        var before = await Shape(client);
+        var versions = (await Reasons(client, plan)).Length;
+
+        var options = await client.GetFromJsonAsync<JsonElement>($"/api/plan/tries/{Bench}?reading=flat");
+        Assert.Equal(plan, options.GetProperty("planId").GetGuid());
+        Assert.Equal(new string?[] { "sets", "reps", "swap" }, options.GetProperty("options").EnumerateArray().Select(item => item.GetProperty("kind").GetString()));
+        var reps = options.GetProperty("options")[1];
+        Assert.Equal(70, reps.GetProperty("kg").GetProperty("from").GetDecimal());
+        Assert.Equal(2, reps.GetProperty("changes").GetArrayLength());
+
+        var confirmed = await Answer(client, "sets");
+        Assert.All(Firsts(confirmed), first => Assert.Equal((Bench, 4, 8), first));
+        var shown = Assert.Single(confirmed.GetProperty("tries").EnumerateArray());
+        Assert.Equal((Bench, "sets", "trying", 4), (shown.GetProperty("exerciseId").GetString(), shown.GetProperty("kind").GetString(), shown.GetProperty("state").GetString(), shown.GetProperty("sets").GetInt32()));
+        Assert.Equal((Today, Today.AddDays(28)), (shown.GetProperty("from").Deserialize<DateOnly>(), shown.GetProperty("until").Deserialize<DateOnly>()));
+        Assert.Equal("try", (await Reasons(client, plan))[^1]);
+
+        // A second tap changes nothing.
+        await Answer(client, "sets");
+        Assert.Equal(versions + 1, (await Reasons(client, plan)).Length);
+
+        var undone = await Undo(client, "sets");
+        Assert.Empty(Tries(undone));
+        Assert.Equal(before, await Shape(client));
+        Assert.Equal("tryBack", (await Reasons(client, plan))[^1]);
+
+        await Undo(client, "sets");
+        Assert.Equal(versions + 2, (await Reasons(client, plan)).Length);
+    }
+
+    [Fact]
+    public async Task A_try_that_is_over_is_kept_and_the_lift_left_alone_for_a_while()
+    {
+        var (client, _, _) = await Someone("try-keep");
+        await Answer(client, "sets");
+
+        factory.Clock.UtcNow = Start.AddDays(28);
+        Assert.Equal([("sets", "over")], Tries(await All(client)));
+
+        var kept = await Answer(client, "keep");
+        Assert.Equal([("sets", "quiet")], Tries(kept));
+        Assert.Equal(Today.AddDays(28 + 56), kept.GetProperty("tries")[0].GetProperty("quietUntil").Deserialize<DateOnly>());
+        Assert.All(Firsts(kept), first => Assert.Equal(4, first.Sets));
+
+        Assert.Equal([("sets", "over")], Tries(await Undo(client, "keep")));
+
+        await Answer(client, "keep");
+        factory.Clock.UtcNow = Start.AddDays(28 + 56);
+        Assert.Empty(Tries(await All(client)));
+    }
+
+    [Fact]
+    public async Task Go_back_takes_the_change_out_and_Undo_puts_it_in_again()
+    {
+        var (client, _, plan) = await Someone("try-back");
+        var before = await Shape(client);
+        await Answer(client, "reps");
+        var tried = await Shape(client);
+
+        factory.Clock.UtcNow = Start.AddDays(28);
+        var back = await Answer(client, "back");
+        Assert.Empty(Tries(back));
+        Assert.Equal(before, await Shape(client));
+        await Answer(client, "back");
+
+        var again = await Undo(client, "back");
+        Assert.Equal([("reps", "over")], Tries(again));
+        Assert.Equal(tried, await Shape(client));
+        Assert.Equal(new string?[] { "try", "tryBack", "try" }, (await Reasons(client, plan))[^3..]);
+    }
+
+    [Fact]
+    public async Task A_try_over_a_try_puts_the_first_back_and_Undo_brings_it_in_again()
+    {
+        var (client, _, plan) = await Someone("try-over-try");
+        var before = await Shape(client);
+        await Answer(client, "sets");
+        var sets = await Shape(client);
+        var versions = (await Reasons(client, plan)).Length;
+
+        factory.Clock.UtcNow = Start.AddMinutes(1);
+        var reps = await Answer(client, "reps");
+        Assert.All(Firsts(reps), first => Assert.Equal((Bench, 3, 5), first));
+        Assert.Equal([("reps", "trying")], Tries(reps));
+        Assert.Equal(versions + 1, (await Reasons(client, plan)).Length);
+
+        var undone = await Undo(client, "reps");
+        Assert.Equal([("sets", "trying")], Tries(undone));
+        Assert.Equal(sets, await Shape(client));
+
+        await Undo(client, "reps");
+        Assert.Equal(sets, await Shape(client));
+
+        await Undo(client, "sets");
+        Assert.Equal(before, await Shape(client));
+    }
+
+    [Fact]
+    public async Task A_swap_comes_back_by_itself_once_however_many_read_it()
+    {
+        var (client, _, plan) = await Someone("try-swap");
+        var before = await Shape(client);
+        var swapped = await Answer(client, "swap");
+        Assert.All(Firsts(swapped), first => Assert.NotEqual(Bench, first.Id));
+        // Asked again while it runs, the options are still the lift's own.
+        var options = await client.GetFromJsonAsync<JsonElement>($"/api/plan/tries/{Bench}?reading=flat");
+        Assert.Equal(plan, options.GetProperty("planId").GetGuid());
+        var versions = (await Reasons(client, plan)).Length;
+
+        factory.Clock.UtcNow = Start.AddDays(28);
+        var reads = await Task.WhenAll(All(client), All(client), All(client));
+        Assert.All(reads, read => Assert.All(Firsts(read), first => Assert.Equal(Bench, first.Id)));
+        Assert.Empty(Tries(await All(client)));
+        Assert.Equal(before, await Shape(client));
+        Assert.Equal(versions + 1, (await Reasons(client, plan)).Length);
+    }
+
+    [Fact]
+    public async Task Leave_it_be_is_quiet_and_can_be_undone()
+    {
+        var (client, _, _) = await Someone("try-leave");
+        var before = await Shape(client);
+        var left = await Answer(client, "leave");
+        Assert.Equal([("leave", "quiet")], Tries(left));
+        Assert.Equal(Today.AddDays(56), left.GetProperty("tries")[0].GetProperty("quietUntil").Deserialize<DateOnly>());
+        Assert.Equal(before, await Shape(client));
+
+        Assert.Empty(Tries(await Undo(client, "leave")));
+        Assert.Equal(LiftTryEndpoints.NothingToKeep, await Error(client.PutAsJsonAsync($"/api/plan/tries/{Bench}", new { answer = "keep" })));
+    }
+
+    [Fact]
+    public async Task A_lighter_week_is_taken_and_undone_until_it_has_begun()
+    {
+        var (client, _, _) = await Someone("try-lighter");
+        var taken = await Json(await client.PutAsJsonAsync($"/api/plan/tries/{Bench}", new { answer = "lighter", reading = "slip" }));
+        var next = taken.GetProperty("plan").GetProperty("lighterFrom").GetInt32();
+        Assert.Equal([("lighter", "trying")], Tries(taken));
+
+        var undone = await Undo(client, "lighter");
+        Assert.Equal(JsonValueKind.Null, undone.GetProperty("plan").GetProperty("lighterFrom").ValueKind);
+
+        await Answer(client, "lighter");
+        var workout = Workouts(await Plan(client))[0].GetProperty("id").GetGuid();
+        await Json(await client.PutAsJsonAsync($"/api/workouts/{Guid.NewGuid()}", new { date = Today, timeZone = "UTC", status = "done", planWorkoutId = workout, sequencePosition = next }), HttpStatusCode.Created);
+        await Error(client.DeleteAsync($"/api/plan/tries/{Bench}?answer=lighter"), HttpStatusCode.Conflict);
+        Assert.Equal(next, (await Plan(client)).GetProperty("lighterFrom").GetInt32());
+    }
+
+    [Fact]
+    public async Task The_workout_screen_starts_at_a_trys_weight_until_the_lift_is_done_again()
+    {
+        var (client, _, _) = await Someone("try-start");
+        async Task<JsonElement> Previous() =>
+            (await client.GetFromJsonAsync<JsonElement>($"/api/workouts/previous?exercise={Bench}")).GetProperty("exercises").GetProperty(Bench);
+
+        Assert.Equal(JsonValueKind.Null, (await Previous()).GetProperty("start").ValueKind);
+        // Confirmed after the workout already logged.
+        factory.Clock.UtcNow = Start.AddHours(1);
+        await Json(await client.PutAsJsonAsync($"/api/plan/tries/{Bench}", new { answer = "easier", from = Today.AddDays(1) }));
+        var start = (await Previous()).GetProperty("start");
+        Assert.Equal((62.5m, "easier"), (start.GetProperty("kg").GetDecimal(), start.GetProperty("kind").GetString()));
+
+        factory.Clock.UtcNow = Start.AddDays(1);
+        await Log(client, Today.AddDays(1), (Bench, 62.5m));
+        Assert.Equal(JsonValueKind.Null, (await Previous()).GetProperty("start").ValueKind);
+    }
+
+    [Fact]
+    public async Task A_swap_starts_the_new_exercise_at_the_weight_last_done_with_it()
+    {
+        var (client, _, _) = await Someone("try-swap-start");
+        var options = await client.GetFromJsonAsync<JsonElement>($"/api/plan/tries/{Bench}?reading=flat");
+        var to = options.GetProperty("options")[2].GetProperty("swapTo").GetString()!;
+        await Log(client, Today.AddDays(-2), (to, 30));
+
+        factory.Clock.UtcNow = Start.AddHours(1);
+        await Answer(client, "swap");
+        var found = (await client.GetFromJsonAsync<JsonElement>($"/api/workouts/previous?exercise={to}&exercise={Bench}")).GetProperty("exercises");
+        var start = found.GetProperty(to).GetProperty("start");
+        Assert.Equal((30m, "swap"), (start.GetProperty("kg").GetDecimal(), start.GetProperty("kind").GetString()));
+        Assert.Equal(JsonValueKind.Null, found.GetProperty(Bench).GetProperty("start").ValueKind);
+    }
+
+    [Fact]
+    public async Task A_break_wins_over_a_trys_weight()
+    {
+        var (client, _, _) = await Someone("try-break");
+        factory.Clock.UtcNow = Start.AddDays(40);
+        await Answer(client, "reps");
+        var bench = (await client.GetFromJsonAsync<JsonElement>($"/api/workouts/previous?exercise={Bench}")).GetProperty("exercises").GetProperty(Bench);
+        Assert.Equal(JsonValueKind.Object, bench.GetProperty("back").ValueKind);
+        Assert.Equal(JsonValueKind.Null, bench.GetProperty("start").ValueKind);
+    }
+
+    [Fact]
+    public async Task Someone_elses_tries_and_plan_are_never_touched()
+    {
+        var (client, _, _) = await Someone("try-mine");
+        await Answer(client, "sets");
+        var mine = await Shape(client);
+
+        var stranger = factory.AsUser(TestData.NewUser("try-stranger"));
+        var options = await stranger.GetFromJsonAsync<JsonElement>($"/api/plan/tries/{Bench}?reading=flat");
+        Assert.Equal(JsonValueKind.Null, options.GetProperty("planId").ValueKind);
+        Assert.Empty(options.GetProperty("options").EnumerateArray());
+        Assert.Empty(Tries(await Undo(stranger, "sets")));
+        await Error(stranger.PutAsJsonAsync($"/api/plan/tries/{Bench}", new { answer = "sets" }));
+        await Error(stranger.PutAsJsonAsync($"/api/plan/tries/{Bench}", new { answer = "back" }));
+
+        Assert.Equal([("sets", "trying")], Tries(await All(client)));
+        Assert.Equal(mine, await Shape(client));
+    }
+
+    [Fact]
+    public async Task A_try_whose_plan_was_remade_or_ended_is_over()
+    {
+        var (client, user, plan) = await Someone("try-replaced");
+        await Answer(client, "swap");
+        var remade = await Json(await client.PutAsJsonAsync("/api/plan", Answers("strength")));
+        Assert.Equal(plan, remade.GetProperty("id").GetGuid());
+        Assert.Empty(Tries(await All(client)));
+
+        // Ended: its swap is never put back into it.
+        var (other, otherUser, _) = await Someone("try-ended");
+        await Answer(other, "swap");
+        Assert.Equal(HttpStatusCode.NoContent, (await other.DeleteAsync("/api/plan")).StatusCode);
+        factory.Clock.UtcNow = Start.AddDays(28);
+        Assert.Empty(Tries(await All(other)));
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        Assert.Equal(TryStates.Open, (await db.LiftTries.SingleAsync(row => row.UserId == otherUser)).State);
+
+        await Json(await client.PostAsync("/api/reset/training", null));
+        await Json(await other.PostAsync("/api/reset/training", null));
+        Assert.False(await db.LiftTries.AnyAsync(row => row.UserId == user || row.UserId == otherUser));
+    }
+
+    [Fact]
+    public async Task What_is_not_on_offer_is_refused()
+    {
+        var (client, _, _) = await Someone("try-refused");
+        var before = await Shape(client);
+
+        await Error(client.GetAsync("/api/plan/tries/no-such-lift?reading=flat"), HttpStatusCode.NotFound);
+        await Error(client.PutAsJsonAsync("/api/plan/tries/no-such-lift", new { answer = "sets" }), HttpStatusCode.NotFound);
+        await Error(client.GetAsync($"/api/plan/tries/{Bench}?reading=up"));
+        await Error(client.PutAsJsonAsync($"/api/plan/tries/{Bench}", new { answer = "more" }));
+        await Error(client.PutAsJsonAsync($"/api/plan/tries/{Bench}", new { answer = "sets", from = Today.AddDays(-1) }));
+        await Error(client.PutAsJsonAsync($"/api/plan/tries/{Bench}", new { answer = "sets", from = Today.AddDays(22) }));
+        // Easier sets are for a slipping lift.
+        await Error(client.PutAsJsonAsync($"/api/plan/tries/{Bench}", new { answer = "easier", reading = "flat" }));
+        await Error(client.PutAsJsonAsync($"/api/plan/tries/{Bench}", new { answer = "back" }));
+        Assert.Equal(before, await Shape(client));
+        Assert.Empty(Tries(await All(client)));
+    }
+}
