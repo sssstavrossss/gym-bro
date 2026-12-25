@@ -18,6 +18,7 @@ const numbers = shallowRef<TrainingNumbersResponse | null>(null);
 /** `workoutHistory.changes` when the answer was asked for. */
 let asOf = 0;
 let loading: { changes: number; done: Promise<void> } | null = null;
+let asks = 0;
 
 /** The one copy of the training numbers, for what else is read from them (state/plateau.ts). */
 export const trainingNumbers = computed(() => numbers.value);
@@ -36,12 +37,19 @@ export const numbersStale = () => !numbers.value || asOf !== workoutHistory.chan
 export function loadNumbers(): Promise<void> {
   const changes = workoutHistory.changes;
   if (loading?.changes === changes) return loading.done;
+  const ask = ++asks;
   const done = getTrainingNumbers("all")
-    .then((answer) => keepNumbers(answer, changes))
+    .then((answer) => { if (ask === asks) keepNumbers(answer, changes); })
     .catch(() => undefined)
     .finally(() => { if (loading?.done === done) loading = null; });
   loading = { changes, done };
   return done;
+}
+
+/** Asks again after something other than a workout moved them: the rate, the burn or an answer about the cut. */
+export function refreshNumbers(): Promise<void> {
+  loading = null;
+  return loadNumbers();
 }
 
 /** The longest a page waits for the numbers before it shows without them. */

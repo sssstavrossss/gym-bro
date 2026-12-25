@@ -147,6 +147,8 @@ export const ui = reactive({
   stuckId: null as string | null,
   /** It's open over the exercise page, which stays open under it. */
   stuckOver: false,
+  /** How strength went through the cut going now ("Steady", "+4%"), as Home's diet row says it (components/CutSheet.vue). */
+  cutStrength: "",
   /** The block review is open over the exercise page (from its plan strip), which stays open under it, as it was. */
   reviewOver: false,
   /** The swipe card whose pages the card pages sheet picks. */
@@ -423,6 +425,12 @@ export function openStuckLift(exerciseId: string): void {
 export function closeStuckLift(): void {
   if (ui.stuckOver) ui.stuckOver = false;
   else closeSheet();
+}
+
+/** How steep the cut is (components/CutSheet.vue; docs/training.md → Steep cuts), from Home's diet row, which says how strength went. */
+export function openCut(strength: string): void {
+  ui.cutStrength = strength;
+  ui.sheet = "cut";
 }
 
 /** Fix on a clash between plans (components/FixSheet.vue; docs/training.md → Plans side by side), from Up next. */

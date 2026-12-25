@@ -1,11 +1,13 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
 import AccuracyDot from "../components/AccuracyDot.vue";
 import Icon from "../components/Icon.vue";
+import InfoTip from "../components/InfoTip.vue";
 import NumberField from "../components/NumberField.vue";
 import Segmented from "../components/Segmented.vue";
 import TargetHistory from "../components/TargetHistory.vue";
 import { ACTIVITY, FAT_PRESETS, PROTEIN_PRESETS, RATES, type ActivityKey, type Goal, type MacroSetting, type Sex } from "../lib/nutrition";
+import { fromBurn, pct, rateInfo, surelySteep } from "../lib/cut";
 import { dayMonth, todayInZone } from "../lib/dates";
 import { int } from "../lib/format";
 import { fatCaption, goalStats, isExact, proteinCaption, saturatedCaption, sodiumCaption } from "../lib/goalCards";
@@ -13,6 +15,8 @@ import { goalLine } from "../lib/goalLine";
 import { fatLimits, fatLimitsOf, sodiumLimitMg, sodiumLimitOf, type FatLimitsSetting, type SodiumLimitSetting } from "../lib/nutrientCards";
 import { parseDecimal } from "../lib/numbers";
 import { rateText, toKg } from "../lib/units";
+import { refreshNumbers, trainingNumbers } from "../state/behind";
+import { diet } from "../state/cut";
 import { commitProfile, deviceTimeZone, profile, setFatLimits, setSodiumLimit, shownTargets, weightCaption } from "../state/profile";
 import { inbox } from "../state/inbox";
 import { heightUnit, weightUnit, wt } from "../state/units";
@@ -62,6 +66,13 @@ const line = computed(() => {
     today: todayInZone(profile.form.timeZone || deviceTimeZone()),
   });
 });
+/** The rate shown would be a steep cut for someone who trains (docs/training.md → Steep cuts). */
+const steep = computed(() => profile.form.goal === "lose" && shown.value != null && !!diet.value?.trains
+  && surelySteep(shown.value.kcal, shown.value.tdee, diet.value.burn.sd));
+// How sure the burn is comes with the numbers, and changes with the burn.
+watch(() => profile.targets?.tdee, (now, before) => {
+  if (now != null && (before != null || !trainingNumbers.value)) void refreshNumbers();
+}, { immediate: true });
 const stats = computed(() => (line.value?.kind === "way" ? goalStats(line.value, wt, weightUnit()) : null));
 
 function setSex(value: string) {
@@ -176,12 +187,21 @@ function onTextCommit() {
           <h2 id="goal-h" class="section-title c2">Goal</h2>
           <Segmented size="compact" class="full" label="Goal" :model-value="profile.form.goal" :options="goalOptions" @update:model-value="setGoal" />
           <div class="col">
-            <div v-if="profile.form.goal !== 'maintain'" class="frow mrow">
-              <span class="col mlab">
-                <span class="t-body c2">Rate</span>
-                <span class="t-capn c2">{{ weightUnit() }}/wk</span>
-              </span>
-              <Segmented size="compact" label="Rate" :model-value="rateValue" :options="rateOptions" @update:model-value="setRate" />
+            <div v-if="profile.form.goal !== 'maintain'" class="frow ratebox">
+              <div class="row rate">
+                <span class="col mlab">
+                  <span class="t-body c2">Rate</span>
+                  <span class="t-capn c2">{{ weightUnit() }}/wk</span>
+                </span>
+                <Segmented size="compact" label="Rate" :model-value="rateValue" :options="rateOptions" @update:model-value="setRate" />
+              </div>
+              <!-- One line whatever the rate or the goal, its tag's room kept, so picking one moves nothing. -->
+              <div class="row under" data-rate-under>
+                <span v-if="shown" class="t-capn c2 tnum">{{ fromBurn(shown.tdee - shown.kcal) }}, {{ pct((shown.tdee - shown.kcal) / shown.tdee) }}</span>
+                <span v-if="steep" class="tag t-capn" data-steep>steep</span>
+                <span class="grow" />
+                <span v-if="profile.form.goal === 'lose'" class="tip"><InfoTip label="About the rate">{{ rateInfo() }}</InfoTip></span>
+              </div>
             </div>
             <!-- Named by its own text (axe: the name must contain what is shown); the spaces keep the words apart. -->
             <button type="button" class="frow last" data-goal-weight @click="openGoalWeight">
@@ -349,6 +369,12 @@ function onTextCommit() {
 .recalc { align-self: flex-start; }
 /* A row with a label and a caption on the left and a control on the right. */
 .mrow { min-height: 52px; padding: var(--space-xs) 0; }
+/* Rate, and what it comes to under it. */
+.ratebox { flex-direction: column; align-items: stretch; gap: 0; padding-bottom: var(--space-xs); }
+.rate { flex-wrap: nowrap; gap: var(--space-s); min-height: 52px; padding: var(--space-xs) 0; }
+.under { gap: var(--space-s); flex-wrap: nowrap; min-height: 24px; align-items: center; }
+/* The ⓘ's 44px target takes the room of its icon. */
+.tip { display: inline-flex; margin: calc((24px - var(--control-hit)) / 2) calc((18px - var(--control-hit)) / 2); }
 .mlab { flex: 1 1 auto; min-width: 0; gap: var(--space-2xs); }
 .mname { gap: var(--space-s); }
 .mval { margin-left: auto; white-space: nowrap; }
@@ -391,7 +417,9 @@ h2 { margin: 0; }
 @supports (field-sizing: content) {
   .dt-l .fval .ninput { field-sizing: content; width: auto; min-width: 2ch; }
 }
-.dt-l .sexrow :deep(.seg), .dt-l .mrow :deep(.seg) { flex: 1 1 auto; width: 100%; max-width: 100%; min-width: 0; align-self: stretch; }
+.dt-l .rate { flex-direction: column; align-items: flex-start; gap: var(--space-2xs); width: 100%; }
+.dt-l .frow > .under { flex-wrap: wrap; }
+.dt-l .sexrow :deep(.seg), .dt-l .mrow :deep(.seg), .dt-l .rate :deep(.seg) { flex: 1 1 auto; width: 100%; max-width: 100%; min-width: 0; align-self: stretch; }
 .dt-l .lowrow { white-space: normal; max-width: 100%; }
 .dt-xl .stats { flex-direction: column; align-items: stretch; }
 .dt-xl .stats > div { width: 100%; max-width: 100%; }

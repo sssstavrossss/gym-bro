@@ -954,6 +954,43 @@ export interface DietPhase {
   to: string;
 }
 
+/** A target at a rate, and how far under the burn it is (`share` is of the burn). */
+export interface CutTarget {
+  rateKg: number | null;
+  kcal: number;
+  protein: number;
+  under: number;
+  share: number;
+}
+
+/** The cut going now (docs/training.md → Steep cuts). */
+export interface CutNow {
+  since: string;
+  /** The rate changed on this day of the cut: the days before it no longer count. */
+  changedOn: string | null;
+  /** planned: too few days logged to say what was eaten, so only `target` is known. */
+  state: "planned" | "fine" | "unsure" | "steep";
+  rateKg: number | null;
+  target: CutTarget;
+  /** Days with enough food logged, of the days it looks at. */
+  counted: number;
+  of: number;
+  eaten: { kcal: number; protein: number } | null;
+  /** The average day under the burn, and its range as the burn is unsure. */
+  under: { kcal: number; low: number; high: number; share: number; lowShare: number; highShare: number } | null;
+  /** What each slower rate would be, quickest first. */
+  slower: CutTarget[];
+  /** Said to keep it, for this cut. */
+  kept: boolean;
+}
+
+export interface DietNow {
+  /** Trains regularly: a cut is only called steep then. */
+  trains: boolean;
+  burn: { kcal: number; sd: number; measured: boolean; setOn: string };
+  cut: CutNow | null;
+}
+
 /** Home's Training numbers card (`GET /api/workouts/numbers`), worked out on each request. */
 export interface TrainingNumbersResponse {
   range: string;
@@ -977,6 +1014,8 @@ export interface TrainingNumbersResponse {
    */
   muscles?: Record<string, { main: string[]; helping: string[]; isolation?: boolean }>;
   phases?: DietPhase[];
+  /** Null without a target yet; absent from an answer cached before it was sent. */
+  diet?: DietNow | null;
 }
 
 /** Kept for offline use, like Progress. */
@@ -1056,6 +1095,13 @@ export async function decideFreshStart(accept: boolean): Promise<FreshStartDecis
 /** "Keep my goal" on goal reached, saved for the latest weigh-in and goal on every device. */
 export async function keepGoal(): Promise<void> {
   const response = await request("/api/weight/keep-goal", { method: "POST" });
+  if (response.status === 204) return;
+  await jsonOrThrow(response);
+}
+
+/** "Keep it" about a steep cut (`keep` false takes it back), saved for this cut on every device. */
+export async function putCutKept(keep: boolean): Promise<void> {
+  const response = await request("/api/profile/cut-kept", { method: keep ? "PUT" : "DELETE" });
   if (response.status === 204) return;
   await jsonOrThrow(response);
 }
