@@ -4,7 +4,7 @@ import { computed } from "vue";
 import { acrossNext } from "../lib/across";
 import { addDays, diffDays, todayInZone } from "../lib/dates";
 import { skipDay, waitsOn } from "../lib/life";
-import { besidePlans, doneThisWeek, kindOfPlan, placeOf, planName, projectDays, turnsOf, upNext, weekdayOf, type Plan, type PlanKindId, type PlannedDay, type PlanWorkout, type UpNext } from "../lib/plan";
+import { besidePlans, doneThisWeek, kindOfPlan, placeOf, planName, projectDays, turnsOf, upNext, weekdayOf, type Plan, type PlanKindId, type PlannedDay, type PlanWorkout, type ScratchKind, type UpNext } from "../lib/plan";
 import { listed } from "../lib/priorities";
 import { passedOut, raceNext, raceSkip, raceWindows, type RacePlan, type RaceWindow } from "../lib/race";
 import { weeksNow } from "../lib/runWeeks";
@@ -54,6 +54,35 @@ export function comingDays(current: Plan, today: string, count: number): Planned
   return projectDays(current, next, today, doneToday, count, planSkip(current, today), weekOf(current.id, today));
 }
 
+/** A plan not started yet, as its setup has it. */
+interface NewPlan { kind: PlanKindId; weekdays: readonly number[]; workouts: readonly EditedWorkout[] }
+
+/**
+ * A new plan's first training days if it started now, as many as it has a week: the days `comingDays` gives once it
+ * has, from its first workout on the first of its days to come. A workout a race leaves out or stands in for is there
+ * too, marked `out`.
+ */
+export function startingDays(made: NewPlan, today: string = todayHere()): PlannedDay[] {
+  const loads = Object.fromEntries(made.workouts.map(({ id, load }) => [id, { load, read: load }]));
+  const skip = planSkip({ id: "", split: "custom", kind: made.kind, workouts: [...made.workouts], loads }, today);
+  return projectDays(made, { position: 0 }, today, false, new Set(made.weekdays).size, skip, undefined, true);
+}
+
+/**
+ * A Cardio or Mobility plan from scratch if it started now, its `workouts` one on each of `days` (both from Monday on):
+ * `order`, the turns that give each its own day, from the first day to come, and the `first` it trains on. None when
+ * no day comes.
+ */
+export function scratchStart<T extends EditedWorkout>(
+  kind: ScratchKind, days: readonly number[], workouts: readonly T[], today: string = todayHere(),
+): { order: T[]; first: PlannedDay | null } {
+  const starting = (list: readonly T[]) => startingDays({ kind, weekdays: days, workouts: list }, today);
+  const opens = starting(workouts)[0];
+  const at = opens ? days.indexOf(weekdayOf(opens.date)) : 0;
+  const order = [...workouts.slice(at), ...workouts.slice(0, at)];
+  return { order, first: starting(order).find((day) => !day.out) ?? null };
+}
+
 /** Every race's days (lib/race.ts), from the life events. */
 export const races = computed(() => raceWindows(life.events));
 
@@ -69,7 +98,7 @@ function planRows(current: Plan): { date: string; workoutId: string; position: n
 }
 
 /** Its workouts done this week, counting those waiting to send (a busy week's fewer days count them). */
-function weekDoneOf(current: Plan, today: string): number {
+function weekDoneOf(current: Pick<Plan, "workouts" | "turns">, today: string): number {
   const ids = ownIds(current);
   return doneThisWeek(ids, [
     ...workoutHistory.rows,
@@ -81,7 +110,7 @@ function weekDoneOf(current: Plan, today: string): number {
  * A plan's coming days' rule (lib/plan.ts `projectDays`): life's days the plans wait and a busy week's fewer days, and
  * the races' (lib/race.ts `raceSkip`): days the plan waits, heavy-legs workouts left out, and the race in a run's place.
  */
-export function planSkip(current: Plan, today: string, weekDone: number = weekDoneOf(current, today), windows: readonly RaceWindow[] = races.value) {
+export function planSkip(current: Pick<Plan, "id" | "split" | "kind" | "workouts" | "turns" | "loads">, today: string, weekDone: number = weekDoneOf(current, today), windows: readonly RaceWindow[] = races.value) {
   const lifeSkip = skipDay(life.events, current.id, today, weekDone);
   const raceDay = raceSkip(windows, kindOfPlan(current), loadOf(current), today);
   return (date: string, taken: readonly PlannedDay[], workout: PlanWorkout): boolean | "out" | "race" => {
