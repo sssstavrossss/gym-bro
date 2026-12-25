@@ -3,7 +3,7 @@ import type { WorkoutSummary } from "../src/api";
 import { addDays, diffDays } from "../src/lib/dates";
 import { turnsOf, weekdayOf, type Plan, type PlanWorkout } from "../src/lib/plan";
 import type { LifeEntry } from "../src/lib/life";
-import { addInTurn, daysText, takeOff, templateClashes, templateLine, templateOf, type Load } from "../src/lib/sideBySide";
+import { addInTurn, daysText, listInTurn, takeOff, templateClashes, templateLine, templateOf, type Load } from "../src/lib/sideBySide";
 import { mergeOrder } from "../src/lib/turns";
 import { life } from "../src/state/life";
 import { keepPlans, plan } from "../src/state/plan";
@@ -360,10 +360,11 @@ describe("Edit plan's list for a Cardio plan", () => {
 
   describe("a day moved: one on, one off", () => {
     type Row = PlanWorkout & { load: Load; added?: boolean; gone?: boolean };
-    /** Edit plan's list as its days are turned on and off, the way the sheet does. */
-    const sheet = (days: number[], today: string) => {
-      let on = [...days];
-      let rows: Row[] = RUNS.map(workout);
+    /** Edit plan's list as it opens and as its days are turned on and off, the way the sheet does. */
+    const sheet = (today: string) => {
+      const [current] = plan.plans;
+      let on = [...current.weekdays];
+      let rows: Row[] = listInTurn(current.workouts.map((item) => workout(item.id)), turnsOf(current).order, workout);
       const week = (at = on, list = rows) => editedWeek("Running", "cardio", at, list, today)!;
       const turnOff = (day: number) => {
         rows = takeOff(rows, week().week.find((item) => item.day === day)!.workout.id);
@@ -377,21 +378,35 @@ describe("Edit plan's list for a Cardio plan", () => {
       const said = () => week().week.map((item) => `${daysText([item.day])} ${item.workout.name}`);
       /** Train's days once it's saved: the plan has the workouts left, and the turns as the server keeps them. */
       const saved = () => {
-        const order = mergeOrder(rows.map((item) => item.id), RUNS);
         const { lastPosition, turns } = plan.plans[0];
+        const order = mergeOrder(rows.map((item) => item.id), turnsOf(plan.plans[0]).order);
         running(runner({ lastPosition, turns: { ...(turns ?? turnsOf(plan.plans[0])), order } }, on, rows.filter((item) => !item.gone).map((item) => item.id)));
         return later(today, 1);
       };
       return { turnOn, turnOff, said, saved, next: () => week().next };
     };
 
+    /** A day on and one off, in either order, in one save or in two. */
+    const STEPS = [["on", "off"], ["off", "on"], ["on", "save", "off"], ["off", "save", "on"]];
+    const moved = (steps: string[], off: number, on: number, today: string) => {
+      let edit = sheet(today);
+      for (const step of steps) {
+        if (step === "on") edit.turnOn(on);
+        else if (step === "off") edit.turnOff(off);
+        else {
+          edit.saved();
+          edit = sheet(today);
+        }
+      }
+      return edit;
+    };
+
     it("puts the new workout on the new day when the old one had the workout done last", () => {
       // Long run was done yesterday, Sunday.
-      for (const steps of [["on", "off"], ["off", "on"]]) {
+      for (const steps of STEPS) {
         workoutHistory.rows = [done(2, "Long run", addDays(MON, -1))];
         running(runner({ lastPosition: 2 }, [1, 3, 6]));
-        const edit = sheet([1, 3, 6], MON);
-        for (const step of steps) step === "on" ? edit.turnOn(0) : edit.turnOff(6);
+        const edit = moved(steps, 6, 0, MON);
         expect(edit.said(), steps.join()).toEqual(["Mon New run", "Tue Easy run", "Thu Intervals"]);
         expect(edit.next()).toBe("New run");
         expect(edit.saved()).toEqual(edit.said());
@@ -408,18 +423,17 @@ describe("Edit plan's list for a Cardio plan", () => {
             workoutHistory.rows = last === null ? [] : [done(last, RUNS[last % 3], addDays(today, -ago))];
             for (const off of DAYS) {
               for (const on of [1, 3, 4, 6]) {
-                for (const steps of [["on", "off"], ["off", "on"]]) {
+                for (const steps of STEPS) {
                   running(runner({ lastPosition: last }));
-                  const edit = sheet(DAYS, today);
-                  const had = edit.said();
-                  for (const step of steps) step === "on" ? edit.turnOn(on) : edit.turnOff(off);
+                  const had = sheet(today).said();
+                  const edit = moved(steps, off, on, today);
                   const now = edit.said();
                   const say = `${last} ${today} ${ago} ${off} to ${on} ${steps.join()}`;
-                  const moved = had.filter((item) => !item.startsWith(daysText([off])) && !now.includes(item));
+                  const others = had.filter((item) => !item.startsWith(daysText([off])) && !now.includes(item));
                   expect(edit.saved(), say).toEqual(now);
                   // The workout done last has the last turn of all, so it takes a new day that comes after the others.
-                  if (moved.length) {
-                    expect(moved.map((item) => item.slice(4)), say).toEqual([RUNS[last! % 3]]);
+                  if (others.length) {
+                    expect(others.map((item) => item.slice(4)), say).toEqual([RUNS[last! % 3]]);
                     turned++;
                   } else {
                     kept++;
@@ -430,7 +444,7 @@ describe("Edit plan's list for a Cardio plan", () => {
           }
         }
       }
-      expect([kept > 2000, turned < 400]).toEqual([true, true]);
+      expect([kept > 4000, turned < 800]).toEqual([true, true]);
     });
   });
 
