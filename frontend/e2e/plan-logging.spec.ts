@@ -131,6 +131,42 @@ test("a workout outside the plan: how it felt and Count it on Workout done, and 
   await expect(history).toContainText("Steady");
 });
 
+test("a workout counted as one the plan has dropped since isn't said to be its next one", async ({ page }) => {
+  const { oid, zone, today, weekday, plan } = await setup(page);
+  const id = crypto.randomUUID();
+  const saved = await page.request.put(`/api/workouts/${id}`, {
+    headers: headers(oid),
+    data: {
+      date: today, timeZone: zone, status: "done",
+      sets: [{ exerciseId: "barbell-bench-press-medium-grip", block: 0, type: "working", kg: 60, reps: 10, rir: 2, doneAt: new Date().toISOString() }],
+    },
+  });
+  expect(saved.ok(), await saved.text()).toBeTruthy();
+
+  async function opened() {
+    await page.goto("/train");
+    await page.locator(`[data-workout-row="${id}"]`).click();
+    const review = page.getByRole("dialog").filter({ has: page.locator("[data-plan-offer]") });
+    await settled(review);
+    return review.locator("[data-plan-offer]");
+  }
+  const offer = await opened();
+  await offer.locator('[data-link="instead"]').click();
+  await expect(page.getByText(`Counted as ${plan.workouts[0].name}`)).toBeVisible();
+
+  // A new split: none of the workouts the plan had is left.
+  const changed = await page.request.put("/api/plan", {
+    headers: headers(oid),
+    data: { goal: "muscle", weekdays: [0, 2, 4].map((n) => (weekday + n) % 7).sort((a, b) => a - b), minutes: 60, experience: "some", equipment: ["gym"], goEasy: [], split: "full_body", timeZone: zone },
+  });
+  expect(changed.ok(), await changed.text()).toBeTruthy();
+
+  const later = await opened();
+  const row = later.locator('[data-link="instead"]');
+  await expect(row).toHaveAttribute("aria-checked", "true");
+  await expect(row).toContainText("As one of its workouts");
+});
+
 test("a plan workout logs its own way: What to log and Usual time in its editor", async ({ page }) => {
   const { plan } = await setup(page);
   const first = plan.workouts[0];

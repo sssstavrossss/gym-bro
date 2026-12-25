@@ -712,22 +712,71 @@ public sealed class PlanRecordEndpointTests(ApiFactory factory)
         Assert.Equal(2, UpNext(await undone.Content.ReadFromJsonAsync<JsonElement>()));
     }
 
-    [Theory]
-    [InlineData(0)]
-    [InlineData(23)]
-    public async Task Workouts_sent_late_from_the_split_before_leave_the_new_one_where_it_is(int done)
+    /// <summary>A workout the split before still had to send: its block and week, or none.</summary>
+    private static async Task<(int Block, int Week)?> Late(HttpClient client, Guid[] ids, int position)
+    {
+        var plan = (await Done(client, Today.AddDays(position), ids[position % ids.Length], position)).GetProperty("plan");
+        return plan.GetProperty("block").ValueKind == JsonValueKind.Null ? null : (plan.GetProperty("block").GetInt32(), plan.GetProperty("week").GetInt32());
+    }
+
+    private static async Task<(int Block, int Done)[]> BlocksDone(HttpClient client, Guid planId) =>
+        [.. (await History(client, planId)).GetProperty("blocks").EnumerateArray().Select(item => (item.GetProperty("block").GetInt32(), item.GetProperty("done").GetInt32()))];
+
+    [Fact]
+    public async Task Workouts_sent_late_from_the_split_before_are_in_none_of_the_new_ones_blocks()
     {
         factory.Clock.UtcNow = Start;
-        var client = factory.AsUser(TestData.NewUser($"plan-record-sent-late-{done}"));
-        var before = Ids(await Saved(client, DaysAWeek(4)));
+        var client = factory.AsUser(TestData.NewUser("plan-record-sent-late"));
+        var made = await Saved(client, DaysAWeek(4));
+        var (planId, before) = (made.GetProperty("id").GetGuid(), Ids(made));
         factory.Clock.UtcNow = Start.AddDays(60);
-        await Places(client, before, 0, done);
-        await Saved(client, DaysAWeek(4, split: "upper_lower"));
+        await Places(client, before, 0, 23);
+        var after = Ids(await Saved(client, DaysAWeek(4, split: "upper_lower")));
 
-        // Done offline before the change: with 23 done, into the old split's block 2.
-        await Places(client, before, done, done + 2);
+        // Done offline before the change: the last of block 1, then two of what was to be block 2.
+        Assert.Equal((1, 6), await Late(client, before, 23));
+        Assert.Null(await Late(client, before, 24));
+        Assert.Null(await Late(client, before, 25));
 
         Assert.Null(LastPosition((await client.GetFromJsonAsync<JsonElement>("/api/plan")).GetProperty("plan")));
+        Assert.Equal([(2, 1)], await Places(client, after, 0, 1));
+        Assert.Equal([(1, 24), (2, 1)], await BlocksDone(client, planId));
+    }
+
+    [Fact]
+    public async Task Workouts_sent_late_from_a_split_with_none_done_leave_the_new_one_its_first_block()
+    {
+        factory.Clock.UtcNow = Start;
+        var client = factory.AsUser(TestData.NewUser("plan-record-late-none"));
+        var made = await Saved(client, DaysAWeek(4));
+        var (planId, before) = (made.GetProperty("id").GetGuid(), Ids(made));
+        factory.Clock.UtcNow = Start.AddDays(60);
+        var after = Ids(await Saved(client, DaysAWeek(4, split: "upper_lower")));
+
+        Assert.Null(await Late(client, before, 0));
+        Assert.Null(await Late(client, before, 1));
+
+        Assert.Null(LastPosition((await client.GetFromJsonAsync<JsonElement>("/api/plan")).GetProperty("plan")));
+        Assert.Equal([(1, 1)], await Places(client, after, 0, 1));
+        Assert.Equal([(1, 1)], await BlocksDone(client, planId));
+    }
+
+    [Fact]
+    public async Task Workouts_sent_late_from_before_the_block_started_again_are_not_in_the_new_block()
+    {
+        factory.Clock.UtcNow = Start;
+        var client = factory.AsUser(TestData.NewUser("plan-record-late-again"));
+        var made = await Saved(client, DaysAWeek(4));
+        var (planId, before) = (made.GetProperty("id").GetGuid(), Ids(made));
+        factory.Clock.UtcNow = Start.AddDays(60);
+        await Places(client, before, 0, 23);
+        var again = await (await client.PutAsJsonAsync("/api/plan/return", new { choice = "again" })).Content.ReadFromJsonAsync<JsonElement>();
+
+        Assert.Equal((1, 6), await Late(client, before, 23));
+        Assert.Null(await Late(client, before, 24));
+
+        Assert.Equal([(2, 1)], await Places(client, Ids(again), 0, 1));
+        Assert.Equal([(1, 24), (2, 1)], await BlocksDone(client, planId));
     }
 
     [Theory]
