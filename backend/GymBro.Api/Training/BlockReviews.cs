@@ -426,20 +426,24 @@ public static class BlockReviews
         return new ReviewBodyData(day => trend.GetValueOrDefault(day), food, phases, aimRate);
     }
 
-    /// <summary>A Cardio or Mobility plan's workouts: each one's day, status, plan workout, how it felt and its minutes.</summary>
+    /// <summary>A Cardio or Mobility plan's workouts: each one's day, status, plan workout, how it felt, its minutes and its turn.</summary>
     public static async Task<IReadOnlyList<PeriodSession>> ReadPeriodSessionsAsync(AppDbContext db, TrainingPlan plan, CancellationToken cancellationToken)
     {
         var rows = await db.WorkoutSessions.AsNoTracking()
             .Where(row => row.UserId == plan.UserId && row.PlanId == plan.Id)
-            .OrderBy(row => row.LocalDate).ThenBy(row => row.SequencePosition)
-            .Select(row => new { row.Id, row.LocalDate, row.Status, row.PlanWorkoutId, row.PlanVersion, row.Effort, row.StartedAt, row.EndedAt })
+            .OrderBy(row => row.LocalDate).ThenBy(row => row.SequencePosition).ThenBy(row => row.CreatedAt)
+            .Select(row => new { row.Id, row.LocalDate, row.Status, row.PlanWorkoutId, row.SequencePosition, row.PlanTurnId, row.PlanVersion, row.Effort, row.StartedAt, row.EndedAt })
             .ToListAsync(cancellationToken);
+        var orders = await PlanTurns.OrdersAsync(db, plan, rows.Select(row => (row.PlanTurnId, row.PlanVersion)), cancellationToken);
         return
         [
             .. rows.Select(row => new PeriodSession(
                 row.Id, row.LocalDate, row.Status, row.PlanWorkoutId, row.PlanVersion, row.Effort,
                 row.StartedAt is { } started && row.EndedAt is { } ended && ended > started && ended - started < TimeSpan.FromDays(1)
                     ? (int)Math.Round((ended - started).TotalMinutes, MidpointRounding.AwayFromZero)
+                    : null,
+                row is { SequencePosition: { } place, PlanWorkoutId: { } workoutId }
+                    ? new TurnTaken(place, workoutId, row.PlanTurnId, orders.GetValueOrDefault(row.PlanVersion ?? 0))
                     : null)),
         ];
     }
@@ -489,6 +493,7 @@ public static class BlockReviews
                     plan.Log,
                     plan.Weekdays,
                     workouts,
+                    PlanTurns.OrderOf(plan),
                     sessions,
                     sets,
                     bodyData.WeightOn,

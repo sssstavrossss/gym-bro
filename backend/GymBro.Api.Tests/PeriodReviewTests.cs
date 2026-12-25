@@ -65,7 +65,8 @@ public sealed class PeriodReviewRulesTests
     private static PeriodReviewView Review(List<PeriodSession> sessions, List<CardSet> sets, string kind = PlanKinds.Cardio, string log = PlanLogs.Sets, IReadOnlyList<PlanWorkout>? workouts = null, int[]? days = null)
     {
         var facts = PeriodReview.Facts(1, Monday, null, days ?? RunDays, sessions, Monday.AddDays(60), Numbers)!;
-        var input = new PeriodInput(facts, kind, log, days ?? RunDays, workouts ?? Runs, sessions, sets, _ => null, [], [], null, new ReviewNext(2, Monday.AddDays(42)), null);
+        var plan = workouts ?? Runs;
+        var input = new PeriodInput(facts, kind, log, days ?? RunDays, plan, [.. plan.Select(workout => workout.Id)], sessions, sets, _ => null, [], [], null, new ReviewNext(2, Monday.AddDays(42)), null);
         return PeriodReview.Review(input, Guid.NewGuid(), "Running", Numbers, ExerciseCatalog.Current);
     }
 
@@ -216,6 +217,123 @@ public sealed class PeriodReviewRulesTests
         // Under one a week: fewer days can't fit, so a shorter usual time does (two thirds of 15, to the nearest 5).
         var review2 = Review(once.Take(2).ToList(), [], PlanKinds.Mobility, PlanLogs.Session, [Flow, Flow, Flow, Flow, Flow], Weekdays);
         Assert.Equal(new ReviewTip(PeriodTips.Shorter, Value: 10, Count: 15), review2.Tip);
+    }
+
+    // Two a week, Thursday and Sunday, from Saturday 7 November: Long run on the first Sunday, then Run, in turn.
+    private static readonly int[] ThuSun = [3, 6];
+    private static readonly DateOnly Saturday = Monday.AddDays(5);
+    private static readonly PlanWorkout[] LongThenEasy = [Long, Easy];
+
+    /// <summary>The plan's days from its start: 11 in its first six weeks, 12 in the next.</summary>
+    private static List<DateOnly> TurnDays(int weeks = 6) =>
+        [.. Enumerable.Range(0, weeks * 7 - 5).Select(Saturday.AddDays).Where(day => day.DayOfWeek is DayOfWeek.Thursday or DayOfWeek.Sunday)];
+
+    /// <summary>Workouts done in turn on <paramref name="days"/>, or as <paramref name="status"/> says by place.</summary>
+    private static List<PeriodSession> InTurn(IEnumerable<DateOnly> days, PlanWorkout[]? plan = null, Func<int, string>? status = null)
+    {
+        var turns = plan ?? LongThenEasy;
+        return [.. days.Select((day, place) => Took(day, place, turns[place % turns.Length], status?.Invoke(place)))];
+    }
+
+    private static PeriodSession Took(DateOnly day, int place, PlanWorkout workout, string? status = null, Guid? turn = null) =>
+        new(Guid.NewGuid(), day, status ?? WorkoutStatuses.Done, workout.Id, 1, 5, workout.Minutes, new TurnTaken(place, workout.Id, turn));
+
+    /// <summary>Each workout of the plan, done and planned, in a period of its weeks.</summary>
+    private static (string Name, int Done, int Planned)[] Counts(List<PeriodSession> sessions, int period = 1, LifeCalendar? life = null, PlanWorkout[]? plan = null, Guid[]? order = null, Guid? planId = null)
+    {
+        var workouts = plan ?? LongThenEasy;
+        var facts = PeriodReview.Facts(period, Saturday, null, ThuSun, sessions, Monday.AddDays(100), Numbers, life, planId, PlanKinds.Cardio)!;
+        var input = new PeriodInput(facts, PlanKinds.Cardio, PlanLogs.Session, ThuSun, workouts, order ?? [.. workouts.Select(item => item.Id)], sessions, [], _ => null, [], [], null, null, null, life);
+        var review = PeriodReview.Review(input, Guid.NewGuid(), null, Numbers, ExerciseCatalog.Current);
+        return [.. review.Workouts.Select(item => (item.Name, item.Done, item.Planned))];
+    }
+
+    [Fact]
+    public void Each_workout_is_planned_on_the_days_its_turn_came()
+    {
+        // All 11 days done: Long run on the six Sundays, Easy run on the five Thursdays.
+        Assert.Equal([("Long run", 6, 6), ("Easy run", 5, 5)], Counts(InTurn(TurnDays())));
+
+        // A day missed moves the turns on: the last one didn't get its day. Two missed: one of each.
+        var days = TurnDays();
+        Assert.Equal([("Long run", 5, 6), ("Easy run", 5, 5)], Counts(InTurn(days.Where((_, at) => at != 3))));
+        Assert.Equal([("Long run", 5, 6), ("Easy run", 4, 5)], Counts(InTurn(days.Where((_, at) => at is not (3 or 6)))));
+
+        // Skipped takes its turn and its day.
+        Assert.Equal([("Long run", 5, 6), ("Easy run", 5, 5)], Counts(InTurn(days, status: place => place == 2 ? WorkoutStatuses.Skipped : WorkoutStatuses.Done)));
+
+        // Nothing done yet: the days take the turns from the first.
+        Assert.Equal([("Long run", 0, 6), ("Easy run", 0, 5)], Counts([]));
+
+        // An extra on a rest day has no turn, so it plans nothing.
+        var extra = new PeriodSession(Guid.NewGuid(), Saturday, WorkoutStatuses.Done, null, null, 5, 30);
+        Assert.Equal([("Long run", 6, 6), ("Easy run", 5, 5)], Counts([extra, .. InTurn(days)]));
+    }
+
+    [Fact]
+    public void A_later_period_goes_on_from_the_turn_reached()
+    {
+        // 11 turns in the first six weeks end on Long run, so the next 12 days start with Easy run on Thursday.
+        Assert.Equal([("Long run", 6, 6), ("Easy run", 6, 6)], Counts(InTurn(TurnDays(12)), period: 2));
+
+        // One missed in the first six weeks: the next ones start on Long run. Its last two days missed leave one of each.
+        var days = TurnDays(12);
+        Assert.Equal([("Long run", 5, 6), ("Easy run", 5, 6)], Counts(InTurn(days.Where((_, at) => at is not (3 or 21 or 22))), period: 2));
+        // What came after it changes nothing.
+        Assert.Equal([("Long run", 5, 6), ("Easy run", 5, 5)], Counts(InTurn(days.Where((_, at) => at != 3))));
+    }
+
+    [Fact]
+    public void A_swapped_workout_is_planned_where_it_was_done()
+    {
+        // Easy run done in Long run's first turn, and Long run in Easy run's: each still has its days.
+        var days = TurnDays();
+        var swapped = InTurn(days);
+        swapped[0] = Took(days[0], 0, Easy, turn: Long.Id);
+        swapped[1] = Took(days[1], 1, Long, turn: Easy.Id);
+        Assert.Equal([("Long run", 6, 6), ("Easy run", 5, 5)], Counts(swapped));
+
+        // Long run in Easy run's last turn, and the day after missed: Easy run was to come then.
+        var last = InTurn(days.Take(9));
+        last.Add(Took(days[9], 9, Long, turn: Easy.Id));
+        Assert.Equal([("Long run", 6, 6), ("Easy run", 4, 5)], Counts(last));
+    }
+
+    [Fact]
+    public void Days_life_took_out_are_no_workouts_day()
+    {
+        LifeEntry Entry(string kind, DateOnly from, DateOnly to, string mode, Dictionary<Guid, int>? planDays = null) =>
+            new(Guid.NewGuid(), kind, from, to, mode, [], null, [], planDays ?? [], null, null);
+
+        // A race on the third Sunday, logged as that day's Long run: done, on a day that wasn't planned.
+        var days = TurnDays();
+        var race = new LifeCalendar([Entry(LifeKinds.Race, days[4], days[4], RaceTypes.TenK)]);
+        Assert.Equal([("Long run", 6, 5), ("Easy run", 5, 5)], Counts(InTurn(days), life: race));
+        // Not logged, its turn went to the next day.
+        Assert.Equal([("Long run", 5, 5), ("Easy run", 5, 5)], Counts(InTurn(days.Where((_, at) => at != 4)), life: race));
+
+        // Away from the second Thursday to that Sunday.
+        var away = new LifeCalendar([Entry(LifeKinds.Away, days[3], days[4], LifeModes.None)]);
+        Assert.Equal([("Long run", 5, 5), ("Easy run", 4, 4)], Counts(InTurn(days.Where((_, at) => at is not (3 or 4))), life: away));
+        // An Easy run then all the same is one more than planned, unless a day at home was missed: it makes up for that.
+        Assert.Equal([("Long run", 5, 5), ("Easy run", 5, 4)], Counts(InTurn(days.Where((_, at) => at != 4)), life: away));
+        Assert.Equal([("Long run", 5, 5), ("Easy run", 4, 4)], Counts(InTurn(days.Where((_, at) => at is not (4 or 10))), life: away));
+
+        // Busy the third week, keeping one day of two.
+        var planId = Guid.NewGuid();
+        var busy = new LifeCalendar([Entry(LifeKinds.Busy, Monday.AddDays(14), Monday.AddDays(20), LifeModes.Fewer, new() { [planId] = 1 })]);
+        Assert.Equal([("Long run", 5, 5), ("Easy run", 5, 5)], Counts(InTurn(days.Where((_, at) => at != 4)), life: busy, planId: planId));
+    }
+
+    [Fact]
+    public void A_workout_changed_since_keeps_the_days_it_took()
+    {
+        // Easy run gave way to Intervals after four turns: its two days stay its own, the rest are Intervals'.
+        var days = TurnDays();
+        PlanWorkout[] now = [Long, Intervals];
+        var sessions = InTurn(days.Take(4));
+        sessions.AddRange(days.Skip(4).Select((day, at) => Took(day, at + 4, now[at % 2])));
+        Assert.Equal([("Long run", 6, 6), ("Intervals", 3, 3)], Counts(sessions, plan: now, order: [Long.Id, Easy.Id, Intervals.Id]));
     }
 
     // A Hybrid block: Strength (squat), Stations (a circuit for time) and Runs (1 km repeats), in turn over 4 days.

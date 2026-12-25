@@ -141,14 +141,28 @@ public sealed record PlanTurns(IReadOnlyList<Guid> Order, int? LastPosition, Gui
             .OrderBy(row => row.LocalDate).ThenBy(row => row.CreatedAt)
             .Select(row => new { Place = row.SequencePosition!.Value, WorkoutId = row.PlanWorkoutId!.Value, row.PlanTurnId, row.PlanVersion })
             .ToListAsync(cancellationToken);
-        // The order they were done in only matters to a swap.
-        var numbers = taken.Any(row => row.PlanTurnId is not null) ? taken.Select(row => row.PlanVersion).Distinct().ToList() : [];
-        var versions = numbers.Count == 0 ? [] : await db.TrainingPlanVersions.AsNoTracking()
-            .Where(row => row.PlanId == plan.Id && numbers.Contains(row.Number))
+        var orders = await OrdersAsync(db, plan, taken.Select(row => (row.PlanTurnId, row.PlanVersion)), cancellationToken);
+        return Of(order, taken.Select(row => new TurnTaken(row.Place, row.WorkoutId, row.PlanTurnId, orders.GetValueOrDefault(row.PlanVersion ?? 0))));
+    }
+
+    /// <summary>
+    /// The order the plan had in each version its workouts were <paramref name="done"/> from, by its number. It only
+    /// matters to a swap, so without one there are none.
+    /// </summary>
+    public static async Task<IReadOnlyDictionary<int, IReadOnlyList<Guid>?>> OrdersAsync(
+        AppDbContext db, TrainingPlan plan, IEnumerable<(Guid? TurnId, int? Version)> done, CancellationToken cancellationToken)
+    {
+        var rows = done.ToList();
+        if (rows.All(row => row.TurnId is null))
+        {
+            return new Dictionary<int, IReadOnlyList<Guid>?>();
+        }
+
+        var numbers = rows.Select(row => row.Version).Distinct().ToList();
+        var versions = await db.TrainingPlanVersions.AsNoTracking()
+            .Where(row => row.UserId == plan.UserId && row.PlanId == plan.Id && numbers.Contains(row.Number))
             .Select(row => new { row.Number, row.Content })
             .ToListAsync(cancellationToken);
-        var orders = versions.ToDictionary(row => row.Number, row => PlanRecord.Parse(row.Content) is { } content ? OrderOf(content) : null);
-        return Of(order, taken.Select(row =>
-            new TurnTaken(row.Place, row.WorkoutId, row.PlanTurnId, row.PlanVersion is { } number ? orders.GetValueOrDefault(number) : null)));
+        return versions.ToDictionary(row => row.Number, row => PlanRecord.Parse(row.Content) is { } content ? OrderOf(content) : null);
     }
 }
