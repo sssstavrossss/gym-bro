@@ -2204,8 +2204,8 @@ export interface ScratchPlanBody {
   name: string;
   log: "sets" | "session";
   weekdays: number[];
-  /** One a day in order; a kept workout sends its id. */
-  workouts: { id: string | null; name: string; minutes: number }[];
+  /** One a day in order; a kept workout sends its id. One taken off (`gone`) is listed too, where it stood. */
+  workouts: ({ id: string | null; name: string; minutes: number } | { id: string; gone: true })[];
 }
 
 /** Makes a Cardio or Mobility plan beside the others (`planId` null) or changes that one. The plan comes back. */

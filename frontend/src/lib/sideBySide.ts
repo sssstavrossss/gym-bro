@@ -512,6 +512,13 @@ export function usualWeek(
 }
 
 /**
+ * Edit plan's workouts with one taken off: a saved one stays in the list as `gone`, since the plan's turns need to
+ * know where it stood (lib/turns.ts `mergeOrder`), and one just `added` goes.
+ */
+export const takeOff = <T extends { id: string; added?: boolean; gone?: boolean }>(workouts: readonly T[], id: string): T[] =>
+  workouts.flatMap((item) => (item.id !== id ? item : item.added ? [] : { ...item, gone: true }));
+
+/**
  * A plan's workouts, in the order they take turns, with one `added` for a day it now trains on too: where the fewest
  * others change their day from the week they had, the latest such place. It comes on that day, unless none of its turns
  * does: the workout done last keeps the last turn of all.

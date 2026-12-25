@@ -41,6 +41,7 @@ import {
   type PlanWorkout,
   type UpNext,
 } from "../src/lib/plan";
+import { mergeOrder, type PlanTurns } from "../src/lib/turns";
 
 const workout = (name: string, sets: number[], minutes = 50): PlanWorkout => ({
   id: name,
@@ -256,16 +257,24 @@ describe("up next", () => {
     };
 
     // The API's PlanTurnsTests checks the same cases.
-    it.each(turnCases.cases)("$about", ({ lists, done, comes }) => {
-      const has = lists[lists.length - 1];
-      // The order as the server keeps it, through every edit.
-      const order = lists.reduce<readonly string[]>((before, ids) => upNext({ ...plan, workouts: list(ids), turns: { order: before, last: null, instead: {} } })!.turns.order, []);
-      const given = { ...plan, workouts: list(has), turns: { order, last: null, instead: {} } };
+    it.each(turnCases.cases)("$about", ({ lists, done, edits, comes }) => {
+      const has = lists[lists.length - 1].filter((id) => !id.endsWith(" gone"));
       const taken = done.map(place);
+      type Given = typeof plan & { turns: Omit<PlanTurns, "lastPosition"> };
+      const counted = (given: Given, sent: typeof taken): Given => {
+        const { lastPosition, ...turns } = upNext(given, sent)!.turns;
+        return { ...given, lastPosition, turns };
+      };
+      // The plan as the server keeps it, through every edit.
+      let given: Given = { ...plan, workouts: list(lists[0]), turns: { order: lists[0], last: null, instead: {} } };
+      lists.slice(1).forEach((ids, at) => {
+        if (edits) given = counted(given, taken.slice(0, edits[at]));
+        const order = mergeOrder(ids.map((id) => id.replace(" gone", "")), given.turns.order);
+        given = { ...given, workouts: list(ids.filter((id) => !id.endsWith(" gone"))), turns: { ...given.turns, order } };
+      });
       // The same whether the server has counted the workouts done, or the app still has them to send.
-      for (let sent = 0; sent <= done.length; sent++) {
-        const { lastPosition, ...turns } = upNext(given, taken.slice(0, sent))!.turns;
-        expect(coming(upNext({ ...given, lastPosition, turns }, taken.slice(sent))!, has, comes.length), `${sent} sent`).toEqual(comes);
+      for (let sent = edits ? edits[edits.length - 1] : 0; sent <= done.length; sent++) {
+        expect(coming(upNext(counted(given, taken.slice(0, sent)), taken.slice(sent))!, has, comes.length), `${sent} sent`).toEqual(comes);
       }
     });
 
