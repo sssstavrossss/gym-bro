@@ -59,14 +59,18 @@ public sealed class PeriodReviewRulesTests
         return sets;
     }
 
-    private static PeriodFacts PeriodFacts(List<PeriodSession> sessions, DateOnly? ended = null) =>
-        PeriodReview.Facts(1, Monday, ended, RunDays, sessions, Monday.AddDays(60), Numbers)!;
+    private static PlanContent Content(int[] days, IReadOnlyList<PlanWorkout> workouts, string log = PlanLogs.Sets, Guid[]? order = null) =>
+        new(PlanContent.CurrentFormat, null, log, PlanGoals.Muscle, days, 60, Experience.Some, [], [], false, Splits.Custom, false, false, 6, false, workouts, TurnOrder: order);
+
+    /// <summary>Running from <paramref name="start"/>, as it is now and as each version had it.</summary>
+    private static PlanWeekPlan Running(DateOnly start, DateOnly? ended = null, params PlanWeekVersion[] versions) =>
+        new(Guid.NewGuid(), PlanKinds.Cardio, false, start, ended, versions.LastOrDefault()?.Content ?? Content(RunDays, Runs), Versions: versions);
 
     private static PeriodReviewView Review(List<PeriodSession> sessions, List<CardSet> sets, string kind = PlanKinds.Cardio, string log = PlanLogs.Sets, IReadOnlyList<PlanWorkout>? workouts = null, int[]? days = null)
     {
-        var facts = PeriodReview.Facts(1, Monday, null, days ?? RunDays, sessions, Monday.AddDays(60), Numbers)!;
-        var plan = workouts ?? Runs;
-        var input = new PeriodInput(facts, kind, log, days ?? RunDays, plan, [.. plan.Select(workout => workout.Id)], sessions, sets, _ => null, [], [], null, new ReviewNext(2, Monday.AddDays(42)), null);
+        var plan = Running(Monday) with { Kind = kind, Current = Content(days ?? RunDays, workouts ?? Runs, log) };
+        var facts = PeriodReview.Facts(1, plan, sessions, Monday.AddDays(60), Numbers)!;
+        var input = new PeriodInput(facts, kind, sessions, sets, _ => null, [], [], null, new ReviewNext(2, Monday.AddDays(42)), null);
         return PeriodReview.Review(input, Guid.NewGuid(), "Running", Numbers, ExerciseCatalog.Current);
     }
 
@@ -75,30 +79,76 @@ public sealed class PeriodReviewRulesTests
     {
         // Started on a Thursday: period 1 runs from that day to Sunday of week 6; Tuesday of week 1 isn't planned.
         var thursday = Monday.AddDays(3);
-        var first = PeriodReview.Facts(1, thursday, null, RunDays, [], Monday.AddDays(60), Numbers)!;
+        var first = PeriodReview.Facts(1, Running(thursday), [], Monday.AddDays(60), Numbers)!;
         Assert.Equal((thursday, Monday.AddDays(41), 6, 17), (first.From, first.To, first.Weeks, first.Planned));
         Assert.True(first.Over);
 
         // Period 2 starts the Monday after; on its last Sunday it isn't over yet.
-        var second = PeriodReview.Facts(2, thursday, null, RunDays, [], Monday.AddDays(83), Numbers)!;
+        var second = PeriodReview.Facts(2, Running(thursday), [], Monday.AddDays(83), Numbers)!;
         Assert.Equal((Monday.AddDays(42), Monday.AddDays(83)), (second.From, second.To));
         Assert.False(second.Over);
-        Assert.Null(PeriodReview.Facts(3, thursday, null, RunDays, [], Monday.AddDays(83), Numbers));
-        Assert.Equal(2, PeriodReview.All(thursday, null, RunDays, [], Monday.AddDays(83), Numbers).Count);
+        Assert.Null(PeriodReview.Facts(3, Running(thursday), [], Monday.AddDays(83), Numbers));
+        Assert.Equal(2, PeriodReview.All(Running(thursday), [], Monday.AddDays(83), Numbers).Count);
         Assert.Equal(2, PeriodReview.PeriodOf(Monday.AddDays(42), thursday, Numbers));
 
         // Saturday of week 6 is the last planned day: a run then (or skipped) makes it over before Sunday is out.
         var saturday = Monday.AddDays(40);
         var beforeIt = Weeks().Where(row => row.Date < saturday).ToList();
-        Assert.False(PeriodReview.Facts(1, Monday, null, RunDays, beforeIt, saturday, Numbers)!.Over);
-        Assert.True(PeriodReview.Facts(1, Monday, null, RunDays, Weeks(), saturday, Numbers)!.Over);
-        Assert.True(PeriodReview.Facts(1, Monday, null, RunDays, Weeks(status: (week, slot) => week == 6 && slot == 2 ? WorkoutStatuses.Skipped : WorkoutStatuses.Done), saturday, Numbers)!.Over);
-        Assert.Equal(saturday, PeriodReview.LastPlanned(Monday, Monday.AddDays(41), RunDays));
+        Assert.False(PeriodReview.Facts(1, Running(Monday), beforeIt, saturday, Numbers)!.Over);
+        Assert.True(PeriodReview.Facts(1, Running(Monday), Weeks(), saturday, Numbers)!.Over);
+        Assert.True(PeriodReview.Facts(1, Running(Monday), Weeks(status: (week, slot) => week == 6 && slot == 2 ? WorkoutStatuses.Skipped : WorkoutStatuses.Done), saturday, Numbers)!.Over);
 
         // A plan ended in week 3: the period stops there, over.
-        var ended = PeriodFacts(Weeks(weeks: 3), Monday.AddDays(18));
+        var ended = PeriodReview.Facts(1, Running(Monday, Monday.AddDays(18)), Weeks(weeks: 3), Monday.AddDays(60), Numbers)!;
         Assert.Equal((Monday.AddDays(18), 3, 8, 8), (ended.To, ended.Weeks, ended.Planned, ended.Done));
         Assert.True(ended.Over);
+    }
+
+    [Fact]
+    public void Each_week_has_the_plan_it_ended_with()
+    {
+        // Easy run and Long run, 100 minutes, then Intervals too from the Wednesday of week 4: 135.
+        var two = Content([1, 5], [Easy, Long]);
+        var three = Content(RunDays, Runs);
+        var changed = Monday.AddDays(23);
+        var facts = PeriodReview.Facts(1, Running(Monday, null, new(1, Monday, two), new(2, changed, three)), [], Monday.AddDays(60), Numbers)!;
+        Assert.Equal((3 * 2 + 3 * 3, 118, three), (facts.Planned, facts.PlanMinutes, facts.Plan));
+
+        // Changed once they were over, they stay as they were.
+        var after = PeriodReview.Facts(1, Running(Monday, null, new(1, Monday, two), new(2, Monday.AddDays(42), three)), [], Monday.AddDays(60), Numbers)!;
+        Assert.Equal((12, 100, two), (after.Planned, after.PlanMinutes, after.Plan));
+    }
+
+    [Fact]
+    public void The_plan_its_last_workout_was_done_from_is_the_one_reviewed()
+    {
+        var sunday = Monday.AddDays(41);
+        var two = Content([1, 5], [Easy, Long]);
+        PeriodSession Run(int day, PlanWorkout workout, int version, int place) => Took(Monday.AddDays(day), place, workout) with { Version = version };
+        PeriodFacts Facts(PlanContent now, int changed, params PeriodSession[] sessions) =>
+            PeriodReview.Facts(1, Running(Monday, null, new(1, Monday, two), new(2, Monday.AddDays(changed), now)), sessions, sunday, Numbers)!;
+
+        // Saturday's Long run ended them. The plan changed after it that day, or on the Sunday, is the next weeks'.
+        var one = Content([1], [Easy]);
+        Assert.Equal((12, true, two), Read(Facts(one, 40, Run(40, Long, 1, 11))));
+        Assert.Equal((12, true, two), Read(Facts(one, 41, Run(40, Long, 1, 11))));
+        // So it is with an extra after that, which has the plan's latest version.
+        var extra = new PeriodSession(Guid.NewGuid(), sunday, WorkoutStatuses.Done, null, 2, 5, 30);
+        Assert.Equal((12, true, two), Read(Facts(one, 40, Run(40, Long, 1, 11), extra)));
+
+        // A Sunday added then, and done, is one of its days.
+        var more = Content([1, 5, 6], [Easy, Long, Intervals]);
+        Assert.Equal((12, true, two), Read(Facts(more, 40, Run(40, Long, 1, 11))));
+        Assert.Equal((13, true, more), Read(Facts(more, 40, Run(40, Long, 1, 11), Run(41, Intervals, 2, 12))));
+
+        // Changed before their last workout: the last week is the new plan's.
+        Assert.Equal((11, true, one), Read(Facts(one, 39, Run(36, Easy, 1, 10))));
+
+        // Saturday's logged late, once the plan had changed: it has the new version, which wasn't there that week.
+        Assert.Equal((12, true, two), Read(PeriodReview.Facts(
+            1, Running(Monday, null, new(1, Monday, two), new(2, Monday.AddDays(43), one)), [Run(40, Long, 2, 11)], Monday.AddDays(44), Numbers)!));
+
+        static (int, bool, PlanContent) Read(PeriodFacts facts) => (facts.Planned, facts.Over, facts.Plan);
     }
 
     [Theory]
@@ -113,7 +163,7 @@ public sealed class PeriodReviewRulesTests
     [InlineData(18, 3, 0, 1, ReviewVerdicts.Flat)]
     [InlineData(8, 3, 3, 0, ReviewVerdicts.Little)]
     public void The_verdict_is_pace_when_there_is_one_else_how_much_was_done(int done, int judged, int ups, int downs, string verdict) =>
-        Assert.Equal(verdict, PeriodReview.Verdict(new PeriodFacts(1, Monday, Monday.AddDays(41), 6, 18, done, 0, true), judged, ups, downs, Settings));
+        Assert.Equal(verdict, PeriodReview.Verdict(new PeriodFacts(1, Monday, Monday.AddDays(41), 6, 18, done, 0, true, Content(RunDays, Runs), 135), judged, ups, downs, Settings));
 
     [Fact]
     public void Runs_go_up_faster_further_or_easier_at_the_same_pace()
@@ -242,8 +292,9 @@ public sealed class PeriodReviewRulesTests
     private static (string Name, int Done, int Planned)[] Counts(List<PeriodSession> sessions, int period = 1, LifeCalendar? life = null, PlanWorkout[]? plan = null, Guid[]? order = null, Guid? planId = null)
     {
         var workouts = plan ?? LongThenEasy;
-        var facts = PeriodReview.Facts(period, Saturday, null, ThuSun, sessions, Monday.AddDays(100), Numbers, life, planId, PlanKinds.Cardio)!;
-        var input = new PeriodInput(facts, PlanKinds.Cardio, PlanLogs.Session, ThuSun, workouts, order ?? [.. workouts.Select(item => item.Id)], sessions, [], _ => null, [], [], null, null, null, life);
+        var thuSun = Running(Saturday) with { Id = planId ?? Guid.NewGuid(), Current = Content(ThuSun, workouts, PlanLogs.Session, order) };
+        var facts = PeriodReview.Facts(period, thuSun, sessions, Monday.AddDays(100), Numbers, life)!;
+        var input = new PeriodInput(facts, PlanKinds.Cardio, sessions, [], _ => null, [], [], null, null, null, life);
         var review = PeriodReview.Review(input, Guid.NewGuid(), null, Numbers, ExerciseCatalog.Current);
         return [.. review.Workouts.Select(item => (item.Name, item.Done, item.Planned))];
     }

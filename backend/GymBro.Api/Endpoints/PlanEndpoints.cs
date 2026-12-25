@@ -1037,8 +1037,8 @@ public static class PlanEndpoints
         var data = await BlockReviews.ReadAsync(db, plan, cancellationToken);
         if (PlanKinds.Scratch(plan.Kind))
         {
-            var sessions = await BlockReviews.ReadPeriodSessionsAsync(db, plan, cancellationToken);
-            var period = (await BlockReviews.PeriodsAsync(db, plan, sessions, today, cancellationToken)).FirstOrDefault(item => item.Period == block);
+            var periods = await BlockReviews.ReadPeriodsAsync(db, plan, data, today, cancellationToken);
+            var period = periods.Facts.FirstOrDefault(item => item.Period == block);
             if (period is null || period.Done == 0)
             {
                 return Results.NotFound();
@@ -1049,7 +1049,7 @@ public static class PlanEndpoints
                 return Results.Json(new { error = BlockReviews.NotOver }, statusCode: StatusCodes.Status409Conflict);
             }
 
-            return Results.Ok((await BlockReviews.PeriodReviewsAsync(db, plan, sessions, data.Answers, [period], today, cancellationToken))[0]);
+            return Results.Ok((await BlockReviews.PeriodReviewsAsync(db, plan, periods, data.Answers, [period], today, cancellationToken))[0]);
         }
 
         if (BlockReviews.FactsOf(plan, data, block, today) is not { } facts)
@@ -1153,8 +1153,7 @@ public static class PlanEndpoints
         var (exists, over) = (false, false);
         if (PlanKinds.Scratch(plan.Kind))
         {
-            var sessions = await BlockReviews.ReadPeriodSessionsAsync(db, plan, cancellationToken);
-            var period = (await BlockReviews.PeriodsAsync(db, plan, sessions, today, cancellationToken)).FirstOrDefault(item => item.Period == block);
+            var period = (await BlockReviews.ReadPeriodsAsync(db, plan, data, today, cancellationToken)).Facts.FirstOrDefault(item => item.Period == block);
             (exists, over) = (period is { Done: > 0 }, period?.Over == true);
         }
         else if (BlockReviews.FactsOf(plan, data, block, today) is { } facts)
