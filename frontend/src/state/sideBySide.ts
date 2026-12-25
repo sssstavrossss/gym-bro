@@ -11,7 +11,7 @@ import { weeksNow } from "../lib/runWeeks";
 import { NUMBERS } from "../lib/trainingNumbers";
 import { ownIds, type PlanPlace } from "../lib/turns";
 import {
-  clashesWith, daysWithout, swapNext, templateOf, weekly, weekShape, type Load, type PlanWeekShape, type SidePlan,
+  clashesWith, daysWithout, swapNext, templateOf, usualWeek, weekly, weekShape, type Load, type PlanWeek, type PlanWeekShape, type SidePlan,
   type TemplateClash, type TemplatePlan,
 } from "../lib/sideBySide";
 import { life } from "./life";
@@ -177,6 +177,28 @@ export function usualDays(planId: string, today: string): UsualDays | null {
   };
 }
 
+/** A workout as Edit plan has it: a kept one by its id. */
+type EditedWorkout = PlanWorkout & { load: Load };
+
+/**
+ * A running plan as it would go on with `days` and `workouts` (in the order they take turns), as the `kind` its goal
+ * makes it. Null for a plan not running, or with no days or workouts.
+ */
+function editedPlan(planId: string, kind: PlanKindId, days: readonly number[], workouts: readonly EditedWorkout[]): Plan | null {
+  const current = plan.plans.find((each) => each.id === planId);
+  if (!current?.workouts.length || !days.length || !workouts.length) return null;
+  return {
+    ...current, kind, turns: turnsOf(current), weekdays: [...new Set(days)], workouts: [...workouts],
+    loads: Object.fromEntries(workouts.map(({ id, load }) => [id, { load, read: load }])),
+  };
+}
+
+/** The usual week of the plan so edited, the days Train would give its workouts, and the id of the one that would be next. */
+export function editedWeek(planId: string, kind: PlanKindId, days: readonly number[], workouts: readonly EditedWorkout[], today: string = todayHere()): { week: PlanWeek; next: string } | null {
+  const mine = editedPlan(planId, kind, days, workouts);
+  return mine && { week: usualWeek(sidePlan(mine, today)!, plan.week, today), next: planNext(mine, waitingPlaces(), today)!.workout.id };
+}
+
 /** Edit plan's day picker with these days: the usual week's clashes with the other plans, and days that have none. */
 export interface DaysCheck {
   clashes: TemplateClash[];
@@ -186,24 +208,11 @@ export interface DaysCheck {
   others: string[];
 }
 
-/**
- * The plan as it would go on with `days` and `workouts` (in order, a kept one by its id), as the `kind` its goal makes
- * it: its usual week against the plans that stay beside it. Null with none, or for a plan not running.
- */
-export function daysCheck(
-  planId: string,
-  kind: PlanKindId,
-  days: readonly number[],
-  workouts: readonly (PlanWorkout & { load: Load })[],
-  today: string = todayHere(),
-): DaysCheck | null {
-  const current = plan.plans.find((each) => each.id === planId);
+/** The usual week of the plan so edited against the plans that stay beside it. Null with none, or for a plan not running. */
+export function daysCheck(planId: string, kind: PlanKindId, days: readonly number[], workouts: readonly EditedWorkout[], today: string = todayHere()): DaysCheck | null {
+  const mine = editedPlan(planId, kind, days, workouts);
   const others = besidePlans(kind, plan.plans, planId).flatMap((each) => sidePlan(each, today) ?? []);
-  if (!current?.workouts.length || !others.length || !days.length || !workouts.length) return null;
-  const mine: Plan = {
-    ...current, kind, turns: turnsOf(current), weekdays: [...new Set(days)], workouts: [...workouts],
-    loads: Object.fromEntries(workouts.map(({ id, load }) => [id, { load, read: load }])),
-  };
+  if (!mine || !others.length) return null;
   const rest = others.map((each) => templateOf(each, plan.week, today));
   const clashes = clashesWith(templateOf(sidePlan(mine, today)!, plan.week, today), rest);
   return { clashes, suggest: clashes.length ? daysFor(mine, rest, today) : [], count: mine.weekdays.length, others: others.map((each) => each.name) };

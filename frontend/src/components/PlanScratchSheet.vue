@@ -20,9 +20,9 @@ import {
   sharedDaysNote,
   WEEKDAYS,
 } from "../lib/plan";
-import { nameLoad } from "../lib/sideBySide";
+import { addInTurn, nameLoad, type PlanWeek } from "../lib/sideBySide";
 import { endPlan, plan, planById, saveScratchPlan } from "../state/plan";
-import { daysCheck } from "../state/sideBySide";
+import { daysCheck, editedWeek } from "../state/sideBySide";
 import { closePlanChild, closeSheet, toast, toastError, ui } from "../ui";
 
 // A Cardio or Mobility plan from scratch (docs/training.md → Cardio and Mobility plans): a name, the days, one workout
@@ -36,11 +36,12 @@ const kindLabel = computed(() => kindName(kind.value));
 type Log = "sets" | "session";
 const LOGS: { value: Log; label: string }[] = [{ value: "sets", label: "Every set" }, { value: "session", label: "Just the session" }];
 
-/** A workout as the sheet edits it: its day, its id when kept, its name, and its usual time as the field holds it. */
-interface Row { day: number; id: string | null; name: string; minutes: string }
+/** A workout as the sheet edits it: its id (its own while it's `added`), its name, and its usual time as the field holds it. */
+interface Item { id: string; added: boolean; name: string; minutes: string }
 const name = ref("");
 const days = ref<number[]>([]);
-const rows = ref<Row[]>([]);
+/** In the order they take turns. */
+const items = ref<Item[]>([]);
 const log = ref<Log>("session");
 const confirmingEnd = ref(false);
 
@@ -48,55 +49,62 @@ const confirmingEnd = ref(false);
 const beside = computed(() => besidePlans(kind.value, plan.plans, target.value?.id ?? null));
 const besideOn = (day: number) => beside.value.find((item) => item.weekdays.includes(day)) ?? null;
 const daysLine = computed(() => sharedDaysNote(days.value, beside.value));
+const drafted = (list: readonly Item[]) => list.map(({ id, name, minutes }) => ({
+  id, name, minutes: Number(minutes), exercises: [], load: target.value?.loads?.[id]?.load ?? (kind.value === "cardio" ? nameLoad(name) : "none"),
+}));
+/** The week as Train has it: a running plan's by whose turn it is, a new plan's from its first workout on its first day. */
+function weekOf(on: number[], list: readonly Item[]): { week: PlanWeek; next: string | null } {
+  const workouts = drafted(list);
+  return (target.value && editedWeek(target.value.id, kind.value, on, workouts))
+    ?? { week: on.map((day, at) => ({ day, workout: workouts[at] })), next: null };
+}
+const week = computed(() => weekOf(days.value, items.value));
+const rows = computed(() => week.value.week.map(({ day, workout }) => ({ day, item: items.value.find((item) => item.id === workout.id)! })));
 /** Edit plan of a Cardio plan, beside other plans: what these days clash with. A new workout reads by its name. */
-const daysClash = computed(() => {
-  const current = target.value;
-  if (!current || kind.value !== "cardio") return null;
-  const workouts = rows.value.map((row, at) => ({ id: row.id ?? `new-${at}`, name: row.name, minutes: minutesOf(row), exercises: [], load: (row.id ? current.loads?.[row.id]?.load : null) ?? nameLoad(row.name) }));
-  return daysCheck(current.id, kind.value, rows.value.map((row) => row.day), workouts);
-});
+const daysClash = computed(() =>
+  target.value && kind.value === "cardio" ? daysCheck(target.value.id, kind.value, days.value, drafted(items.value)) : null);
 /** Use the days with no clash: the workouts keep their order. */
 function useDays(picked: number[]) {
-  const sorted = [...picked].sort((a, b) => a - b);
-  rows.value = rows.value.map((row, at) => ({ ...row, day: sorted[at] ?? row.day }));
-  days.value = sorted;
+  days.value = [...picked].sort((a, b) => a - b);
 }
+
+let ids = 0;
+const newItem = (name = SCRATCH_NAMES[kind.value][0], minutes = SCRATCH_MINUTES[kind.value]): Item =>
+  ({ id: `new-${ids++}`, added: true, name, minutes: String(minutes) });
 
 watch(open, (shown) => {
   if (!shown) return;
   confirmingEnd.value = false;
   const current = target.value;
   if (current) {
-    // Edit plan: the workouts in order, on the plan's days in order.
     name.value = current.name ?? "";
     days.value = [...current.weekdays].sort((a, b) => a - b);
-    rows.value = days.value.map((day, at) => {
-      const item = current.workouts[at];
-      return { day, id: item?.id ?? null, name: item?.name ?? SCRATCH_NAMES[kind.value][0], minutes: String(item?.sessionMinutes ?? item?.minutes ?? SCRATCH_MINUTES[kind.value]) };
-    });
+    items.value = current.workouts.map((item) => ({ id: item.id, added: false, name: item.name, minutes: String(item.sessionMinutes ?? item.minutes) }));
     log.value = current.log ?? "session";
     return;
   }
   name.value = "";
   log.value = "session";
   days.value = scratchDays(kind.value, beside.value.flatMap((item) => item.weekdays));
-  rows.value = scratchWorkouts(kind.value, days.value).map((item) => ({ day: item.day, id: null, name: item.name, minutes: String(item.minutes) }));
+  items.value = scratchWorkouts(kind.value, days.value).map((item) => newItem(item.name, item.minutes));
 });
 
-/** A day on adds a workout on it; off takes that day's away. A plan needs a day, so the last one stays on. */
+/** A day on adds a workout; off takes that day's away. The others keep their days. A plan needs a day, so the last one stays on. */
 function toggleDay(day: number) {
   if (days.value.includes(day)) {
     if (days.value.length === 1) return;
+    const gone = rows.value.find((row) => row.day === day)!.item;
     days.value = days.value.filter((item) => item !== day);
-    rows.value = rows.value.filter((item) => item.day !== day);
+    items.value = items.value.filter((item) => item !== gone);
     return;
   }
-  days.value = [...days.value, day].sort((a, b) => a - b);
-  rows.value = [...rows.value, { day, id: null, name: SCRATCH_NAMES[kind.value][0], minutes: String(SCRATCH_MINUTES[kind.value]) }].sort((a, b) => a.day - b.day);
+  const grown = [...days.value, day].sort((a, b) => a - b);
+  items.value = addInTurn(items.value, newItem(), week.value.week, (list) => weekOf(grown, list).week);
+  days.value = grown;
 }
 
-const minutesOf = (row: Row) => Number(row.minutes);
-const total = computed(() => scratchTotal(rows.value.map((row) => ({ minutes: minutesOf(row) }))));
+const minutesOf = (item: Item) => Number(item.minutes);
+const total = computed(() => scratchTotal(items.value.map((item) => ({ minutes: minutesOf(item) }))));
 const shownName = computed(() => name.value.trim() || kindLabel.value);
 const logNote = computed(() => {
   if (log.value === "session") return "Log it asks for the minutes, how it felt and a note. Add exercises to a workout later if you want a guide.";
@@ -106,8 +114,8 @@ const logNote = computed(() => {
 });
 /** What stops saving, said on the button's line: an empty name or a time out of range. */
 const missing = computed(() => {
-  if (rows.value.some((row) => !row.name.trim())) return "Give each workout a name.";
-  if (rows.value.some((row) => !(minutesOf(row) >= 5 && minutesOf(row) <= 600))) return "A usual time is 5 to 600 minutes.";
+  if (items.value.some((item) => !item.name.trim())) return "Give each workout a name.";
+  if (items.value.some((item) => !(minutesOf(item) >= 5 && minutesOf(item) <= 600))) return "A usual time is 5 to 600 minutes.";
   return "";
 });
 /** The plan of its kind it takes over from, if any. */
@@ -127,7 +135,7 @@ async function save() {
     name: name.value.trim(),
     log: log.value,
     weekdays: [...days.value],
-    workouts: rows.value.map((row) => ({ id: row.id, name: row.name.trim(), minutes: minutesOf(row) })),
+    workouts: items.value.map((item) => ({ id: item.added ? null : item.id, name: item.name.trim(), minutes: minutesOf(item) })),
   }, target.value?.id ?? null);
   if (error) {
     toastError(error);
@@ -183,26 +191,26 @@ async function end() {
         <DaysClash :check="daysClash" @use="useDays" />
       </section>
 
-      <!-- One workout a day, in order: its name (a suggestion or typed) and its usual time. -->
+      <!-- One workout a day, on the day Train has it: its name (a suggestion or typed) and its usual time. -->
       <section class="col g8">
         <h3 class="row t-label c2 m0 whead"><span class="grow">Workouts</span><span class="t-capn c3" data-scratch-total>{{ rows.length }} a week · ~{{ total }} min</span></h3>
         <ol class="col wlist">
-          <li v-for="row in rows" :key="row.day" class="card inset wcard" :data-scratch-workout="WEEKDAYS[row.day].slice(0, 3)">
+          <li v-for="{ day, item } in rows" :key="item.id" class="card inset wcard" :data-scratch-workout="WEEKDAYS[day].slice(0, 3)">
             <div class="row wrow">
-              <span class="t-label c3 wday">{{ WEEKDAYS[row.day].slice(0, 3) }}</span>
-              <input v-model="row.name" class="t-body grow wname" type="text" maxlength="30" autocomplete="off" :aria-label="`${WEEKDAYS[row.day]}'s workout`" data-no-autofocus data-scratch-workout-name />
-              <span class="field t-body mfield"><NumberField v-model="row.minutes" class="bare grow t-body" dial="session.minutes" :label="`${row.name || 'Workout'}, usual time in minutes`" :min="5" :max="600" data-no-autofocus /><span class="c2">min</span></span>
+              <span class="col wday"><span class="t-label c3">{{ WEEKDAYS[day].slice(0, 3) }}</span><span v-if="item.id === week.next" class="t-capn wnext" data-scratch-next>Next</span></span>
+              <input v-model="item.name" class="t-body grow wname" type="text" maxlength="30" autocomplete="off" :aria-label="`${WEEKDAYS[day]}'s workout`" data-no-autofocus data-scratch-workout-name />
+              <span class="field t-body mfield"><NumberField v-model="item.minutes" class="bare grow t-body" dial="session.minutes" :label="`${item.name || 'Workout'}, usual time in minutes`" :min="5" :max="600" data-no-autofocus /><span class="c2">min</span></span>
             </div>
             <!-- Always there, one line that scrolls sideways, so a tap never moves the rows under it. -->
-            <div class="row chips" role="group" :aria-label="`Names for ${WEEKDAYS[row.day]}`">
+            <div class="row chips" role="group" :aria-label="`Names for ${WEEKDAYS[day]}`">
               <button
-                v-for="suggestion in SCRATCH_NAMES[kind]" :key="suggestion" type="button" class="chip t-capn" :class="{ on: row.name === suggestion }"
-                :aria-pressed="row.name === suggestion" :data-scratch-chip="suggestion" @click="row.name = suggestion"
+                v-for="suggestion in SCRATCH_NAMES[kind]" :key="suggestion" type="button" class="chip t-capn" :class="{ on: item.name === suggestion }"
+                :aria-pressed="item.name === suggestion" :data-scratch-chip="suggestion" @click="item.name = suggestion"
               >{{ suggestion }}</button>
             </div>
           </li>
         </ol>
-        <span class="t-capn c3">Then on in this order, week after week. Change them any time in the plan.</span>
+        <span class="t-capn c3">{{ editing ? "On the days Train has them now. A missed day moves them all on." : "Then on in this order, week after week. Change them any time in the plan." }}</span>
       </section>
 
       <section class="col g8">
@@ -213,7 +221,7 @@ async function end() {
 
       <div class="well col g4" data-scratch-summary>
         <span class="t-bodys">{{ shownName }} · {{ days.length }} {{ days.length === 1 ? "day" : "days" }}</span>
-        <span class="t-capn c2">{{ missing || rows.map((row) => row.name.trim()).join(" → ") }}</span>
+        <span class="t-capn c2">{{ missing || rows.map((row) => row.item.name.trim()).join(" → ") }}</span>
         <span class="t-capn c2">No blocks or lighter weeks: Up next counts the week ("1 of {{ days.length }} this week").</span>
       </div>
 
@@ -248,7 +256,10 @@ async function end() {
 .wlist { list-style: none; margin: 0; padding: 0; gap: var(--space-s); }
 .wcard { padding: var(--space-xs) var(--space-m); }
 .wrow { gap: var(--space-s); flex-wrap: nowrap; min-height: var(--control-hit); }
-.wday { width: 2.4em; flex: none; }
+.wday { width: 2.4em; flex: none; gap: 0; line-height: 1.2; }
+.wnext { color: var(--color-action); }
+/* The day has a line of its own at the largest text: its Next goes beside it, so the card is no taller. */
+html.dt-xl .wday { flex-direction: row; align-items: baseline; gap: var(--space-xs); width: auto; }
 .wname { min-width: 0; border: 0; background: none; color: inherit; padding: 0; outline: none; }
 .mfield { display: flex; align-items: center; gap: var(--space-xs); width: 6.5em; flex: none; }
 .mfield :deep(input), .mfield :deep(.npick) { text-align: right; }

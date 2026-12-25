@@ -486,11 +486,47 @@ export function giverOf(clash: Pick<Clash, "a" | "b">, main: string | null): str
 
 // --- The usual week: days that avoid clashes -------------------------------------------------------------------------
 
+/** The workout on each of a plan's days, in weekday order (0 = Monday). */
+export type PlanWeek = { day: number; workout: PlanWorkout }[];
+
 /**
- * A plan's usual week: next week's, as its coming days on Train give it (`projectDays`), without this week's fixes and
- * the days life and races take out. Which workout comes on which day follows from what was done and when, not from the
- * places in the sequence: a day missed moves every workout after it to the next of the days.
+ * A plan's usual week: next week's, as its coming days on Train give it (`projectDays`), without this week's fixes, the
+ * days life and races take out, and a swap still to come. Which workout comes on which day follows from what was done
+ * and when, not from the places in the sequence: a day missed moves every workout after it to the next of the days.
  */
+export function usualWeek(
+  plan: SidePlan,
+  changes: readonly (WeekChangeBody & { week?: string })[],
+  today: string,
+  numbers: TrainingNumbers = NUMBERS,
+): PlanWeek {
+  const nextWeek = addDays(weekStart(today, numbers), 7);
+  // Eight days reach past this week, whatever it still has.
+  const first = projectDays(plan, plan, today, plan.doneToday, 8, plan.skip, weekShape(changes, plan.id, today, numbers))
+    .find((day) => day.date >= nextWeek) ?? { date: nextWeek, position: plan.position };
+  // Whole rounds later, once the workouts a swap left in others' turns have come (lib/turns.ts `comingTurns`).
+  const position = first.position + plan.workouts.length * (plan.turns?.order.length ?? 0);
+  return projectDays(plan, { position, turns: plan.turns }, first.date, false, new Set(plan.weekdays).size)
+    .map(({ date, workout }) => ({ day: weekdayOf(date), workout }))
+    .sort((a, b) => a.day - b.day);
+}
+
+/**
+ * A plan's workouts, in the order they take turns, with one `added` for a day it now trains on too: where the fewest
+ * others change their day from the week they had, the latest such place. It comes on that day, unless none of its turns
+ * does: the workout done last keeps the last turn of all.
+ */
+export function addInTurn<T extends { id: string }>(workouts: readonly T[], added: T, had: PlanWeek, weekOf: (workouts: T[]) => PlanWeek): T[] {
+  const was = new Map(had.map((item) => [item.workout.id, item.day]));
+  const placed = [...workouts, added].map((_, back) => {
+    const at = workouts.length - back;
+    return [...workouts.slice(0, at), added, ...workouts.slice(at)];
+  });
+  const moved = placed.map((list) => weekOf(list).filter((item) => item.workout.id !== added.id && was.get(item.workout.id) !== item.day).length);
+  return placed[moved.indexOf(Math.min(...moved))];
+}
+
+/** A plan's usual week as the clash rules read it. */
 export interface TemplatePlan {
   id: string;
   name: string;
@@ -508,13 +544,7 @@ export function templateOf(
   today: string,
   numbers: TrainingNumbers = NUMBERS,
 ): TemplatePlan {
-  const nextWeek = addDays(weekStart(today, numbers), 7);
-  // Eight days reach past this week, whatever it still has.
-  const first = projectDays(plan, plan, today, plan.doneToday, 8, plan.skip, weekShape(changes, plan.id, today, numbers))
-    .find((day) => day.date >= nextWeek);
-  const week = (first ? projectDays(plan, { position: first.position, turns: plan.turns }, first.date, false, new Set(plan.weekdays).size) : [])
-    .map(({ date, workout }) => ({ day: weekdayOf(date), workout }))
-    .sort((a, b) => a.day - b.day);
+  const week = usualWeek(plan, changes, today, numbers);
   return {
     id: plan.id, name: plan.name, kind: plan.kind, days: week.map((item) => item.day),
     loads: week.map((item) => plan.loads[item.workout.id]?.load ?? "none"), names: week.map((item) => item.workout.name),
