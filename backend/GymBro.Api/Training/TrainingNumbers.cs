@@ -45,8 +45,8 @@ public sealed record Vo2Settings(
 /// chart draws, the likely range as a share of an estimate's (the possible range is twice the likely, as weight's
 /// bands), how long a lift's last est. max still counts toward a total, the workouts an exercise needs in the dates to
 /// count in the Strength Index, the cardio minutes a week aimed at, DOTS by sex, where a diet phase changes, when a
-/// week's protein counts, and what the log shows as a light week. The rest of the Strength page's numbers
-/// (<c>card.strength</c>) and all of This week's (<c>card.week</c>) are the app's alone.
+/// week's protein counts, when a cut is steep, and what the log shows as a light week. The rest of the Strength page's
+/// numbers (<c>card.strength</c>) and all of This week's (<c>card.week</c>) are the app's alone.
 /// </summary>
 public sealed record CardSettings(
     IReadOnlyList<string> BigThree,
@@ -59,6 +59,7 @@ public sealed record CardSettings(
     Vo2Settings Vo2,
     PhaseSettings Phases,
     CardProteinSettings Protein,
+    CutSettings Cut,
     CardStrengthSettings Strength);
 
 /// <summary>The Strength page's numbers the API reads too: the app's fit's break, and the light weeks (<see cref="LightWeeks"/>).</summary>
@@ -80,6 +81,13 @@ public sealed record LightWeekSettings(int Of, int Earlier, decimal Drop, decima
 /// <see cref="EnoughKcal"/> of its calorie target, and a past week has an average from <see cref="MinDays"/> counted days.
 /// </summary>
 public sealed record CardProteinSettings(decimal EnoughKcal, int MinDays);
+
+/// <summary>
+/// A cut that's steep for building muscle (<see cref="SteepCut"/>): eating <see cref="SteepShare"/> or more of the burn
+/// under it, on average over the last <see cref="Days"/> days, of which <see cref="MinDays"/> need food logged. It
+/// matters to someone who trained <see cref="Workouts"/> times or more in each of the last <see cref="Weeks"/> weeks.
+/// </summary>
+public sealed record CutSettings(decimal SteepShare, int Days, int MinDays, int Weeks, int Workouts);
 
 /// <summary>
 /// A target's calories as a share of its burn: under <see cref="CutBelow"/> is a cut, over <see cref="BulkAbove"/> a

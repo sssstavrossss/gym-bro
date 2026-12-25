@@ -114,6 +114,9 @@ public sealed record RecalculationDetails(
 /// <summary>One profile field that changed. Values are invariant text in stored units (kg, cm, g/kg, %).</summary>
 public sealed record ProfileChange(string Field, string From, string To)
 {
+    /// <summary>The rate's <see cref="Field"/>.</summary>
+    public const string Rate = "rateKgPerWeek";
+
     public static IReadOnlyList<ProfileChange> Between(Profile before, NormalizedProfile next)
     {
         var changes = new List<ProfileChange>();
@@ -130,7 +133,7 @@ public sealed record ProfileChange(string Field, string From, string To)
         Add("heightCm", Text(before.HeightCm), Text(next.HeightCm));
         Add("activity", before.Activity, next.Activity);
         Add("goal", before.Goal, next.Goal);
-        Add("rateKgPerWeek", Text(before.RateKgPerWeek ?? 0), Text(next.RateKgPerWeek ?? 0));
+        Add(Rate, Text(before.RateKgPerWeek ?? 0), Text(next.RateKgPerWeek ?? 0));
         Add("goalWeightKg", Text(before.GoalWeightKg), Text(next.GoalWeightKg));
         Add("proteinGramsPerKg", Text(before.ProteinGramsPerKg), Text(next.ProteinGramsPerKg));
         Add("fatPercent", Text(before.FatPercent), Text(next.FatPercent));
