@@ -77,7 +77,7 @@ export interface DraftWorkout {
   /** A note, and how it felt (1 easy, 5 steady, 10 hard), from Workout done or Log it. */
   notes?: string | null;
   effort?: number | null;
-  /** For a workout done outside every plan: how it was counted (lib/workoutLog.ts), and the plan an extra counts for. */
+  /** For a workout done outside every plan: how it was counted (lib/workoutLog.ts), and for which plan. */
   planLink?: "instead" | "extra" | "none" | null;
   linkPlanId?: string | null;
   /** Paused since (ISO): the clock and a running rest hold, and nothing is ticked off until it's resumed. */
@@ -542,7 +542,7 @@ export function fromSaved(saved: {
     plan: savedPlace(saved), skipped: saved.status === "skipped",
     kind: saved.kind ?? null, notes: saved.notes ?? null, effort: saved.effort ?? null,
     planLink: saved.planLink === "instead" || saved.planLink === "extra" || saved.planLink === "none" ? saved.planLink : null,
-    linkPlanId: saved.planLink === "extra" ? saved.plan?.id ?? null : null,
+    linkPlanId: saved.planLink === "extra" || saved.planLink === "instead" ? saved.plan?.id ?? null : null,
   };
 }
 

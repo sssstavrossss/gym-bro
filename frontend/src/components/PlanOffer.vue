@@ -33,7 +33,7 @@ const next = computed(() => {
   return planNext(target.value, waiting);
 });
 const counted = computed(() => (props.draft.planLink === "instead" && target.value
-  ? target.value.workouts.find((item) => item.id === props.draft.plan?.workoutId)?.name ?? null
+  ? { name: target.value.workouts.find((item) => item.id === props.draft.plan?.workoutId)?.name ?? null }
   : null));
 const after = computed(() => {
   const plan = target.value;
@@ -47,7 +47,7 @@ const badge = computed(() => (target.value ? planBadgeKind(kindOfPlan(target.val
 async function pick(value: PlanLink) {
   const plan = target.value;
   if (!plan || value === picked.value) return;
-  const as = value === "instead" ? counted.value ?? next.value?.workout.name ?? null : null;
+  const as = value === "instead" ? next.value?.workout.name ?? null : null;
   const { undo, error } = await linkDone(props.draft, value, plan.id, next.value);
   if (error) {
     toastError(error);

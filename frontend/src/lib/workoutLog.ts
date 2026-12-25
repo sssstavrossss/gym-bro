@@ -108,17 +108,18 @@ export interface Linkable {
   /** Started from a plan (or counted as its workout). */
   planWorkoutId?: string | null;
   planLink?: PlanLink | null;
-  /** The plan an extra counts for. */
+  /** The plan it was counted for. */
   planId?: string | null;
 }
 
 /**
- * The plan a workout is offered to: for one done outside every plan (or one already answered, so the answer can
- * change), the first active plan whose kind takes it and that had started by the workout's day. Null: no offer.
+ * The plan a workout is offered to: for one done outside every plan, the first active plan whose kind takes it and that
+ * had started by the workout's day. One counted for a plan is offered to that plan, so the answer can change. Null: no
+ * offer.
  */
 export function linkPlan<P extends Pick<Plan, "id" | "split" | "startDate"> & { kind?: string }>(workout: Linkable, plans: readonly P[]): P | null {
   if (workout.status === "skipped") return null;
-  if (workout.planLink === "extra" && workout.planId) return plans.find((plan) => plan.id === workout.planId) ?? null;
+  if (workout.planLink && workout.planId) return plans.find((plan) => plan.id === workout.planId) ?? null;
   if (workout.planWorkoutId && workout.planLink !== "instead") return null;
   return plans.find((plan) => LINK_KINDS[kindOfPlan(plan)].includes(workout.kind) && plan.startDate <= workout.date) ?? null;
 }
@@ -135,15 +136,16 @@ export interface LinkChoice {
 }
 
 /**
- * The offer's three choices. `next` is the plan's next workout (null when it has none to count as). `counted` is the
- * plan workout this one was counted as, so its row names it rather than the one after.
+ * The offer's three choices. `next` is the plan's next workout (null when it has none to count as). `counted` is set
+ * for one counted as a plan workout already, so its row names that one rather than the one after: null when the plan
+ * has dropped it since.
  */
-export function linkChoices(plan: Pick<Plan, "split"> & { name?: string | null; kind?: string }, next: Pick<UpNext, "workout"> | null, after: string | null, counted: string | null): LinkChoice[] {
+export function linkChoices(plan: Pick<Plan, "split"> & { name?: string | null; kind?: string }, next: Pick<UpNext, "workout"> | null, after: string | null, counted: { name: string | null } | null): LinkChoice[] {
   const name = planName(plan);
-  const as = counted ?? next?.workout.name ?? null;
+  const as = counted ? counted.name : next?.workout.name;
   const choices: LinkChoice[] = [];
-  if (as) {
-    choices.push({ value: "instead", title: `As ${as}`, line: `Counts as ${name}'s next workout.${after && !counted ? ` ${after} is next after it.` : ""}` });
+  if (counted || as) {
+    choices.push({ value: "instead", title: `As ${as ?? "one of its workouts"}`, line: `Counts as ${name}'s next workout.${after && !counted ? ` ${after} is next after it.` : ""}` });
   }
   choices.push({ value: "extra", title: "As an extra", line: `Counts in ${name}'s totals.${next && !counted ? ` ${next.workout.name} stays next.` : ""}` });
   choices.push({ value: "none", title: "Not part of a plan", line: "Just a workout. It isn't offered again." });
