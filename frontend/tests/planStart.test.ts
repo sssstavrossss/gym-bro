@@ -142,6 +142,14 @@ describe("a plan from scratch started mid-week", () => {
     expect(wrong).toEqual([]);
   });
 
+  it("lists its workouts from the one it opens with, though a race takes a turn before it", () => {
+    life.events = [event("race", "10k", "2026-12-20")];
+    const { order, first, comes } = scratchStart("cardio", [0, 3, 6], ["Run", "Ride", "Long run"].map(workout), "2026-12-19");
+    expect(said([first!])).toEqual(["2026-12-24 Ride"]);
+    expect(order.map((item) => item.name)).toEqual(["Run", "Ride", "Long run"]);
+    expect(comes.map((item) => item.name)).toEqual(["Ride", "Long run", "Run"]);
+  });
+
   it("keeps the order it has with no day to come", () => {
     life.events = [event("away", "none", MON, "2029-01-01")];
     const { order, first } = scratchStart("cardio", [3, 6], ["Run", "Long run"].map(workout), MON);

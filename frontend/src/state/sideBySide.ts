@@ -70,18 +70,20 @@ export function startingDays(made: NewPlan, today: string = todayHere()): Planne
 
 /**
  * A Cardio or Mobility plan from scratch if it started now, its `workouts` one on each of `days` (both from Monday on):
- * `order`, the turns that give each its own day, from the first day to come, and the `first` it trains on. None when
- * no day comes.
+ * `order`, the turns that give each its own day, from the first day to come, and the `first` it trains on, none when no
+ * day comes. `comes` is the workouts from that first one on, as a race before it takes a turn too.
  */
 export function scratchStart<T extends EditedWorkout>(
   kind: ScratchKind, days: readonly number[], workouts: readonly T[], today: string = todayHere(),
-): { order: T[]; first: PlannedDay | null } {
+): { order: T[]; first: PlannedDay | null; comes: T[] } {
   const opens = (list: readonly T[]) => startingDays({ kind, weekdays: days, workouts: list }, today).find((day) => !day.out) ?? null;
   const day = opens(workouts);
   // The day it opens on has its own workout, after the turns races before it take. Below 0 counts from the end.
   const at = day ? (days.indexOf(weekdayOf(day.date)) - day.position) % workouts.length : 0;
   const order = [...workouts.slice(at), ...workouts.slice(0, at)];
-  return { order, first: opens(order) };
+  const first = opens(order);
+  const lead = first ? order.findIndex(({ id }) => id === first.workout.id) : 0;
+  return { order, first, comes: [...order.slice(lead), ...order.slice(0, lead)] };
 }
 
 /** Every race's days (lib/race.ts), from the life events. */

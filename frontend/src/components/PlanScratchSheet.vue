@@ -231,7 +231,7 @@ async function end() {
 
       <div class="well col g4" data-scratch-summary>
         <span class="t-bodys">{{ shownName }} · {{ days.length }} {{ days.length === 1 ? "day" : "days" }}</span>
-        <span class="t-capn c2">{{ missing || (starts?.order ?? rows.map((row) => row.item)).map((item) => item.name.trim()).join(" → ") }}</span>
+        <span class="t-capn c2">{{ missing || (starts?.comes ?? rows.map((row) => row.item)).map((item) => item.name.trim()).join(" → ") }}</span>
         <span class="t-capn c2">No blocks or lighter weeks: Up next counts the week ("1 of {{ days.length }} this week").</span>
       </div>
 
