@@ -125,6 +125,23 @@ describe("a plan from scratch started mid-week", () => {
     expect(said(comingDays(start("cardio", [3, 6], order, "2026-12-18"), "2026-12-18", 2))).toEqual(["2026-12-24 Run", "2026-12-27 Long run"]);
   });
 
+  it("opens with that day's own workout, whatever days it has and whenever a race comes", () => {
+    const wrong: string[] = [];
+    for (let set = 1; set < 128; set++) {
+      const days = week.map((_, day) => day).filter((day) => set & (1 << day));
+      const workouts = days.map((day) => workout(`Day ${day}`));
+      for (const today of week) {
+        for (const race of week.map((_, at) => addDays(today, at))) {
+          life.events = [event("race", "10k", race)];
+          const { order, first } = scratchStart("cardio", days, workouts, today);
+          if (first!.workout.name !== `Day ${weekdayOf(first!.date)}`) wrong.push(`${days} from ${today}, race ${race}: ${said([first!])}`);
+          if (set % 16 === 5) expect(said(comingDays(start("cardio", days, order, today), today, 1))).toEqual(said([first!]));
+        }
+      }
+    }
+    expect(wrong).toEqual([]);
+  });
+
   it("keeps the order it has with no day to come", () => {
     life.events = [event("away", "none", MON, "2029-01-01")];
     const { order, first } = scratchStart("cardio", [3, 6], ["Run", "Long run"].map(workout), MON);
