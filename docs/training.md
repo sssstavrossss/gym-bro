@@ -593,6 +593,7 @@ A cut can be too big to build muscle on, however good the training and the prote
 - **Only while training.** `trains` is `workouts` (2) or more in each of the last `weeks` (3) whole weeks. A short week with time away, Not 100% or a race in it is left out, but not all of them. Without it the size is still shown and nothing is called steep.
 - **A limit.** A day under half its target is read as not logged, so someone who really eats that little some days is under more than it says.
 - **Kept.** "Keep it" and "Leave it be" store the day and the rate on the profile (`cut_kept_on`, `cut_kept_rate_kg`), and hold for this cut until a faster rate is saved.
+- **A rate change** (`saveRate` in `state/profile.ts`) sends the whole profile as last saved with only the rate changed, and takes turns with the profile's own save, so neither puts the other back. Undo saves the old rate again only while the new one is still in force; the target is worked out at today's weight, as on Profile.
 
 ### The screens
 

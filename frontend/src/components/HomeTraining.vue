@@ -45,7 +45,7 @@ import {
 import { useChartHold } from "../lib/useChartHold";
 import { useChartWindow } from "../lib/useChartWindow";
 import { usePlanStrip } from "../lib/usePlanStrip";
-import { behindMuscles, keepNumbers } from "../state/behind";
+import { behindMuscles, keepNumbers, numbersVersion } from "../state/behind";
 import { cardPages, pageOrder } from "../state/cardPages";
 import { connection } from "../state/connection";
 import { diet as dietNow } from "../state/cut";
@@ -145,14 +145,14 @@ let requestId = 0;
 /** `quiet` keeps an error to itself, for a reload the person didn't ask of this card: the numbers it has stay. */
 async function load(quiet = false) {
   const id = ++requestId;
-  const { changes } = workoutHistory;
+  const version = numbersVersion();
   failed.value = false;
   try {
     // Everything: a count range (and the gaps folded out of it) can reach back more than a year.
     const next = await getTrainingNumbers("all");
     if (id !== requestId) return;
     data.value = next;
-    keepNumbers(next, changes);
+    keepNumbers(next, version);
     had.value = next.earliest != null;
     write(hasKey, had.value ? "1" : null);
   } catch (error) {

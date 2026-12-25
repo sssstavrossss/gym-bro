@@ -15,40 +15,42 @@ import { workoutHistory } from "./workout";
  * read this one copy, so they always agree.
  */
 const numbers = shallowRef<TrainingNumbersResponse | null>(null);
-/** `workoutHistory.changes` when the answer was asked for. */
+/** `numbersVersion()` when the answer was asked for. */
 let asOf = 0;
-let loading: { changes: number; done: Promise<void> } | null = null;
-let asks = 0;
+let refreshes = 0;
+let loading: { version: number; done: Promise<void> } | null = null;
 
 /** The one copy of the training numbers, for what else is read from them (state/plateau.ts). */
 export const trainingNumbers = computed(() => numbers.value);
 
+/** Goes up with everything that moves the numbers: read before asking for them, it says which of two answers is newer. */
+export const numbersVersion = () => workoutHistory.changes + refreshes;
+
 /** Keeps an answer, unless one asked for later is here. Home's card hands over its own, so the rings need no load of theirs. */
-export function keepNumbers(answer: TrainingNumbersResponse, changes: number): void {
-  if (changes < asOf) return;
+export function keepNumbers(answer: TrainingNumbersResponse, version: number): void {
+  if (version < asOf) return;
   numbers.value = answer;
-  asOf = changes;
+  asOf = version;
 }
 
-/** No answer yet, or a workout has changed since it was asked for. */
-export const numbersStale = () => !numbers.value || asOf !== workoutHistory.changes;
+/** No answer yet, or something has moved them since it was asked for. */
+export const numbersStale = () => !numbers.value || asOf !== numbersVersion();
 
 /** Asks for the numbers, or joins the ask already on the way. Kept offline, like Home's card; a failure says nothing. */
 export function loadNumbers(): Promise<void> {
-  const changes = workoutHistory.changes;
-  if (loading?.changes === changes) return loading.done;
-  const ask = ++asks;
+  const version = numbersVersion();
+  if (loading?.version === version) return loading.done;
   const done = getTrainingNumbers("all")
-    .then((answer) => { if (ask === asks) keepNumbers(answer, changes); })
+    .then((answer) => keepNumbers(answer, version))
     .catch(() => undefined)
     .finally(() => { if (loading?.done === done) loading = null; });
-  loading = { changes, done };
+  loading = { version, done };
   return done;
 }
 
 /** Asks again after something other than a workout moved them: the rate, the burn or an answer about the cut. */
 export function refreshNumbers(): Promise<void> {
-  loading = null;
+  refreshes++;
   return loadNumbers();
 }
 

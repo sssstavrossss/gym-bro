@@ -57,6 +57,13 @@ describe("your cut", () => {
     expect(it.lines[1].tag).toBe("290 short");
   });
 
+  it("says how far under a steep target you eat as well", () => {
+    expect(lineOf(cutOf({ eaten: { kcal: 1700, protein: 164 }, under: under(980, 110) }), "Eaten")!.tag).toBe("");
+    const it = words(cutOf({ eaten: { kcal: 1600, protein: 164 }, under: under(1080, 110) }));
+    expect(it).toMatchObject({ fix: "rate", short: 0 });
+    expect(it.lines[1].tag).toBe("260 short");
+  });
+
   it("offers only to leave it when there's no slower rate", () => {
     expect(words(cutOf({ rateKg: 0.25, target: { ...RATES.fast, rateKg: 0.25 }, slower: [] })).fix).toBe("leave");
   });
