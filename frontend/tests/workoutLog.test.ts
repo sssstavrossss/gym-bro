@@ -112,7 +112,7 @@ describe("counting a free workout for a plan", () => {
     expect(linkPlan({ kind: "strength", date: "2026-12-12", status: "skipped" }, plans)).toBeNull();
     // From a plan already: nothing to offer, unless it was counted as the plan's workout (to change the answer).
     expect(linkPlan({ kind: "strength", date: "2026-12-12", planWorkoutId: "x" }, plans)).toBeNull();
-    expect(linkPlan({ kind: "strength", date: "2026-12-12", planWorkoutId: "x", planLink: "instead" }, plans)?.id).toBe("gym");
+    expect(linkPlan({ kind: "strength", date: "2026-12-12", planWorkoutId: "x", planLink: "instead", planId: "gym" }, plans)?.id).toBe("gym");
     expect(linkPlan({ kind: "cardio", date: "2026-12-12", planLink: "extra", planId: "hyrox" }, plans)?.id).toBe("hyrox");
   });
 
@@ -122,6 +122,13 @@ describe("counting a free workout for a plan", () => {
     expect(linkPlan(counted, [run, hyrox])?.id).toBe("hyrox");
     // Its plan has ended: nothing to change it to.
     expect(linkPlan(counted, [run])).toBeNull();
+  });
+
+  it("offers no other plan to one counted for a plan that was deleted", () => {
+    expect(linkPlan({ kind: "strength", date: "2026-12-12", planWorkoutId: "x", planLink: "instead", planId: null }, plans)).toBeNull();
+    expect(linkPlan({ kind: "strength", date: "2026-12-12", planLink: "extra", planId: null }, plans)).toBeNull();
+    // Kept out of plans: it can still be counted for one.
+    expect(linkPlan({ kind: "strength", date: "2026-12-12", planLink: "none", planId: null }, plans)?.id).toBe("gym");
   });
 
   it("asks only while unanswered", () => {
@@ -147,7 +154,7 @@ describe("counting a free workout for a plan", () => {
   it("names no workout for one counted as a workout the plan has dropped since", () => {
     const next = { workout: { name: "Lower A" } as PlanWorkout };
     expect(linkChoices(gym, next, "Upper B", { name: null }).map((item) => [item.value, item.title, item.line])).toEqual([
-      ["instead", "As one of its workouts", "Counts as Upper / Lower's next workout."],
+      ["instead", "As one of its workouts", "Upper / Lower has dropped that workout since."],
       ["extra", "As an extra", "Counts in Upper / Lower's totals."],
       ["none", "Not part of a plan", "Just a workout. It isn't offered again."],
     ]);
