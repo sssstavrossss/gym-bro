@@ -537,4 +537,61 @@ public sealed class PeriodReviewEndpointTests(ApiFactory factory)
             [("Long run", longDone, longPlanned), ("Run", runDone, runPlanned)],
             review.GetProperty("workouts").EnumerateArray().Select(item => (item.GetProperty("name").GetString()!, item.GetProperty("done").GetInt32(), item.GetProperty("planned").GetInt32())));
     }
+
+    [Theory]
+    // The week after: a day more with a new workout on it, a day fewer with Run off the plan, and Run swapped for a longer one.
+    [InlineData(43, new[] { 1, 3, 5 }, "Run,Hills,Long run")]
+    [InlineData(43, new[] { 5 }, "Long run")]
+    [InlineData(43, new[] { 1, 5 }, "Tempo,Long run")]
+    // The Saturday they ended on, straight from the review.
+    [InlineData(40, new[] { 5 }, "Long run")]
+    [InlineData(40, new[] { 1, 5, 6 }, "Run,Long run,Hills")]
+    public async Task Six_weeks_already_over_keep_the_plan_they_had(int changedOn, int[] days, string names)
+    {
+        factory.Clock.UtcNow = new DateTimeOffset(Monday.ToDateTime(new TimeOnly(8, 0)), TimeSpan.Zero);
+        var client = factory.AsUser(TestData.NewUser("period-kept"));
+        var ids = new Dictionary<string, Guid>();
+        async Task<Guid> Save(Guid? planId, int[] weekdays, string[] workouts)
+        {
+            var response = await client.PutAsJsonAsync("/api/plan", new
+            {
+                planId,
+                kind = "cardio",
+                weekdays,
+                log = "session",
+                workouts = workouts.Select(name => new { id = ids.TryGetValue(name, out var id) ? id : (Guid?)null, name, minutes = name == "Run" ? 30 : 60 }),
+                add = planId is null,
+                timeZone = "UTC",
+            });
+            Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync());
+            var plan = await response.Content.ReadFromJsonAsync<JsonElement>();
+            foreach (var workout in plan.GetProperty("workouts").EnumerateArray())
+            {
+                ids[workout.GetProperty("name").GetString()!] = workout.GetProperty("id").GetGuid();
+            }
+
+            return plan.GetProperty("id").GetGuid();
+        }
+
+        // Run on Tuesdays and Long run on Saturdays, all twelve done.
+        var id = await Save(null, [1, 5], ["Run", "Long run"]);
+        for (var position = 0; position < 12; position++)
+        {
+            var date = Monday.AddDays(position / 2 * 7 + (position % 2 == 0 ? 1 : 5));
+            factory.Clock.UtcNow = new DateTimeOffset(date.ToDateTime(new TimeOnly(19, 0)), TimeSpan.Zero);
+            var saved = await client.PutAsJsonAsync(
+                $"/api/workouts/{Guid.NewGuid()}",
+                new { date, timeZone = "UTC", status = "done", planWorkoutId = ids[position % 2 == 0 ? "Run" : "Long run"], sequencePosition = position });
+            Assert.True(saved.IsSuccessStatusCode, await saved.Content.ReadAsStringAsync());
+        }
+
+        factory.Clock.UtcNow = new DateTimeOffset(Monday.AddDays(changedOn).ToDateTime(new TimeOnly(20, 0)), TimeSpan.Zero);
+        var before = await client.GetStringAsync($"/api/plans/{id}/blocks/1/review");
+        var review = JsonDocument.Parse(before).RootElement;
+        Assert.Equal((12, 12, 90, PeriodVerdicts.Kept), (review.GetProperty("done").GetInt32(), review.GetProperty("planned").GetInt32(), review.GetProperty("planMinutes").GetInt32(), review.GetProperty("verdict").GetString()));
+
+        await Save(id, days, names.Split(','));
+
+        Assert.Equal(before, await client.GetStringAsync($"/api/plans/{id}/blocks/1/review"));
+    }
 }
