@@ -201,6 +201,20 @@ public sealed class PlanWeeksTests
     }
 
     [Fact]
+    public void A_swap_from_before_an_edit_counts_as_it_did_then()
+    {
+        // A and C swapped, both done, then C and D dropped: A is next, then B and A again.
+        PlanWorkout[] workouts = [Workout("A", 55, Lift("a", 12)), Workout("B", 55, Lift("b")), Workout("C", 55, Lift("c")), Workout("D", 55, Lift("d"))];
+        var four = Content([0, 2, 4], workouts);
+        var two = Content([0, 2, 4], [.. workouts.Take(2)]) with { TurnOrder = [workouts[2].Id, workouts[3].Id, workouts[0].Id, workouts[1].Id] };
+        var plan = GymPlan(Monday.AddDays(-7)) with { Current = two, Versions = [new(1, Monday.AddDays(-7), four), new(2, Monday, two)] };
+        PlanWeekSession Was(int place, int workout, int turn) =>
+            new(plan.Id, Monday.AddDays(-7 + 2 * place), WorkoutStatuses.Done, null, workouts[workout].Id, place, 1, 1, 1, 3, 3300, TurnId: turn == workout ? null : workouts[turn].Id);
+
+        Assert.Equal(27, PlanWeeks.Line(plan, Monday, [Was(0, 2, 0), Was(1, 1, 1), Was(2, 0, 2)], Monday, Numbers)!.Planned);
+    }
+
+    [Fact]
     public void Weeks_list_the_main_plan_first_then_by_kind()
     {
         var mobility = new PlanWeekPlan(Guid.NewGuid(), PlanKinds.Mobility, false, Monday, null, Content([0, 2, 4], [Workout("Hips", 15)], PlanLogs.Session, split: Splits.Custom));
