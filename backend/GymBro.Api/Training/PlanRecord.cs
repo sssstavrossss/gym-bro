@@ -613,10 +613,14 @@ public static class PlanRecord
             var at = BlockAt(position, current
                 ? new BlockCount(plan.Weekdays.Length, plan.BlockWeeks, plan.LighterPlaces, plan.BlocksBefore, plan.PastDays)
                 : BlockCount.Of(version.Content!, await LighterInAsync(db, session.UserId, plan.Id, contents, version.Content!, cancellationToken)));
+            // Its sequence ended with the next version's: a block past the last one that had begun was never one of the
+            // plan's, and its number is another block's now.
+            var lastOf = current ? 0 : contents.FindIndex(row => PlanTurns.OrderOf(row.Content).Contains(workoutId));
+            var counted = lastOf == 0 || at.Block <= contents[lastOf - 1].Content.BlocksBefore;
             session.PlanId = plan.Id;
             session.PlanVersion = version.Content is null ? null : version.Number;
-            session.PlanBlock = at.Block;
-            session.PlanWeek = at.Week;
+            session.PlanBlock = counted ? at.Block : null;
+            session.PlanWeek = counted ? at.Week : null;
             return;
         }
 

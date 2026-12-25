@@ -117,7 +117,7 @@ describe("counting a free workout for a plan", () => {
   });
 
   it("offers a counted workout to the plan it was counted for, not the first that takes its kind", () => {
-    const run = { ...hyrox, id: "run", split: "cardio", kind: "cardio" } as Plan;
+    const run: Plan = { ...hyrox, id: "run", kind: "cardio" };
     const counted = { kind: "cardio", date: "2026-12-12", planWorkoutId: "x", planLink: "instead", planId: "hyrox" } as const;
     expect(linkPlan(counted, [run, hyrox])?.id).toBe("hyrox");
     // Its plan has ended: nothing to change it to.

@@ -384,7 +384,7 @@ export async function linkDone(
   const counted = draft.planLink === "instead" ? draft.plan : null;
   const change: Parameters<typeof changeDone>[1] =
     link === "instead" && next
-      ? { planLink: "instead", linkPlanId: null, plan: counted ?? placeOf(next), name: draft.name ?? next.workout.name }
+      ? { planLink: "instead", linkPlanId: planId, plan: counted ?? placeOf(next), name: draft.name ?? next.workout.name }
       : { planLink: link === "instead" ? null : link, linkPlanId: link === "extra" ? planId : null, plan: null };
   return { undo, error: await changeDone(draft, change) };
 }

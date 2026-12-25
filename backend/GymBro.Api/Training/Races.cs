@@ -162,7 +162,7 @@ public static class Races
         var plans = await db.TrainingPlans.Active()
             .Where(row => row.UserId == session.UserId && (row.Kind == PlanKinds.Gym || row.Kind == PlanKinds.Hybrid) && row.LighterWeek)
             .ToListAsync(cancellationToken);
-        var plan = plans.FirstOrDefault(row => PlanWorkouts.Parse(row.Workouts).Any(item => item.Id == workoutId));
+        var plan = plans.FirstOrDefault(row => PlanTurns.OrderOf(row).Contains(workoutId));
         if (plan is null)
         {
             return;
