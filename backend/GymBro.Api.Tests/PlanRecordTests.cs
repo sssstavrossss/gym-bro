@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using GymBro.Api.Data;
 using GymBro.Api.Data.Migrations;
 using GymBro.Api.Training;
@@ -777,6 +778,55 @@ public sealed class PlanRecordEndpointTests(ApiFactory factory)
 
         Assert.Equal([(2, 1)], await Places(client, Ids(again), 0, 1));
         Assert.Equal([(1, 24), (2, 1)], await BlocksDone(client, planId));
+    }
+
+    [Fact]
+    public async Task Undoing_Start_the_block_again_gives_the_workouts_sent_late_since_their_blocks()
+    {
+        factory.Clock.UtcNow = Start;
+        var client = factory.AsUser(TestData.NewUser("plan-record-late-undone"));
+        var made = await Saved(client, DaysAWeek(4));
+        var (planId, before) = (made.GetProperty("id").GetGuid(), Ids(made));
+        factory.Clock.UtcNow = Start.AddDays(60);
+        await Places(client, before, 0, 23);
+        Assert.Equal(HttpStatusCode.OK, (await client.PutAsJsonAsync("/api/plan/return", new { choice = "again" })).StatusCode);
+        Assert.Equal((1, 6), await Late(client, before, 23));
+        var late = Guid.NewGuid();
+        Assert.Equal(JsonValueKind.Null, (await Done(client, Today.AddDays(24), before[0], 24, late)).GetProperty("plan").GetProperty("block").ValueKind);
+        Assert.Null(await Late(client, before, 25));
+
+        Assert.Equal(HttpStatusCode.OK, (await client.DeleteAsync("/api/plan/return")).StatusCode);
+
+        Assert.Equal((2, 1), Stamp(await client.GetFromJsonAsync<JsonElement>($"/api/workouts/{late}")));
+        Assert.Equal([(1, 24), (2, 2)], await BlocksDone(client, planId));
+    }
+
+    [Fact]
+    public async Task A_workout_dropped_before_versions_kept_the_order_is_still_in_its_block()
+    {
+        factory.Clock.UtcNow = Start;
+        var client = factory.AsUser(TestData.NewUser("plan-record-late-no-order"));
+        var made = await Saved(client, DaysAWeek(4, split: "custom"));
+        var ids = Ids(made);
+        factory.Clock.UtcNow = Start.AddDays(60);
+        await Places(client, ids, 0, 15);
+        await Saved(client, DaysAWeek(3, split: "custom"));
+        await Saved(client, DaysAWeek(2, split: "custom"));
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var planId = made.GetProperty("id").GetGuid();
+            foreach (var version in await db.TrainingPlanVersions.Where(row => row.PlanId == planId).ToListAsync())
+            {
+                var content = JsonNode.Parse(version.Content!)!.AsObject();
+                content.Remove("turnOrder");
+                version.Content = content.ToJsonString();
+            }
+
+            Assert.Equal(3, await db.SaveChangesAsync());
+        }
+
+        Assert.Equal((1, 4), await Late(client, ids, 15));
     }
 
     [Theory]
