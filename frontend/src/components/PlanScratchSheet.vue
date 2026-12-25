@@ -89,7 +89,7 @@ watch(open, (shown) => {
   items.value = scratchWorkouts(kind.value, days.value).map((item) => newItem(item.name, item.minutes));
 });
 
-/** A day on adds a workout; off takes that day's away. The others keep their days. A plan needs a day, so the last one stays on. */
+/** A day on adds a workout where the others keep their days; off takes that day's away. A plan needs a day, so the last one stays on. */
 function toggleDay(day: number) {
   if (days.value.includes(day)) {
     if (days.value.length === 1) return;
