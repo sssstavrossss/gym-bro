@@ -6,6 +6,7 @@ import Icon from "./Icon.vue";
 import NumberField from "./NumberField.vue";
 import Segmented from "./Segmented.vue";
 import TrainBadge from "./TrainBadge.vue";
+import { todayInZone } from "../lib/dates";
 import {
   besidePlans,
   kindName,
@@ -18,11 +19,13 @@ import {
   scratchTotal,
   scratchWorkouts,
   sharedDaysNote,
+  startsLine,
   WEEKDAYS,
 } from "../lib/plan";
 import { addInTurn, nameLoad, takeOff, type PlanWeek } from "../lib/sideBySide";
 import { endPlan, plan, planById, saveScratchPlan } from "../state/plan";
-import { daysCheck, editedWeek } from "../state/sideBySide";
+import { deviceTimeZone } from "../state/profile";
+import { daysCheck, editedWeek, scratchStart } from "../state/sideBySide";
 import { closePlanChild, closeSheet, toast, toastError, ui } from "../ui";
 
 // A Cardio or Mobility plan from scratch (docs/training.md → Cardio and Mobility plans): a name, the days, one workout
@@ -53,13 +56,18 @@ const daysLine = computed(() => sharedDaysNote(days.value, beside.value));
 const drafted = (list: readonly Item[]) => list.map(({ id, gone, name, minutes }) => ({
   id, gone, name, minutes: Number(minutes), exercises: [], load: target.value?.loads?.[id]?.load ?? (kind.value === "cardio" ? nameLoad(name) : "none"),
 }));
-/** The week as Train has it: a running plan's by whose turn it is, a new plan's from its first workout on its first day. */
+/** The week as Train has it: a running plan's by whose turn it is, a new plan's one workout on each day (`starts`). */
 function weekOf(on: number[], list: readonly Item[]): { week: PlanWeek; next: string | null } {
   const workouts = drafted(list);
   return (target.value && editedWeek(target.value.id, kind.value, on, workouts))
     ?? { week: on.map((day, at) => ({ day, workout: workouts[at] })), next: null };
 }
 const week = computed(() => weekOf(days.value, items.value));
+/** A new plan's workouts in the order it takes them, and the first: each keeps its day, from the first day to come. */
+const startsNow = () => scratchStart(kind.value, days.value, drafted(items.value));
+const starts = computed(() => (editing.value ? null : startsNow()));
+const orderNote = computed(() =>
+  starts.value ? startsLine(starts.value.first, todayInZone(deviceTimeZone())) : "On the days Train has them now. A missed day moves them all on.");
 const rows = computed(() => week.value.week.map(({ day, workout }) => ({ day, item: kept.value.find((item) => item.id === workout.id)! })));
 /** Edit plan of a Cardio plan, beside other plans: what these days clash with. A new workout reads by its name. */
 const daysClash = computed(() =>
@@ -131,12 +139,13 @@ async function save() {
   if (missing.value || plan.saving) return;
   const wasEditing = editing.value;
   const over = replacing.value ? planName(replacing.value) : null;
+  const order = wasEditing ? items.value : startsNow().order.map(({ id }) => items.value.find((item) => item.id === id)!);
   const error = await saveScratchPlan({
     kind: kind.value,
     name: name.value.trim(),
     log: log.value,
     weekdays: [...days.value],
-    workouts: items.value.map((item) => (item.gone ? { id: item.id, gone: true } : { id: item.added ? null : item.id, name: item.name.trim(), minutes: minutesOf(item) })),
+    workouts: order.map((item) => (item.gone ? { id: item.id, gone: true } : { id: item.added ? null : item.id, name: item.name.trim(), minutes: minutesOf(item) })),
   }, target.value?.id ?? null);
   if (error) {
     toastError(error);
@@ -198,7 +207,7 @@ async function end() {
         <ol class="col wlist">
           <li v-for="{ day, item } in rows" :key="item.id" class="card inset wcard" :data-scratch-workout="WEEKDAYS[day].slice(0, 3)">
             <div class="row wrow">
-              <span class="col wday"><span class="t-label c3">{{ WEEKDAYS[day].slice(0, 3) }}</span><span v-if="item.id === week.next" class="t-capn wnext" data-scratch-next>Next</span></span>
+              <span class="col wday"><span class="t-label c3">{{ WEEKDAYS[day].slice(0, 3) }}</span><span v-if="item.id === week.next" class="t-capn wnext" data-scratch-next>Next</span><span v-else-if="item.id === starts?.first?.workout.id" class="t-capn wnext" data-scratch-first>First</span></span>
               <input v-model="item.name" class="t-body grow wname" type="text" maxlength="30" autocomplete="off" :aria-label="`${WEEKDAYS[day]}'s workout`" data-no-autofocus data-scratch-workout-name />
               <span class="field t-body mfield"><NumberField v-model="item.minutes" class="bare grow t-body" dial="session.minutes" :label="`${item.name || 'Workout'}, usual time in minutes`" :min="5" :max="600" data-no-autofocus /><span class="c2">min</span></span>
             </div>
@@ -211,7 +220,7 @@ async function end() {
             </div>
           </li>
         </ol>
-        <span class="t-capn c3">{{ editing ? "On the days Train has them now. A missed day moves them all on." : "Then on in this order, week after week. Change them any time in the plan." }}</span>
+        <span class="t-capn c3 note2" data-scratch-starts>{{ orderNote }}</span>
       </section>
 
       <section class="col g8">
@@ -222,7 +231,7 @@ async function end() {
 
       <div class="well col g4" data-scratch-summary>
         <span class="t-bodys">{{ shownName }} · {{ days.length }} {{ days.length === 1 ? "day" : "days" }}</span>
-        <span class="t-capn c2">{{ missing || rows.map((row) => row.item.name.trim()).join(" → ") }}</span>
+        <span class="t-capn c2">{{ missing || (starts?.order ?? rows.map((row) => row.item)).map((item) => item.name.trim()).join(" → ") }}</span>
         <span class="t-capn c2">No blocks or lighter weeks: Up next counts the week ("1 of {{ days.length }} this week").</span>
       </div>
 

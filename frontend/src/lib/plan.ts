@@ -927,14 +927,24 @@ export function dayLabel(date: string, today: string): string {
   return DAY_FORMAT.format(parse(date));
 }
 
-// A new plan before it starts (README → The plan on Train): its week, each workout's days and what to expect.
+/** `dayLabel` inside a line: "today", "tomorrow", "Mon 30 Nov". */
+export function dayWords(date: string, today: string): string {
+  return diffDays(date, today) < 2 ? dayLabel(date, today).toLowerCase() : dayLabel(date, today);
+}
 
-/** The days each workout falls on in a week: the training days in order take the workouts in turn. */
-export function workoutDays(weekdays: readonly number[], count: number): number[][] {
-  const days: number[][] = Array.from({ length: count }, () => []);
-  if (!count) return days;
-  [...weekdays].sort((a, b) => a - b).forEach((day, at) => days[at % count].push(day));
-  return days;
+// A new plan before it starts (README → The plan on Train): its week, each workout's days and what to expect. The
+// days are Train's own (state/sideBySide.ts `startingDays`).
+
+/**
+ * When a Cardio or Mobility plan from scratch starts, and with what: "Starts on Sunday with Long run, then on in this
+ * order, week after week." A day a week or more away has its date, and a workout with no name yet is left out.
+ */
+export function startsLine(first: Pick<PlannedDay, "date" | "workout"> | null, today: string): string {
+  if (!first) return "Then on in this order, week after week.";
+  const wait = diffDays(first.date, today);
+  const when = wait < 2 ? dayWords(first.date, today) : `on ${wait < 7 ? WEEKDAYS[weekdayOf(first.date)] : dayLabel(first.date, today)}`;
+  const name = first.workout.name.trim();
+  return `Starts ${when}${name ? ` with ${name}` : ""}, then on in this order, week after week.`;
 }
 
 /** "Mon, Thu" */
