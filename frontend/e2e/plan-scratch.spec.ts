@@ -85,6 +85,15 @@ test("a Cardio plan from scratch runs beside the gym plan, Up next counts its we
   await expect(sheet.locator("[data-scratch-summary]")).toContainText("Give each workout a name.");
   await first.locator("[data-scratch-workout-name]").fill("Easy run");
   await sheet.locator("[data-scratch-name]").fill("Half marathon");
+  // It starts on the first of its days to come, with that day's workout: said under its day and under the list (#503).
+  const { weekday } = await now(page);
+  const opens = weekday > 3 ? { day: "Sun", name: "Long run", wait: 6 - weekday } : { day: "Thu", name: "Easy run", wait: 3 - weekday };
+  await expect(sheet.locator("[data-scratch-first]")).toHaveText("First");
+  await expect(sheet.locator("[data-scratch-workout]").filter({ hasText: "First" })).toHaveAttribute("data-scratch-workout", opens.day);
+  const when = ["today", "tomorrow"][opens.wait] ?? (opens.day === "Sun" ? "on Sunday" : "on Thursday");
+  await expect(sheet.locator("[data-scratch-starts]")).toHaveText(`Starts ${when} with ${opens.name}, then on in this order, week after week.`);
+  const days = await listed(sheet);
+  expect(days).toEqual(["Thu Easy run", "Sun Long run"]);
   await sheet.locator("[data-scratch-save]").click();
   await expect(sheet).toBeHidden();
   await expect(page.getByText("Plan made", { exact: true })).toBeVisible();
@@ -92,11 +101,12 @@ test("a Cardio plan from scratch runs beside the gym plan, Up next counts its we
   let saved = await (await page.request.get("/api/plan", { headers: headers(oid) })).json();
   expect(saved.plans).toHaveLength(2);
   const cardio = saved.plans[1];
-  expect([cardio.kind, cardio.name, cardio.log, cardio.workouts.map((item: { name: string }) => item.name)]).toEqual(["cardio", "Half marathon", "session", ["Easy run", "Long run"]]);
+  const names = opens.name === "Long run" ? ["Long run", "Easy run"] : ["Easy run", "Long run"];
+  expect([cardio.kind, cardio.name, cardio.log, cardio.workouts.map((item: { name: string }) => item.name)]).toEqual(["cardio", "Half marathon", "session", names]);
 
   // Your plans: its week and what's next, no blocks. Up next: its week by the calendar and Log it.
   await expect(card.locator('[data-plan-open="Half marathon"]')).toContainText("Cardio · 2 days · ~60 min");
-  await expect(card.locator('[data-plan-open="Half marathon"] [data-plan-where]')).toHaveText("Week 1 · Easy run next");
+  await expect(card.locator('[data-plan-open="Half marathon"] [data-plan-where]')).toHaveText(`Week 1 · ${opens.name} next`);
   const row = page.locator('[data-up-next] [data-up-next-plan="Half marathon"]');
   await expect(row).toContainText("Half marathon · Week 1");
   await expect(row.locator("[data-up-next-log]")).toBeVisible();
@@ -108,21 +118,16 @@ test("a Cardio plan from scratch runs beside the gym plan, Up next counts its we
   await view.locator("[data-plan-edit]").click();
   const edit = page.getByRole("dialog", { name: "Edit plan" });
   await settled(edit);
-  // Easy run is next, on the first of the plan's days to come: between the two days, that's the second one.
-  const { weekday } = await now(page);
-  const between = weekday > cardio.weekdays[0] && weekday <= cardio.weekdays[1];
-  const names = between ? ["Long run", "Easy run"] : ["Easy run", "Long run"];
-  await expect.poll(() => listed(edit)).toEqual(names.map((item, at) => `${"Mon Tue Wed Thu Fri Sat Sun".split(" ")[cardio.weekdays[at]]} ${item}`));
+  // Each workout is on the day the setup gave it, and the first one there is next.
+  await expect.poll(() => listed(edit)).toEqual(days);
+  await expect(edit.locator("[data-scratch-workout]").filter({ hasText: "Next" })).toHaveAttribute("data-scratch-workout", opens.day);
   await expect(edit.locator("[data-scratch-save]")).toHaveText("Save plan");
   await expect(edit.locator("[data-scratch-end]")).toBeVisible();
-  await edit.locator("[data-scratch-workout]").nth(names.indexOf("Long run")).locator("[data-scratch-workout-name]").fill("Tempo");
+  await edit.locator('[data-scratch-workout="Sun"]').locator("[data-scratch-workout-name]").fill("Tempo");
   await edit.locator("[data-scratch-save]").click();
   await expect(page.getByText("Plan saved", { exact: true })).toBeVisible();
   saved = await (await page.request.get("/api/plan", { headers: headers(oid) })).json();
-  expect(saved.plans[1].workouts.map((item: { id: string; name: string }) => [item.id, item.name])).toEqual([
-    [cardio.workouts[0].id, "Easy run"],
-    [cardio.workouts[1].id, "Tempo"],
-  ]);
+  expect(saved.plans[1].workouts.map((item: { id: string; name: string }) => [item.id, item.name])).toEqual(names.map((item, at) => [cardio.workouts[at].id, item === "Long run" ? "Tempo" : item]));
 });
 
 test("a Mobility plan on Every set starts each workout with holds for the whole body", async ({ page }) => {

@@ -52,7 +52,12 @@ test("Explore → Plans: written plans, then the splits built from your answers,
   const kind = page.getByRole("dialog", { name: "Upper / Lower" });
   await expect(kind.locator("[data-plan-new-workout]")).toHaveText([/^Upper A/, /^Lower A/, /^Upper B/, /^Lower B/]);
   await expect(kind.locator('[data-plan-week] [data-state="planned"]')).toHaveCount(4);
-  await expect(kind.locator('[data-plan-new-workout="Upper A"]')).toContainText("Mon");
+  // Upper A comes first, on the first of them to come (#503).
+  const weekday = await page.evaluate(() => (new Date().getDay() + 6) % 7);
+  const opens = [0, 1, 3, 4].find((day) => day >= weekday) ?? 0;
+  const day = "Monday Tuesday Wednesday Thursday Friday".split(" ")[opens];
+  await expect(kind.locator('[data-plan-new-workout="Upper A"] [data-plan-new-days]')).toHaveText(new RegExp(`^${day.slice(0, 3)} · First, `));
+  await expect(kind.locator("[data-plan-week] li").nth(opens)).toContainText(`${day}, Upper A`);
 
   // Back to the list, and on to Hyrox.
   await kind.getByRole("button", { name: "Back to Plans" }).click();
