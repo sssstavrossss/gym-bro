@@ -215,7 +215,7 @@ test("Edit plan has each workout on the day Train has it, once a missed day has 
   await expect.poll(() => listed(edit)).toEqual(["Mon Intervals", "Sat Easy run"]);
 });
 
-test("a day moved in Edit plan leaves the other workouts on theirs, when the workout done last goes with it", async ({ page }) => {
+for (const saves of [1, 2]) test(`a day moved in ${saves === 1 ? "one save" : "two saves"} of Edit plan leaves the other workouts on theirs, when the workout done last goes with it`, async ({ page }) => {
   const oid = await setup(page);
   const when = await now(page);
   const WEEK = "Mon Tue Wed Thu Fri Sat Sun".split(" ");
@@ -254,12 +254,24 @@ test("a day moved in Edit plan leaves the other workouts on theirs, when the wor
 
   // Yesterday's day goes to today: a new workout comes today and the others stay.
   const day = (weekday: number) => edit.locator("[data-scratch-days] button").nth(weekday);
-  await day(on(0)).click();
-  await day(on(6)).click();
+  const save = async () => {
+    await edit.locator("[data-scratch-save]").click();
+    await expect(page.getByText("Plan saved", { exact: true })).toBeVisible();
+  };
+  if (saves === 1) {
+    await day(on(0)).click();
+    await day(on(6)).click();
+  } else {
+    await day(on(6)).click();
+    await expect.poll(() => listed(edit)).toEqual(list(comes.slice(0, 2)));
+    await save();
+    await page.goto("/train");
+    await openEdit();
+    await day(on(0)).click();
+  }
   const moved = list([{ name: "Run", day: on(0) }, ...comes.slice(0, 2)]);
   await expect.poll(() => listed(edit)).toEqual(moved);
-  await edit.locator("[data-scratch-save]").click();
-  await expect(page.getByText("Plan saved", { exact: true })).toBeVisible();
+  await save();
 
   // Train has the same: the new one is next, today.
   await page.goto("/train");
