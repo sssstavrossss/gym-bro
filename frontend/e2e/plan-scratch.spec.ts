@@ -130,6 +130,51 @@ test("a Cardio plan from scratch runs beside the gym plan, Up next counts its we
   expect(saved.plans[1].workouts.map((item: { id: string; name: string }) => [item.id, item.name])).toEqual(names.map((item, at) => [cardio.workouts[at].id, item === "Long run" ? "Tempo" : item]));
 });
 
+test("Use again puts a past Cardio plan's workouts back on the days they were set on", async ({ page }) => {
+  const oid = await setup(page);
+  const { today, weekday } = await now(page);
+  const noon = (day: number) => {
+    const at = new Date(`${today}T12:00:00`);
+    at.setDate(at.getDate() - weekday + day);
+    return at;
+  };
+  // Made on a Monday: Run on Thursday comes first, Long run on Sunday.
+  await page.clock.setFixedTime(noon(0));
+  await page.goto("/train");
+  const card = page.locator("[data-plan-card]");
+  const sheet = await addPlan(page, card.locator("[data-plan-add]"), "Cardio");
+  const days = ["Thu Run", "Sun Long run"];
+  await expect.poll(() => listed(sheet)).toEqual(days);
+  await expect(sheet.locator("[data-scratch-starts]")).toContainText("Starts on Thursday with Run");
+  await sheet.locator("[data-scratch-save]").click();
+  await expect(page.getByText("Plan made", { exact: true })).toBeVisible();
+
+  const edit = page.getByRole("dialog", { name: "Edit plan" });
+  const openEdit = async () => {
+    await card.locator('[data-plan-open="Cardio"]').click();
+    await page.locator("[data-plan-edit]").click();
+    await settled(edit);
+  };
+  await openEdit();
+  await edit.locator("[data-scratch-end]").click();
+  await edit.locator("[data-scratch-end-yes]").click();
+  await expect(page.getByText("Plan ended · it's under Past plans")).toBeVisible();
+
+  // Used again on a Friday, Sunday comes first: it opens with Sunday's Long run, and Run stays on Thursday.
+  await page.clock.setFixedTime(noon(4));
+  await page.reload();
+  await card.locator("[data-past-plans]").click();
+  await page.locator('[data-past-plan="Cardio"]').click();
+  await page.locator("[data-plan-again]").click();
+  await expect(page.getByText("Cardio starts again from week 1")).toBeVisible();
+  await expect(card.locator('[data-plan-open="Cardio"] [data-plan-where]')).toHaveText("Week 1 · Long run next");
+  await openEdit();
+  await expect.poll(() => listed(edit)).toEqual(days);
+  await expect(edit.locator("[data-scratch-workout]").filter({ hasText: "Next" })).toHaveAttribute("data-scratch-workout", "Sun");
+  const { plans } = await (await page.request.get("/api/plan", { headers: headers(oid) })).json();
+  expect(plans.find((item: { kind: string }) => item.kind === "cardio").source).toBe("again");
+});
+
 test("a Mobility plan on Every set starts each workout with holds for the whole body", async ({ page }) => {
   const oid = await setup(page);
   await page.goto("/train");
