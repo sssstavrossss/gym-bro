@@ -141,15 +141,17 @@ public static class ScratchPlans
 
     /// <summary>
     /// The weekday the plan's first workout was put on (<see cref="TrainingPlan.FirstDay"/>), as this save leaves it: the
-    /// one sent when the plan is new, or its days or which workout comes on which changed. Any other save keeps the one it
-    /// had: the setup shows the workouts where missed days have moved them, which nobody chose.
+    /// one sent when the plan is new, or its days or which workout comes on which changed: one put on or taken off, or one
+    /// given the name another had. Any other save keeps the one it had: the setup shows the workouts where missed days
+    /// have moved them, which nobody chose.
     /// </summary>
     public static int? FirstDay(ScratchAnswers answers, TrainingPlan plan, IReadOnlyList<PlanWorkout> workouts)
     {
-        var had = PlanWorkouts.Parse(plan.Workouts).Select(item => (item.Id, item.Name));
-        return plan.Weekdays.SequenceEqual(answers.Weekdays) && had.SequenceEqual(workouts.Select(item => (item.Id, item.Name)))
-            ? plan.FirstDay
-            : answers.FirstDay;
+        var had = PlanWorkouts.Parse(plan.Workouts);
+        var stands = plan.Weekdays.SequenceEqual(answers.Weekdays)
+            && had.Select(item => item.Id).SequenceEqual(workouts.Select(item => item.Id))
+            && !had.Zip(workouts).Any(pair => pair.Second.Name != pair.First.Name && had.Any(item => item.Name == pair.Second.Name));
+        return stands ? plan.FirstDay : answers.FirstDay;
     }
 
     /// <summary>

@@ -202,7 +202,7 @@ test("Edit plan has each workout on the day Train has it, once a missed day has 
   const names = ["Easy run", "Intervals", "Long run"];
   const made = await page.request.put("/api/plan", {
     headers: headers(oid),
-    data: { kind: "cardio", name: "Running", log: "session", weekdays: days, timeZone: when.zone, add: true, workouts: names.map((name) => ({ id: null, name, minutes: 40 })) },
+    data: { kind: "cardio", name: "Running", log: "session", weekdays: days, timeZone: when.zone, add: true, workouts: names.map((name) => ({ id: null, name, minutes: 40 })), firstDay: 0 },
   });
   expect(made.status(), await made.text()).toBe(201);
   const { id: planId, workouts } = await made.json() as { id: string; workouts: { id: string; name: string }[] };
@@ -221,7 +221,8 @@ test("Edit plan has each workout on the day Train has it, once a missed day has 
   const saved = async () => {
     const { plans } = await (await page.request.get("/api/plan", { headers: headers(oid) })).json() as { plans: { id: string; workouts: { id: string }[]; weekdays: number[] }[] };
     const plan = plans.find((item) => item.id === planId)!;
-    return { workouts: plan.workouts.map((item) => item.id), weekdays: plan.weekdays };
+    const { firstDay } = await (await page.request.get(`/api/plans/${planId}/history`, { headers: headers(oid) })).json() as { firstDay: number };
+    return { workouts: plan.workouts.map((item) => item.id), weekdays: plan.weekdays, firstDay };
   };
 
   await page.goto("/train");
@@ -238,10 +239,10 @@ test("Edit plan has each workout on the day Train has it, once a missed day has 
   await expect(edit.locator("[data-scratch-workout]").filter({ hasText: "Next" })).toHaveCount(1);
   await expect(edit.locator("[data-scratch-workout]").filter({ hasText: "Next" }).locator("[data-scratch-workout-name]")).toHaveValue(next);
 
-  // Saved as it is, nothing changes.
+  // Saved as it is, nothing changes: Use again still has Easy run on Monday.
   await edit.locator("[data-scratch-save]").click();
   await expect(page.getByText("Plan saved", { exact: true })).toBeVisible();
-  expect(await saved()).toEqual({ workouts: workouts.map((item) => item.id), weekdays: days });
+  expect(await saved()).toEqual({ workouts: workouts.map((item) => item.id), weekdays: days, firstDay: 0 });
 
   // A day off takes the workout Train has on it, one on adds one there, and the others keep their days.
   await page.goto("/train");
@@ -254,7 +255,7 @@ test("Edit plan has each workout on the day Train has it, once a missed day has 
   await wednesday.click();
   await edit.locator("[data-scratch-save]").click();
   await expect(page.getByText("Plan saved", { exact: true })).toBeVisible();
-  expect(await saved()).toEqual({ workouts: [workouts[0].id, workouts[1].id], weekdays: [0, 5] });
+  expect(await saved()).toEqual({ workouts: [workouts[0].id, workouts[1].id], weekdays: [0, 5], firstDay: 5 });
   await page.goto("/train");
   await openEdit();
   await expect.poll(() => listed(edit)).toEqual(["Mon Intervals", "Sat Easy run"]);

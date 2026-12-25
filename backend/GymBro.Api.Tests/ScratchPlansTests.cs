@@ -280,7 +280,9 @@ public sealed class ScratchPlansTests(ApiFactory factory)
     /// <summary>Run on Thursday and Long run on Sunday, saved again once missed days show the first one on Sunday.</summary>
     [Theory]
     [InlineData("3 6", "Run, Long run", 3)] // Only its name, log and usual times: the days stay as they were set.
+    [InlineData("3 6", "Easy run, Long run", 3)] // A new name on a workout moves none.
     [InlineData("3 6", "Long run, Run", 6)] // Named the other way round: each day has its workout by hand.
+    [InlineData("3 6", "Long run, Easy run", 6)] // One of them takes the other's name.
     [InlineData("3 6", "Run, -Long run, Ride", 6)] // One off and one on.
     [InlineData("2 6", "Run, Long run", 6)] // Other days.
     public async Task A_plan_keeps_the_days_its_workouts_were_last_put_on(string days, string names, int expected)
