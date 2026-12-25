@@ -43,8 +43,11 @@ public static class PeriodReasons
     public const string Easier = "easier";
 }
 
-/// <summary>A workout of a Cardio or Mobility plan as the review reads it: its minutes come from its times.</summary>
-public sealed record PeriodSession(Guid Id, DateOnly Date, string Status, Guid? PlanWorkoutId, int? Version, int? Effort, int? Minutes);
+/// <summary>
+/// A workout of a Cardio or Mobility plan as the review reads it: its minutes come from its times. <see cref="Turn"/>
+/// is the turn it took, which an extra has none of.
+/// </summary>
+public sealed record PeriodSession(Guid Id, DateOnly Date, string Status, Guid? PlanWorkoutId, int? Version, int? Effort, int? Minutes, TurnTaken? Turn = null);
 
 /// <summary>
 /// Six weeks of a plan without blocks, by the calendar from the week it started: its number, first and last day (the
@@ -115,13 +118,17 @@ public sealed record PeriodReviewView(
     ReviewTip? Tip,
     int? Answer);
 
-/// <summary>What a period's review is worked out from; the loader (<see cref="BlockReviews"/>) reads it.</summary>
+/// <summary>
+/// What a period's review is worked out from; the loader (<see cref="BlockReviews"/>) reads it. <see cref="Order"/> is
+/// the order the plan's workouts take turns in (<see cref="PlanTurns.OrderOf(TrainingPlan)"/>).
+/// </summary>
 public sealed record PeriodInput(
     PeriodFacts Facts,
     string Kind,
     string Log,
     IReadOnlyList<int> Weekdays,
     IReadOnlyList<PlanWorkout> PlanWorkouts,
+    IReadOnlyList<Guid> Order,
     IReadOnlyList<PeriodSession> Sessions,
     IReadOnlyList<CardSet> Sets,
     Func<DateOnly, BodyWeight?> WeightOn,
@@ -234,26 +241,15 @@ public static class PeriodReview
         bool First(DateOnly day) => window > 0 && WeekOf(day) <= window;
         bool Last(DateOnly day) => window > 0 && WeekOf(day) > facts.Weeks - window;
 
-        var weekdays = input.Weekdays.Order().ToList();
         var cardio = input.Kind == PlanKinds.Cardio;
         // A race's taper, the race and its easy days aren't the plan's pace (Race day).
         bool Quiet(DateOnly day) => input.Life?.Quiet(day, runs: true) == true;
+        var planned = Planned(input).CountBy(id => id).ToDictionary();
         var workouts = input.PlanWorkouts
-            .Select((workout, slot) =>
+            .Select(workout =>
             {
-                // One workout a day, in order of the days: this one's planned days are its weekday's.
-                var weekday = weekdays.Count > 0 ? weekdays[slot % weekdays.Count] : -1;
-                var planned = 0;
-                for (var day = facts.From; day <= facts.To; day = day.AddDays(1))
-                {
-                    if (((int)day.DayOfWeek + 6) % 7 == weekday && input.Life?.Waits(day, input.Kind) != true)
-                    {
-                        planned++;
-                    }
-                }
-
                 var mine = done.Where(row => row.PlanWorkoutId == workout.Id).ToList();
-                return Workout(workout, planned, mine, input.Sets, First, Last, cardio, settings, Quiet);
+                return Workout(workout, planned.GetValueOrDefault(workout.Id), mine, input.Sets, First, Last, cardio, settings, Quiet);
             })
             .ToList();
         var judged = workouts.Where(item => item.Tone != ReviewTones.Few).ToList();
@@ -270,7 +266,7 @@ public static class PeriodReview
                 done.Count(row => WeekOf(row.Date) == week)))
             .ToList();
         var minutes = (int)Math.Round((decimal)weeks.Sum(week => week.Minutes) / Math.Max(1, facts.Weeks), MidpointRounding.AwayFromZero);
-        var planMinutes = input.PlanWorkouts.Take(Math.Max(1, weekdays.Count)).Sum(workout => workout.SessionMinutes ?? workout.Minutes);
+        var planMinutes = input.PlanWorkouts.Take(Math.Max(1, input.Weekdays.Count)).Sum(workout => workout.SessionMinutes ?? workout.Minutes);
 
         decimal? Effort(Func<DateOnly, bool> when)
         {
@@ -299,6 +295,26 @@ public static class PeriodReview
             planId, name, input.Kind, input.Log, facts.Period, facts.From, facts.To, facts.Weeks, verdict,
             facts.Done, facts.Planned, facts.Skipped, minutes, planMinutes, Effort(First), Effort(Last),
             judged.Count, ups, held, downs, workouts, weeks, areas, body, input.Next, tip, input.Answer);
+    }
+
+    /// <summary>
+    /// The workout of each day the period planned, as a week's planned days have theirs (<see cref="PlanWeeks"/>): the
+    /// ones done and skipped first, then the ones to come after the last. One on a day the plans waited (a race) wasn't
+    /// planned, so it only has a day when there's one to spare.
+    /// </summary>
+    private static IReadOnlyList<Guid> Planned(PeriodInput input)
+    {
+        var facts = input.Facts;
+        var until = input.Sessions.Where(row => row.Turn is not null && row.Date <= facts.To).ToList();
+        var taken = until
+            .Where(row => row.Date >= facts.From)
+            .OrderBy(row => input.Life?.Waits(row.Date, input.Kind) == true)
+            .ThenBy(row => row.Turn!.Place)
+            .Select(row => row.Turn!.WorkoutId)
+            .Take(facts.Planned)
+            .ToList();
+        var coming = PlanTurns.Of(input.Order, until.Select(row => row.Turn!)).Coming([.. input.PlanWorkouts.Select(workout => workout.Id)]);
+        return [.. taken, .. coming.Take(facts.Planned - taken.Count)];
     }
 
     /// <summary>
