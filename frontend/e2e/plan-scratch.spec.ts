@@ -210,6 +210,60 @@ test("Edit plan has each workout on the day Train has it, once a missed day has 
   await expect.poll(() => listed(edit)).toEqual(["Mon Intervals", "Sat Easy run"]);
 });
 
+test("a day moved in Edit plan leaves the other workouts on theirs, when the workout done last goes with it", async ({ page }) => {
+  const oid = await setup(page);
+  const when = await now(page);
+  const WEEK = "Mon Tue Wed Thu Fri Sat Sun".split(" ");
+  // The days from today on: tomorrow, two days later, and yesterday's weekday, whose workout was done yesterday.
+  const on = (days: number) => (when.weekday + days) % 7;
+  const comes = ["Easy run", "Intervals", "Long run"].map((name, at) => ({ name, day: on([1, 3, 6][at]) }));
+  const made = await page.request.put("/api/plan", {
+    headers: headers(oid),
+    data: {
+      kind: "cardio", name: "Running", log: "session", weekdays: comes.map((item) => item.day), timeZone: when.zone, add: true,
+      workouts: comes.map(({ name }) => ({ id: null, name, minutes: 40 })),
+    },
+  });
+  expect(made.status(), await made.text()).toBe(201);
+  const { workouts } = await made.json() as { workouts: { id: string; name: string }[] };
+  for (const [place, ago] of [6, 4, 1].entries()) {
+    const date = new Date(`${when.today}T12:00:00Z`);
+    date.setUTCDate(date.getUTCDate() - ago);
+    const saved = await page.request.put(`/api/workouts/${crypto.randomUUID()}`, {
+      headers: headers(oid),
+      data: { date: date.toISOString().slice(0, 10), timeZone: when.zone, name: workouts[place].name, status: "done", planWorkoutId: workouts[place].id, sequencePosition: place },
+    });
+    expect(saved.ok(), await saved.text()).toBeTruthy();
+  }
+  const list = (items: { name: string; day: number }[]) => [...items].sort((a, b) => a.day - b.day).map((item) => `${WEEK[item.day]} ${item.name}`);
+
+  await page.goto("/train");
+  const edit = page.getByRole("dialog", { name: "Edit plan" });
+  const openEdit = async () => {
+    await page.locator('[data-plan-card] [data-plan-open="Running"]').click();
+    await page.locator("[data-plan-edit]").click();
+    await settled(edit);
+  };
+  await openEdit();
+  await expect.poll(() => listed(edit)).toEqual(list(comes));
+
+  // Yesterday's day goes to today: a new workout comes today and the others stay.
+  const day = (weekday: number) => edit.locator("[data-scratch-days] button").nth(weekday);
+  await day(on(0)).click();
+  await day(on(6)).click();
+  const moved = list([{ name: "Run", day: on(0) }, ...comes.slice(0, 2)]);
+  await expect.poll(() => listed(edit)).toEqual(moved);
+  await edit.locator("[data-scratch-save]").click();
+  await expect(page.getByText("Plan saved", { exact: true })).toBeVisible();
+
+  // Train has the same: the new one is next, today.
+  await page.goto("/train");
+  await expect(page.locator('[data-up-next] [data-up-next-plan="Running"]')).toContainText("Run");
+  await openEdit();
+  await expect.poll(() => listed(edit)).toEqual(moved);
+  await expect(edit.locator("[data-scratch-workout]").filter({ hasText: "Next" })).toHaveAttribute("data-scratch-workout", WEEK[on(0)]);
+});
+
 test("a workout under way when Edit plan drops it still takes its turn: the first one is next", async ({ page }) => {
   const oid = await setup(page);
   const when = await now(page);

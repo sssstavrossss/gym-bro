@@ -137,6 +137,36 @@ public sealed class ScratchPlansTests(ApiFactory factory)
         Assert.Equal(next, UpNext(changed));
     }
 
+    [Theory]
+    // Swim is the last one done, and taken off. The new one is after it, before it, or the list doesn't say where it stood.
+    [InlineData("Run,Ride,Swim gone,Row", "Row")]
+    [InlineData("Run,Ride,Row,Swim gone", "Run")]
+    [InlineData("Run,Ride,Row", "Run")]
+    // Just the one taken off, and one that was never in the plan.
+    [InlineData("Run,Swim gone,Ride", "Ride")]
+    [InlineData("Run,Ride,Climb gone,Row", "Run")]
+    public async Task A_workout_taken_off_keeps_the_turn_the_list_gives_it(string list, string next)
+    {
+        factory.Clock.UtcNow = Start;
+        var client = factory.AsUser(TestData.NewUser("scratch-gone"));
+        string[] names = ["Run", "Ride", "Swim"];
+        var plan = await Put(client, Scratch(PlanKinds.Cardio, [1, 3, 6], [.. names.Select(name => new { name, minutes = 45 })]), HttpStatusCode.Created);
+        var ids = plan.GetProperty("workouts").EnumerateArray().ToDictionary(item => item.GetProperty("name").GetString()!, Id);
+        for (var position = 0; position < 3; position++)
+        {
+            Assert.True((await client.PutAsJsonAsync($"/api/workouts/{Guid.NewGuid()}", new { date = "2026-12-12", timeZone = "UTC", status = "done", planWorkoutId = ids[names[position]], sequencePosition = position })).IsSuccessStatusCode);
+        }
+
+        var rows = list.Split(',').Select(item => (Name: item.Replace(" gone", ""), Gone: item.EndsWith(" gone"))).ToArray();
+        var workouts = rows.Select(row => row.Gone
+            ? (object)new { id = ids.GetValueOrDefault(row.Name, Guid.NewGuid()), gone = true }
+            : new { id = ids.TryGetValue(row.Name, out var id) ? id : (Guid?)null, name = row.Name, minutes = 45 }).ToArray();
+        var changed = await Put(client, Scratch(PlanKinds.Cardio, [.. Enumerable.Range(0, rows.Count(row => !row.Gone))], workouts, planId: Id(plan)), HttpStatusCode.OK);
+
+        Assert.Equal(rows.Where(row => !row.Gone).Select(row => row.Name), changed.GetProperty("workouts").EnumerateArray().Select(item => item.GetProperty("name").GetString()));
+        Assert.Equal(next, UpNext(changed));
+    }
+
     /// <summary>The name of the workout Up next shows.</summary>
     private static string UpNext(JsonElement plan) =>
         plan.GetProperty("workouts").EnumerateArray().Single(item => Id(item) == TestData.UpNext(plan).Workout).GetProperty("name").GetString()!;
@@ -148,6 +178,10 @@ public sealed class ScratchPlansTests(ApiFactory factory)
     // B and C swapped, C done in B's place: B was still to come, in C's.
     [InlineData("A,C for B", "B", "D,A,C")]
     [InlineData("A,C for B", null, "B,D,A,B,C")]
+    // A and C swapped and both done: dropping two reads neither again.
+    [InlineData("C for A,B,A for C", "C,D", "A,B,A")]
+    // A and D swapped, D done: A is still to come, in D's turn.
+    [InlineData("D for A", "D", "B,C,A,A,B")]
     public async Task The_other_half_of_a_swap_comes_in_its_place(string done, string? drop, string comes)
     {
         factory.Clock.UtcNow = Start;
@@ -166,7 +200,8 @@ public sealed class ScratchPlansTests(ApiFactory factory)
 
         if (drop is not null)
         {
-            await Put(client, Scratch(PlanKinds.Cardio, [0, 2, 4], [.. names.Where(name => name != drop).Select(name => new { id = ids[name], name, minutes = 45 })], planId: Id(plan)), HttpStatusCode.OK);
+            var left = names.Except(drop.Split(',')).ToArray();
+            await Put(client, Scratch(PlanKinds.Cardio, [.. Enumerable.Range(0, left.Length)], [.. left.Select(name => new { id = ids[name], name, minutes = 45 })], planId: Id(plan)), HttpStatusCode.OK);
         }
 
         var went = new List<string>();
