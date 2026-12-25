@@ -114,13 +114,13 @@ export interface Linkable {
 
 /**
  * The plan a workout is offered to: for one done outside every plan, the first active plan whose kind takes it and that
- * had started by the workout's day. One counted for a plan is offered to that plan, so the answer can change. Null: no
- * offer.
+ * had started by the workout's day. One counted for a plan is offered to that plan only, so the answer can change while
+ * it runs. Null: no offer.
  */
 export function linkPlan<P extends Pick<Plan, "id" | "split" | "startDate"> & { kind?: string }>(workout: Linkable, plans: readonly P[]): P | null {
   if (workout.status === "skipped") return null;
-  if (workout.planLink && workout.planId) return plans.find((plan) => plan.id === workout.planId) ?? null;
-  if (workout.planWorkoutId && workout.planLink !== "instead") return null;
+  if (workout.planLink === "instead" || workout.planLink === "extra") return plans.find((plan) => plan.id === workout.planId) ?? null;
+  if (workout.planWorkoutId) return null;
   return plans.find((plan) => LINK_KINDS[kindOfPlan(plan)].includes(workout.kind) && plan.startDate <= workout.date) ?? null;
 }
 
@@ -144,8 +144,10 @@ export function linkChoices(plan: Pick<Plan, "split"> & { name?: string | null; 
   const name = planName(plan);
   const as = counted ? counted.name : next?.workout.name;
   const choices: LinkChoice[] = [];
-  if (counted || as) {
-    choices.push({ value: "instead", title: `As ${as ?? "one of its workouts"}`, line: `Counts as ${name}'s next workout.${after && !counted ? ` ${after} is next after it.` : ""}` });
+  if (as) {
+    choices.push({ value: "instead", title: `As ${as}`, line: `Counts as ${name}'s next workout.${after && !counted ? ` ${after} is next after it.` : ""}` });
+  } else if (counted) {
+    choices.push({ value: "instead", title: "As one of its workouts", line: `${name} has dropped that workout since.` });
   }
   choices.push({ value: "extra", title: "As an extra", line: `Counts in ${name}'s totals.${next && !counted ? ` ${next.workout.name} stays next.` : ""}` });
   choices.push({ value: "none", title: "Not part of a plan", line: "Just a workout. It isn't offered again." });

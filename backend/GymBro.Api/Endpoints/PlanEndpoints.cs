@@ -819,6 +819,7 @@ public static class PlanEndpoints
                 plan.TurnOrder = [.. undo.TurnOrder ?? []];
                 plan.PastDays = PlanRecord.Changed(
                     undo.PastDays ?? [], await NextPositionAsync(db, plan, cancellationToken), undo.Days ?? plan.Weekdays.Length, plan.Weekdays.Length);
+                await PlanRecord.StampAgainAsync(db, plan, cancellationToken);
                 await BlockReviews.ForgetRunningAsync(db, plan, today, cancellationToken);
             }
         }

@@ -613,10 +613,8 @@ public static class PlanRecord
             var at = BlockAt(position, current
                 ? new BlockCount(plan.Weekdays.Length, plan.BlockWeeks, plan.LighterPlaces, plan.BlocksBefore, plan.PastDays)
                 : BlockCount.Of(version.Content!, await LighterInAsync(db, session.UserId, plan.Id, contents, version.Content!, cancellationToken)));
-            // Its sequence ended with the next version's: a block past the last one that had begun was never one of the
-            // plan's, and its number is another block's now.
-            var lastOf = current ? 0 : contents.FindIndex(row => PlanTurns.OrderOf(row.Content).Contains(workoutId));
-            var counted = lastOf == 0 || at.Block <= contents[lastOf - 1].Content.BlocksBefore;
+            // A block past the last one its sequence had begun was never one of the plan's, and its number is another's now.
+            var counted = current || EndOf(contents, version.Number) is not { } next || at.Block <= next.BlocksBefore;
             session.PlanId = plan.Id;
             session.PlanVersion = version.Content is null ? null : version.Number;
             session.PlanBlock = counted ? at.Block : null;
@@ -628,6 +626,47 @@ public static class PlanRecord
         session.PlanVersion = null;
         session.PlanBlock = null;
         session.PlanWeek = null;
+    }
+
+    /// <summary>
+    /// What the plan held next once the sequence version <paramref name="number"/> is of had ended; null while it goes on.
+    /// Every version of a sequence keeps a workout of those before it, the one undoing Start the block again makes too.
+    /// <paramref name="versions"/> are the plan's, latest first.
+    /// </summary>
+    private static PlanContent? EndOf(IReadOnlyList<(DateTimeOffset CreatedAt, int Number, PlanContent Content)> versions, int number)
+    {
+        var ids = new HashSet<Guid>();
+        PlanContent? next = null;
+        foreach (var (_, _, content) in versions.TakeWhile(row => row.Number >= number).Reverse())
+        {
+            if (ids.Count == 0 || content.Workouts.Any(item => ids.Contains(item.Id)))
+            {
+                ids.UnionWith(content.Workouts.Select(item => item.Id));
+                next = null;
+            }
+            else
+            {
+                next ??= content;
+            }
+        }
+
+        return next;
+    }
+
+    /// <summary>
+    /// Stamps the workouts of the plan's sequence that are in no block: sent while it had ended (Start the block again),
+    /// from past its last one. Call once the plan has its sequence back.
+    /// </summary>
+    public static async Task StampAgainAsync(AppDbContext db, TrainingPlan plan, CancellationToken cancellationToken)
+    {
+        var ids = PlanTurns.OrderOf(plan).Select(id => (Guid?)id).ToList();
+        var waiting = db.WorkoutSessions.Where(row => row.UserId == plan.UserId && row.PlanId == plan.Id && row.PlanBlock == null && row.SequencePosition != null && ids.Contains(row.PlanWorkoutId));
+        foreach (var place in await waiting.Select(row => row.SequencePosition!.Value).Distinct().ToListAsync(cancellationToken))
+        {
+            var at = BlockAt(place, BlockCount.Of(plan));
+            await waiting.Where(row => row.SequencePosition == place)
+                .ExecuteUpdateAsync(set => set.SetProperty(row => row.PlanBlock, at.Block).SetProperty(row => row.PlanWeek, at.Week), cancellationToken);
+        }
     }
 
     /// <summary>
