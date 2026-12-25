@@ -76,11 +76,12 @@ export function startingDays(made: NewPlan, today: string = todayHere()): Planne
 export function scratchStart<T extends EditedWorkout>(
   kind: ScratchKind, days: readonly number[], workouts: readonly T[], today: string = todayHere(),
 ): { order: T[]; first: PlannedDay | null } {
-  const starting = (list: readonly T[]) => startingDays({ kind, weekdays: days, workouts: list }, today);
-  const opens = starting(workouts)[0];
-  const at = opens ? days.indexOf(weekdayOf(opens.date)) : 0;
+  const opens = (list: readonly T[]) => startingDays({ kind, weekdays: days, workouts: list }, today).find((day) => !day.out) ?? null;
+  const day = opens(workouts);
+  // The day it opens on has its own workout, after the turns races before it take. Below 0 counts from the end.
+  const at = day ? (days.indexOf(weekdayOf(day.date)) - day.position) % workouts.length : 0;
   const order = [...workouts.slice(at), ...workouts.slice(0, at)];
-  return { order, first: starting(order).find((day) => !day.out) ?? null };
+  return { order, first: opens(order) };
 }
 
 /** Every race's days (lib/race.ts), from the life events. */
