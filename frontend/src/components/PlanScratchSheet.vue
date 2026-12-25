@@ -57,11 +57,11 @@ const daysLine = computed(() => sharedDaysNote(days.value, beside.value));
 const drafted = (list: readonly Item[]) => list.map(({ id, gone, name, minutes }) => ({
   id, gone, name, minutes: Number(minutes), exercises: [], load: target.value?.loads?.[id]?.load ?? (kind.value === "cardio" ? nameLoad(name) : "none"),
 }));
-/** The week as Train has it: a running plan's by whose turn it is, a new plan's one workout on each day (`starts`). */
+/** The week as Train has it: a running plan's by whose turn it is; one workout on each day for a new plan (`starts`) or one just ended. */
 function weekOf(on: number[], list: readonly Item[]): { week: PlanWeek; next: string | null } {
   const workouts = drafted(list);
   return (target.value && editedWeek(target.value.id, kind.value, on, workouts))
-    ?? { week: on.map((day, at) => ({ day, workout: workouts[at] })), next: null };
+    ?? { week: workouts.filter((item) => !item.gone).map((workout, at) => ({ day: on[at], workout })), next: null };
 }
 const week = computed(() => weekOf(days.value, items.value));
 /** A new plan's workouts in the order it takes them, and the first: each keeps its day, from the first day to come. */
