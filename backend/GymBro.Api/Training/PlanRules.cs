@@ -166,6 +166,9 @@ public sealed class PlanRequest
 
     /// <summary>A Cardio or Mobility plan's workouts, one a day in order.</summary>
     public List<ScratchWorkoutRequest>? Workouts { get; set; }
+
+    /// <summary>The weekday the setup shows the first of <see cref="Workouts"/> on. Null when only their order is known.</summary>
+    public int? FirstDay { get; set; }
 }
 
 /// <summary>Checked answers, ready for the generator.</summary>

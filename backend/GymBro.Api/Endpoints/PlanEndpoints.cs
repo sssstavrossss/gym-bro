@@ -106,7 +106,10 @@ public sealed record PlanBlocksView(Guid Id, string? Name, string Kind, string S
 /// <summary>"How was this block?": 1 too easy, 5 about right, 10 too much; none just marks the review opened.</summary>
 public sealed record BlockReviewRequest(int? Answer);
 
-/// <summary>A plan as a record over time (docs/training.md, Plan history), with a written Cardio plan's weeks as they went.</summary>
+/// <summary>
+/// A plan as a record over time (docs/training.md, Plan history), with a written Cardio plan's weeks as they went and
+/// the weekday the last version's first workout was put on (<see cref="TrainingPlan.FirstDay"/>).
+/// </summary>
 public sealed record PlanHistoryView(
     Guid Id,
     string? Name,
@@ -121,7 +124,8 @@ public sealed record PlanHistoryView(
     IReadOnlyList<PlanEventView> Events,
     IReadOnlyList<PlanBlockView> Blocks,
     IReadOnlyList<PlanSessionView> Sessions,
-    IReadOnlyList<RunWeekDone>? Weeks = null);
+    IReadOnlyList<RunWeekDone>? Weeks = null,
+    int? FirstDay = null);
 
 /// <summary>
 /// Back after a break (<see cref="PlanReturns"/>): the days since the last workout, its day, and the answer given for
@@ -496,6 +500,7 @@ public static class PlanEndpoints
         var before = PlanWorkouts.Parse(plan.Workouts);
         var workouts = RunWeeks.Kept(before, ScratchPlans.Workouts(answers, before, plan.Experience, plan.GoEasy, ExerciseCatalog.Current));
         plan.Name = answers.Name;
+        plan.FirstDay = ScratchPlans.FirstDay(answers, plan, workouts);
         var daysWere = plan.Weekdays.Length;
         plan.Weekdays = [.. answers.Weekdays];
         plan.Minutes = ScratchPlans.Minutes(answers);
@@ -1010,7 +1015,8 @@ public static class PlanEndpoints
             [.. events.Where(row => row.Kind != PlanEventKinds.Lighter || data.Lighter.ContainsKey(row.Id)).Select(EventView)],
             blocks,
             sessions,
-            (await RunWeeks.ReadAsync(db, plan, PlanWorkouts.Parse(plan.Workouts), cancellationToken))?.Log));
+            (await RunWeeks.ReadAsync(db, plan, PlanWorkouts.Parse(plan.Workouts), cancellationToken))?.Log,
+            plan.FirstDay));
     }
 
     /// <summary>
@@ -1180,10 +1186,11 @@ public static class PlanEndpoints
 
     /// <summary>
     /// Use again: a past plan's last version becomes a new active plan from today, its workouts with new ids so the
-    /// sequence starts at the first one. An active plan of its kind ends, replaced. 404 if not theirs; 409 if it's
+    /// sequence starts at the first one, or at <paramref name="first"/> when their days are the person's own
+    /// (<see cref="ScratchPlans.From"/>). An active plan of its kind ends, replaced. 404 if not theirs; 409 if it's
     /// the active plan.
     /// </summary>
-    private static async Task<IResult> Again(Guid id, ClaimsPrincipal principal, AppDbContext db, TimeProvider clock, CancellationToken cancellationToken)
+    private static async Task<IResult> Again(Guid id, Guid? first, ClaimsPrincipal principal, AppDbContext db, TimeProvider clock, CancellationToken cancellationToken)
     {
         if (Caller.MissingOid(principal) is { } denied)
         {
@@ -1200,6 +1207,11 @@ public static class PlanEndpoints
         if (past.Status != PlanStatuses.Ended)
         {
             return Results.Json(new { error = NotPast }, statusCode: StatusCodes.Status409Conflict);
+        }
+
+        if (ScratchPlans.From(past, first) is not var (workouts, firstDay))
+        {
+            return ApiResults.Error(ScratchPlans.BadFirst);
         }
 
         var now = clock.GetUtcNow();
@@ -1237,7 +1249,8 @@ public static class PlanEndpoints
             BlockWeeks = past.BlockWeeks,
             LighterWeek = past.LighterWeek,
             StartDate = today,
-            Workouts = PlanWorkouts.Serialize(PlanReturns.Renewed(PlanWorkouts.Parse(past.Workouts))),
+            Workouts = PlanWorkouts.Serialize(PlanReturns.Renewed(workouts)),
+            FirstDay = firstDay,
             CreatedAt = now,
             UpdatedAt = now,
             Main = SideBySide.TakesMain(actives, ended),

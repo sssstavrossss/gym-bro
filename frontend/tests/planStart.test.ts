@@ -2,10 +2,11 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { addDays, diffDays } from "../src/lib/dates";
 import type { LifeEntry } from "../src/lib/life";
 import { startsLine, weekdayOf, type Plan, type PlanKindId, type PlanWorkout } from "../src/lib/plan";
+import type { PlanHistory } from "../src/lib/planHistory";
 import type { Load } from "../src/lib/sideBySide";
 import { life } from "../src/state/life";
 import { keepPlans, plan } from "../src/state/plan";
-import { comingDays, planNext, scratchStart, startingDays } from "../src/state/sideBySide";
+import { againFirst, comingDays, planNext, scratchStart, startingDays } from "../src/state/sideBySide";
 import { workoutHistory } from "../src/state/workout";
 
 // A new plan's setup against the plan once started (#503; README → The plan on Train): the days it shows are the ones
@@ -155,6 +156,40 @@ describe("a plan from scratch started mid-week", () => {
     const { order, first } = scratchStart("cardio", [3, 6], ["Run", "Long run"].map(workout), MON);
     expect(order.map((item) => item.name)).toEqual(["Run", "Long run"]);
     expect(first).toBeNull();
+  });
+});
+
+describe("a past plan from scratch used again", () => {
+  const DAYS = [1, 3, 6];
+  const [run, tempo, long] = ["Run", "Tempo", "Long run"].map(workout);
+  const past = (workouts: PlanWorkout[], firstDay: number | null, kind = "cardio") =>
+    ({ kind, firstDay, versions: [{ content: null }, { content: { weekdays: DAYS, workouts } }] }) as unknown as PlanHistory;
+  /** Train once the server has the plan's turns from `first`. */
+  const again = (workouts: (PlanWorkout & { load: Load })[], first: string, today: string) => {
+    const at = workouts.findIndex((item) => item.id === first);
+    return start("cardio", DAYS, [...workouts.slice(at), ...workouts.slice(0, at)], today);
+  };
+
+  it("puts each workout back on its day, whatever today is and whichever its turns began with", () => {
+    for (const [workouts, firstDay] of [[[run, tempo, long], 1], [[tempo, long, run], 3], [[long, run, tempo], 6]] as const) {
+      for (const today of week) {
+        const first = againFirst(past([...workouts], firstDay), today)!;
+        const days = comingDays(again([...workouts], first, today), today, 3);
+        expect(Object.fromEntries(days.map((day) => [day.workout.name, weekdayOf(day.date)])), today).toEqual({ Run: 1, Tempo: 3, "Long run": 6 });
+      }
+    }
+  });
+
+  it("goes around a race that takes a turn first", () => {
+    const friday = addDays(MON, 4);
+    life.events = [event("race", "10k", "2026-12-20")];
+    const first = againFirst(past([run, tempo, long], 1), friday)!;
+    expect(said(comingDays(again([run, tempo, long], first, friday), friday, 3))).toEqual(["2026-12-22 Run", "2026-12-24 Tempo", "2026-12-27 Long run"]);
+  });
+
+  it("starts with its first when it only has an order", () => {
+    expect(againFirst(past([run, tempo, long], null), MON)).toBeNull();
+    expect(againFirst(past([run, tempo, long], null, "gym"), MON)).toBeNull();
   });
 });
 
