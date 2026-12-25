@@ -1,12 +1,12 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import type { WorkoutSummary } from "../src/api";
-import { addDays } from "../src/lib/dates";
-import { weekdayOf, type Plan, type PlanWorkout } from "../src/lib/plan";
+import { addDays, diffDays } from "../src/lib/dates";
+import { turnsOf, weekdayOf, type Plan, type PlanWorkout } from "../src/lib/plan";
 import type { LifeEntry } from "../src/lib/life";
-import { daysText, templateClashes, templateLine, templateOf, type Load } from "../src/lib/sideBySide";
+import { addInTurn, daysText, templateClashes, templateLine, templateOf, type Load } from "../src/lib/sideBySide";
 import { life } from "../src/state/life";
 import { keepPlans, plan } from "../src/state/plan";
-import { comingDays, daysCheck, sidePlans, usualDays, type DaysCheck } from "../src/state/sideBySide";
+import { comingDays, daysCheck, editedWeek, planNext, sidePlans, usualDays, type DaysCheck } from "../src/state/sideBySide";
 import { workoutHistory } from "../src/state/workout";
 
 // Edit plan's day picker beside another plan (docs/training.md → Days that avoid clashes): what its days clash with in
@@ -246,5 +246,114 @@ describe("Fix's days for every week", () => {
     // Three days for two workouts: next week's Lower A is the day before the run, and the week after's isn't.
     running(gym({ weekdays: [0, 2, 4] }), run([3]));
     expect(usualDays("Running", MON)).toBeNull();
+  });
+});
+
+describe("Edit plan's list for a Cardio plan", () => {
+  const RUNS = ["Easy run", "Intervals", "Long run"];
+  const DAYS = [0, 2, 5];
+  const runner = (over: Partial<Plan> = {}, weekdays = DAYS, names = RUNS) => ({ ...run(weekdays, names), ...over });
+  const edited = (days: number[], workouts: PlanWorkout[], today: string) =>
+    editedWeek("Running", "cardio", days, workouts.map((item) => ({ ...item, load: "easy" as const })), today)!;
+  const list = (days: number[], names: string[], today: string) =>
+    edited(days, names.map(workout), today).week.map((item) => `${daysText([item.day])} ${item.workout.name}`);
+  /** Train's coming days in the week `weeks` after this one. */
+  const later = (today: string, weeks: number) => {
+    const from = addDays(MON, 7 * (Math.floor(diffDays(today, MON) / 7) + weeks));
+    return comingDays(plan.plans[0], today, 21).filter((day) => day.date >= from && day.date < addDays(from, 7))
+      .map((day) => `${daysText([weekdayOf(day.date)])} ${day.workout.name}`);
+  };
+
+  beforeEach(() => {
+    workoutHistory.rows = [];
+    workoutHistory.state = "ready";
+    life.events = [];
+  });
+
+  it("moves every workout on with a missed day", () => {
+    // Monday's Easy run was missed, so it comes on Wednesday.
+    running(runner());
+    expect(list(DAYS, RUNS, MON)).toEqual(["Mon Easy run", "Wed Intervals", "Sat Long run"]);
+    expect(list(DAYS, RUNS, TUE)).toEqual(["Mon Long run", "Wed Easy run", "Sat Intervals"]);
+    expect(edited(DAYS, RUNS.map(workout), TUE).next).toBe("Easy run");
+  });
+
+  it("has the days and the next workout Train has, whatever was done and when", () => {
+    for (let last = 0; last < 6; last++) {
+      for (let at = 0; at < 14; at++) {
+        for (const ago of [0, 1, 4, 9]) {
+          const today = addDays(MON, at);
+          workoutHistory.rows = [done(last, RUNS[last % 3], addDays(today, -ago))];
+          running(runner({ lastPosition: last }));
+          expect(list(DAYS, RUNS, today), `${last} ${today} ${ago}`).toEqual(later(today, 1));
+          expect(edited(DAYS, RUNS.map(workout), today).next).toBe(planNext(plan.plans[0], [], today)!.workout.id);
+        }
+      }
+    }
+  });
+
+  it("has each workout once while a swap has yet to come", () => {
+    // Intervals was done in the Easy run's turn: the Easy run comes in its place this round, and in its own from the next.
+    running(runner({ lastPosition: 0, turns: { order: RUNS, last: "Easy run", instead: { Intervals: "Easy run" } } }));
+    expect(later(MON, 0)).toEqual(["Mon Easy run", "Wed Long run", "Sat Easy run"]);
+    expect(list(DAYS, RUNS, MON)).toEqual(["Mon Intervals", "Wed Long run", "Sat Easy run"]);
+    expect(later(MON, 1)).toEqual(list(DAYS, RUNS, MON));
+  });
+
+  it("goes on past days away, and with none coming at all", () => {
+    const away = (to: string) => [{ id: "away", kind: "away", mode: "none", from: MON, to, equipment: [], joints: [], planDays: {} }] as unknown as LifeEntry[];
+    running(runner());
+    // Back on Thursday week: the Easy run comes that Saturday.
+    life.events = away("2026-12-23");
+    expect(list(DAYS, RUNS, MON)).toEqual(["Mon Intervals", "Wed Long run", "Sat Easy run"]);
+    life.events = away("2029-01-01");
+    expect(train(3, MON)).toEqual([]);
+    expect(list(DAYS, RUNS, MON)).toEqual(["Mon Easy run", "Wed Intervals", "Sat Long run"]);
+  });
+
+  it("keeps the others on their days when one goes or comes", () => {
+    const added = workout("New run");
+    let kept = 0;
+    let turned = 0;
+    for (const last of [null, 0, 1, 2, 4]) {
+      for (let at = 0; at < 7; at++) {
+        for (const ago of [0, 1, 4]) {
+          const today = addDays(MON, at);
+          const say = `${last} ${today} ${ago}`;
+          workoutHistory.rows = last === null ? [] : [done(last, RUNS[last % 3], addDays(today, -ago))];
+          running(runner({ lastPosition: last }));
+          const had = edited(DAYS, RUNS.map(workout), today).week;
+          for (const gone of had) {
+            const rest = RUNS.filter((name) => name !== gone.workout.id);
+            expect(list(DAYS.filter((day) => day !== gone.day), rest, today), say)
+              .toEqual(had.filter((item) => item !== gone).map((item) => `${daysText([item.day])} ${item.workout.name}`));
+          }
+          for (const day of [1, 3, 4, 6]) {
+            const days = [...DAYS, day].sort((a, b) => a - b);
+            const names = addInTurn(RUNS.map(workout), added, had, (workouts) => edited(days, workouts, today).week).map((item) => item.name);
+            const now = list(days, names, today);
+            const others = had.map((item) => `${daysText([item.day])} ${item.workout.name}`);
+            const moved = others.filter((item) => !now.includes(item));
+            // Saved, Train has the same.
+            running(runner({ lastPosition: last, turns: turnsOf(plan.plans[0]) }, days, names));
+            expect(now, say).toEqual(later(today, 1));
+            running(runner({ lastPosition: last }));
+            // The new day comes after all the others and the last one done has the last turn: that one takes the new day.
+            const from = weekdayOf(today) + (last !== null && ago === 0 ? 1 : 0);
+            const comes = (on: number) => (on - from + 7) % 7;
+            if (last !== null && DAYS.every((on) => comes(on) < comes(day))) {
+              expect(moved.map((item) => item.slice(4)), say).toEqual([RUNS[last % 3]]);
+              expect(now, say).toContain(`${daysText([day])} ${RUNS[last % 3]}`);
+              turned++;
+            } else {
+              expect(moved, say).toEqual([]);
+              expect(now, say).toContain(`${daysText([day])} New run`);
+              kept++;
+            }
+          }
+        }
+      }
+    }
+    expect([kept > 200, turned > 50]).toEqual([true, true]);
   });
 });
