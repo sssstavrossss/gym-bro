@@ -11,6 +11,17 @@ function headers(oid: string) {
 
 test.use({ viewport: { width: 390, height: 844 }, serviceWorkers: "block" });
 
+/** The browser's time zone, its today, and today's weekday (0 = Monday). */
+const now = (page: Page) => page.evaluate(() => {
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+  return { zone, today, weekday: (new Date(`${today}T12:00:00Z`).getUTCDay() + 6) % 7 };
+});
+
+/** The setup's workouts, each on its day: "Mon Easy run". */
+const listed = (sheet: Locator) => sheet.locator("[data-scratch-workout]").evaluateAll((rows) =>
+  rows.map((row) => `${row.getAttribute("data-scratch-workout")} ${row.querySelector<HTMLInputElement>("[data-scratch-workout-name]")!.value}`));
+
 async function setup(page: Page): Promise<string> {
   const oid = `e2e-plan-scratch-${Date.now()}-${test.info().project.name}`;
   await page.goto("/");
@@ -18,11 +29,7 @@ async function setup(page: Page): Promise<string> {
     sessionStorage.setItem("gymbro-e2e", "1");
     sessionStorage.setItem("gymbro-e2e-oid", id);
   }, oid);
-  const when = await page.evaluate(() => {
-    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
-    const today = new Intl.DateTimeFormat("en-CA", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
-    return { zone, today };
-  });
+  const when = await now(page);
   expect((await page.request.put(`/api/weigh-ins/${when.today}`, { headers: headers(oid), data: { kg: 83.6, timeZone: when.zone } })).ok()).toBeTruthy();
   const profile = await page.request.put("/api/profile", {
     headers: headers(oid),
@@ -101,10 +108,14 @@ test("a Cardio plan from scratch runs beside the gym plan, Up next counts its we
   await view.locator("[data-plan-edit]").click();
   const edit = page.getByRole("dialog", { name: "Edit plan" });
   await settled(edit);
-  await expect.poll(() => edit.locator("[data-scratch-workout-name]").evaluateAll((inputs) => inputs.map((input) => (input as HTMLInputElement).value))).toEqual(["Easy run", "Long run"]);
+  // Easy run is next, on the first of the plan's days to come: between the two days, that's the second one.
+  const { weekday } = await now(page);
+  const between = weekday > cardio.weekdays[0] && weekday <= cardio.weekdays[1];
+  const names = between ? ["Long run", "Easy run"] : ["Easy run", "Long run"];
+  await expect.poll(() => listed(edit)).toEqual(names.map((item, at) => `${"Mon Tue Wed Thu Fri Sat Sun".split(" ")[cardio.weekdays[at]]} ${item}`));
   await expect(edit.locator("[data-scratch-save]")).toHaveText("Save plan");
   await expect(edit.locator("[data-scratch-end]")).toBeVisible();
-  await edit.locator("[data-scratch-workout]").nth(1).locator("[data-scratch-workout-name]").fill("Tempo");
+  await edit.locator("[data-scratch-workout]").nth(names.indexOf("Long run")).locator("[data-scratch-workout-name]").fill("Tempo");
   await edit.locator("[data-scratch-save]").click();
   await expect(page.getByText("Plan saved", { exact: true })).toBeVisible();
   saved = await (await page.request.get("/api/plan", { headers: headers(oid) })).json();
@@ -134,17 +145,9 @@ test("a Mobility plan on Every set starts each workout with holds for the whole 
   await expect(page.locator('[data-up-next] [data-up-next-plan="Mobility"]')).toContainText("Mobility · Week 1");
 });
 
-/** The setup's workouts, each on its day: "Mon Easy run". */
-const listed = (sheet: Locator) => sheet.locator("[data-scratch-workout]").evaluateAll((rows) =>
-  rows.map((row) => `${row.getAttribute("data-scratch-workout")} ${row.querySelector<HTMLInputElement>("[data-scratch-workout-name]")!.value}`));
-
 test("Edit plan has each workout on the day Train has it, once a missed day has moved them", async ({ page }) => {
   const oid = await setup(page);
-  const when = await page.evaluate(() => {
-    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
-    const today = new Intl.DateTimeFormat("en-CA", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
-    return { zone, today, weekday: (new Date(`${today}T12:00:00Z`).getUTCDay() + 6) % 7 };
-  });
+  const when = await now(page);
   const days = [0, 2, 5];
   const names = ["Easy run", "Intervals", "Long run"];
   const made = await page.request.put("/api/plan", {
@@ -209,10 +212,7 @@ test("Edit plan has each workout on the day Train has it, once a missed day has 
 
 test("a workout under way when Edit plan drops it still takes its turn: the first one is next", async ({ page }) => {
   const oid = await setup(page);
-  const when = await page.evaluate(() => {
-    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
-    return { zone, today: new Intl.DateTimeFormat("en-CA", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date()) };
-  });
+  const when = await now(page);
   const made = await page.request.put("/api/plan", {
     headers: headers(oid),
     data: {
