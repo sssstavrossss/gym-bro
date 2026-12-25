@@ -191,14 +191,16 @@ public sealed class LifeEventsRulesTests
         // Running on Tue, Thu, Sat from Monday 2 November: 18 days in six weeks.
         var start = new DateOnly(2026, 11, 2);
         var today = new DateOnly(2026, 12, 20);
-        Assert.Equal(18, PeriodReview.Facts(1, start, null, [1, 3, 5], [], today, Numbers)!.Planned);
+        int Planned(Guid planId, LifeCalendar? life = null) =>
+            PeriodReview.Facts(1, new PlanWeekPlan(planId, PlanKinds.Cardio, false, start, null, PlanRecord.ContentOf(new() { Weekdays = [1, 3, 5] })), [], today, Numbers, life)!.Planned;
+        Assert.Equal(18, Planned(Runs));
         // A week away (3 days) and a Busy week keeping 1 of 3.
         var life = new LifeCalendar([
             Entry("away", new DateOnly(2026, 11, 9), new DateOnly(2026, 11, 15), "none"),
             Entry("busy", new DateOnly(2026, 11, 16), new DateOnly(2026, 11, 22), "fewer", new() { [Runs] = 1 }),
         ]);
-        Assert.Equal(13, PeriodReview.Facts(1, start, null, [1, 3, 5], [], today, Numbers, life, Runs)!.Planned);
-        Assert.Equal(15, PeriodReview.Facts(1, start, null, [1, 3, 5], [], today, Numbers, life, Gym)!.Planned);
+        Assert.Equal(13, Planned(Runs, life));
+        Assert.Equal(15, Planned(Gym, life));
     }
 
     [Fact]
