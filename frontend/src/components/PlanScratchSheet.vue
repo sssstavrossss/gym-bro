@@ -20,9 +20,10 @@ import {
   scratchWorkouts,
   sharedDaysNote,
   startsLine,
+  turnsOf,
   WEEKDAYS,
 } from "../lib/plan";
-import { addInTurn, nameLoad, takeOff, type PlanWeek } from "../lib/sideBySide";
+import { addInTurn, listInTurn, nameLoad, takeOff, type PlanWeek } from "../lib/sideBySide";
 import { endPlan, plan, planById, saveScratchPlan } from "../state/plan";
 import { deviceTimeZone } from "../state/profile";
 import { daysCheck, editedWeek, scratchStart } from "../state/sideBySide";
@@ -39,7 +40,7 @@ const kindLabel = computed(() => kindName(kind.value));
 type Log = "sets" | "session";
 const LOGS: { value: Log; label: string }[] = [{ value: "sets", label: "Every set" }, { value: "session", label: "Just the session" }];
 
-/** A workout as the sheet edits it: its id (its own while it's `added`), its name, and its usual time as the field holds it. `gone`: taken off a saved plan. */
+/** A workout as the sheet edits it: its id (its own while it's `added`), its name, and its usual time as the field holds it. `gone`: taken off a saved plan, in this edit or an earlier one. */
 interface Item { id: string; added: boolean; gone?: boolean; name: string; minutes: string }
 const name = ref("");
 const days = ref<number[]>([]);
@@ -88,7 +89,11 @@ watch(open, (shown) => {
   if (current) {
     name.value = current.name ?? "";
     days.value = [...current.weekdays].sort((a, b) => a - b);
-    items.value = current.workouts.map((item) => ({ id: item.id, added: false, name: item.name, minutes: String(item.sessionMinutes ?? item.minutes) }));
+    items.value = listInTurn<Item>(
+      current.workouts.map((item) => ({ id: item.id, added: false, name: item.name, minutes: String(item.sessionMinutes ?? item.minutes) })),
+      turnsOf(current).order,
+      (id) => ({ id, added: false, name: "", minutes: "" }),
+    );
     log.value = current.log ?? "session";
     return;
   }
