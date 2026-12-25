@@ -115,6 +115,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
         profile.Property(p => p.FoodPicker).HasColumnName("food_picker").HasMaxLength(8);
         profile.Property(p => p.GoalKeptOn).HasColumnName("goal_kept_on");
         profile.Property(p => p.GoalKeptKg).HasColumnName("goal_kept_kg").HasPrecision(5, 2);
+        profile.Property(p => p.CutKeptOn).HasColumnName("cut_kept_on");
+        profile.Property(p => p.CutKeptRateKg).HasColumnName("cut_kept_rate_kg").HasPrecision(3, 2);
         profile.Property(p => p.HomeHidden).HasColumnName("home_hidden").HasColumnType("text[]");
         profile.Property(p => p.MacrosHidden).HasColumnName("macros_hidden").HasColumnType("text[]");
         profile.Property(p => p.ProgressHidden).HasColumnName("progress_hidden").HasColumnType("text[]");

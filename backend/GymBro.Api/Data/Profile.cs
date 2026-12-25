@@ -95,6 +95,15 @@ public sealed class Profile
     /// <summary>The goal weight that was kept. A new goal brings the card back.</summary>
     public decimal? GoalKeptKg { get; set; }
 
+    /// <summary>
+    /// A steep cut kept (docs/training.md → Steep cuts): the day it was said on. It's quiet for the cut that day falls
+    /// in, at <see cref="CutKeptRateKg"/> or slower.
+    /// </summary>
+    public DateOnly? CutKeptOn { get; set; }
+
+    /// <summary>The rate that was kept, kg a week. A faster one is said again.</summary>
+    public decimal? CutKeptRateKg { get; set; }
+
     /// <summary>Home cards switched off, as the app's ids. Null until the app first saves a choice.</summary>
     public string[]? HomeHidden { get; set; }
 

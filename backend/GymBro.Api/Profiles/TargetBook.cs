@@ -41,6 +41,18 @@ public static class TargetBook
         : (BurnEstimate.Carry(formulaNow.Tdee, row.Tdee, row.FormulaTdee), row.BurnSdKcal);
 
     /// <summary>
+    /// New targets for an edited profile. A measured burn is kept: it moves by
+    /// as much as the formula moves, so activity, weight, and age still count.
+    /// Only a fresh start or choosing the formula goes back to Mifflin-St Jeor.
+    /// </summary>
+    public static (NutritionResult Result, TargetBurn Burn) Retarget(NutritionInput input, TargetHistory? inEffect, TargetDetails? details)
+    {
+        var formula = NutritionMath.Calculate(input);
+        var (burn, sd) = CarriedBurn(inEffect, formula);
+        return (NutritionMath.FromExpenditure(input, burn), new TargetBurn(formula.Tdee, sd, details));
+    }
+
+    /// <summary>
     /// Inserts today's row, or updates it. The numbers and burn are replaced.
     /// Reasons already on the row stay, and <paramref name="reasons"/> are appended
     /// in order, skipping any that are already there. Details merge the same way.

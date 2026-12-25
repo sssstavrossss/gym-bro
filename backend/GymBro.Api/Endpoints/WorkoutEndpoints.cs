@@ -674,7 +674,8 @@ public static class WorkoutEndpoints
     /// in one read of the caller's done workouts, weigh-ins, food days and targets (docs/training.md → Training numbers
     /// card): the weeks with cardio time and records, each lift's est. max per day (light days marked), the big three's
     /// total for your weight, estimated VO2 max from runs, the picks, each week's effort, sets per muscle and protein, each
-    /// lift's muscles, and the diet phases from the targets' history. Worked out on each request; nothing estimated is stored.
+    /// lift's muscles, the diet phases from the targets' history, and how steep a cut going now is. Worked out on each
+    /// request; nothing estimated is stored.
     /// </summary>
     private static async Task<IResult> Numbers(
         ClaimsPrincipal principal,
@@ -835,6 +836,7 @@ public static class WorkoutEndpoints
             vo2 = TrainingCard.Vo2(sets, numbers).Where(point => point.Date >= from).ToList(),
             muscles = TrainingCard.MusclesOf(lifts.Select(lift => lift.ExerciseId), library),
             phases = phases.Where(phase => phase.To >= from).ToList(),
+            diet = await SteepCut.ReadAsync(db, userId, today, phases.LastOrDefault(), sessions.Select(row => row.LocalDate).ToList(), life, numbers, cancellationToken),
         });
     }
 

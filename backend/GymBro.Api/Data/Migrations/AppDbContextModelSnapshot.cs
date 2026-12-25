@@ -1639,6 +1639,15 @@ namespace GymBro.Api.Data.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
 
+                    b.Property<DateOnly?>("CutKeptOn")
+                        .HasColumnType("date")
+                        .HasColumnName("cut_kept_on");
+
+                    b.Property<decimal?>("CutKeptRateKg")
+                        .HasPrecision(3, 2)
+                        .HasColumnType("numeric(3,2)")
+                        .HasColumnName("cut_kept_rate_kg");
+
                     b.Property<DateOnly?>("EaseOffOn")
                         .HasColumnType("date")
                         .HasColumnName("ease_off_on");

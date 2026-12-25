@@ -54,6 +54,9 @@ public sealed class ProfileRequest
 
 public static class ProfileRules
 {
+    /// <summary>The rates on offer, kg a week, slowest first.</summary>
+    public static readonly IReadOnlyList<decimal> Rates = [0.25m, 0.50m, 0.75m, 1.00m];
+
     public const string ProteinError =
         "Protein should be 1.6, 2.0, or 2.4 g/kg, or an exact value from 1.2 to 3.0 in steps of 0.1.";
 
@@ -109,11 +112,13 @@ public static class ProfileRules
                 return "Choose a rate of 0.25, 0.5, 0.75, or 1.0 kg per week.";
             }
 
-            rate = decimal.Round(rawRate, 2, MidpointRounding.AwayFromZero);
-            if (rate is not (0.25m or 0.50m or 0.75m or 1.00m))
+            var picked = decimal.Round(rawRate, 2, MidpointRounding.AwayFromZero);
+            if (!Rates.Contains(picked))
             {
                 return "Choose a rate of 0.25, 0.5, 0.75, or 1.0 kg per week.";
             }
+
+            rate = picked;
         }
 
         if (request.GoalWeightKg == 0)

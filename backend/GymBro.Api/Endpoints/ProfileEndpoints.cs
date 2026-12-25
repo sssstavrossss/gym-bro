@@ -17,6 +17,8 @@ public static class ProfileEndpoints
         api.MapGet("/profile/history", History);
         api.MapPut("/profile", Put);
         api.MapPut("/profile/settings", PutSettings).HoldsPlans();
+        api.MapPut("/profile/cut-kept", KeepCut);
+        api.MapDelete("/profile/cut-kept", ForgetCut);
         api.MapPost("/targets/preview", Preview);
         api.MapGet("/targets", GetTargets);
         return api;
@@ -240,7 +242,7 @@ public static class ProfileEndpoints
 
         ProfileRules.Apply(profile, normalized);
         profile.UpdatedAt = now;
-        var (result, burn) = Retarget(ProfileRules.ToInput(normalized, weightKg, today.Year), inEffect, details);
+        var (result, burn) = TargetBook.Retarget(ProfileRules.ToInput(normalized, weightKg, today.Year), inEffect, details);
         await TargetBook.StageAsync(db, userId, today, result, burn, weightKg, reasons, now, cancellationToken);
         await db.SaveChangesAsync(cancellationToken);
 
@@ -249,15 +251,41 @@ public static class ProfileEndpoints
     }
 
     /// <summary>
-    /// New targets for an edited profile. A measured burn is kept: it moves by
-    /// as much as the formula moves, so activity, weight, and age still count.
-    /// Only a fresh start or choosing the formula goes back to Mifflin-St Jeor.
+    /// "Keep 0.75 kg" on a steep cut: the app stops saying so for this cut, at this rate or a slower one
+    /// (docs/training.md → Steep cuts).
     /// </summary>
-    private static (NutritionResult Result, TargetBurn Burn) Retarget(NutritionInput input, TargetHistory? inEffect, TargetDetails? details)
+    private static async Task<IResult> KeepCut(ClaimsPrincipal principal, AppDbContext db, TimeProvider clock, CancellationToken cancellationToken)
     {
-        var formula = NutritionMath.Calculate(input);
-        var (burn, sd) = TargetBook.CarriedBurn(inEffect, formula);
-        return (NutritionMath.FromExpenditure(input, burn), new TargetBurn(formula.Tdee, sd, details));
+        if (Caller.MissingOid(principal) is { } denied)
+        {
+            return denied;
+        }
+
+        var profile = await db.Profiles.FirstOrDefaultAsync(row => row.UserId == Caller.Id(principal), cancellationToken);
+        if (profile is null || !LocalDates.TryToday(profile.TimeZone, clock, out var today))
+        {
+            return ApiResults.Error(RecalculateEndpoints.NeedProfile);
+        }
+
+        profile.CutKeptOn = today;
+        profile.CutKeptRateKg = profile.RateKgPerWeek ?? 0;
+        await db.SaveChangesAsync(cancellationToken);
+        return Results.NoContent();
+    }
+
+    /// <summary>Takes a kept cut back (Undo).</summary>
+    private static async Task<IResult> ForgetCut(ClaimsPrincipal principal, AppDbContext db, CancellationToken cancellationToken)
+    {
+        if (Caller.MissingOid(principal) is { } denied)
+        {
+            return denied;
+        }
+
+        var userId = Caller.Id(principal);
+        await db.Profiles.Where(row => row.UserId == userId).ExecuteUpdateAsync(
+            row => row.SetProperty(profile => profile.CutKeptOn, (DateOnly?)null).SetProperty(profile => profile.CutKeptRateKg, (decimal?)null),
+            cancellationToken);
+        return Results.NoContent();
     }
 
     private static async Task<IResult> PutSettings(
@@ -548,7 +576,7 @@ public static class ProfileEndpoints
         else
         {
             var inEffect = await TargetBook.InEffectAsync(db, userId, today, cancellationToken);
-            (result, _) = Retarget(ProfileRules.ToInput(normalized, weightKg, today.Year), inEffect, null);
+            (result, _) = TargetBook.Retarget(ProfileRules.ToInput(normalized, weightKg, today.Year), inEffect, null);
         }
 
         return Results.Ok(new PreviewResponse(
