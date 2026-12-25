@@ -55,12 +55,13 @@ export interface CutWords {
  * "–" for nothing yet).
  */
 export function cutWords(diet: DietNow, cut: CutNow, strength: string, rate: (kg: number) => string, numbers: TrainingNumbers = NUMBERS): CutWords {
-  const { steepShare, days, minDays, proteinNear } = numbers.card.cut;
+  const { steepShare, days, minDays, near } = numbers.card.cut;
   const { trains, burn } = diet;
   const { target, eaten, under, state } = cut;
   const byTarget = target.share >= steepShare;
   const fix = !trains ? null : state === "steep" ? (!byTarget ? "eat" : cut.slower.length ? "rate" : "leave") : state === "unsure" ? "weigh" : null;
-  const short = fix === "eat" && eaten ? tens(target.kcal - eaten.kcal) : 0;
+  const gap = eaten ? tens(target.kcal - eaten.kcal) : 0;
+  const short = fix === "eat" ? gap : 0;
 
   const targetSteep = state === "steep" ? byTarget : surelySteep(target.kcal, burn.kcal, burn.sd, numbers);
   const lines: CutLine[] = [
@@ -72,7 +73,7 @@ export function cutWords(diet: DietNow, cut: CutNow, strength: string, rate: (kg
     {
       name: "Eaten",
       text: eaten ? `${int(eaten.kcal)} a day, ${cut.counted} of ${cut.of} days` : `${cut.counted} of the ${minDays} days it needs`,
-      tag: short ? `${int(short)} short` : eaten ? "" : null,
+      tag: !eaten ? null : short || eaten.kcal < target.kcal * near ? `${int(gap)} short` : "",
     },
     {
       name: "Burn",
@@ -80,7 +81,7 @@ export function cutWords(diet: DietNow, cut: CutNow, strength: string, rate: (kg
       tag: fix === "weigh" ? "not sure" : burn.measured ? "" : null,
     },
   ];
-  if (eaten) lines.push({ name: "Protein", text: `${int(eaten.protein)} g of ${int(target.protein)} a day`, tag: eaten.protein < target.protein * proteinNear ? "low" : "" });
+  if (eaten) lines.push({ name: "Protein", text: `${int(eaten.protein)} g of ${int(target.protein)} a day`, tag: eaten.protein < target.protein * near ? "low" : "" });
   if (strength && strength !== "–") {
     lines.push({ name: "Strength", text: `${strength[0].toUpperCase()}${strength.slice(1)} since ${dayMonth(cut.since)}`, tag: strength.startsWith("−") ? "down" : "" });
   }

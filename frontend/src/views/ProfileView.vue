@@ -69,8 +69,8 @@ const line = computed(() => {
 /** The rate shown would be a steep cut for someone who trains (docs/training.md → Steep cuts). */
 const steep = computed(() => profile.form.goal === "lose" && shown.value != null && !!diet.value?.trains
   && surelySteep(shown.value.kcal, shown.value.tdee, diet.value.burn.sd));
-// How sure the burn is comes with the numbers, and changes with the burn.
-watch(() => profile.targets?.tdee, (now, before) => {
+// How sure the burn is comes with the numbers, and whether this cut was kept: they change with the burn and the rate.
+watch(() => (profile.targets ? `${profile.targets.tdee}:${profile.saved?.rateKgPerWeek ?? ""}` : null), (now, before) => {
   if (now != null && (before != null || !trainingNumbers.value)) void refreshNumbers();
 }, { immediate: true });
 const stats = computed(() => (line.value?.kind === "way" ? goalStats(line.value, wt, weightUnit()) : null));

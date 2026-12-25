@@ -570,7 +570,11 @@ export async function followDeviceZone(): Promise<void> {
   if (after !== before) toast(countryMovedText(after), { label: "Change", run: () => openSettings("country") });
 }
 
+/** A rate being saved on its own (`saveRate`). It and the form's save each send the whole profile, so they take turns. */
+let rateSave: Promise<void> | null = null;
+
 export async function commitProfile(): Promise<boolean> {
+  if (rateSave) await rateSave.catch(() => undefined);
   const built = buildBody(profile.form, profile.saved);
   if ("error" in built) {
     profile.error = built.error;
@@ -598,26 +602,41 @@ export async function commitProfile(): Promise<boolean> {
   }
 }
 
+/** Once no save is on its way. */
+function saveSettled(): Promise<void> {
+  if (!profile.saving) return Promise.resolve();
+  return new Promise((done) => {
+    const stop = watch(() => profile.saving, () => { stop(); done(); }, { flush: "sync" });
+  });
+}
+
 /**
- * Saves another rate on its own ("Your cut"), the rest as it was last saved: what's being typed on the profile stays
- * typed. Throws what the save throws.
+ * Saves another rate for a cut on its own ("Your cut"), the rest as it was last saved: what's being typed on the
+ * profile stays typed. With `from`, only while that's still the rate. Throws what the save throws.
  */
-export async function saveRate(rateKg: number): Promise<void> {
+export function saveRate(rateKg: number, from?: number): Promise<void> {
+  const sent = sendRate(rateKg, from).finally(() => { rateSave = null; });
+  rateSave = sent;
+  return sent;
+}
+
+async function sendRate(rateKg: number, from?: number): Promise<void> {
+  await saveSettled();
   const { saved } = profile;
   if (!saved) throw new Error("The profile hasn't loaded.");
+  if (saved.goal !== "lose" || (from != null && saved.rateKgPerWeek !== from)) {
+    throw new ApiError("Your goal or rate has changed since, so it stays as it is.", 409);
+  }
   const built = buildBody({ ...formFromProfile(saved), rate: formatRate(rateKg) }, saved);
   if ("error" in built) throw new ApiError(built.error, 400);
-  const followed = sameRate(profile.form.rate, saved.rateKgPerWeek);
-  const gen = ++profile.saveGen;
   profile.saving = true;
   try {
     const state = await putProfile(built.body);
-    if (gen !== profile.saveGen) return;
-    if (followed) profile.form.rate = formatRate(rateKg);
+    if (sameRate(profile.form.rate, saved.rateKgPerWeek)) profile.form.rate = formatRate(rateKg);
     applyState(state);
     if (!isDirty()) clearDraft();
   } finally {
-    if (gen === profile.saveGen) profile.saving = false;
+    profile.saving = false;
   }
 }
 

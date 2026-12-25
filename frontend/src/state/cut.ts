@@ -54,14 +54,14 @@ async function act(call: () => Promise<unknown>, back: () => Promise<unknown>, d
 /** Nothing more is said about this cut, unless its rate goes up. */
 export const keepCut = (done: string) => act(() => putCutKept(true), () => putCutKept(false), () => done);
 
-async function useRate(kg: number) {
-  await saveRate(kg);
+async function useRate(kg: number, from?: number) {
+  await saveRate(kg, from);
   // The day's target changes with it.
   void loadToday();
 }
 
 export const changeRate = (to: number, before: number) => act(
   () => useRate(to),
-  () => useRate(before),
+  () => useRate(before, to),
   () => `${rateUnit(to)} a week from today · ${int(profile.targets?.kcal ?? 0)} kcal`,
 );
