@@ -2206,6 +2206,8 @@ export interface ScratchPlanBody {
   weekdays: number[];
   /** One a day in order; a kept workout sends its id. One taken off (`gone`) is listed too, where it stood. */
   workouts: ({ id: string | null; name: string; minutes: number } | { id: string; gone: true })[];
+  /** The weekday the setup shows the first of them on, for Use again. */
+  firstDay: number;
 }
 
 /** Makes a Cardio or Mobility plan beside the others (`planId` null) or changes that one. The plan comes back. */
@@ -2328,9 +2330,10 @@ export async function putBlockSwaps(planId: string, block: number, swap: SwapPic
   return { swaps: body.swaps, plan: asShown(body.plan) };
 }
 
-/** Use again: a past plan's last version starts again from today, ending the plan running now. */
-export async function postPlanAgain(id: string): Promise<Plan> {
-  return shownPlan(await request(`/api/plans/${encodeURIComponent(id)}/again`, { method: "POST" }));
+/** Use again: a past plan's last version starts again from today, with its workout `first` when given, ending the plan running now. */
+export async function postPlanAgain(id: string, first: string | null): Promise<Plan> {
+  const query = first ? `?first=${encodeURIComponent(first)}` : "";
+  return shownPlan(await request(`/api/plans/${encodeURIComponent(id)}/again${query}`, { method: "POST" }));
 }
 
 /** Deletes a past plan and its history. Workouts done from it stay. */

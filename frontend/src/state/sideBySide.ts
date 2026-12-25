@@ -5,6 +5,7 @@ import { acrossNext } from "../lib/across";
 import { addDays, diffDays, todayInZone } from "../lib/dates";
 import { skipDay, waitsOn } from "../lib/life";
 import { besidePlans, doneThisWeek, kindOfPlan, placeOf, planName, projectDays, turnsOf, upNext, weekdayOf, type Plan, type PlanKindId, type PlannedDay, type PlanWorkout, type ScratchKind, type UpNext } from "../lib/plan";
+import type { PlanHistory } from "../lib/planHistory";
 import { listed } from "../lib/priorities";
 import { passedOut, raceNext, raceSkip, raceWindows, type RacePlan, type RaceWindow } from "../lib/race";
 import { weeksNow } from "../lib/runWeeks";
@@ -84,6 +85,20 @@ export function scratchStart<T extends EditedWorkout>(
   const first = opens(order);
   const lead = first ? order.findIndex(({ id }) => id === first.workout.id) : 0;
   return { order, first, comes: [...order.slice(lead), ...order.slice(0, lead)] };
+}
+
+/**
+ * The workout a past Cardio or Mobility plan opens with when it's used again: each goes back on the day it was put on
+ * (`firstDay`, before missed days moved them), so it's the one of the first day to come. Null for a plan that only has
+ * an order, which starts with its first.
+ */
+export function againFirst(past: Pick<PlanHistory, "kind" | "firstDay" | "versions">, today: string = todayHere()): string | null {
+  const content = past.versions.at(-1)?.content;
+  if (past.firstDay == null || !content) return null;
+  const days = [...content.weekdays].sort((a, b) => a - b);
+  const at = days.indexOf(past.firstDay);
+  const workouts = days.map((_, index) => content.workouts[(index - at + days.length) % days.length]);
+  return scratchStart(past.kind as ScratchKind, days, workouts.map((item) => ({ ...item, load: "none" as const })), today).order[0].id;
 }
 
 /** Every race's days (lib/race.ts), from the life events. */

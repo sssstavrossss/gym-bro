@@ -111,6 +111,14 @@ public sealed class TrainingPlan
     public Guid[] TurnOrder { get; set; } = [];
 
     /// <summary>
+    /// The weekday (0 = Monday) the person put its first workout on, for a Cardio or Mobility plan whose workouts they
+    /// gave their days; the others follow on the next ones. Missed days move the workouts on and leave this, so Use
+    /// again starts from the days they chose (<see cref="Training.ScratchPlans.FirstDay"/>). Null when the plan only
+    /// has an order: built, from the library, imported or shared.
+    /// </summary>
+    public int? FirstDay { get; set; }
+
+    /// <summary>
     /// Back after a break (docs/training.md → Long breaks): the day the plan's question was answered, and the answer,
     /// <see cref="Training.PlanReturns"/>. A break that began before it isn't asked about again.
     /// </summary>

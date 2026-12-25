@@ -145,12 +145,14 @@ async function save() {
   const wasEditing = editing.value;
   const over = replacing.value ? planName(replacing.value) : null;
   const order = wasEditing ? items.value : startsNow().order.map(({ id }) => items.value.find((item) => item.id === id)!);
+  const first = order.find((item) => !item.gone)!;
   const error = await saveScratchPlan({
     kind: kind.value,
     name: name.value.trim(),
     log: log.value,
     weekdays: [...days.value],
     workouts: order.map((item) => (item.gone ? { id: item.id, gone: true } : { id: item.added ? null : item.id, name: item.name.trim(), minutes: minutesOf(item) })),
+    firstDay: rows.value.find((row) => row.item.id === first.id)!.day,
   }, target.value?.id ?? null);
   if (error) {
     toastError(error);

@@ -215,6 +215,103 @@ public sealed class ScratchPlansTests(ApiFactory factory)
         Assert.Equal(comes, string.Join(",", went));
     }
 
+    /// <summary>A Cardio plan's save as the setup sends it, with the weekday its first workout is shown on.</summary>
+    private static object Dated(int[] weekdays, object[] workouts, int? firstDay, Guid? planId = null, string? name = null, string? log = null) => new
+    {
+        kind = PlanKinds.Cardio,
+        name,
+        log,
+        weekdays,
+        workouts,
+        planId,
+        add = planId is null ? true : (bool?)null,
+        firstDay,
+        timeZone = "UTC",
+    };
+
+    private static async Task<int?> FirstDay(HttpClient client, Guid planId)
+    {
+        var day = (await client.GetFromJsonAsync<JsonElement>($"/api/plans/{planId}/history")).GetProperty("firstDay");
+        return day.ValueKind == JsonValueKind.Null ? null : day.GetInt32();
+    }
+
+    private static string Names(JsonElement plan) => string.Join(", ", plan.GetProperty("workouts").EnumerateArray().Select(item => item.GetProperty("name").GetString()));
+
+    private static Guid[] WorkoutIds(JsonElement plan) => [.. plan.GetProperty("workouts").EnumerateArray().Select(item => item.GetProperty("id").GetGuid())];
+
+    [Fact]
+    public async Task Used_again_a_plan_opens_with_the_workout_asked_for_and_each_keeps_its_day()
+    {
+        factory.Clock.UtcNow = Start;
+        var client = factory.AsUser(TestData.NewUser("scratch-again"));
+        async Task<JsonElement> EndAndUse(JsonElement plan, Guid? first, HttpStatusCode expected = HttpStatusCode.Created)
+        {
+            await client.DeleteAsync($"/api/plan?planId={Id(plan)}");
+            var used = await client.PostAsync($"/api/plans/{Id(plan)}/again{(first is null ? "" : $"?first={first}")}", null);
+            Assert.Equal(expected, used.StatusCode);
+            return await used.Content.ReadFromJsonAsync<JsonElement>();
+        }
+
+        var plan = await Put(client, Dated([1, 3, 6], [new { name = "Run", minutes = 45 }, new { name = "Tempo", minutes = 40 }, new { name = "Long run", minutes = 90 }], 1), HttpStatusCode.Created);
+        Assert.Equal(1, await FirstDay(client, Id(plan)));
+
+        var second = await EndAndUse(plan, WorkoutIds(plan)[2]);
+        Assert.Equal("Long run, Run, Tempo", Names(second));
+        Assert.Equal(6, await FirstDay(client, Id(second)));
+        Assert.Empty(WorkoutIds(second).Intersect(WorkoutIds(plan)));
+
+        // Used again itself, it still has the days; with none asked for it goes in the order it had.
+        var third = await EndAndUse(second, null);
+        Assert.Equal("Long run, Run, Tempo", Names(third));
+        Assert.Equal(6, await FirstDay(client, Id(third)));
+        var fourth = await EndAndUse(third, WorkoutIds(third)[2]);
+        Assert.Equal("Tempo, Long run, Run", Names(fourth));
+        Assert.Equal(3, await FirstDay(client, Id(fourth)));
+
+        // Only one of its own workouts, and only when they have their days.
+        Assert.Equal(ScratchPlans.BadFirst, (await EndAndUse(fourth, WorkoutIds(plan)[0], HttpStatusCode.BadRequest)).GetProperty("error").GetString());
+        var ordered = await Put(client, Dated([3, 6], [new { name = "Run", minutes = 45 }, new { name = "Long run", minutes = 90 }], null), HttpStatusCode.Created);
+        await EndAndUse(ordered, WorkoutIds(ordered)[1], HttpStatusCode.BadRequest);
+        var same = await EndAndUse(ordered, null);
+        Assert.Equal("Run, Long run", Names(same));
+        Assert.Null(await FirstDay(client, Id(same)));
+    }
+
+    /// <summary>Run on Thursday and Long run on Sunday, saved again once missed days show the first one on Sunday.</summary>
+    [Theory]
+    [InlineData("3 6", "Run, Long run", 3)] // Only its name, log and usual times: the days stay as they were set.
+    [InlineData("3 6", "Long run, Run", 6)] // Named the other way round: each day has its workout by hand.
+    [InlineData("3 6", "Run, -Long run, Ride", 6)] // One off and one on.
+    [InlineData("2 6", "Run, Long run", 6)] // Other days.
+    public async Task A_plan_keeps_the_days_its_workouts_were_last_put_on(string days, string names, int expected)
+    {
+        factory.Clock.UtcNow = Start;
+        var client = factory.AsUser(TestData.NewUser("scratch-days"));
+        var plan = await Put(client, Dated([3, 6], [new { name = "Run", minutes = 45 }, new { name = "Long run", minutes = 90 }], 3), HttpStatusCode.Created);
+        var ids = new Queue<Guid>(WorkoutIds(plan));
+        object Row(string name) => name[0] == '-'
+            ? new { id = (Guid?)ids.Dequeue(), gone = true }
+            : new { id = ids.TryDequeue(out var id) ? id : (Guid?)null, name, minutes = 50 };
+        object Save(int? firstDay) => Dated([.. days.Split(' ').Select(int.Parse)], [.. names.Split(", ").Select(Row)], firstDay, Id(plan), "Half marathon", PlanLogs.Sets);
+
+        await Put(client, Save(6), HttpStatusCode.OK);
+        Assert.Equal(expected, await FirstDay(client, Id(plan)));
+    }
+
+    [Fact]
+    public async Task The_first_workout_is_on_one_of_the_plans_days()
+    {
+        factory.Clock.UtcNow = Start;
+        var client = factory.AsUser(TestData.NewUser("scratch-first-day"));
+        object[] runs = [new { name = "Run", minutes = 45 }, new { name = "Long run", minutes = 90 }];
+        Assert.Equal(ScratchPlans.BadFirstDay, (await Put(client, Dated([3, 6], runs, 4), HttpStatusCode.BadRequest)).GetProperty("error").GetString());
+
+        // An app from before it says none, so a change of days leaves only the order.
+        var plan = await Put(client, Dated([3, 6], runs, 3), HttpStatusCode.Created);
+        await Put(client, Dated([2, 6], runs, null, Id(plan)), HttpStatusCode.OK);
+        Assert.Null(await FirstDay(client, Id(plan)));
+    }
+
     [Fact]
     public async Task A_mobility_plan_on_every_set_starts_with_whole_body_holds_fitted_to_its_time()
     {

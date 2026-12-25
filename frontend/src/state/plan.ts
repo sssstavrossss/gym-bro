@@ -322,12 +322,15 @@ export async function loadPlanHistory(id: string): Promise<PlanHistory | null> {
   }
 }
 
-/** Use again: the past plan starts again from today, and the plan of its kind running now moves to Past plans. */
-export async function useAgain(id: string): Promise<string | null> {
+/**
+ * Use again: the past plan starts again from today, with its workout `first` (state/sideBySide.ts `againFirst`) or the
+ * one it has first, and the plan of its kind running now moves to Past plans.
+ */
+export async function useAgain(id: string, first: string | null): Promise<string | null> {
   if (plan.saving) return null;
   plan.saving = true;
   try {
-    take(withSaved(plan.plans, markRaw(await postPlanAgain(id))));
+    take(withSaved(plan.plans, markRaw(await postPlanAgain(id, first))));
     await loadPastPlans();
     return null;
   } catch (error) {

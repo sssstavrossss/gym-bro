@@ -97,6 +97,8 @@ export interface PlanHistory {
   sessions: PlanSession[];
   /** A written Cardio plan's weeks as each was done (lib/runWeeks.ts). */
   weeks?: RunWeekDone[] | null;
+  /** The weekday (0 = Monday) its first workout was put on, when the person gave its workouts their days; the others follow. */
+  firstDay?: number | null;
 }
 
 /** A plan's name, as the server has it for the plan that replaced one. */

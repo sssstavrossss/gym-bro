@@ -2634,6 +2634,10 @@ namespace GymBro.Api.Data.Migrations
                         .HasColumnType("character varying(16)")
                         .HasColumnName("experience");
 
+                    b.Property<int?>("FirstDay")
+                        .HasColumnType("integer")
+                        .HasColumnName("first_day");
+
                     b.PrimitiveCollection<string[]>("GoEasy")
                         .IsRequired()
                         .HasColumnType("text[]")

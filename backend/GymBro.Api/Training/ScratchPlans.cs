@@ -1,3 +1,5 @@
+using GymBro.Api.Data;
+
 namespace GymBro.Api.Training;
 
 /// <summary>
@@ -9,6 +11,7 @@ public sealed record ScratchWorkoutRequest(Guid? Id, string? Name, int? Minutes,
 /// <summary>
 /// Checked: the kind, its own name or null, the days, what it logs, and a workout a day in order.
 /// <paramref name="Listed"/> has the ones taken off too, where they stood: each by its id, null for a workout of the plan.
+/// <paramref name="FirstDay"/> is the weekday the first workout is on, when the app says.
 /// </summary>
 public sealed record ScratchAnswers(
     string Kind,
@@ -16,7 +19,8 @@ public sealed record ScratchAnswers(
     IReadOnlyList<int> Weekdays,
     string Log,
     IReadOnlyList<ScratchWorkoutRequest> Workouts,
-    IReadOnlyList<Guid?> Listed);
+    IReadOnlyList<Guid?> Listed,
+    int? FirstDay);
 
 /// <summary>
 /// Cardio and Mobility plans, made from scratch (docs/training.md, Cardio and Mobility plans): a name, the days, one
@@ -27,6 +31,8 @@ public static class ScratchPlans
 {
     public static readonly string BadName = $"A plan's name is up to {PlanEdits.MaxName} characters.";
     public const string NeedsWorkouts = "Give each day a workout: a name and a usual time.";
+    public const string BadFirstDay = "The first workout is on one of the plan's days.";
+    public const string BadFirst = "The plan opens with one of its own workouts.";
 
     /// <summary>Checks a Cardio or Mobility plan, or returns the first thing wrong.</summary>
     public static (ScratchAnswers? Answers, string? Error) Check(PlanRequest request)
@@ -52,6 +58,11 @@ public static class ScratchPlans
         if (days.Any(day => day is < 0 or > 6))
         {
             return (null, PlanRules.BadDay);
+        }
+
+        if (request.FirstDay is { } first && !days.Contains(first))
+        {
+            return (null, BadFirstDay);
         }
 
         var log = request.Log?.Trim() ?? PlanLogs.Session;
@@ -84,7 +95,7 @@ public static class ScratchPlans
             workouts.Add(new ScratchWorkoutRequest(item.Id, workoutName, minutes));
         }
 
-        return (new ScratchAnswers(kind!, name.Length == 0 ? null : name, days, log, workouts, [.. listed.Select(item => item.Gone ? item.Id : null)]), null);
+        return (new ScratchAnswers(kind!, name.Length == 0 ? null : name, days, log, workouts, [.. listed.Select(item => item.Gone ? item.Id : null)], request.FirstDay), null);
     }
 
     /// <summary>
@@ -126,6 +137,42 @@ public static class ScratchPlans
     {
         var has = new Queue<Guid>(workouts.Select(item => item.Id));
         return [.. answers.Listed.Select(gone => gone ?? has.Dequeue())];
+    }
+
+    /// <summary>
+    /// The weekday the plan's first workout was put on (<see cref="TrainingPlan.FirstDay"/>), as this save leaves it: the
+    /// one sent when the plan is new, or its days or which workout comes on which changed. Any other save keeps the one it
+    /// had: the setup shows the workouts where missed days have moved them, which nobody chose.
+    /// </summary>
+    public static int? FirstDay(ScratchAnswers answers, TrainingPlan plan, IReadOnlyList<PlanWorkout> workouts)
+    {
+        var had = PlanWorkouts.Parse(plan.Workouts).Select(item => (item.Id, item.Name));
+        return plan.Weekdays.SequenceEqual(answers.Weekdays) && had.SequenceEqual(workouts.Select(item => (item.Id, item.Name)))
+            ? plan.FirstDay
+            : answers.FirstDay;
+    }
+
+    /// <summary>
+    /// A past plan's workouts and first day when it's used again, opening with <paramref name="first"/>: the turns start
+    /// from that one and each workout keeps its day. As the plan had them with none; null when it isn't one of a plan
+    /// whose workouts have their days.
+    /// </summary>
+    public static (IReadOnlyList<PlanWorkout> Workouts, int? FirstDay)? From(TrainingPlan past, Guid? first)
+    {
+        var workouts = PlanWorkouts.Parse(past.Workouts);
+        if (first is null)
+        {
+            return (workouts, past.FirstDay);
+        }
+
+        var at = workouts.ToList().FindIndex(item => item.Id == first);
+        if (at < 0 || past.FirstDay is not { } day)
+        {
+            return null;
+        }
+
+        var days = past.Weekdays;
+        return ([.. workouts.Skip(at), .. workouts.Take(at)], days[(Array.IndexOf(days, day) + at) % days.Length]);
     }
 
     /// <summary>The plan's minutes: its workouts' usual time on average, to the nearest 5.</summary>

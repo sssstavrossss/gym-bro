@@ -798,6 +798,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             json => JsonSerializer.Deserialize<List<PastDays>>(json, JsonSerializerOptions.Web)!,
             new ValueComparer<IReadOnlyList<PastDays>>((a, b) => a!.SequenceEqual(b!), past => past.Aggregate(0, HashCode.Combine), past => past));
         plan.Property(p => p.TurnOrder).HasColumnName("turn_order").HasColumnType("uuid[]").HasDefaultValueSql("'{}'");
+        plan.Property(p => p.FirstDay).HasColumnName("first_day");
         plan.Property(p => p.ReturnOn).HasColumnName("return_on");
         plan.Property(p => p.ReturnChoice).HasColumnName("return_choice").HasMaxLength(16);
         plan.Property(p => p.ReturnUndo).HasColumnName("return_undo");

@@ -19,8 +19,8 @@ import { isBike, ordinal, runWords, targetOf, weekRows, weeksNow } from "../lib/
 import { exercises, loadExercises } from "../state/exercises";
 import { life as lifeEvents, loadLife } from "../state/life";
 import { logOf, logTag, planLog, planLogToast, PLAN_LOGS, sessionLine, type PlanLog } from "../lib/workoutLog";
-import { deletePast, loadPlanHistory, mainPlanId, pastPlans, plan, planById, planOfKind, repeatWeek, setMainPlan, setPlanLog, useAgain } from "../state/plan";
-import { acrossWith, planNext } from "../state/sideBySide";
+import { deletePast, loadPlanHistory, mainPlanId, pastPlans, plan, PLAN_OFFLINE, planById, planOfKind, repeatWeek, setMainPlan, setPlanLog, useAgain } from "../state/plan";
+import { acrossWith, againFirst, planNext } from "../state/sideBySide";
 import { deviceTimeZone } from "../state/profile";
 import { copyAndSay, reopenShare, sendAndSay, sharePlan, stopShare } from "../state/share";
 import { workout } from "../state/workout";
@@ -344,7 +344,9 @@ async function again() {
   }
   busy.value = true;
   const name = title.value;
-  const error = await useAgain(id);
+  // A Cardio or Mobility plan's workouts go back on the days they were put on, which its history has.
+  const record = await loadPlanHistory(id);
+  const error = record ? await useAgain(id, againFirst(record)) : PLAN_OFFLINE;
   busy.value = false;
   if (error) {
     toastError(error);
