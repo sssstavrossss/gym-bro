@@ -116,6 +116,14 @@ describe("counting a free workout for a plan", () => {
     expect(linkPlan({ kind: "cardio", date: "2026-12-12", planLink: "extra", planId: "hyrox" }, plans)?.id).toBe("hyrox");
   });
 
+  it("offers a counted workout to the plan it was counted for, not the first that takes its kind", () => {
+    const run = { ...hyrox, id: "run", split: "cardio", kind: "cardio" } as Plan;
+    const counted = { kind: "cardio", date: "2026-12-12", planWorkoutId: "x", planLink: "instead", planId: "hyrox" } as const;
+    expect(linkPlan(counted, [run, hyrox])?.id).toBe("hyrox");
+    // Its plan has ended: nothing to change it to.
+    expect(linkPlan(counted, [run])).toBeNull();
+  });
+
   it("asks only while unanswered", () => {
     expect(asksLink({ kind: "strength", date: "2026-12-12" }, plans)).toBe(true);
     expect(asksLink({ kind: "strength", date: "2026-12-12", planLink: "none" }, plans)).toBe(false);
@@ -130,10 +138,19 @@ describe("counting a free workout for a plan", () => {
       ["none", "Not part of a plan", "Just a workout. It isn't offered again."],
     ]);
     expect(linkChoices(gym, null, null, null).map((item) => item.value)).toEqual(["extra", "none"]);
-    expect(linkChoices(gym, next, "Upper B", "Upper A")[0].title).toBe("As Upper A");
+    expect(linkChoices(gym, next, "Upper B", { name: "Upper A" })[0].title).toBe("As Upper A");
     expect(linkToast("instead", gym, "Lower A")).toBe("Counted as Lower A");
     expect(linkToast("extra", gym, null)).toBe("Counted as an extra for Upper / Lower");
     expect(linkToast("none", gym, null)).toBe("Kept out of plans");
+  });
+
+  it("names no workout for one counted as a workout the plan has dropped since", () => {
+    const next = { workout: { name: "Lower A" } as PlanWorkout };
+    expect(linkChoices(gym, next, "Upper B", { name: null }).map((item) => [item.value, item.title, item.line])).toEqual([
+      ["instead", "As one of its workouts", "Counts as Upper / Lower's next workout."],
+      ["extra", "As an extra", "Counts in Upper / Lower's totals."],
+      ["none", "Not part of a plan", "Just a workout. It isn't offered again."],
+    ]);
   });
 
   it("reads a workout's kind from its exercises as the server does", () => {
@@ -168,5 +185,11 @@ describe("the request", () => {
   it("reads them back from a saved workout", () => {
     const draft = fromSaved({ id: "w9", date: "2026-12-12", name: null, startedAt: null, endedAt: null, sets: [], kind: "cardio", notes: "n", effort: 10, planLink: "extra", plan: { id: "hyrox" } });
     expect(draft).toMatchObject({ kind: "cardio", notes: "n", effort: 10, planLink: "extra", linkPlanId: "hyrox" });
+  });
+
+  it("keeps the plan a counted one was counted for, and sends only its place", () => {
+    const draft = fromSaved({ id: "w9", date: "2026-12-12", name: null, startedAt: null, endedAt: null, sets: [], planWorkoutId: "pw", sequencePosition: 3, planLink: "instead", plan: { id: "hyrox" } });
+    expect(draft).toMatchObject({ planLink: "instead", linkPlanId: "hyrox" });
+    expect(toRequest(draft, "UTC")).toMatchObject({ planLink: "instead", planId: null, planWorkoutId: "pw", sequencePosition: 3 });
   });
 });

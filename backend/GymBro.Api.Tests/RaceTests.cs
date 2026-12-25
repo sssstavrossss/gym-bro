@@ -275,4 +275,41 @@ public sealed class RaceApiTests(ApiFactory factory)
         Assert.Empty(Events(await (await client.DeleteAsync($"/api/life/{raceId}")).Content.ReadFromJsonAsync<JsonElement>()));
         Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/api/workouts/{raceId}")).StatusCode);
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Race_week_starts_the_lighter_week_with_a_workout_the_plan_dropped_before_it_was_sent(bool dropped)
+    {
+        factory.Clock.UtcNow = new DateTimeOffset(2026, 12, 14, 9, 0, 0, TimeSpan.Zero);
+        using var client = factory.AsUser(TestData.NewUser($"race-dropped-{dropped}"));
+        async Task<Guid[]> Save(int days) => [.. (await (await client.PutAsJsonAsync("/api/plan", new
+        {
+            goal = "muscle", split = "custom", weekdays = Enumerable.Range(0, days).ToArray(), minutes = 60, experience = "some",
+            equipment = new[] { "gym" }, goEasy = Array.Empty<string>(), easeIn = false, timeZone = "UTC",
+        })).Content.ReadFromJsonAsync<JsonElement>()).GetProperty("workouts").EnumerateArray().Select(item => item.GetProperty("id").GetGuid())];
+        async Task<JsonElement> Done(DateOnly date, Guid id, int position) =>
+            await (await client.PutAsJsonAsync($"/api/workouts/{Guid.NewGuid()}", new { date, timeZone = "UTC", status = "done", planWorkoutId = id, sequencePosition = position })).Content.ReadFromJsonAsync<JsonElement>();
+
+        var ids = await Save(3);
+        Assert.Equal(HttpStatusCode.OK, (await client.PostAsJsonAsync("/api/life", new { kind = "race", from = "2027-01-10", to = "2027-01-10", mode = "10k" })).StatusCode);
+        factory.Clock.UtcNow = new DateTimeOffset(2027, 1, 5, 9, 0, 0, TimeSpan.Zero);
+        // Three weeks and two workouts, the last a day before race week.
+        for (var position = 0; position < 11; position++)
+        {
+            await Done(new DateOnly(2026, 12, 14).AddDays(position * 2 - (position > 9 ? 1 : 0)), ids[position % 3], position);
+        }
+
+        if (dropped)
+        {
+            Assert.Equal(ids[..2], await Save(2));
+        }
+
+        // Race week's first, done offline before the change.
+        var sent = await Done(new DateOnly(2027, 1, 4), ids[2], 11);
+
+        var plan = (await client.GetFromJsonAsync<JsonElement>("/api/plan")).GetProperty("plan");
+        Assert.Equal([11], TestData.LighterPlaces(plan));
+        Assert.Equal((1, 4), (sent.GetProperty("plan").GetProperty("block").GetInt32(), sent.GetProperty("plan").GetProperty("week").GetInt32()));
+    }
 }
