@@ -1,4 +1,4 @@
-import { expect, settled, test, type Page } from "./base";
+import { expect, settled, test, type Locator, type Page } from "./base";
 import { addPlan } from "./planView";
 
 // Add a plan and Cardio / Mobility plans from scratch (docs/training.md → Cardio and Mobility plans): what it's for,
@@ -134,6 +134,79 @@ test("a Mobility plan on Every set starts each workout with holds for the whole 
   await expect(page.locator('[data-up-next] [data-up-next-plan="Mobility"]')).toContainText("Mobility · Week 1");
 });
 
+/** The setup's workouts, each on its day: "Mon Easy run". */
+const listed = (sheet: Locator) => sheet.locator("[data-scratch-workout]").evaluateAll((rows) =>
+  rows.map((row) => `${row.getAttribute("data-scratch-workout")} ${row.querySelector<HTMLInputElement>("[data-scratch-workout-name]")!.value}`));
+
+test("Edit plan has each workout on the day Train has it, once a missed day has moved them", async ({ page }) => {
+  const oid = await setup(page);
+  const when = await page.evaluate(() => {
+    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+    const today = new Intl.DateTimeFormat("en-CA", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+    return { zone, today, weekday: (new Date(`${today}T12:00:00Z`).getUTCDay() + 6) % 7 };
+  });
+  const days = [0, 2, 5];
+  const names = ["Easy run", "Intervals", "Long run"];
+  const made = await page.request.put("/api/plan", {
+    headers: headers(oid),
+    data: { kind: "cardio", name: "Running", log: "session", weekdays: days, timeZone: when.zone, add: true, workouts: names.map((name) => ({ id: null, name, minutes: 40 })) },
+  });
+  expect(made.status(), await made.text()).toBe(201);
+  const { id: planId, workouts } = await made.json() as { id: string; workouts: { id: string; name: string }[] };
+  // As many done before today as leave each workout one training day behind the plan's order, as a missed day does.
+  const at = Math.max(0, days.findIndex((day) => day >= when.weekday));
+  const count = (at + 1) % days.length;
+  for (let place = 0; place < count; place++) {
+    const date = new Date(`${when.today}T12:00:00Z`);
+    date.setUTCDate(date.getUTCDate() - count + place);
+    const saved = await page.request.put(`/api/workouts/${crypto.randomUUID()}`, {
+      headers: headers(oid),
+      data: { date: date.toISOString().slice(0, 10), timeZone: when.zone, name: workouts[place].name, status: "done", planWorkoutId: workouts[place].id, sequencePosition: place },
+    });
+    expect(saved.ok(), await saved.text()).toBeTruthy();
+  }
+  const saved = async () => {
+    const { plans } = await (await page.request.get("/api/plan", { headers: headers(oid) })).json() as { plans: { id: string; workouts: { id: string }[]; weekdays: number[] }[] };
+    const plan = plans.find((item) => item.id === planId)!;
+    return { workouts: plan.workouts.map((item) => item.id), weekdays: plan.weekdays };
+  };
+
+  await page.goto("/train");
+  const next = names[(at + 1) % days.length];
+  await expect(page.locator('[data-up-next] [data-up-next-plan="Running"]')).toContainText(next);
+  const edit = page.getByRole("dialog", { name: "Edit plan" });
+  const openEdit = async () => {
+    await page.locator('[data-plan-card] [data-plan-open="Running"]').click();
+    await page.locator("[data-plan-edit]").click();
+    await settled(edit);
+  };
+  await openEdit();
+  await expect.poll(() => listed(edit)).toEqual(["Mon Intervals", "Wed Long run", "Sat Easy run"]);
+  await expect(edit.locator("[data-scratch-workout]").filter({ hasText: "Next" })).toHaveCount(1);
+  await expect(edit.locator("[data-scratch-workout]").filter({ hasText: "Next" }).locator("[data-scratch-workout-name]")).toHaveValue(next);
+
+  // Saved as it is, nothing changes.
+  await edit.locator("[data-scratch-save]").click();
+  await expect(page.getByText("Plan saved", { exact: true })).toBeVisible();
+  expect(await saved()).toEqual({ workouts: workouts.map((item) => item.id), weekdays: days });
+
+  // A day off takes the workout Train has on it, one on adds one there, and the others keep their days.
+  await page.goto("/train");
+  await openEdit();
+  const wednesday = edit.locator("[data-scratch-days]").getByRole("button", { name: "Wednesday" });
+  await wednesday.click();
+  await expect.poll(() => listed(edit)).toEqual(["Mon Intervals", "Sat Easy run"]);
+  await wednesday.click();
+  await expect.poll(() => listed(edit)).toEqual(["Mon Intervals", "Wed Run", "Sat Easy run"]);
+  await wednesday.click();
+  await edit.locator("[data-scratch-save]").click();
+  await expect(page.getByText("Plan saved", { exact: true })).toBeVisible();
+  expect(await saved()).toEqual({ workouts: [workouts[0].id, workouts[1].id], weekdays: [0, 5] });
+  await page.goto("/train");
+  await openEdit();
+  await expect.poll(() => listed(edit)).toEqual(["Mon Intervals", "Sat Easy run"]);
+});
+
 test("a workout under way when Edit plan drops it still takes its turn: the first one is next", async ({ page }) => {
   const oid = await setup(page);
   const when = await page.evaluate(() => {
@@ -172,7 +245,9 @@ test("a workout under way when Edit plan drops it still takes its turn: the firs
   await page.locator("[data-plan-edit]").click();
   const edit = page.getByRole("dialog", { name: "Edit plan" });
   await settled(edit);
-  await edit.locator("[data-scratch-days]").getByRole("button", { name: "Thursday" }).click();
+  const its = (await listed(edit)).findIndex((row) => row.endsWith(" Ankles"));
+  await edit.locator('[data-scratch-days] [aria-pressed="true"]').nth(its).click();
+  expect((await listed(edit)).join()).not.toContain("Ankles");
   await edit.locator("[data-scratch-save]").click();
   await expect(page.getByText("Plan saved", { exact: true })).toBeVisible();
 
