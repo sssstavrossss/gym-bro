@@ -61,7 +61,14 @@ test("A plan: answer the questions, see the preview, create it, edit it and end 
   await expect(sheet.getByRole("button", { name: "Thursday" })).toHaveAttribute("aria-pressed", "true");
   await expect(preview).toContainText("Upper / Lower");
   await expect(sheet.locator("[data-plan-new-workout]")).toHaveCount(4);
-  await expect(sheet.locator('[data-plan-new-workout="Upper A"]')).toContainText("Mon");
+  // The days they come on, starting on the first to come (#503): Upper A first, then the others in turn.
+  const weekday = await page.evaluate(() => (new Date().getDay() + 6) % 7);
+  const wait = (day: number) => (day - weekday + 7) % 7;
+  const coming = [0, 2, 3, 4].sort((a, b) => wait(a) - wait(b)).map((day) => "Mon Tue Wed Thu Fri Sat Sun".split(" ")[day]);
+  for (const [at, name] of ["Upper A", "Lower A", "Upper B", "Lower B"].entries()) {
+    await expect(sheet.locator(`[data-plan-new-workout="${name}"] [data-plan-new-days]`)).toHaveText(at ? coming[at] : new RegExp(`^${coming[0]} · First, `));
+  }
+  const starts = (await sheet.locator("[data-plan-new-first]").textContent())!.split("First, ")[1];
   await expect(sheet.locator('[data-plan-days] [aria-pressed="true"]')).toHaveCount(4);
   await expect(sheet.locator("[data-plan-week]")).toHaveCount(0);
   // Going easy on an area eases in.
@@ -83,6 +90,7 @@ test("A plan: answer the questions, see the preview, create it, edit it and end 
   await expect(page.getByText("Plan made")).toBeVisible();
   const card = page.locator("[data-plan-card]");
   await expect(card).toContainText("Muscle · Upper / Lower · 4 days · 55 min");
+  await expect(page.locator("[data-up-next] [data-next-day]")).toHaveText(new RegExp(`^${starts}$`, "i"));
   // The workouts are in the plan's own sheet, from Your plans.
   const view = await openPlanView(page);
   await expect(view.locator("[data-plan-workout]")).toHaveCount(4);

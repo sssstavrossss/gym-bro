@@ -10,7 +10,6 @@ import {
   blockNote,
   dayNames,
   eachMinutes,
-  workoutDays,
   dayLabel,
   defaultAnswers,
   easeInFor,
@@ -410,11 +409,7 @@ describe("the plan's calendar", () => {
 });
 
 describe("a new plan's preview", () => {
-  it("gives each workout its days, the training days taking them in turn", () => {
-    expect(workoutDays([4, 0, 2], 2)).toEqual([[0, 4], [2]]);
-    // More workouts than days: the rest come the next week.
-    expect(workoutDays([0, 3], 3)).toEqual([[0], [3], []]);
-    expect(workoutDays([0], 0)).toEqual([]);
+  it("names a workout's days", () => {
     expect(dayNames([0, 4])).toBe("Mon, Fri");
   });
 
