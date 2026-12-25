@@ -281,6 +281,43 @@ for (const saves of [1, 2]) test(`a day moved in ${saves === 1 ? "one save" : "t
   await expect(edit.locator("[data-scratch-workout]").filter({ hasText: "Next" })).toHaveAttribute("data-scratch-workout", WEEK[on(0)]);
 });
 
+test("a plan that dropped a workout in an earlier save ends with no error", async ({ page }) => {
+  const oid = await setup(page);
+  const when = await now(page);
+  const made = await page.request.put("/api/plan", {
+    headers: headers(oid),
+    data: {
+      kind: "cardio", name: "Running", log: "session", weekdays: [0, 2, 4], timeZone: when.zone, add: true,
+      workouts: ["Easy run", "Intervals", "Long run"].map((name) => ({ id: null, name, minutes: 40 })),
+    },
+  });
+  expect(made.status(), await made.text()).toBe(201);
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  page.on("console", (message) => { if (message.type() === "error") errors.push(message.text()); });
+
+  await page.goto("/train");
+  const edit = page.getByRole("dialog", { name: "Edit plan" });
+  const openEdit = async () => {
+    await page.locator('[data-plan-card] [data-plan-open="Running"]').click();
+    await page.locator("[data-plan-edit]").click();
+    await settled(edit);
+  };
+  await openEdit();
+  const its = (await listed(edit)).findIndex((row) => row.endsWith(" Easy run"));
+  await edit.locator('[data-scratch-days] [aria-pressed="true"]').nth(its).click();
+  await edit.locator("[data-scratch-save]").click();
+  await expect(page.getByText("Plan saved", { exact: true })).toBeVisible();
+
+  await page.goto("/train");
+  await openEdit();
+  await edit.getByRole("button", { name: "End plan" }).click();
+  await edit.getByRole("alertdialog").getByRole("button", { name: "End plan" }).click();
+  await expect(page.getByText("Plan ended · it's under Past plans")).toBeVisible();
+  await expect(edit).toBeHidden();
+  expect(errors).toEqual([]);
+});
+
 test("a workout under way when Edit plan drops it still takes its turn: the first one is next", async ({ page }) => {
   const oid = await setup(page);
   const when = await now(page);
