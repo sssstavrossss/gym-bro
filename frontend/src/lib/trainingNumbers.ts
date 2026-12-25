@@ -103,6 +103,12 @@ export interface TrainingNumbers {
      * calorie target, and a past week has an average from `minDays` counted days.
      */
     protein: { enoughKcal: number; minDays: number };
+    /**
+     * A steep cut (docs/training.md → Steep cuts): `steepShare` under the burn, over the last `days` with `minDays` of
+     * them logged, said to someone with `workouts` in each of the last `weeks`. `proteinNear`: this share of the protein
+     * target reads as eaten.
+     */
+    cut: { steepShare: number; days: number; minDays: number; weeks: number; workouts: number; proteinNear: number };
     /** The Strength page (lib/trainingCard.ts → Strength). */
     strength: {
       /** A lift's weight in a muscle it helps (a main muscle's lift weighs 1). */

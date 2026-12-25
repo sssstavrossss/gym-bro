@@ -17,6 +17,7 @@ import { RING_INFO, rowIdOf } from "../lib/behind";
 import { followPage, visiblePages } from "../lib/cardPages";
 import { addDays, dayMonth, diffDays, weekdayShort } from "../lib/dates";
 import { muscleLabel } from "../lib/exercises";
+import { cutRow } from "../lib/cut";
 import { countLength, FOLD, foldForPlot, windowFolds } from "../lib/folds";
 import { signed } from "../lib/format";
 import { awaySpans } from "../lib/life";
@@ -47,6 +48,7 @@ import { usePlanStrip } from "../lib/usePlanStrip";
 import { behindMuscles, keepNumbers } from "../state/behind";
 import { cardPages, pageOrder } from "../state/cardPages";
 import { connection } from "../state/connection";
+import { diet as dietNow } from "../state/cut";
 import { life, loadLife } from "../state/life";
 import { loadPlan, plan as planState } from "../state/plan";
 import { plateau, tryOf } from "../state/plateau";
@@ -54,7 +56,7 @@ import { onLogChange } from "../state/log";
 import { loadPlanBlocks, planBlocks } from "../state/planBlocks";
 import { profile } from "../state/profile";
 import { workoutHistory } from "../state/workout";
-import { openBlockReview, openCardPages, openExercise, openOffline, openPlanView, toastError } from "../ui";
+import { openBlockReview, openCardPages, openCut, openExercise, openOffline, openPlanView, toastError } from "../ui";
 
 /**
  * Home's Training card (README → Training numbers on Home): Strength (your gain, by muscle, over your protein) and This
@@ -277,6 +279,13 @@ const groups = computed(() => {
   return { push: moved(push), pull: moved(pull), legs: moved(legs), upper: moved([...push, ...pull]) };
 });
 const diet = computed(() => phaseRow(allStrength.value, data.value?.phases ?? [], counted.value.length));
+/** The cut going now takes the row, and opens how steep it is (docs/training.md → Steep cuts). */
+const cutting = computed(() => {
+  const cut = dietNow.value?.cut;
+  if (!cut) return null;
+  const { value } = phaseRow(allStrength.value, [{ kind: "cut", from: cut.since, to: today.value }], counted.value.length);
+  return { label: `Cutting since ${dayMonth(cut.since)}`, value, ...cutRow(dietNow.value!, cut, today.value) };
+});
 const lifts = computed(() => (picked.value ? liftRows(weights.value, raw.value, bests.value, names.value, today.value) : []));
 const gainOf = computed(() => gainSince(strength.value, rawEdges.value.before));
 const drawn = computed(() => strength.value.map((day) => ({ ...day, value: day.value == null ? null : gainOf.value(day.value) })));
@@ -637,7 +646,17 @@ onBeforeUnmount(() => {
       <div v-if="item === 'strength'" class="col rows" data-strength-rows>
         <template v-if="!picked">
           <div class="srow row"><span class="t-label grow">Push · Pull · Legs</span><span class="t-label tnum">{{ groups.push }} · {{ groups.pull }} · {{ groups.legs }}</span></div>
-          <div class="srow row" data-diet-row><span class="t-label grow ell">{{ diet.label }}</span><span class="t-label tnum">{{ diet.value }}</span></div>
+          <div v-if="cutting" class="srow row">
+            <button type="button" class="row lift grow" data-diet-row @click.stop="openCut(cutting.value)">
+              <span class="col grow lname">
+                <span class="row dline"><span class="t-label ell">{{ cutting.label }}</span><span v-if="cutting.steep" class="tag t-capn" data-steep>steep</span></span>
+                <span class="t-capn c2 tnum">{{ cutting.text }}</span>
+              </span>
+              <span class="t-label tnum best">{{ cutting.value }}</span>
+              <Icon name="right" :size="16" class="c3" />
+            </button>
+          </div>
+          <div v-else class="srow row" data-diet-row><span class="t-label grow ell">{{ diet.label }}</span><span class="t-label tnum">{{ diet.value }}</span></div>
           <div class="srow row"><span class="t-label grow">Upper · Lower</span><span class="t-label tnum">{{ groups.upper }} · {{ groups.legs }}</span></div>
         </template>
         <template v-else>
@@ -727,6 +746,7 @@ onBeforeUnmount(() => {
 .srow { min-height: calc(var(--control-hit) + 1px); gap: var(--space-s); align-items: center; flex-wrap: nowrap; border-top: 1px solid var(--color-border); }
 .lift { gap: var(--space-s); align-items: center; flex-wrap: nowrap; min-height: var(--control-hit); min-width: 0; padding: 0; background: none; border: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .lname { gap: 0; min-width: 0; }
+.dline { gap: var(--space-s); flex-wrap: nowrap; min-width: 0; }
 .best { white-space: nowrap; }
 
 /* This week: six tiles, your plans' lines, the grid. */
@@ -764,6 +784,8 @@ html.dt-xl .days { width: 1.6rem; }
 html.dt-xl .rows { min-height: calc(3 * 2.6rem); }
 html.dt-xl .lift, html.dt-xl .srow { flex-wrap: nowrap; }
 /* The summary's text is too wide to sit beside the map: it goes under it, and the map takes the room above. */
+html.dt-xl .dline { flex-wrap: wrap; gap: 0 var(--space-s); }
+html.dt-xl .dline .ell { white-space: normal; }
 html.dt-xl .stop { flex-direction: column; }
 html.dt-xl .map { flex: 1 1 0; min-height: var(--muscle-map-height); width: 100%; }
 html.dt-xl .sum { flex: none; max-width: 100%; }

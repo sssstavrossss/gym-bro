@@ -1,4 +1,5 @@
 import type { BurnReading, BurnTier, RecalculateStep } from "../api";
+import { pct } from "./cut";
 import { int } from "./format";
 
 export const recalculateBannerText = "Time to recalculate your target";
@@ -111,13 +112,13 @@ export function stepCaption(gain: number): string {
   return `The band is the measured range. ${moved}${why} Few or noisy weigh-ins move it less, so one odd week can't swing your target.`;
 }
 
-/** "Target = burn 2,590 − 550 to lose 0.5 kg a week." The rate comes in already formatted in the shown unit. */
+/** "Target = burn 2,590 − 550 (21%) to lose 0.5 kg a week." The rate comes in already formatted in the shown unit. */
 export function targetLine(burn: number, kcal: number, goal: "lose" | "maintain" | "gain", rate: string): string {
   const gap = kcal - burn;
   if (goal === "maintain" || gap === 0) return `Target = burn ${int(burn)} to keep your weight.`;
   const sign = gap < 0 ? "−" : "+";
-  const verb = goal === "lose" ? "lose" : "gain";
-  return `Target = burn ${int(burn)} ${sign} ${int(Math.abs(gap))} to ${verb} ${rate} a week.`;
+  const share = goal === "lose" ? ` (${pct(gap / burn)})` : "";
+  return `Target = burn ${int(burn)} ${sign} ${int(Math.abs(gap))}${share} to ${goal} ${rate} a week.`;
 }
 
 /**

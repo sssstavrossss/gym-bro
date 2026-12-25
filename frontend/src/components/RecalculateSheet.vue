@@ -6,9 +6,12 @@ import Icon from "./Icon.vue";
 import LowDaysCard from "./LowDaysCard.vue";
 import RecalcCalendar from "./RecalcCalendar.vue";
 import { declineRecalculate, getRecalculate, previewRecalculate, saveRecalculate, type RecalculateCalendarDay, type RecalculateReview } from "../api";
+import { surelySteep } from "../lib/cut";
 import { dayMonth, spanLabel } from "../lib/dates";
 import { int } from "../lib/format";
 import { periodLabel, targetLine } from "../lib/recalculate";
+import { numbersAtHand } from "../state/behind";
+import { diet } from "../state/cut";
 import { loadToday } from "../state/log";
 import { loadProfile, profile } from "../state/profile";
 import { weightUnit, wt } from "../state/units";
@@ -49,6 +52,12 @@ const derivation = computed(() => {
   const rate = saved.rateKgPerWeek ? `${Number(wt(saved.rateKgPerWeek, 2))} ${weightUnit()}` : "";
   return targetLine(value.burn, proposed.value.kcal, saved.goal, rate);
 });
+/** The new target would be steep for someone who trains, and they haven't said to keep this cut (docs/training.md → Steep cuts). */
+const steep = computed(() => {
+  const value = review.value;
+  if (!value || !proposed.value || profile.saved?.goal !== "lose" || !diet.value?.trains || diet.value.cut?.kept) return false;
+  return surelySteep(proposed.value.kcal, value.burn, value.burnSdKcal);
+});
 const note = computed(() => {
   const day = review.value?.calendar.find((item) => item.date === selected.value);
   if (!day) return "";
@@ -70,9 +79,10 @@ async function load(preview: boolean) {
   busy.value = true;
   error.value = "";
   try {
-    review.value = preview
-      ? await previewRecalculate(excluded.value, includeZero.value)
-      : await getRecalculate();
+    [review.value] = await Promise.all([
+      preview ? previewRecalculate(excluded.value, includeZero.value) : getRecalculate(),
+      numbersAtHand(),
+    ]);
   } catch (err) {
     error.value = err instanceof Error ? err.message : "Couldn't load the review.";
   } finally {
@@ -200,6 +210,7 @@ function delta(next: number | undefined, prev: number | undefined): string {
           <span class="t-label num">{{ delta(proposed?.carbs, current?.carbs) }}</span>
           <p v-if="proposed?.floorApplied" class="t-capn c2 span" data-derivation>Raised to your BMR so the target does not go below it.</p>
           <p v-else-if="derivation" class="t-capn c2 span" data-derivation>{{ derivation }}</p>
+          <p v-if="steep" class="t-capn span" data-steep>Steep for building muscle. Slower rates are in Profile.</p>
         </div>
         <p v-if="needsAnswer" class="t-capn c2 explain" data-answer-low>Answer the low days above to accept.</p>
         <button type="button" class="btn primary block t-bodys" :disabled="busy || needsAnswer" data-recalc-accept @click="accept('adaptive')">

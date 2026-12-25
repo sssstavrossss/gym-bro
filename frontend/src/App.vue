@@ -29,6 +29,7 @@ import PlanViewSheet from "./components/PlanViewSheet.vue";
 import PastPlansSheet from "./components/PastPlansSheet.vue";
 import BlockReviewSheet from "./components/BlockReviewSheet.vue";
 import StuckLiftSheet from "./components/StuckLiftSheet.vue";
+import CutSheet from "./components/CutSheet.vue";
 import FixSheet from "./components/FixSheet.vue";
 import PlanAddSheet from "./components/PlanAddSheet.vue";
 import PlanScratchSheet from "./components/PlanScratchSheet.vue";
@@ -239,6 +240,7 @@ function onKey(event: KeyboardEvent) {
     <!-- After the exercise page: a block's review opens over it from its plan strip. -->
     <BlockReviewSheet />
     <StuckLiftSheet />
+    <CutSheet />
     <OfflineSheet />
     <AddChooser />
     <FoodSheet />

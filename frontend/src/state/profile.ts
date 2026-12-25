@@ -598,6 +598,29 @@ export async function commitProfile(): Promise<boolean> {
   }
 }
 
+/**
+ * Saves another rate on its own ("Your cut"), the rest as it was last saved: what's being typed on the profile stays
+ * typed. Throws what the save throws.
+ */
+export async function saveRate(rateKg: number): Promise<void> {
+  const { saved } = profile;
+  if (!saved) throw new Error("The profile hasn't loaded.");
+  const built = buildBody({ ...formFromProfile(saved), rate: formatRate(rateKg) }, saved);
+  if ("error" in built) throw new ApiError(built.error, 400);
+  const followed = sameRate(profile.form.rate, saved.rateKgPerWeek);
+  const gen = ++profile.saveGen;
+  profile.saving = true;
+  try {
+    const state = await putProfile(built.body);
+    if (gen !== profile.saveGen) return;
+    if (followed) profile.form.rate = formatRate(rateKg);
+    applyState(state);
+    if (!isDirty()) clearDraft();
+  } finally {
+    if (gen === profile.saveGen) profile.saving = false;
+  }
+}
+
 export async function saveSetup(): Promise<boolean> {
   const unit = profile.form.weightUnit;
   const kg = parseWeight(profile.form.weighIn, unit);

@@ -92,7 +92,7 @@ describe("burn text", () => {
     expect(stepCaption(0.86)).toContain("moved 86% of the way to it because your weigh-ins line up well.");
     expect(stepCaption(0.3)).toContain("because there are few weigh-ins or they jump around.");
     expect(stepCaption(0.5)).toContain("moved 50% of the way to it. Few");
-    expect(targetLine(2590, 2040, "lose", "0.5 kg")).toBe("Target = burn 2,590 − 550 to lose 0.5 kg a week.");
+    expect(targetLine(2590, 2040, "lose", "0.5 kg")).toBe("Target = burn 2,590 − 550 (21%) to lose 0.5 kg a week.");
     expect(targetLine(2590, 2865, "gain", "0.25 kg")).toBe("Target = burn 2,590 + 275 to gain 0.25 kg a week.");
     expect(targetLine(2590, 2590, "maintain", "")).toBe("Target = burn 2,590 to keep your weight.");
   });

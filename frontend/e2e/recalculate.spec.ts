@@ -47,7 +47,7 @@ test("without enough data the burn is kept, and saving still writes the target",
   await expect(sheet.locator("[data-low-days]")).toHaveCount(0);
   // The burn is still the formula's, so there is nothing different to offer.
   await expect(sheet.locator("[data-recalc-formula]")).toHaveCount(0);
-  await expect(sheet.locator("[data-derivation]")).toContainText(/Target = burn [\d,]+ − 550 to lose 0\.5 kg a week\./);
+  await expect(sheet.locator("[data-derivation]")).toContainText(/Target = burn [\d,]+ − 550 \(\d+%\) to lose 0\.5 kg a week\./);
   if (test.info().project.name === "chromium") {
     await sheet.screenshot({ path: "/opt/cursor/artifacts/recalculate-phone.png" });
   }

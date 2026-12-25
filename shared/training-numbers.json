@@ -173,7 +173,7 @@
     },
     "phases": { "cutBelow": 0.95, "bulkAbove": 1.03 },
     "protein": { "enoughKcal": 0.5, "minDays": 4 },
-    "cut": { "steepShare": 0.25, "days": 21, "minDays": 12, "weeks": 3, "workouts": 2 },
+    "cut": { "steepShare": 0.25, "days": 21, "minDays": 12, "weeks": 3, "workouts": 2, "proteinNear": 0.9 },
     "strength": {
       "helping": 0.5,
       "isolation": 0.5,

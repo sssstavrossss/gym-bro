@@ -579,6 +579,30 @@ The words of each option (`lib/liftTries.ts`) are made from what the server says
 
 **What changes** lists everything the option moves, so Confirm holds no surprise: the lift's sets over the whole block ("3–5 sets → 4–6 sets" in a plan that adds sets on the way), its reps, rest and weight, each workout's minutes, and other exercises that give or take sets in a plan that grows some muscles first. Under it: what's being tried now that this ends, then only what really stays as it is.
 
+## Steep cuts (#324, agreed 2026-12-25)
+
+A cut can be too big to build muscle on, however good the training and the protein are. The app says so where the cut is set and where strength is read, and never changes a target by itself. Agreed with the user over a local mock. Numbers in `shared/training-numbers.json` → `card.cut`.
+
+### How it's read
+
+`Training/SteepCut.cs`, on each request for the training numbers (`diet`), from the food log against the burn in force.
+
+- **The line is a share of the burn**, `steepShare` (25%), not a flat 500 kcal: the same 500 is a fifth for someone burning 2,500 and a third for someone burning 1,500. It comes from three things. Pooled trials put the point where lean mass stops growing at about 500 kcal a day under ([Murphy & Koehler 2022](https://www.pubmed.gov/34623696/)). Athletes eating about 19% less than they needed still gained lean mass with training, and those eating about 30% less didn't ([Garthe et al. 2011](https://www.paulogentil.com/pdf/Effect%20of%20Two%20Different%20Weight-Loss%20Rates%20on%20Body%20Composition%20and%20Strength%20and%20Power-Related%20Performance%20in%20Elite%20Athletes.pdf)). [Stronger by Science](https://www.strongerbyscience.com/muscle-caloric-deficit/) reads the same trials as a slope, not a switch. 25% between the two is our reading, so the words say "about" and "mostly". Strength usually holds either way.
+- **What's eaten, not what's planned.** The average of the last `days` (21) days that are over and have at least half their target logged (as a week's protein counts them), from the cut's first day or the day the rate changed, whichever is later. A change undone the same day is none. Under `minDays` (12) of them only the plan is known (`planned`).
+- **Only when it's sure.** The burn has a spread, which grows as a measurement ages. `steep` is past the line even at the burn's low end, `unsure` past it at the middle only, `fine` neither.
+- **Only while training.** `trains` is `workouts` (2) or more in each of the last `weeks` (3) whole weeks. A short week with time away, Not 100% or a race in it is left out, but not all of them. Without it the size is still shown and nothing is called steep.
+- **A limit.** A day under half its target is read as not logged, so someone who really eats that little some days is under more than it says.
+- **Kept.** "Keep it" and "Leave it be" store the day and the rate on the profile (`cut_kept_on`, `cut_kept_rate_kg`), and hold for this cut until a faster rate is saved.
+
+### The screens
+
+`lib/cut.ts` makes the words and `state/cut.ts` sends the answers, over the one copy of the training numbers (`state/behind.ts`), so Home, the sheet, Profile and Recalculate can't disagree. An answer kept from before this has no `diet`, and then nothing is said.
+
+- **Home → Strength's diet row** says how far under the burn, with the tag, and opens *Your cut*. No suggestion card: a cut is a choice, and the row is there every day.
+- **Your cut** shows it on a scale, not as week bars: the question is where you are against the line, not which week did it. What makes it steep decides what it offers. The rate: this one and the slower ones, starting at the quickest that isn't steep. Eating under a target that's fine: eat to it, nothing to change. A burn that's unsure: a weigh-in. The slower rates' calories are what saving them today would give, worked out by the server.
+- **Profile → Rate** says what the picked rate comes to before it's saved, held to the same rule with the burn's spread now. Its tag stays on a kept cut, as that's where the rate is picked.
+- **Recalculate** adds the share to the target's line, and says when the new target would be steep.
+
 ## Phases
 
 1. Tabs, data model, exercise library (browse, search, how-to).
