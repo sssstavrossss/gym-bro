@@ -1,5 +1,5 @@
 {
-  "about": "Which workouts come next in a plan (docs/training.md → Where the plan is). The server's PlanTurns (Training/PlanTurns.cs) and the app's lib/turns.ts both check these. `lists` are the plan's workouts, at first and after each edit, `done` the ones done or skipped, in order (\"D for C\": D in C's turn), and `comes` the next ones.",
+  "about": "Which workouts come next in a plan (docs/training.md → Where the plan is). The server's PlanTurns (Training/PlanTurns.cs) and the app's lib/turns.ts both check these. `lists` are the plan's workouts, at first and after each edit, with one that edit took off where it stood when Edit plan says so (\"D gone\"). `done` are the ones done or skipped, in order (\"D for C\": D in C's turn), `edits` how many were done before each edit when that matters, and `comes` the next ones.",
   "cases": [
     { "about": "Nothing done yet: the first of the new order", "lists": [["A", "B"], ["C", "B", "A"]], "done": [], "comes": ["C", "B", "A"] },
     { "about": "The same workouts take turns", "lists": [["A", "B", "C"]], "done": ["A", "B", "C", "A", "B"], "comes": ["C", "A", "B", "C"] },
@@ -11,6 +11,10 @@
     { "about": "One added at the end while the first was under way: the second comes next", "lists": [["A", "B", "C"], ["A", "B", "C", "D"]], "done": ["A", "B", "C", "A"], "comes": ["B", "C", "D", "A"] },
     { "about": "One added earlier in the order doesn't come again", "lists": [["A", "B", "C"], ["D", "A", "B", "C"]], "done": ["A", "B", "C", "A", "B"], "comes": ["C", "D", "A", "B"] },
     { "about": "One dropped and another added in its place: the first again", "lists": [["A", "B", "C", "D"], ["A", "B", "C"], ["A", "B", "C", "E"]], "done": ["A", "B", "C", "D"], "comes": ["A", "B", "C", "E"] },
+    { "about": "The one done last dropped and another added after it: the new one", "lists": [["A", "B", "C"], ["A", "B", "C gone", "D"]], "done": ["A", "B", "C"], "comes": ["D", "A", "B", "D"] },
+    { "about": "The one done last dropped and another added before it: the first again", "lists": [["A", "B", "C"], ["A", "B", "D", "C gone"]], "done": ["A", "B", "C"], "comes": ["A", "B", "D", "A"] },
+    { "about": "The one done last dropped from the middle, another added after it and one at the end", "lists": [["A", "B", "C"], ["A", "B gone", "D", "C", "E"]], "done": ["A", "B", "C", "A", "B"], "comes": ["D", "C", "E", "A"] },
+    { "about": "Where the one dropped stood lasts through the next edit", "lists": [["A", "B", "C"], ["A", "B", "C gone", "D"], ["A", "B", "D", "E"]], "done": ["A", "B", "C"], "comes": ["D", "E", "A", "B"] },
     { "about": "Moved about: the one after the last one done, in the new order", "lists": [["A", "B", "C"], ["B", "A", "C"]], "done": ["A", "B", "C", "A", "B"], "comes": ["A", "C", "B", "A"] },
     { "about": "The next one dropped: the one after the last one done", "lists": [["A", "B", "C", "D"], ["A", "B", "D"]], "done": ["A", "B", "C", "D", "A", "B"], "comes": ["D", "A", "B", "D"] },
     { "about": "The one done last dropped: what was next stays next", "lists": [["A", "B", "C", "D"], ["A", "C", "D"]], "done": ["A", "B", "C", "D", "A", "B"], "comes": ["C", "D", "A", "C"] },
@@ -25,6 +29,9 @@
     { "about": "Two swapped, only the second on record: the first doesn't come for it as well", "lists": [["A", "B", "C"]], "done": ["A for B"], "comes": ["C", "A", "B", "C"] },
     { "about": "The same for one that was to come in another's turn, that turn missed", "lists": [["A", "B", "C", "D"]], "done": ["B for A", "A for C"], "comes": ["D", "A", "B", "C", "D"] },
     { "about": "Two swapped, and the turn the other had is passed: it waits for its own", "lists": [["A", "B", "C", "D"]], "done": ["A", "C for B", "D"], "comes": ["A", "B", "C", "D"] },
+    { "about": "Two swapped, both done, then two dropped: what was to come after them", "lists": [["A", "B", "C", "D"], ["A", "B"]], "done": ["C for A", "B", "A for C"], "edits": [3], "comes": ["A", "B", "A"] },
+    { "about": "The first swapped with another, that one dropped: the first still comes in its turn", "lists": [["A", "B", "C"], ["A", "B"]], "done": ["C for A"], "edits": [1], "comes": ["B", "A", "A", "B"] },
+    { "about": "A swap before an edit, another after it", "lists": [["A", "B", "C", "D"], ["A", "B", "D"]], "done": ["C for A", "D for B"], "edits": [1], "comes": ["A", "B", "A", "B", "D"] },
     { "about": "The turn of one that was never in the plan: its own", "lists": [["A", "B", "C"]], "done": ["A", "C for Z"], "comes": ["A", "B", "C"] }
   ]
 }

@@ -5,9 +5,9 @@ namespace GymBro.Api.Training;
 
 /// <summary>
 /// A workout done or skipped at a place of the sequence, and whose turn it took when that's another's: a swap, or a
-/// plan day copied in.
+/// plan day copied in. <paramref name="Order"/> is the order the plan had when it was done, null when that isn't known.
 /// </summary>
-public sealed record TurnTaken(int Place, Guid WorkoutId, Guid? TurnId = null);
+public sealed record TurnTaken(int Place, Guid WorkoutId, Guid? TurnId = null, IReadOnlyList<Guid>? Order = null);
 
 /// <summary>
 /// Whose turn it is in a plan (docs/training.md → Where the plan is), worked out from the workouts done and skipped.
@@ -40,10 +40,19 @@ public sealed record PlanTurns(IReadOnlyList<Guid> Order, int? LastPosition, Gui
 
     /// <summary>
     /// What a plan stores of its order (<see cref="TrainingPlan.TurnOrder"/>) once it <paramref name="has"/> these
-    /// workouts: nothing until it has dropped one.
+    /// workouts: nothing until it has dropped one. <paramref name="listed"/> is what it has with the ones the edit took
+    /// off where they stood, when the edit says: those keep that turn.
     /// </summary>
-    public static Guid[] Kept(IReadOnlyList<Guid> has, IReadOnlyList<Guid> before) =>
-        Merge(has, before) is { } order && order.Count > has.Count ? [.. order] : [];
+    public static Guid[] Kept(IReadOnlyList<Guid> has, IReadOnlyList<Guid> before, IReadOnlyList<Guid>? listed = null)
+    {
+        if (listed is not null)
+        {
+            before = Merge([.. listed.Where(id => has.Contains(id) || before.Contains(id)).Distinct()], before);
+        }
+
+        var order = Merge(has, before);
+        return order.Count > has.Count ? [.. order] : [];
+    }
 
     public static IReadOnlyList<Guid> OrderOf(TrainingPlan plan) =>
         Merge([.. PlanWorkouts.Parse(plan.Workouts).Select(item => item.Id)], plan.TurnOrder);
@@ -63,7 +72,9 @@ public sealed record PlanTurns(IReadOnlyList<Guid> Order, int? LastPosition, Gui
         foreach (var item in taken.Where(item => order.Contains(item.WorkoutId)).GroupBy(item => item.Place).OrderBy(place => place.Key).Select(place => place.Last()))
         {
             var takes = item.TurnId is { } id && order.Contains(id) ? id : item.WorkoutId;
-            var passed = After(order, turn).TakeWhile(each => each != takes).ToList();
+            // It passed over the turns of the order it was done in, which an edit since may have changed.
+            var then = item.Order is { } was && was.Contains(takes) && (turn is not { } from || was.Contains(from)) ? was : order;
+            var passed = After(then, turn).TakeWhile(each => each != takes).ToList();
             // It missed the turn it was to come in, and comes in this one: the one passed over isn't owed a turn for it.
             var late = passed.Any(each => instead.GetValueOrDefault(each, each) == item.WorkoutId);
             passed.ForEach(each => instead.Remove(each));
@@ -128,8 +139,16 @@ public sealed record PlanTurns(IReadOnlyList<Guid> Order, int? LastPosition, Gui
         var taken = await db.WorkoutSessions
             .Where(row => row.UserId == plan.UserId && ids.Contains(row.PlanWorkoutId) && row.SequencePosition != null)
             .OrderBy(row => row.LocalDate).ThenBy(row => row.CreatedAt)
-            .Select(row => new TurnTaken(row.SequencePosition!.Value, row.PlanWorkoutId!.Value, row.PlanTurnId))
+            .Select(row => new { Place = row.SequencePosition!.Value, WorkoutId = row.PlanWorkoutId!.Value, row.PlanTurnId, row.PlanVersion })
             .ToListAsync(cancellationToken);
-        return Of(order, taken);
+        // The order they were done in only matters to a swap.
+        var numbers = taken.Any(row => row.PlanTurnId is not null) ? taken.Select(row => row.PlanVersion).Distinct().ToList() : [];
+        var versions = numbers.Count == 0 ? [] : await db.TrainingPlanVersions.AsNoTracking()
+            .Where(row => row.PlanId == plan.Id && numbers.Contains(row.Number))
+            .Select(row => new { row.Number, row.Content })
+            .ToListAsync(cancellationToken);
+        var orders = versions.ToDictionary(row => row.Number, row => PlanRecord.Parse(row.Content) is { } content ? OrderOf(content) : null);
+        return Of(order, taken.Select(row =>
+            new TurnTaken(row.Place, row.WorkoutId, row.PlanTurnId, row.PlanVersion is { } number ? orders.GetValueOrDefault(number) : null)));
     }
 }

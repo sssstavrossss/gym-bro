@@ -508,7 +508,7 @@ public static class PlanEndpoints
         plan.Log = answers.Log;
         plan.Workouts = PlanWorkouts.Serialize([.. workouts.Select(item => item.Log == answers.Log ? item with { Log = null } : item)]);
         plan.UpdatedAt = now;
-        var next = await PlanRecord.CarryOnAsync(db, plan, before, daysWere, cancellationToken);
+        var next = await PlanRecord.CarryOnAsync(db, plan, before, daysWere, cancellationToken, ScratchPlans.Listed(answers, workouts));
         await PlanRecord.SnapshotAsync(db, plan, PlanVersionReasons.Answers, clientToday, next, now, cancellationToken);
         await db.SaveChangesAsync(cancellationToken);
         return Results.Json(await ViewAsync(db, plan, clock, cancellationToken), statusCode: created ? StatusCodes.Status201Created : StatusCodes.Status200OK);

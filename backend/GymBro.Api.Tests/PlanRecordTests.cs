@@ -25,7 +25,7 @@ public sealed class PlanRecordRulesTests
             File.ReadAllText(Path.Combine(WorkoutNumbersTests.RepoRoot(), "shared", "plan-turns.cases.json")), JsonSerializerOptions.Web)!.Cases;
     }
 
-    private sealed record TurnCase(string About, string[][] Lists, string[] Done, string[] Comes);
+    private sealed record TurnCase(string About, string[][] Lists, string[] Done, string[] Comes, int[]? Edits = null);
 
     private sealed record BlockCase(string About, int Days, JsonElement[][] At, int[]? LighterPlaces = null, int BlocksBefore = 0, PastDays[]? PastDays = null);
 
@@ -52,17 +52,24 @@ public sealed class PlanRecordRulesTests
         var row = TurnCases.Read().Single(item => item.About == about);
         var ids = new[] { "A", "B", "C", "D", "E", "Z" }.ToDictionary(name => name, _ => Guid.NewGuid());
         var names = ids.ToDictionary(pair => pair.Value, pair => pair.Key);
-        IReadOnlyList<Guid> order = [];
+        // The order after each edit, as a save keeps it.
+        var orders = new List<IReadOnlyList<Guid>>();
+        Guid[] has = [];
         foreach (var list in row.Lists)
         {
-            order = PlanTurns.Merge([.. list.Select(name => ids[name])], order);
+            has = [.. list.Where(name => !name.EndsWith(" gone")).Select(name => ids[name])];
+            var kept = PlanTurns.Kept(has, orders.LastOrDefault() ?? [], [.. list.Select(name => ids[name.Replace(" gone", "")])]);
+            orders.Add(kept.Length > 0 ? kept : has);
         }
 
-        var turns = PlanTurns.Of(order, row.Done.Select((item, place) =>
-            item.Split(" for ") is [var workout, var turn] ? new TurnTaken(place, ids[workout], ids[turn]) : new TurnTaken(place, ids[item])));
+        var turns = PlanTurns.Of(orders[^1], row.Done.Select((item, place) =>
+        {
+            var order = row.Edits is { } edits ? orders[edits.Count(done => done <= place)] : null;
+            return item.Split(" for ") is [var workout, var turn] ? new TurnTaken(place, ids[workout], ids[turn], order) : new TurnTaken(place, ids[item], Order: order);
+        }));
 
         Assert.Equal(row.Done.Length, (turns.LastPosition ?? -1) + 1);
-        Assert.Equal(row.Comes, turns.Coming([.. row.Lists[^1].Select(name => ids[name])]).Take(row.Comes.Length).Select(id => names[id]));
+        Assert.Equal(row.Comes, turns.Coming(has).Take(row.Comes.Length).Select(id => names[id]));
     }
 
     /// <summary>

@@ -20,7 +20,7 @@ import {
   sharedDaysNote,
   WEEKDAYS,
 } from "../lib/plan";
-import { addInTurn, nameLoad, type PlanWeek } from "../lib/sideBySide";
+import { addInTurn, nameLoad, takeOff, type PlanWeek } from "../lib/sideBySide";
 import { endPlan, plan, planById, saveScratchPlan } from "../state/plan";
 import { daysCheck, editedWeek } from "../state/sideBySide";
 import { closePlanChild, closeSheet, toast, toastError, ui } from "../ui";
@@ -36,12 +36,13 @@ const kindLabel = computed(() => kindName(kind.value));
 type Log = "sets" | "session";
 const LOGS: { value: Log; label: string }[] = [{ value: "sets", label: "Every set" }, { value: "session", label: "Just the session" }];
 
-/** A workout as the sheet edits it: its id (its own while it's `added`), its name, and its usual time as the field holds it. */
-interface Item { id: string; added: boolean; name: string; minutes: string }
+/** A workout as the sheet edits it: its id (its own while it's `added`), its name, and its usual time as the field holds it. `gone`: taken off a saved plan. */
+interface Item { id: string; added: boolean; gone?: boolean; name: string; minutes: string }
 const name = ref("");
 const days = ref<number[]>([]);
-/** In the order they take turns. */
+/** In the order they take turns, the ones taken off where they stood. */
 const items = ref<Item[]>([]);
+const kept = computed(() => items.value.filter((item) => !item.gone));
 const log = ref<Log>("session");
 const confirmingEnd = ref(false);
 
@@ -49,8 +50,8 @@ const confirmingEnd = ref(false);
 const beside = computed(() => besidePlans(kind.value, plan.plans, target.value?.id ?? null));
 const besideOn = (day: number) => beside.value.find((item) => item.weekdays.includes(day)) ?? null;
 const daysLine = computed(() => sharedDaysNote(days.value, beside.value));
-const drafted = (list: readonly Item[]) => list.map(({ id, name, minutes }) => ({
-  id, name, minutes: Number(minutes), exercises: [], load: target.value?.loads?.[id]?.load ?? (kind.value === "cardio" ? nameLoad(name) : "none"),
+const drafted = (list: readonly Item[]) => list.map(({ id, gone, name, minutes }) => ({
+  id, gone, name, minutes: Number(minutes), exercises: [], load: target.value?.loads?.[id]?.load ?? (kind.value === "cardio" ? nameLoad(name) : "none"),
 }));
 /** The week as Train has it: a running plan's by whose turn it is, a new plan's from its first workout on its first day. */
 function weekOf(on: number[], list: readonly Item[]): { week: PlanWeek; next: string | null } {
@@ -59,7 +60,7 @@ function weekOf(on: number[], list: readonly Item[]): { week: PlanWeek; next: st
     ?? { week: on.map((day, at) => ({ day, workout: workouts[at] })), next: null };
 }
 const week = computed(() => weekOf(days.value, items.value));
-const rows = computed(() => week.value.week.map(({ day, workout }) => ({ day, item: items.value.find((item) => item.id === workout.id)! })));
+const rows = computed(() => week.value.week.map(({ day, workout }) => ({ day, item: kept.value.find((item) => item.id === workout.id)! })));
 /** Edit plan of a Cardio plan, beside other plans: what these days clash with. A new workout reads by its name. */
 const daysClash = computed(() =>
   target.value && kind.value === "cardio" ? daysCheck(target.value.id, kind.value, days.value, drafted(items.value)) : null);
@@ -93,9 +94,9 @@ watch(open, (shown) => {
 function toggleDay(day: number) {
   if (days.value.includes(day)) {
     if (days.value.length === 1) return;
-    const gone = rows.value.find((row) => row.day === day)!.item;
+    const its = rows.value.find((row) => row.day === day)!.item;
     days.value = days.value.filter((item) => item !== day);
-    items.value = items.value.filter((item) => item !== gone);
+    items.value = takeOff(items.value, its.id);
     return;
   }
   const grown = [...days.value, day].sort((a, b) => a - b);
@@ -104,7 +105,7 @@ function toggleDay(day: number) {
 }
 
 const minutesOf = (item: Item) => Number(item.minutes);
-const total = computed(() => scratchTotal(items.value.map((item) => ({ minutes: minutesOf(item) }))));
+const total = computed(() => scratchTotal(kept.value.map((item) => ({ minutes: minutesOf(item) }))));
 const shownName = computed(() => name.value.trim() || kindLabel.value);
 const logNote = computed(() => {
   if (log.value === "session") return "Log it asks for the minutes, how it felt and a note. Add exercises to a workout later if you want a guide.";
@@ -114,8 +115,8 @@ const logNote = computed(() => {
 });
 /** What stops saving, said on the button's line: an empty name or a time out of range. */
 const missing = computed(() => {
-  if (items.value.some((item) => !item.name.trim())) return "Give each workout a name.";
-  if (items.value.some((item) => !(minutesOf(item) >= 5 && minutesOf(item) <= 600))) return "A usual time is 5 to 600 minutes.";
+  if (kept.value.some((item) => !item.name.trim())) return "Give each workout a name.";
+  if (kept.value.some((item) => !(minutesOf(item) >= 5 && minutesOf(item) <= 600))) return "A usual time is 5 to 600 minutes.";
   return "";
 });
 /** The plan of its kind it takes over from, if any. */
@@ -135,7 +136,7 @@ async function save() {
     name: name.value.trim(),
     log: log.value,
     weekdays: [...days.value],
-    workouts: items.value.map((item) => ({ id: item.added ? null : item.id, name: item.name.trim(), minutes: minutesOf(item) })),
+    workouts: items.value.map((item) => (item.gone ? { id: item.id, gone: true } : { id: item.added ? null : item.id, name: item.name.trim(), minutes: minutesOf(item) })),
   }, target.value?.id ?? null);
   if (error) {
     toastError(error);

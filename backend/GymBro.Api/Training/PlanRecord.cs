@@ -333,10 +333,17 @@ public static class PlanRecord
 
     /// <summary>
     /// After an edit gave the plan its days and workouts: the sequence carries on, its weeks so far as long as they were
-    /// and the workouts it <paramref name="had"/> and dropped still in its turns, or starts again when none of them is
-    /// left. Call before the version is saved. Returns the next place.
+    /// and the workouts it <paramref name="had"/> and dropped still in its turns (where <paramref name="listed"/> has
+    /// them, <see cref="PlanTurns.Kept"/>), or starts again when none of them is left. Call before the version is saved.
+    /// Returns the next place.
     /// </summary>
-    public static async Task<int> CarryOnAsync(AppDbContext db, TrainingPlan plan, IReadOnlyList<PlanWorkout> had, int daysWere, CancellationToken cancellationToken)
+    public static async Task<int> CarryOnAsync(
+        AppDbContext db,
+        TrainingPlan plan,
+        IReadOnlyList<PlanWorkout> had,
+        int daysWere,
+        CancellationToken cancellationToken,
+        IReadOnlyList<Guid>? listed = null)
     {
         var has = PlanWorkouts.Parse(plan.Workouts).Select(item => item.Id).ToList();
         if (had.Count > 0 && !had.Any(item => has.Contains(item.Id)))
@@ -347,7 +354,7 @@ public static class PlanRecord
         }
         else
         {
-            plan.TurnOrder = PlanTurns.Kept(has, plan.TurnOrder is { Length: > 0 } order ? order : [.. had.Select(item => item.Id)]);
+            plan.TurnOrder = PlanTurns.Kept(has, plan.TurnOrder is { Length: > 0 } order ? order : [.. had.Select(item => item.Id)], listed);
         }
 
         var next = await NextPositionAsync(db, plan, cancellationToken);

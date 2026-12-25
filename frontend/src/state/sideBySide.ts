@@ -9,7 +9,7 @@ import { listed } from "../lib/priorities";
 import { passedOut, raceNext, raceSkip, raceWindows, type RacePlan, type RaceWindow } from "../lib/race";
 import { weeksNow } from "../lib/runWeeks";
 import { NUMBERS } from "../lib/trainingNumbers";
-import { ownIds, type PlanPlace } from "../lib/turns";
+import { mergeOrder, ownIds, type PlanPlace } from "../lib/turns";
 import {
   clashesWith, daysWithout, swapNext, templateOf, usualWeek, weekly, weekShape, type Load, type PlanWeek, type PlanWeekShape, type SidePlan,
   type TemplateClash, type TemplatePlan,
@@ -177,8 +177,8 @@ export function usualDays(planId: string, today: string): UsualDays | null {
   };
 }
 
-/** A workout as Edit plan has it: a kept one by its id. */
-type EditedWorkout = PlanWorkout & { load: Load };
+/** A workout as Edit plan has it: a kept one by its id. `gone`: this edit takes it off, and it's listed where it stood. */
+type EditedWorkout = PlanWorkout & { load: Load; gone?: boolean };
 
 /**
  * A running plan as it would go on with `days` and `workouts` (in the order they take turns), as the `kind` its goal
@@ -186,10 +186,15 @@ type EditedWorkout = PlanWorkout & { load: Load };
  */
 function editedPlan(planId: string, kind: PlanKindId, days: readonly number[], workouts: readonly EditedWorkout[]): Plan | null {
   const current = plan.plans.find((each) => each.id === planId);
-  if (!current?.workouts.length || !days.length || !workouts.length) return null;
+  const kept = workouts.filter((item) => !item.gone);
+  if (!current?.workouts.length || !days.length || !kept.length) return null;
+  const turns = turnsOf(current);
+  // With none of its workouts left the plan starts again, and nothing done so far is one of its own.
+  const carriesOn = current.workouts.some((had) => kept.some((item) => item.id === had.id));
   return {
-    ...current, kind, turns: turnsOf(current), weekdays: [...new Set(days)], workouts: [...workouts],
-    loads: Object.fromEntries(workouts.map(({ id, load }) => [id, { load, read: load }])),
+    ...current, kind, weekdays: [...new Set(days)], workouts: kept,
+    ...(carriesOn ? { turns: { ...turns, order: mergeOrder(workouts.map((item) => item.id), turns.order) } } : { turns: undefined, lastPosition: null }),
+    loads: Object.fromEntries(kept.map(({ id, load }) => [id, { load, read: load }])),
   };
 }
 

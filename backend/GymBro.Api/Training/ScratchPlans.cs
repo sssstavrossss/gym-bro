@@ -1,10 +1,22 @@
 namespace GymBro.Api.Training;
 
-/// <summary>A Cardio or Mobility plan's workout, as the app sends it: its id when it's kept, its name and usual time.</summary>
-public sealed record ScratchWorkoutRequest(Guid? Id, string? Name, int? Minutes);
+/// <summary>
+/// A Cardio or Mobility plan's workout, as the app sends it: its id when it's kept, its name and usual time. One taken
+/// off is just its id and <paramref name="Gone"/>, where it stood in the list, so it keeps that turn.
+/// </summary>
+public sealed record ScratchWorkoutRequest(Guid? Id, string? Name, int? Minutes, bool Gone = false);
 
-/// <summary>Checked: the kind, its own name or null, the days, what it logs, and a workout a day in order.</summary>
-public sealed record ScratchAnswers(string Kind, string? Name, IReadOnlyList<int> Weekdays, string Log, IReadOnlyList<ScratchWorkoutRequest> Workouts);
+/// <summary>
+/// Checked: the kind, its own name or null, the days, what it logs, and a workout a day in order.
+/// <paramref name="Listed"/> has the ones taken off too, where they stood: each by its id, null for a workout of the plan.
+/// </summary>
+public sealed record ScratchAnswers(
+    string Kind,
+    string? Name,
+    IReadOnlyList<int> Weekdays,
+    string Log,
+    IReadOnlyList<ScratchWorkoutRequest> Workouts,
+    IReadOnlyList<Guid?> Listed);
 
 /// <summary>
 /// Cardio and Mobility plans, made from scratch (docs/training.md, Cardio and Mobility plans): a name, the days, one
@@ -48,7 +60,8 @@ public static class ScratchPlans
             return (null, PlanEdits.UnknownLog);
         }
 
-        var items = request.Workouts ?? [];
+        var listed = (request.Workouts ?? []).Where(item => !item.Gone || item.Id is not null).ToList();
+        var items = listed.Where(item => !item.Gone).ToList();
         if (items.Count != days.Count)
         {
             return (null, NeedsWorkouts);
@@ -71,7 +84,7 @@ public static class ScratchPlans
             workouts.Add(new ScratchWorkoutRequest(item.Id, workoutName, minutes));
         }
 
-        return (new ScratchAnswers(kind!, name.Length == 0 ? null : name, days, log, workouts), null);
+        return (new ScratchAnswers(kind!, name.Length == 0 ? null : name, days, log, workouts, [.. listed.Select(item => item.Gone ? item.Id : null)]), null);
     }
 
     /// <summary>
@@ -106,6 +119,13 @@ public static class ScratchPlans
         }
 
         return workouts;
+    }
+
+    /// <summary>The ids of the plan's <paramref name="workouts"/>, with the ones taken off where they stood.</summary>
+    public static IReadOnlyList<Guid> Listed(ScratchAnswers answers, IReadOnlyList<PlanWorkout> workouts)
+    {
+        var has = new Queue<Guid>(workouts.Select(item => item.Id));
+        return [.. answers.Listed.Select(gone => gone ?? has.Dequeue())];
     }
 
     /// <summary>The plan's minutes: its workouts' usual time on average, to the nearest 5.</summary>
