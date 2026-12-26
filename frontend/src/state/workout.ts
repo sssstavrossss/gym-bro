@@ -951,8 +951,8 @@ export function setValue(key: string, index: number, field: SetField, value: num
   save();
 }
 
-/** What picks changed, set by set: each field's number before the first of them. `unpickValue` puts those back. */
-export type PickLog = Map<DraftSet, Partial<Record<SetField, number | null>>>;
+/** What picks changed, set by set and field by field: the number it `had` before them, and the one they `put`. */
+export type PickLog = Map<DraftSet, Partial<Record<SetField, { had: number | null; put: number }>>>;
 
 /**
  * A number picked on the timeline: the set takes it, and so do the later sets of its kind not done yet that still show
@@ -965,7 +965,12 @@ export function pickValue(key: string, index: number, field: SetField, value: nu
   const onward = set.doneAt ? [] : carryOn(exercise.sets, index, field, set[field] ?? shown);
   for (const at of [index, ...onward]) {
     const each = exercise.sets[at];
-    log?.set(toRaw(each), { [field]: each[field], ...log.get(toRaw(each)) });
+    if (log) {
+      const earlier = log.get(toRaw(each));
+      const last = earlier?.[field];
+      const had = last && last.put === each[field] ? last.had : each[field];
+      log.set(toRaw(each), { ...earlier, [field]: { had, put: value } });
+    }
     each[field] = value;
   }
   save();
@@ -973,18 +978,18 @@ export function pickValue(key: string, index: number, field: SetField, value: nu
 
 /**
  * Takes the picks in `log` back: the field goes back to what it was, here and on the later sets they were carried on to.
- * One of those that is done by now, or has another number, keeps it. A number nobody had picked is a hint again, or none.
+ * One of those that is done by now, or was changed since, keeps its number. One nobody had picked is a hint again, or none.
  */
 export function unpickValue(key: string, index: number, field: SetField, log: PickLog): void {
   const sets = find(key)?.sets;
   const set = sets?.[index];
   if (!sets || !set) return;
-  const picked = set[field];
   for (const each of sets) {
-    const had = log.get(toRaw(each));
-    if (!had || !(field in had) || (each !== set && (each.doneAt || each[field] !== picked))) continue;
-    each[field] = had[field] ?? null;
-    delete had[field];
+    const picks = log.get(toRaw(each));
+    const pick = picks?.[field];
+    if (!picks || !pick || (each !== set && (each.doneAt || each[field] !== pick.put))) continue;
+    each[field] = pick.had;
+    delete picks[field];
   }
   save();
 }
