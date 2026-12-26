@@ -86,6 +86,19 @@ describe("hints and ticking", () => {
     expect(setHints(squat, 4, before).kg).toBe(dropKg(setHints(squat, 3, before).kg));
   });
 
+  it("a drop set of a set logged without a weight hints none, also when last time's drop had one (#532)", () => {
+    const at80 = { ...emptySet(), kg: 80, reps: 8, doneAt: now.toISOString() };
+    const bare = { ...emptySet(), reps: 8, doneAt: now.toISOString() };
+    expect(setHints(exercise("a", [at80, bare, emptySet("drop")]), 2, [])).toMatchObject({ kg: null, reps: 8 });
+    const before = [saved(80, 8), saved(60, 10, "drop")];
+    expect(setHints(exercise("a", [bare, emptySet("drop")]), 1, before)).toMatchObject({ kg: null, reps: 10 });
+    // One drop further with a weight of its own to go down from.
+    const drop = { ...emptySet("drop"), kg: 50, reps: 8, doneAt: now.toISOString() };
+    expect(setHints(exercise("a", [bare, drop, emptySet("drop")]), 2, [...before, saved(45, 10, "drop")]).kg).toBe(40);
+    // Not logged yet, with no weight last time either: last time's drop is all there is to go on.
+    expect(setHints(exercise("a", [emptySet(), emptySet("drop")]), 1, [saved(null, 8), saved(60, 10, "drop")]).kg).toBe(60);
+  });
+
   it("working sets line up with last time's working sets, whatever drop sets either had", () => {
     const before = [saved(80, 8), saved(60, 10, "drop"), saved(82.5, 7)];
     const squat = exercise("a", [emptySet(), emptySet()]);

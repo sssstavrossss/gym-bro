@@ -877,17 +877,34 @@ export function tickRound(key: string, now = new Date()): void {
 }
 
 /**
- * The exercises as a move on the timeline leaves them (lib/timelineMove.ts), or as they were before it, for Undo and
- * "Put it back". Returns what they were.
+ * The exercises before a change: a copy of them, and in the same order the sets themselves. Putting it back changes
+ * those sets, not copies, so the dock still knows what it picked on each (`PickLog`, #531).
  */
-export function setExercises(exercises: DraftExercise[]): DraftExercise[] {
+export interface BeforeChange {
+  exercises: DraftExercise[];
+  sets: DraftSet[][];
+}
+
+/** The exercises as they are, for the Undo of a change about to be made. A number still on the dock is saved first, as it isn't part of the change. */
+export function beforeChange(): BeforeChange {
   flushDock();
+  const exercises = editing()?.exercises ?? [];
+  return { exercises: JSON.parse(JSON.stringify(exercises)) as DraftExercise[], sets: exercises.map((each) => [...each.sets]) };
+}
+
+/** The exercises as a move on the timeline leaves them (lib/timelineMove.ts). Returns what they were. */
+export function setExercises(exercises: DraftExercise[]): BeforeChange {
+  const before = beforeChange();
   const active = editing();
-  if (!active) return [];
-  const before = active.exercises;
+  if (!active) return before;
   active.exercises = exercises;
   save();
   return before;
+}
+
+/** Back to `before` a change, for "Put it back" and Undo, which gives the numbers in `exercises` where some were changed since. */
+export function putBack(before: BeforeChange, exercises: readonly DraftExercise[] = before.exercises): void {
+  setExercises(exercises.map((each, n) => ({ ...each, sets: each.sets.map((set, at) => Object.assign(before.sets[n][at], set)) })));
 }
 
 /**
@@ -901,20 +918,18 @@ let undosMade = 0;
  * done between the change and the Undo, a tick or a number picked (lib/undoKeeping.ts). When that isn't safe, or a
  * newer change has its own Undo, it says so and changes nothing. Made right after the change, which it keeps a copy of.
  */
-export function undoTo(before: readonly DraftExercise[], edited: readonly EditedSet[] = []): ToastAction {
+export function undoTo(before: BeforeChange, edited: readonly EditedSet[] = []): ToastAction {
   const made = editing();
   const mine = ++undosMade;
-  const clone = (list: readonly DraftExercise[]) => JSON.parse(JSON.stringify(list)) as DraftExercise[];
-  const was = clone(before);
-  const after = clone(made?.exercises ?? []);
+  const after = JSON.parse(JSON.stringify(made?.exercises ?? [])) as DraftExercise[];
   return {
     label: "Undo",
     onlyNewest: true,
     run: () => {
       flushDock();
       const active = editing();
-      const back = mine === undosMade && active && active.id === made?.id ? undoKeeping(was, after, active.exercises, edited) : null;
-      if (back) setExercises(back);
+      const back = mine === undosMade && active && active.id === made?.id ? undoKeeping(before.exercises, after, active.exercises, edited) : null;
+      if (back) putBack(before, back);
       else toastError("Not undone: the workout has changed since.");
     },
   };
