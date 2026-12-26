@@ -1,6 +1,6 @@
 import { expect, settled, test, type APIRequestContext, type Page } from "./base";
 import { setAmount } from "./amountTape";
-import { pick } from "./dial";
+import { beforeKeys, expectAccessible, pick, tapKeys } from "./dial";
 
 // The macros card on the recipe screens, and the one cog that picks its pages everywhere.
 
@@ -121,12 +121,12 @@ test("log recipe is an amount screen with the day's card, and its cog opens over
   await expect(edit.locator("[data-recipe-sum]")).toHaveCount(0);
 
   // Picking an ingredient's amount: the keys carry the per-portion figures as it's typed.
-  await edit.locator("[data-pick-line]").first().click();
+  await edit.locator(".ing [data-number]").first().click();
   await page.keyboard.type("150");
   await expect(page.locator("[data-tray-line]")).toHaveText("Per portion · 300 kcal · P 75 · F 8 · C 0");
   await page.keyboard.press("Enter");
-  await expect(page.locator("[data-number-popup]")).toHaveCount(0);
-  await expect(edit.locator("[data-pick-line]").first()).toHaveText("150");
+  await expect(edit.locator("[data-recipe-keys]")).toHaveCount(0);
+  await expect(edit.locator(".ing [data-number]").first()).toHaveText("150");
 
   await edit.getByRole("button", { name: "Close" }).click();
   await expect(page.getByRole("dialog", { name: "Log Card pot" })).toBeVisible();
@@ -169,16 +169,192 @@ test("a new recipe starts at one portion, and portions can't be left empty", asy
   const food = await openRecipes(page);
   await food.getByRole("button", { name: "New recipe" }).first().click();
   const sheet = page.getByRole("dialog", { name: "New recipe" });
-  const portions = sheet.locator("[data-pick-portions]");
+  const portions = sheet.locator('[data-number="portions"]');
   await expect(portions).toHaveText("1");
   // A recipe has at least half a portion: 0 goes back to what it was, and − stops at a half.
   await pick(page, portions, 0);
   await expect(portions).toHaveText("1");
   await portions.click();
-  for (let press = 0; press < 2; press++) await page.locator('[data-number-popup] [data-key="-"]').click();
-  await expect(page.locator("[data-number-popup] [data-cell-num]")).toContainText("½");
+  for (let press = 0; press < 2; press++) await sheet.locator('[data-recipe-keys] [data-key="-"]').click();
+  await expect(sheet.locator("[data-recipe-keys] [data-cell-num]")).toContainText("½");
   await page.keyboard.press("Enter");
   await expect(portions).toHaveText("0.5");
   await pick(page, portions, 4);
   await expect(portions).toHaveText("4");
+});
+
+async function editCardPot(page: Page) {
+  await page.goto("/log");
+  const food = await openRecipes(page);
+  await food.getByRole("button", { name: "Edit recipe Card pot" }).click();
+  return page.getByRole("dialog", { name: "Edit recipe" });
+}
+
+test("a recipe's numbers are one run on the keys under its form, and Back puts the keys away first", async ({ page }) => {
+  const oid = `e2e-recipe-keys-${Date.now()}-${test.info().project.name}`;
+  const when = await clock(page);
+  await setUp(page.request, oid, when.today, when.zone);
+  await sign(page, oid);
+  const edit = await editCardPot(page);
+  const keys = edit.locator("[data-recipe-keys]");
+  const now = keys.locator("[data-cell-num]");
+  const line = keys.locator("[data-tray-line]");
+  const next = keys.locator('[data-key="next"]');
+  const portions = edit.locator('[data-number="portions"]');
+  const finished = edit.locator('[data-number="finished"]');
+  const chicken = edit.locator(".ing [data-number]");
+
+  await portions.click();
+  await expect(now).toHaveText(/^Portions\s2$/);
+  await expect(now).toBeFocused();
+  await expect(line).toHaveText("Per portion · 600 kcal · P 150 · F 15 · C 0");
+  await expectAccessible(page, '[role="dialog"]');
+  await tapKeys(keys, "4");
+  await expect(portions).toHaveText("4");
+  await expect(line).toHaveText("Per portion · 300 kcal · P 75 · F 8 · C 0");
+
+  // Passed over, the finished weight stays out.
+  await next.click();
+  await expect(now).toHaveText(/^Finished weight\s0\sg$/);
+  await expect(line).toHaveText("Optional · 0 leaves it out");
+  await expect(next).toHaveText("Next");
+  await next.click();
+  await expect(finished).toHaveText("Optional");
+  await expect(now).toHaveText(/^Fictional card chicken\s300\sg$/);
+  await expect(next).toHaveText("Done");
+  await tapKeys(keys, "150");
+  await expect(chicken).toHaveText("150");
+
+  // Back takes the keys away and leaves the form, on the number they were on.
+  await page.goBack();
+  await expect(keys).toHaveCount(0);
+  await expect(edit).toBeVisible();
+  await expect(chicken).toBeFocused();
+
+  // A tap on another number moves the keys there, and ⌄ puts them away as Done does.
+  await portions.click();
+  await finished.click();
+  await expect(now).toHaveText(/^Finished weight\s0\sg$/);
+  await tapKeys(keys, "500");
+  await keys.getByRole("button", { name: "Hide the keys" }).click();
+  await expect(keys).toHaveCount(0);
+  await expect(finished).toHaveText("500");
+
+  await edit.getByRole("button", { name: "Save recipe" }).click();
+  await expect(page.getByText(/Updated Card pot/)).toBeVisible();
+  const { recipes } = await (await page.request.get("/api/recipes", { headers: headers(oid) })).json();
+  expect(recipes[0]).toMatchObject({ portions: 4, finishedGrams: 500, ingredients: [{ amount: 150 }] });
+});
+
+test("clearing a recipe's number on the way to another shows no error and moves nothing", async ({ page }) => {
+  const oid = `e2e-recipe-clear-${Date.now()}-${test.info().project.name}`;
+  const when = await clock(page);
+  await setUp(page.request, oid, when.today, when.zone);
+  await sign(page, oid);
+  const edit = await editCardPot(page);
+  const keys = edit.locator("[data-recipe-keys]");
+  const portions = edit.locator('[data-number="portions"]');
+  const row = edit.locator(".ing").first();
+  const chicken = row.locator("[data-number]");
+  // How far the ingredient is under the portions, and how tall it is. Both are read at once: the form may be scrolling.
+  const places = () => edit.evaluate((form) => {
+    const top = form.querySelector('[data-number="portions"]')!.getBoundingClientRect();
+    const ingredient = form.querySelector(".ing")!.getBoundingClientRect();
+    return { gap: Math.round(ingredient.y - top.y), height: Math.round(ingredient.height) };
+  });
+
+  await portions.click();
+  await expect(keys).toBeVisible();
+  const start = await places();
+  await tapKeys(keys, ["⌫"]);
+  await expect(keys.locator("[data-cell-num]")).toHaveText(/^Portions\s0$/);
+  await expect(edit.locator(".err")).toHaveCount(0);
+  expect(await places()).toEqual(start);
+  await tapKeys(keys, "4");
+  await expect(portions).toHaveText("4");
+
+  await chicken.click();
+  await expect(keys.locator("[data-cell-num]")).toHaveText(/^Fictional card chicken\s300\sg$/);
+  const open = await places();
+  await tapKeys(keys, ["⌫"]);
+  await expect(row).toContainText("0 kcal · P 0");
+  await expect(edit.locator(".err")).toHaveCount(0);
+  expect(await places()).toEqual(open);
+
+  // Left empty, it goes back to what it was.
+  await portions.click();
+  await expect(chicken).toHaveText("300");
+  await expect(edit.locator(".err")).toHaveCount(0);
+});
+
+test("a food that loads while the keys are up joins their run", async ({ page }) => {
+  const oid = `e2e-recipe-late-${Date.now()}-${test.info().project.name}`;
+  const when = await clock(page);
+  await setUp(page.request, oid, when.today, when.zone);
+  const ids: string[] = [];
+  for (const [name, time] of [["Fictional prompt oats", "08:15"], ["Fictional late berries", "08:20"]] as const) {
+    const food = await page.request.post("/api/foods", {
+      headers: headers(oid),
+      data: { name, kcalPer100: 100, proteinPer100: 10, fatPer100: 1, carbsPer100: 10, basis: "g", nutrientBasis: "per_100" },
+    });
+    expect(food.ok(), await food.text()).toBeTruthy();
+    const foodId = (await food.json()).id as string;
+    ids.push(foodId);
+    const logged = await page.request.post("/api/log-entries", {
+      headers: headers(oid),
+      data: { idempotencyKey: name, foodId, localDate: when.today, timeZone: when.zone, time, amount: 100, unit: "g" },
+    });
+    expect(logged.ok(), await logged.text()).toBeTruthy();
+  }
+  await sign(page, oid);
+  let letGo = () => {};
+  const held = new Promise<void>((resolve) => (letGo = resolve));
+  await page.route(`**/api/foods/${ids[1]}`, async (route) => {
+    await held;
+    await route.continue();
+  });
+
+  await page.goto("/log");
+  await page.getByRole("button", { name: "Select", exact: true }).click();
+  await page.locator("main button.frow").filter({ hasText: "Fictional prompt oats" }).click();
+  await page.locator("main button.frow").filter({ hasText: "Fictional late berries" }).click();
+  await page.getByRole("button", { name: "Save as recipe" }).click();
+  const sheet = page.getByRole("dialog", { name: "Save as recipe" });
+  const keys = sheet.locator("[data-recipe-keys]");
+  const now = keys.locator("[data-cell-num]");
+  const next = keys.locator('[data-key="next"]');
+  await expect(sheet.locator(".ing")).toHaveCount(1);
+  await sheet.locator('[data-number="portions"]').click();
+  await tapKeys(keys, "2");
+
+  letGo();
+  await expect(sheet.locator(".ing")).toHaveCount(2);
+  await expect(now).toHaveText(/^Portions\s2$/);
+  await next.click();
+  await next.click();
+  await expect(now).toHaveText(/^Fictional prompt oats\s100\sg$/);
+  await expect(next).toHaveText("Next");
+  await next.click();
+  await expect(now).toHaveText(/^Fictional late berries\s100\sg$/);
+  await tapKeys(keys, "50");
+  await expect(next).toHaveText("Done");
+  await next.click();
+  await sheet.getByLabel("Recipe name").fill("Fictional porridge");
+  await sheet.getByRole("button", { name: "Save recipe" }).click();
+  await expect(page.getByText(/Saved Fictional porridge/)).toBeVisible();
+});
+
+test("the number wheel can still be a recipe's picker", async ({ page }) => {
+  const oid = `e2e-recipe-wheel-${Date.now()}-${test.info().project.name}`;
+  const when = await clock(page);
+  await setUp(page.request, oid, when.today, when.zone);
+  await sign(page, oid);
+  await beforeKeys(page);
+  const edit = await editCardPot(page);
+  await edit.locator('[data-number="portions"]').click();
+  await expect(page.locator("[data-dial]")).toBeVisible();
+  await expect(edit.locator("[data-recipe-keys]")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await pick(page, edit.locator(".ing [data-number]"), 150);
+  await expect(edit.locator(".ing [data-number]")).toHaveText("150");
 });

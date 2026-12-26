@@ -92,7 +92,7 @@ test("food in ounces: typed in oz, saved in grams, untouched amounts kept exactl
   await sheet(page).getByRole("button", { name: "Edit recipe Fictional oat pot" }).click();
   const edit = page.getByRole("dialog", { name: "Edit recipe" });
   await expect(edit.getByRole("button", { name: /^Amount of Fictional oat bowl, / })).toHaveText("5.3");
-  await expect(edit.locator("[data-pick-finished]")).toHaveText("15.9");
+  await expect(edit.locator('[data-number="finished"]')).toHaveText("15.9");
   await edit.getByRole("button", { name: "Save recipe" }).click();
   await expect(page.getByText(/Updated Fictional oat pot · [\d,]+ kcal per portion/)).toBeVisible();
   const saved = await (await page.request.get(`/api/recipes/${recipeId}`, { headers })).json();

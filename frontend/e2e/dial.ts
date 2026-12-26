@@ -39,7 +39,8 @@ export async function pick(page: Page, target: Locator, value: number | string):
     await tapKeys(target.locator("xpath=ancestor::*[@data-number-tray][1]"), typed);
     return;
   }
-  const keys = page.locator("[data-number-popup]");
+  // Over the screen, or at the bottom of the form the number is in.
+  const keys = page.locator("[data-number-popup], [data-recipe-keys], [data-plan-keys]");
   const dial = page.locator("[data-dial]");
   await expect(keys.locator("[data-cell-num]:focus").or(dial.locator("[data-dial-track]:focus"))).toHaveCount(1);
   if (await keys.count()) {

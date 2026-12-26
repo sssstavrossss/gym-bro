@@ -91,7 +91,7 @@ test("a link fills New recipe with its name, portions and the matched ingredient
 
   await expect(sheet(page).getByRole("heading", { name: "New recipe" })).toBeVisible();
   await expect(sheet(page).getByLabel("Recipe name")).toHaveValue("Fictional test stew & rice");
-  await expect(sheet(page).locator("[data-pick-portions]")).toHaveText("4");
+  await expect(sheet(page).locator('[data-number="portions"]')).toHaveText("4");
   await expect(sheet(page).getByText("Imported from example.com. 1 ingredient wasn't added. Check the amounts before you save.")).toBeVisible();
   await expect(sheet(page).locator("[data-recipe-total]")).toContainText("700 kcal");
   // With ingredients in, only the top-bar door is left.
