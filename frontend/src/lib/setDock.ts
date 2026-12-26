@@ -2,6 +2,9 @@
 // strips or on the pad, with fast buttons and Log under the thumb. What it says and which buttons it has are worked
 // out here; components/SetDock.vue draws them. Every size and rule is in SET_DOCK, so a change is a value, not code.
 
+import { FIELD_CAPTIONS } from "./timeline";
+import type { SetField } from "./workout";
+
 /**
  * How the numbers are picked: three strips side by side, the pad (kg up, reps across, RIR beside it), or the number keys
  * under them. Which of them the dock offers, and the one it starts on, are in lib/pickers.ts.
@@ -18,7 +21,7 @@ export const SET_DOCK = {
   pick: { height: 148, row: 32, axis: 20, hint: 20 },
   /** The pad: a rep is `rx` across, a kg step `ky` up (as tall as a strip's row). */
   pad: { rx: 40, ky: 32, repsMax: 50 },
-  /** RIR goes no higher on the dock: past 5 it is a warm-up. */
+  /** RIR goes no higher on the dock, past 5 it is a warm-up, unless the set has or had a higher one (`rirTop`). */
   rirMax: 5,
   /** A change is saved to the set once the number has stopped this long. */
   saveAfterMs: 220,
@@ -35,11 +38,11 @@ export const SET_DOCK = {
   longColumn: "1.4fr",
 } as const;
 
-/** The numbers on the dock: a field it has is a number, one it hasn't is undefined. */
+/** The numbers on the dock. Undefined: the lift has no such number. Null: nobody picked it, and nothing suggests it. */
 export interface DockValues {
-  kg?: number;
-  reps?: number;
-  rir?: number;
+  kg?: number | null;
+  reps?: number | null;
+  rir?: number | null;
 }
 /** Last time's set of the same kind and place, as logged. */
 export interface LastSet {
@@ -70,6 +73,17 @@ export function sameEffortReps(kg: number, reps: number, rir: number | null | un
   const max = estMax(kg, reps, rir);
   if (max == null || heavier <= 0) return reps;
   return Math.max(1, Math.round((max * 30) / heavier - 30 - Math.max(0, rir ?? 0)));
+}
+
+/** The top of the dock's RIR: `rirMax`, or a higher number this set has or had, so a 7 from last time reads 7. */
+export const rirTop = (...had: (number | null | undefined)[]): number => Math.max(SET_DOCK.rirMax, ...had.map((rir) => rir ?? 0));
+
+/** What Log would leave out, on its button: "no kg", or "empty" with neither number. RIR is never asked for. */
+export function missingText(fields: readonly SetField[], picked: (field: SetField) => number | null): string {
+  const asked = fields.filter((field) => field !== "rir");
+  const missing = asked.filter((field) => picked(field) == null);
+  if (!missing.length) return "";
+  return missing.length > 1 ? "empty" : `no ${FIELD_CAPTIONS[missing[0]].toLowerCase()}`;
 }
 
 /** The kg for `reps` on a curve of equal est. max: the pad's lines. */
@@ -104,15 +118,16 @@ const LONG = new Set<Fast["key"]>(["same", "last"]);
 /**
  * The fast buttons, two rows: a step up on the top one (kg, a rep, RIR, then the same effort a kg step heavier), a step
  * down under it (then last time). Each column is one number. With no kg: reps and RIR, last time over an empty spot.
+ * `values` is where the pickers stand and `picked` the set's own numbers: a step counts from a grey number too, but there
+ * is no effort to keep until the kg and the reps are picked.
  */
-export function fastGrid(values: DockValues, last: LastSet | null, kgStep: number): (Fast | null)[][] {
+export function fastGrid(values: DockValues, last: LastSet | null, kgStep: number, picked: DockValues = values): (Fast | null)[][] {
   const { kg, reps, rir } = values;
-  const max = SET_DOCK.rirMax;
   const kgUp: Fast | null = kg != null ? { key: "kg+", label: `+${kgText(kgStep)} kg`, kg: kg + kgStep } : null;
   const kgDown: Fast | null = kg != null ? { key: "kg-", label: `−${kgText(kgStep)} kg`, kg: Math.max(0, +(kg - kgStep).toFixed(4)), off: kg - kgStep < 0 } : null;
   const repUp: Fast | null = reps != null ? { key: "reps+", label: "+1 rep", reps: reps + 1 } : null;
   const repDown: Fast | null = reps != null ? { key: "reps-", label: "−1 rep", reps: Math.max(1, reps - 1), off: reps <= 1 } : null;
-  const rirUp: Fast | null = rir != null ? { key: "rir+", label: "+1 RIR", rir: Math.min(max, rir + 1), off: rir >= max } : null;
+  const rirUp: Fast | null = rir != null ? { key: "rir+", label: "+1 RIR", rir: rir + 1, off: rir >= SET_DOCK.rirMax } : null;
   const rirDown: Fast | null = rir != null ? { key: "rir-", label: "−1 RIR", rir: Math.max(0, rir - 1), off: rir <= 0 } : null;
   const known = !!last && (last.kg != null || last.reps != null);
   const lastButton: Fast = known
@@ -124,9 +139,11 @@ export function fastGrid(values: DockValues, last: LastSet | null, kgStep: numbe
     : { key: "last", label: "Last —", off: true };
   const keep = (row: (Fast | null)[]) => row.filter((each, at) => each || at === row.length - 1);
   if (kg != null) {
-    const same: Fast | null = reps != null
-      ? { key: "same", label: `≈ ${kgText(kg + kgStep)} × ${sameEffortReps(kg, reps, rir, kg + kgStep)}`, kg: kg + kgStep, reps: sameEffortReps(kg, reps, rir, kg + kgStep) }
-      : null;
+    const heavier = kg + kgStep;
+    const effort = picked.kg != null && picked.reps != null ? sameEffortReps(picked.kg, picked.reps, picked.rir, heavier) : null;
+    const same: Fast | null = reps == null
+      ? null
+      : effort != null ? { key: "same", label: `≈ ${kgText(heavier)} × ${effort}`, kg: heavier, reps: effort } : { key: "same", label: "≈ —", off: true };
     return [keep([kgUp, repUp, rirUp, same]), keep([kgDown, repDown, rirDown, lastButton])];
   }
   return [keep([repUp, rirUp, lastButton]), keep([repDown, rirDown, null])];
@@ -144,7 +161,7 @@ export function applyFast(fast: Fast, values: DockValues): DockValues {
   const next = { ...values };
   if (fast.kg != null && values.kg !== undefined) next.kg = fast.kg;
   if (fast.reps != null && values.reps !== undefined) next.reps = fast.reps;
-  if (fast.rir != null && values.rir !== undefined) next.rir = Math.min(SET_DOCK.rirMax, fast.rir);
+  if (fast.rir != null && values.rir !== undefined) next.rir = fast.rir;
   return next;
 }
 

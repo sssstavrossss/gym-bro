@@ -1,4 +1,4 @@
-import { computed, markRaw, reactive } from "vue";
+import { computed, markRaw, reactive, toRaw } from "vue";
 import { ApiError, deleteWorkout, getExerciseNumbers, getPreviousSets, getWorkout, listWorkouts, putSettings, putWorkout, ServerUnreachable, type DescribedWorkoutExercise, type PreviousSets, type WorkoutSummary } from "../api";
 import { describedExercises } from "../lib/describeWorkout";
 import { recentExercises } from "../lib/exercises";
@@ -962,6 +962,23 @@ export function pickValue(key: string, index: number, field: SetField, value: nu
   const onward = set.doneAt ? [] : carryOn(exercise.sets, index, field, set[field] ?? shown);
   set[field] = value;
   for (const at of onward) exercise.sets[at][field] = value;
+  save();
+}
+
+/** An exercise's sets as they are now, by set: they may move, come and go before `unpickValue` reads it. */
+export type SetsBefore = ReadonlyMap<DraftSet, DraftSet>;
+export const setsBefore = (sets: readonly DraftSet[]): SetsBefore => new Map(sets.map((set) => [toRaw(set), { ...set }]));
+
+/**
+ * Takes a pick back: the field goes back to what it was in `before`, here and on the later sets the pick was carried on
+ * to. A number nobody had picked is a hint again, or none.
+ */
+export function unpickValue(key: string, index: number, field: SetField, before: SetsBefore): void {
+  const sets = find(key)?.sets;
+  const set = sets?.[index];
+  if (!sets || !set) return;
+  const onward = set.doneAt ? [] : carryOn(sets, index, field, set[field]);
+  for (const at of [index, ...onward]) sets[at][field] = before.get(toRaw(sets[at]))?.[field] ?? null;
   save();
 }
 

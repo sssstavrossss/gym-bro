@@ -7,9 +7,10 @@ import { typedValue, type DialFormat } from "../lib/dial";
 // the band is the value, higher ones below it. Drag up for more, flick to coast, tap one above or below to step to it;
 // it lands on the step. Last time's number has a quiet "last" at the strip's edge, so the number itself never moves.
 // With a keyboard: ↑ ↓ a step (Page ↑ ↓ four), or type the number ("62.5", or "130" for 1:30 on a clock).
+// `unset`: nobody picked the number, it is only where the strip starts, so it's grey. A tap on it (or Enter) takes it.
 const props = withDefaults(defineProps<{
   modelValue: number; min: number; max: number; step: number; format: (value: number) => string; unit?: (value: number) => string;
-  mark?: number | null; label: string; height?: number; row?: number; typed?: DialFormat;
+  mark?: number | null; label: string; height?: number; row?: number; typed?: DialFormat; unset?: boolean;
 }>(), { unit: () => "", mark: null, height: SET_DOCK.pick.height, row: SET_DOCK.pick.row, typed: "num" });
 const emit = defineEmits<{ "update:modelValue": [value: number] }>();
 
@@ -95,7 +96,7 @@ function glide(to: number, tell = true) {
       return;
     }
     pos.value = to;
-    if (tell && Math.abs(to - props.modelValue) > 1e-9) send(to);
+    if (tell && (props.unset || Math.abs(to - props.modelValue) > 1e-9)) send(to);
   };
   frame = requestAnimationFrame(run);
 }
@@ -127,6 +128,7 @@ function type(event: KeyboardEvent): boolean {
 }
 function key(event: KeyboardEvent) {
   if (type(event)) return;
+  if (event.key === "Enter" && props.unset) send(props.modelValue);
   const by: Record<string, number> = { ArrowUp: props.step, ArrowDown: -props.step, PageUp: props.step * 4, PageDown: -props.step * 4 };
   if (!(event.key in by)) return;
   event.preventDefault();
@@ -145,12 +147,13 @@ const rows = computed(() => {
   }
   return out;
 });
+const said = computed(() => `${props.unset ? "not set, starts at " : ""}${props.format(props.modelValue)} ${props.unit(props.modelValue)}`.trim());
 const isMark = (value: number) => props.mark != null && Math.abs(props.mark - value) < 1e-9;
 </script>
 
 <template>
   <div
-    class="strip" role="slider" tabindex="0" :aria-label="label" :aria-valuenow="modelValue" :aria-valuetext="`${format(modelValue)} ${unit(modelValue)}`.trim()"
+    class="strip" :class="{ unset }" role="slider" tabindex="0" :aria-label="label" :aria-valuenow="modelValue" :aria-valuetext="said"
     :aria-valuemin="min" :aria-valuemax="max" :style="{ height: `${height}px`, '--row-h': `${row}px` }" data-number-strip
     @pointerdown="down" @pointermove="move" @pointerup="up" @pointercancel="up" @keydown="key"
   >
@@ -179,6 +182,7 @@ const isMark = (value: number) => props.mark != null && Math.abs(props.mark - va
 .cell .num { line-height: var(--row-h); color: var(--text-secondary); }
 .cell.mid .num { color: var(--text-primary); }
 .unit { color: var(--text-secondary); }
+.unset .cell.mid .num, .unset .unit { color: var(--text-tertiary); }
 /* Last time's number: a quiet word at the strip's edge, so the number stays centred. */
 .mark { position: absolute; right: var(--space-xs); line-height: var(--row-h); color: var(--color-action); font-weight: 600; }
 .tnum { font-variant-numeric: tabular-nums; }

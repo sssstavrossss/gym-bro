@@ -4,7 +4,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 vi.mock("../src/device/restCue", () => ({ prepareRestCue: () => {}, restEndCue: () => {}, scheduleRestEnd: () => {}, cancelRestEnd: () => {} }));
 
 import { onDockFlush } from "../src/state/setDock";
-import { addSet, discardWorkout, duplicateSet, hintsFor, insertSet, pickValue, removeSet, setSetType, startWorkout, workout } from "../src/state/workout";
+import { addSet, discardWorkout, duplicateSet, hintsFor, insertSet, pickValue, removeSet, setsBefore, setSetType, startWorkout, unpickValue, workout } from "../src/state/workout";
 import { emptySet, type DraftSet } from "../src/lib/workout";
 
 const set = (kg: number | null, reps: number | null, type: DraftSet["type"] = "working", doneAt: string | null = null): DraftSet => ({ ...emptySet(type), kg, reps, doneAt });
@@ -72,6 +72,47 @@ describe("a set deleted with its drop sets (#413)", () => {
     workout.active!.exercises = [{ key: "row", exerciseId: "row", sets: [set(40, 10, "warmup"), set(64, 8, "drop"), set(48, 8, "drop"), set(80, 8)] }];
     expect(removeSet("row", 1)).toBe(2);
     expect(row().sets).toEqual([set(40, 10, "warmup"), set(80, 8)]);
+  });
+});
+
+describe("a pick taken back (#519)", () => {
+  const reps = () => row().sets.map((each) => each.reps);
+  const start = (...sets: DraftSet[]) => {
+    workout.active!.exercises = [{ key: "row", exerciseId: "row", sets }];
+    return setsBefore(row().sets);
+  };
+
+  it("leaves no number where there was none, on the later sets it was carried on to as well", () => {
+    const before = start(set(80, null), set(80, null), set(80, null));
+    pickValue("row", 0, "reps", 8, null);
+    pickValue("row", 0, "reps", 9, 8);
+    expect(reps()).toEqual([9, 9, 9]);
+    unpickValue("row", 0, "reps", before);
+    expect(reps()).toEqual([null, null, null]);
+  });
+
+  it("gives each later set its own number back, and leaves the ones it never reached", () => {
+    const before = start(set(80, null), set(80, 10), set(80, null), set(80, 6));
+    // The set showed 10, its hint.
+    pickValue("row", 0, "reps", 12, 10);
+    expect(reps()).toEqual([12, 12, 12, 6]);
+    unpickValue("row", 0, "reps", before);
+    expect(reps()).toEqual([null, 10, null, 6]);
+  });
+
+  it("finds each set again after one of them went", () => {
+    const before = start(set(80, null), set(80, 10), set(80, null));
+    pickValue("row", 0, "reps", 12, 10);
+    removeSet("row", 1);
+    unpickValue("row", 0, "reps", before);
+    expect(reps()).toEqual([null, null]);
+  });
+
+  it("changes only its own set once that is done", () => {
+    const before = start(set(80, 8, "working", "2026-12-20T18:01:00Z"), set(80, 9));
+    pickValue("row", 0, "reps", 9, 8);
+    unpickValue("row", 0, "reps", before);
+    expect(reps()).toEqual([8, 9]);
   });
 });
 
