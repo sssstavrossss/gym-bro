@@ -112,10 +112,62 @@ public sealed class RecentFoodTests(ApiFactory factory)
         Assert.Equal($"{200 + FoodCatalog.EarlierLimit + 1} g", many[0]);
     }
 
-    private static async Task<List<string>> Earlier(HttpClient client, Guid foodId)
+    [Fact]
+    public async Task Recents_carry_the_foods_last_logs_so_the_app_can_leave_out_one_it_deleted()
+    {
+        factory.Clock.UtcNow = new DateTimeOffset(2026, 10, 22, 7, 0, 0, TimeSpan.Zero);
+        var userA = TestData.NewUser("logs-a");
+        var userB = TestData.NewUser("logs-b");
+        using var clientA = factory.AsUser(userA);
+        using var clientB = factory.AsUser(userB);
+        await Setup(clientA, "2026-10-22");
+        await Setup(clientB, "2026-10-22");
+        factory.Clock.UtcNow = new DateTimeOffset(2026, 10, 24, 18, 0, 0, TimeSpan.Zero);
+        var oats = await CatalogueFood("Fictional logged oats", 100);
+        var yoghurt = await CatalogueFood("Fictional logged yoghurt", 80);
+
+        await LogFood(clientA, "a-60", "2026-10-22", oats, 60, "g", "08:00");
+        await LogFood(clientA, "a-yoghurt", "2026-10-22", yoghurt, 150, "g", "09:00");
+        var deleted = await LogFood(clientA, "a-999", "2026-10-23", oats, 999, "g", "10:00");
+        await clientA.DeleteAsync("/api/log-entries/" + deleted.GetProperty("id").GetGuid());
+        await LogFood(clientA, "a-80-first", "2026-10-24", oats, 80, "g", "08:05");
+        var last = await LogFood(clientA, "a-80-again", "2026-10-24", oats, 80, "g", "08:05");
+        await LogFood(clientB, "b-50", "2026-10-24", oats, 50, "g", "09:00");
+
+        // Every log of its own, the same amount too: which one is gone decides whether its amount is.
+        Assert.Equal(["2026-10-24 08:05 80 g", "2026-10-24 08:05 80 g", "2026-10-22 08:00 60 g"], await Logs(clientA, oats));
+        Assert.Equal(["2026-10-22 09:00 150 g"], await Logs(clientA, yoghurt));
+        Assert.Equal(["2026-10-24 09:00 50 g"], await Logs(clientB, oats));
+        var newest = (await Recent(clientA, oats)).GetProperty("logs")[0];
+        Assert.Equal(last.GetProperty("id").GetGuid(), newest.GetProperty("id").GetGuid());
+        Assert.Equal(last.GetProperty("revision").GetInt64(), newest.GetProperty("revision").GetInt64());
+
+        // No more than the limit, the newest ones.
+        for (var n = 1; n <= FoodCatalog.LogsLimit; n++)
+        {
+            await LogFood(clientA, $"a-more-{n}", "2026-10-24", oats, 200 + n, "g", $"10:{n:00}");
+        }
+
+        var many = await Logs(clientA, oats);
+        Assert.Equal(FoodCatalog.LogsLimit, many.Count);
+        Assert.Equal($"2026-10-24 10:{FoodCatalog.LogsLimit:00} {200 + FoodCatalog.LogsLimit} g", many[0]);
+        Assert.Equal("2026-10-24 10:01 201 g", many[^1]);
+    }
+
+    private static async Task<JsonElement> Recent(HttpClient client, Guid foodId)
     {
         var recents = await client.GetFromJsonAsync<JsonElement>("/api/foods/recents");
-        var row = recents.GetProperty("foods").EnumerateArray().Single(food => food.GetProperty("id").GetGuid() == foodId);
+        return recents.GetProperty("foods").EnumerateArray().Single(food => food.GetProperty("id").GetGuid() == foodId);
+    }
+
+    private static async Task<List<string>> Logs(HttpClient client, Guid foodId) =>
+        (await Recent(client, foodId)).GetProperty("logs").EnumerateArray()
+            .Select(item => $"{item.GetProperty("localDate").GetString()} {item.GetProperty("time").GetString()} {item.GetProperty("amount").GetDecimal():0.##} {item.GetProperty("unit").GetString()}")
+            .ToList();
+
+    private static async Task<List<string>> Earlier(HttpClient client, Guid foodId)
+    {
+        var row = await Recent(client, foodId);
         return row.GetProperty("earlier").EnumerateArray()
             .Select(item => $"{item.GetProperty("amount").GetDecimal():0.##} {item.GetProperty("unit").GetString()}").ToList();
     }

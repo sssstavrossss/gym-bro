@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { RecentFood } from "../src/api";
+import type { RecentFood, RecentLog } from "../src/api";
 import type { CatalogFood } from "../src/lib/foodAmount";
 import {
   amountForRecent,
@@ -23,6 +23,7 @@ import {
   recentEmptyTitle,
   recentSubtitle,
   RECENT_FOODS,
+  RECENT_LOGS,
   typeForLocalSearch,
 } from "../src/lib/foodSheet";
 import type { HeldEntry } from "../src/state/log";
@@ -104,6 +105,26 @@ describe("the amount logged last time (#527)", () => {
     expect(lastLogged("oats", null, [old])).toBeNull();
     expect(lastLogged("oats", null, [old, held("b", "07:00", 90, { sure: true })])?.amount).toBe(500);
     expect(lastLogged("oats", null, [old, held("b", "13:00", 90, { sure: true })])?.amount).toBe(90);
+  });
+
+  describe("with the food's last logs in the recents (#537)", () => {
+    const entry = (id: string, date: string, time: string, amount: number): RecentLog => ({ id, localDate: date, time, amount, unit: "g", revision: 1 });
+    const listing = (...logs: RecentLog[]) => ({ ...recent, amount: logs[0].amount, loggedAt: `${logs[0].localDate}T${logs[0].time}:00`, logs });
+    const both = listing(entry("a", "2026-11-09", "12:00", 60), entry("b", "2026-11-09", "08:00", 40));
+
+    it("is the phone's own row of a log that was edited since", () => {
+      expect(lastLogged("oats", [both], [held("a", "12:00", 75)])).toEqual({ amount: 75, unit: "g", earlier: [{ amount: 40, unit: "g" }] });
+      expect(lastLogged("oats", [both], [held("a", "07:00", 60)])).toEqual({ amount: 40, unit: "g", earlier: [{ amount: 60, unit: "g" }] });
+    });
+
+    it("is a log on this phone from before a deleted one", () => {
+      expect(lastLogged("oats", [both], [held("c", "10:00", 90)], ({ id }) => id === "a")).toEqual({ amount: 90, unit: "g", earlier: [{ amount: 40, unit: "g" }] });
+    });
+
+    it("isn't an old day's once every log listed is deleted, when there may be more", () => {
+      const more = listing(...Array.from({ length: RECENT_LOGS }, (_, n) => entry(`l${n}`, "2026-11-09", `1${RECENT_LOGS - n}:00`, 60)));
+      expect(lastLogged("oats", [more], [held("old", "12:00", 500, { localDate: "2026-10-01" })], () => true)).toEqual({ amount: 40, unit: "g", earlier: [] });
+    });
   });
 
   it("leaves out other foods, quick adds and what the server refused", () => {

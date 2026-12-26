@@ -53,6 +53,12 @@ export function liveEntries<R extends Revised>(day: KeptDay<R>): R[] {
   return day.entries.filter((row) => !row.deletedAt);
 }
 
+/** Whether the day heard that an entry it held at `revision` is no longer on it. */
+export function goneSince<R extends Revised>(day: KeptDay<R>, id: string, revision: number): boolean {
+  const heard = known(day, new Map(day.entries.map((row) => [row.id, row])), id);
+  return heard.revision >= revision && !(heard.row && !heard.row.deletedAt);
+}
+
 /** The server holds no such entry at all (a data reset took it): the day forgets it. */
 export function withoutEntry<R extends Revised>(day: KeptDay<R>, id: string): KeptDay<R> {
   return { ...day, entries: day.entries.filter((row) => row.id !== id) };

@@ -1,9 +1,9 @@
-import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { nextTick, ref } from "vue";
 import type { FoodSearchRow, RecentFood } from "../src/api";
 
 // The amount a food starts at (state/recentFoods.ts with lib/useFoodAmount.ts), on the real log store (#535).
-const api = vi.hoisted(() => ({ addLogEntry: vi.fn(), listLogEntries: vi.fn(), deleteServing: vi.fn() }));
+const api = vi.hoisted(() => ({ addLogEntry: vi.fn(), listLogEntries: vi.fn(), deleteLogEntry: vi.fn(), patchLogEntry: vi.fn(), deleteServing: vi.fn() }));
 
 vi.mock("../src/api", async (importOriginal) => ({ ...(await importOriginal<typeof import("../src/api")>()), ...api }));
 
@@ -11,8 +11,10 @@ const { addDays, todayIso } = await import("../src/lib/dates");
 const { useFoodAmount } = await import("../src/lib/useFoodAmount");
 const { connection } = await import("../src/state/connection");
 const { forgetDays, loadDay, log, removeEntries, saveQuickAdd, viewed } = await import("../src/state/log");
+const { RECENT_LOGS } = await import("../src/lib/foodSheet");
 const { setOps } = await import("../src/state/outbox");
 const { useRecentFoods } = await import("../src/state/recentFoods");
+const { ui } = await import("../src/ui");
 
 const today = todayIso();
 const longAgo = addDays(today, -40);
@@ -42,6 +44,11 @@ const input = (key: string, amount: number, localDate: string) => ({
 const row = (key: string, amount: number, localDate: string) => ({
   ...input(key, amount, localDate), id: `id-${key}`, grams: amount, source: "custom", groupId: null, deletedAt: null, revision: ++revision
 });
+/** The answer as the server gives it: the food's last amount, its other ones and its last logs, from `rows` (newest first). */
+const answered = (...rows: ReturnType<typeof row>[]): RecentFood => {
+  const amounts = [...new Set(rows.map((each) => each.amount))];
+  return { ...recent(amounts[0], rows[0].localDate, amounts.slice(1).map((amount) => ({ amount, unit: "g" }))), logs: rows.slice(0, RECENT_LOGS) };
+};
 const dayHolds = (...entries: ReturnType<typeof row>[]) =>
   api.listLogEntries.mockImplementation(async (localDate: string) => ({ localDate, revision: ++revision, entries: entries.filter((entry) => entry.localDate === localDate) }));
 
@@ -66,6 +73,7 @@ afterEach(() => {
   log.entries = [];
   log.date = "";
   viewed.entries = [];
+  ui.toasts = [];
   connection.offline = false;
   vi.clearAllMocks();
 });
@@ -152,4 +160,68 @@ it("still starts at an amount logged every day once today's log is deleted offli
   answer.value = [recent(150, today)];
   expect(recents.value.map((food) => food.id)).toEqual(["rye"]);
   expect(lastOf("rye")?.amount).toBe(150);
+});
+
+// The recent foods have a log you delete until they're asked for again (#537).
+describe("once a log the recent foods have is deleted", () => {
+  const yesterday = addDays(today, -1);
+  /** Today is loaded and the recent foods are in, both with these logs (newest first). */
+  async function loaded(...rows: ReturnType<typeof row>[]) {
+    dayHolds(...rows);
+    await loadDay(today);
+    const foods = useRecentFoods();
+    foods.answer.value = [answered(...rows)];
+    return foods;
+  }
+
+  it("starts at the amount before it, without a server", async () => {
+    const { recents, lastOf } = await loaded(row("last", 999, today), row("before", 80, yesterday), row("first", 60, longAgo));
+    expect(lastOf("rye")?.amount).toBe(999);
+    connection.offline = true;
+    await removeEntries(log.entries);
+    expect(lastOf("rye")).toEqual({ amount: 80, unit: "g", earlier: [{ amount: 60, unit: "g" }] });
+    expect(recents.value[0]).toMatchObject({ amount: 80, unit: "g" });
+  });
+
+  it("starts at the amount before it once the server deleted it, also after the day is read again", async () => {
+    const last = row("last", 999, today);
+    const { lastOf } = await loaded(last, row("before", 80, yesterday));
+    api.deleteLogEntry.mockImplementation(async () => ({ ...last, deletedAt: `${today}T09:00:00Z`, revision: ++revision }));
+    await removeEntries(log.entries);
+    expect(lastOf("rye")).toEqual({ amount: 80, unit: "g", earlier: [] });
+    dayHolds();
+    await loadDay(today);
+    expect(lastOf("rye")?.amount).toBe(80);
+  });
+
+  it("keeps the amount when another log has it", async () => {
+    const { lastOf } = await loaded(row("last", 150, today), row("before", 150, yesterday), row("first", 60, longAgo));
+    connection.offline = true;
+    await removeEntries(log.entries);
+    expect(lastOf("rye")).toEqual({ amount: 150, unit: "g", earlier: [{ amount: 60, unit: "g" }] });
+  });
+
+  it("starts at the food's usual helping when that was its only log, and still lists it", async () => {
+    const { recents, lastOf } = await loaded(row("only", 999, today));
+    connection.offline = true;
+    await removeEntries(log.entries);
+    expect(lastOf("rye")).toBeNull();
+    expect(recents.value).toMatchObject([{ id: "rye", amount: 100, unit: "g", earlier: [] }]);
+  });
+
+  it("starts at an older amount when all the logs that came with the food are deleted", async () => {
+    const many = Array.from({ length: RECENT_LOGS }, (_, n) => ({ ...row(`l${n}`, 500 + n, today), time: `1${RECENT_LOGS - n}:00` }));
+    const { lastOf } = await loaded(...many, row("old", 60, longAgo));
+    connection.offline = true;
+    await removeEntries(log.entries);
+    expect(lastOf("rye")).toEqual({ amount: 60, unit: "g", earlier: [] });
+  });
+
+  it("starts at a log taken back with Undo again", async () => {
+    const { lastOf } = await loaded(row("last", 999, today), row("before", 80, yesterday));
+    connection.offline = true;
+    await removeEntries(log.entries);
+    ui.toasts.at(-1)?.action?.run();
+    await vi.waitFor(() => expect(lastOf("rye")?.amount).toBe(999));
+  });
 });

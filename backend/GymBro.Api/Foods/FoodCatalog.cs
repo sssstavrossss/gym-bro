@@ -282,19 +282,19 @@ public static class FoodCatalog
     public const int RecentLimit = 8;
 
     /// <summary>
-    /// Latest non-deleted log of each food this person logged, newest first. Within a minute the later log is the one with
+    /// The foods this person logged, the one logged last first. Within a minute the later log is the one with
     /// the higher id (<see cref="Logging.LogEntryIds"/>).
     /// Another person's rows are not included. A soft-deleted entry is not a recent.
     /// </summary>
-    public static async Task<List<Guid>> RecentEntryIdsAsync(
+    public static async Task<List<Guid>> RecentFoodIdsAsync(
         AppDbContext db,
         string userId,
         CancellationToken cancellationToken)
     {
         FormattableString sql = $"""
-            SELECT picked.id AS "Value"
+            SELECT picked.food_id AS "Value"
             FROM (
-                SELECT DISTINCT ON (le.food_id) le.id, le.logged_at
+                SELECT DISTINCT ON (le.food_id) le.food_id, le.id, le.logged_at
                 FROM log_entries AS le
                 INNER JOIN foods AS f ON f.id = le.food_id
                 WHERE le.user_id = {userId}
@@ -308,6 +308,36 @@ public static class FoodCatalog
             LIMIT {RecentLimit}
             """;
         return await db.Database.SqlQuery<Guid>(sql).ToListAsync(cancellationToken);
+    }
+
+    /// <summary>How many of a food's last logs come with a recent food. The app has the same number (<c>RECENT_LOGS</c>).</summary>
+    public const int LogsLimit = 6;
+
+    /// <summary>
+    /// This person's last logs of each of these foods, newest first, so the app can leave out one it knows is deleted.
+    /// Another person's rows and deleted entries are left out, as in the recents themselves.
+    /// </summary>
+    public static async Task<ILookup<Guid, LogEntry>> LastLogsAsync(
+        AppDbContext db,
+        string userId,
+        Guid[] foodIds,
+        CancellationToken cancellationToken)
+    {
+        var rows = await db.LogEntries.FromSql($"""
+            SELECT le.*
+            FROM unnest({foodIds}) AS food(id)
+            CROSS JOIN LATERAL (
+                SELECT *
+                FROM log_entries AS own
+                WHERE own.user_id = {userId}
+                  AND own.food_id = food.id
+                  AND own.deleted_at IS NULL
+                ORDER BY own.logged_at DESC, own.id DESC
+                LIMIT {LogsLimit}
+            ) AS le
+            ORDER BY le.logged_at DESC, le.id DESC
+            """).AsNoTracking().ToListAsync(cancellationToken);
+        return rows.ToLookup(row => row.FoodId!.Value);
     }
 
     /// <summary>How many of a food's other amounts come with a recent food. The app decides how many of them it shows.</summary>

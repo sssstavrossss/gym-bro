@@ -283,7 +283,11 @@ export interface RecentFood extends FoodSearchRow {
   loggedAt: string;
   /** Its other logged amounts, newest first. An answer kept from an older version has none. */
   earlier?: { amount: number; unit: string }[];
+  /** Its last logs, newest first, `RECENT_LOGS` at most. An answer kept from an older version has none. */
+  logs?: RecentLog[];
 }
+
+export type RecentLog = Pick<LogEntryResponse, "id" | "localDate" | "time" | "amount" | "unit" | "revision">;
 
 export interface RecentFoodsResponse {
   foods: RecentFood[];

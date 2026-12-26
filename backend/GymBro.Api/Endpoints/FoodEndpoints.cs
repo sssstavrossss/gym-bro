@@ -175,38 +175,30 @@ public static class FoodEndpoints
         }
 
         var userId = Caller.Id(principal);
-        var ids = await FoodCatalog.RecentEntryIdsAsync(db, userId, cancellationToken);
-        if (ids.Count == 0)
+        var foodIds = (await FoodCatalog.RecentFoodIdsAsync(db, userId, cancellationToken)).ToArray();
+        if (foodIds.Length == 0)
         {
             return Results.Ok(new { foods = Array.Empty<object>() });
         }
 
-        var entries = await db.LogEntries.AsNoTracking()
-            .Where(row => ids.Contains(row.Id) && row.UserId == userId && row.DeletedAt == null && row.FoodId != null)
-            .ToListAsync(cancellationToken);
-        var foodIds = entries.Select(row => row.FoodId!.Value).Distinct().ToArray();
+        var logs = await FoodCatalog.LastLogsAsync(db, userId, foodIds, cancellationToken);
         var foods = await FoodCatalog.Visible(db.Foods.AsNoTracking(), userId)
             .Where(food => foodIds.Contains(food.Id))
             .ToListAsync(cancellationToken);
         var confirmed = await ConfirmedBases(db, userId, foods, cancellationToken);
         var servings = await ServingEndpoints.ForFoods(db, userId, foods.Select(food => food.Id), cancellationToken);
-        var earlier = await FoodCatalog.EarlierAmountsAsync(db, userId, entries, cancellationToken);
-        var entryById = entries.ToDictionary(row => row.Id);
+        var earlier = await FoodCatalog.EarlierAmountsAsync(db, userId, [.. logs.Select(own => own.First())], cancellationToken);
         var foodById = foods.ToDictionary(food => food.Id);
         var rows = new List<object>();
-        foreach (var id in ids)
+        foreach (var foodId in foodIds)
         {
-            if (!entryById.TryGetValue(id, out var entry) || entry.FoodId is not Guid foodId)
+            // Deleted since the first query.
+            if (!foodById.TryGetValue(foodId, out var food) || logs[foodId].ToList() is not { Count: > 0 } own)
             {
                 continue;
             }
 
-            if (!foodById.TryGetValue(foodId, out var food))
-            {
-                continue;
-            }
-
-            rows.Add(ToRecent(food, entry, earlier.GetValueOrDefault(food.Id), confirmed.GetValueOrDefault(food.Id), servings.GetValueOrDefault(food.Id)));
+            rows.Add(ToRecent(food, own, earlier.GetValueOrDefault(food.Id), confirmed.GetValueOrDefault(food.Id), servings.GetValueOrDefault(food.Id)));
         }
 
         return Results.Ok(new { foods = rows });
@@ -822,7 +814,7 @@ public static class FoodEndpoints
 
     private static object ToRecent(
         Food food,
-        LogEntry entry,
+        IReadOnlyList<LogEntry> logs,
         IReadOnlyList<EarlierAmount>? earlier,
         string? confirmedBasis,
         IReadOnlyList<UserServing>? servings) => new
@@ -855,10 +847,19 @@ public static class FoodEndpoints
         servings = ServingEndpoints.ToJsonList(servings),
         icon = FoodIcons.ForFood(food.Icon, food.NameEn, food.Name),
         iconPick = FoodIcons.Pick(food.Icon),
-        amount = entry.Amount,
-        unit = entry.Unit,
-        loggedAt = entry.LoggedAt,
+        amount = logs[0].Amount,
+        unit = logs[0].Unit,
+        loggedAt = logs[0].LoggedAt,
         earlier = (earlier ?? []).Select(row => new { amount = row.Amount, unit = row.Unit }).ToList(),
+        logs = logs.Select(row => new
+        {
+            id = row.Id,
+            localDate = row.LocalDate,
+            time = TimeOnly.FromDateTime(row.LoggedAt).ToString("HH:mm"),
+            amount = row.Amount,
+            unit = row.Unit,
+            revision = row.Revision,
+        }).ToList(),
     };
 
     private static object ToParsedResponse(ParsedFood food, Guid? id) => new
