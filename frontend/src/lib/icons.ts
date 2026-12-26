@@ -51,7 +51,7 @@ export const ICONS: Record<string, string> = {
   climb: '<path d="M3 18h5l8-9"/><path d="M12.5 8H16v3.5"/>',
   sprout: '<path d="M12 20v-7"/><path d="M12 13C12 9.5 9.5 7 5.5 7c0 3.5 2.5 6 6.5 6Z"/><path d="M12 11c0-3.5 2.5-6 6.5-6 0 3.5-2.5 6-6.5 6Z"/>',
   undo: '<path d="M4 4v6h6"/><path d="M4.6 15a8 8 0 1 0 1.9-8.3L4 10"/>',
-  // The set dock's two pickers (components/SetDock.vue): three strips, or the pad with its dot on a curve.
+  // The set dock's pickers (components/SetDock.vue; its keys are `keypad`): three strips, or the pad with its dot on a curve.
   strips: '<rect x="3" y="4" width="4.5" height="16" rx="2"/><rect x="9.75" y="4" width="4.5" height="16" rx="2"/><rect x="16.5" y="4" width="4.5" height="16" rx="2"/>',
   pad: '<rect x="3" y="3" width="18" height="18" rx="4"/><path d="M5 15c4-1 9-4 14-8" stroke-width="1.5" opacity=".6"/><circle cx="11" cy="12" r="2.6" fill="currentColor" stroke="none"/>',
   // A food amount's two pickers (components/FoodAmountView.vue): the keypad's keys, or the tape with its ticks.

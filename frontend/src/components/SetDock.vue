@@ -1,25 +1,29 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, reactive, shallowRef, watch } from "vue";
 import Icon from "./Icon.vue";
 import NumberStrip from "./NumberStrip.vue";
 import EffortPad from "./EffortPad.vue";
+import NumberTray from "./NumberTray.vue";
 import { measureFields, type DraftExercise, type SetField } from "../lib/workout";
 import { setName } from "../lib/setEntry";
 import { dialSpec, dialText, fieldDial, loadMeaning, type DialSpec } from "../lib/dial";
+import { keyNumber, keyText, type KeyNumber } from "../lib/numberKeys";
+import { pickers } from "../lib/pickers";
 import { FIELD_CAPTIONS } from "../lib/timeline";
+import { useNumberTray, type NumberTrayState } from "../lib/useNumberTray";
 import {
-  aimText, applyFast, fastColumns, fastGrid, kgText, lastTimeSet, liveLine, SET_DOCK, stripHint, type DockValues, type Fast, type SetPicker,
+  aimText, applyFast, fastColumns, fastGrid, kgText, lastTimeSet, liveLine, SET_DOCK, SET_PICKERS, stripHint, type DockValues, type Fast,
 } from "../lib/setDock";
 import { exerciseItem, hintsFor, pickValue, toggleDone, workout } from "../state/workout";
 import { chooseSetPicker, setPicker } from "../state/setPicker";
 import { onDockFlush } from "../state/setDock";
 
 // The set dock (README, *Logging a workout*): the numbers of the live workout's set it's on, at the bottom of the sheet
-// under the thumb. Strips or the pad (one setting, saved on the account), fast buttons a step up and down, and Log. A
-// change goes to the set as soon as the number stops. Its head names the exercise and the set (a tap brings the set to
-// the middle), so nothing is held over the timeline. It stays as it is while the timeline scrolls: only ⌄ (or a tap on
-// its set) hides it. `now`: it's on the set to do (a log there lets the workout move it on; elsewhere the sheet moves
-// it along that exercise).
+// under the thumb. Strips, the pad or the number keys (one setting, saved on the account), fast buttons a step up and
+// down under the first two, and Log. A change goes to the set as soon as the number stops. Its head names the exercise
+// and the set (a tap brings the set to the middle), so nothing is held over the timeline. It stays as it is while the
+// timeline scrolls: only ⌄ (or a tap on its set) hides it. `now`: it's on the set to do (a log there lets the workout
+// move it on; elsewhere the sheet moves it along that exercise).
 const props = defineProps<{ exercise: DraftExercise; index: number; now: boolean }>();
 const emit = defineEmits<{ hide: []; centre: []; logged: [wasNow: boolean]; done: [] }>();
 
@@ -49,6 +53,8 @@ const values = reactive<Partial<Record<SetField, number>>>({});
 /** Where the set was when the dock came to it: ↺ goes back there. */
 let orig: Partial<Record<SetField, number>> = {};
 const timers = new Map<SetField, number>();
+/** What the set showed before a number still waiting to be saved: by the time it is, the dock may be on another set. */
+const befores = new Map<SetField, number | null>();
 let at: { key: string; index: number } | null = null;
 function take() {
   flush();
@@ -57,17 +63,17 @@ function take() {
   orig = { ...values };
   at = { key: props.exercise.key, index: props.index };
 }
-watch(() => [props.exercise.key, props.index] as const, take, { immediate: true });
-function put(field: SetField, value: number) {
+function put(field: SetField, value: number, typing = false) {
   values[field] = value;
+  if (!timers.has(field)) befores.set(field, spec(field)?.before ?? null);
   window.clearTimeout(timers.get(field));
-  timers.set(field, window.setTimeout(() => save(field), SET_DOCK.saveAfterMs));
+  timers.set(field, window.setTimeout(() => save(field), typing ? SET_DOCK.saveTypedAfterMs : SET_DOCK.saveAfterMs));
 }
 function save(field: SetField) {
   timers.delete(field);
   const value = values[field];
   if (!at || value == null) return;
-  pickValue(at.key, at.index, field, value, spec(field)?.before ?? null);
+  pickValue(at.key, at.index, field, value, befores.get(field) ?? null);
 }
 /** Saves what's waiting at once: before a log, a move to another set, or the dock going. */
 function flush() {
@@ -84,6 +90,7 @@ onBeforeUnmount(() => {
 });
 defineExpose({ flush });
 function undo() {
+  tray.value?.settle();
   for (const [field, value] of Object.entries(orig) as [SetField, number][]) put(field, value);
 }
 function log() {
@@ -129,27 +136,49 @@ function pickFast(each: Fast) {
   const next = applyFast(each, dock.value);
   for (const field of ["kg", "reps", "rir"] as const) if (next[field] != null && next[field] !== values[field]) put(field, next[field]!);
 }
-const PICKERS: { id: SetPicker; label: string }[] = [{ id: "strips", label: "Strips" }, { id: "pad", label: "Pad" }];
+const offered = pickers().set.offer;
 const pickHeight = `${SET_DOCK.pick.height + SET_DOCK.pick.hint}px`;
+
+// ---- The keys ----
+const keyRow = computed<KeyNumber[]>(() => specs.value.map(({ field, spec: each }) => {
+  const num = keyNumber(field, FIELD_CAPTIONS[field], { ...each, unit: field === "metres" ? each.unit : "" }, values[field] ?? each.value);
+  const before = markOf(field);
+  return { ...num, note: before != null ? `last ${keyText(num, before)}` : field === "reps" ? aim.value?.toLowerCase() : undefined };
+}));
+const tray = shallowRef<NumberTrayState | null>(null);
+/** The keys start on the set's first number. */
+function toKeys() {
+  tray.value = setPicker.value === "keys" ? useNumberTray({ nums: () => keyRow.value, put: (field, value, typing) => put(field as SetField, value ?? 0, typing) }) : null;
+}
+watch(setPicker, toKeys);
+watch(() => [props.exercise.key, props.index] as const, () => {
+  take();
+  toKeys();
+}, { immediate: true });
+/** As tall as the strips or the pad with the fast buttons, so switching moves nothing. */
+const keysHeight = `calc(${pickHeight} + var(--space-xs) + 2 * var(--control-hit))`;
 </script>
 
 <template>
   <div class="col spanel" role="group" :aria-label="`${setWord} numbers`" data-set-panel>
     <div class="row phead">
-      <button type="button" class="col ptitle" :aria-label="`${name}, ${setOf}. Show it`" data-dock-title @click="emit('centre')">
-        <span class="t-bodys pname" data-dock-name>{{ name }}</span>
+      <button type="button" class="col ptitle" :aria-label="`${name}, ${setOf}${live ? ` · ${live}` : ''}. Show it`" data-dock-title @click="emit('centre')">
+        <span class="t-bodys pname" data-dock-name>{{ name }}</span>{{ " " }}
         <span class="t-capn c2 tnum psub"><span data-dock-set>{{ setOf }}</span><span v-if="live" data-dock-live> · {{ live }}</span></span>
       </button>
-      <div class="pswitch" role="radiogroup" aria-label="Pick numbers with">
+      <div v-if="offered.length > 1" class="pswitch" role="radiogroup" aria-label="Pick numbers with">
         <button
-          v-for="each in PICKERS" :key="each.id" type="button" role="radio" class="psb" :class="{ on: setPicker === each.id }" :aria-checked="setPicker === each.id"
-          :aria-label="each.label" :data-set-picker="each.id" @click="chooseSetPicker(each.id)"
-        ><Icon :name="each.id" :size="16" /></button>
+          v-for="id in offered" :key="id" type="button" role="radio" class="psb" :class="{ on: setPicker === id }" :aria-checked="setPicker === id"
+          :aria-label="SET_PICKERS[id].label" :data-set-picker="id" @click="chooseSetPicker(id)"
+        ><Icon :name="SET_PICKERS[id].icon" :size="16" /></button>
       </div>
       <button type="button" class="cbtn fold" aria-label="Hide the numbers" data-dock-hide @click="emit('hide')"><Icon name="down" :size="16" /></button>
     </div>
 
-    <div class="pick" :style="{ height: pickHeight }">
+    <NumberTray
+      v-if="tray" :key="`${exercise.key}:${index}`" :tray="tray" round :style="{ minHeight: has('reps') ? keysHeight : undefined }" data-dock-keys @keydown="tray.onKeydown"
+    />
+    <div v-else class="pick" :style="{ height: pickHeight }">
       <div v-if="!usePad" class="row cols" data-dock-strips>
         <div v-for="each in specs" :key="each.field" class="col scol">
           <span class="t-capn c3 hint">{{ hintOf(each.field) }}</span>
@@ -187,7 +216,7 @@ const pickHeight = `${SET_DOCK.pick.height + SET_DOCK.pick.hint}px`;
       </div>
     </div>
 
-    <div v-if="has('reps')" class="fast" role="group" aria-label="Fast numbers" :style="{ gridTemplateColumns: columns }" data-dock-fast>
+    <div v-if="!tray && has('reps')" class="fast" role="group" aria-label="Fast numbers" :style="{ gridTemplateColumns: columns }" data-dock-fast>
       <template v-for="(row, y) in fast" :key="y">
         <template v-for="(each, x) in row" :key="`${y}-${x}`">
           <button

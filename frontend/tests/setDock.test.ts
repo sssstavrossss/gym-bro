@@ -1,16 +1,19 @@
 import { describe, expect, it } from "vitest";
 import {
-  aimText, applyFast, lastTimeSet, estMax, fastColumns, fastGrid, kgAtMax, liveLine, revealBy, SET_DOCK, sameEffortReps, setPickerOf, stripHint,
+  aimText, applyFast, lastTimeSet, estMax, fastColumns, fastGrid, kgAtMax, liveLine, revealBy, SET_DOCK, sameEffortReps, stripHint,
 } from "../src/lib/setDock";
+import { BEFORE_KEYS, pickedFrom, PICKERS } from "../src/lib/pickers";
 
 const labels = (grid: ReturnType<typeof fastGrid>) => grid.map((row) => row.map((each) => each?.label ?? null));
 
 describe("set dock", () => {
-  it("is the pad until strips are picked", () => {
-    expect(setPickerOf(undefined)).toBe("pad");
-    expect(setPickerOf(null)).toBe("pad");
-    expect(setPickerOf("wheel")).toBe("pad");
-    expect(setPickerOf("strips")).toBe("strips");
+  it("is the pad until another picker is saved, and the pad again when that one isn't offered", () => {
+    expect(PICKERS.set.offer).toEqual(["strips", "pad", "keys"]);
+    expect(pickedFrom(PICKERS.set, undefined)).toBe("pad");
+    expect(pickedFrom(PICKERS.set, "wheel")).toBe("pad");
+    expect(pickedFrom(PICKERS.set, "strips")).toBe("strips");
+    expect(pickedFrom(PICKERS.set, "keys")).toBe("keys");
+    expect(pickedFrom(BEFORE_KEYS.set, "keys")).toBe("pad");
   });
 
   it("estimates the max with the reps left in reserve, and finds the same effort a step heavier", () => {
