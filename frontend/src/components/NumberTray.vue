@@ -49,7 +49,7 @@ watch([() => props.tray.at, () => `${props.tray.text(props.tray.active)} ${props
 const spoken = (num: KeyNumber) => num.spoken ?? num.name;
 /** A number in the words and the order it shows them, so speech control finds it by what is on the screen. */
 const words = (num: KeyNumber) =>
-  [num.name, `${props.tray.text(num)} ${num.unit}`.trim(), num.spoken, num.value == null && "not set"].filter(Boolean).join(", ");
+  [num.name, num.note, `${props.tray.text(num)} ${num.unit}`.trim(), num.spoken, num.value == null && "not set"].filter(Boolean).join(", ");
 /** A tap on the number the keys are on already gives it the focus too: Safari never focuses a button by itself. */
 function select(index: number) {
   props.tray.select(index);
@@ -80,7 +80,7 @@ function next() {
           v-for="(num, index) in tray.nums" :key="num.key" type="button" class="cell" :class="{ on: index === tray.at, ghost: num.value == null }" :aria-pressed="index === tray.at"
           :aria-label="words(num)" :data-cell-num="num.key" @click="select(index)"
         >
-          <span v-if="tray.nums.length > 1" class="t-capm c2 name">{{ num.name }}</span>{{ " " }}
+          <span v-if="tray.nums.length > 1" class="t-capm c2 head"><span class="name">{{ num.name }}</span>{{ " " }}<span v-if="num.note" class="c3 note"><span>{{ num.note }}</span></span></span>{{ " " }}
           <span class="value"><span class="figure">{{ tray.text(num) }}</span>{{ " " }}<span v-if="num.unit" class="t-capn c2 unit">{{ num.unit }}</span></span>
         </button>
       </div>
@@ -113,7 +113,15 @@ function next() {
 .only .now { display: flex; min-width: 0; min-height: 24px; padding: 0; border: 0; background: none; color: var(--text-primary); text-align: left; white-space: nowrap; }
 .only > .cut { min-height: 1.4em; }
 .cut { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.head { display: flex; align-self: stretch; min-width: 0; white-space: nowrap; }
+.name { flex: none; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+/*
+ * No width of its own, so the cells stay as even as their numbers let them. One that doesn't fit wraps under the empty
+ * start of its line, out of sight: cut short, "last 102.5" would read as "last 1".
+ */
+.note { display: flex; flex: 1 1 auto; flex-wrap: wrap; align-content: flex-start; width: 0; height: 1lh; overflow: hidden; }
+.note::before { content: ""; height: 1lh; }
+.note span::before { content: "\00a0· "; }
 .value { display: flex; align-items: baseline; font-size: min(1.18rem, 27px); font-weight: 700; line-height: 1.2; white-space: nowrap; }
 .unit { margin-left: 3px; }
 .ghost .figure { color: var(--text-tertiary); }

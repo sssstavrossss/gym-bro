@@ -11,6 +11,8 @@ export interface KeyNumber {
   name: string;
   /** Its name for a screen reader, where `name` needs the number beside it to make sense ("to"). */
   spoken?: string;
+  /** Quieter words after its name, cut short where there is no room ("last 60"). */
+  note?: string;
   unit: string;
   /** Null: no number yet, so `ghost` shows grey. */
   value: number | null;

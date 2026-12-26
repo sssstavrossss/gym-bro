@@ -4,10 +4,11 @@ import { cornerKey, keyText, leftNumber, pressNumberKey, stepped, stepKeyText, t
 
 /**
  * A row of numbers on the number keys, one of them active: the state behind components/NumberTray.vue. The numbers stay
- * with whoever shows them: `nums` reads them, and `put` keeps one, or null once an empty number is emptied again.
+ * with whoever shows them: `nums` reads them, and `put` keeps one, or null once an empty number is emptied again
+ * (`typing`: more digits may follow).
  * `reached` is called as the keys come to a number, before anything is typed on it.
  */
-export function useNumberTray(row: { nums: () => KeyNumber[]; put: (key: string, value: number | null) => void; start?: number; reached?: () => void }) {
+export function useNumberTray(row: { nums: () => KeyNumber[]; put: (key: string, value: number | null, typing?: boolean) => void; start?: number; reached?: () => void }) {
   const at = ref(row.start ?? 0);
   /** What has been typed onto the active number. Null: the next press starts it again. */
   const typed = ref<string | null>(null);
@@ -55,7 +56,7 @@ export function useNumberTray(row: { nums: () => KeyNumber[]; put: (key: string,
     }
     const emptied = key === "⌫" && next.value === 0 && !next.text.includes(".") && wasEmpty.has(num.key);
     typed.value = emptied ? null : next.text;
-    row.put(num.key, emptied ? null : next.value);
+    row.put(num.key, emptied ? null : next.value, true);
   }
   function text(num: KeyNumber): string {
     if (num.key === active.value.key && typed.value !== null) return typedText(num, typed.value);
