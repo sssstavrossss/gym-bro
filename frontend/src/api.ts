@@ -502,15 +502,24 @@ export async function ping(): Promise<void> {
   }
 }
 
+let getsSent = 0;
+/** By path, the number (`getsSent`) of the request whose answer is kept. */
+const keptOf = new Map<string, number>();
+
 /**
  * A GET the app can show offline. Online, it asks the server and keeps the answer on the phone.
  * When the server can't be reached, it returns the last kept answer, or throws ServerUnreachable
  * when there is none (or the kept one won't do: `orKept` false).
  */
 async function cachedJson<T>(path: string, orKept = true): Promise<T> {
+  const sent = ++getsSent;
   try {
     const body = await jsonOrThrow<T>(await request(path));
-    void rememberAnswer(path, body);
+    // A slow answer never replaces the kept one of a request sent after it.
+    if (sent > (keptOf.get(path) ?? 0)) {
+      keptOf.set(path, sent);
+      void rememberAnswer(path, body);
+    }
     return body;
   } catch (error) {
     if (!orKept || !(error instanceof ServerUnreachable)) throw error;

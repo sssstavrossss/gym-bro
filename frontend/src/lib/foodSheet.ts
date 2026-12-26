@@ -142,7 +142,7 @@ const loggedAt = (row: Pick<LogEntry, "localDate" | "time">) => `${row.localDate
 /**
  * From the server's recents (newest first; null until they first come in) and the log rows on this phone
  * (`heldEntries`). A log is on the phone before the recents have it, and made offline it stays only there until it's
- * sent (#527). One the phone knows is `deleted` doesn't count, nor does an amount only such logs had (#537).
+ * sent (#527). One the phone knows is `deleted` doesn't count, nor does its amount unless one of the logs left has it (#537).
  */
 export function lastLogged(
   foodId: string,

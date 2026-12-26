@@ -327,6 +327,34 @@ describe("once a log moved, was copied or was deleted on another day", () => {
     expect(foods.lastOf("rye")?.amount).toBe(80);
   });
 
+  it("starts at the amount of a log moved to a day that then opens without a server, unread", async () => {
+    const { lastOf } = await open(row("last", 150, today), row("before", 80, inDays(-7)));
+    const moved = [...log.entries];
+    await moveSelected(moved, inDays(5), keysOf(moved));
+    connection.offline = true;
+    await loadDay(inDays(5));
+    expect(viewed).toMatchObject({ date: inDays(5), missing: true });
+    expect(lastOf("rye")?.amount).toBe(150);
+  });
+
+  it("starts at a log made elsewhere on a day this phone read before", async () => {
+    const { answer, lastOf } = await open(row("before", 80, inDays(-7)));
+    await loadDay(inDays(-3));
+    await loadDay(today);
+    rows.push(row("elsewhere", 150, inDays(-3)));
+    answer.value = recentFoods();
+    expect(lastOf("rye")?.amount).toBe(150);
+  });
+
+  it("lists the amount of a log copied to another day at once", async () => {
+    const { recents } = await open(row("last", 150, today), row("before", 80, inDays(-7)));
+    await loadDay(inDays(-7));
+    expect(recents.value[0].amount).toBe(150);
+    const copied = [...viewed.entries];
+    await copySelected(copied, inDays(1), keysOf(copied));
+    expect(recents.value[0].amount).toBe(80);
+  });
+
   it("starts at the same usual helping from Recent and from search when its only log is deleted", async () => {
     const oil = { ...rye, name: "Olive oil" };
     const { answer, recents, lastOf } = await open(row("only", 999, today));

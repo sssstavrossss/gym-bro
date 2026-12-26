@@ -190,7 +190,8 @@ test.describe("on a phone", () => {
     await expect(page.locator(".toast").filter({ hasText: "Deleted Fictional rye bread" })).toBeVisible();
     await refreshed;
 
-    await page.route("**/api/**", (route) => route.abort());
+    // Not page.route: WebKit no longer asks it about the requests of a tab's second load.
+    await page.addInitScript(() => { window.fetch = () => Promise.reject(new TypeError("Failed to fetch")); });
     await page.goto("/today");
     await expect(page.locator("[data-offline-line]")).toContainText("Offline");
     const search = await openAddFood(page);
