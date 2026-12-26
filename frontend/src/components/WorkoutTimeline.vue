@@ -46,6 +46,7 @@ import {
   addSet,
   addWarmups,
   afterWarmup,
+  beforeChange,
   exerciseItem,
   exerciseLoadTarget,
   exerciseMore,
@@ -61,11 +62,13 @@ import {
   setValue,
   toggleDone,
   setExerciseRest,
+  putBack,
   setExercises,
   setRunningRest,
   shiftRest,
   toggleSuperset,
   undoTo,
+  type BeforeChange,
   usualRest,
   workout,
 } from "../state/workout";
@@ -302,16 +305,8 @@ function branchAdd(exercise: DraftExercise) {
   addSet(exercise.key);
   toast(`Added a set · ${nameOf(exercise)}`);
 }
-/**
- * Undo takes back only the change: what was done since stays, or it says it can't (state/workout `undoTo`, #431). A
- * number still on the dock is saved first, as it isn't part of the change.
- */
-function copy() {
-  flushDock();
-  return JSON.parse(JSON.stringify(props.exercises)) as DraftExercise[];
-}
 function remove(exercise: DraftExercise) {
-  const before = copy();
+  const before = beforeChange();
   if (removeExercise(exercise.key)) toast(`${nameOf(exercise)} removed`, undoTo(before));
 }
 function warmUp(exercise: DraftExercise) {
@@ -326,7 +321,7 @@ const lastUnit = (exercise: DraftExercise, index: number) => setUnit(exercise.se
 function deleteSet(exercise: DraftExercise, index: number) {
   const drops = dropsOf(exercise, index);
   const label = `${setName(exercise.sets, index)}${drops ? ` and its ${dropWord(drops)}` : ""}`;
-  const before = copy();
+  const before = beforeChange();
   if (removeSet(exercise.key, index)) toast(`${label} deleted`, undoTo(before));
 }
 /** A set ticked or unticked from its node; the set to do has its own ✓ beside its numbers too. */
@@ -739,6 +734,8 @@ function holdExercise(row: TimelineRow, anchor: Element, from: From) {
 
 async function pickUp(row: TimelineRow, anchor: Element, from: From, what: Pick<Drag, "what" | "exercise" | "index" | "whole" | "unit">) {
   if (drag.value || workout.saving) return;
+  // A number still on the dock is its set's before the set is moved.
+  flushDock();
   const li = anchor.closest("li");
   if (!li || !list.value) return;
   const before = li.getBoundingClientRect().top;
@@ -1045,7 +1042,7 @@ function shift(key: string): string | undefined {
 }
 
 // A drop that asks: the change is already made; the answer keeps it, or puts it back.
-const pending = ref<{ before: DraftExercise[]; ask: MoveAsk } | null>(null);
+const pending = ref<{ before: BeforeChange; ask: MoveAsk } | null>(null);
 const asking = ref<Element | null>(null);
 const askSections = computed<MenuSection[]>(() => {
   const ask = pending.value?.ask;
@@ -1056,7 +1053,7 @@ const askSections = computed<MenuSection[]>(() => {
     const other = ask.alternative.exercises;
     items.push({ id: "move-alt", icon: "right", label: ask.alternative.action, run: () => { setExercises(other); keepMove(); } });
   }
-  items.push({ id: "move-back", icon: "undo", label: "Put it back", apart: true, run: () => putBack() });
+  items.push({ id: "move-back", icon: "undo", label: "Put it back", apart: true, run: () => moveBack() });
   return [{ items }];
 });
 function keepMove(said = "Moved") {
@@ -1066,8 +1063,8 @@ function keepMove(said = "Moved") {
   foldAll.value = false;
   if (before) toast(said, undoTo(before));
 }
-function putBack() {
-  if (pending.value) setExercises(pending.value.before);
+function moveBack() {
+  if (pending.value) putBack(pending.value.before);
   pending.value = null;
   asking.value = null;
   foldAll.value = false;
@@ -1075,7 +1072,7 @@ function putBack() {
 function closeAsk() {
   // Closed without an answer (a tap outside, Escape): nothing changes. The menu closes before it runs the item
   // picked, so wait a moment to see whether one was.
-  queueMicrotask(() => { if (pending.value) putBack(); });
+  queueMicrotask(() => { if (pending.value) moveBack(); });
 }
 
 onMounted(() => list.value?.addEventListener("touchmove", onTouchMove, { passive: false }));

@@ -80,7 +80,6 @@ export interface GhostContext extends MoveContext {
 }
 
 const ord = (n: number) => `${n}${n % 10 === 1 && n % 100 !== 11 ? "st" : n % 10 === 2 && n % 100 !== 12 ? "nd" : n % 10 === 3 && n % 100 !== 13 ? "rd" : "th"}`;
-const clone = (list: readonly DraftExercise[]) => JSON.parse(JSON.stringify(list)) as DraftExercise[];
 
 /** Each exercise's number on the timeline: 1, 2, 3a, 3b (a superset is one number, its exercises lettered). */
 export function exerciseNumbers(exercises: readonly DraftExercise[]): Map<string, string> {
@@ -567,13 +566,13 @@ class Builder {
   }
 }
 
-/** The held sets taken out and put back at `at` (counted without them), the first made `type`. */
+/** The held sets taken out and put back at `at` (counted without them), the first made `type`. The others stay the same sets, not copies (#531). */
 function placed(exercises: readonly DraftExercise[], key: string, start: number, end: number, at: number, type: "warmup" | "drop"): DraftExercise[] {
-  const next = clone(exercises);
-  const exercise = next.find((each) => each.key === key)!;
-  const unit = exercise.sets.splice(start, end - start);
-  unit[0].type = type;
-  if (type === "warmup") unit[0].rir = null;
-  exercise.sets.splice(at, 0, ...unit);
-  return next;
+  return exercises.map((exercise) => {
+    if (exercise.key !== key) return exercise;
+    const sets = [...exercise.sets];
+    const [first, ...drops] = sets.splice(start, end - start);
+    sets.splice(at, 0, { ...first, type, rir: type === "warmup" ? null : first.rir }, ...drops);
+    return { ...exercise, sets };
+  });
 }

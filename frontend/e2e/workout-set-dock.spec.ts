@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from "./base";
 import { beforeKeys, expectAccessible, tapKeys } from "./dial";
-import { addToWorkout } from "./timeline";
+import { addToWorkout, savedSets } from "./timeline";
 
 // The set dock (README, *Logging a workout*): a tap on a live set's row docks its numbers at the bottom of the sheet,
 // on the pad until strips or the keys are picked (saved on the account), with fast buttons and Log. It follows the workout until
@@ -34,6 +34,22 @@ async function setup(page: Page): Promise<string> {
     sessionStorage.setItem("gymbro-e2e-oid", id);
   }, oid);
   return oid;
+}
+
+/** Holds a set until its ghosts come. The dock scrolls its set to the middle first, and a set on the move isn't held. */
+async function hold(page: Page, cell: Locator) {
+  let y = NaN;
+  await expect(async () => {
+    const before = y;
+    y = (await cell.boundingBox())!.y;
+    expect(y).toBe(before);
+  }).toPass({ intervals: [100] });
+  const box = (await cell.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.waitForTimeout(650);
+  await page.mouse.up();
+  await expect(page.locator("[data-ghosts]")).toBeVisible();
 }
 
 test("A tap on a set docks its numbers: pad first, strips saved, fast buttons, Log moves it on, and it goes after the last set", async ({ page }) => {
@@ -456,6 +472,11 @@ test("A set logged without a weight shows none, also when the set before it gets
   await expect(panel.locator("[data-dock-set]")).toHaveText("Set 2 of 3");
   await expect(strip("kg")).toHaveAttribute("aria-valuetext", "not set, starts at 20 kg");
   await expect(cell(1, "kg")).not.toContainText(/\d/);
+  // Nor does a drop set of it (#532).
+  await hold(page, cell(1, "kg"));
+  await page.locator('[data-ghosts] [data-ghost="add-drop"]').click();
+  await expect(async () => expect(await savedSets(page)).toEqual(["w w d w"])).toPass();
+  await expect(cell(2, "kg")).not.toContainText(/\d/);
 });
 
 test("↺ still takes back a pick after the set was copied, and Undo of the copy leaves that as it is (#529)", async ({ page }) => {
@@ -467,11 +488,7 @@ test("↺ still takes back a pick after the set was copied, and Undo of the copy
   await expect(cell(0, "kg")).not.toHaveText(was);
   const picked = (await cell(0, "kg").textContent())!;
   // Held, the set offers a copy of itself.
-  const held = (await cell(0, "kg").boundingBox())!;
-  await page.mouse.move(held.x + held.width / 2, held.y + held.height / 2);
-  await page.mouse.down();
-  await page.waitForTimeout(650);
-  await page.mouse.up();
+  await hold(page, cell(0, "kg"));
   await page.locator('[data-ghosts] [data-ghost="copy"]').click();
   await expect(rows).toHaveCount(4);
   await expect(cell(1, "kg")).toHaveText(picked);
@@ -480,6 +497,33 @@ test("↺ still takes back a pick after the set was copied, and Undo of the copy
   await expect(cell(1, "kg")).toHaveText(picked);
   await page.locator(".toast").getByRole("button", { name: "Undo", exact: true }).click();
   await expect(rows).toHaveCount(3);
+  await expect(cell(0, "kg")).toHaveText(was);
+});
+
+test("↺ takes back a pick after another change was undone, and after another set was made a drop set (#531)", async ({ page }) => {
+  await squatAgain(page);
+  const { rows, panel, cell } = squat(page);
+  const undo = panel.locator("[data-dock-undo]");
+  const more = panel.locator('[data-fast="kg+"]');
+  await rows.first().locator("[data-cell]").nth(1).click();
+  const was = (await cell(0, "kg").textContent())!;
+
+  await more.click();
+  for (const row of [0, 1, 2]) await expect(cell(row, "kg")).not.toHaveText(was);
+  await hold(page, cell(2, "kg"));
+  await page.locator('[data-ghosts] [data-ghost="delete"]').click();
+  await expect(rows).toHaveCount(2);
+  await page.locator(".toast").getByRole("button", { name: "Undo", exact: true }).click();
+  await expect(rows).toHaveCount(3);
+  await undo.click();
+  for (const row of [0, 1, 2]) await expect(cell(row, "kg")).toHaveText(was);
+
+  await more.click();
+  await expect(cell(0, "kg")).not.toHaveText(was);
+  await hold(page, cell(2, "kg"));
+  await page.locator('[data-ghosts] [data-ghost="drop:1"]').click();
+  await expect(async () => expect(await savedSets(page)).toEqual(["w d w"])).toPass();
+  await undo.click();
   await expect(cell(0, "kg")).toHaveText(was);
 });
 

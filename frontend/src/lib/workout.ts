@@ -181,7 +181,7 @@ export function shownNumber(set: DraftSet, hints: WorkoutSetValues, field: SetFi
 /**
  * A drop set's hints (lib/dropSets.ts): last time's drop in the same place (the k-th after the same working set), its
  * weight the same share of today's working set as it was of last time's, and its reps; with none, about 80% of the set
- * above with the same reps. Taken to failure: RIR 0.
+ * above with the same reps, and no weight where that one was logged without. Taken to failure: RIR 0.
  */
 function dropHints(
   exercise: DraftExercise,
@@ -191,14 +191,16 @@ function dropHints(
   suggestion?: SetSuggestion | null,
 ): WorkoutSetValues {
   const valueOf = (at: number): WorkoutSetValues => {
-    const set = exercise.sets[at];
     const hints = setHints(exercise, at, lastTime, suggestion);
-    return { kg: set.kg ?? hints.kg, reps: set.reps ?? hints.reps, rir: set.rir ?? hints.rir, seconds: set.seconds ?? hints.seconds, metres: set.metres ?? hints.metres };
+    const shown = (field: SetField) => shownNumber(exercise.sets[at], hints, field);
+    return { kg: shown("kg"), reps: shown("reps"), rir: shown("rir"), seconds: shown("seconds"), metres: shown("metres") };
   };
   const above = valueOf(index - 1);
   const last = lastDrop(lastTime, place);
   const parentKg = place.k === 1 ? above.kg : valueOf(place.parent).kg;
-  const kg = last?.drop.kg != null
+  // Logged without a weight, the set it drops from has no share to take (#532).
+  const bare = parentKg == null && !!exercise.sets[place.parent].doneAt;
+  const kg = last?.drop.kg != null && !bare
     ? last.parent.kg && parentKg != null ? roundKg((last.drop.kg / last.parent.kg) * parentKg) : last.drop.kg
     : dropKg(above.kg);
   return {
