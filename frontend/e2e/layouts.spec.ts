@@ -319,10 +319,7 @@ test("a touch screen at desktop width keeps swipe and the number keys", async ({
   await page.getByRole("searchbox", { name: "Search foods" }).blur();
   await page.getByRole("radio", { name: "Quick add" }).click();
   await expect(page.getByRole("textbox", { name: "Calories", exact: true })).toHaveCount(0);
-  await page.getByRole("button", { name: "Calories", exact: true }).click();
-  await expect(page.locator("[data-number-popup]")).toBeVisible();
-  await page.locator("[data-popup-cancel]").click();
-  await expect(page.locator("[data-number-popup]")).toHaveCount(0);
+  await expect(page.locator("[data-number-tray]").getByRole("button", { name: "Calories" })).toBeVisible();
   // The side sheet slides in from the right; measure once it has landed.
   await expect(page.locator(".sheet-root.sheet-enter-active")).toHaveCount(0);
   await expectNoSideScroll(page);

@@ -1,6 +1,6 @@
 import { expect, test, type APIRequestContext, type Locator, type Page } from "./base";
-import { slideTo } from "./amountTape";
-import { pick, turnTo } from "./dial";
+import { setAmount } from "./amountTape";
+import { pick, tapKeys } from "./dial";
 
 function headers(oid: string): Record<string, string> {
   return { "X-Test-Oid": oid, "X-Test-Name": "Test User", "Content-Type": "application/json" };
@@ -161,7 +161,7 @@ for (const width of [375, 390]) {
       await fieldsAtLeast16(food);
       await search.blur();
 
-      // Quick Add opens on Calories, a button that opens the number keys, so the name doesn't raise the phone keyboard.
+      // Quick Add opens on Calories, on the app's keys, so the name doesn't raise the phone keyboard.
       await food.getByRole("radio", { name: "Quick add" }).click();
       await expect(food.getByRole("button", { name: "Calories" })).toHaveClass(/\bon\b/);
       await expect(food.getByRole("textbox", { name: "Name (optional)" })).not.toBeFocused();
@@ -171,9 +171,9 @@ for (const width of [375, 390]) {
       await expect(search).not.toBeFocused();
       await search.fill(foodName);
       await food.getByRole("button", { name: new RegExp(foodName) }).click();
-      // The amount is set on the tape, so no keyboard comes up.
+      // The amount is typed on the app's keys, so no keyboard comes up.
       await expect(food.getByRole("textbox", { name: /^Amount in/ })).toHaveCount(0);
-      await slideTo(food, 55);
+      await setAmount(food, 55);
       await expect(food.locator("[data-amount-pick]")).toHaveText("55");
       await fieldsAtLeast16(food);
 
@@ -211,10 +211,10 @@ for (const width of [375, 390]) {
 
       await page.getByRole("button", { name: /Open weight|Log weight|Weigh in/ }).first().click();
       const weight = page.getByRole("dialog", { name: "Log weight" });
-      // On a phone the weight is turned on the wheel set in the sheet, so no keyboard comes up.
+      // On a phone the weight is typed on the app's keys in the sheet, so no keyboard comes up.
       await expect(weight.getByRole("textbox")).toHaveCount(0);
-      await turnTo(weight, 69.5);
-      await expect(weight.locator("[data-inline-dial-value]")).toHaveText("69.5kg");
+      await tapKeys(weight, "695");
+      await expect(weight.locator("[data-big-number]")).toHaveText("69.5kg");
       await fieldsAtLeast16(weight);
       await weight.getByRole("button", { name: "Close" }).click();
 
@@ -234,7 +234,7 @@ for (const width of [375, 390]) {
       await expectReplace(page, ingredientSearch, foodName);
       await recipe.getByRole("button", { name: new RegExp(foodName) }).click();
       // The same amount screen as logging a food.
-      await slideTo(recipe, 40);
+      await setAmount(recipe, 40);
       await recipe.getByRole("button", { name: "Add to recipe" }).click();
       // Back on the form, Name keeps its text and does not grab focus, so the next key can't replace it.
       await expect(recipe.getByRole("button", { name: `Amount of ${foodName}, 40, change` })).toBeVisible();

@@ -6,6 +6,7 @@ import FoodEditor from "./FoodEditor.vue";
 import FoodTile from "./FoodTile.vue";
 import Icon from "./Icon.vue";
 import MicroRing from "./MicroRing.vue";
+import NumberTray from "./NumberTray.vue";
 import Segmented from "./Segmented.vue";
 import TimeChip from "./TimeChip.vue";
 import FoodAmountView from "./FoodAmountView.vue";
@@ -24,6 +25,7 @@ import { dayMonth, todayInZone } from "../lib/dates";
 import { focusField, primeKeyboard } from "../lib/focusField";
 import { int } from "../lib/format";
 import { useFoodAmount } from "../lib/useFoodAmount";
+import { useNumberTray } from "../lib/useNumberTray";
 import {
   defaultAmount,
   macrosForFood,
@@ -64,10 +66,12 @@ import {
 } from "../lib/foodSheet";
 import { quickAddFoodWrite } from "../lib/customFood";
 import { kcalFromMacros, type MacroAmounts } from "../lib/macros";
+import { keyNumber } from "../lib/numberKeys";
+import { quickFill, quickLine } from "../lib/quickAdd";
 import { bindPick, clickPick } from "../lib/cleanTap";
 import { afterInsertion, markWholeSelection, nextQuickInput, tookWholeSelection } from "../lib/quickEntry";
 import { dialSpec, quickDial } from "../lib/dial";
-import { overPicker } from "../lib/pickers";
+import { overPicker, pickers } from "../lib/pickers";
 import { keyboardEntry } from "../lib/viewport";
 import { connection } from "../state/connection";
 import { deviceTimeZone, foodCountry } from "../state/profile";
@@ -241,10 +245,34 @@ function onQuickFocus(field: Field) {
 function onQuickBlur(field: Field) {
   armQuick(field);
 }
+/** A field's number on the keys or the wheel. Empty calories show what the macros come to, in grey. */
+function quickSpec(key: Field, label: string, more: { hint?: string; live?: (shown: number) => string } = {}) {
+  return dialSpec(quickDial(key), { label, value: qa.value[key] !== "" ? num(key) : null, start: (key === "kcal" && qKcalAuto.value) || undefined, ...more });
+}
+/** Calories picked as 0 are worked out from the macros, as empty ones are. */
+function putQuick(key: Field, value: number | null) {
+  qa.value[key] = value == null || (key === "kcal" && value === 0) ? "" : String(value);
+}
 /**
- * On a touch screen a field is a button that opens the number keys (README, *Picking a number*), with the other three
- * a tap or Next away (Calories → Protein → Fat → Carbs). Done keeps each that changed. Calories typed as 0 are worked
- * out from the macros; a macro's line says what that comes to.
+ * On a touch screen the four numbers are one run on the number keys, in the sheet over Add: 640, Next, 42, Next
+ * (README, *Quick Add*). Before the keys each was a button that opened its picker (`quick` in lib/pickers.ts).
+ */
+const quickOnKeys = computed(() => !keyboardEntry.value && pickers().quick === "keys");
+const quickTray = useNumberTray({
+  nums: () => fields.map(({ key, label }) => keyNumber(key, label, quickSpec(key, label), qa.value[key] !== "" ? num(key) : null)),
+  put: (key, value) => putQuick(key as Field, value),
+});
+const quickNumbers = computed(() => {
+  const [kcal, p, f, c] = quickTray.nums.map(({ value }) => value);
+  return { kcal, p, f, c };
+});
+const quickTip = computed(() => {
+  const grams = quickFill(quickNumbers.value, quickTray.active.key as Field);
+  return grams == null ? undefined : { label: `${grams} g fills it`, value: grams };
+});
+/**
+ * A field that opens its picker, with the other three a tap or Next away (Calories → Protein → Fat → Carbs). Done keeps
+ * each that changed; a macro's line says what the calories come to.
  */
 function pickQuick(field: Field, event: MouseEvent) {
   const row: DialField[] = fields.map(({ key, label }) => {
@@ -253,11 +281,8 @@ function pickQuick(field: Field, event: MouseEvent) {
       const grams = { p: num("p"), f: num("f"), c: num("c"), [key]: shown };
       return Math.round(kcalFromMacros(grams.p, grams.f, grams.c));
     };
-    const spec = dialSpec(quickDial(key), {
-      label,
+    const spec = quickSpec(key, label, {
       hint: kcal ? "0 works it out from P · F · C" : undefined,
-      value: qa.value[key] !== "" ? num(key) : null,
-      start: (kcal && qKcalAuto.value) || undefined,
       live: kcal || qa.value.kcal !== "" ? undefined : (shown) => `${int(fromMacros(shown))} kcal from P · F · C`,
     });
     // The wheel saves the number it opened on too, which on an empty field is only where it starts. The keys never do.
@@ -266,8 +291,7 @@ function pickQuick(field: Field, event: MouseEvent) {
       name: label,
       spec,
       save: (value: number) => {
-        if (value === unturned) return;
-        qa.value[key] = kcal && value === 0 ? "" : String(value);
+        if (value !== unturned) putQuick(key, value);
       },
     };
   });
@@ -302,6 +326,10 @@ function limitMessage(): string | null {
 }
 const qSaveNeedsName = computed(() => qSave.value && !qName.value.trim());
 function fill(entry: LogEntry | null) {
+  fillQuick(entry);
+  quickTray.select(0);
+}
+function fillQuick(entry: LogEntry | null) {
   saveError.value = false;
   formError.value = "";
   saving.value = false;
@@ -1604,10 +1632,10 @@ async function deleteEdited() {
 
     <div v-else class="body">
       <label class="field row">
-        <input v-model="qName" class="t-body grow" type="text" placeholder="Protein bar" aria-label="Name (optional)" autocomplete="off" enterkeyhint="done" @keydown.enter.prevent="keyboardEntry && addQuick()" />
+        <input v-model="qName" class="t-body grow" type="text" placeholder="Protein bar" aria-label="Name (optional)" :data-no-autofocus="quickOnKeys ? '' : undefined" autocomplete="off" enterkeyhint="done" @keydown.enter.prevent="keyboardEntry && addQuick()" />
         <span class="t-capn" :class="qSaveNeedsName ? '' : 'c2'">{{ qSave ? "name · needed" : "name · optional" }}</span>
       </label>
-      <div class="qgrid">
+      <div v-if="!quickOnKeys" class="qgrid">
         <template v-if="keyboardEntry">
           <label v-for="field in fields" :key="'k' + field.key" class="qf" :class="{ on: active === field.key }">
             <span class="t-capm c2">{{ field.label }}</span>
@@ -1631,7 +1659,7 @@ async function deleteEdited() {
           </button>
         </template>
       </div>
-      <p class="t-capn c2 note">Leave kcal empty and it is worked out from P · F · C (4 · 9 · 4 kcal/g).</p>
+      <p v-if="!quickOnKeys" class="t-capn c2 note">Leave kcal empty and it is worked out from P · F · C (4 · 9 · 4 kcal/g).</p>
       <label v-if="!editing" class="well qsave row">
         <input v-model="qSave" type="checkbox" />
         <span class="col"><span class="t-label">Also save as my food</span><span class="t-capn" :class="qSaveNeedsName ? '' : 'c2'">{{ qSaveNeedsName ? "! Add a name above to save it" : "One tap next time · saved per serving · private" }}</span></span>
@@ -1649,19 +1677,22 @@ async function deleteEdited() {
       </div>
       <p v-if="keyboardEntry" class="t-capn c3 khint keyhint"><kbd>Tab</kbd> next field · <kbd>Enter</kbd> {{ editing ? "save" : "add" }} · <kbd>Esc</kbd> close</p>
       <OfflineNote :entry="editing" />
-      <div class="row gap8 actions" data-toast-floor>
-        <button v-if="editing && editing.queued !== 'failed'" type="button" class="btn secondary t-bodys trio" aria-label="Copy to another day" :disabled="saving" @click="copyEdited()">
-          <Icon name="copy" :size="16" /><span>Copy</span>
-        </button>
-        <button v-if="editing && editing.queued !== 'failed'" type="button" class="btn secondary t-bodys trio" aria-label="Move to another day" :disabled="saving" @click="copyEdited('move')">
-          <Icon name="move" :size="16" /><span>Move</span>
-        </button>
-        <button v-if="editing" type="button" class="btn secondary t-bodys trio" aria-label="Delete" :disabled="saving" @click="deleteEdited">
-          <Icon name="trash" :size="16" /><span>Delete</span>
-        </button>
-        <button type="button" class="btn primary block t-bodys grow" :class="{ wide: editing }" :disabled="saving || (!editing && needTime) || !qKcal || qSaveNeedsName" @click="addQuick">
-          {{ saveError ? "Try again" : addVerb }}<template v-if="!needTime"> · {{ int(qKcal) }} kcal</template>
-        </button>
+      <div class="col qfloor" data-toast-floor>
+        <NumberTray v-if="quickOnKeys" :tray="quickTray" :line="quickLine(quickNumbers)" :tip="quickTip" round @keydown="quickTray.onKeydown" />
+        <div class="row gap8 actions">
+          <button v-if="editing && editing.queued !== 'failed'" type="button" class="btn secondary t-bodys trio" aria-label="Copy to another day" :disabled="saving" @click="copyEdited()">
+            <Icon name="copy" :size="16" /><span>Copy</span>
+          </button>
+          <button v-if="editing && editing.queued !== 'failed'" type="button" class="btn secondary t-bodys trio" aria-label="Move to another day" :disabled="saving" @click="copyEdited('move')">
+            <Icon name="move" :size="16" /><span>Move</span>
+          </button>
+          <button v-if="editing" type="button" class="btn secondary t-bodys trio" aria-label="Delete" :disabled="saving" @click="deleteEdited">
+            <Icon name="trash" :size="16" /><span>Delete</span>
+          </button>
+          <button type="button" class="btn primary block t-bodys grow" :class="{ wide: editing }" :disabled="saving || (!editing && needTime) || !qKcal || qSaveNeedsName" @click="addQuick">
+            {{ saveError ? "Try again" : addVerb }}<template v-if="!needTime"> · {{ int(qKcal) }} kcal</template>
+          </button>
+        </div>
       </div>
     </div>
   </BottomSheet>
@@ -1695,6 +1726,10 @@ async function deleteEdited() {
 .qf.on, .qf:focus-within { box-shadow: inset 0 0 0 1.5px var(--color-action); }
 .qinput { width: 8ch; min-width: 0; max-width: 100%; background: transparent; border: 0; outline: 0; padding: 0; }
 .qinput::placeholder { color: var(--text-tertiary); }
+/* The numbers and Add stay by the thumb: on a phone too short for it all, the rest scrolls behind them. While the phone's
+   own keyboard is up for the name, they scroll with it, or they'd fill the room it leaves. */
+.qfloor { position: sticky; bottom: 0; flex: none; gap: var(--space-m); background: var(--color-surface); }
+.body:has(input[type="text"]:focus) .qfloor { position: static; }
 .note, .khint { margin: 0; }
 .khint { text-align: center; }
 .err { gap: var(--space-m); padding: var(--space-l); border-radius: var(--radius-l); border: 1px dashed var(--text-tertiary); flex: none; min-width: 0; }
