@@ -4,7 +4,7 @@ import Icon from "./Icon.vue";
 import NumberTray from "./NumberTray.vue";
 import { useBack } from "../back";
 import { useDialogFocus } from "../lib/focusTrap";
-import { keyNumber } from "../lib/numberKeys";
+import { keyLine, keyNumber } from "../lib/numberKeys";
 import { useNumberTray, type NumberTrayState } from "../lib/useNumberTray";
 import { vp } from "../lib/viewport";
 import { closeDial, ui } from "../ui";
@@ -46,14 +46,7 @@ watch(open, (now) => {
 useBack(() => open.value, closeDial);
 
 const spec = computed(() => row.value?.fields[tray.value?.at ?? 0]?.spec);
-const line = computed(() => {
-  const num = tray.value?.active;
-  if (!num || !spec.value) return "";
-  if (num.value == null) return spec.value.hint ?? "";
-  // A number half typed ("19" of a birth year) has nothing true to say yet.
-  if (num.value < num.min) return "";
-  return spec.value.live?.(num.value) ?? spec.value.hint ?? "";
-});
+const line = computed(() => (tray.value && spec.value ? keyLine(tray.value.active, spec.value) : ""));
 /** On a desktop, a number in a sheet at the side has its keys over that sheet. */
 const SIDE_PANEL = 472;
 const beside = computed(() => vp.desktop && (row.value?.origin?.x ?? 0) > window.innerWidth - SIDE_PANEL);

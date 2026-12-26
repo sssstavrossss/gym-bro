@@ -27,6 +27,10 @@ export interface Pickers {
   goal: "keys" | "over";
   /** Quick add: one run on the keys under its numbers, or a tap on a number opens what `over` says. */
   quick: "keys" | "over";
+  /** A recipe's numbers: one run on the keys at the bottom of its form, or a tap on a number opens what `over` says. */
+  recipe: "keys" | "over";
+  /** A plan workout's sets, reps and rest: − and + with a tap on the number opening the keys, or − and + alone. */
+  plan: "keys" | "steps";
   /** The side the keys' + − and Next column is on: "left" mirrors it for a left thumb. */
   hand: "right" | "left";
 }
@@ -39,6 +43,8 @@ export const PICKERS: Pickers = {
   weighIn: "keys",
   goal: "keys",
   quick: "keys",
+  recipe: "keys",
+  plan: "keys",
   hand: "right",
 };
 
@@ -51,6 +57,8 @@ export const BEFORE_KEYS: Pickers = {
   weighIn: "wheel",
   goal: "over",
   quick: "over",
+  recipe: "over",
+  plan: "steps",
   hand: "right",
 };
 

@@ -1,18 +1,18 @@
 import { reactive } from "vue";
 import { describe, expect, it } from "vitest";
 import { DIAL_PRESETS, dialSpec, type DialId } from "../src/lib/dial";
-import { keyNumber, type KeyNumber } from "../src/lib/numberKeys";
+import { keyLine, keyNumber, type KeyNumber } from "../src/lib/numberKeys";
 import { BEFORE_KEYS, overPicker, pickedFrom, PICKERS } from "../src/lib/pickers";
 import { useNumberTray } from "../src/lib/useNumberTray";
 
 type Ask = [id: DialId, value: number | null, more?: { start?: number; min?: number; max?: number }];
 /** A row on the keys as the popup makes it: what each number reads, and what it is. */
-function row(asks: Ask[], start = 0) {
+function row(asks: Ask[], start = 0, kept = (value: number | null) => value) {
   const specs = asks.map(([id, value, more]) => dialSpec(id, { label: id, value, ...more }));
   const values = reactive(asks.map(([, value]) => value));
   const tray = useNumberTray({
     nums: () => specs.map((spec, index) => keyNumber(String(index), spec.label, spec, values[index])),
-    put: (key, value) => { values[Number(key)] = value; },
+    put: (key, value) => { values[Number(key)] = kept(value); },
     start,
   });
   const press = (keys: string) => [...keys].forEach((key) => tray.press(key));
@@ -28,6 +28,16 @@ describe("typing a number on the keys", () => {
     press("40");
     expect(reads()).toBe("640");
     expect(values[0]).toBe(640);
+  });
+
+  it("counts + from 0 for a number just cleared, also where nothing typed means not set", () => {
+    const { press, reads, values, tray } = row([["recipe.grams", 500]], 0, (value) => value || null);
+    press("⌫");
+    expect(values[0]).toBeNull();
+    const step = tray.active.step;
+    tray.step(1);
+    expect(values[0]).toBe(step);
+    expect(reads()).toBe(String(step));
   });
 
   it("reads a weigh-in's digits with the point already in place", () => {
@@ -217,9 +227,27 @@ describe("a real keyboard", () => {
   });
 });
 
+describe("a screen's number on the keys", () => {
+  it("keeps its unit, unless that only repeats the name", () => {
+    expect(keyNumber("flour", "Flour", dialSpec("recipe.grams", { label: "Flour", value: 200 }), 200).unit).toBe("g");
+    expect(keyNumber("portions", "Portions", dialSpec("recipe.portions", { label: "Portions", value: 4 }), 4).unit).toBe("");
+  });
+});
+
+describe("the line about a number", () => {
+  it("is what the number comes to, its hint while it's empty, and nothing while it's half typed", () => {
+    const spec = dialSpec("body.year", { label: "Birth year", value: null, hint: "Sets your burn", live: (year) => `Born ${year}` });
+    const line = (value: number | null) => keyLine(keyNumber("year", "Born", spec, value), spec);
+    expect(line(null)).toBe("Sets your burn");
+    expect(line(19)).toBe("");
+    expect(line(1990)).toBe("Born 1990");
+  });
+});
+
 describe("which picker opens", () => {
   it("is the keys for every number the app has, and every one of them can go back to the wheel", () => {
     for (const id of Object.keys(DIAL_PRESETS) as DialId[]) expect(overPicker(id)).toBe("keys");
+    expect(Object.keys(BEFORE_KEYS)).toEqual(Object.keys(PICKERS));
     expect(Object.keys(BEFORE_KEYS.over)).toEqual(Object.keys(PICKERS.over));
   });
 
