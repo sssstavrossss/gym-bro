@@ -222,6 +222,53 @@ test("typo guard asks inline and Fix it saves nothing", async ({ page }) => {
   expect(kept.weighIns[0].kg).toBe(83.6);
 });
 
+test("a number changed while the typo guard asks takes the question away, and is asked about itself", async ({ page }) => {
+  const oid = `e2e-typo-changed-${Date.now()}`;
+  const when = await clock(page);
+  await putWeighIn(page.request, oid, when.yesterday, 83.6, when.zone);
+  await putProfile(page.request, oid, when.zone, 80);
+  const saved = async () => (await (await page.request.get(`/api/weigh-ins?from=${when.today}&to=${when.today}`, { headers: headers(oid) })).json())
+    .weighIns.map((row: { kg: number }) => row.kg);
+  await openApp(page, oid, 1280);
+  await page.getByRole("button", { name: /Open weight|Log weight|Weigh in/ }).first().click();
+  const field = page.getByRole("textbox", { name: "Weight in kilograms" });
+  const save = page.getByRole("button", { name: /^Save( |$)/ });
+  const guard = page.getByRole("alertdialog");
+  await field.fill("38.6");
+  await save.click();
+  await expect(guard).toContainText("Is 38.6 kg right?");
+  // − changes the number: the question was about 38.6, so its Yes can't save 38.5.
+  await page.getByRole("button", { name: "0.1 kg less" }).click();
+  await expect(guard).toHaveCount(0);
+  await save.click();
+  await expect(guard).toContainText("Is 38.5 kg right?");
+  // A likely number has nothing to ask about.
+  await field.fill("83.2");
+  await expect(guard).toHaveCount(0);
+  expect(await saved()).toEqual([]);
+
+  // Changed before the server has asked: that question is not shown either.
+  await field.fill("38.6");
+  let release = () => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  await page.route("**/api/weigh-ins/*", async (route) => {
+    await held;
+    await route.continue();
+  }, { times: 1 });
+  const asked = page.waitForRequest((request) => request.method() === "PUT" && request.url().includes("/api/weigh-ins/"));
+  const answered = page.waitForResponse((response) => response.url().includes("/api/weigh-ins/") && response.status() === 409);
+  await save.click();
+  await asked;
+  await field.fill("83.1");
+  release();
+  await answered;
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await expect(guard).toHaveCount(0);
+  await save.click();
+  await expect(page.getByRole("heading", { name: "Log weight" })).toHaveCount(0);
+  expect(await saved()).toEqual([83.1]);
+});
+
 test("a back-dated weigh-in is checked against the day before it", async ({ page }) => {
   const oid = `e2e-back-${Date.now()}`;
   const when = await clock(page);
