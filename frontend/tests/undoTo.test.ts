@@ -113,6 +113,13 @@ describe("↺ on the dock once the timeline changed the sets (#531)", () => {
     expect(kg()).toEqual([102.5, 102.5, 102.5]);
   });
   const takeBack = () => unpickValue("bench", 0, "kg", picks);
+  /** The timeline's "Drop set of set `under`" with the set at `index` held; the Undo it offers. */
+  function dropUnder(index: number, under: number) {
+    const context = { nameOf: (id: string) => id, measureOf: () => "weight_reps" as const, restOf: () => "2:00" };
+    const drop = ghostsOf(timelineGhosts(active().exercises, { kind: "set", key: "bench", index }, context)).get(`drop:${under}`)!;
+    if (drop.action.do !== "take") throw new Error(drop.action.do);
+    return undoTo(setExercises(drop.action.exercises));
+  }
 
   it("takes the pick back from every set after a set was copied and the copy undone", () => {
     const before = beforeChange();
@@ -162,12 +169,28 @@ describe("↺ on the dock once the timeline changed the sets (#531)", () => {
   });
 
   it("takes it back after another set was made a drop set of this one", () => {
-    const context = { nameOf: (id: string) => id, measureOf: () => "weight_reps" as const, restOf: () => "2:00" };
-    const drop = ghostsOf(timelineGhosts(active().exercises, { kind: "set", key: "bench", index: 2 }, context)).get("drop:1")!;
-    if (drop.action.do !== "take") throw new Error(drop.action.do);
-    setExercises(drop.action.exercises);
+    dropUnder(2, 1);
     expect(sets("bench").map((each) => each.type)).toEqual(["working", "drop", "working"]);
     takeBack();
     expect(kg()).toEqual([100, null, 100]);
+  });
+
+  it("takes it back from every set once that is undone, with a number picked in between", () => {
+    const undo = dropUnder(2, 1);
+    pickValue("bench", 0, "kg", 105, 102.5, picks);
+    undo.run();
+    expect(kg()).toEqual([105, 105, 102.5]);
+    takeBack();
+    expect(kg()).toEqual([100, 100, 100]);
+  });
+
+  it("undoes it with a number picked on the new drop set, beside another drop set without numbers", () => {
+    active().exercises = [lift("bench", 5)];
+    setSetType("bench", 2, "drop");
+    const undo = dropUnder(4, 3);
+    expect(sets("bench").map((each) => each.type)).toEqual(["working", "working", "drop", "drop", "working"]);
+    pickValue("bench", 3, "kg", 80, null);
+    undo.run();
+    expect(sets("bench").map((each) => [each.type, each.kg])).toEqual([["working", 100], ["working", 100], ["drop", null], ["working", 100], ["working", 100]]);
   });
 });

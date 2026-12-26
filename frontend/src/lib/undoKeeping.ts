@@ -23,7 +23,7 @@ export interface EditedSet {
  * which exercises are in its block, or put it across parts; a drop set left with nothing to drop from (#450); or a set
  * changed since can't be told from another with different numbers, or from a new one with the same numbers. `edited`
  * is the sets the change edited or added. `kept`: for each exercise of `after`, which set of `before` each of its sets
- * is, where that's known (-1 for none): a deletion among sets with the same numbers then takes back the right one (#531).
+ * is (-1 for one the change made): sets with the same numbers are then told apart (#531).
  */
 export function undoKeeping(
   before: readonly DraftExercise[], after: readonly DraftExercise[], now: readonly DraftExercise[], edited: readonly EditedSet[] = [], kept: readonly (readonly number[])[] = [],
@@ -48,8 +48,7 @@ export function undoKeeping(
     }
     if (!carry(into, mine, own, changed(original, was))) return null;
     const hint = edited.find((each) => each.key === mine.key);
-    const known = !hint && kept[n]?.every((at) => at >= 0) ? kept[n] : null;
-    const same = known ?? matchSets(original.sets, was.sets, hint ? { from: hint.index, at: hint.at ?? hint.index } : null);
+    const same = hint ? matchSets(original.sets, was.sets, { from: hint.index, at: hint.at ?? hint.index }) : matchKept(original.sets, was.sets, kept[n] ?? []);
     for (const [at, fields] of sets.entries()) {
       const to = same[at];
       if (!fields.length) continue;
@@ -110,6 +109,15 @@ function matchSets(before: readonly DraftSet[], after: readonly DraftSet[], edit
     if (i == null && k == null) return "new";
     return i == null || k == null || a[i] !== a[k] ? "unsure" : i;
   });
+}
+
+/** The sets `kept` knows are those; the others are matched by their numbers (`matchSets`) with the ones it leaves. */
+function matchKept(before: readonly DraftSet[], after: readonly DraftSet[], kept: readonly number[]): (number | "new" | "unsure")[] {
+  const left = before.map((_, i) => i).filter((i) => !kept.includes(i));
+  const made = after.map((_, j) => j).filter((j) => (kept[j] ?? -1) < 0);
+  const same: (number | "new" | "unsure")[] = [...kept];
+  matchSets(left.map((i) => before[i]), made.map((j) => after[j]), null).forEach((to, n) => { same[made[n]] = typeof to === "number" ? left[to] : to; });
+  return same;
 }
 
 /**
