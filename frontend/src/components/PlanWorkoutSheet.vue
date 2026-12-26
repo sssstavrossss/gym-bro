@@ -4,6 +4,7 @@ import BottomSheet from "./BottomSheet.vue";
 import ExerciseBrowser from "./ExerciseBrowser.vue";
 import Icon from "./Icon.vue";
 import NumberField from "./NumberField.vue";
+import NumberTray from "./NumberTray.vue";
 import Segmented from "./Segmented.vue";
 import SwapList from "./SwapList.vue";
 import { editorNote, exerciseAcrossLine, offsOf } from "../lib/across";
@@ -16,22 +17,18 @@ import {
   estimateMinutes,
   MAX_EXERCISES,
   MAX_NAME,
-  MAX_REPS,
-  MAX_REST,
-  MAX_SECONDS,
-  MAX_SETS,
-  MIN_SECONDS,
   movedExercise,
+  PLAN_NUMBERS,
   removed,
   prescribedBy,
   restLine,
   sameExercises,
-  stepReps,
-  stepRest,
-  stepSeconds,
-  stepSets,
+  type PlanNumber,
 } from "../lib/planEdit";
-import { clock } from "../lib/workout";
+import { keyText } from "../lib/numberKeys";
+import { pickers } from "../lib/pickers";
+import { useFormKeys } from "../lib/useFormKeys";
+import { keyboardEntry } from "../lib/viewport";
 import { exercises as library, loadExercises } from "../state/exercises";
 import { plan, planById, planOfWorkout, savePlanWorkout, setWorkoutLoad } from "../state/plan";
 import { acrossWith } from "../state/sideBySide";
@@ -77,8 +74,40 @@ const acrossNote = computed(() => {
 });
 const acrossLine = (item: PlanExercise) => exerciseAcrossLine(item.sets, acrossOffs.value.get(item.exerciseId) ?? 0, acrossOthers.value);
 
+// The open exercise's numbers: − and + on each row, and a tap on a number opens the number keys on it (README, *Picking
+// a number*).
+const form = ref<HTMLElement | null>(null);
+const keys = useFormKeys(form);
+const onKeys = computed(() => !keyboardEntry.value && pickers().plan === "keys");
+const numbersOf = (item: PlanExercise) => PLAN_NUMBERS[measureOf(item.exerciseId)];
+
+function openKeys(item: PlanExercise, at: number) {
+  /** The exercise as the keys came to the number: a rep range is pushed from here, so "1" on the way to "12" pulls nothing down. */
+  let before = item;
+  const now = () => list.value.find((each) => each.exerciseId === item.exerciseId) ?? before;
+  const numbers = numbersOf(item);
+  keys.open({
+    nums: () => numbers.map((num) => ({ ...num, value: num.of(now()), ghost: num.of(now()) })),
+    put: (key, value) => {
+      const num = numbers.find((each) => each.key === key);
+      if (num && value != null) list.value = list.value.map((each) => (each.exerciseId === item.exerciseId ? num.typed(before, value) : each));
+    },
+    reached: () => (before = now()),
+  }, at);
+}
+
+/** − and +. The keys stay on the number they are on, which is done being typed first. */
+function press(item: PlanExercise, num: PlanNumber, by: 1 | -1) {
+  keys.tray?.settle();
+  list.value = list.value.map((each) => (each.exerciseId === item.exerciseId ? num.press(each, by) : each));
+  keys.tray?.select(keys.tray.at);
+}
+// The keys belong to the exercise that is open.
+watch([openIndex, view], () => keys.close(), { flush: "sync" });
+
 watch(open, (shown) => {
   if (!shown) return;
+  keys.close();
   void loadExercises();
   list.value = (source.value?.exercises ?? []).map((item) => ({ ...item }));
   name.value = source.value?.name ?? "";
@@ -131,6 +160,8 @@ function update(index: number, next: PlanExercise) {
 }
 
 function move(index: number, by: -1 | 1) {
+  // First, or a number half typed is put back on the exercise as it was before the move, with its old place in a circuit.
+  keys.close();
   list.value = movedExercise(list.value, index, by);
   openIndex.value = index + by;
 }
@@ -202,7 +233,7 @@ function back() {
 </script>
 
 <template>
-  <BottomSheet :open="open" :label="title" full :back="view !== 'edit' ? back : ui.planReturn ? closePlanChild : null" @close="closeSheet">
+  <BottomSheet :open="open" :label="title" full :back="keys.tray ? keys.done : view !== 'edit' ? back : ui.planReturn ? closePlanChild : null" @close="closeSheet">
     <template #header>
       <div v-if="view !== 'edit'" class="row hdr">
         <button type="button" class="cbtn" :aria-label="`Back to ${source?.name ?? 'the workout'}`" @click="back"><Icon name="left" :size="18" /></button>
@@ -222,10 +253,10 @@ function back() {
     <ExerciseBrowser v-if="view === 'add'" title="Exercises" title-id="plan-add-title" action="add" recent @pick="add" />
     <SwapList v-else-if="view === 'swap' && swapIndex != null" :key="list[swapIndex].exerciseId" :exercise-id="list[swapIndex].exerciseId" @pick="swapTo" />
 
-    <div v-else class="col body" data-plan-workout-editor>
+    <div v-else ref="form" class="col body" data-plan-workout-editor>
       <label class="field row">
         <span class="t-label c2">Name</span>
-        <input v-model="name" class="t-body grow nfield" type="text" :maxlength="MAX_NAME" autocomplete="off" enterkeyhint="done" aria-label="Workout name" data-no-autofocus data-plan-workout-name />
+        <input v-model="name" class="t-body grow nfield" type="text" :maxlength="MAX_NAME" autocomplete="off" enterkeyhint="done" aria-label="Workout name" data-no-autofocus data-plan-workout-name @focus="keys.close" />
       </label>
       <section class="col g8" data-plan-workout-log>
         <h3 class="t-label c2 m0">What to log</h3>
@@ -238,7 +269,7 @@ function back() {
         <span class="t-capn c2 note2" data-plan-workout-load-read>{{ readLine(loadInfo, load) }}</span>
         <span class="t-capn c3">{{ loadCaption(ownerKind) }}</span>
       </section>
-      <div v-if="timed" class="row frow" data-plan-workout-minutes>
+      <div v-if="timed" class="row frow" data-plan-workout-minutes @click.capture="keys.close()">
         <span class="t-body c2 grow">Usual time</span>
         <span class="field t-body mfield"><NumberField v-model="minutesText" class="bare grow t-body" dial="session.minutes" label="Usual time in minutes" :min="5" :max="600" /><span class="c2">min</span></span>
       </div>
@@ -265,46 +296,16 @@ function back() {
           </button>
 
           <div v-if="openIndex === index" class="col pbody">
-            <div class="row stepper">
-              <span class="t-label c2 grow">Sets</span>
+            <div v-for="(num, at) in numbersOf(item)" :key="num.key" class="row stepper">
+              <span class="t-label c2 grow">{{ num.spoken ?? num.name }}</span>
               <span class="row steps">
-                <button type="button" class="cbtn" aria-label="One set less" :disabled="item.sets <= 1" @click="update(index, stepSets(item, -1))"><Icon name="minus" :size="16" /></button>
-                <span class="t-ns val" aria-live="polite" data-plan-sets>{{ item.sets }}</span>
-                <button type="button" class="cbtn" aria-label="One set more" :disabled="item.sets >= MAX_SETS" @click="update(index, stepSets(item, 1))"><Icon name="plus" :size="16" /></button>
-              </span>
-            </div>
-            <template v-if="measureOf(item.exerciseId) === 'reps'">
-              <div class="row stepper">
-                <span class="t-label c2 grow">Reps, at least</span>
-                <span class="row steps">
-                  <button type="button" class="cbtn" aria-label="Fewer reps at least" :disabled="(item.repMin ?? 1) <= 1" @click="update(index, stepReps(item, 'low', -1))"><Icon name="minus" :size="16" /></button>
-                  <span class="t-ns val" aria-live="polite" data-plan-rep-min>{{ item.repMin }}</span>
-                  <button type="button" class="cbtn" aria-label="More reps at least" :disabled="(item.repMin ?? 0) >= MAX_REPS" @click="update(index, stepReps(item, 'low', 1))"><Icon name="plus" :size="16" /></button>
-                </span>
-              </div>
-              <div class="row stepper">
-                <span class="t-label c2 grow">Reps, at most</span>
-                <span class="row steps">
-                  <button type="button" class="cbtn" aria-label="Fewer reps at most" :disabled="(item.repMax ?? 1) <= 1" @click="update(index, stepReps(item, 'high', -1))"><Icon name="minus" :size="16" /></button>
-                  <span class="t-ns val" aria-live="polite" data-plan-rep-max>{{ item.repMax }}</span>
-                  <button type="button" class="cbtn" aria-label="More reps at most" :disabled="(item.repMax ?? 0) >= MAX_REPS" @click="update(index, stepReps(item, 'high', 1))"><Icon name="plus" :size="16" /></button>
-                </span>
-              </div>
-            </template>
-            <div v-else-if="measureOf(item.exerciseId) === 'seconds'" class="row stepper">
-              <span class="t-label c2 grow">Hold</span>
-              <span class="row steps">
-                <button type="button" class="cbtn" aria-label="15 seconds less hold" :disabled="(item.seconds ?? 0) <= MIN_SECONDS" @click="update(index, stepSeconds(item, -1))"><Icon name="minus" :size="16" /></button>
-                <span class="t-ns val" aria-live="polite" data-plan-hold>{{ clock(item.seconds ?? 0) }}</span>
-                <button type="button" class="cbtn" aria-label="15 seconds more hold" :disabled="(item.seconds ?? 0) >= MAX_SECONDS" @click="update(index, stepSeconds(item, 1))"><Icon name="plus" :size="16" /></button>
-              </span>
-            </div>
-            <div class="row stepper">
-              <span class="t-label c2 grow">Rest</span>
-              <span class="row steps">
-                <button type="button" class="cbtn" aria-label="15 seconds less rest" :disabled="item.restSeconds <= 0" @click="update(index, stepRest(item, -1))"><Icon name="minus" :size="16" /></button>
-                <span class="t-ns val" aria-live="polite" data-plan-rest>{{ clock(item.restSeconds) }}</span>
-                <button type="button" class="cbtn" aria-label="15 seconds more rest" :disabled="item.restSeconds >= MAX_REST" @click="update(index, stepRest(item, 1))"><Icon name="plus" :size="16" /></button>
+                <button type="button" class="cbtn" :aria-label="num.less" :disabled="num.of(item) <= num.min" @click="press(item, num, -1)"><Icon name="minus" :size="16" /></button>
+                <button
+                  v-if="onKeys" type="button" class="t-ns val pick" :class="{ keyed: keys.on(num.key) }" :aria-label="`${num.spoken ?? num.name}, ${keyText(num, num.of(item))}, change`"
+                  :data-number="num.key" @click="openKeys(item, at)"
+                ><span :aria-live="keys.on(num.key) ? 'off' : 'polite'">{{ keys.shown(num.key, keyText(num, num.of(item))) }}</span></button>
+                <span v-else class="t-ns val" aria-live="polite" :data-number="num.key">{{ keyText(num, num.of(item)) }}</span>
+                <button type="button" class="cbtn" :aria-label="num.more" :disabled="num.of(item) >= num.max" @click="press(item, num, 1)"><Icon name="plus" :size="16" /></button>
               </span>
             </div>
             <div class="row acts">
@@ -322,7 +323,8 @@ function back() {
     </div>
 
     <template v-if="view === 'edit'" #footer>
-      <button type="button" class="btn primary block t-bodys" :disabled="!canSave" data-plan-workout-save @click="save">Save workout</button>
+      <NumberTray v-if="keys.tray" :tray="keys.tray" form="row" data-plan-keys @keydown="keys.onKeydown" @done="keys.done" />
+      <button v-else type="button" class="btn primary block t-bodys" :disabled="!canSave" data-plan-workout-save @click="save">Save workout</button>
     </template>
   </BottomSheet>
 </template>
@@ -348,6 +350,11 @@ function back() {
 .pe .steps { gap: var(--space-s); flex-wrap: nowrap; flex: none; margin-inline-start: auto; }
 /* Wide enough for "10:00", so every row's buttons line up. */
 .val { min-width: calc(var(--control-hit) * 1.6); text-align: center; font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* A number that opens the keys: a full hit area in the row's height, and a dotted line under it says it can be tapped. */
+.val.pick { min-height: var(--control-hit); margin-block: calc((1.2941rem - var(--control-hit)) / 2); padding: 0; border: 0; border-radius: var(--radius-m); background: none; color: inherit; }
+.val.pick span { text-decoration: underline dotted var(--color-border-strong); text-decoration-thickness: 2px; text-underline-offset: 5px; }
+.val.pick.keyed { box-shadow: inset 0 0 0 1.5px var(--color-action); }
+.val.pick.keyed span { text-decoration: none; }
 .pe .acts { gap: var(--space-s); flex-wrap: nowrap; }
 .pe .acts .ends { gap: var(--space-s); margin-left: auto; flex-wrap: nowrap; }
 .addbtn { align-self: flex-start; }

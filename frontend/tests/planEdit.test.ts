@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { ExerciseItem } from "../src/lib/exercises";
 import type { PlanExercise } from "../src/lib/plan";
+import { useNumberTray } from "../src/lib/useNumberTray";
 import {
   defaultPrescription,
   estimateMinutes,
   moved,
+  PLAN_NUMBERS,
   prescribedBy,
   restLine,
   sameExercises,
@@ -70,6 +72,34 @@ describe("steppers", () => {
     expect(stepRest(lift, 1).restSeconds).toBe(195);
     expect(stepRest({ ...lift, restSeconds: 0 }, -1).restSeconds).toBe(0);
     expect(stepRest({ ...lift, restSeconds: 600 }, 1).restSeconds).toBe(600);
+  });
+});
+
+describe("an exercise's numbers", () => {
+  it("are its sets, its reps or hold, and its rest", () => {
+    expect(PLAN_NUMBERS.reps.map((num) => [num.spoken ?? num.name, num.of(lift)])).toEqual([["Sets", 3], ["Reps, at least", 6], ["Reps, at most", 10], ["Rest", 180]]);
+    expect(PLAN_NUMBERS.seconds.map((num) => num.name)).toEqual(["Sets", "Hold", "Rest"]);
+    expect(PLAN_NUMBERS.none.map((num) => num.name)).toEqual(["Sets", "Rest"]);
+  });
+
+  it("push the other end of the range along by what was typed, not by a digit on the way to it", () => {
+    let exercise = lift;
+    let before = lift;
+    const numbers = PLAN_NUMBERS.reps;
+    const tray = useNumberTray({
+      nums: () => numbers.map((num) => ({ ...num, value: num.of(exercise), ghost: num.of(exercise) })),
+      put: (key, value) => { exercise = numbers.find((num) => num.key === key)!.typed(before, value!); },
+      start: 2,
+      reached: () => { before = exercise; },
+    });
+    tray.press("1");
+    expect(exercise).toMatchObject({ repMin: 1, repMax: 1 });
+    tray.press("5");
+    expect(exercise).toMatchObject({ repMin: 6, repMax: 15 });
+    tray.select(1);
+    tray.press("2");
+    tray.press("0");
+    expect(exercise).toMatchObject({ repMin: 20, repMax: 20 });
   });
 });
 
