@@ -78,7 +78,7 @@ public sealed class Profile
     public DateOnly? EaseOffOn { get; set; }
 
     /// <summary>
-    /// How a live workout's set numbers are picked (README, Logging a workout): <c>pad</c> or <c>strips</c>. Null until
+    /// How a live workout's set numbers are picked (README, Logging a workout): <c>pad</c>, <c>strips</c> or <c>keys</c>. Null until
     /// the person switches, which the app reads as the pad.
     /// </summary>
     public string? SetPicker { get; set; }
@@ -215,8 +215,9 @@ public static class SetPickers
 {
     public const string Pad = "pad";
     public const string Strips = "strips";
+    public const string Keys = "keys";
 
-    public static bool IsValid(string value) => value is Pad or Strips;
+    public static bool IsValid(string value) => value is Pad or Strips or Keys;
 }
 
 public static class FoodPickers
