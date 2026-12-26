@@ -82,7 +82,7 @@ test("the plan that gives way: Up next, its page, its workouts and the editor; t
   const extensions = editor.locator('[data-plan-exercise="leg-extensions"]');
   await expect(extensions.locator("[data-plan-exercise-across]")).toHaveText(`Left out while ${HYROX} runs`);
   await extensions.locator("button.phead").click();
-  await expect(extensions.locator("[data-plan-sets]")).toHaveText("3");
+  await expect(extensions.locator('[data-number="sets"]')).toHaveText("3");
   await expect(editor.locator('[data-plan-exercise="barbell-squat"] [data-plan-exercise-across]')).toHaveCount(0);
   await editor.getByRole("button", { name: "Close" }).click();
   await expect(editor).toBeHidden();

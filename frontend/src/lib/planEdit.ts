@@ -1,6 +1,7 @@
 // Editing a plan workout by hand (docs/training.md, phase 5; README → Edit a plan workout). The server checks the
 // same limits (Training/PlanEdits.cs) and works out the minutes again; this file keeps the editor in them.
 import type { ExerciseItem } from "./exercises";
+import type { KeyNumber } from "./numberKeys";
 import type { Plan, PlanExercise } from "./plan";
 import { clock, restSeconds } from "./workout";
 
@@ -75,6 +76,59 @@ export function stepRest(exercise: PlanExercise, by: number): PlanExercise {
   const next = by > 0 ? Math.floor(now / TIME_STEP) * TIME_STEP + TIME_STEP : Math.ceil(now / TIME_STEP) * TIME_STEP - TIME_STEP;
   return { ...exercise, restSeconds: clamp(next, 0, MAX_REST) };
 }
+
+/** One of an exercise's numbers in the editor: its row with − and +, and its place on the number keys. */
+export interface PlanNumber extends Omit<KeyNumber, "value" | "ghost"> {
+  /** What − and + say to a screen reader. */
+  less: string;
+  more: string;
+  of: (exercise: PlanExercise) => number;
+  /** One press of − or +. */
+  press: (exercise: PlanExercise, by: 1 | -1) => PlanExercise;
+  /** The exercise with this number typed. One end of a rep range pushes the other along, as a press does. */
+  typed: (exercise: PlanExercise, value: number) => PlanExercise;
+}
+const COUNT = { unit: "", step: 1, format: "num", decimals: 0 } as const;
+const TIME = { unit: "", step: TIME_STEP, format: "clock", decimals: 0 } as const;
+const lowOf = (exercise: PlanExercise) => exercise.repMin ?? 8;
+const highOf = (exercise: PlanExercise) => exercise.repMax ?? 12;
+
+const SETS: PlanNumber = {
+  key: "sets", name: "Sets", ...COUNT, min: 1, max: MAX_SETS, less: "One set less", more: "One set more",
+  of: (exercise) => exercise.sets,
+  press: stepSets,
+  typed: (exercise, sets) => ({ ...exercise, sets }),
+};
+const REPS_LOW: PlanNumber = {
+  key: "low", name: "Reps", spoken: "Reps, at least", ...COUNT, min: 1, max: MAX_REPS, less: "Fewer reps at least", more: "More reps at least",
+  of: lowOf,
+  press: (exercise, by) => stepReps(exercise, "low", by),
+  typed: (exercise, low) => ({ ...exercise, repMin: low, repMax: Math.max(highOf(exercise), low) }),
+};
+const REPS_HIGH: PlanNumber = {
+  key: "high", name: "to", spoken: "Reps, at most", ...COUNT, min: 1, max: MAX_REPS, less: "Fewer reps at most", more: "More reps at most",
+  of: highOf,
+  press: (exercise, by) => stepReps(exercise, "high", by),
+  typed: (exercise, high) => ({ ...exercise, repMin: Math.min(lowOf(exercise), high), repMax: high }),
+};
+const HOLD: PlanNumber = {
+  key: "hold", name: "Hold", ...TIME, min: MIN_SECONDS, max: MAX_SECONDS, less: "15 seconds less hold", more: "15 seconds more hold",
+  of: (exercise) => exercise.seconds ?? 30,
+  press: stepSeconds,
+  typed: (exercise, seconds) => ({ ...exercise, seconds }),
+};
+const REST: PlanNumber = {
+  key: "rest", name: "Rest", ...TIME, min: 0, max: MAX_REST, less: "15 seconds less rest", more: "15 seconds more rest",
+  of: (exercise) => exercise.restSeconds,
+  press: stepRest,
+  typed: (exercise, restSeconds) => ({ ...exercise, restSeconds }),
+};
+/** An exercise's numbers in the editor, by how it is prescribed. */
+export const PLAN_NUMBERS: Record<ReturnType<typeof prescribedBy>, PlanNumber[]> = {
+  reps: [SETS, REPS_LOW, REPS_HIGH, REST],
+  seconds: [SETS, HOLD, REST],
+  none: [SETS, REST],
+};
 
 /** The list with one exercise moved up (-1) or down (+1); the same list at either end. */
 export function moved<T>(list: readonly T[], index: number, by: -1 | 1): T[] {
