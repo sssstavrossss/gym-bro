@@ -22,9 +22,12 @@ export interface EditedSet {
  * since (or, on an exercise it made, its clock started); a join, a split or a clock set since where Undo would change
  * which exercises are in its block, or put it across parts; a drop set left with nothing to drop from (#450); or a set
  * changed since can't be told from another with different numbers, or from a new one with the same numbers. `edited`
- * is the sets the change edited or added.
+ * is the sets the change edited or added. `kept`: for each exercise of `after`, which set of `before` each of its sets
+ * is, where that's known (-1 for none): a deletion among sets with the same numbers then takes back the right one (#531).
  */
-export function undoKeeping(before: readonly DraftExercise[], after: readonly DraftExercise[], now: readonly DraftExercise[], edited: readonly EditedSet[] = []): DraftExercise[] | null {
+export function undoKeeping(
+  before: readonly DraftExercise[], after: readonly DraftExercise[], now: readonly DraftExercise[], edited: readonly EditedSet[] = [], kept: readonly (readonly number[])[] = [],
+): DraftExercise[] | null {
   const order = (list: readonly DraftExercise[]) => list.map((each) => each.key).join();
   if (order(now) !== order(after)) return null;
   const back = JSON.parse(JSON.stringify(before)) as DraftExercise[];
@@ -45,7 +48,8 @@ export function undoKeeping(before: readonly DraftExercise[], after: readonly Dr
     }
     if (!carry(into, mine, own, changed(original, was))) return null;
     const hint = edited.find((each) => each.key === mine.key);
-    const same = matchSets(original.sets, was.sets, hint ? { from: hint.index, at: hint.at ?? hint.index } : null);
+    const known = !hint && kept[n]?.every((at) => at >= 0) ? kept[n] : null;
+    const same = known ?? matchSets(original.sets, was.sets, hint ? { from: hint.index, at: hint.at ?? hint.index } : null);
     for (const [at, fields] of sets.entries()) {
       const to = same[at];
       if (!fields.length) continue;

@@ -922,13 +922,17 @@ export function undoTo(before: BeforeChange, edited: readonly EditedSet[] = []):
   const made = editing();
   const mine = ++undosMade;
   const after = JSON.parse(JSON.stringify(made?.exercises ?? [])) as DraftExercise[];
+  const kept = (made?.exercises ?? []).map((each) => {
+    const were = before.sets[before.exercises.findIndex((was) => was.key === each.key)] ?? [];
+    return each.sets.map((set) => were.indexOf(set));
+  });
   return {
     label: "Undo",
     onlyNewest: true,
     run: () => {
       flushDock();
       const active = editing();
-      const back = mine === undosMade && active && active.id === made?.id ? undoKeeping(before.exercises, after, active.exercises, edited) : null;
+      const back = mine === undosMade && active && active.id === made?.id ? undoKeeping(before.exercises, after, active.exercises, edited, kept) : null;
       if (back) putBack(before, back);
       else toastError("Not undone: the workout has changed since.");
     },

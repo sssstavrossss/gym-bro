@@ -147,7 +147,18 @@ describe("↺ on the dock once the timeline changed the sets (#531)", () => {
     undo.run();
     expect(kg()).toEqual([105, 105, 102.5]);
     takeBack();
-    expect(kg().slice(0, 2)).toEqual([100, 100]);
+    expect(kg()).toEqual([100, 100, 100]);
+  });
+
+  it("takes it back from the set below one deleted and brought back, with the same numbers on all", () => {
+    const before = beforeChange();
+    removeSet("bench", 1);
+    const undo = undoTo(before);
+    pickValue("bench", 0, "kg", 105, 102.5, picks);
+    undo.run();
+    expect(kg()).toEqual([105, 102.5, 105]);
+    takeBack();
+    expect(kg()).toEqual([100, 100, 100]);
   });
 
   it("takes it back after another set was made a drop set of this one", () => {
@@ -157,6 +168,6 @@ describe("↺ on the dock once the timeline changed the sets (#531)", () => {
     setExercises(drop.action.exercises);
     expect(sets("bench").map((each) => each.type)).toEqual(["working", "drop", "working"]);
     takeBack();
-    expect([kg()[0], kg()[2]]).toEqual([100, 100]);
+    expect(kg()).toEqual([100, null, 100]);
   });
 });
