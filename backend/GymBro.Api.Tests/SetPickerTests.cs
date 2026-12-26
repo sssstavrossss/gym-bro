@@ -38,6 +38,10 @@ public sealed class SetPickerTests(ApiFactory factory)
         state = await client.GetFromJsonAsync<JsonElement>("/api/profile");
         Assert.Equal("strips", Picker(state.GetProperty("profile")));
 
+        var keys = await client.PutAsJsonAsync("/api/profile/settings", new { setPicker = "keys" });
+        Assert.Equal(HttpStatusCode.OK, keys.StatusCode);
+        Assert.Equal("keys", Picker(await keys.Content.ReadFromJsonAsync<JsonElement>()));
+
         // Someone else's stays unset.
         using var other = factory.AsUser(TestData.NewUser("set-picker-other"));
         await TestData.PutWeighIn(other, "2026-12-08", """{"kg":70,"timeZone":"UTC"}""");

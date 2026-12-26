@@ -382,7 +382,7 @@ public static class ProfileEndpoints
         {
             if (!SetPickers.IsValid(setPicker))
             {
-                return ApiResults.Error("The set picker is pad or strips.");
+                return ApiResults.Error("The set picker is pad, strips or keys.");
             }
 
             profile.SetPicker = setPicker;
