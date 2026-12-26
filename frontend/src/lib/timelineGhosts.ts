@@ -7,6 +7,7 @@
 // reorder. An exercise moves between the others, joins a superset, or changes where it is.
 import { canDropFrom, canJoin, copySet, dropsFrom, emptySet, exerciseGroups, roundOf, roundPart, roundToAdd, samePart, setRounds, type DraftExercise, type DraftSet, type Round, type SetType, type WorkoutPart } from "./workout";
 import { setLabels } from "./setEntry";
+import { remade } from "./setIdentity";
 import { shortExercise } from "./copyDay";
 import { listed } from "./priorities";
 import { moveExercise, PART_NAMES, setUnit, splitOff, workingAt, type MoveContext } from "./timelineMove";
@@ -573,7 +574,7 @@ function placed(exercises: readonly DraftExercise[], key: string, start: number,
     const sets = [...exercise.sets];
     const [first, ...drops] = sets.splice(start, end - start);
     // A working set's numbers don't fit a drop set: without them it shows the drop's hints, as in `setSetType` (#536).
-    const made: DraftSet = first.type === type ? first : { ...first, type, ...(type === "warmup" ? { rir: null } : { kg: null, reps: null }) };
+    const made: DraftSet = first.type === type ? first : remade(first, { type, ...(type === "warmup" ? { rir: null } : { kg: null, reps: null }) });
     sets.splice(at, 0, made, ...drops);
     return { ...exercise, sets };
   });

@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef, toRaw, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from "vue";
 import Icon from "./Icon.vue";
 import NumberStrip from "./NumberStrip.vue";
 import EffortPad from "./EffortPad.vue";
 import NumberTray from "./NumberTray.vue";
 import { measureFields, shownNumber, type DraftExercise, type SetField } from "../lib/workout";
 import { setName } from "../lib/setEntry";
+import { identityOf } from "../lib/setIdentity";
 import { dialSpec, dialText, fieldDial, loadMeaning, type DialSpec } from "../lib/dial";
 import { keyNumber, keyText, type KeyNumber } from "../lib/numberKeys";
 import { pickers } from "../lib/pickers";
@@ -168,8 +169,12 @@ function toKeys() {
   tray.value = setPicker.value === "keys" ? useNumberTray({ nums: () => keyRow.value, put: (field, value, typing) => put(field as SetField, value, typing) }) : null;
 }
 watch(setPicker, toKeys);
-// Another set: the dock moved, or one went in before it (a warm-up) and has its place now.
-watch([() => props.exercise.key, () => props.index, () => toRaw(set.value)], () => {
+// Another set: what was picked on the one before is its own. The same set in another place is still the one ↺ is for.
+watch([() => props.exercise.key, () => props.index, () => set.value && identityOf(set.value)] as const, ([key, index, now], [, , before]) => {
+  if (before && now === before) {
+    at = { key, index };
+    return;
+  }
   take();
   toKeys();
 }, { immediate: true });

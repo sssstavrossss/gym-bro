@@ -58,6 +58,7 @@ import { timelineInput } from "../lib/timelineInput";
 import type { GhostHeld } from "../lib/timelineGhosts";
 import { clearRowActs } from "../state/workoutTools";
 import { nextSet } from "../lib/timeline";
+import { followSet, orderOf, type DockHold } from "../lib/dockFollow";
 import { revealBy, SET_DOCK } from "../lib/setDock";
 import { dockTo, flushDock, hideDock, setDock } from "../state/setDock";
 
@@ -533,17 +534,17 @@ const dockIsNow = computed(() => !!dockSet.value && nowKey.value === `${dockSet.
 const dockRef = ref<InstanceType<typeof SetDock> | null>(null);
 // A new workout starts with the dock hidden; one ended or discarded takes it away.
 watch(() => current.value?.id ?? null, (id, before) => { if (id !== before) hideDock(); });
-// The set it was on gone (deleted, swapped out): it goes to the set to do, or hides.
-watch(() => !!setDock.key && !dockSet.value && !!current.value && !reviewing.value, (lost) => { if (lost) toNow(); });
-// It follows the workout: after the set it was on is logged, the next one (the next exercise's first, after an
-// exercise's last); after the workout's last set it hides.
-watch(nowKey, (next, before) => {
-  if (!setDock.key || `${setDock.key}:${setDock.index}` !== before) return;
-  if (!nowSet.value) hideDock();
-  else {
-    setDock.key = nowSet.value.key;
-    setDock.index = nowSet.value.index;
+// It stays on its set as the workout changes, and goes on with the workout once that is logged (lib/dockFollow.ts).
+const setOrder = computed(() => (current.value && !reviewing.value ? orderOf(current.value.exercises) : null));
+let docked: DockHold | null = null;
+watch([() => setDock.key, () => setDock.index, nowKey, setOrder] as const, ([key, index, , order]) => {
+  if (!key || !order) {
+    docked = null;
+    return;
   }
+  docked = followSet(docked, { key, index }, current.value!.exercises);
+  if (docked) dockTo(docked.key, docked.index);
+  else hideDock();
 });
 /** To the set to do, or hidden when there is none. */
 function toNow() {
@@ -551,7 +552,7 @@ function toNow() {
   else hideDock();
 }
 /**
- * A set logged from the dock. The set to do: the watcher above moves the dock on with the workout. Any other (an
+ * A set logged from the dock. The set to do: the dock goes on with the workout, above. Any other (an
  * exercise done out of order): on to that exercise's next set not done yet, else to the set to do, else it hides.
  */
 function dockLogged(wasNow: boolean) {
