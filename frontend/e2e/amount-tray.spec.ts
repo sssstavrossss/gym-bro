@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "./base";
-import { amountKeypad, amountShown, amountTape, fastAmounts, slideTo, typeOnKeypad, useTape } from "./amountTape";
+import { amountKeypad, amountShown, amountTape, fastAmounts, setAmount, slideTo, typeOnKeypad, useTape } from "./amountTape";
 import { unitWord } from "./amountUnit";
+import { beforeKeys, tapKeys } from "./dial";
 
 function headers(oid: string): Record<string, string> {
   return { "X-Test-Oid": oid, "X-Test-Name": "Test User", "Content-Type": "application/json" };
@@ -80,7 +81,7 @@ async function geometry(page: Page) {
   });
 }
 
-test("the amount tray stays at the bottom with the amount and its tape in it, and the name and card sit right above it", async ({ page }) => {
+test("the amount tray stays at the bottom with the amount and its keys in it, and the name and card sit right above it", async ({ page }) => {
   const name = "Fictional tray skyr";
   await setUp(page, name);
   await openFood(page, name);
@@ -88,10 +89,8 @@ test("the amount tray stays at the bottom with the amount and its tape in it, an
   const sheet = foodSheet(page);
   const tray = sheet.locator("[data-amount-tray]");
   await expect(amountShown(sheet)).toHaveText("100");
-  await useTape(sheet);
-  await expect(amountTape(sheet)).toHaveAttribute("aria-valuenow", "100");
-  // No size: half, one and two helpings, and + Serving.
-  await expect(fastAmounts(sheet).getByRole("button")).toHaveText(["50 g", "100 g", "200 g", "Serving"]);
+  // No size, and never logged: ×2 and ½ are keys, so only + Serving is over them.
+  await expect(fastAmounts(sheet).getByRole("button")).toHaveText(["Serving"]);
   await expect(tray.getByRole("button", { name: /^Add · \d+ kcal/ })).toBeVisible();
   // Always grams: the unit is a word, not a menu.
   await expect(unitWord(sheet)).toHaveCount(0);
@@ -113,7 +112,46 @@ test("the amount tray stays at the bottom with the amount and its tape in it, an
   expect(small.leadGap).toBeLessThanOrEqual(4);
 });
 
-test("an egg goes on a gram tape with its sizes as fast buttons, and a tap on the box opens nothing", async ({ page }) => {
+test("on a phone the amount is typed on the keys, doubled, halved and stepped, with nothing to switch", async ({ page }) => {
+  const name = "Fictional tray keys egg";
+  await setUp(page, name, { servingQuantity: 56, servingLabel: "stk" });
+  await openFood(page, name);
+
+  const sheet = foodSheet(page);
+  const amount = amountShown(sheet);
+  await expect(amountKeypad(sheet)).toHaveCount(0);
+  await expect(amountTape(sheet)).toHaveCount(0);
+  await expect(sheet.locator("[data-food-picker]")).toHaveCount(0);
+  await expect(amount).toHaveText("56");
+
+  await tapKeys(sheet, ["x2"]);
+  await expect(amount).toHaveText("112");
+  await expect(sheet.locator("[data-amount-size]")).toHaveText("≈ 2 stk");
+  // After a key that sets it, the next digit starts a new amount.
+  await tapKeys(sheet, "150");
+  await expect(amount).toHaveText("150");
+  await expect(sheet.getByRole("button", { name: /^Add · 150 kcal/ })).toBeVisible();
+  await tapKeys(sheet, ["half"]);
+  await expect(amount).toHaveText("75");
+  await tapKeys(sheet, "90.5");
+  await expect(amount).toHaveText("90.5");
+  await tapKeys(sheet, ["⌫", "⌫"]);
+  await expect(amount).toHaveText("90");
+  const step = Number(/^\+([\d.]+), more$/.exec((await sheet.locator('[data-key="+"]').getAttribute("aria-label")) ?? "")?.[1]);
+  expect(step).toBeGreaterThan(0);
+  await tapKeys(sheet, ["+", "+", "-"]);
+  await expect(amount).toHaveText(String(90 + step));
+  await fastAmounts(sheet).getByRole("button", { name: "1 stk 56 g" }).click();
+  await expect(amount).toHaveText("56");
+
+  // Keys are 44px tall with room for a thumb.
+  const key = (await sheet.locator('[data-key="5"]').boundingBox())!;
+  expect(key.height).toBeGreaterThanOrEqual(44);
+  expect(key.width).toBeGreaterThan(70);
+});
+
+test("before the keys, an egg goes on a gram tape with its sizes as fast buttons, and a tap on the box opens nothing", async ({ page }) => {
+  await beforeKeys(page);
   const name = "Fictional tray egg";
   await setUp(page, name, { servingQuantity: 56, servingLabel: "stk" });
   await openFood(page, name);
@@ -148,7 +186,8 @@ test("an egg goes on a gram tape with its sizes as fast buttons, and a tap on th
   await expect(page.locator("[data-session] button.frow").filter({ hasText: name })).toContainText("120 g");
 });
 
-test("on a phone the amount is typed on the keypad until the tape is picked, and the pick stays on the account", async ({ page }) => {
+test("before the keys, the amount is typed on the keypad until the tape is picked, and the pick stays on the account", async ({ page }) => {
+  await beforeKeys(page);
   const name = "Fictional tray keypad egg";
   await setUp(page, name, { servingQuantity: 56, servingLabel: "stk" });
   await openFood(page, name);
@@ -198,7 +237,7 @@ test("on a phone the amount is typed on the keypad until the tape is picked, and
   await expect(keypad).toHaveCount(0);
 });
 
-test("the first fast button is the amount logged last time", async ({ page }) => {
+test("the first button is the amount logged last time, then the amounts from before it", async ({ page }) => {
   const name = "Fictional tray kesam";
   await setUp(page, name);
   await openFood(page, name);
@@ -207,18 +246,20 @@ test("the first fast button is the amount logged last time", async ({ page }) =>
   const amount = amountShown(sheet);
   const fast = fastAmounts(sheet);
   await expect(fast.getByRole("button", { name: /last time/ })).toHaveCount(0);
-  await slideTo(sheet, 170);
-  await expect(amount).toHaveText("170");
-  await sheet.getByRole("button", { name: /^Add · 170 kcal/ }).click();
-  await expect(page.locator("[data-session] button.frow").filter({ hasText: name })).toContainText("170 g");
+  for (const grams of [230, 170]) {
+    await setAmount(sheet, grams);
+    await sheet.getByRole("button", { name: new RegExp(`^Add · ${grams} kcal`) }).click();
+    await expect(page.locator("[data-session] button.frow").filter({ hasText: `${grams} g` })).toContainText(name);
+    if (grams === 230) await openFood(page, name);
+  }
 
   // Opened again from Your foods, not Recent, it starts at the last amount too.
   await openFood(page, name);
   await expect(amount).toHaveText("170");
   const last = fast.getByRole("button").first();
   await expect(last).toHaveAccessibleName("170 g last time");
-  await fast.getByRole("button", { name: "100 g", exact: true }).click();
-  await expect(amount).toHaveText("100");
+  await fast.getByRole("button", { name: "230 g", exact: true }).click();
+  await expect(amount).toHaveText("230");
   await last.click();
   await expect(amount).toHaveText("170");
   await expect(sheet.getByRole("button", { name: /^Add · 170 kcal/ })).toBeVisible();
@@ -246,13 +287,14 @@ test("the first fast button is the amount logged last time", async ({ page }) =>
   const picked = fastAmounts(recipe);
   await expect(picked.getByRole("button").first()).toHaveAccessibleName("170 g last time");
   await expect(amountShown(recipe)).toHaveText("170");
-  await picked.getByRole("button", { name: "100 g", exact: true }).click();
+  await setAmount(recipe, 100);
   await picked.getByRole("button").first().click();
   await expect(amountShown(recipe)).toHaveText("170");
   await expect(recipe.getByRole("button", { name: /^Add to recipe · 170 kcal/ })).toBeVisible();
 });
 
-test("the tape's tick follows the food: a gram for oil, ten for chicken, half a serving with no weight", async ({ page }) => {
+test("before the keys, the tape's tick follows the food: a gram for oil, ten for chicken, half a serving with no weight", async ({ page }) => {
+  await beforeKeys(page);
   const oil = "Fictional tray olje";
   const chicken = "Fictional tray kylling";
   const bar = "Fictional tray bar";

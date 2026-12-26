@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { foodPickerOf, KEYPAD_ROWS, pressKey, typeInto } from "../src/lib/foodKeypad";
+import { amountAfter, KEYPAD_ROWS, pressKey, typeInto } from "../src/lib/foodKeypad";
 
 const grams = { maxInt: 5, decimals: 1 };
 const press = (keys: string[], start = "100", fresh = true, limits = grams) => {
@@ -13,12 +13,12 @@ const press = (keys: string[], start = "100", fresh = true, limits = grams) => {
 };
 
 describe("food keypad", () => {
-  it("is the keypad until the tape is picked", () => {
-    expect(foodPickerOf(null)).toBe("keypad");
-    expect(foodPickerOf(undefined)).toBe("keypad");
-    expect(foodPickerOf("keypad")).toBe("keypad");
-    expect(foodPickerOf("tape")).toBe("tape");
-    expect(foodPickerOf("pad")).toBe("keypad");
+  it("doubles, halves and steps an amount within what its unit takes", () => {
+    expect(amountAfter(85 / 2, grams.maxInt, grams.decimals)).toBe(42.5);
+    expect(amountAfter(0.5 / 2, 2, 2)).toBe(0.25);
+    expect(amountAfter(4 - 5, grams.maxInt, grams.decimals)).toBe(0);
+    expect(amountAfter(60000 * 2, grams.maxInt, grams.decimals)).toBeNull();
+    expect(amountAfter(60 * 2, 2, 2)).toBeNull();
   });
 
   it("lays its keys out like a phone's", () => {

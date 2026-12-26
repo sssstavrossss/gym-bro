@@ -5,14 +5,21 @@ import type { Corner } from "../lib/numberKeys";
 
 /**
  * The app's number keys (`lib/numberKeys.ts` has the rules): digits as on the food keypad, a point, ½ or 00 where the
- * number needs one, and a fourth column with one step up, one step down and a tall Next. `finish` is the last number's
- * word for it ("Done"). A press never takes the focus, so a keyboard's own keys go on working.
+ * number needs one, and a fourth column by where they are (`side`):
+ *   row     one step up, one step down and a tall Next, for numbers that go together; `finish` is the last one's word
+ *           for it ("Done")
+ *   food    ×2, ½ and one step up and down, for a food's amount
+ *   single  a tall + and a tall −, for one number on a screen with its own Save
+ * A press never takes the focus, so a keyboard's own keys go on working.
  */
-defineProps<{ corner: Corner; step: string; finish: string | null }>();
-const emit = defineEmits<{ key: [string]; step: [1 | -1]; next: [] }>();
+withDefaults(defineProps<{ corner: Corner; step: string; side?: "row" | "food" | "single"; finish?: string | null }>(), { side: "row", finish: null });
+const emit = defineEmits<{ key: [string]; step: [1 | -1]; times: [number]; next: [] }>();
 
 const DIGITS = ["1", "2", "3", "4", "5", "6", "7", "8", "9"];
 const CORNER_NAMES = { ".": "Point", "½": "½, a half", "00": "00, double zero" } as const;
+/** The rows + and − take in each fourth column. */
+const MORE = { row: "1", food: "3", single: "1 / span 2" } as const;
+const LESS = { row: "2", food: "4", single: "3 / span 2" } as const;
 const left = pickers().hand === "left";
 /** A digit's place: with the fourth column on the left, the digits move one to the right. */
 const column = (n: number) => (left ? n + 1 : n);
@@ -28,9 +35,13 @@ const column = (n: number) => (left ? n + 1 : n);
     <button type="button" class="key" :style="{ gridRow: 4, gridColumn: corner ? column(2) : `${column(1)} / span 2` }" data-key="0" @click="emit('key', '0')">0</button>
     <button type="button" class="key" :style="{ gridRow: 4, gridColumn: column(3) }" aria-label="Delete digit" data-key="⌫" @click="emit('key', '⌫')"><Icon name="back" :size="22" :sw="1.8" /></button>
 
-    <button type="button" class="key side" style="grid-row: 1" :aria-label="`+${step}, more`" data-key="+" @click="emit('step', 1)"><i>+</i>{{ step }}</button>
-    <button type="button" class="key side" style="grid-row: 2" :aria-label="`−${step}, less`" data-key="-" @click="emit('step', -1)"><i>−</i>{{ step }}</button>
-    <button type="button" class="key side next" :class="{ done: finish }" style="grid-row: 3 / span 2" data-key="next" @click="emit('next')">
+    <template v-if="side === 'food'">
+      <button type="button" class="key side" style="grid-row: 1" aria-label="×2, double it" data-key="x2" @click="emit('times', 2)">×2</button>
+      <button type="button" class="key side" style="grid-row: 2" aria-label="½, half of it" data-key="half" @click="emit('times', 0.5)">½</button>
+    </template>
+    <button type="button" class="key side" :style="{ gridRow: MORE[side] }" :aria-label="`+${step}, more`" data-key="+" @click="emit('step', 1)"><i>+</i>{{ step }}</button>
+    <button type="button" class="key side" :style="{ gridRow: LESS[side] }" :aria-label="`−${step}, less`" data-key="-" @click="emit('step', -1)"><i>−</i>{{ step }}</button>
+    <button v-if="side === 'row'" type="button" class="key side next" :class="{ done: finish }" style="grid-row: 3 / span 2" data-key="next" @click="emit('next')">
       <template v-if="finish"><Icon name="check" :size="16" :sw="3" />{{ finish }}</template>
       <template v-else>Next<Icon name="right" :size="16" /></template>
     </button>

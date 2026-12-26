@@ -1,6 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type APIRequestContext, type Page } from "./base";
-import { amountShown, fastAmounts, slideTo } from "./amountTape";
+import { amountShown, fastAmounts, setAmount } from "./amountTape";
 import { unitWord } from "./amountUnit";
 
 function headers(oid: string): Record<string, string> {
@@ -114,7 +114,7 @@ test.describe("touch tape", () => {
     await expect(amount).toHaveText("100");
     await amount.click();
     await expect(page.locator("[data-dial], [data-number-popup]")).toHaveCount(0);
-    await slideTo(sheet(page), 250);
+    await setAmount(sheet(page), 250);
     await expect(amount).toHaveText("250");
     await expect(sheet(page).getByRole("button", { name: /Add · 125 kcal/ })).toBeVisible();
   });

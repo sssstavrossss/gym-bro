@@ -1,8 +1,16 @@
 import { expect, type Locator } from "@playwright/test";
+import { tapKeys } from "./dial";
 
-// The food amount screen's tape and keypad (README, *The amount screen*): on a phone the amount is typed on the keypad
-// (until the tape is picked) or set by sliding the tape, or by a fast button under it. Not a spec: the specs that set
-// an amount import it.
+// A food's amount (README, *The amount screen*): on a phone it is typed on the number keys, or picked by a button over
+// them; with a keyboard there is a field with the tape under it. A tab with the pickers before the keys (`beforeKeys` in
+// dial.ts) has the keypad and the tape. Not a spec: the specs that set an amount import it.
+
+/** Sets the amount the way the screen does: on the number keys, or by sliding the tape. */
+export async function setAmount(screen: Locator, value: number): Promise<void> {
+  if ((await screen.locator("[data-number-keys]").count()) === 0) return slideTo(screen, value);
+  await tapKeys(screen, String(value));
+  await expect(amountShown(screen)).toHaveText(String(value));
+}
 
 /** The tape, a slider named "Amount tape, g" (or ml, oz, or the size word for a food with no weight). */
 export function amountTape(screen: Locator): Locator {
@@ -14,12 +22,12 @@ export function amountShown(screen: Locator): Locator {
   return screen.locator("[data-amount-box] [data-amount-pick]");
 }
 
-/** The fast buttons under the tape. */
+/** The fast buttons, over the keys or under the tape. */
 export function fastAmounts(screen: Locator): Locator {
   return screen.locator("[data-amount-tray]").getByRole("group", { name: "Quick amounts" });
 }
 
-/** The keypad, shown on a phone until the tape is picked. */
+/** The keypad from before the keys. */
 export function amountKeypad(screen: Locator): Locator {
   return screen.locator("[data-amount-keypad]");
 }
@@ -30,7 +38,7 @@ export async function typeOnKeypad(screen: Locator, text: string): Promise<void>
 }
 
 /**
- * Picks the tape on a phone, where the keypad is the default. It's saved on the account, so the next amount screens open
+ * Picks the tape on a phone from before the keys, where the keypad is the default. It's saved on the account, so the next amount screens open
  * on the tape too. With a keyboard there is no switch: the tape is always under the field.
  */
 export async function useTape(screen: Locator): Promise<void> {

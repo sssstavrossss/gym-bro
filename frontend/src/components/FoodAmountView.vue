@@ -5,11 +5,14 @@ import AmountTape from "./AmountTape.vue";
 import Icon from "./Icon.vue";
 import Keypad from "./Keypad.vue";
 import NumberField from "./NumberField.vue";
+import NumberKeys from "./NumberKeys.vue";
 import NutrientCard from "./NutrientCard.vue";
 import { primeKeyboard } from "../lib/focusField";
 import { helpingGrams, parseAmount, unitsForFood } from "../lib/foodAmount";
-import { FOOD_TAPE, fastAmounts, sizesFirst, snapTo, tapeMarks, tapeScale, typicalGrams, type TapeSize } from "../lib/foodTape";
+import { FOOD_TAPE, fastAmounts, keyAmounts, sizesFirst, snapTo, tapeMarks, tapeScale, typicalGrams, type TapeSize } from "../lib/foodTape";
 import { isConverted, toShown, unitName } from "../lib/foodUnits";
+import { stepKeyText } from "../lib/numberKeys";
+import { pickers } from "../lib/pickers";
 import { keyboardEntry } from "../lib/viewport";
 import { chooseFoodPicker, foodPicker } from "../state/foodPicker";
 import { foodUnit } from "../state/units";
@@ -18,12 +21,13 @@ import type { MacroAmounts, MacroGoal } from "../lib/macros";
 import type { FoodAmount } from "../lib/useFoodAmount";
 
 /**
- * A food's amount screen: its name, the amount in grams (or ml) on the keypad or a tape with fast buttons under it,
- * the serving form, and the nutrient card for that amount. On a touch screen a switch in the amount box picks the
- * keypad or the tape, saved on the account (the keypad until switched); with a keyboard the box is a field over the tape. The food sheet logs from it and the recipe sheet adds an ingredient
- * from it. A piece or serving is a mark on the tape and a fast button that sets its weight; the amount is saved in
- * grams. A food with no weight at all counts servings on the same tape. State lives in `useFoodAmount`, the tape's
- * rules in `lib/foodTape.ts`; the layout is `AmountScreen`.
+ * A food's amount screen: its name, the amount in grams (or ml) with what picks it and fast buttons under it, the
+ * serving form, and the nutrient card for that amount. On a touch screen the picker is the number keys, the keypad or
+ * the tape: `food` in `lib/pickers.ts` says which are offered, and with more than one a switch in the amount box picks,
+ * saved on the account. With a keyboard the box is a field over the tape. The food sheet logs from it and the recipe
+ * sheet adds an ingredient from it. A piece or serving is a mark on the tape and a fast button that sets its weight;
+ * the amount is saved in grams. A food with no weight at all counts servings the same way. State lives in
+ * `useFoodAmount`, the tape's rules in `lib/foodTape.ts`; the layout is `AmountScreen`.
  */
 const props = withDefaults(defineProps<{
   amount: FoodAmount;
@@ -83,10 +87,8 @@ const helping = computed(() => {
   return own ?? shownOf(usualGrams.value ?? FOOD_TAPE.fallback);
 });
 const scale = computed(() => tapeScale(helping.value, a.isCount ? "count" : isConverted(a.unit, setting.value) ? "oz" : "metric"));
-/** Last time, in the shown unit and its own words ("2 stk"). */
-const last = computed(() => {
-  const logged = a.lastAmount;
-  if (!logged) return null;
+/** An amount logged before, in the shown unit and its own words ("2 stk"). Null when it can't be told in this unit. */
+function loggedShown(logged: { amount: string; unit: string }) {
   const amount = parseAmount(logged.amount);
   if (isWeight(logged.unit) || logged.unit === a.unit) {
     if (a.isCount !== !isWeight(logged.unit)) return null;
@@ -96,30 +98,33 @@ const last = computed(() => {
   const choice = a.units.find((item) => item.unit === logged.unit);
   if (!choice?.gramsEach || a.isCount) return null;
   return { value: Math.round(shownOf(amount * choice.gramsEach) * 10) / 10, label: `${amount} ${unitName(choice, amount, setting.value)}` };
-});
+}
+const last = computed(() => (a.lastAmount ? loggedShown(a.lastAmount) : null));
 const marks = computed(() => tapeMarks(scale.value, sizes.value[0] ?? null, sizes.value.length || a.isCount ? null : usualGrams.value != null ? shownOf(usualGrams.value) : null, last.value?.value ?? null));
 const fast = computed(() => fastAmounts({ sizes: sizes.value, last: last.value, helping: helping.value, tick: scale.value.tick, unitWord: a.unitWord, counting: a.isCount }));
+const offered = computed(() => (picker.value === "keys" ? keyAmounts(fast.value, a.earlierAmounts.map(loggedShown).filter((row) => row != null)) : fast.value));
 const chips = computed<AmountChip[]>(() => [
-  ...fast.value.map((item) => ({ id: item.id, label: item.label, detail: item.detail, on: Math.abs(item.value - value.value) < 1e-6 })),
+  ...offered.value.map((item) => ({ id: item.id, label: item.label, detail: item.detail, on: Math.abs(item.value - value.value) < 1e-6 })),
   ...(a.canAddServing ? [{ id: "serving", label: a.servingOpen ? "Close" : "Serving", icon: a.servingOpen ? "x" : "plus" }] : []),
 ]);
 const tapeText = (shown: number) => `${shown} ${a.unitWord}`;
 const tapeFormat = (shown: number) => (a.isCount ? String(shown) : String(Math.round(shown * 10) / 10));
 
-/** The keypad on a touch screen once it's picked; with a keyboard the box is the field. */
-const keypad = computed(() => !keyboardEntry.value && foodPicker.value === "keypad");
-const PICKERS = [{ id: "keypad", label: "Keypad" }, { id: "tape", label: "Tape" }] as const;
+/** What picks the amount under the box; with a keyboard the box is a field, over the tape. */
+const picker = computed(() => (keyboardEntry.value ? "tape" : foodPicker.value));
+const SWITCH = { keys: { label: "Keys", icon: "keypad" }, keypad: { label: "Keypad", icon: "keypad" }, tape: { label: "Tape", icon: "tape" } } as const;
+const switchable = computed(() => (!keyboardEntry.value && pickers().food.offer.length > 1 ? pickers().food.offer : []));
 
 function setChip(id: string) {
   if (id === "serving") {
     toggleServing();
     return;
   }
-  const item = fast.value.find((row) => row.id === id);
+  const item = offered.value.find((row) => row.id === id);
   if (!item) return;
   a.setAmount(item.value);
-  // On the keypad the next press starts a new amount, as when the screen opened.
-  if (keypad.value) a.fresh = true;
+  // On keys the next press starts a new amount, as when the screen opened.
+  if (picker.value !== "tape") a.fresh = true;
 }
 function setFromTape(shown: number) {
   a.setAmount(snapTo(shown, scale.value.tick));
@@ -152,15 +157,19 @@ function editServing(row: OwnServing) {
     @chip="setChip"
   >
     <template #box-end>
-      <div v-if="!keyboardEntry" class="pswitch inbox" role="radiogroup" aria-label="Pick the amount with" @click.stop>
+      <div v-if="switchable.length" class="pswitch inbox" role="radiogroup" aria-label="Pick the amount with" @click.stop>
         <button
-          v-for="each in PICKERS" :key="each.id" type="button" role="radio" class="psb" :class="{ on: foodPicker === each.id }" :aria-checked="foodPicker === each.id"
-          :aria-label="each.label" :data-food-picker="each.id" @click="chooseFoodPicker(each.id)"
-        ><Icon :name="each.id" :size="16" /></button>
+          v-for="each in switchable" :key="each" type="button" role="radio" class="psb" :class="{ on: picker === each }" :aria-checked="picker === each"
+          :aria-label="SWITCH[each].label" :data-food-picker="each" @click="chooseFoodPicker(each)"
+        ><Icon :name="SWITCH[each].icon" :size="16" /></button>
       </div>
     </template>
     <template #tape>
-      <Keypad v-if="keypad" @key="a.key" />
+      <NumberKeys
+        v-if="picker === 'keys'" corner="." side="food" :step="stepKeyText({ format: 'num', step: scale.tick })"
+        @key="a.key" @step="(by) => a.moveTo(value + by * scale.tick)" @times="(by) => a.moveTo(value * by)"
+      />
+      <Keypad v-else-if="picker === 'keypad'" @key="a.key" />
       <AmountTape
         v-else
         :key="`${a.food?.id ?? a.entry?.id}-${a.unit}`" :model-value="value" :scale="scale" :marks="marks" :label="`Amount tape, ${a.fieldUnit}`"

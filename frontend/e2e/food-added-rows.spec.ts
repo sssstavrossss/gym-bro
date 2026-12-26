@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "./base";
+import { setAmount } from "./amountTape";
 
 function headers(oid: string): Record<string, string> {
   return { "X-Test-Oid": oid, "X-Test-Name": "Test User", "Content-Type": "application/json" };
@@ -92,7 +93,7 @@ test("tapping an added row edits it, and Save comes back to the search with the 
 
   await addedRow(page, "Fictional added oats").click();
   await expect(foodSheet(page).getByRole("button", { name: /^Save · .*kcal/ })).toBeVisible();
-  await foodSheet(page).getByRole("button", { name: "200 g" }).click();
+  await setAmount(foodSheet(page), 200);
   await foodSheet(page).getByRole("button", { name: /^Save · 760 kcal/ }).click();
 
   await expect(foodSheet(page).getByRole("heading", { name: "Add food" })).toBeVisible();

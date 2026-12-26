@@ -35,7 +35,7 @@ import {
   typingLimits,
   type ShownAmount,
 } from "./foodUnits";
-import { pressKey } from "./foodKeypad";
+import { amountAfter, pressKey } from "./foodKeypad";
 import { int } from "./format";
 import type { MacroAmounts } from "./macros";
 import { foodSource, scaleMap, valuesOf, type NutrientMap, type NutrientSource } from "./nutrients";
@@ -56,8 +56,8 @@ export interface FoodAmountOptions {
   saveError: Ref<boolean>;
   /** A serving was saved or removed: lists that hold this food can update their copy. */
   onServings?: (foodId: string, servings: OwnServing[]) => void;
-  /** The amount this person last logged of a food, for the "last time" chip. */
-  lastLogged?: (foodId: string) => { amount: number; unit: string } | null;
+  /** The amount this person last logged of a food, and the ones before it, for the chips. */
+  lastLogged?: (foodId: string) => { amount: number; unit: string; earlier?: { amount: number; unit: string }[] } | null;
 }
 
 /**
@@ -113,6 +113,12 @@ export function useFoodAmount(options: FoodAmountOptions) {
     const shown = food.value;
     const logged = shown && !entry.value ? options.lastLogged?.(shown.id) : null;
     return shown && logged ? lastAmountFor(shown, logged.amount, logged.unit) : null;
+  });
+  /** The other amounts logged of it, newest first, under the same rule. */
+  const earlierAmounts = computed(() => {
+    const shown = food.value;
+    if (!shown || entry.value) return [];
+    return (options.lastLogged?.(shown.id)?.earlier ?? []).map((logged) => lastAmountFor(shown, logged.amount, logged.unit)).filter((logged) => logged != null);
   });
   /**
    * Beside the amount, what it comes to: a count's total weight ("= 112 g"), the grams saved for ounces
@@ -263,6 +269,18 @@ export function useFoodAmount(options: FoodAmountOptions) {
     amountText.value = pressKey(amountText.value, pressed, fresh.value, maxInt, decimals);
     fresh.value = false;
     formError.value = "";
+  }
+
+  /** ×2, ½, + and − on the number keys: the amount moves to `next` and the next press starts a new one. */
+  function moveTo(next: number) {
+    const { maxInt, decimals } = limits();
+    const moved = amountAfter(next, maxInt, decimals);
+    if (moved == null) {
+      navigator.vibrate?.(20);
+      return;
+    }
+    setAmount(moved);
+    fresh.value = true;
   }
 
   /** For the number keys (or the wheel) as the number changes: what an amount in the shown unit adds. "248 kcal · 31 g protein", "= 113 g" in ounces. */
@@ -420,6 +438,7 @@ export function useFoodAmount(options: FoodAmountOptions) {
     metricLine,
     fieldUnit,
     lastAmount,
+    earlierAmounts,
     sizeLine,
     servingWord,
     size,
@@ -433,6 +452,7 @@ export function useFoodAmount(options: FoodAmountOptions) {
     setUnit,
     setAmount,
     key,
+    moveTo,
     liveLine,
     input,
     canAddServing,

@@ -49,9 +49,9 @@ async function quickAdd(page: Page, name: string, kcal: number) {
   await sheet.getByRole("searchbox", { name: "Search foods" }).blur();
   await sheet.getByRole("radio", { name: "Quick add" }).click();
   await sheet.getByRole("textbox", { name: "Name (optional)", exact: true }).fill(name);
-  // On a phone each number is picked on the keys.
+  // On a phone each number is typed on the keys.
   for (const [field, value] of [["Calories", kcal], ["Protein", 20], ["Fat", 10], ["Carbs", 40]] as const) {
-    await pick(page, sheet.getByRole("button", { name: field, exact: true }), value);
+    await pick(page, sheet.getByRole("button", { name: field }), value);
   }
 }
 

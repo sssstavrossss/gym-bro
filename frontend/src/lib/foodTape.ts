@@ -44,6 +44,9 @@ export const FOOD_TAPE = {
   fallback: 100,
 } as const;
 
+/** On the number keys the buttons are this many of the tape's, then this many amounts the food was logged at before. */
+export const FOOD_KEYS = { fast: 2, earlier: 3 } as const;
+
 export interface TapeScale {
   /** One tick, in the shown unit. */
   tick: number;
@@ -167,6 +170,19 @@ export function fastAmounts(options: {
   if (!last) return out;
   const lead: FastAmount = { id: "last", label: last.label, detail: "last time", value: last.value };
   return [lead, ...out.filter((item) => Math.abs(item.value - last.value) > 1e-6)];
+}
+
+/**
+ * The buttons over the number keys: ×2 and ½ are keys there, so the shares of a helping make room for the amounts this
+ * food was logged at before. An amount already on a button isn't offered twice.
+ */
+export function keyAmounts(fast: readonly FastAmount[], earlier: readonly { value: number; label: string }[]): FastAmount[] {
+  const out = fast.filter((item) => !item.id.startsWith("share:")).slice(0, FOOD_KEYS.fast);
+  const most = out.length + FOOD_KEYS.earlier;
+  for (const { value, label } of earlier) {
+    if (out.length < most && !out.some((item) => Math.abs(item.value - value) < 1e-6)) out.push({ id: `earlier:${label}`, label, detail: "", value });
+  }
+  return out;
 }
 
 /** A size's weight to a whole gram or ml, or a tenth of an ounce. */

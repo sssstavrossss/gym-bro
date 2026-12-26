@@ -1,9 +1,9 @@
-// How a food's amount is picked on a touch screen (README, *The amount screen*): the keypad (digits, "." and ⌫) or the
-// tape. The keys' rules are here; components/Keypad.vue draws the keys and FoodAmountView switches between the two.
+// How a food's amount is picked on a touch screen (README, *The amount screen*): the number keys, the plain keypad
+// (digits, "." and ⌫) or the tape; lib/pickers.ts says which of them are offered. The keys' rules are here;
+// components/NumberKeys.vue and components/Keypad.vue draw the keys and FoodAmountView shows the one in use.
 
-export type FoodPicker = "keypad" | "tape";
-/** Never switched (or an older server): the keypad. */
-export const foodPickerOf = (value: unknown): FoodPicker => (value === "tape" ? "tape" : "keypad");
+export const FOOD_PICKERS = ["keys", "keypad", "tape"] as const;
+export type FoodPicker = (typeof FOOD_PICKERS)[number];
 
 /** The keypad's rows, as on a phone's: 1 2 3 at the top, then ".", 0 and ⌫. */
 export const KEYPAD_ROWS = [["1", "2", "3"], ["4", "5", "6"], ["7", "8", "9"], [".", "0", "⌫"]] as const;
@@ -29,4 +29,13 @@ export function pressKey(current: string, key: string, fresh: boolean, maxInt: n
     return key;
   }
   return typeInto(current, key, maxInt, decimals) || "0";
+}
+
+/**
+ * An amount after ×2, ½, + or −: never under 0, with the decimals its unit is typed in. Null when it has more digits
+ * than the unit takes, as a press that has no room does nothing.
+ */
+export function amountAfter(value: number, maxInt: number, decimals: number): number | null {
+  const rounded = Math.max(0, Math.round(value * 10 ** decimals) / 10 ** decimals);
+  return rounded < 10 ** maxInt ? rounded : null;
 }

@@ -1,5 +1,5 @@
 import { expect, settled, test, type APIRequestContext, type Page } from "./base";
-import { slideTo } from "./amountTape";
+import { setAmount } from "./amountTape";
 import { pick } from "./dial";
 
 // The macros card on the recipe screens, and the one cog that picks its pages everywhere.
@@ -146,7 +146,7 @@ test("the cog on Add food's amount screen keeps the food open", async ({ page })
   const food = page.getByRole("dialog", { name: "Add food" });
   await food.getByRole("searchbox", { name: "Search foods" }).fill("Fictional card chicken");
   await food.getByRole("button", { name: /Fictional card chicken/ }).first().click();
-  await slideTo(food, 250);
+  await setAmount(food, 250);
   const cog = food.locator(".preview").getByRole("button", { name: "Choose macros card pages" });
   await cog.focus();
   await page.keyboard.press("Enter");

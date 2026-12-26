@@ -18,6 +18,11 @@ export async function expectAccessible(page: Page, part: string): Promise<void> 
   expect(violations.map((slip) => `${slip.id}: ${slip.nodes.map((node) => node.html.slice(0, 200)).join(" ;; ")}`)).toEqual([]);
 }
 
+/** Taps the number keys in `scope`, one by one: "824", or names for the others (["6", "4", "0", "next"]). */
+export async function tapKeys(scope: Page | Locator, keys: string | readonly string[]): Promise<void> {
+  for (const key of keys) await scope.locator(`[data-number-keys] [data-key="${key}"]`).click();
+}
+
 /** Picks `value` for the button `target` (a set's kg, reps, time…), typed as a keyboard would: "62.5", or "130" for 1:30. */
 export async function pick(page: Page, target: Locator, value: number | string): Promise<void> {
   const cell = await target.getAttribute("data-cell");
@@ -29,6 +34,11 @@ export async function pick(page: Page, target: Locator, value: number | string):
   }
   await target.click();
   const typed = String(value);
+  // One of a row that stays on its screen with its keys (Quick add's four numbers).
+  if ((await target.getAttribute("data-cell-num")) !== null) {
+    await tapKeys(target.locator("xpath=ancestor::*[@data-number-tray][1]"), typed);
+    return;
+  }
   const keys = page.locator("[data-number-popup]");
   const dial = page.locator("[data-dial]");
   await expect(keys.locator("[data-cell-num]:focus").or(dial.locator("[data-dial-track]:focus"))).toHaveCount(1);

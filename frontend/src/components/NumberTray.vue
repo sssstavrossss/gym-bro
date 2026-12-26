@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, ref, watch } from "vue";
+import { computed, nextTick, ref, watch } from "vue";
 import Icon from "./Icon.vue";
 import NumberKeys from "./NumberKeys.vue";
 import type { NumberTrayState } from "../lib/useNumberTray";
@@ -16,6 +16,8 @@ const props = defineProps<{
   lineIcon?: string;
   /** A number worth offering beside the line ("Usual 1:45"). */
   tip?: { label: string; value: number };
+  /** For numbers that stay on their screen, with its own Save: Next goes round from the last to the first, and there is no Done. */
+  round?: boolean;
 }>();
 const emit = defineEmits<{ done: [] }>();
 
@@ -30,10 +32,16 @@ watch(() => props.tray.at, () => void nextTick(focusActive));
 /** The number for a screen reader as it changes under the keys. Moving along the row says nothing: the focus reads that one. */
 const said = ref("");
 watch([() => props.tray.at, () => `${props.tray.text(props.tray.active)} ${props.tray.active.unit}`], ([at, text], [was]) => (said.value = at === was ? text : ""));
+/** A tap on the number the keys are on already gives it the focus too: Safari never focuses a button by itself. */
+function select(index: number) {
+  props.tray.select(index);
+  focusActive();
+}
 defineExpose({ focusActive });
 
+const finish = computed(() => (props.tray.last && !props.round ? "Done" : null));
 function next() {
-  if (props.tray.last) emit("done");
+  if (finish.value) emit("done");
   else props.tray.go(1);
 }
 </script>
@@ -44,7 +52,7 @@ function next() {
     <div ref="cells" class="cells">
       <button
         v-for="(num, index) in tray.nums" :key="num.key" type="button" class="cell" :class="{ on: index === tray.at, ghost: num.value == null }" :aria-pressed="index === tray.at"
-        :aria-label="`${num.name}, ${tray.text(num)} ${num.unit}${num.value == null ? ', not set' : ''}`" :data-cell-num="num.key" @click="tray.select(index)"
+        :aria-label="`${num.name}, ${tray.text(num)} ${num.unit}${num.value == null ? ', not set' : ''}`" :data-cell-num="num.key" @click="select(index)"
       >
         <span v-if="tray.nums.length > 1" class="t-capm c2 name">{{ num.name }}</span>{{ " " }}
         <span class="value"><span class="figure">{{ tray.text(num) }}</span>{{ " " }}<span v-if="num.unit" class="t-capn c2 unit">{{ num.unit }}</span></span>
@@ -54,7 +62,7 @@ function next() {
       <span class="t-capn c2 grow line" aria-live="polite" data-tray-line><Icon v-if="lineIcon && line" :name="lineIcon" :size="12" />{{ line }}</span>
       <button v-if="tip" type="button" class="chip t-label" data-tray-tip @click="tray.put(tip.value)">{{ tip.label }}</button>
     </div>
-    <NumberKeys :corner="tray.corner" :step="tray.stepText" :finish="tray.last ? 'Done' : null" @key="tray.press" @step="tray.step" @next="next" />
+    <NumberKeys :corner="tray.corner" :step="tray.stepText" :finish="finish" @key="tray.press" @step="tray.step" @next="next" />
   </div>
 </template>
 
