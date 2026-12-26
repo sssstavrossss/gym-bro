@@ -34,6 +34,8 @@ export async function typeOnKeypad(screen: Locator, text: string): Promise<void>
  * on the tape too. With a keyboard there is no switch: the tape is always under the field.
  */
 export async function useTape(screen: Locator): Promise<void> {
+  // The amount screen is up before its pickers are counted: a slow page would look like one with no switch.
+  await expect(screen.locator("[data-amount-box]")).toBeVisible();
   const tape = screen.locator('[data-food-picker="tape"]');
   if ((await tape.count()) > 0 && (await tape.getAttribute("aria-checked")) !== "true") await tape.click();
   await expect(amountTape(screen)).toBeVisible();
