@@ -19,7 +19,7 @@ public sealed class FoodPickerTests(ApiFactory factory)
         using var client = factory.AsUser(user);
         await TestData.PutWeighIn(client, "2026-12-08", """{"kg":80,"timeZone":"UTC"}""");
         var saved = await TestData.PutProfile(client, TestData.Profile());
-        // Never switched: nothing saved, and the app shows the keypad.
+        // Never switched: nothing saved, and the app shows its own choice.
         Assert.Null(Picker(saved.GetProperty("profile")));
 
         var tape = await client.PutAsJsonAsync("/api/profile/settings", new { foodPicker = "tape" });
@@ -27,6 +27,10 @@ public sealed class FoodPickerTests(ApiFactory factory)
         Assert.Equal("tape", Picker(await tape.Content.ReadFromJsonAsync<JsonElement>()));
         var state = await client.GetFromJsonAsync<JsonElement>("/api/profile");
         Assert.Equal("tape", Picker(state.GetProperty("profile")));
+
+        var keys = await client.PutAsJsonAsync("/api/profile/settings", new { foodPicker = "keys" });
+        Assert.Equal("keys", Picker(await keys.Content.ReadFromJsonAsync<JsonElement>()));
+        await client.PutAsJsonAsync("/api/profile/settings", new { foodPicker = "tape" });
 
         // Another setting leaves it as it was.
         await client.PutAsJsonAsync("/api/profile/settings", new { sodiumLimit = "lower" });

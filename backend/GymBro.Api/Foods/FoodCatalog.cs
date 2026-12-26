@@ -309,6 +309,40 @@ public static class FoodCatalog
         return await db.Database.SqlQuery<Guid>(sql).ToListAsync(cancellationToken);
     }
 
+    /// <summary>How many of a food's other amounts come with a recent food. The app decides how many of them it shows.</summary>
+    public const int EarlierLimit = 6;
+
+    /// <summary>
+    /// The other amounts this person logged of these foods, newest first: each amount once, without <paramref name="last"/>,
+    /// the food's latest. Another person's rows and deleted entries are left out, as in the recents themselves.
+    /// </summary>
+    public static async Task<Dictionary<Guid, List<EarlierAmount>>> EarlierAmountsAsync(
+        AppDbContext db,
+        string userId,
+        IReadOnlyCollection<LogEntry> last,
+        CancellationToken cancellationToken)
+    {
+        var foodIds = last.Where(entry => entry.FoodId is not null).Select(entry => entry.FoodId!.Value).ToArray();
+        var lastIds = last.Select(entry => entry.Id).ToArray();
+        FormattableString sql = $"""
+            SELECT ranked.food_id AS "FoodId", ranked.amount AS "Amount", ranked.unit AS "Unit"
+            FROM (
+                SELECT le.food_id, le.amount, le.unit,
+                       row_number() OVER (PARTITION BY le.food_id ORDER BY max(le.logged_at) DESC, le.amount) AS place
+                FROM log_entries AS le
+                WHERE le.user_id = {userId}
+                  AND le.deleted_at IS NULL
+                  AND le.food_id = ANY({foodIds})
+                GROUP BY le.food_id, le.amount, le.unit
+                HAVING NOT bool_or(le.id = ANY({lastIds}))
+            ) AS ranked
+            WHERE ranked.place <= {EarlierLimit}
+            ORDER BY ranked.food_id, ranked.place
+            """;
+        var rows = await db.Database.SqlQuery<EarlierAmount>(sql).ToListAsync(cancellationToken);
+        return rows.GroupBy(row => row.FoodId).ToDictionary(group => group.Key, group => group.ToList());
+    }
+
     /// <summary>Private custom foods for one person. Retired rows stay out of the list; their log entries do not.</summary>
     public const int MineLimit = 500;
 
@@ -447,4 +481,14 @@ public static class FoodCatalog
         var trimmed = value.Trim();
         return trimmed.Length <= max ? trimmed : trimmed[..max];
     }
+}
+
+/// <summary>An amount logged of a food before its latest one; see <see cref="FoodCatalog.EarlierAmountsAsync"/>.</summary>
+public sealed class EarlierAmount
+{
+    public Guid FoodId { get; set; }
+
+    public decimal Amount { get; set; }
+
+    public string Unit { get; set; } = "";
 }
