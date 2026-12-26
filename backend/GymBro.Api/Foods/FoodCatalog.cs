@@ -278,7 +278,7 @@ public static class FoodCatalog
         public int Tier { get; set; }
     }
 
-    /// <summary>How many distinct foods the food sheet lists under Recent. Matches the prototype.</summary>
+    /// <summary>How many distinct foods the food sheet lists under Recent. Matches the prototype, and the app's <c>RECENT_FOODS</c>.</summary>
     public const int RecentLimit = 8;
 
     /// <summary>

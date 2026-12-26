@@ -76,6 +76,8 @@ export function useFoodAmount(options: FoodAmountOptions) {
   const unit = ref<UnitChoice["unit"]>("g");
   /** The next key replaces the amount instead of adding to it. */
   const fresh = ref(true);
+  /** The amount is the one the food started at, and nobody has changed it. */
+  let untouched = false;
   /** The stored amount the field was filled from, so an untouched field saves it exactly. */
   const origin = ref<ShownAmount | null>(null);
 
@@ -111,14 +113,14 @@ export function useFoodAmount(options: FoodAmountOptions) {
   /** The amount last logged of this food, when it still has that unit. Not while editing an entry. */
   const lastAmount = computed(() => {
     const shown = food.value;
-    const logged = shown && !entry.value ? options.lastLogged?.(shown.id) : null;
+    const logged = shown ? lastOf(shown) : null;
     return shown && logged ? lastAmountFor(shown, logged.amount, logged.unit) : null;
   });
   /** The other amounts logged of it, newest first, under the same rule. */
   const earlierAmounts = computed(() => {
     const shown = food.value;
-    if (!shown || entry.value) return [];
-    return (options.lastLogged?.(shown.id)?.earlier ?? []).map((logged) => lastAmountFor(shown, logged.amount, logged.unit)).filter((logged) => logged != null);
+    if (!shown) return [];
+    return (lastOf(shown)?.earlier ?? []).map((logged) => lastAmountFor(shown, logged.amount, logged.unit)).filter((logged) => logged != null);
   });
   /**
    * Beside the amount, what it comes to: a count's total weight ("= 112 g"), the grams saved for ounces
@@ -190,15 +192,31 @@ export function useFoodAmount(options: FoodAmountOptions) {
    * at its own default (`defaultAmount`: a serving, a portion or a piece before 100 g).
    */
   function show(next: FoodSearchRow, preset?: { amount: number; unit: string }) {
-    const last = preset ?? (entry.value ? null : options.lastLogged?.(next.id) ?? null);
+    startAt(next, preset ?? lastOf(next));
+    untouched = !preset;
+    resetServingForm();
+  }
+
+  const lastOf = (shown: FoodSearchRow) => (entry.value ? null : options.lastLogged?.(shown.id) ?? null);
+
+  function startAt(next: FoodSearchRow, last: { amount: number; unit: string } | null) {
     const start = last ? amountForRecent(next, last.amount, last.unit) : defaultAmount(next);
     // A food with no size starts at a usual helping for its kind, not 100 g (#265, `FOOD_TAPE.typical`).
     const usual = !last && !helpingGrams(next) && (start.unit === "g" || start.unit === "ml") && start.amount === "100" ? typicalGrams(next.name, next.nameEn) : null;
     food.value = next;
     placeWeighed(usual != null ? String(usual) : start.amount, start.unit);
     fresh.value = true;
-    resetServingForm();
   }
+
+  // The recent foods can come in after the food is on screen (#535).
+  watch(() => {
+    const last = food.value && lastOf(food.value);
+    return last ? `${last.amount} ${last.unit}` : null;
+  }, () => {
+    if (!untouched || !food.value || !lastAmount.value) return;
+    startAt(food.value, lastOf(food.value));
+    untouched = true;
+  });
 
   /** Fill the field from a stored amount in grams or a count; with Food set to oz it shows ounces. */
   function place(stored: string, next: string) {
@@ -206,6 +224,7 @@ export function useFoodAmount(options: FoodAmountOptions) {
     unit.value = next;
     amountText.value = field.text;
     origin.value = field;
+    untouched = false;
   }
 
   /**
@@ -242,6 +261,7 @@ export function useFoodAmount(options: FoodAmountOptions) {
     if (next.unit === unit.value) return;
     if ((unit.value === "g" || unit.value === "ml") && (next.unit === "g" || next.unit === "ml")) {
       unit.value = next.unit;
+      untouched = false;
       fresh.value = true;
       formError.value = "";
       return;
@@ -255,6 +275,7 @@ export function useFoodAmount(options: FoodAmountOptions) {
 
   function setAmount(value: number) {
     amountText.value = String(value);
+    untouched = false;
     fresh.value = false;
     formError.value = "";
   }
@@ -267,6 +288,7 @@ export function useFoodAmount(options: FoodAmountOptions) {
   function key(pressed: string) {
     const { maxInt, decimals } = limits();
     amountText.value = pressKey(amountText.value, pressed, fresh.value, maxInt, decimals);
+    untouched = false;
     fresh.value = false;
     formError.value = "";
   }
@@ -299,6 +321,7 @@ export function useFoodAmount(options: FoodAmountOptions) {
     afterInsertion(field, (raw) => {
       let text = replace && !tookWholeSelection(field) ? nextQuickInput(amountText.value, raw, true, 8) : raw;
       fresh.value = false;
+      untouched = false;
       text = text.replace(",", ".").replace(/[^0-9.]/g, "");
       const { maxInt, decimals } = limits();
       const [whole, fraction] = text.split(".");

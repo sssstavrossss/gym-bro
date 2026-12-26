@@ -8,7 +8,7 @@ import {
   type CatalogFood,
 } from "./foodAmount";
 import type { RecentFood } from "../api";
-import type { LogEntry } from "../state/log";
+import type { HeldEntry, LogEntry } from "../state/log";
 import { byTime } from "./dayLog";
 import { int } from "./format";
 import { foodAmountLabel, type FoodUnit } from "./foodUnits";
@@ -119,15 +119,21 @@ export interface LoggedAmounts {
   earlier: { amount: number; unit: string }[];
 }
 
+/** The most foods the server's recents hold (`FoodCatalog.RecentLimit`). With fewer, every food logged is in them. */
+export const RECENT_FOODS = 8;
+
+const loggedAt = (row: LogEntry) => `${row.localDate}T${row.time}`;
+
 /**
- * From the server's recents (newest first) and the log rows on this phone (`heldEntries`). A log is on the phone before
- * the recents have it, and made offline it stays only there until it's sent (#527). A food the recents leave out was
- * logged before the oldest of them, so an older row, as when a day long past is open, may not be its last.
+ * From the server's recents (newest first; null while they're loading or failed) and the log rows on this phone
+ * (`heldEntries`). A log is on the phone before the recents have it, and made offline it stays only there until it's
+ * sent (#527).
  */
-export function lastLogged(foodId: string, recents: readonly RecentFood[], held: readonly LogEntry[]): LoggedAmounts | null {
-  const recent = recents.find((food) => food.id === foodId);
-  const since = (recent ?? recents.at(-1))?.loggedAt.slice(0, 16) ?? "";
-  const own = byTime(held.filter((row) => row.foodId === foodId && row.queued !== "failed" && `${row.localDate}T${row.time}` >= since))
+export function lastLogged(foodId: string, recents: readonly RecentFood[] | null, held: readonly HeldEntry[]): LoggedAmounts | null {
+  const recent = recents?.find((food) => food.id === foodId);
+  const rows = held.filter((row) => row.foodId === foodId && row.queued !== "failed");
+  // One later than a row that may be the last may be it too.
+  const own = byTime(rows.filter((row) => rows.some((each) => loggedAt(each) <= loggedAt(row) && mayBeLast(each, recent, recents))))
     .sort((a, b) => (a.localDate < b.localDate ? -1 : a.localDate > b.localDate ? 1 : 0))
     .reverse();
   const amounts: { amount: number; unit: string }[] = [];
@@ -136,6 +142,15 @@ export function lastLogged(foodId: string, recents: readonly RecentFood[], held:
   }
   const [last, ...earlier] = amounts;
   return last ? { ...last, earlier } : null;
+}
+
+/** Whether no later log of its food is missing here. An old row's may be, as when a day long past is open (#535). */
+function mayBeLast(row: HeldEntry, recent: RecentFood | undefined, recents: readonly RecentFood[] | null): boolean {
+  if (recent) return loggedAt(row) >= recent.loggedAt.slice(0, 16);
+  if (row.sure) return true;
+  if (!recents) return false;
+  // Left out of full recents, the food was logged before the oldest of them.
+  return recents.length < RECENT_FOODS || loggedAt(row) >= recents[recents.length - 1].loggedAt.slice(0, 16);
 }
 
 /** "180 g · 297 kcal · P56 F6 C0" (or "6.3 oz · …") for the amount a one-tap add will log. */
