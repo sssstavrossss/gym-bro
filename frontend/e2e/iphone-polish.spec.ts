@@ -61,13 +61,13 @@ test("home, progress, pads, search, and recalculate preview on an iPhone", async
   // Phones pick on the number keys, so the system keyboard stays down.
   await expect(weight.getByRole("textbox")).toHaveCount(0);
   const figure = weight.locator("[data-big-number]");
-  await expect(figure).toHaveText("83.6kg");
+  await expect(figure).toHaveText("83.6 kg");
   await expect(figure).toHaveClass(/ghost/);
   if (test.info().project.name === "chromium") {
     await weight.screenshot({ path: "/opt/cursor/artifacts/iphone38-weight-unfocused.png" });
   }
   await tapKeys(weight, "829");
-  await expect(figure).toHaveText("82.9kg");
+  await expect(figure).toHaveText("82.9 kg");
   await expect(weight.getByRole("button", { name: "Save 82.9 kg" })).toBeEnabled();
   await weight.getByRole("button", { name: "Close", exact: true }).click();
 

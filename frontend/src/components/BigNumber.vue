@@ -26,10 +26,10 @@ watch(() => `${props.tray.text(props.tray.active)} ${props.tray.active.unit}`, (
 <template>
   <span class="sr-only" aria-live="polite">{{ said }}</span>
   <button
-    type="button" class="big" :class="{ ghost: tray.active.value == null }" :aria-label="`${label}, ${tray.text(tray.active)}${tray.active.value == null ? ', not set, use it' : ''}`"
+    type="button" class="big" :class="{ ghost: tray.active.value == null }" :aria-label="`${label}, ${tray.text(tray.active)} ${tray.active.unit}${tray.active.value == null ? ', not set, use it' : ''}`"
     data-big-number v-bind="$attrs" @click="take" @keydown="tray.onKeydown"
   >
-    <span class="figure">{{ tray.text(tray.active) }}</span><span class="t-head c2">{{ tray.active.unit }}</span>
+    <span class="figure">{{ tray.text(tray.active) }}</span>{{ " " }}<span class="t-head c2">{{ tray.active.unit }}</span>
   </button>
 </template>
 

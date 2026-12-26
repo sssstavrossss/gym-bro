@@ -158,6 +158,7 @@ test("Quick add is one run on the keys in the sheet: kcal, Next, protein, Next, 
   // Nothing to open first: the keys are on the calories.
   await expect(cell("Calories")).toHaveClass(/\bon\b/);
   await expect(line).toHaveText("Leave kcal at 0 and P · F · C work it out");
+  await expectAccessible(page, '[role="dialog"]');
   await expect(add).toBeDisabled();
   await tapKeys(food, ["6", "4", "0", "next"]);
   await expect(popup(page)).toHaveCount(0);
@@ -167,21 +168,21 @@ test("Quick add is one run on the keys in the sheet: kcal, Next, protein, Next, 
   await expect(line).toHaveText("P · F · C make 330 kcal · 310 left");
   // The last macro is offered what is left of the calories.
   await food.getByRole("button", { name: "78 g fills it" }).click();
-  await expect(cell("Carbs")).toHaveText("Carbs78g");
+  await expect(cell("Carbs")).toHaveText("Carbs 78 g");
   await expect(line).toHaveText("P · F · C make 642 kcal, matches");
   // Next goes round, and a tap goes to any of them; the next press starts the number again.
   await tapKeys(food, ["next"]);
   await expect(cell("Calories")).toHaveClass(/\bon\b/);
   await cell("Protein").click();
   await tapKeys(food, ["-", "-"]);
-  await expect(cell("Protein")).toHaveText("Protein40g");
+  await expect(cell("Protein")).toHaveText("Protein 40 g");
   await expect(add).toHaveText("Add · 640 kcal");
 
   // Emptied calories come from the macros, in grey.
   await cell("Calories").click();
   await tapKeys(food, ["0"]);
   await tapKeys(food, ["next"]);
-  await expect(cell("Calories")).toHaveText("Calories634kcal");
+  await expect(cell("Calories")).toHaveText("Calories 634 kcal");
   await expect(cell("Calories")).toHaveClass(/ghost/);
   await add.click();
   await page.keyboard.press("Escape");
@@ -191,10 +192,10 @@ test("Quick add is one run on the keys in the sheet: kcal, Next, protein, Next, 
   // Editing it is the same row, with its own numbers.
   await logged.click();
   const edit = page.getByRole("dialog").last();
-  await expect(edit.getByRole("button", { name: "Fat" })).toHaveText("Fat18g");
+  await expect(edit.getByRole("button", { name: "Fat" })).toHaveText("Fat 18 g");
   await edit.getByRole("button", { name: "Fat" }).click();
   await tapKeys(edit, ["2", "0", ".", "5"]);
-  await expect(edit.getByRole("button", { name: "Fat" })).toHaveText("Fat20.5g");
+  await expect(edit.getByRole("button", { name: "Fat" })).toHaveText("Fat 20.5 g");
 });
 
 test("Quick add on a small phone keeps the keys and Add on screen, and gives the room to the name while it is typed", async ({ page }) => {

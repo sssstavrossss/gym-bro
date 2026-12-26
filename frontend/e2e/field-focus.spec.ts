@@ -214,7 +214,7 @@ for (const width of [375, 390]) {
       // On a phone the weight is typed on the app's keys in the sheet, so no keyboard comes up.
       await expect(weight.getByRole("textbox")).toHaveCount(0);
       await tapKeys(weight, "695");
-      await expect(weight.locator("[data-big-number]")).toHaveText("69.5kg");
+      await expect(weight.locator("[data-big-number]")).toHaveText("69.5 kg");
       await fieldsAtLeast16(weight);
       await weight.getByRole("button", { name: "Close" }).click();
 

@@ -1,5 +1,5 @@
 import { expect, test } from "./base";
-import { pick, tapKeys } from "./dial";
+import { expectAccessible, pick, tapKeys } from "./dial";
 
 test.use({ viewport: { width: 375, height: 760 }, hasTouch: true, isMobile: true, timezoneId: "UTC" });
 
@@ -60,7 +60,8 @@ test("units: pounds and feet in Settings, typed values kept exactly", async ({ p
   await goal.click();
   const goalSheet = page.getByRole("dialog", { name: "Goal weight" });
   await expect(goalSheet.getByRole("textbox")).toHaveCount(0);
-  await expect(goalSheet.locator("[data-big-number]")).toHaveText("176.4lb");
+  await expect(goalSheet.locator("[data-big-number]")).toHaveText("176.4 lb");
+  await expectAccessible(page, '[role="dialog"]');
   await tapKeys(goalSheet, "165");
   await goalSheet.getByRole("button", { name: "Save" }).click();
   await expect(goalSheet).toBeHidden();
@@ -74,7 +75,7 @@ test("units: pounds and feet in Settings, typed values kept exactly", async ({ p
   const sheet = page.getByRole("dialog", { name: "Log weight" });
   await expect(sheet.getByText("lb", { exact: true }).first()).toBeVisible();
   // The keys are in pounds, in tenths.
-  await expect(sheet.locator("[data-big-number]")).toHaveText("184.3lb");
+  await expect(sheet.locator("[data-big-number]")).toHaveText("184.3 lb");
   await tapKeys(sheet, "1800");
   await sheet.getByRole("button", { name: /^Save 180(\.0)? lb$/ }).click();
   await expect(page.getByText(/Replaced the weigh-in with 180\.0 lb/)).toBeVisible();
