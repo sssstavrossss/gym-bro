@@ -7,14 +7,19 @@ import { kgAtMax, SET_DOCK } from "../lib/setDock";
 // mostly straight drag keeps to its line (only kg, or only reps), a slanted one moves both. The view follows the dot
 // near an edge and slides back to centre it when let go; a tap on a spot goes there. The solid curve is every set of
 // the same est. max as the dot; the dashed one is last time's, at this RIR. `flat`: reps and RIR, no curves.
-// `unset`: one of the two isn't picked yet, so the dot is only a ring where the pad starts. A tap on it (or Enter) takes it.
+// `upUnset`, `repsUnset`: nobody picked that one yet, so it's grey and the dot is only a ring. A tap on it (or Enter) takes both.
 const props = defineProps<{
   /** The number up the side (kg, or RIR on a flat pad) and the reps across. */
   kg: number; reps: number; rir: number; step: number; kgMax: number; lastMax: number | null; fmt: (value: number) => string;
-  height?: number; flat?: boolean; label?: string; unset?: boolean;
+  height?: number; flat?: boolean; label?: string; upUnset?: boolean; repsUnset?: boolean;
 }>();
 const emit = defineEmits<{ set: [kg: number, reps: number] }>();
 
+const unset = computed(() => props.upUnset || props.repsUnset);
+const said = computed(() => {
+  const which = props.upUnset && props.repsUnset ? "" : props.upUnset ? (props.flat ? "RIR " : "kg ") : "reps ";
+  return `${props.label ?? "kg and reps"}: ${unset.value ? `${which}not set, starts at ` : ""}${props.fmt(props.kg)} × ${props.reps}`;
+});
 const clip = `pad-${useId()}`;
 const root = ref<HTMLElement | null>(null);
 const W = ref(270);
@@ -93,12 +98,19 @@ function up(event: PointerEvent) {
     r = snapR(vr.value + (event.clientX - box.left - cx.value) / RX);
     k = snapK(vk.value - ((event.clientY - box.top - cy.value) / KY) * props.step);
   }
-  if (tap || props.unset) emit("set", k, r);
+  if (tap || unset.value) emit("set", k, r);
   animate(k, r);
+}
+/** The system took the finger: what was dragged stays, and nothing is tapped. */
+function cancel() {
+  if (!start) return;
+  start = null;
+  dragging = false;
+  animate(props.kg, props.reps);
 }
 /** Arrow keys: up and down a kg step, left and right a rep. */
 function key(event: KeyboardEvent) {
-  if (event.key === "Enter" && props.unset) emit("set", props.kg, props.reps);
+  if (event.key === "Enter" && unset.value) emit("set", props.kg, props.reps);
   const by: Record<string, [number, number]> = { ArrowUp: [1, 0], ArrowDown: [-1, 0], ArrowRight: [0, 1], ArrowLeft: [0, -1] };
   const move = by[event.key];
   if (!move) return;
@@ -129,8 +141,8 @@ function curve(max: number): string {
   return points.length ? `M ${points.join(" L ")}` : "";
 }
 const nowMax = computed(() => (props.kg * (30 + props.reps + props.rir)) / 30);
-const now = computed(() => (props.flat || props.unset ? "" : curve(nowMax.value)));
-const last = computed(() => (props.flat || props.unset || !props.lastMax ? "" : curve(props.lastMax)));
+const now = computed(() => (props.flat || unset.value ? "" : curve(nowMax.value)));
+const last = computed(() => (props.flat || unset.value || !props.lastMax ? "" : curve(props.lastMax)));
 /** "last" by the dashed curve, near the pad's right edge, where it's on the pad. */
 const lastTag = computed(() => {
   if (!last.value || !props.lastMax) return null;
@@ -157,8 +169,8 @@ const rows = computed(() => {
 
 <template>
   <div
-    ref="root" class="pad" role="group" tabindex="0" :aria-label="`${label ?? 'kg and reps'}: ${unset ? 'not set, starts at ' : ''}${fmt(kg)} × ${reps}`" :style="{ height: `${H}px` }" data-effort-pad
-    @pointerdown="down" @pointermove="move" @pointerup="up" @pointercancel="up" @keydown="key"
+    ref="root" class="pad" role="group" tabindex="0" :aria-label="said" :style="{ height: `${H}px` }" data-effort-pad
+    @pointerdown="down" @pointermove="move" @pointerup="up" @pointercancel="cancel" @keydown="key"
   >
     <svg :width="W" :height="H" aria-hidden="true">
       <defs><clipPath :id="clip"><rect x="0" y="0" :width="W" :height="H - AXIS" rx="12" /></clipPath></defs>
@@ -170,10 +182,10 @@ const rows = computed(() => {
         <path v-if="last" :d="last" class="last" data-pad-last />
         <text v-if="lastTag" :x="lastTag.x" :y="lastTag.y" class="t-capn tag">last</text>
         <path v-if="now" :d="now" class="now" />
-        <text v-for="k in rows" :key="`l${k}`" x="8" :y="py(k) + 4" class="t-capn ax" :class="{ on: !unset && k === kg }">{{ fmt(k) }}</text>
+        <text v-for="k in rows" :key="`l${k}`" x="8" :y="py(k) + 4" class="t-capn ax" :class="{ on: !upUnset && k === kg }">{{ fmt(k) }}</text>
         <circle :cx="px(dr)" :cy="py(dk)" :r="unset ? 9.5 : 11" class="dot" :class="{ unset }" />
       </g>
-      <text v-for="r in cols" :key="`b${r}`" :x="px(r)" :y="H - 6" class="t-capn ax mid" :class="{ on: !unset && r === reps }">{{ r }}</text>
+      <text v-for="r in cols" :key="`b${r}`" :x="px(r)" :y="H - 6" class="t-capn ax mid" :class="{ on: !repsUnset && r === reps }">{{ r }}</text>
     </svg>
   </div>
 </template>

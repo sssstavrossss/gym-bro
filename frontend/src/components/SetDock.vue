@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, shallowRef, toRaw, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef, toRaw, watch } from "vue";
 import Icon from "./Icon.vue";
 import NumberStrip from "./NumberStrip.vue";
 import EffortPad from "./EffortPad.vue";
@@ -14,7 +14,7 @@ import { useNumberTray, type NumberTrayState } from "../lib/useNumberTray";
 import {
   aimText, applyFast, fastColumns, fastGrid, kgText, lastTimeSet, liveLine, missingText, rirTop, SET_DOCK, SET_PICKERS, stripHint, type DockValues, type Fast,
 } from "../lib/setDock";
-import { exerciseItem, hintsFor, pickValue, setsBefore, toggleDone, unpickValue, workout, type SetsBefore } from "../state/workout";
+import { exerciseItem, hintsFor, pickValue, toggleDone, unpickValue, workout, type PickLog } from "../state/workout";
 import { chooseSetPicker, setPicker } from "../state/setPicker";
 import { onDockFlush } from "../state/setDock";
 
@@ -46,19 +46,23 @@ const shown = (field: SetField) => set.value?.[field] ?? hints.value[field];
 const moving = reactive(new Map<SetField, number | null>());
 /** The set's number on the dock. Null: nobody picked it, and nothing suggests it. */
 const picked = (field: SetField): number | null => (moving.has(field) ? moving.get(field)! : shown(field));
-/** The exercise's sets as they were when the dock came to this one: ↺ goes back there. */
-const orig = shallowRef<SetsBefore>(new Map());
+/** What the picks since the dock came to this set changed: ↺ puts it back. */
+let picks: PickLog = new Map();
+/** The highest RIR the set showed before a pick since then: the pickers keep reaching it. */
+const rirHad = ref(0);
 const timers = new Map<SetField, number>();
 /** What the set showed before a number still waiting to be saved: by the time it is, the dock may be on another set. */
 const befores = new Map<SetField, number | null>();
 let at: { key: string; index: number } | null = null;
 function take() {
   flush();
-  orig.value = setsBefore(props.exercise.sets);
+  picks = new Map();
+  rirHad.value = 0;
   at = { key: props.exercise.key, index: props.index };
 }
 function put(field: SetField, value: number | null, typing = false) {
   if (!timers.has(field)) befores.set(field, shown(field));
+  if (field === "rir") rirHad.value = Math.max(rirHad.value, shown("rir") ?? 0);
   moving.set(field, value);
   window.clearTimeout(timers.get(field));
   timers.set(field, window.setTimeout(() => save(field), typing ? SET_DOCK.saveTypedAfterMs : SET_DOCK.saveAfterMs));
@@ -66,8 +70,8 @@ function put(field: SetField, value: number | null, typing = false) {
 function save(field: SetField) {
   timers.delete(field);
   const value = moving.get(field) ?? null;
-  if (at && value != null) pickValue(at.key, at.index, field, value, befores.get(field) ?? null);
-  else if (at) unpickValue(at.key, at.index, field, orig.value);
+  if (at && value != null) pickValue(at.key, at.index, field, value, befores.get(field) ?? null, picks);
+  else if (at) unpickValue(at.key, at.index, field, picks);
   moving.delete(field);
 }
 /** Saves what's waiting at once: before a log, a move to another set, or the dock going. */
@@ -87,7 +91,7 @@ defineExpose({ flush });
 function undo() {
   tray.value?.settle();
   flush();
-  if (at) for (const field of fields.value) unpickValue(at.key, at.index, field, orig.value);
+  if (at) for (const field of fields.value) unpickValue(at.key, at.index, field, picks);
 }
 function log() {
   if (!at || workout.saving) return;
@@ -107,7 +111,7 @@ const last = computed(() => lastTimeSet(props.exercise.sets, props.index, workou
 const specs = computed(() => fields.value.map((field) => ({
   field,
   spec: dialSpec(fieldDial(field, item.value?.equipment), {
-    label: FIELD_CAPTIONS[field], value: picked(field), max: field === "rir" ? rirTop(set.value && orig.value.get(toRaw(set.value))?.rir, shown("rir"), last.value?.rir) : undefined,
+    label: FIELD_CAPTIONS[field], value: picked(field), max: field === "rir" ? rirTop(rirHad.value, shown("rir"), last.value?.rir) : undefined,
   }),
 })));
 const spec = (field: SetField): DialSpec | undefined => specs.value.find((each) => each.field === field)?.spec;
@@ -159,7 +163,8 @@ function toKeys() {
   tray.value = setPicker.value === "keys" ? useNumberTray({ nums: () => keyRow.value, put: (field, value, typing) => put(field as SetField, value, typing) }) : null;
 }
 watch(setPicker, toKeys);
-watch(() => [props.exercise.key, props.index] as const, () => {
+// Another set: the dock moved, or one went in before it (a warm-up) and has its place now.
+watch(() => [props.exercise.key, props.index, toRaw(set.value)] as const, () => {
   take();
   toKeys();
 }, { immediate: true });
@@ -204,7 +209,7 @@ const keysHeight = `calc(${pickHeight} + var(--space-xs) + 2 * var(--control-hit
         <span class="t-capn c3 hint left">{{ padHint }}</span>
         <EffortPad
           :kg="stands.rir ?? 0" :reps="stands.reps ?? 1" :rir="0" :step="1" :kg-max="spec('rir')?.max ?? SET_DOCK.rirMax" :height="SET_DOCK.pick.height" :last-max="null" :fmt="rirText" flat
-          :unset="unset('rir') || unset('reps')"
+          :up-unset="unset('rir')" :reps-unset="unset('reps')"
           label="Reps and RIR" @set="(rir, reps) => { put('rir', rir); put('reps', reps); }"
         />
       </div>
@@ -214,7 +219,7 @@ const keysHeight = `calc(${pickHeight} + var(--space-xs) + 2 * var(--control-hit
           <span class="t-capn c3 hint left">{{ padHint }}</span>
           <EffortPad
             :kg="stands.kg ?? 0" :reps="stands.reps ?? 1" :rir="mine.rir ?? 0" :step="kgStep" :kg-max="spec('kg')!.max" :height="SET_DOCK.pick.height"
-            :last-max="lastMax" :unset="unset('kg') || unset('reps')" :fmt="kgText" label="kg and reps" @set="(kg, reps) => { put('kg', kg); put('reps', reps); }"
+            :last-max="lastMax" :up-unset="unset('kg')" :reps-unset="unset('reps')" :fmt="kgText" label="kg and reps" @set="(kg, reps) => { put('kg', kg); put('reps', reps); }"
           />
         </div>
         <div v-if="has('rir')" class="col scol rcol">

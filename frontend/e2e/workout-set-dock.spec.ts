@@ -361,6 +361,66 @@ test("A number nobody picked is grey: Log says what it leaves out, a tap takes i
   await tapKeys(panel, ["⌫", "⌫"]);
   await expect(log).toHaveText("Log set 2 · no kg");
   await expect(cell(1, "kg")).not.toContainText(/\d/);
+
+  // A tap and Log right after it: the set logged is the one that takes the number.
+  await panel.getByRole("radio", { name: "Strips" }).click();
+  await strip("kg").click();
+  await log.click();
+  await expect(rows.nth(1)).toHaveAttribute("data-done", "");
+  await expect(cell(1, "kg")).toContainText("20");
+});
+
+test("↺ puts back what was picked on the dock, and no other set's numbers", async ({ page }) => {
+  await squatAgain(page);
+  const { rows, panel, cell } = squat(page);
+  const workout = page.getByRole("dialog", { name: "Workout" });
+  const undo = panel.locator("[data-dock-undo]");
+  const more = panel.locator('[data-fast="kg+"]');
+  await rows.first().locator("[data-cell]").nth(1).click();
+  const was = (await cell(0, "kg").textContent())!;
+  await more.click();
+  for (const row of [0, 1, 2]) await expect(cell(row, "kg")).not.toHaveText(was);
+
+  // The last set ticked and unticked in between is still one the pick was carried on to.
+  const node = workout.locator('[data-set-node="barbell-squat-2"]');
+  await node.click();
+  await expect(rows.nth(2)).toHaveAttribute("data-done", "");
+  await node.click();
+  await expect(rows.nth(2)).not.toHaveAttribute("data-done", "");
+  await undo.click();
+  for (const row of [0, 1, 2]) await expect(cell(row, "kg")).toHaveText(was);
+
+  // Warm-ups go in before the set the dock is on, so the first of them has its place: ↺ leaves its numbers alone.
+  await more.click();
+  await addToWorkout(page, "add-warmup");
+  await expect(panel.locator("[data-dock-log]")).toHaveText("Log warm-up set 1");
+  const ramp = (await cell(0, "kg").textContent())!;
+  expect(ramp).toMatch(/\d/);
+  await undo.click();
+  await expect(cell(0, "kg")).toHaveText(ramp);
+  await more.click();
+  await expect(cell(0, "kg")).not.toHaveText(ramp);
+  await undo.click();
+  await expect(cell(0, "kg")).toHaveText(ramp);
+
+  // Set 2, ticked on the timeline with the dock on it: it keeps what it was logged with.
+  await cell(5, "kg").click();
+  const carried = (await cell(5, "kg").textContent())!;
+  await more.click();
+  await expect(cell(5, "kg")).not.toHaveText(carried);
+  const logged = (await cell(5, "kg").textContent())!;
+  await workout.locator('[data-set-node="barbell-squat-5"]').click();
+  await expect(panel.getByRole("button", { name: "Done", exact: true })).toBeVisible();
+  await undo.click();
+  await expect(cell(5, "kg")).toHaveText(logged);
+});
+
+test("With only RIR missing, the pad's reps aren't grey", async ({ page }) => {
+  await again(page, "pullups", "Pullups", { reps: 11 });
+  const workout = page.getByRole("dialog", { name: "Workout" });
+  await workout.locator('[data-set][data-exercise="pullups"]').first().locator("[data-cell]").nth(1).click();
+  await expect(workout.locator("[data-effort-pad]")).toHaveAccessibleName(/^Reps and RIR: RIR not set, starts at 2 × \d+$/);
+  await expect(workout.locator("[data-dock-log]")).toHaveText("Log set 1");
 });
 
 test("An RIR over 5 from last time reads as it is, and is what Log saves", async ({ page }) => {
@@ -377,6 +437,14 @@ test("An RIR over 5 from last time reads as it is, and is what Log saves", async
   await panel.locator("[data-dock-undo]").click();
   await log.click();
   await expect(cell(0, "rir")).toContainText("7");
+
+  // A set added now only suggests the 7: a step down keeps it in reach there too.
+  await addToWorkout(page, "add-set");
+  await rows.nth(3).locator("[data-cell]").nth(1).click();
+  await expect(strip("rir")).toHaveAttribute("aria-valuenow", "7");
+  await panel.locator('[data-fast="rir-"]').click();
+  await expect(cell(3, "rir")).toContainText("6");
+  await expect(strip("rir")).toHaveAttribute("aria-valuemax", "7");
 });
 
 test.describe("on a slow connection", () => {
@@ -385,6 +453,8 @@ test.describe("on a slow connection", () => {
 
   test("Last time's numbers reach a dock that was open before they came", async ({ page }) => {
     await squatAgain(page);
+    const { rows, panel, cell, strip, log } = squat(page);
+    await expect(rows.first()).toBeVisible();
     let arrive = () => {};
     const arrived = new Promise<void>((resolve) => { arrive = resolve; });
     await page.route("**/api/workouts/previous?**", async (route) => {
@@ -394,7 +464,6 @@ test.describe("on a slow connection", () => {
     // The workout is on the phone, so after a reload it's there before last time's numbers are.
     await page.reload();
     await page.getByRole("button", { name: "Open", exact: true }).click();
-    const { rows, panel, cell, strip, log } = squat(page);
     await rows.first().locator("[data-cell]").nth(1).click();
     await panel.getByRole("radio", { name: "Strips" }).click();
     await expect(log).toHaveText("Log set 1 · empty");
