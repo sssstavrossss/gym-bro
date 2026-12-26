@@ -221,10 +221,11 @@ public static class SetPickers
 
 public static class FoodPickers
 {
+    public const string Keys = "keys";
     public const string Keypad = "keypad";
     public const string Tape = "tape";
 
-    public static bool IsValid(string value) => value is Keypad or Tape;
+    public static bool IsValid(string value) => value is Keys or Keypad or Tape;
 }
 
 public static class SodiumLimits

@@ -71,6 +71,56 @@ public sealed class RecentFoodTests(ApiFactory factory)
     }
 
     [Fact]
+    public async Task Recents_carry_the_foods_other_amounts_newest_first()
+    {
+        factory.Clock.UtcNow = new DateTimeOffset(2026, 10, 22, 7, 0, 0, TimeSpan.Zero);
+        var userA = TestData.NewUser("earlier-a");
+        var userB = TestData.NewUser("earlier-b");
+        using var clientA = factory.AsUser(userA);
+        using var clientB = factory.AsUser(userB);
+        await Setup(clientA, "2026-10-22");
+        await Setup(clientB, "2026-10-22");
+        factory.Clock.UtcNow = new DateTimeOffset(2026, 10, 24, 18, 0, 0, TimeSpan.Zero);
+        var oats = await CatalogueFood("Fictional earlier oats", 100);
+        var yoghurt = await CatalogueFood("Fictional earlier yoghurt", 80);
+
+        await LogFood(clientA, "a-60", "2026-10-22", oats, 60, "g", "08:00");
+        await LogFood(clientA, "a-100", "2026-10-22", oats, 100, "g", "09:00");
+        await LogFood(clientA, "a-80", "2026-10-23", oats, 80, "g", "08:00");
+        // Logged again: it moves to the front and is listed once.
+        await LogFood(clientA, "a-60-again", "2026-10-23", oats, 60, "g", "09:00");
+        var deleted = await LogFood(clientA, "a-999", "2026-10-23", oats, 999, "g", "10:00");
+        await clientA.DeleteAsync("/api/log-entries/" + deleted.GetProperty("id").GetGuid());
+        // The last amount was logged before too, and still isn't one of the others.
+        await LogFood(clientA, "a-100-last", "2026-10-24", oats, 100, "g", "08:00");
+        await LogFood(clientA, "a-yoghurt", "2026-10-24", yoghurt, 150, "g", "09:00");
+        await LogFood(clientB, "b-45", "2026-10-23", oats, 45, "g", "08:00");
+        await LogFood(clientB, "b-50", "2026-10-24", oats, 50, "g", "08:00");
+
+        Assert.Equal(["60 g", "80 g"], await Earlier(clientA, oats));
+        Assert.Empty(await Earlier(clientA, yoghurt));
+        Assert.Equal(["45 g"], await Earlier(clientB, oats));
+
+        // No more than the limit, the newest ones.
+        for (var n = 1; n <= FoodCatalog.EarlierLimit + 2; n++)
+        {
+            await LogFood(clientA, $"a-more-{n}", "2026-10-24", oats, 200 + n, "g", $"10:{n:00}");
+        }
+
+        var many = await Earlier(clientA, oats);
+        Assert.Equal(FoodCatalog.EarlierLimit, many.Count);
+        Assert.Equal($"{200 + FoodCatalog.EarlierLimit + 1} g", many[0]);
+    }
+
+    private static async Task<List<string>> Earlier(HttpClient client, Guid foodId)
+    {
+        var recents = await client.GetFromJsonAsync<JsonElement>("/api/foods/recents");
+        var row = recents.GetProperty("foods").EnumerateArray().Single(food => food.GetProperty("id").GetGuid() == foodId);
+        return row.GetProperty("earlier").EnumerateArray()
+            .Select(item => $"{item.GetProperty("amount").GetDecimal():0.##} {item.GetProperty("unit").GetString()}").ToList();
+    }
+
+    [Fact]
     public async Task One_tap_add_stores_the_last_amount_at_the_current_time()
     {
         factory.Clock.UtcNow = new DateTimeOffset(2026, 10, 24, 15, 42, 0, TimeSpan.Zero);

@@ -190,6 +190,7 @@ public static class FoodEndpoints
             .ToListAsync(cancellationToken);
         var confirmed = await ConfirmedBases(db, userId, foods, cancellationToken);
         var servings = await ServingEndpoints.ForFoods(db, userId, foods.Select(food => food.Id), cancellationToken);
+        var earlier = await FoodCatalog.EarlierAmountsAsync(db, userId, entries, cancellationToken);
         var entryById = entries.ToDictionary(row => row.Id);
         var foodById = foods.ToDictionary(food => food.Id);
         var rows = new List<object>();
@@ -205,7 +206,7 @@ public static class FoodEndpoints
                 continue;
             }
 
-            rows.Add(ToRecent(food, entry, confirmed.GetValueOrDefault(food.Id), servings.GetValueOrDefault(food.Id)));
+            rows.Add(ToRecent(food, entry, earlier.GetValueOrDefault(food.Id), confirmed.GetValueOrDefault(food.Id), servings.GetValueOrDefault(food.Id)));
         }
 
         return Results.Ok(new { foods = rows });
@@ -819,7 +820,12 @@ public static class FoodEndpoints
         iconPick = FoodIcons.Pick(food.Icon),
     };
 
-    private static object ToRecent(Food food, LogEntry entry, string? confirmedBasis, IReadOnlyList<UserServing>? servings) => new
+    private static object ToRecent(
+        Food food,
+        LogEntry entry,
+        IReadOnlyList<EarlierAmount>? earlier,
+        string? confirmedBasis,
+        IReadOnlyList<UserServing>? servings) => new
     {
         id = food.Id,
         source = food.Source,
@@ -852,6 +858,7 @@ public static class FoodEndpoints
         amount = entry.Amount,
         unit = entry.Unit,
         loggedAt = entry.LoggedAt,
+        earlier = (earlier ?? []).Select(row => new { amount = row.Amount, unit = row.Unit }).ToList(),
     };
 
     private static object ToParsedResponse(ParsedFood food, Guid? id) => new

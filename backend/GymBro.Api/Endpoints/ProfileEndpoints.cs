@@ -392,7 +392,7 @@ public static class ProfileEndpoints
         {
             if (!FoodPickers.IsValid(foodPicker))
             {
-                return ApiResults.Error("The food picker is keypad or tape.");
+                return ApiResults.Error("The food picker is keys, keypad or tape.");
             }
 
             profile.FoodPicker = foodPicker;
