@@ -121,6 +121,53 @@ public sealed class RecentFoodTests(ApiFactory factory)
     }
 
     [Fact]
+    public async Task Logs_in_one_minute_keep_the_order_they_were_made_in()
+    {
+        factory.Clock.UtcNow = new DateTimeOffset(2026, 10, 24, 18, 0, 0, TimeSpan.Zero);
+        var user = TestData.NewUser("same-minute");
+        using var client = factory.AsUser(user);
+        await Setup(client, "2026-10-24");
+        var oats = await CatalogueFood("Fictional minute oats", 100);
+
+        // Heavier and lighter in turn, so no order by amount passes for the order logged.
+        decimal[] amounts = [230, 170, 240, 160, 250, 150];
+        var made = new List<Guid>();
+        for (var n = 0; n < amounts.Length; n++)
+        {
+            made.Add((await LogFood(client, $"minute-{n}", "2026-10-24", oats, amounts[n], "g", "12:30")).GetProperty("id").GetGuid());
+            Assert.Equal(amounts[n], await LastAmount(client, oats));
+            Assert.Equal(amounts.Take(n).Reverse().Select(amount => $"{amount} g"), await Earlier(client, oats));
+        }
+
+        Assert.Equal(amounts, await DayAmounts(client, "2026-10-24"));
+
+        // A copied day and a saved group make all their entries at once, and keep the order too.
+        var items = string.Join(',', made.Select((id, n) => $$"""{"id":"{{id}}","idempotencyKey":"copied-{{n}}"}"""));
+        var copied = await client.PostAsync("/api/log-entries/copy", Json($$"""{"localDate":"2026-10-25","timeZone":"UTC","items":[{{items}}]}"""));
+        Assert.Equal(HttpStatusCode.Created, copied.StatusCode);
+        Assert.Equal(amounts, await DayAmounts(client, "2026-10-25"));
+
+        var saved = await client.PostAsync("/api/groups", Json($$"""{"name":"Fictional minute group","entryIds":[{{string.Join(',', made.Select(id => $"\"{id}\""))}}]}"""));
+        Assert.Equal(HttpStatusCode.Created, saved.StatusCode);
+        var groupId = (await saved.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        var logged = await client.PostAsync($"/api/groups/{groupId}/log", Json("""{"localDate":"2026-10-26","timeZone":"UTC","idempotencyKey":"minute-group","time":"12:30"}"""));
+        Assert.Equal(HttpStatusCode.Created, logged.StatusCode);
+        Assert.Equal(amounts, await DayAmounts(client, "2026-10-26"));
+    }
+
+    private static async Task<decimal> LastAmount(HttpClient client, Guid foodId)
+    {
+        var recents = await client.GetFromJsonAsync<JsonElement>("/api/foods/recents");
+        return recents.GetProperty("foods").EnumerateArray().Single(food => food.GetProperty("id").GetGuid() == foodId).GetProperty("amount").GetDecimal();
+    }
+
+    private static async Task<List<decimal>> DayAmounts(HttpClient client, string date)
+    {
+        var day = await client.GetFromJsonAsync<JsonElement>("/api/log-entries?date=" + date);
+        return day.GetProperty("entries").EnumerateArray().Select(entry => entry.GetProperty("amount").GetDecimal()).ToList();
+    }
+
+    [Fact]
     public async Task One_tap_add_stores_the_last_amount_at_the_current_time()
     {
         factory.Clock.UtcNow = new DateTimeOffset(2026, 10, 24, 15, 42, 0, TimeSpan.Zero);

@@ -313,7 +313,7 @@ public static class RecipeEndpoints
         var time = draft.Time ?? LogEntryRules.NowIn(window.Zone, clock);
         var entry = new LogEntry
         {
-            Id = Guid.NewGuid(),
+            Id = LogEntryIds.Next(),
             UserId = userId,
             LocalDate = draft.LocalDate,
             LoggedAt = LogEntryRules.LocalTimestamp(draft.LocalDate, time),

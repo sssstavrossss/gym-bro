@@ -282,7 +282,8 @@ public static class FoodCatalog
     public const int RecentLimit = 8;
 
     /// <summary>
-    /// Latest non-deleted log of each food this person logged, newest first.
+    /// Latest non-deleted log of each food this person logged, newest first. Within a minute the later log is the one with
+    /// the higher id (<see cref="Logging.LogEntryIds"/>).
     /// Another person's rows are not included. A soft-deleted entry is not a recent.
     /// </summary>
     public static async Task<List<Guid>> RecentEntryIdsAsync(
@@ -328,7 +329,9 @@ public static class FoodCatalog
             SELECT ranked.food_id AS "FoodId", ranked.amount AS "Amount", ranked.unit AS "Unit"
             FROM (
                 SELECT le.food_id, le.amount, le.unit,
-                       row_number() OVER (PARTITION BY le.food_id ORDER BY max(le.logged_at) DESC, le.amount) AS place
+                       row_number() OVER (
+                           PARTITION BY le.food_id
+                           ORDER BY max(le.logged_at) DESC, (array_agg(le.id ORDER BY le.logged_at DESC, le.id DESC))[1] DESC) AS place
                 FROM log_entries AS le
                 WHERE le.user_id = {userId}
                   AND le.deleted_at IS NULL

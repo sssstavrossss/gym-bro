@@ -147,7 +147,7 @@ public static class LogEntryEndpoints
 
         var entry = new LogEntry
         {
-            Id = Guid.NewGuid(),
+            Id = LogEntryIds.Next(),
             UserId = userId,
             LocalDate = draft.LocalDate,
             LoggedAt = LogEntryRules.LocalTimestamp(draft.LocalDate, time),
@@ -547,7 +547,7 @@ public static class LogEntryEndpoints
         var time = TimeOnly.FromDateTime(source.LoggedAt);
         var copy = new LogEntry
         {
-            Id = Guid.NewGuid(),
+            Id = LogEntryIds.Next(),
             UserId = userId,
             LocalDate = localDate,
             LoggedAt = LogEntryRules.LocalTimestamp(localDate, time),
