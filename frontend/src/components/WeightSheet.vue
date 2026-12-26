@@ -198,6 +198,10 @@ const parsed = computed(() => {
   const kgValue = toKg(Math.round(number * 10) / 10, weightUnit());
   return kgValue >= 30 && kgValue <= 300 ? kgValue : null;
 });
+/** The question is about one weight: another number takes it away, so its Yes never saves a weight it didn't name. */
+watch(parsed, () => {
+  confirm.value = null;
+});
 const rangeHint = computed(() => {
   const unit = weightUnit();
   const range = weightRange(unit);
@@ -242,12 +246,15 @@ async function save(force = false) {
   }
   localError.value = "";
   tray.settle();
-  const result = await saveWeighIn(ui.weightDate, parsed.value, force);
+  const kg = parsed.value;
+  const result = await saveWeighIn(ui.weightDate, kg, force);
   if (!result) {
     localError.value = profile.error || "Could not save that weigh-in.";
     return;
   }
   if (result.confirm) {
+    // Changed while the server was asking: Save asks about the new number.
+    if (parsed.value !== kg) return;
     confirm.value = result.confirm;
     input.value?.blur();
     await nextTick();

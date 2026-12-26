@@ -104,6 +104,30 @@ test.describe("on a phone", () => {
     await expect(again.getByRole("button", { name: "Save 82.0 kg" })).toBeEnabled();
   });
 
+  for (const input of ["keys", "wheel"] as const) {
+    test(`a number changed on the ${input} takes the typo question away, and the keys or the wheel stay where they are`, async ({ page }) => {
+      if (input === "wheel") await beforeKeys(page);
+      const oid = `e2e-wasked-${input}-${Date.now()}-${test.info().project.name}`;
+      const when = await seed(page, oid);
+      const sheet = await openSheet(page, oid);
+      await expect(page.locator(".sheet-root.sheet-enter-active")).toHaveCount(0);
+      const change = (kg: number) => input === "keys" ? tapKeys(sheet, String(kg * 10)) : turnTo(sheet, kg);
+      const top = async () => (await sheet.locator(input === "keys" ? "[data-number-keys]" : "[data-inline-dial]").boundingBox())!.y;
+      const guard = sheet.getByRole("alertdialog");
+      await change(93);
+      await sheet.getByRole("button", { name: "Save 93.0 kg" }).click();
+      await expect(guard).toContainText("Is 93.0 kg right?");
+      const before = await top();
+      await change(83);
+      await expect(guard).toHaveCount(0);
+      expect(await top()).toBeCloseTo(before, 0);
+      await sheet.getByRole("button", { name: "Save 83.0 kg" }).click();
+      await expect(sheet).toHaveCount(0);
+      const saved = await (await page.request.get(`/api/weigh-ins?from=${when.today}&to=${when.today}`, { headers: headers(oid) })).json();
+      expect(saved.weighIns.map((row: { kg: number }) => row.kg)).toEqual([83]);
+    });
+  }
+
   test("before the keys, the weight sheet turns a wheel set in over Save, grey until turned, and previews on the chart", async ({ page }) => {
     await beforeKeys(page);
     const oid = `e2e-wwheel-${Date.now()}-${test.info().project.name}`;
