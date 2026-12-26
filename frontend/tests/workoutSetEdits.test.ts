@@ -139,6 +139,37 @@ describe("a pick taken back (#519)", () => {
     expect(reps()).toEqual([8, 10, 11, 10]);
   });
 
+  it("gives a later set its own number back after a pick went past it while it was done", () => {
+    start(set(80, 8), set(80, 8), set(80, 8));
+    pick(10, 8);
+    toggleDone("row", 1);
+    pick(12, 10);
+    toggleDone("row", 1);
+    pick(14, 12);
+    expect(reps()).toEqual([14, 10, 12]);
+    takeBack();
+    expect(reps()).toEqual([8, 8, 8]);
+  });
+
+  it("gives the later sets their numbers back when something else changed its own set since", () => {
+    start(set(80, 8), set(80, 8), set(80, 8));
+    pick(10, 8);
+    setValue("row", 0, "reps", 5);
+    takeBack();
+    expect(reps()).toEqual([8, 8, 8]);
+  });
+
+  it("gives a later set the number it was changed to in between", () => {
+    start(set(80, 8), set(80, 8));
+    pick(10, 8);
+    setValue("row", 1, "reps", 11);
+    pick(11, 10);
+    pick(12, 11);
+    expect(reps()).toEqual([12, 12]);
+    takeBack();
+    expect(reps()).toEqual([8, 11]);
+  });
+
   it("changes only its own set once that is done", () => {
     start(set(80, 8, "working", "2026-12-20T18:01:00Z"), set(80, 9));
     pick(9, 8);
