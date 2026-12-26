@@ -169,7 +169,7 @@ export function fastAmounts(options: {
   }
   if (!last) return out;
   const lead: FastAmount = { id: "last", label: last.label, detail: "last time", value: last.value };
-  return [lead, ...out.filter((item) => Math.abs(item.value - last.value) > 1e-6)];
+  return [lead, ...out.filter((item) => !sameAmount(item, last))];
 }
 
 /**
@@ -180,9 +180,14 @@ export function keyAmounts(fast: readonly FastAmount[], earlier: readonly { valu
   const out = fast.filter((item) => !item.id.startsWith("share:")).slice(0, FOOD_KEYS.fast);
   const most = out.length + FOOD_KEYS.earlier;
   for (const { value, label } of earlier) {
-    if (out.length < most && !out.some((item) => Math.abs(item.value - value) < 1e-6)) out.push({ id: `earlier:${label}`, label, detail: "", value });
+    if (out.length < most && !out.some((item) => sameAmount(item, { value, label }))) out.push({ id: `earlier:${label}`, label, detail: "", value });
   }
   return out;
+}
+
+/** A size's button is to the whole gram and a logged one isn't, so 1 stk of 56 g and of 56.4 g are the same by name. */
+function sameAmount(a: { value: number; label: string }, b: { value: number; label: string }): boolean {
+  return a.label === b.label || Math.abs(a.value - b.value) < 1e-6;
 }
 
 /** A size's weight to a whole gram or ml, or a tenth of an ounce. */

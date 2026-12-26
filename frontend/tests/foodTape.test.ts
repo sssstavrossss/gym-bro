@@ -121,6 +121,12 @@ describe("the buttons over the number keys", () => {
     expect(keyAmounts(fastAmounts({ sizes: [], last: null, helping: 150, tick: 10, unitWord: "g", counting: false }), [])).toEqual([]);
   });
 
+  it("offer a size once, though its button is to the gram and the logged one isn't", () => {
+    const odd = size("stk", "stk", 56.4);
+    const fast = fastAmounts({ sizes: [odd], last: { value: 112.8, label: "2 stk" }, helping: 56, tick: 2, unitWord: "g", counting: false });
+    expect(keyAmounts(fast, [{ value: 56.4, label: "1 stk" }]).map((item) => item.label)).toEqual(["2 stk", "1 stk"]);
+  });
+
   it("offer an amount once, and only so many of the earlier ones", () => {
     const fast = fastAmounts({ sizes: [egg], last: { value: 112, label: "2 stk" }, helping: 56, tick: 2, unitWord: "g", counting: false });
     const items = keyAmounts(fast, was(112, 56, 200, 200, 210, 220, 230));

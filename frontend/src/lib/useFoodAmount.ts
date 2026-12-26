@@ -274,7 +274,8 @@ export function useFoodAmount(options: FoodAmountOptions) {
   /** ×2, ½, + and − on the number keys: the amount moves to `next` and the next press starts a new one. */
   function moveTo(next: number) {
     const { maxInt, decimals } = limits();
-    const moved = amountAfter(next, maxInt, decimals);
+    // Ounces are typed to a tenth but step by a quarter.
+    const moved = amountAfter(next, maxInt, isConverted(unit.value, setting.value) ? 2 : decimals);
     if (moved == null) {
       navigator.vibrate?.(20);
       return;

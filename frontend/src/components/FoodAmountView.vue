@@ -165,10 +165,13 @@ function editServing(row: OwnServing) {
       </div>
     </template>
     <template #tape>
-      <NumberKeys
-        v-if="picker === 'keys'" corner="." side="food" :step="stepKeyText({ format: 'num', step: scale.tick })"
-        @key="a.key" @step="(by) => a.moveTo(value + by * scale.tick)" @times="(by) => a.moveTo(value * by)"
-      />
+      <template v-if="picker === 'keys'">
+        <span class="sr-only" aria-live="polite">{{ a.amountText || "0" }} {{ a.fieldUnit }}</span>
+        <NumberKeys
+          corner="." side="food" :step="stepKeyText({ format: 'num', step: scale.tick })"
+          @key="a.key" @step="(by) => a.moveTo(value + by * scale.tick)" @times="(by) => a.moveTo(value * by)"
+        />
+      </template>
       <Keypad v-else-if="picker === 'keypad'" @key="a.key" />
       <AmountTape
         v-else

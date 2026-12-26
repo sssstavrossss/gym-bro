@@ -7,6 +7,7 @@ import { tapKeys } from "./dial";
 
 /** Sets the amount the way the screen does: on the number keys, or by sliding the tape. */
 export async function setAmount(screen: Locator, value: number): Promise<void> {
+  await expect(screen.locator("[data-amount-box]")).toBeVisible();
   if ((await screen.locator("[data-number-keys]").count()) === 0) return slideTo(screen, value);
   await tapKeys(screen, String(value));
   await expect(amountShown(screen)).toHaveText(String(value));
