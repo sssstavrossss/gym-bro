@@ -10,7 +10,7 @@
 // This file lays it out; components/WorkoutTimeline.vue measures where the nodes landed and draws the rail.
 
 import type { ExerciseMeasure } from "./exercises";
-import { exerciseGroups, measureFields, partHeading, setRounds, type DraftExercise, type DraftSet, type SetField, type WorkoutSetValues } from "./workout";
+import { exerciseGroups, measureFields, partHeading, setRounds, shownNumber, type DraftExercise, type DraftSet, type SetField, type WorkoutSetValues } from "./workout";
 
 export type RowState = "done" | "now" | "next";
 export type Lane = 0 | 1 | 2;
@@ -298,7 +298,7 @@ export function setCells(set: DraftSet, measure: ExerciseMeasure, hints: Workout
   // "60 kg × 10": reps after a weight need no word; reps on their own do ("12 reps").
   const afterKg = (field: SetField) => field === "reps" && fields.includes("kg");
   return fields.map((field, at) => {
-    const { n, unit } = fieldParts(field, set[field] ?? hints[field]);
+    const { n, unit } = fieldParts(field, shownNumber(set, hints, field));
     return { field, between: at === 0 ? "" : afterKg(field) ? "×" : "·", n, unit: field === "rir" || afterKg(field) ? "" : unit, hint: set[field] == null && !set.doneAt };
   });
 }

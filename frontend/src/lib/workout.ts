@@ -173,6 +173,11 @@ export function setHints(
   };
 }
 
+/** The number a set shows: its own, else its hint. A done set has only what it was logged with. */
+export function shownNumber(set: DraftSet, hints: WorkoutSetValues, field: SetField): number | null {
+  return set[field] ?? (set.doneAt ? null : hints[field]);
+}
+
 /**
  * A drop set's hints (lib/dropSets.ts): last time's drop in the same place (the k-th after the same working set), its
  * weight the same share of today's working set as it was of last time's, and its reps; with none, about 80% of the set

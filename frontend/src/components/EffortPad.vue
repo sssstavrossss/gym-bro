@@ -108,6 +108,7 @@ function cancel() {
   dragging = false;
   animate(props.kg, props.reps);
 }
+defineExpose({ stop: cancel });
 /** Arrow keys: up and down a kg step, left and right a rep. */
 function key(event: KeyboardEvent) {
   if (event.key === "Enter" && unset.value) emit("set", props.kg, props.reps);

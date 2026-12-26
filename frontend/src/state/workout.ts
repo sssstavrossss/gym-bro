@@ -881,6 +881,7 @@ export function tickRound(key: string, now = new Date()): void {
  * "Put it back". Returns what they were.
  */
 export function setExercises(exercises: DraftExercise[]): DraftExercise[] {
+  flushDock();
   const active = editing();
   if (!active) return [];
   const before = active.exercises;

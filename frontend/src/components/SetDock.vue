@@ -4,7 +4,7 @@ import Icon from "./Icon.vue";
 import NumberStrip from "./NumberStrip.vue";
 import EffortPad from "./EffortPad.vue";
 import NumberTray from "./NumberTray.vue";
-import { measureFields, type DraftExercise, type SetField } from "../lib/workout";
+import { measureFields, shownNumber, type DraftExercise, type SetField } from "../lib/workout";
 import { setName } from "../lib/setEntry";
 import { dialSpec, dialText, fieldDial, loadMeaning, type DialSpec } from "../lib/dial";
 import { keyNumber, keyText, type KeyNumber } from "../lib/numberKeys";
@@ -38,8 +38,7 @@ const setOf = computed(() => `${setWord.value} of ${props.exercise.sets.length}`
 /** Logged already: the dock only changes its numbers, and **Done** goes back to the set to do. Any other set logs. */
 const ticked = computed(() => !!set.value?.doneAt);
 const hints = computed(() => hintsFor(props.exercise, props.index));
-/** What the set shows for a field: what's picked, else its hint. */
-const shown = (field: SetField) => set.value?.[field] ?? hints.value[field];
+const shown = (field: SetField) => (set.value ? shownNumber(set.value, hints.value, field) : null);
 
 // ---- The numbers, saved as they settle ----
 /** A number still moving, or being typed, until the set has it. Null: a typed one emptied again. */
@@ -74,8 +73,13 @@ function save(field: SetField) {
   else if (at) unpickValue(at.key, at.index, field, picks);
   moving.delete(field);
 }
-/** Saves what's waiting at once: before a log, a move to another set, or the dock going. */
+type Moving = { stop: () => void };
+const strips = ref<Moving[]>([]);
+const pad = ref<Moving | null>(null);
+const rirStrip = ref<Moving | null>(null);
+/** Stops what's moving and saves what's waiting: before a log, a move to another set, or the dock going. */
 function flush() {
+  for (const each of [...strips.value, pad.value, rirStrip.value]) each?.stop();
   for (const [field, timer] of timers) {
     window.clearTimeout(timer);
     save(field);
@@ -107,11 +111,12 @@ function done() {
 
 // ---- What it says ----
 const last = computed(() => lastTimeSet(props.exercise.sets, props.index, workout.previous[props.exercise.exerciseId]?.sets));
-/** Each number's range and step, and where its picker stands: on the set's number, else on the lift's usual start. */
+/** Each number's range and step, and where its picker stands: on the set's number, else its hint, else the lift's usual start. */
 const specs = computed(() => fields.value.map((field) => ({
   field,
   spec: dialSpec(fieldDial(field, item.value?.equipment), {
-    label: FIELD_CAPTIONS[field], value: picked(field), max: field === "rir" ? rirTop(rirHad.value, shown("rir"), last.value?.rir) : undefined,
+    label: FIELD_CAPTIONS[field], value: picked(field) ?? hints.value[field],
+    max: field === "rir" ? rirTop(rirHad.value, set.value?.rir ?? hints.value.rir, last.value?.rir) : undefined,
   }),
 })));
 const spec = (field: SetField): DialSpec | undefined => specs.value.find((each) => each.field === field)?.spec;
@@ -164,7 +169,7 @@ function toKeys() {
 }
 watch(setPicker, toKeys);
 // Another set: the dock moved, or one went in before it (a warm-up) and has its place now.
-watch(() => [props.exercise.key, props.index, toRaw(set.value)] as const, () => {
+watch([() => props.exercise.key, () => props.index, () => toRaw(set.value)], () => {
   take();
   toKeys();
 }, { immediate: true });
@@ -198,7 +203,7 @@ const keysHeight = `calc(${pickHeight} + var(--space-xs) + 2 * var(--control-hit
         <div v-for="each in specs" :key="each.field" class="col scol">
           <span class="t-capn c3 hint">{{ hintOf(each.field) }}</span>
           <NumberStrip
-            :model-value="each.spec.value" :unset="unset(each.field)" :min="each.spec.min" :max="each.spec.max" :step="each.spec.step" :format="formatOf(each.field)"
+            ref="strips" :model-value="each.spec.value" :unset="unset(each.field)" :min="each.spec.min" :max="each.spec.max" :step="each.spec.step" :format="formatOf(each.field)"
             :unit="unitOf(each.field)" :typed="each.spec.format" :mark="markOf(each.field)" :label="`${setWord}, ${FIELD_CAPTIONS[each.field]}`" :data-dock-field="each.field"
             @update:model-value="put(each.field, $event)"
           />
@@ -208,7 +213,7 @@ const keysHeight = `calc(${pickHeight} + var(--space-xs) + 2 * var(--control-hit
       <div v-else-if="!has('kg')" class="col pcol" data-dock-pad>
         <span class="t-capn c3 hint left">{{ padHint }}</span>
         <EffortPad
-          :kg="stands.rir ?? 0" :reps="stands.reps ?? 1" :rir="0" :step="1" :kg-max="spec('rir')?.max ?? SET_DOCK.rirMax" :height="SET_DOCK.pick.height" :last-max="null" :fmt="rirText" flat
+          ref="pad" :kg="stands.rir ?? 0" :reps="stands.reps ?? 1" :rir="0" :step="1" :kg-max="spec('rir')?.max ?? SET_DOCK.rirMax" :height="SET_DOCK.pick.height" :last-max="null" :fmt="rirText" flat
           :up-unset="unset('rir')" :reps-unset="unset('reps')"
           label="Reps and RIR" @set="(rir, reps) => { put('rir', rir); put('reps', reps); }"
         />
@@ -218,14 +223,14 @@ const keysHeight = `calc(${pickHeight} + var(--space-xs) + 2 * var(--control-hit
         <div class="col pcol">
           <span class="t-capn c3 hint left">{{ padHint }}</span>
           <EffortPad
-            :kg="stands.kg ?? 0" :reps="stands.reps ?? 1" :rir="mine.rir ?? 0" :step="kgStep" :kg-max="spec('kg')!.max" :height="SET_DOCK.pick.height"
+            ref="pad" :kg="stands.kg ?? 0" :reps="stands.reps ?? 1" :rir="mine.rir ?? 0" :step="kgStep" :kg-max="spec('kg')!.max" :height="SET_DOCK.pick.height"
             :last-max="lastMax" :up-unset="unset('kg')" :reps-unset="unset('reps')" :fmt="kgText" label="kg and reps" @set="(kg, reps) => { put('kg', kg); put('reps', reps); }"
           />
         </div>
         <div v-if="has('rir')" class="col scol rcol">
           <span class="t-capn c3 hint">RIR</span>
           <NumberStrip
-            :model-value="stands.rir ?? 0" :unset="unset('rir')" :min="0" :max="spec('rir')!.max" :step="1" :format="formatOf('rir')" :mark="markOf('rir')" :label="`${setWord}, RIR`"
+            ref="rirStrip" :model-value="stands.rir ?? 0" :unset="unset('rir')" :min="0" :max="spec('rir')!.max" :step="1" :format="formatOf('rir')" :mark="markOf('rir')" :label="`${setWord}, RIR`"
             :height="SET_DOCK.pick.height - SET_DOCK.pick.axis" data-dock-field="rir" @update:model-value="put('rir', $event)"
           />
         </div>

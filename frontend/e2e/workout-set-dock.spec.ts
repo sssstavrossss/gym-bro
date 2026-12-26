@@ -415,6 +415,74 @@ test("↺ puts back what was picked on the dock, and no other set's numbers", as
   await expect(cell(5, "kg")).toHaveText(logged);
 });
 
+test("Log stops a strip still turning, so the next set starts from the number logged (#529)", async ({ page }) => {
+  await squatAgain(page);
+  const { rows, panel, cell, strip, log } = squat(page);
+  await rows.first().locator("[data-cell]").nth(1).click();
+  await panel.getByRole("radio", { name: "Strips" }).click();
+  const box = (await strip("reps").boundingBox())!;
+  const x = box.x + box.width / 2;
+  await page.mouse.move(x, box.y + box.height - 20);
+  await page.mouse.down();
+  await page.mouse.move(x, box.y + 20, { steps: 4 });
+  await page.mouse.up();
+  await log.evaluate((button: HTMLElement) => button.click());
+  await expect(rows.first()).toHaveAttribute("data-done", "");
+  await expect(panel.locator("[data-dock-set]")).toHaveText("Set 2 of 3");
+  const logged = (await cell(0, "reps").textContent())!;
+  // Longer than the flick would have turned, and than a number waits to be saved.
+  await page.waitForTimeout(1500);
+  for (const row of [1, 2]) await expect(cell(row, "reps")).toHaveText(logged);
+});
+
+test("A set logged without a weight shows none, also when the set before it gets one (#529)", async ({ page }) => {
+  await page.goto("/");
+  await setup(page);
+  await emptyWorkoutWith(page, "Barbell Squat");
+  const { rows, panel, cell, strip, log } = squat(page);
+  await rows.first().locator("[data-cell]").nth(1).click();
+  await panel.getByRole("radio", { name: "Strips" }).click();
+  await strip("reps").click();
+  for (const row of [0, 1]) {
+    await expect(log).toHaveText(`Log set ${row + 1} · no kg`);
+    await log.click();
+    await expect(rows.nth(row)).toHaveAttribute("data-done", "");
+  }
+  await cell(0, "reps").click();
+  await strip("kg").click();
+  await expect(cell(0, "kg")).toContainText("20");
+  await expect(cell(1, "kg")).not.toContainText(/\d/);
+  await cell(1, "reps").click();
+  await expect(panel.locator("[data-dock-set]")).toHaveText("Set 2 of 3");
+  await expect(strip("kg")).toHaveAttribute("aria-valuetext", "not set, starts at 20 kg");
+  await expect(cell(1, "kg")).not.toContainText(/\d/);
+});
+
+test("↺ still takes back a pick after the set was copied, and Undo of the copy leaves that as it is (#529)", async ({ page }) => {
+  await squatAgain(page);
+  const { rows, panel, cell } = squat(page);
+  await rows.first().locator("[data-cell]").nth(1).click();
+  const was = (await cell(0, "kg").textContent())!;
+  await panel.locator('[data-fast="kg+"]').click();
+  await expect(cell(0, "kg")).not.toHaveText(was);
+  const picked = (await cell(0, "kg").textContent())!;
+  // Held, the set offers a copy of itself.
+  const held = (await cell(0, "kg").boundingBox())!;
+  await page.mouse.move(held.x + held.width / 2, held.y + held.height / 2);
+  await page.mouse.down();
+  await page.waitForTimeout(650);
+  await page.mouse.up();
+  await page.locator('[data-ghosts] [data-ghost="copy"]').click();
+  await expect(rows).toHaveCount(4);
+  await expect(cell(1, "kg")).toHaveText(picked);
+  await panel.locator("[data-dock-undo]").click();
+  await expect(cell(0, "kg")).toHaveText(was);
+  await expect(cell(1, "kg")).toHaveText(picked);
+  await page.locator(".toast").getByRole("button", { name: "Undo", exact: true }).click();
+  await expect(rows).toHaveCount(3);
+  await expect(cell(0, "kg")).toHaveText(was);
+});
+
 test("With only RIR missing, the pad's reps aren't grey", async ({ page }) => {
   await again(page, "pullups", "Pullups", { reps: 11 });
   const workout = page.getByRole("dialog", { name: "Workout" });

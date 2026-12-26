@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref } from "vue";
 import Icon from "./Icon.vue";
-import { clockTime, FIELD_LABELS, setHints, type DraftExercise, type SetField } from "../lib/workout";
+import { clockTime, FIELD_LABELS, setHints, shownNumber, type DraftExercise, type SetField } from "../lib/workout";
 import { setName } from "../lib/setEntry";
 import { setCells, type RowState } from "../lib/timeline";
 import { plateLine, SHOW_PLATES } from "../lib/plates";
@@ -30,7 +30,7 @@ const set = computed(() => props.exercise.sets[props.index]);
 /** The grey numbers: the dock's own, so a log takes what the row shows. History's timeline has none. */
 const hints = computed(() => (props.still ? setHints(props.exercise, props.index, [], null) : hintsFor(props.exercise, props.index)));
 const name = computed(() => setName(props.exercise.sets, props.index));
-const shown = (field: SetField) => set.value[field] ?? hints.value[field];
+const shown = (field: SetField) => shownNumber(set.value, hints.value, field);
 const isNow = computed(() => props.state === "now");
 const cells = computed(() => setCells(set.value, measure.value, hints.value));
 

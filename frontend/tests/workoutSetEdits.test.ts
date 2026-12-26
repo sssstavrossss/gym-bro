@@ -4,7 +4,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 vi.mock("../src/device/restCue", () => ({ prepareRestCue: () => {}, restEndCue: () => {}, scheduleRestEnd: () => {}, cancelRestEnd: () => {} }));
 
 import { onDockFlush } from "../src/state/setDock";
-import { addSet, discardWorkout, duplicateSet, hintsFor, insertSet, pickValue, removeSet, setSetType, setValue, startWorkout, toggleDone, unpickValue, workout, type PickLog } from "../src/state/workout";
+import { addSet, discardWorkout, duplicateSet, hintsFor, insertSet, pickValue, removeSet, setExercises, setSetType, setValue, startWorkout, toggleDone, unpickValue, workout, type PickLog } from "../src/state/workout";
 import { emptySet, type DraftSet } from "../src/lib/workout";
 
 const set = (kg: number | null, reps: number | null, type: DraftSet["type"] = "working", doneAt: string | null = null): DraftSet => ({ ...emptySet(type), kg, reps, doneAt });
@@ -211,5 +211,12 @@ describe("a number still waiting on the dock when sets change places", () => {
     typing();
     setSetType("row", 1, "warmup");
     expect(weights()).toEqual([60, 82.5, 90]);
+  });
+
+  it("goes with its set when the timeline puts the sets in a new order (#529)", () => {
+    typing();
+    const [warmup, second, third] = row().sets;
+    setExercises([{ ...row(), sets: [warmup, third, second] }]);
+    expect(weights()).toEqual([60, 90, 82.5]);
   });
 });
