@@ -5,7 +5,7 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("../src/device/restCue", () => ({ prepareRestCue: () => {}, restEndCue: () => {}, scheduleRestEnd: () => {}, cancelRestEnd: () => {} }));
 
 import {
-  beforeChange, discardWorkout, duplicateSet, insertSet, removeExercise, removeSet, setExercises, setSetType, setValue, startWorkout, toggleDone, undoTo, workout,
+  beforeChange, discardWorkout, duplicateSet, insertSet, removeExercise, removeSet, setExercises, setSetType, setValue, startWorkout, toggleDone, toggleSuperset, undoTo, workout,
 } from "../src/state/workout";
 import { followSet, type DockHold, type SetPlace } from "../src/lib/dockFollow";
 import { ghostsOf, timelineGhosts } from "../src/lib/timelineGhosts";
@@ -205,6 +205,49 @@ describe("The set dock's set deleted", () => {
     removeSet("row", 1);
     expect(look()).toBe("hidden");
   });
+});
+
+describe("Sets put back in their old order by hand, not by an Undo", () => {
+  beforeEach(() => tap("squat", 0));
+
+  it("leave the dock on a warm-up it went to, once the exercise behind joins as a superset", () => {
+    active().exercises[1].sets[0].type = "warmup";
+    const held = (key: string, id: string) => {
+      const { action } = ghostsOf(timelineGhosts(active().exercises, { kind: "exercise", key }, context)).get(id)!;
+      if (action.do === "take") setExercises(action.exercises);
+      else if (action.do === "superset") toggleSuperset(action.key);
+      else throw new Error(action.do);
+    };
+    change(() => held("squat", "gap:1"));
+    expect(look()).toBe("row 1: 12");
+    change(() => held("row", "join:0"));
+    expect(look()).toBe("row 1: 12");
+  });
+
+  it("don't keep the dock from a copy that was deleted and is brought back", () => {
+    change(() => duplicateSet("squat", 1));
+    setValue("squat", 2, "reps", 20);
+    tap("squat", 2);
+    const undo = change(() => removeSet("squat", 2));
+    expect(look()).toBe("squat 1: 8");
+    expect(undo()).toBe("squat 3: 20");
+  });
+
+  it("nor from an exercise added, removed and brought back", () => {
+    change(() => active().exercises.push(exercise("curl", 15)));
+    tap("curl", 0);
+    const undo = change(() => removeExercise("curl"));
+    expect(look()).toBe("squat 1: 8");
+    expect(undo()).toBe("curl 1: 15");
+  });
+});
+
+it("The set dock stays on its set as its exercise joins a superset, and as that is undone", () => {
+  done("squat", 0);
+  tap("row", 0);
+  const undo = change(() => toggleSuperset("row"));
+  expect(look()).toBe("row 1: 12");
+  expect(undo()).toBe("row 1: 12");
 });
 
 it("The set dock stays on a drop set that is made a working set as the set above it goes", () => {
