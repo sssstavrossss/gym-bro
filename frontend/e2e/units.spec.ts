@@ -62,7 +62,7 @@ test("units: pounds and feet in Settings, typed values kept exactly", async ({ p
   const goalFigure = goalSheet.locator("[data-goal-pick]");
   await expect(goalFigure).toHaveText("176.4");
   await goalFigure.click();
-  await expect(page.locator("[data-number-popup] [data-cell-num]")).toHaveText("176.4lb");
+  await expect(page.locator("[data-number-popup] [data-cell-num]")).toHaveText("176.4 lb");
   await page.keyboard.press("Escape");
   await pick(page, goalFigure, "165");
   await expect(goalFigure).toHaveText("165");
