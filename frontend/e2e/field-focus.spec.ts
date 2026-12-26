@@ -242,7 +242,7 @@ for (const width of [375, 390]) {
       await expect(recipe.getByRole("textbox", { name: "Recipe name" })).toHaveValue("Soup");
       await fieldsAtLeast16(recipe);
       // A new recipe starts at one portion, so the Per portion card already counts this food.
-      await expect(recipe.locator("[data-pick-portions]")).toHaveText("1");
+      await expect(recipe.locator('[data-number="portions"]')).toHaveText("1");
       await expect(recipe.locator("[data-recipe-card]")).toContainText("Per portion");
       await expect(recipe.locator("[data-recipe-total]")).toContainText("kcal · P");
       if (width === 390 && test.info().project.name === "chromium") {

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, ref, shallowRef, watch } from "vue";
 import { getFood, listMyFoods, listRecentFoods, searchFoods, type FoodSearchRow, type RecentFood, type Recipe, type RecipeIngredient } from "../api";
 import AmountScreen, { type AmountChip, type AmountUnit } from "./AmountScreen.vue";
 import BottomSheet from "./BottomSheet.vue";
@@ -8,6 +8,7 @@ import FoodTile from "./FoodTile.vue";
 import Icon from "./Icon.vue";
 import IconField from "./IconField.vue";
 import MicroRing from "./MicroRing.vue";
+import NumberTray from "./NumberTray.vue";
 import NutrientCard from "./NutrientCard.vue";
 import RecipeImport from "./RecipeImport.vue";
 import TimeChip from "./TimeChip.vue";
@@ -25,7 +26,10 @@ import { armReplace, primeAmount, primeKeyboard, selectField } from "../lib/focu
 import { afterInsertion, markWholeSelection, nextQuickInput, tookWholeSelection } from "../lib/quickEntry";
 import { useFoodAmount } from "../lib/useFoodAmount";
 import { keyboardEntry } from "../lib/viewport";
-import { amountDial, DIAL_PRESETS, dialSpec, foodStepKey, helpingStep } from "../lib/dial";
+import { amountDial, DIAL_PRESETS, dialSpec, foodStepKey, helpingStep, type DialSpec } from "../lib/dial";
+import { keyLine, keyNumber } from "../lib/numberKeys";
+import { pickers } from "../lib/pickers";
+import { useFormKeys } from "../lib/useFormKeys";
 import { openDial } from "../ui";
 import {
   cleanRecipeName,
@@ -264,6 +268,7 @@ watch(() => [open.value, ui.recipeMode, ui.recipeId] as const, ([isOpen]) => {
 });
 
 async function reset() {
+  keys.close();
   step.value = "form";
   resetImport();
   amountBack.value = "search";
@@ -414,7 +419,13 @@ function lineSummary(line: DraftLine): string {
 
 /** Unit chips show under the ingredient being edited, or one whose unit can't be used. */
 function showUnits(line: DraftLine): boolean {
-  return unitChoices(line).length > 1 && (padLine.value === line.key || macrosOf(line) === null);
+  return unitChoices(line).length > 1 && (padLine.value === line.key || wrong(line.key));
+}
+/** An ingredient's own line: what it comes to, or what is wrong with it. An amount on its way through 0 comes to nothing yet. */
+function lineNote(line: DraftLine): { text: string; error: boolean } {
+  const summary = lineSummary(line);
+  if (summary) return { text: summary, error: false };
+  return wrong(line.key) ? { text: lineError(line) ?? "", error: true } : { text: `0 kcal · P ${recipeMacro(0)}`, error: false };
 }
 
 function lineError(line: DraftLine): string | null {
@@ -439,6 +450,7 @@ function unitWord(unit: string, choices: readonly UnitChoice[]): string {
 /** Switching unit keeps the same amount of food: 600 g becomes 4 × 150 g portions, not 600 portions. */
 function setLineUnit(line: DraftLine, next: UnitChoice) {
   if (next.unit === line.unit) return;
+  keys.close();
   const choices = line.food ? unitsForFood(line.food) : [];
   const current = choices.find((item) => item.unit === line.unit);
   line.origin = fill(convertAmount(metric(line.amountText, line.unit, line.origin), current, next, true), next.unit);
@@ -468,7 +480,10 @@ function reveal(event: FocusEvent) {
   const target = event.target;
   if (!(target instanceof HTMLElement)) return;
   const box = target.closest<HTMLElement>(".ing") ?? target;
-  requestAnimationFrame(() => requestAnimationFrame(() => box.scrollIntoView({ block: "nearest" })));
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    // The number keys bring their own number to the middle.
+    if (!keys.tray) box.scrollIntoView({ block: "nearest" });
+  }));
 }
 
 function selectAmount(event: FocusEvent) {
@@ -505,6 +520,7 @@ function onNameFocus(event: FocusEvent) {
 function closePad() {
   padTarget.value = null;
   padLine.value = null;
+  keys.close();
 }
 
 // On a touch screen each number here is a button that opens the number keys (README, *Picking a number*).
@@ -525,45 +541,58 @@ function pickLog(from: Element) {
   openDial(spec, from, (value) => fillLog(value, logUnit.value));
 }
 
-/** Portions, and a portion's macros as they turn. */
-function pickPortions(event: MouseEvent) {
+/** One of the recipe's numbers: how it is picked, what it is now (null while it is empty) and where it goes. */
+interface RecipeNumber {
+  key: string;
+  spec: DialSpec;
+  value: () => number | null;
+  put: (value: number | null) => void;
+}
+const typedIn = (text: string) => (text.trim() ? parseAmount(text) : null);
+
+function portionsNumber(): RecipeNumber {
+  const value = () => typedIn(portionsText.value);
   const spec = dialSpec("recipe.portions", {
     label: "Portions",
-    value: parseAmount(portionsText.value) || null,
+    value: value() || null,
     live: (count) => {
       const one = linesOk.value ? perPortion(total.value, count) : null;
       return one ? `Per portion · ${recipeTotalLine(one)}` : "";
     },
   });
-  openDial(spec, event.currentTarget as Element, (value) => (portionsText.value = String(value)));
+  return { key: "portions", spec, value, put: (count) => (portionsText.value = count == null ? "" : String(count)) };
 }
 
 /** The finished weight, optional: 0 leaves it out. */
-function pickFinished(event: MouseEvent) {
-  const oz = foodUnit() === "oz";
-  const spec = dialSpec(oz ? "recipe.oz" : "recipe.grams", {
+function finishedNumber(): RecipeNumber {
+  const value = () => typedIn(finishedText.value);
+  const spec = dialSpec(foodUnit() === "oz" ? "recipe.oz" : "recipe.grams", {
     label: "Finished weight",
     hint: "Optional · 0 leaves it out",
-    value: parseAmount(finishedText.value) || null,
+    value: value() || null,
   });
-  openDial(spec, event.currentTarget as Element, (value) => {
-    if (!value) fillFinished(null);
-    else finishedText.value = String(value);
-  });
+  return {
+    key: "finished", spec, value,
+    put: (weight) => {
+      if (!weight) fillFinished(null);
+      else finishedText.value = String(weight);
+    },
+  };
 }
 
-/** An ingredient's amount in its unit, with the recipe's portion as it turns. */
-function pickLine(line: DraftLine, event: MouseEvent) {
+/** An ingredient's amount in its unit, with the recipe's portion as it changes. */
+function lineNumber(line: DraftLine): RecipeNumber {
+  const value = () => typedIn(line.amountText);
   const word = unitWord(line.unit, unitChoices(line));
   const count = !["g", "ml", "oz", "fl oz"].includes(word);
   const id = amountDial(word, count);
   const grams = line.food && !count ? helpingGrams(line.food) : null;
   const spec = dialSpec(id, {
     label: line.name,
-    value: parseAmount(line.amountText) || null,
+    value: value() || null,
     unit: word,
     // As on the amount screen: about half the food's helping a turn, a step picked kept for this food.
-    step: count ? null : helpingStep(DIAL_PRESETS[id].steps, grams != null ? toShown(grams, line.unit, foodUnit()) : parseAmount(line.amountText) || null),
+    step: count ? null : helpingStep(DIAL_PRESETS[id].steps, grams != null ? toShown(grams, line.unit, foodUnit()) : value() || null),
     stepKey: foodStepKey(id, line.foodId),
     // The card is out of sight under the keys, so a portion's figures come with it.
     live: (shown) => {
@@ -572,10 +601,60 @@ function pickLine(line: DraftLine, event: MouseEvent) {
       return one ? `Per portion · ${recipeTotalLine(one)}` : "";
     },
   });
-  openDial(spec, event.currentTarget as Element, (value) => {
-    line.amountText = String(value);
-    line.origin = null;
-  });
+  return {
+    key: line.key, spec, value,
+    put: (amount) => {
+      line.amountText = amount == null ? "" : String(amount);
+    },
+  };
+}
+
+const canPick = (line: DraftLine) => line.available || line.stored;
+/** The recipe's numbers in the form's order, as Next goes through them. */
+const recipeNumbers = () => [portionsNumber(), finishedNumber(), ...lines.value.filter(canPick).map(lineNumber)];
+
+const form = ref<HTMLElement | null>(null);
+const keys = useFormKeys(form);
+/** What the keys are going through. Its steps are set as the keys open, so typing an amount never changes its step. */
+const onKeys = shallowRef<RecipeNumber[]>([]);
+// The foods of picked entries load one by one, some after the keys are up: they join the row.
+watch(() => lines.value.length, () => {
+  if (keys.tray) onKeys.value = [...onKeys.value, ...lines.value.filter((line) => canPick(line) && !onKeys.value.some((item) => item.key === line.key)).map(lineNumber)];
+});
+const keysLine = computed(() => {
+  const spec = onKeys.value.find((item) => item.key === keys.tray?.active.key)?.spec;
+  return keys.tray && spec ? keyLine(keys.tray.active, spec) : "";
+});
+
+/** Is something wrong with one of the recipe's numbers as it stands? */
+function problemWith(key: string): boolean {
+  if (key === "portions") return !!portionsProblem.value && (!!portionsText.value.trim() || tried.value);
+  if (key === "finished") return !!finishedProblem.value;
+  const line = lines.value.find((item) => item.key === key);
+  return !!line && macrosOf(line) === null;
+}
+/** Was something wrong with the number the keys are on when they came to it? */
+const cameWrong = ref(false);
+watch(() => keys.tray?.active.key, (key) => (cameWrong.value = !!key && problemWith(key)), { flush: "sync" });
+/**
+ * Does a number show as wrong? One being typed shows what it did when the keys came to it: "0" on the way to another
+ * number is no mistake, and an error coming or going would move the form under the finger.
+ */
+const wrong = (key: string) => (keys.on(key) ? cameWrong.value : problemWith(key));
+
+/** A tap on one of the recipe's numbers. */
+function pickNumber(key: string, event: MouseEvent) {
+  const numbers = keys.tray ? onKeys.value : recipeNumbers();
+  const at = numbers.findIndex((item) => item.key === key);
+  if (pickers().recipe === "over") {
+    openDial(numbers[at].spec, event.currentTarget as Element, numbers[at].put);
+    return;
+  }
+  onKeys.value = numbers;
+  keys.open({
+    nums: () => onKeys.value.map((item) => keyNumber(item.key, item.spec.label, item.spec, item.value())),
+    put: (changed, value) => onKeys.value.find((item) => item.key === changed)?.put(value),
+  }, at);
 }
 
 function onPadFocus(target: "log" | "portions" | "finished" | "line", event: FocusEvent, lineKey?: string) {
@@ -805,12 +884,13 @@ function addPicked() {
 }
 
 function removeLine(key: string) {
-  if (padLine.value === key) closePad();
+  if (padLine.value === key || keys.tray) closePad();
   lines.value = lines.value.filter((line) => line.key !== key);
 }
 
 async function save() {
   if (saving.value) return;
+  keys.close();
   // Save stays tappable: a tap that can't save yet makes each field say what it needs.
   if (!formReady.value) {
     tried.value = true;
@@ -890,7 +970,7 @@ async function addLog() {
 </script>
 
 <template>
-  <BottomSheet :open="open" :label="title" full :back="step !== 'form' ? backStep : null" @close="closeRecipeSheet">
+  <BottomSheet :open="open" :label="title" full :back="keys.tray ? keys.done : step !== 'form' ? backStep : null" @close="closeRecipeSheet">
     <template #header>
       <div class="hwrap">
         <div class="row hdr">
@@ -1002,13 +1082,14 @@ async function addLog() {
       </template>
     </FoodAmountView>
 
-    <div v-else class="stack" @focusin="reveal">
+    <div v-else ref="form" class="stack" @focusin="reveal">
       <p v-if="notice" class="t-label note" role="status">{{ notice }}</p>
       <!-- Scrolls with the form: pinned, it would leave the phone keyboard room for one ingredient. -->
       <div class="pcard" data-recipe-card>
         <NutrientCard title="Per portion" :goal="profile.targets" :eaten="perAmounts" :tags="false" :values="perValues" :entries="lineSources" :carbs="perAmounts.c" portion label="Nutrients per portion" />
       </div>
-      <p class="sr-only" aria-live="polite" data-recipe-portion>{{ per ? `${sentence} · ${recipeMacro(per.fat)} g fat · ${recipeMacro(per.carbs)} g carbs · ${int(per.kcal)} kcal` : "" }}</p>
+      <!-- The keys say it themselves while they are up. -->
+      <p class="sr-only" :aria-live="keys.tray ? 'off' : 'polite'" data-recipe-portion>{{ per ? `${sentence} · ${recipeMacro(per.fat)} g fat · ${recipeMacro(per.carbs)} g carbs · ${int(per.kcal)} kcal` : "" }}</p>
       <label class="field row">
         <span class="t-label c2">Name</span>
         <input v-model="name" data-no-autofocus class="t-body grow" type="text" placeholder="Weeknight stew" :maxlength="recipeNameMax" autocomplete="off" aria-label="Recipe name" @focus="onNameFocus" />
@@ -1017,20 +1098,20 @@ async function addLog() {
         <span class="t-label c2">Icon</span>
       </IconField>
       <div class="two">
-        <label class="field row">
+        <label class="field row" :class="{ keyed: keys.on('portions') }">
           <span class="t-label c2">Portions</span>
           <input v-if="keyboardEntry" :value="portionsText" data-no-autofocus data-replace="1" class="t-body grow num" inputmode="decimal" autocomplete="off" aria-label="Portions" placeholder="e.g. 4" @focus="onPadFocus('portions', $event)" @beforeinput="markWholeSelection" @input="onPadInput" />
-          <button v-else type="button" class="t-body grow num pick" :class="{ hinted: !portionsText }" :aria-label="`Portions, ${portionsText || 'none yet'}, change`" data-pick-portions @click="pickPortions">{{ portionsText || "e.g. 4" }}</button>
+          <button v-else type="button" class="t-body grow num pick" :class="{ hinted: !portionsText }" :aria-label="`Portions, ${portionsText || 'none yet'}, change`" data-number="portions" @click="pickNumber('portions', $event)">{{ keys.shown("portions", portionsText || "e.g. 4") }}</button>
         </label>
-        <label class="field row">
+        <label class="field row" :class="{ keyed: keys.on('finished') }">
           <span class="t-label c2">Finished ({{ weightWord }})</span>
           <input v-if="keyboardEntry" :value="finishedText" data-no-autofocus data-replace="1" class="t-body grow num" inputmode="decimal" autocomplete="off" :aria-label="`Finished weight in ${weightName}, optional`" placeholder="Optional" @focus="onPadFocus('finished', $event)" @beforeinput="markWholeSelection" @input="onPadInput" />
-          <button v-else type="button" class="t-body grow num pick" :class="{ hinted: !finishedText }" :aria-label="`Finished weight in ${weightName}, ${finishedText || 'optional'}, change`" data-pick-finished @click="pickFinished">{{ finishedText || "Optional" }}</button>
+          <button v-else type="button" class="t-body grow num pick" :class="{ hinted: !finishedText }" :aria-label="`Finished weight in ${weightName}, ${finishedText || 'optional'}, change`" data-number="finished" @click="pickNumber('finished', $event)">{{ keys.shown("finished", finishedText || "Optional") }}</button>
         </label>
       </div>
       <p v-if="nameProblem && (name.trim() || tried)" class="t-label err" role="status">{{ nameProblem }}</p>
-      <p v-if="(portionsText.trim() || tried) && portionsProblem" class="t-label err" role="status">{{ portionsProblem }}</p>
-      <p v-if="finishedProblem" class="t-label err" role="status">{{ finishedProblem }}</p>
+      <p v-if="wrong('portions')" class="t-label err" role="status">{{ portionsProblem || "\u00a0" }}</p>
+      <p v-if="wrong('finished')" class="t-label err" role="status">{{ finishedProblem || "\u00a0" }}</p>
       <div class="row sec">
         <span class="t-cap c3 section-title">Ingredients</span>
         <span v-if="lines.length" class="t-cap c3 total" data-recipe-total>{{ totalLine }}</span>
@@ -1041,15 +1122,15 @@ async function addLog() {
           <div class="ingrow">
             <span class="ingtext">
               <span class="t-body name" :title="line.name">{{ line.name }}</span>
-              <span v-if="lineSummary(line)" class="t-label c2">{{ lineSummary(line) }}</span>
-              <span v-else class="t-label err" role="status">{{ lineError(line) }}</span>
+              <span v-if="lineNote(line).error" class="t-label err" role="status">{{ lineNote(line).text }}</span>
+              <span v-else class="t-label c2">{{ lineNote(line).text }}</span>
             </span>
-            <label class="amt" :class="{ on: padLine === line.key }">
-              <input v-if="keyboardEntry" :value="line.amountText" data-no-autofocus data-replace="1" class="t-body num" inputmode="decimal" autocomplete="off" :aria-label="`Amount of ${line.name}`" :readonly="!line.available && !line.stored" @focus="onPadFocus('line', $event, line.key)" @beforeinput="markWholeSelection" @input="onPadInput" />
+            <label class="amt" :class="{ on: padLine === line.key, keyed: keys.on(line.key) }">
+              <input v-if="keyboardEntry" :value="line.amountText" data-no-autofocus data-replace="1" class="t-body num" inputmode="decimal" autocomplete="off" :aria-label="`Amount of ${line.name}`" :readonly="!canPick(line)" @focus="onPadFocus('line', $event, line.key)" @beforeinput="markWholeSelection" @input="onPadInput" />
               <button
-                v-else type="button" class="t-body num pick" :aria-label="`Amount of ${line.name}, ${line.amountText || '0'}, change`" :disabled="!line.available && !line.stored"
-                :data-pick-line="index" @click="pickLine(line, $event)"
-              >{{ line.amountText || "0" }}</button>
+                v-else type="button" class="t-body num pick" :aria-label="`Amount of ${line.name}, ${line.amountText || '0'}, change`" :disabled="!canPick(line)"
+                :data-number="line.key" @click="pickNumber(line.key, $event)"
+              >{{ keys.shown(line.key, line.amountText || "0") }}</button>
               <span class="t-label c2">{{ unitWord(line.unit, unitChoices(line)) }}</span>
             </label>
             <button type="button" class="cbtn" :aria-label="`Remove ${line.name}`" @click="removeLine(line.key)">
@@ -1082,6 +1163,9 @@ async function addLog() {
       </button>
     </div>
 
+    <template v-if="keys.tray" #footer>
+      <NumberTray :tray="keys.tray" form="one" :line="keysLine" data-recipe-keys @keydown="keys.onKeydown" @done="keys.done" />
+    </template>
   </BottomSheet>
 </template>
 
@@ -1123,6 +1207,8 @@ html.dt-xl .serving { overflow: visible; text-overflow: clip; white-space: norma
 .pick.hinted { color: var(--text-tertiary); }
 .amt .pick { min-width: 3.6rem; min-height: 44px; }
 .amt.on, .amt:focus-within { box-shadow: inset 0 0 0 2px var(--text-primary); }
+/* The number the keys at the bottom are on. */
+.two .field.keyed, .ingrow .amt.keyed { box-shadow: inset 0 0 0 1.5px var(--color-action); }
 .ing .units { padding-bottom: var(--space-s); }
 .gone { margin: 0; }
 .units, .chips { gap: var(--space-s); flex-wrap: wrap; }
