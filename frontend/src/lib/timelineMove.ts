@@ -8,6 +8,7 @@
 // which exercise it counts for, a superset, a part of the workout) asks first; a plain reorder just happens, with Undo.
 
 import type { ExerciseMeasure } from "./exercises";
+import { remade } from "./setIdentity";
 import { apart, canJoin, dropsFrom, exerciseGroups, samePart, toggleSuperset, withoutExercise, type DraftExercise, type DraftSet, type WorkoutPart } from "./workout";
 
 /** A question the drop asks before it's done: what will happen, and the button that does it. */
@@ -159,7 +160,7 @@ export function moveSet(
     }
   }
 
-  const moved = unit.map((set, index) => (index === 0 && set.type !== becomes ? { ...set, type: becomes } : set));
+  const moved = unit.map((set, index) => (index === 0 && set.type !== becomes ? remade(set, { type: becomes }) : set));
   const placed = [...rest.slice(0, place), ...moved, ...rest.slice(place)];
   let result: DraftExercise[];
   let emptied = false;

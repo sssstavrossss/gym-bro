@@ -36,14 +36,14 @@ async function setup(page: Page): Promise<string> {
   return oid;
 }
 
-/** Holds a set until its ghosts come. The dock scrolls its set to the middle first, and a set on the move isn't held. */
+/** Holds a set until its ghosts come. The dock scrolls its set to the middle first (it starts 80 ms after it went there), and a set on the move isn't held. */
 async function hold(page: Page, cell: Locator) {
   let y = NaN;
   await expect(async () => {
     const before = y;
     y = (await cell.boundingBox())!.y;
     expect(y).toBe(before);
-  }).toPass({ intervals: [100] });
+  }).toPass({ intervals: [250] });
   const box = (await cell.boundingBox())!;
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await page.mouse.down();
@@ -525,6 +525,54 @@ test("↺ takes back a pick after another change was undone, and after another s
   await expect(async () => expect(await savedSets(page)).toEqual(["w d w"])).toPass();
   await undo.click();
   await expect(cell(0, "kg")).toHaveText(was);
+});
+
+test("The dock stays on its set as the timeline changes around it, and so does ↺ (#538)", async ({ page }) => {
+  await squatAgain(page);
+  const { rows, panel, cell } = squat(page);
+  const more = panel.locator('[data-fast="kg+"]');
+  const docked = panel.locator("[data-dock-set]");
+  const ghost = async (row: number, id: string) => {
+    await hold(page, cell(row, "kg"));
+    await page.locator(`[data-ghosts] [data-ghost="${id}"]`).click();
+  };
+  const undoChange = () => page.locator(".toast").getByRole("button", { name: "Undo", exact: true }).click();
+
+  await rows.nth(2).locator("[data-cell]").nth(1).click();
+  await ghost(2, "drop:1");
+  await expect(rows.nth(1)).toHaveAttribute("data-docked", "");
+  const was = (await cell(1, "kg").textContent())!;
+  await more.click();
+  await expect(cell(1, "kg")).not.toHaveText(was);
+  const picked = (await cell(1, "kg").textContent())!;
+
+  // The drop set moved under set 2, and back: the dock is on it all along, and ↺ still takes the pick back.
+  await ghost(1, "drop:2");
+  await expect(async () => expect(await savedSets(page)).toEqual(["w w d"])).toPass();
+  await expect(rows.nth(2)).toHaveAttribute("data-docked", "");
+  await undoChange();
+  await expect(async () => expect(await savedSets(page)).toEqual(["w d w"])).toPass();
+  await expect(rows.nth(1)).toHaveAttribute("data-docked", "");
+  await expect(cell(1, "kg")).toHaveText(picked);
+  await panel.locator("[data-dock-undo]").click();
+  await expect(cell(1, "kg")).toHaveText(was);
+
+  // A set above it goes, and comes back.
+  await rows.nth(2).locator("[data-cell]").nth(1).click();
+  await expect(docked).toHaveText("Set 2 of 3");
+  await ghost(1, "delete");
+  await expect(rows).toHaveCount(2);
+  await expect(rows.nth(1)).toHaveAttribute("data-docked", "");
+  await undoChange();
+  await expect(rows).toHaveCount(3);
+  await expect(rows.nth(2)).toHaveAttribute("data-docked", "");
+
+  // Its own set goes: the dock is on the set to do until that is undone.
+  await ghost(2, "delete");
+  await expect(rows).toHaveCount(2);
+  await expect(rows.first()).toHaveAttribute("data-docked", "");
+  await undoChange();
+  await expect(rows.nth(2)).toHaveAttribute("data-docked", "");
 });
 
 test("With only RIR missing, the pad's reps aren't grey", async ({ page }) => {

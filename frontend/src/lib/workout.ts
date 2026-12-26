@@ -7,6 +7,7 @@ import type { PlanTarget } from "./plan";
 import { DROP_SETS, dropKg, dropPlace, lastDrop, roundKg, setWorth } from "./dropSets";
 import { setsLabel } from "./format";
 import { perSet } from "./progression";
+import { remade } from "./setIdentity";
 
 /** What a suggestion puts in a working set's hints: a weight, and reps or seconds set by set (lib/progression.ts). */
 export interface SetSuggestion {
@@ -685,7 +686,7 @@ export function canDropFrom(sets: readonly Pick<DraftSet, "type">[], index: numb
 
 /** The sets with each drop set that has nothing to drop from made a working set, as a copy of one is (#443, #452). */
 export function loneDropsWorking(sets: readonly DraftSet[]): DraftSet[] {
-  return sets.map((set, index) => (set.type === "drop" && !canDropFrom(sets, index) ? { ...set, type: "working" } : set));
+  return sets.map((set, index) => (set.type === "drop" && !canDropFrom(sets, index) ? remade(set, { type: "working" }) : set));
 }
 
 /**
