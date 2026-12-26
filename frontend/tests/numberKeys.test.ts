@@ -107,6 +107,16 @@ describe("typing a number on the keys", () => {
   });
 });
 
+it("says which numbers may still get more digits", () => {
+  const kept: [number | null, boolean][] = reactive([]);
+  const spec = dialSpec("set.kg.barbell", { label: "kg", value: 60 });
+  const tray = useNumberTray({ nums: () => [keyNumber("kg", "kg", spec, kept.at(-1)?.[0] ?? 60)], put: (_, value, typing) => { kept.push([value, !!typing]); } });
+  tray.press("6");
+  tray.press("2");
+  tray.step(1);
+  expect(kept).toEqual([[6, true], [62, true], [64.5, false]]);
+});
+
 describe("+ and −", () => {
   it("go by the number's step and stay in its range", () => {
     const { tray, values } = row([["set.kg.barbell", 100]]);
