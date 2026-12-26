@@ -1,14 +1,16 @@
-// The number wheel ("the arc", components/NumberDial.vue): numbers on a ring round a ✓, drawn on a dark scrim like the
-// + fan. It picks numbers instead of the keypad (README, *Picking a number*). Every kind of number in the app is one
-// preset here: its unit, its range, our step and two or three others the person can pick. A screen asks for a preset
-// and adds what only it knows (the label, a hint, the value now); it never sets steps of its own. The step a person
-// picks is remembered per preset (state/dialSteps.ts).
+// Every kind of number in the app is one preset here: its unit, its range, our step and two or three others the person
+// can pick. A screen asks for a preset and adds what only it knows (the label, a hint, the value now); it never sets
+// steps of its own. The picker that opens (README, *Picking a number*) is lib/pickers.ts's choice: the number keys
+// (lib/numberKeys.ts, components/NumberPopup.vue), or the number wheel ("the arc", components/NumberDial.vue), numbers
+// on a ring round a ✓ on a dark scrim, whose maths are here. The step a person picks on the wheel is remembered per
+// preset (state/dialSteps.ts).
 
 import type { ExerciseItem } from "./exercises";
 import { BAR_KG, EZ_BAR_KG } from "./warmup";
 import { REST, restSeconds, type SetField } from "./workout";
 
-export type DialFormat = "num" | "clock" | "half";
+/** "tenths" always has one decimal, so its point needs no key: on the number keys 824 is 82.4. */
+export type DialFormat = "num" | "clock" | "half" | "tenths";
 
 export interface DialPreset {
   unit: string;
@@ -21,15 +23,17 @@ export interface DialPreset {
   format?: DialFormat;
   /** Where the wheel starts when there is no value yet. */
   start?: number;
+  /** Decimals that can be typed on the number keys, when finer than the steps: a scale's 22.5 kg dumbbell, 37.5 g. */
+  decimals?: number;
 }
 
 export const DIAL_PRESETS = {
   // Body
-  // A weigh-in is kept to a tenth of the unit shown; a goal moves in halves and wholes.
-  "body.weight": { unit: "kg", min: 30, max: 300, steps: [0.1, 0.5, 1], step: 0.1, start: 80 },
-  "body.weight.lb": { unit: "lb", min: 66.2, max: 661.3, steps: [0.1, 0.5, 1, 5], step: 0.1, start: 175 },
-  "body.goal": { unit: "kg", min: 30, max: 300, steps: [0.5, 1, 5], step: 0.5, start: 75 },
-  "body.goal.lb": { unit: "lb", min: 66.2, max: 661.3, steps: [1, 5, 10], step: 1, start: 165 },
+  // A weigh-in is kept to a tenth of the unit shown, and so is a goal, which moves in halves and wholes.
+  "body.weight": { unit: "kg", min: 30, max: 300, steps: [0.1, 0.5, 1], step: 0.1, format: "tenths", start: 80 },
+  "body.weight.lb": { unit: "lb", min: 66.2, max: 661.3, steps: [0.1, 0.5, 1, 5], step: 0.1, format: "tenths", start: 175 },
+  "body.goal": { unit: "kg", min: 30, max: 300, steps: [0.5, 1, 5], step: 0.5, format: "tenths", start: 75 },
+  "body.goal.lb": { unit: "lb", min: 66.2, max: 661.3, steps: [1, 5, 10], step: 1, format: "tenths", start: 165 },
   // A profile: birth year (its range set by this year), height, and the exact macro settings.
   "body.year": { unit: "", min: 1920, max: 2020, steps: [1, 5, 10], step: 1, start: 1990 },
   "body.height.cm": { unit: "cm", min: 100, max: 250, steps: [0.5, 1, 5], step: 1, start: 170 },
@@ -39,16 +43,16 @@ export const DIAL_PRESETS = {
   "profile.fat": { unit: "%", min: 15, max: 40, steps: [5], step: 5, start: 25 },
   // A food's label, per 100 g (to 1,200 kcal, 100 g) or per serving (to 10,000 kcal, 1,000 g): the screen sets the top.
   "label.kcal": { unit: "kcal", min: 0, max: 10000, steps: [1, 10, 50, 100], step: 1, start: 100 },
-  "label.grams": { unit: "g", min: 0, max: 1000, steps: [0.1, 1, 5, 10], step: 1, start: 0 },
+  "label.grams": { unit: "g", min: 0, max: 1000, steps: [0.1, 1, 5, 10], step: 1, start: 0, decimals: 2 },
   // Food and water
   // An amount is never 0. Ounces (and fl oz) keep a decimal; pieces, servings and portions go in halves.
-  "food.grams": { unit: "g", min: 1, max: 10000, steps: [1, 5, 10, 50], step: 5, start: 100 },
-  "food.ml": { unit: "ml", min: 1, max: 10000, steps: [5, 10, 50, 100], step: 10, start: 250 },
-  "food.oz": { unit: "oz", min: 0.1, max: 352, steps: [0.1, 0.5, 1], step: 0.5, start: 3.5 },
+  "food.grams": { unit: "g", min: 1, max: 10000, steps: [1, 5, 10, 50], step: 5, start: 100, decimals: 1 },
+  "food.ml": { unit: "ml", min: 1, max: 10000, steps: [5, 10, 50, 100], step: 10, start: 250, decimals: 1 },
+  "food.oz": { unit: "oz", min: 0.1, max: 352, steps: [0.1, 0.5, 1], step: 0.5, start: 3.5, decimals: 2 },
   "food.pieces": { unit: "pieces", min: 0.5, max: 50, steps: [0.5, 1], step: 1, format: "half", start: 1 },
   // A recipe: its portions, and its finished weight (optional, so 0 leaves it out), in grams or ounces.
   "recipe.portions": { unit: "portions", min: 0.5, max: 100, steps: [0.5, 1], step: 1, format: "half", start: 4 },
-  "recipe.grams": { unit: "g", min: 0, max: 10000, steps: [10, 50, 100, 500], step: 50, start: 1000 },
+  "recipe.grams": { unit: "g", min: 0, max: 10000, steps: [10, 50, 100, 500], step: 50, start: 1000, decimals: 1 },
   "recipe.oz": { unit: "oz", min: 0, max: 352, steps: [0.5, 1, 5, 10], step: 1, start: 35 },
   // Quick Add: calories (0 works them out from the macros) and a macro's grams, to the half gram.
   "quick.kcal": { unit: "kcal", min: 0, max: 10000, steps: [1, 10, 50, 100], step: 10, start: 300 },
@@ -56,9 +60,9 @@ export const DIAL_PRESETS = {
   "water.ml": { unit: "ml", min: 0, max: 3000, steps: [50, 100, 250], step: 250, start: 250 },
   // A set's load, by the kit
   "set.kg.barbell": { unit: "kg", min: 0, max: 500, steps: [1.25, 2.5, 5, 10], step: 2.5, start: 20 },
-  "set.kg.dumbbell": { unit: "kg", min: 0, max: 100, steps: [1, 2, 4], step: 2, start: 10 },
-  "set.kg.kettlebell": { unit: "kg", min: 0, max: 100, steps: [2, 4], step: 4, start: 16 },
-  "set.kg.machine": { unit: "kg", min: 0, max: 500, steps: [1, 2.5, 5], step: 2.5, start: 20 },
+  "set.kg.dumbbell": { unit: "kg", min: 0, max: 100, steps: [1, 2, 4], step: 2, start: 10, decimals: 2 },
+  "set.kg.kettlebell": { unit: "kg", min: 0, max: 100, steps: [2, 4], step: 4, start: 16, decimals: 2 },
+  "set.kg.machine": { unit: "kg", min: 0, max: 500, steps: [1, 2.5, 5], step: 2.5, start: 20, decimals: 2 },
   "set.kg.body": { unit: "kg", min: 0, max: 200, steps: [1.25, 2.5, 5], step: 2.5, start: 0 },
   // The rest of a set
   "set.reps": { unit: "reps", min: 0, max: 200, steps: [1], step: 1, start: 8 },
@@ -68,7 +72,7 @@ export const DIAL_PRESETS = {
   // A workout logged as just the session: how long it took, in minutes (Log it, and a plan workout's usual time).
   "session.minutes": { unit: "min", min: 5, max: 600, steps: [1, 5, 15], step: 5, start: 45 },
   // Its distance, optional, for a run or a ride (Log it): the six-week review compares pace.
-  "session.km": { unit: "km", min: 0.1, max: 200, steps: [0.1, 0.5, 1], step: 0.1, start: 5 },
+  "session.km": { unit: "km", min: 0.1, max: 200, steps: [0.1, 0.5, 1], step: 0.1, start: 5, decimals: 2 },
   // Rest between sets: a heavy leg lift starts longer and moves in bigger steps than an arm curl.
   "rest.heavy": { unit: "min", min: 0, max: 600, steps: [15, 30, 60], step: 30, format: "clock", start: 180 },
   "rest.compound": { unit: "min", min: 0, max: 600, steps: [15, 30, 60], step: 15, format: "clock", start: 120 },
@@ -77,7 +81,7 @@ export const DIAL_PRESETS = {
 
 export type DialId = keyof typeof DIAL_PRESETS;
 
-/** Everything the wheel needs for one number. */
+/** Everything a picker needs for one number. */
 export interface DialSpec {
   id: DialId;
   label: string;
@@ -86,28 +90,33 @@ export interface DialSpec {
   hintIcon?: string;
   unit: string;
   value: number;
+  /** What the number keys show grey while there is no number yet, and count + and − from; null once there is one. */
+  ghost: number | null;
   min: number;
   max: number;
   steps: readonly number[];
   step: number;
+  /** Decimals that can be typed on the number keys. */
+  decimals: number;
   /** Where a step the person picks is kept: the preset, or one food on it (`foodStepKey`). */
   stepKey: string;
   format: DialFormat;
-  /** A line that follows the number as the wheel turns ("0.3 kg under trend", "150 g · 248 kcal"). */
+  /** A line that follows the number as it changes ("0.3 kg under trend", "150 g · 248 kcal"). */
   live?: (value: number) => string;
   /** A number to go back to besides where it opened, named ("Usual 1:45"): a chip in the hint's place. */
   back?: { label: string; value: number };
 }
 
 /**
- * A wheel for one number: the preset plus what the screen knows. `value` null starts at the preset's start.
+ * One number to pick: the preset plus what the screen knows. `value` null has no number yet: the wheel starts at
+ * `start`, the screen's own or the preset's, and the keys show the screen's own, else 0 (or the preset's where 0 can't be).
  * `remembered` is the step this person last kept (under `stepKey`); it wins while it is still one on offer. Else
  * `step`, the screen's natural step for this number (a food's, `helpingStep`), when the preset offers it; else ours.
  */
 export function dialSpec(
   id: DialId,
   what: {
-    label: string; hint?: string; hintIcon?: string; value: number | null; min?: number; max?: number; live?: (value: number) => string; unit?: string;
+    label: string; hint?: string; hintIcon?: string; value: number | null; start?: number; min?: number; max?: number; live?: (value: number) => string; unit?: string;
     step?: number | null; stepKey?: string; back?: { label: string; value: number };
   },
   remembered: number | null = null,
@@ -115,7 +124,7 @@ export function dialSpec(
   const preset: DialPreset = DIAL_PRESETS[id];
   const min = what.min ?? preset.min;
   const max = what.max ?? preset.max;
-  const value = clamp(what.value ?? preset.start ?? min, min, max);
+  const value = clamp(what.value ?? what.start ?? preset.start ?? min, min, max);
   return {
     id,
     label: what.label,
@@ -124,11 +133,13 @@ export function dialSpec(
     // A word only, never the steps: a serving's name ("slice"), or fl oz on the ounce wheel.
     unit: what.unit ?? preset.unit,
     value,
+    ghost: what.value != null ? null : what.start != null || min > 0 ? value : 0,
     min,
     max,
     steps: preset.steps,
     step: remembered != null && preset.steps.includes(remembered) ? remembered : what.step != null && preset.steps.includes(what.step) ? what.step : preset.step,
     stepKey: what.stepKey ?? id,
+    decimals: preset.decimals ?? Math.max(...preset.steps.map(places)),
     format: preset.format ?? "num",
     live: what.live,
     back: what.back,
