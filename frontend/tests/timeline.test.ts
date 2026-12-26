@@ -294,6 +294,8 @@ describe("a set's numbers", () => {
     const logged = setCells(done(80, 8), "weight_reps", { ...none, rir: 2 });
     expect(line(logged)).toBe("80 kg × 8");
     expect(logged.some((cell) => cell.hint)).toBe(false);
+    // Logged without a weight, it has none, whatever the hint says since (#529).
+    expect(line(setCells({ ...done(80, 8), kg: null }, "weight_reps", { ...none, kg: 75 }))).toBe("— kg × 8");
     expect(line(setCells({ ...emptySet(), reps: 8 }, "reps", none))).toBe("8 reps · RIR —");
     expect(line(setCells({ ...emptySet(), metres: 5000, seconds: 1500 }, "distance_time", none))).toBe("5 km · 25:00");
     expect(line(setCells({ ...emptySet(), seconds: 30 }, "time", none))).toBe("0:30");

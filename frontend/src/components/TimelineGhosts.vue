@@ -14,6 +14,7 @@ import type { EditedSet } from "../lib/undoKeeping";
 import {
   addSet, addWarmups, duplicateSet, exerciseItem, insertSet, removeExercise, removeSet, runRest, setEaseOff, setExercises, setSetType, setValue, toggleSuperset, undoTo,
 } from "../state/workout";
+import { flushDock } from "../state/setDock";
 import { openExercise, toast } from "../ui";
 
 /** Once a ghost is done: what the sheet still has to do (the rest, Swap, the dock, the picker), the runs to
@@ -43,7 +44,7 @@ function run(action: GhostAction): GhostAction | null {
   const before = clone(props.exercises);
   const said = (text: string, edited: readonly EditedSet[] = []) => toast(text, undoTo(before, edited));
   switch (action.do) {
-    case "take": setExercises(clone(action.exercises)); said(action.said); return null;
+    case "take": setExercises(action.exercises); said(action.said); return null;
     case "insert-set": {
       // Undo is told which set is the new one: by numbers alone it can't tell it from one just like it (#442).
       const at = insertSet(action.key, action.at, action.set);
@@ -86,6 +87,8 @@ const picked = ref<Ghost | null>(null);
 let pickTimer = 0;
 function pick(id: string) {
   if (picked.value) return;
+  // A number just typed is its set's before the ghost, or the Undo, copies the sets.
+  flushDock();
   const ghost = ghosts.value.get(id);
   if (!ghost) return;
   picked.value = ghost;

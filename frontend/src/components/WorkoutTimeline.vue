@@ -71,7 +71,7 @@ import {
 } from "../state/workout";
 import { openDial, openExercise, toast } from "../ui";
 import { clearRowActs, rowActs, toolView } from "../state/workoutTools";
-import { dockTo } from "../state/setDock";
+import { dockTo, flushDock } from "../state/setDock";
 import { copyDaySections } from "../state/copyDay";
 import { ARC, arcRow, arcStart, type RowAct, type RowInfo } from "../lib/rowActs";
 
@@ -302,8 +302,14 @@ function branchAdd(exercise: DraftExercise) {
   addSet(exercise.key);
   toast(`Added a set · ${nameOf(exercise)}`);
 }
-/** Undo takes back only the change: what was done since stays, or it says it can't (state/workout `undoTo`, #431). */
-const copy = () => JSON.parse(JSON.stringify(props.exercises)) as DraftExercise[];
+/**
+ * Undo takes back only the change: what was done since stays, or it says it can't (state/workout `undoTo`, #431). A
+ * number still on the dock is saved first, as it isn't part of the change.
+ */
+function copy() {
+  flushDock();
+  return JSON.parse(JSON.stringify(props.exercises)) as DraftExercise[];
+}
 function remove(exercise: DraftExercise) {
   const before = copy();
   if (removeExercise(exercise.key)) toast(`${nameOf(exercise)} removed`, undoTo(before));

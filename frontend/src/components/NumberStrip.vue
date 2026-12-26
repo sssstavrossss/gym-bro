@@ -90,6 +90,14 @@ function cancel() {
   dragging = false;
   glide(props.modelValue);
 }
+/** Ends a drag, a coast or a number being typed: the next one can be another set's. */
+function stop() {
+  dragging = false;
+  typing = "";
+  own = null;
+  glide(props.modelValue);
+}
+defineExpose({ stop });
 /** Picks the number at once, so a Log right after takes it, and slides to it. */
 function land(to: number) {
   if (props.unset || Math.abs(to - props.modelValue) > 1e-9) send(to);

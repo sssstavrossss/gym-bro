@@ -15,6 +15,7 @@ import type { DraftExercise, WorkoutPart } from "../lib/workout";
 import { inferDay, shortName, trayFilter, trayPages, type PickerFilter } from "../lib/exercisePicker";
 import { carriedSpot, foldedHead, nearestSpot, opensFor, runRows, seeHint, spotsInside, SPRING_MS, TOOLS, toolMark, toolSpots, type HintSeen, type Tool, type ToolAction, type ToolContext, type ToolId, type ToolMark, type ToolSpot } from "../lib/workoutTools";
 import { exercises as library } from "../state/exercises";
+import { flushDock } from "../state/setDock";
 import { doneExercises, exerciseItem, runRest, addWarmups, insertSet, loadHistory, setValue, undoTo, workoutHistory } from "../state/workout";
 import { clearRowActs, clearToolView, rowActs, toolView } from "../state/workoutTools";
 import { ringActs, ringSpots, type RowAct } from "../lib/rowActs";
@@ -411,6 +412,8 @@ defineExpose({ carry });
 /** A drop: the change, said in a toast with Undo. */
 function run(action: ToolAction, anchor: Element) {
   const exercise = "exercise" in action && action.exercise ? props.exercises.find((each) => each.key === action.exercise) : undefined;
+  // A number still on the dock isn't part of what Undo takes back.
+  flushDock();
   const before = JSON.parse(JSON.stringify(props.exercises)) as DraftExercise[];
   switch (action.type) {
     case "exercise":
