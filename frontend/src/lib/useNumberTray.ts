@@ -10,10 +10,12 @@ import { cornerKey, keyText, leftNumber, pressNumberKey, stepped, stepKeyText, t
  */
 export function useNumberTray(row: { nums: () => KeyNumber[]; put: (key: string, value: number | null, typing?: boolean) => void; start?: number; reached?: () => void }) {
   const at = ref(row.start ?? 0);
-  /** What has been typed onto the active number. Null: the next press starts it again. */
-  const typed = ref<string | null>(null);
+  /** What was typed last onto the active number, and the number its screen kept of it. */
+  const entry = ref<{ text: string; kept: number | null } | null>(null);
   const nums = computed(row.nums);
   const active = computed(() => nums.value[at.value]);
+  /** What has been typed onto the active number, until something else changes it. Null: the next press starts it again. */
+  const typed = computed(() => (entry.value && entry.value.kept === active.value.value ? entry.value.text : null));
   /** The active number when it was reached, for one left under its least. */
   let before: number | null;
   /** The numbers that were empty when they were reached: ⌫ empties one of these again. */
@@ -30,7 +32,7 @@ export function useNumberTray(row: { nums: () => KeyNumber[]; put: (key: string,
   function settle() {
     const num = active.value;
     const value = leftNumber(num, before);
-    typed.value = null;
+    entry.value = null;
     if (value !== num.value) row.put(num.key, value);
   }
   function select(index: number) {
@@ -38,7 +40,7 @@ export function useNumberTray(row: { nums: () => KeyNumber[]; put: (key: string,
     reach(index);
   }
   function put(value: number) {
-    typed.value = null;
+    entry.value = null;
     row.put(active.value.key, value);
   }
   /** One step from the number as it would be left: "82" on a body weight is 82.0 by then, not 8.2. From 0 for one just cleared. */
@@ -55,8 +57,8 @@ export function useNumberTray(row: { nums: () => KeyNumber[]; put: (key: string,
       return;
     }
     const emptied = key === "⌫" && next.value === 0 && !next.text.includes(".") && wasEmpty.has(num.key);
-    typed.value = emptied ? null : next.text;
     row.put(num.key, emptied ? null : next.value, true);
+    entry.value = emptied ? null : { text: next.text, kept: active.value.value };
   }
   function text(num: KeyNumber): string {
     if (num.key === active.value.key && typed.value !== null) return typedText(num, typed.value);

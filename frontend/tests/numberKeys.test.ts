@@ -40,6 +40,26 @@ describe("typing a number on the keys", () => {
     expect(reads()).toBe(String(step));
   });
 
+  it("shows a number changed elsewhere, not what was typed on it before, and the next press starts it again (#546)", () => {
+    const { press, reads, values } = row([["set.rir", 1]]);
+    press("2");
+    values[0] = 0;
+    expect(reads()).toBe("0");
+    press("3");
+    expect(reads()).toBe("3");
+    expect(values[0]).toBe(3);
+  });
+
+  it("goes on from what is typed where the screen keeps something else, as not set for 0", () => {
+    const { press, reads, values } = row([["set.kg.barbell", 60]], 0, (value) => value || null);
+    press("0.");
+    expect(values[0]).toBeNull();
+    expect(reads()).toBe("0.");
+    press("5");
+    expect(reads()).toBe("0.5");
+    expect(values[0]).toBe(0.5);
+  });
+
   it("reads a weigh-in's digits with the point already in place", () => {
     const { press, reads, values, tray } = row([["body.weight", 83.6]]);
     expect(tray.corner).toBeNull();

@@ -598,6 +598,31 @@ test("The keys show the set's own number once a move makes it a drop set, and on
   await expect(typed).toHaveText("80");
 });
 
+test("The keys show the RIR a set taken to failure has, not the one typed before, and the next digit starts it again (#546)", async ({ page }) => {
+  await squatAgain(page);
+  const { rows, panel, cell } = squat(page);
+  const shown = panel.locator('[data-cell-num="rir"] .figure');
+  await rows.first().locator("[data-cell]").nth(1).click();
+  await panel.getByRole("radio", { name: "Keys" }).click();
+  await tapKeys(panel, ["next", "next", "2"]);
+  await expect(cell(0, "rir")).toContainText("2");
+  await expect(shown).toHaveText("2");
+
+  await hold(page, cell(0, "kg"));
+  await page.locator('[data-ghosts] [data-ghost="failure"]').click();
+  await expect(cell(0, "rir")).toContainText("Failure");
+  await expect(shown).toHaveText("0");
+  await page.locator(".toast").getByRole("button", { name: "Undo", exact: true }).click();
+  await expect(shown).toHaveText("2");
+
+  await hold(page, cell(0, "kg"));
+  await page.locator('[data-ghosts] [data-ghost="failure"]').click();
+  await expect(shown).toHaveText("0");
+  await tapKeys(panel, "3");
+  await expect(shown).toHaveText("3");
+  await expect(cell(0, "rir")).toContainText("3");
+});
+
 test("With only RIR missing, the pad's reps aren't grey", async ({ page }) => {
   await again(page, "pullups", "Pullups", { reps: 11 });
   const workout = page.getByRole("dialog", { name: "Workout" });
