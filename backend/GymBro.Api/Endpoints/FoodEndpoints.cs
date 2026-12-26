@@ -175,10 +175,15 @@ public static class FoodEndpoints
         }
 
         var userId = Caller.Id(principal);
+        // Read before the logs, so they hold every write up to it (LogRevision).
+        var revision = await db.LogRevisions.AsNoTracking()
+            .Where(row => row.UserId == userId)
+            .Select(row => row.Value)
+            .FirstOrDefaultAsync(cancellationToken);
         var foodIds = (await FoodCatalog.RecentFoodIdsAsync(db, userId, cancellationToken)).ToArray();
         if (foodIds.Length == 0)
         {
-            return Results.Ok(new { foods = Array.Empty<object>() });
+            return Results.Ok(new { revision, foods = Array.Empty<object>() });
         }
 
         var logs = await FoodCatalog.LastLogsAsync(db, userId, foodIds, cancellationToken);
@@ -201,7 +206,7 @@ public static class FoodEndpoints
             rows.Add(ToRecent(food, own, earlier.GetValueOrDefault(food.Id), confirmed.GetValueOrDefault(food.Id), servings.GetValueOrDefault(food.Id)));
         }
 
-        return Results.Ok(new { foods = rows });
+        return Results.Ok(new { revision, foods = rows });
     }
 
     private static async Task<IResult> Mine(

@@ -291,6 +291,8 @@ export type RecentLog = Pick<LogEntryResponse, "id" | "localDate" | "time" | "am
 
 export interface RecentFoodsResponse {
   foods: RecentFood[];
+  /** It holds every change of the log up to this one (`LogEntryResponse.revision`). An answer kept from an older version has none. */
+  revision?: number;
 }
 
 export type OffFoodRow = Omit<FoodSearchRow, "id"> & { id: string | null };

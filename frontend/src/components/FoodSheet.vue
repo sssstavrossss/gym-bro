@@ -27,7 +27,6 @@ import { int } from "../lib/format";
 import { useFoodAmount } from "../lib/useFoodAmount";
 import { useNumberTray } from "../lib/useNumberTray";
 import {
-  defaultAmount,
   macrosForFood,
   normalizeUnit,
   per100Line,
@@ -62,6 +61,7 @@ import {
   recentHintKeys,
   recentSubtitle,
   sameAddTap,
+  startAmount,
   typeForLocalSearch,
 } from "../lib/foodSheet";
 import { quickAddFoodWrite } from "../lib/customFood";
@@ -76,7 +76,7 @@ import { keyboardEntry } from "../lib/viewport";
 import { connection } from "../state/connection";
 import { deviceTimeZone, foodCountry } from "../state/profile";
 import { afterTitle, entriesOn, targetOn } from "../state/foodDay";
-import { findEntry, removeEntries, removeEntry, saveQuickAdd, totalsOf, updateFoodAmount, updateQuickAdd, viewed, type LogEntry } from "../state/log";
+import { findEntry, onLogChange, removeEntries, removeEntry, saveQuickAdd, totalsOf, updateFoodAmount, updateQuickAdd, viewed, type LogEntry } from "../state/log";
 import { useRecentFoods } from "../state/recentFoods";
 import SavedGroups from "./SavedGroups.vue";
 import RecipeList from "./RecipeList.vue";
@@ -623,7 +623,7 @@ async function loadMine() {
 }
 function listedPreset(food: FoodSearchRow) {
   const last = lastOf(food.id);
-  return last ? amountForRecent(food, last.amount, last.unit) : defaultAmount(food);
+  return last ? amountForRecent(food, last.amount, last.unit) : startAmount(food);
 }
 /** What the row's + logs, in the food's own words: "1 beger", "150 g". */
 function listedText(food: FoodSearchRow): string {
@@ -673,11 +673,13 @@ async function loadRecents() {
   try {
     const body = await listRecentFoods();
     if (gen !== recentGen) return;
-    recentAnswer.value = body.foods;
+    recentAnswer.value = body;
   } catch {
-    if (gen === recentGen) recentAnswer.value = null;
+    // The last answer still holds, with what changed on this phone since.
   }
 }
+// Also with the sheet closed, so the answer kept for offline knows the latest change.
+onLogChange(() => { void loadRecents(); });
 async function askOff() {
   const next = beginOffRequest({ ...off.value, query: q.value });
   if (!next) return;
@@ -756,7 +758,6 @@ async function addRecent(food: FoodSearchRow & { amount: number; unit: string })
       if (justAdded.value === food.id) justAdded.value = null;
     }, 1200);
     saveError.value = false;
-    void loadRecents();
   } finally {
     saving.value = false;
   }
@@ -1050,7 +1051,6 @@ async function addDescribed() {
     if (result.message) describe.error = result.message;
     return;
   }
-  void loadRecents();
   ui.foodTab = "search";
 }
 function saveSessionGroup() {
@@ -1218,7 +1218,7 @@ async function addQuick() {
 
 function applyServings(foodId: string, servings: OwnServing[]) {
   const next = <T extends { id: string }>(food: T): T => food.id === foodId ? { ...food, servings } : food;
-  recentAnswer.value = recentAnswer.value?.map(next) ?? null;
+  if (recentAnswer.value) recentAnswer.value = { ...recentAnswer.value, foods: recentAnswer.value.foods.map(next) };
   results.value = results.value.map(next);
   mine.value = mine.value.map(next);
   if (off.value.results.some((row) => row.id === foodId)) {
@@ -1294,7 +1294,6 @@ async function addDetail() {
     if (!backToSearch) q.value = "";
     if (backToSearch) restoreSearchList();
     idempotencyKey.value = "";
-    void loadRecents();
     saveError.value = false;
     formError.value = "";
   } finally {

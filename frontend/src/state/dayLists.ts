@@ -1,3 +1,4 @@
+import { shallowReactive } from "vue";
 import { listLogEntries, ServerUnreachable, type LogEntryResponse, type RecentLog } from "../api";
 import { recallAnswer, updateAnswer } from "../offline/cache";
 import { goneSince, liveEntries, mergeDays, withoutEntry, type KeptDay } from "../lib/dayMerge";
@@ -27,7 +28,7 @@ function stored(day: Partial<Day> & { entries: LogEntryResponse[] }, date: strin
 }
 
 /** This tab's days: all it heard, and what other tabs kept as of its last read or write of the store. */
-const days = new Map<string, Day>();
+const days = shallowReactive(new Map<string, Day>());
 
 function take(heard: Day): Day {
   const held = days.get(heard.localDate);
@@ -62,6 +63,11 @@ export async function dayList(date: string): Promise<void> {
 export function keptEntries(date: string): LogEntryResponse[] | null {
   const day = days.get(date);
   return day && day.revision !== null ? liveEntries(day) : null;
+}
+
+/** The live entries, on any day, whose last change is after `revision`. */
+export function entriesSince(revision: number): LogEntryResponse[] {
+  return [...days.values()].flatMap(liveEntries).filter((row) => row.revision > revision);
 }
 
 /** Whether a log the server listed was heard to be deleted or moved to another day since. */

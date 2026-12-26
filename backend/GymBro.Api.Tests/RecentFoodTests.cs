@@ -154,6 +154,31 @@ public sealed class RecentFoodTests(ApiFactory factory)
         Assert.Equal("2026-10-24 10:01 201 g", many[^1]);
     }
 
+    [Fact]
+    public async Task Recents_say_up_to_which_change_of_the_log_they_go()
+    {
+        factory.Clock.UtcNow = new DateTimeOffset(2026, 10, 24, 18, 0, 0, TimeSpan.Zero);
+        using var client = factory.AsUser(TestData.NewUser("recents-revision"));
+        using var other = factory.AsUser(TestData.NewUser("recents-revision-other"));
+        await Setup(client, "2026-10-24");
+        await Setup(other, "2026-10-24");
+        var oats = await CatalogueFood("Fictional counted oats", 100);
+
+        Assert.Equal(0, await Revision(client));
+        var logged = await LogFood(client, "counted", "2026-10-24", oats, 60, "g", "08:00");
+        Assert.Equal(logged.GetProperty("revision").GetInt64(), await Revision(client));
+
+        var deleted = await client.DeleteAsync("/api/log-entries/" + logged.GetProperty("id").GetGuid());
+        var gone = await deleted.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.True(gone.GetProperty("revision").GetInt64() > logged.GetProperty("revision").GetInt64());
+        // No food is left, and the answer still says it knows of the delete.
+        Assert.Equal(gone.GetProperty("revision").GetInt64(), await Revision(client));
+        Assert.Equal(0, await Revision(other));
+    }
+
+    private static async Task<long> Revision(HttpClient client) =>
+        (await client.GetFromJsonAsync<JsonElement>("/api/foods/recents")).GetProperty("revision").GetInt64();
+
     private static async Task<JsonElement> Recent(HttpClient client, Guid foodId)
     {
         var recents = await client.GetFromJsonAsync<JsonElement>("/api/foods/recents");
