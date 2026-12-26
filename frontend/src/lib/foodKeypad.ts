@@ -32,7 +32,7 @@ export function pressKey(current: string, key: string, fresh: boolean, maxInt: n
 }
 
 /**
- * An amount after ×2, ½, + or −: never under 0, with the decimals its unit is typed in. Null when it has more digits
+ * An amount after ×2, ½, + or −: never under 0, to the decimals given. Null when it has more digits
  * than the unit takes, as a press that has no room does nothing.
  */
 export function amountAfter(value: number, maxInt: number, decimals: number): number | null {

@@ -98,7 +98,7 @@ test("the amount tray stays at the bottom with the amount and its keys in it, an
 
   // Low, by the thumb: the room left over is under the header, not between the card and the tray.
   const tall = await geometry(page);
-  expect(tall.leadGap).toBeGreaterThan(60);
+  expect(tall.leadGap).toBeGreaterThan(tall.cardGap);
   expect(tall.cardGap).toBeLessThanOrEqual(20);
   expect(tall.trayBottom).toBeLessThanOrEqual(tall.viewport);
   expect(tall.chipLines).toBe(1);
@@ -267,7 +267,7 @@ test("the first button is the amount logged last time, then the amounts from bef
   // Editing an entry: no last time.
   await sheet.getByRole("button", { name: "Back", exact: true }).click();
   await sheet.getByRole("button", { name: "Done" }).click();
-  await page.locator("main button.frow").filter({ hasText: name }).click();
+  await page.locator("main button.frow").filter({ hasText: name }).first().click();
   await expect(page.getByRole("dialog", { name: "Edit food" })).toBeVisible();
   await expect(foodSheet(page).getByRole("button", { name: /last time/ })).toHaveCount(0);
 

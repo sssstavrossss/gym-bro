@@ -50,7 +50,7 @@ test("food in ounces: typed in oz, saved in grams, untouched amounts kept exactl
   expect(history.rows).toHaveLength(1);
   await page.keyboard.press("Escape");
 
-  // The amount screen goes in ounces, a quarter at a time, and shows the grams under the amount.
+  // The amount screen goes in ounces and shows the grams under the amount.
   await page.goto("/today");
   await page.getByRole("button", { name: "Add", exact: true }).click();
   await page.getByRole("dialog", { name: "Add" }).getByRole("button", { name: "Search", exact: true }).click();
@@ -58,8 +58,12 @@ test("food in ounces: typed in oz, saved in grams, untouched amounts kept exactl
   await sheet(page).getByRole("button", { name: /My foods/ }).click();
   await sheet(page).getByRole("button", { name: /^Fictional oat bowl/ }).click();
   await expect(sheet(page).locator("[data-amount-box]")).toContainText("oz");
-  await expect(sheet(page).getByRole("button", { name: "+.25, more" })).toBeVisible();
   await setAmount(sheet(page), 4);
+  // + and − go by what they say, and back to where they were.
+  await sheet(page).getByRole("button", { name: "+.1, more" }).click();
+  await expect(sheet(page).locator("[data-amount-pick]")).toHaveText("4.1");
+  await sheet(page).getByRole("button", { name: "−.1, less" }).click();
+  await expect(sheet(page).locator("[data-amount-pick]")).toHaveText("4");
   await expect(sheet(page).locator("[data-amount-size]")).toHaveText("= 113 g");
   await sheet(page).getByRole("button", { name: /Add · 227 kcal/ }).click();
   await expect(page.locator("[data-session] button.frow").filter({ hasText: "Fictional oat bowl" })).toContainText("4 oz");

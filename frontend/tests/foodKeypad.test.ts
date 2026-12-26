@@ -16,6 +16,7 @@ describe("food keypad", () => {
   it("doubles, halves and steps an amount within what its unit takes", () => {
     expect(amountAfter(85 / 2, grams.maxInt, grams.decimals)).toBe(42.5);
     expect(amountAfter(0.5 / 2, 2, 2)).toBe(0.25);
+    expect(amountAfter(4 + 0.25, 3, 2)).toBe(4.25);
     expect(amountAfter(4 - 5, grams.maxInt, grams.decimals)).toBe(0);
     expect(amountAfter(60000 * 2, grams.maxInt, grams.decimals)).toBeNull();
     expect(amountAfter(60 * 2, 2, 2)).toBeNull();
