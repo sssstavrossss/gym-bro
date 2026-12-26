@@ -143,6 +143,17 @@ jobs:
         working-directory: frontend
         run: ${{ matrix.run }}
 
+      # A test that failed leaves its trace (open it with `npx playwright show-trace`) and what the page showed, also when
+      # its retry passed. A run without a failure leaves nothing to upload.
+      - name: Keep what failed browser tests left
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-failures-${{ strategy.job-index }}
+          path: frontend/test-results
+          if-no-files-found: ignore
+          retention-days: 7
+
   # The required check. It passes only when every job above passed, so branch protection
   # keeps requiring one check called "tests" however the jobs are split.
   tests:
