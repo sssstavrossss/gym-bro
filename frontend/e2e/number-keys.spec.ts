@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from "./base";
-import { expectAccessible, pick } from "./dial";
+import { expectAccessible, pick, tapKeys } from "./dial";
 import { addToWorkout } from "./timeline";
 
 // The number keys (README, *Picking a number*), where a screen's number is tapped. The wheel they replace is still in
@@ -38,9 +38,6 @@ async function setup(page: Page, name: string): Promise<string> {
 }
 
 const popup = (page: Page) => page.locator("[data-number-popup]");
-async function tap(keys: Locator, presses: string[]) {
-  for (const key of presses) await keys.locator(`[data-key="${key}"]`).click();
-}
 
 test("A rest is typed on the keys, stepped, put back to its usual and cancelled, and the timer uses it", async ({ page }) => {
   const oid = await setup(page, "rest");
@@ -61,20 +58,20 @@ test("A rest is typed on the keys, stepped, put back to its usual and cancelled,
   await expect(keys.locator("[data-tray-tip]")).toHaveText("Usual 3:00");
   await expectAccessible(page, "[data-number-popup]");
   // The first digit starts over, and a clock reads from the right.
-  await tap(keys, ["2", "1", "5"]);
+  await tapKeys(keys, ["2", "1", "5"]);
   await expect(cell).toHaveText("2:15 min");
-  await tap(keys, ["⌫"]);
+  await tapKeys(keys, ["⌫"]);
   await expect(cell).toHaveText("0:21 min");
-  await tap(keys, ["0", "+"]);
+  await tapKeys(keys, ["0", "+"]);
   // + adds a heavy lift's 30 s to the 2:10 typed.
   await expect(cell).toHaveText("2:40 min");
-  await tap(keys, ["next"]);
+  await tapKeys(keys, ["next"]);
   await expect(keys).toHaveCount(0);
   await expect(rest).toHaveText("2:40");
 
   // × leaves it as it was.
   await rest.click();
-  await tap(keys, ["4", "00"]);
+  await tapKeys(keys, ["4", "00"]);
   await expect(cell).toHaveText("4:00 min");
   await keys.getByRole("button", { name: "Cancel" }).click();
   await expect(keys).toHaveCount(0);
@@ -82,7 +79,7 @@ test("A rest is typed on the keys, stepped, put back to its usual and cancelled,
 
   // So does the phone's Back.
   await rest.click();
-  await tap(keys, ["4", "00"]);
+  await tapKeys(keys, ["4", "00"]);
   await page.goBack();
   await expect(keys).toHaveCount(0);
   await expect(workout).toBeVisible();
@@ -94,7 +91,7 @@ test("A rest is typed on the keys, stepped, put back to its usual and cancelled,
   await workout.getByRole("button", { name: "Set 1 done" }).click();
   await expect(workout.locator("[data-rest] [role=timer]")).toHaveText(/^2:(3\d|40)$/);
   await workout.locator("[data-rest-length]").click();
-  await tap(keys, ["4", "00", "next"]);
+  await tapKeys(keys, ["4", "00", "next"]);
   await expect(workout.locator("[data-rest] [role=timer]")).toHaveText(/^(4:00|3:5\d)$/);
   await expect(workout.locator("[data-rest-length]")).toHaveText("of 4:00");
   const rests = async () => (await (await page.request.get("/api/profile", { headers: headers(oid) })).json()).profile.exerciseRests;
@@ -104,7 +101,7 @@ test("A rest is typed on the keys, stepped, put back to its usual and cancelled,
   await rest.click();
   await keys.locator("[data-tray-tip]").click();
   await expect(cell).toHaveText("3:00 min");
-  await tap(keys, ["next"]);
+  await tapKeys(keys, ["next"]);
   await expect(rest).toHaveText("3:00");
   await expect.poll(rests).toEqual({});
 });
@@ -120,10 +117,10 @@ test("Setup's numbers go in one after the other, and one left alone stays empty"
   await expect(keys).toHaveAccessibleName("About you");
   await expect(keys.locator('[data-key="next"]')).toHaveText("Next");
   await expectAccessible(page, "[data-number-popup]");
-  await tap(keys, ["1", "9", "8", "8", "next"]);
+  await tapKeys(keys, ["1", "9", "8", "8", "next"]);
   await expect(keys.locator('[data-cell-num="1"]')).toBeFocused();
   await expect(keys.locator('[data-key="next"]')).toHaveText("Done");
-  await tap(keys, ["1", "8", "2", "next"]);
+  await tapKeys(keys, ["1", "8", "2", "next"]);
   await expect(keys).toHaveCount(0);
   await expect(born).toHaveAccessibleName("Birth year, 1988, change");
   await expect(height).toHaveAccessibleName("Height in centimetres, 182, change");
@@ -131,13 +128,13 @@ test("Setup's numbers go in one after the other, and one left alone stays empty"
   // The weights are a row of their own. A look round both keeps neither, by Done as much as by ×.
   await goal.click();
   await expect(keys).toHaveAccessibleName("Weight");
-  await tap(keys, ["next", "next"]);
+  await tapKeys(keys, ["next", "next"]);
   await expect(keys).toHaveCount(0);
   await expect(goal).toHaveAccessibleName("Goal weight in kilograms, not set, change");
 
   // A weight has a decimal of its own: 784 is 78.4.
   await goal.click();
-  await tap(keys, ["7", "8", "4"]);
+  await tapKeys(keys, ["7", "8", "4"]);
   await expect(keys.locator('[data-cell-num="0"]')).toContainText("78.4");
   // A tap anywhere else keeps it, and is still the tap it was.
   const female = page.getByRole("radio", { name: "Female" });
@@ -147,48 +144,72 @@ test("Setup's numbers go in one after the other, and one left alone stays empty"
   await expect(goal).toHaveAccessibleName("Goal weight in kilograms, 78.4, change");
 });
 
-test("Quick add's four numbers are one run on the keys, and the form shows which one they are on", async ({ page }) => {
+test("Quick add is one run on the keys in the sheet: kcal, Next, protein, Next, with what the macros come to", async ({ page }) => {
   await setup(page, "quick");
   await page.goto("/today");
   await page.getByRole("button", { name: "Add", exact: true }).click();
   await page.getByRole("dialog", { name: "Add" }).getByRole("button", { name: "Quick add", exact: true }).click();
   const food = page.getByRole("dialog", { name: "Add food" });
   await expect(page.locator(".sheet-root.sheet-enter-active")).toHaveCount(0);
-  const kcal = food.getByRole("button", { name: "Calories" });
-  const protein = food.getByRole("button", { name: "Protein" });
-  const carbs = food.getByRole("button", { name: "Carbs" });
+  const cell = (name: string) => food.getByRole("button", { name });
+  const line = food.locator("[data-tray-line]");
+  const add = food.getByRole("button", { name: /^Add/ });
 
-  await kcal.click();
-  const keys = popup(page);
-  await expect(keys).toHaveAccessibleName("Quick add");
-  await expect(kcal).toHaveClass(/\bon\b/);
-  await tap(keys, ["6", "4", "0", "next"]);
-  await expect(protein).toHaveClass(/\bon\b/);
-  await tap(keys, ["4", "2", "next", "next"]);
-  await expect(carbs).toHaveClass(/\bon\b/);
-  // Back to one by its cell.
-  await keys.locator('[data-cell-num="1"]').click();
-  await tap(keys, ["-"]);
-  await expect(keys.locator('[data-cell-num="1"]')).toContainText("41");
-  await page.keyboard.press("Enter");
-  await expect(keys).toHaveCount(0);
-  await expect(kcal).toContainText("640");
-  await expect(protein).toContainText("41");
-  await expect(food.getByRole("button", { name: /^Add · 640 kcal/ })).toBeEnabled();
+  // Nothing to open first: the keys are on the calories.
+  await expect(cell("Calories")).toHaveClass(/\bon\b/);
+  await expect(line).toHaveText("Leave kcal at 0 and P · F · C work it out");
+  await expect(add).toBeDisabled();
+  await tapKeys(food, ["6", "4", "0", "next"]);
+  await expect(popup(page)).toHaveCount(0);
+  await expect(cell("Protein")).toHaveClass(/\bon\b/);
+  await expect(line).toHaveText("640 kcal, macros optional");
+  await tapKeys(food, ["4", "2", "next", "1", "8", "next"]);
+  await expect(line).toHaveText("P · F · C make 330 kcal · 310 left");
+  // The last macro is offered what is left of the calories.
+  await food.getByRole("button", { name: "78 g fills it" }).click();
+  await expect(cell("Carbs")).toHaveText("Carbs78g");
+  await expect(line).toHaveText("P · F · C make 642 kcal, matches");
+  // Next goes round, and a tap goes to any of them; the next press starts the number again.
+  await tapKeys(food, ["next"]);
+  await expect(cell("Calories")).toHaveClass(/\bon\b/);
+  await cell("Protein").click();
+  await tapKeys(food, ["-", "-"]);
+  await expect(cell("Protein")).toHaveText("Protein40g");
+  await expect(add).toHaveText("Add · 640 kcal");
+
+  // Emptied calories come from the macros, in grey.
+  await cell("Calories").click();
+  await tapKeys(food, ["0"]);
+  await tapKeys(food, ["next"]);
+  await expect(cell("Calories")).toHaveText("Calories634kcal");
+  await expect(cell("Calories")).toHaveClass(/ghost/);
+  await add.click();
+  await page.keyboard.press("Escape");
+  const logged = page.locator("main button.frow").filter({ hasText: "Quick add" });
+  await expect(logged).toContainText("634");
+
+  // Editing it is the same row, with its own numbers.
+  await logged.click();
+  const edit = page.getByRole("dialog").last();
+  await expect(edit.getByRole("button", { name: "Fat" })).toHaveText("Fat18g");
+  await edit.getByRole("button", { name: "Fat" }).click();
+  await tapKeys(edit, ["2", "0", ".", "5"]);
+  await expect(edit.getByRole("button", { name: "Fat" })).toHaveText("Fat20.5g");
 });
 
-test("Quick add keeps a number that is also where the wheel would start: 300 kcal, 20 g", async ({ page }) => {
-  await setup(page, "quick-start");
+test("Quick add on a small phone keeps the keys and Add on screen, and gives the room to the name while it is typed", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await setup(page, "quick-small");
   await page.goto("/today");
   await page.getByRole("button", { name: "Add", exact: true }).click();
   await page.getByRole("dialog", { name: "Add" }).getByRole("button", { name: "Quick add", exact: true }).click();
   const food = page.getByRole("dialog", { name: "Add food" });
-  await food.getByRole("button", { name: "Calories" }).click();
-  await tap(popup(page), ["3", "0", "0", "next", "2", "0"]);
-  await popup(page).getByRole("button", { name: /^Carbs/ }).click();
-  await tap(popup(page), ["next"]);
-  await expect(food.getByRole("button", { name: "Calories" })).toContainText("300");
-  await expect(food.getByRole("button", { name: "Protein" })).toContainText("20");
+  await expect(page.locator(".sheet-root.sheet-enter-active")).toHaveCount(0);
+  await expect(food.locator('[data-key="0"]')).toBeInViewport({ ratio: 1 });
+  await expect(food.getByRole("button", { name: /^Add/ })).toBeInViewport({ ratio: 1 });
+  await expect(food.locator(".qfloor")).toHaveCSS("position", "sticky");
+  await food.getByRole("textbox", { name: "Name (optional)" }).focus();
+  await expect(food.locator(".qfloor")).toHaveCSS("position", "static");
 });
 
 test("Closing the keys on a page goes back to the number tapped, a touch the phone takes over keeps nothing, and Done on the same number saves nothing", async ({ page }) => {
@@ -201,7 +222,7 @@ test("Closing the keys on a page goes back to the number tapped, a touch the pho
 
   // The swipe from the edge that goes back: a touch lands on the page, then the phone cancels it.
   await height.click();
-  await tap(popup(page), ["1", "7", "5"]);
+  await tapKeys(popup(page), ["1", "7", "5"]);
   await page.locator("main").dispatchEvent("pointerdown", { pointerType: "touch", pointerId: 9, isPrimary: true });
   await page.locator("main").dispatchEvent("pointercancel", { pointerType: "touch", pointerId: 9, isPrimary: true });
   await expect(popup(page)).toBeVisible();
@@ -211,9 +232,9 @@ test("Closing the keys on a page goes back to the number tapped, a touch the pho
   await expect(height).toBeFocused();
 
   await height.click();
-  await tap(popup(page), ["1", "8", "0"]);
+  await tapKeys(popup(page), ["1", "8", "0"]);
   await popup(page).getByRole("button", { name: /^Born/ }).click();
-  await tap(popup(page), ["next", "next"]);
+  await tapKeys(popup(page), ["next", "next"]);
   await expect(popup(page)).toHaveCount(0);
   await expect(height).toBeFocused();
   expect(saves).toEqual([]);

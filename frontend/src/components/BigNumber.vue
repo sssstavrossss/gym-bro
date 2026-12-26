@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ref, watch } from "vue";
 import type { NumberTrayState } from "../lib/useNumberTray";
 
 /**
@@ -6,6 +7,7 @@ import type { NumberTrayState } from "../lib/useNumberTray";
  * weigh-in and the goal weight. Grey until there is one; a tap takes the grey number as it is. With the focus on it, a
  * real keyboard's digits and arrows type onto it.
  */
+defineOptions({ inheritAttrs: false });
 const props = defineProps<{
   tray: NumberTrayState;
   /** Its name for a screen reader: "Weight in kilograms". */
@@ -16,12 +18,16 @@ function take() {
   const { value, ghost } = props.tray.active;
   if (value == null) props.tray.put(ghost);
 }
+/** The number for a screen reader as it changes under the keys. */
+const said = ref("");
+watch(() => `${props.tray.text(props.tray.active)} ${props.tray.active.unit}`, (text) => (said.value = text));
 </script>
 
 <template>
+  <span class="sr-only" aria-live="polite">{{ said }}</span>
   <button
     type="button" class="big" :class="{ ghost: tray.active.value == null }" :aria-label="`${label}, ${tray.text(tray.active)}${tray.active.value == null ? ', not set, use it' : ''}`"
-    data-big-number @click="take" @keydown="tray.onKeydown"
+    data-big-number v-bind="$attrs" @click="take" @keydown="tray.onKeydown"
   >
     <span class="figure">{{ tray.text(tray.active) }}</span><span class="t-head c2">{{ tray.active.unit }}</span>
   </button>
