@@ -10,11 +10,12 @@ export interface SetPlace {
   index: number;
 }
 
-/** A set in the workout's order, with its exercise. */
+/** A set in the workout's order, with its exercise, and what else says when it is done. */
 export interface SetInOrder {
   key: string;
   set: DraftSet;
   type: SetType;
+  superset: boolean;
 }
 
 /** The dock's set, and the workout's sets around it, as they were when last looked at. */
@@ -28,9 +29,10 @@ export interface DockHold extends SetPlace {
 }
 
 export const orderOf = (exercises: readonly DraftExercise[]): SetInOrder[] =>
-  exercises.flatMap((each) => each.sets.map((set) => ({ key: each.key, set: identityOf(set), type: set.type })));
+  exercises.flatMap((each) => each.sets.map((set) => ({ key: each.key, set: identityOf(set), type: set.type, superset: !!each.superset })));
 
-const sameOrder = (a: readonly SetInOrder[], b: readonly SetInOrder[]) => a.length === b.length && a.every((each, n) => each.set === b[n].set && each.key === b[n].key);
+const sameSet = (a: SetInOrder, b: SetInOrder) => a.set === b.set && a.key === b.key && a.type === b.type && a.superset === b.superset;
+const sameOrder = (a: readonly SetInOrder[], b: readonly SetInOrder[]) => a.length === b.length && a.every((each, n) => sameSet(each, b[n]));
 const samePlace = (a: SetPlace | null, b: SetPlace | null) => a?.key === b?.key && a?.index === b?.index;
 const setAt = (exercises: readonly DraftExercise[], at: SetPlace) => exercises.find((each) => each.key === at.key)?.sets[at.index];
 
@@ -58,8 +60,8 @@ export function followSet(held: DockHold | null, at: SetPlace, exercises: readon
   const to = place && setAt(exercises, place) ? place : next;
   if (!to) return null;
   const set = identityOf(setAt(exercises, to)!);
-  let before = undone ? null : held?.before ?? null;
-  if (changed && !undone) before = { order: held.order, set: held.set };
+  let before = held?.before ?? null;
+  if (changed) before = { order: held.order, set: held.set };
   else if (before && set !== held!.set) before = { ...before, set };
   return { ...to, set, now: samePlace(next, to), order, before };
 }
