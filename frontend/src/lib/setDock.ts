@@ -2,10 +2,16 @@
 // strips or on the pad, with fast buttons and Log under the thumb. What it says and which buttons it has are worked
 // out here; components/SetDock.vue draws them. Every size and rule is in SET_DOCK, so a change is a value, not code.
 
-/** How the numbers are picked: three strips side by side, or the pad (kg up, reps across, RIR beside it). */
-export type SetPicker = "pad" | "strips";
-/** Never switched (or an older server): the pad. */
-export const setPickerOf = (value: unknown): SetPicker => (value === "strips" ? "strips" : "pad");
+/**
+ * How the numbers are picked: three strips side by side, the pad (kg up, reps across, RIR beside it), or the number keys
+ * under them. Which of them the dock offers, and the one it starts on, are in lib/pickers.ts.
+ */
+export const SET_PICKERS = {
+  strips: { label: "Strips", icon: "strips" },
+  pad: { label: "Pad", icon: "pad" },
+  keys: { label: "Keys", icon: "keypad" },
+} as const;
+export type SetPicker = keyof typeof SET_PICKERS;
 
 export const SET_DOCK = {
   /** The strips and the pad take the same room, so switching moves nothing: `height` of numbers, `row` a step. */
@@ -16,6 +22,8 @@ export const SET_DOCK = {
   rirMax: 5,
   /** A change is saved to the set once the number has stopped this long. */
   saveAfterMs: 220,
+  /** The same for one typed on the keys: longer than between two digits, so the 6 of 62.5 never carries on to the next sets. */
+  saveTypedAfterMs: 900,
   /** Where things land in the timeline's room, from its top: the dock's set, an exercise added. */
   centreAt: 0.5,
   exerciseAt: 0.3,

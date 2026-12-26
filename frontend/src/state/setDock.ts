@@ -35,7 +35,10 @@ export function hideDock(): void {
   setDock.index = 0;
 }
 
-/** The dock's numbers not saved yet (a strip still settling), saved now: before a set is ticked or the workout ends. */
+/**
+ * The dock's numbers not saved yet (a strip still settling, a number being typed), saved now: before a set is ticked, the
+ * workout ends or sets change places. They are saved by a set's place, so later they would land on another set.
+ */
 let flusher: (() => void) | null = null;
 export function onDockFlush(run: (() => void) | null): void {
   flusher = run;

@@ -1,8 +1,9 @@
 import { expect, test, type Page } from "./base";
+import { beforeKeys, expectAccessible, tapKeys } from "./dial";
 import { addToWorkout } from "./timeline";
 
 // The set dock (README, *Logging a workout*): a tap on a live set's row docks its numbers at the bottom of the sheet,
-// on the pad until strips are picked (saved on the account), with fast buttons and Log. It follows the workout until
+// on the pad until strips or the keys are picked (saved on the account), with fast buttons and Log. It follows the workout until
 // hidden (a scroll of the timeline leaves it as it is), names the exercise in its head, and goes after the workout's last set.
 
 function headers(oid: string) {
@@ -160,4 +161,126 @@ test("A set further on logs from the dock too: it goes on through that exercise,
   await panel.locator("[data-dock-log]").click();
   await expect(squat.first()).toHaveAttribute("data-docked", "");
   await expect(panel.locator("[data-dock-log]")).toHaveText(/Log set 1/);
+});
+
+/** A live workout with an exercise done once before, three sets of `numbers`. */
+async function again(page: Page, exerciseId: string, name: string, numbers: object): Promise<string> {
+  await page.goto("/");
+  const oid = await setup(page);
+  const doneAt = new Date().toISOString();
+  const sets = Array.from({ length: 3 }, () => ({ exerciseId, block: 0, type: "working", ...numbers, doneAt }));
+  const saved = await page.request.put(`/api/workouts/${crypto.randomUUID()}`, {
+    headers: headers(oid), data: { date: doneAt.slice(0, 10), timeZone: "UTC", name: "Before", kind: "strength", status: "done", sets },
+  });
+  expect(saved.ok(), await saved.text()).toBeTruthy();
+  await page.goto("/train");
+  await page.getByRole("button", { name: "Empty workout" }).click();
+  await addToWorkout(page, "add-exercise");
+  const adding = page.getByRole("dialog", { name: "Add exercise" });
+  await adding.getByLabel("Search exercises").fill(name.toLowerCase());
+  await adding.getByRole("button", { name: `Add ${name}`, exact: true }).click();
+  return oid;
+}
+
+const squatAgain = (page: Page) => again(page, "barbell-squat", "Barbell Squat", { kg: 60, reps: 8, rir: 1 });
+
+test("The keys are the dock's third picker: as tall as the pad, last time beside each number, Next along the set, and Log", async ({ page }) => {
+  const oid = await squatAgain(page);
+  const workout = page.getByRole("dialog", { name: "Workout" });
+  const rows = workout.locator('[data-set][data-exercise="barbell-squat"]');
+  const panel = workout.locator("[data-set-panel]");
+  const num = (field: string) => panel.locator(`[data-cell-num="${field}"]`);
+  await rows.first().locator("[data-cell]").nth(1).click();
+  await expect(panel.locator("[data-dock-pad]")).toBeVisible();
+  const pad = await panel.boundingBox();
+
+  await panel.getByRole("radio", { name: "Keys" }).click();
+  await expect(panel.locator("[data-dock-pad], [data-dock-fast]")).toHaveCount(0);
+  await expect.poll(async () => (await (await page.request.get("/api/profile", { headers: headers(oid) })).json()).profile.setPicker).toBe("keys");
+  expect(await panel.boundingBox()).toEqual(pad);
+  await expect(num("kg")).toHaveAccessibleName(/, last 60, /);
+  await expect(num("reps")).toHaveAccessibleName(/, last 8, /);
+  await expect(num("rir")).toHaveAccessibleName(/, last 1, /);
+  await expectAccessible(page, "[data-set-panel]");
+
+  // The third set's weight is its own: 6 on the way to 62.5 is not taken for it, however slowly it's typed.
+  await rows.nth(2).locator("[data-cell]").nth(1).click();
+  await tapKeys(panel, "6");
+  await expect(rows.nth(2).locator('[data-cell$="-kg"]')).toContainText(/^6(?!\d)/);
+  await rows.first().locator("[data-cell]").nth(1).click();
+  await expect(panel.locator("[data-dock-set]")).toHaveText("Set 1 of 3");
+  await tapKeys(panel, "6");
+  await page.waitForTimeout(400);
+  await tapKeys(panel, ["2", ".", "5"]);
+  await expect(num("kg")).toContainText("62.5");
+  await expect(rows.first().locator('[data-cell$="-kg"]')).toContainText("62.5");
+  await expect(rows.nth(1).locator('[data-cell$="-kg"]')).toContainText("62.5");
+  await expect(rows.nth(2).locator('[data-cell$="-kg"]')).toContainText(/^6(?!\d)/);
+
+  // Next to the reps, then to RIR, which stops at 5; ↺ puts the set back to where the dock found it.
+  await tapKeys(panel, ["next", "7", "next", "8"]);
+  await expect(num("rir")).toHaveAttribute("aria-pressed", "true");
+  await expect(num("rir")).toHaveAccessibleName(/^RIR, .*[0-5]$/);
+  await tapKeys(panel, "3");
+  await panel.locator("[data-dock-undo]").click();
+  await expect(num("rir")).not.toHaveAccessibleName(/, 3$/);
+  await expect(num("reps")).not.toHaveAccessibleName(/, 7$/);
+
+  // Log takes a number typed a moment ago, and the keys start the next set on its kg.
+  await tapKeys(panel, ["1", "next", ..."65", "next", ..."10"]);
+  await panel.locator("[data-dock-log]").click();
+  await expect(rows.first()).toHaveAttribute("data-done", "");
+  await expect(rows.first().locator('[data-cell$="-kg"]')).toContainText("65");
+  await expect(rows.first().locator('[data-cell$="-reps"]')).toContainText("10");
+  await expect(rows.first().locator('[data-cell$="-rir"]')).toContainText("1");
+  await expect(panel.locator("[data-dock-set]")).toHaveText("Set 2 of 3");
+  await expect(num("kg")).toHaveAttribute("aria-pressed", "true");
+});
+
+test("A number typed just before moving to another set is saved to its own set, and later sets with their own number keep it", async ({ page }) => {
+  await squatAgain(page);
+  const workout = page.getByRole("dialog", { name: "Workout" });
+  const rows = workout.locator('[data-set][data-exercise="barbell-squat"]');
+  const kg = (row: number) => rows.nth(row).locator('[data-cell$="-kg"]');
+  const panel = workout.locator("[data-set-panel]");
+  await rows.nth(2).locator("[data-cell]").nth(1).click();
+  await panel.getByRole("radio", { name: "Keys" }).click();
+  await tapKeys(panel, "70");
+  await expect(kg(2)).toContainText("70");
+
+  await rows.first().locator("[data-cell]").nth(1).click();
+  await expect(panel.locator("[data-dock-set]")).toHaveText("Set 1 of 3");
+  await tapKeys(panel, "65");
+  await rows.nth(2).locator("[data-cell]").nth(1).click();
+  await expect(panel.locator("[data-dock-set]")).toHaveText("Set 3 of 3");
+  await expect(kg(0)).toContainText("65");
+  await expect(kg(1)).toContainText("65");
+  await expect(kg(2)).toContainText("70");
+});
+
+test("A set with one number has a tall + and − in place of Next, with its name and last time", async ({ page }) => {
+  await again(page, "plank", "Plank", { seconds: 45 });
+  const workout = page.getByRole("dialog", { name: "Workout" });
+  const panel = workout.locator("[data-set-panel]");
+  const time = workout.locator('[data-set][data-exercise="plank"]').first().locator("[data-cell]").first();
+  await time.click();
+  await panel.getByRole("radio", { name: "Keys" }).click();
+  const number = panel.locator('[data-cell-num="seconds"]');
+  await expect(number).toContainText("Time last 0:45");
+  await expect(panel.locator('[data-key="next"]')).toHaveCount(0);
+  await expectAccessible(page, "[data-set-panel]");
+
+  await tapKeys(panel, "130");
+  await expect(number).toContainText("1:30");
+  await tapKeys(panel, "+");
+  await expect(time).toContainText("1:35");
+});
+
+test("Before the keys the dock had the strips and the pad alone", async ({ page }) => {
+  await beforeKeys(page);
+  await squatAgain(page);
+  const workout = page.getByRole("dialog", { name: "Workout" });
+  await workout.locator('[data-set][data-exercise="barbell-squat"]').first().locator("[data-cell]").nth(1).click();
+  await expect(workout.locator("[data-set-panel] [data-dock-pad]")).toBeVisible();
+  await expect(workout.locator("[data-set-picker]")).toHaveCount(2);
 });

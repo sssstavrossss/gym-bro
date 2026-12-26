@@ -2,6 +2,7 @@ import type { ResetSummary } from "./lib/reset";
 import { accessToken } from "./auth/session";
 import type { CatalogFood, OwnServing } from "./lib/foodAmount";
 import type { FoodPicker } from "./lib/foodKeypad";
+import type { SetPicker } from "./lib/setDock";
 import type { LabelFill } from "./lib/customFood";
 import type { ImportSource, RecipeImportResult } from "./lib/recipeImport";
 import { kg as formatKg } from "./lib/format";
@@ -574,7 +575,7 @@ export interface SettingsBody {
   exerciseRests?: Record<string, number | null>;
   /** "Use my usual weights" (true) or "Ease in again" (false) after a break. */
   easeOff?: boolean;
-  setPicker?: "pad" | "strips";
+  setPicker?: SetPicker;
   foodPicker?: FoodPicker;
 }
 

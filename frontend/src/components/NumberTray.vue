@@ -17,7 +17,7 @@ const props = defineProps<{
   lineIcon?: string;
   /** A number worth offering beside the line ("Usual 1:45"). */
   tip?: { label: string; value: number };
-  /** For numbers that stay on their screen, with its own Save: Next goes round from the last to the first, and there is no Done. */
+  /** For numbers that stay on their screen, with its own Save: Next goes round from the last to the first, and there is no Done. One number alone has a tall + and − in place of Next. */
   round?: boolean;
   /**
    * For a tray that a number in a form opens (`useFormKeys`): it has a ⌄ that puts it away. "one" shows only the number
@@ -80,7 +80,7 @@ function next() {
           v-for="(num, index) in tray.nums" :key="num.key" type="button" class="cell" :class="{ on: index === tray.at, ghost: num.value == null }" :aria-pressed="index === tray.at"
           :aria-label="words(num)" :data-cell-num="num.key" @click="select(index)"
         >
-          <span v-if="tray.nums.length > 1" class="t-capm c2 head"><span class="name">{{ num.name }}</span>{{ " " }}<span v-if="num.note" class="c3 note"><span>{{ num.note }}</span></span></span>{{ " " }}
+          <span v-if="round || tray.nums.length > 1" class="t-capm c2 head"><span class="name">{{ num.name }}</span>{{ " " }}<span v-if="num.note" class="c3 note"><span>{{ num.note }}</span></span></span>{{ " " }}
           <span class="value"><span class="figure">{{ tray.text(num) }}</span>{{ " " }}<span v-if="num.unit" class="t-capn c2 unit">{{ num.unit }}</span></span>
         </button>
       </div>
@@ -90,7 +90,7 @@ function next() {
       <span class="t-capn c2 grow line" aria-live="polite" data-tray-line><Icon v-if="lineIcon && line" :name="lineIcon" :size="12" />{{ line }}</span>
       <button v-if="tip" type="button" class="chip t-label" data-tray-tip @click="tray.put(tip.value)">{{ tip.label }}</button>
     </div>
-    <NumberKeys :corner="tray.corner" :step="tray.stepText" :finish="finish" @key="tray.press" @step="tray.step" @next="next" />
+    <NumberKeys :corner="tray.corner" :step="tray.stepText" :side="round && tray.nums.length === 1 ? 'single' : 'row'" :finish="finish" @key="tray.press" @step="tray.step" @next="next" />
   </div>
 </template>
 

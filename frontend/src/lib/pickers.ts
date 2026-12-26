@@ -3,6 +3,7 @@
 
 import type { DialId } from "./dial";
 import type { FoodPicker } from "./foodKeypad";
+import type { SetPicker } from "./setDock";
 
 /** A kind of number: the first word of its preset's id in lib/dial.ts ("body.height.cm" is a body number). */
 export type NumberKind = DialId extends infer Id ? (Id extends `${infer Kind}.${string}` ? Kind : never) : never;
@@ -31,6 +32,8 @@ export interface Pickers {
   recipe: "keys" | "over";
   /** A plan workout's sets, reps and rest: − and + with a tap on the number opening the keys, or − and + alone. */
   plan: "keys" | "steps";
+  /** A live workout's set, on its dock: strips, the pad, or the number keys. */
+  set: Choice<SetPicker>;
   /** The side the keys' + − and Next column is on: "left" mirrors it for a left thumb. */
   hand: "right" | "left";
 }
@@ -45,6 +48,7 @@ export const PICKERS: Pickers = {
   quick: "keys",
   recipe: "keys",
   plan: "keys",
+  set: { offer: ["strips", "pad", "keys"], start: "pad" },
   hand: "right",
 };
 
@@ -59,6 +63,7 @@ export const BEFORE_KEYS: Pickers = {
   quick: "over",
   recipe: "over",
   plan: "steps",
+  set: { offer: ["strips", "pad"], start: "pad" },
   hand: "right",
 };
 

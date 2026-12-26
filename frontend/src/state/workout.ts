@@ -635,6 +635,7 @@ function find(key: string): DraftExercise | undefined {
 }
 
 export function addSet(key: string, type: SetType = "working"): void {
+  flushDock();
   const exercise = find(key);
   if (!exercise) return;
   if (type === "warmup") {
@@ -651,6 +652,7 @@ export function addSet(key: string, type: SetType = "working"): void {
  * ramp before the first working set (lib/warmup.ts) and returns it; otherwise adds one empty warm-up and returns null.
  */
 export function addWarmups(key: string): { count: number; workKg: number } | null {
+  flushDock();
   const exercise = find(key);
   if (!exercise) return null;
   const item = exerciseItem(exercise.exerciseId);
@@ -674,6 +676,7 @@ export function addWarmups(key: string): { count: number; workKg: number } | nul
  * from (#413). Returns how many went.
  */
 export function removeSet(key: string, index: number): number {
+  flushDock();
   const exercise = find(key);
   if (!exercise?.sets[index]) return 0;
   const { start, end } = setUnit(exercise.sets, index);
@@ -686,6 +689,7 @@ export function removeSet(key: string, index: number): number {
  * `workingAt`). Returns where the set is after it.
  */
 export function setSetType(key: string, index: number, type: SetType): number {
+  flushDock();
   const exercise = find(key);
   const set = exercise?.sets[index];
   if (!exercise || !set || set.type === type) return index;
@@ -702,6 +706,7 @@ export function setSetType(key: string, index: number, type: SetType): number {
 }
 /** A set dragged in from the tools (lib/workoutTools.ts): `set` goes in at `index`, not ticked off. Returns where it went. */
 export function insertSet(key: string, index: number, set: DraftSet): number | null {
+  flushDock();
   const exercise = find(key);
   if (!exercise) return null;
   const at = Math.max(0, Math.min(index, exercise.sets.length));
@@ -714,6 +719,7 @@ export function insertSet(key: string, index: number, set: DraftSet): number | n
  * (lib/workout.ts `copySet`). Returns where each copy is, none when there's no such set.
  */
 export function duplicateSet(key: string, index: number): SetCopy[] {
+  flushDock();
   const active = editing();
   const copied = active ? copySet(active.exercises, key, index) : null;
   if (!active || !copied) return [];

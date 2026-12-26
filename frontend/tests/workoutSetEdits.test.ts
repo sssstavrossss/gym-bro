@@ -1,9 +1,10 @@
-import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 // Changes to a live workout's sets on the real store (state/workout.ts), as the timeline's ghosts make them.
 vi.mock("../src/device/restCue", () => ({ prepareRestCue: () => {}, restEndCue: () => {}, scheduleRestEnd: () => {}, cancelRestEnd: () => {} }));
 
-import { discardWorkout, hintsFor, removeSet, setSetType, startWorkout, workout } from "../src/state/workout";
+import { onDockFlush } from "../src/state/setDock";
+import { addSet, discardWorkout, duplicateSet, hintsFor, insertSet, pickValue, removeSet, setSetType, startWorkout, workout } from "../src/state/workout";
 import { emptySet, type DraftSet } from "../src/lib/workout";
 
 const set = (kg: number | null, reps: number | null, type: DraftSet["type"] = "working", doneAt: string | null = null): DraftSet => ({ ...emptySet(type), kg, reps, doneAt });
@@ -71,5 +72,41 @@ describe("a set deleted with its drop sets (#413)", () => {
     workout.active!.exercises = [{ key: "row", exerciseId: "row", sets: [set(40, 10, "warmup"), set(64, 8, "drop"), set(48, 8, "drop"), set(80, 8)] }];
     expect(removeSet("row", 1)).toBe(2);
     expect(row().sets).toEqual([set(40, 10, "warmup"), set(80, 8)]);
+  });
+});
+
+describe("a number still waiting on the dock when sets change places", () => {
+  const weights = () => row().sets.map((each) => each.kg);
+
+  /** The dock is on the second of three sets, with 82.5 typed and not saved yet. */
+  function typing() {
+    workout.active!.exercises = [{ key: "row", exerciseId: "row", sets: [set(60, 8, "warmup"), set(80, 8), set(90, 8)] }];
+    let waiting = true;
+    onDockFlush(() => {
+      if (waiting) pickValue("row", 1, "kg", 82.5, null);
+      waiting = false;
+    });
+  }
+  afterEach(() => onDockFlush(null));
+
+  it("goes with its set when that is deleted, not to the one that moves up", () => {
+    typing();
+    removeSet("row", 1);
+    expect(weights()).toEqual([60, 90]);
+  });
+
+  it("lands on its own set before others are put in, copied or change kind", () => {
+    typing();
+    addSet("row", "warmup");
+    expect(weights()).toEqual([60, null, 82.5, 90]);
+    typing();
+    insertSet("row", 0, set(40, 10, "warmup"));
+    expect(weights()).toEqual([40, 60, 82.5, 90]);
+    typing();
+    duplicateSet("row", 1);
+    expect(weights()).toEqual([60, 82.5, 82.5, 90]);
+    typing();
+    setSetType("row", 1, "warmup");
+    expect(weights()).toEqual([60, 82.5, 90]);
   });
 });
