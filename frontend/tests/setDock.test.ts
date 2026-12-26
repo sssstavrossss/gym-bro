@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  aimText, applyFast, lastTimeSet, estMax, fastColumns, fastGrid, kgAtMax, liveLine, revealBy, SET_DOCK, sameEffortReps, stripHint,
+  aimText, applyFast, lastTimeSet, estMax, fastColumns, fastGrid, kgAtMax, liveLine, missingText, revealBy, rirTop, SET_DOCK, sameEffortReps, stripHint,
 } from "../src/lib/setDock";
 import { BEFORE_KEYS, pickedFrom, PICKERS } from "../src/lib/pickers";
 
@@ -57,6 +57,36 @@ describe("set dock", () => {
     expect(grid[1][3]!.label).toBe("Last —");
     const floor = fastGrid({ kg: 20, reps: 5, rir: 0 }, null, 2.5);
     expect(floor[1][2]).toMatchObject({ key: "rir-", off: true });
+  });
+
+  it("steps from where the pickers stand while a number isn't picked, but has no effort to keep (#519)", () => {
+    const stands = { kg: 20, reps: 8, rir: 2 };
+    const grey = fastGrid(stands, null, 2.5, { kg: null, reps: 8, rir: null });
+    expect(grey[0][0]).toMatchObject({ key: "kg+", kg: 22.5 });
+    expect(grey[0][3]).toEqual({ key: "same", label: "≈ —", off: true });
+    // Picked: the effort counts no reps in reserve nobody picked.
+    expect(fastGrid(stands, null, 2.5, { kg: 20, reps: 8, rir: null })[0][3]).toMatchObject({ label: `≈ 22.5 × ${sameEffortReps(20, 8, null, 22.5)}` });
+    expect(liveLine({ kg: null, reps: 8, rir: 2 }, null)).toBe("");
+  });
+
+  it("says what Log leaves out, never RIR (#519)", () => {
+    const missing = (fields: Parameters<typeof missingText>[0], picked: Record<string, number | null>) => missingText(fields, (field) => picked[field]);
+    const lift = ["kg", "reps", "rir"] as const;
+    expect(missing(lift, { kg: null, reps: null, rir: null })).toBe("empty");
+    expect(missing(lift, { kg: null, reps: 8, rir: null })).toBe("no kg");
+    expect(missing(lift, { kg: 20, reps: null, rir: 2 })).toBe("no reps");
+    expect(missing(lift, { kg: 0, reps: 8, rir: null })).toBe("");
+    expect(missing(["seconds"], { seconds: null })).toBe("no time");
+    expect(missing(["metres", "seconds"], { metres: null, seconds: 60 })).toBe("no distance");
+  });
+
+  it("stops RIR at 5, or at a higher one the set has or had (#519)", () => {
+    expect(rirTop(null, 2, undefined)).toBe(SET_DOCK.rirMax);
+    expect(rirTop(2, 7)).toBe(7);
+    const grid = fastGrid({ kg: 65, reps: 6, rir: 7 }, { kg: 65, reps: 6, rir: 7 }, 2.5);
+    expect(grid[0][2]).toMatchObject({ key: "rir+", off: true });
+    expect(grid[1][2]).toMatchObject({ key: "rir-", rir: 6 });
+    expect(applyFast(grid[1][3]!, { kg: 60, reps: 8, rir: 2 })).toEqual({ kg: 65, reps: 6, rir: 7 });
   });
 
   it("without kg has reps and RIR, last time over an empty spot", () => {
