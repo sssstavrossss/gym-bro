@@ -1,5 +1,5 @@
 import { expect, test } from "./base";
-import { pick, turnTo } from "./dial";
+import { pick, tapKeys } from "./dial";
 
 test.use({ viewport: { width: 375, height: 760 }, hasTouch: true, isMobile: true, timezoneId: "UTC" });
 
@@ -55,17 +55,13 @@ test("units: pounds and feet in Settings, typed values kept exactly", async ({ p
     await page.screenshot({ path: "/opt/cursor/artifacts/units-profile.png" });
   }
 
-  // A goal picked in pounds keeps two kilogram decimals. A phone picks it on the number keys, in pounds.
+  // A goal typed in pounds keeps two kilogram decimals. A phone has the number keys in the sheet, in tenths: whole
+  // pounds without their tenth are whole pounds.
   await goal.click();
   const goalSheet = page.getByRole("dialog", { name: "Goal weight" });
   await expect(goalSheet.getByRole("textbox")).toHaveCount(0);
-  const goalFigure = goalSheet.locator("[data-goal-pick]");
-  await expect(goalFigure).toHaveText("176.4");
-  await goalFigure.click();
-  await expect(page.locator("[data-number-popup] [data-cell-num]")).toHaveText("176.4 lb");
-  await page.keyboard.press("Escape");
-  await pick(page, goalFigure, "165");
-  await expect(goalFigure).toHaveText("165");
+  await expect(goalSheet.locator("[data-big-number]")).toHaveText("176.4lb");
+  await tapKeys(goalSheet, "165");
   await goalSheet.getByRole("button", { name: "Save" }).click();
   await expect(goalSheet).toBeHidden();
   await expect.poll(async () => (await (await page.request.get("/api/profile", { headers })).json()).profile.goalWeightKg).toBe(74.84);
@@ -78,8 +74,8 @@ test("units: pounds and feet in Settings, typed values kept exactly", async ({ p
   const sheet = page.getByRole("dialog", { name: "Log weight" });
   await expect(sheet.getByText("lb", { exact: true }).first()).toBeVisible();
   // The keys are in pounds, in tenths.
-  await expect(sheet.locator("[data-inline-dial-value]")).toHaveText("184.3lb");
-  await turnTo(sheet, 180);
+  await expect(sheet.locator("[data-big-number]")).toHaveText("184.3lb");
+  await tapKeys(sheet, "1800");
   await sheet.getByRole("button", { name: /^Save 180(\.0)? lb$/ }).click();
   await expect(page.getByText(/Replaced the weigh-in with 180\.0 lb/)).toBeVisible();
   const rows = await (await page.request.get("/api/weigh-ins", { headers })).json();
