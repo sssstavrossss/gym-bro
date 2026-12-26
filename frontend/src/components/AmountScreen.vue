@@ -10,7 +10,7 @@ import { keyboardEntry } from "../lib/viewport";
  * low on the screen, right above the tray. The tray stays at the bottom of the sheet with everything
  * you tap, by the thumb: a box with the amount in large type and its unit, the tape when the screen
  * has one (`tape` slot), the quick amounts and the buttons. On a touch screen a tap anywhere on the box
- * opens the number wheel (the screen asks for it with `pick`) unless the screen has a tape or keypad instead
+ * opens the number keys (the screen asks for them with `pick`) unless the screen has a tape or keypad instead
  * (`pickable` false); with a keyboard the amount is a field. `box-end` sits at the box's right end (a food's
  * Keypad | Tape switch). The unit word opens a menu of the units.
  * When the page is taller than the room above the tray (a small phone, large text), the page scrolls
@@ -61,7 +61,7 @@ const emit = defineEmits<{
   unit: [id: string];
   unitAction: [id: string];
   chip: [id: string];
-  /** The amount was tapped on a touch screen: open the number wheel from it. */
+  /** The amount was tapped on a touch screen: open the number keys from it. */
   pick: [from: Element];
 }>();
 
@@ -102,7 +102,7 @@ const menu = computed<MenuSection[]>(() => [{
     </div>
     <div class="tray" data-amount-tray data-toast-floor>
       <slot name="alerts" />
-      <!-- The number and its unit, and on the right what it comes to. The whole box opens the wheel. -->
+      <!-- The number and its unit, and on the right what it comes to. The whole box opens the number keys. -->
       <div class="amount-box" :class="{ tap: !keyboardEntry && pickable }" data-amount-box @click="tapBox">
         <div class="base">
           <!-- The mirror sizes the field to its digits, so the unit sits right after the number. -->
@@ -172,7 +172,7 @@ const menu = computed<MenuSection[]>(() => [{
 /* The Weight sheet's big number, a little smaller so the name and card keep their room. */
 .fig { font-size: min(2.6rem, 46px); line-height: 1.1; font-weight: 700; letter-spacing: -0.03em; }
 .mirror { visibility: hidden; white-space: pre; padding-right: 0.08em; }
-/* On a touch screen the number is a button that opens the wheel, as big as the field it replaces. */
+/* On a touch screen the number is a button that opens the number keys, as big as the field it replaces. */
 .gpick { min-height: 44px; padding: 0 var(--space-xs); margin-left: calc(-1 * var(--space-xs)); border: 0; border-radius: var(--radius-m); background: none; color: var(--text-primary); white-space: nowrap; }
 .tnum { font-variant-numeric: tabular-nums; }
 .ginput { width: 0; min-width: 100%; background: transparent; border: 0; outline: 0; padding: 0; caret-color: var(--text-primary); }

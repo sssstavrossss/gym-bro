@@ -58,7 +58,7 @@ test("home, progress, pads, search, and recalculate preview on an iPhone", async
   await page.goto("/today");
   await page.getByRole("button", { name: "Weigh in" }).click();
   const weight = page.getByRole("dialog", { name: "Log weight" });
-  // Phones pick on the number wheel, so the system keyboard stays down.
+  // Phones pick on the number keys, so the system keyboard stays down.
   await expect(weight.getByRole("textbox")).toHaveCount(0);
   const figure = weight.locator("[data-inline-dial-value]");
   await expect(figure).toHaveText("83.6kg");

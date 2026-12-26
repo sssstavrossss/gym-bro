@@ -22,7 +22,7 @@ export type GhostHeld =
 /** How a ghost reads: a move (quiet, often one slim line), a change, a join, or one that takes something away (red). */
 export type GhostTone = "move" | "act" | "join" | "away";
 
-/** What a ghost does, as data: the sheet runs it (state/workout, the dock, the rest wheel, the picker, Swap). */
+/** What a ghost does, as data: the sheet runs it (state/workout, the dock, the rest, the picker, Swap). */
 export type GhostAction =
   /** A new exercise list, worked out here (a move, a join, a set placed). */
   | { do: "take"; exercises: DraftExercise[]; said: string }

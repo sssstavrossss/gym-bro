@@ -1,5 +1,5 @@
 /**
- * Back, app-wide. Each open layer adds a step while it is open: a sheet, a sheet over it, the number wheel, or
+ * Back, app-wide. Each open layer adds a step while it is open: a sheet, a sheet over it, the number keys, or
  * select mode. Back runs the newest step, and a sheet's step goes back one screen inside it before it closes the
  * sheet. So Back goes back one step at a time, however deep the steps go.
  *

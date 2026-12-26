@@ -95,7 +95,7 @@ test.describe("phone inputs", () => {
     expect(await name.evaluate((node) => parseFloat(getComputedStyle(node).fontSize))).toBeGreaterThan(16);
 
     await page.goto("/profile");
-    // A phone picks the birth year on the wheel: the button keeps the field's type size.
+    // A phone picks the birth year on the keys: the button keeps the field's type size.
     const year = page.getByRole("button", { name: /^Birth year,/ });
     await expect(year).toBeVisible();
     expect(await year.evaluate((node) => parseFloat(getComputedStyle(node).fontSize))).toBeGreaterThanOrEqual(16);
@@ -106,7 +106,7 @@ test.describe("phone inputs", () => {
     expect(await zone.evaluate((node) => parseFloat(getComputedStyle(node).fontSize))).toBeGreaterThanOrEqual(16);
   });
 
-  test("Quick Add picks each number on the wheel, and calories at 0 come from the macros", async ({ page }) => {
+  test("Quick Add picks each number on the keys, and calories at 0 come from the macros", async ({ page }) => {
     const oid = `e2e-keys-${Date.now()}-${test.info().project.name}`;
     const when = await clock(page);
     await putWeighIn(page.request, oid, when.today, when.zone);
@@ -129,10 +129,10 @@ test.describe("phone inputs", () => {
     // Calories turned to 0 are worked out from the macros: 30 g protein is 120 kcal.
     await pick(page, calories, 0);
     await expect(calories.locator("[data-num]")).toHaveText("120");
-    // While they are, a macro's wheel says what they come to.
+    // While they are, a macro's line on the keys says what they come to.
     await sheet(page).getByRole("button", { name: "Fat" }).click();
     await page.keyboard.type("10");
-    await expect(page.locator("[data-dial-live]")).toHaveText("210 kcal from P · F · C");
+    await expect(page.locator("[data-tray-line]")).toHaveText("210 kcal from P · F · C");
     await page.keyboard.press("Enter");
     await expect(sheet(page).getByRole("button", { name: /Add · 210 kcal/ })).toBeVisible();
   });

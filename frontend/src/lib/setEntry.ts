@@ -1,7 +1,7 @@
 import type { DraftSet } from "./workout";
 
 // What a set is called on the workout's timeline (README, *Logging a workout*): its node shows the label, and its
-// buttons and the number wheel say its name.
+// buttons and the pickers say its name.
 
 /** W for a warm-up, D for a drop set, else the working set's number. */
 export function setLabels(sets: readonly Pick<DraftSet, "type">[]): string[] {

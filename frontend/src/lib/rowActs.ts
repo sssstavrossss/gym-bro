@@ -13,7 +13,7 @@ export interface RowAct {
   off?: boolean;
   /** Takes something away: last, set apart, in the accent. */
   away?: boolean;
-  /** Gets the button tapped, for a wheel that opens from it. */
+  /** Gets the button tapped, for a picker that opens from it. */
   run: (anchor: Element) => void;
 }
 

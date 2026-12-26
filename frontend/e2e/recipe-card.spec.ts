@@ -48,7 +48,7 @@ async function setUp(request: APIRequestContext, oid: string, date: string, zone
   expect(recipe.ok(), await recipe.text()).toBeTruthy();
 }
 
-// A phone, so the numbers are picked on the wheel.
+// A phone, so the numbers are picked on the keys.
 test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 
 async function openRecipes(page: Page) {
@@ -83,10 +83,10 @@ test("log recipe is an amount screen with the day's card, and its cog opens over
   await expect(logging.getByText("Later edits to the recipe don't change this entry.")).toBeInViewport();
   await expect(logging.getByRole("button", { name: "Add · 600 kcal" })).toBeInViewport();
 
-  // The wheel says what the portions add as it turns.
+  // The keys say what the portions add as they're typed.
   await logging.locator("[data-amount-pick]").click();
   await page.keyboard.type("2");
-  await expect(page.locator("[data-dial-live]")).toHaveText("1,200 kcal · 300 g protein");
+  await expect(page.locator("[data-tray-line]")).toHaveText("1,200 kcal · 300 g protein");
   await page.keyboard.press("Enter");
   await expect(logging.getByRole("button", { name: "Add · 1,200 kcal" })).toBeVisible();
 
@@ -120,12 +120,12 @@ test("log recipe is an amount screen with the day's card, and its cog opens over
   await expect(edit.locator("[data-recipe-total]")).toHaveText("1,200 kcal · P 300 · F 30 · C 0");
   await expect(edit.locator("[data-recipe-sum]")).toHaveCount(0);
 
-  // Picking an ingredient's amount: the wheel carries the per-portion figures as it turns.
+  // Picking an ingredient's amount: the keys carry the per-portion figures as it's typed.
   await edit.locator("[data-pick-line]").first().click();
   await page.keyboard.type("150");
-  await expect(page.locator("[data-dial-live]")).toHaveText("Per portion · 300 kcal · P 75 · F 8 · C 0");
+  await expect(page.locator("[data-tray-line]")).toHaveText("Per portion · 300 kcal · P 75 · F 8 · C 0");
   await page.keyboard.press("Enter");
-  await expect(page.locator("[data-dial]")).toHaveCount(0);
+  await expect(page.locator("[data-number-popup]")).toHaveCount(0);
   await expect(edit.locator("[data-pick-line]").first()).toHaveText("150");
 
   await edit.getByRole("button", { name: "Close" }).click();
@@ -171,10 +171,12 @@ test("a new recipe starts at one portion, and portions can't be left empty", asy
   const sheet = page.getByRole("dialog", { name: "New recipe" });
   const portions = sheet.locator("[data-pick-portions]");
   await expect(portions).toHaveText("1");
-  // The wheel stops at half a portion, so it can't leave portions empty.
+  // A recipe has at least half a portion: 0 goes back to what it was, and − stops at a half.
+  await pick(page, portions, 0);
+  await expect(portions).toHaveText("1");
   await portions.click();
-  await page.keyboard.type("0");
-  await expect(page.locator("[data-dial-value]")).toContainText("½");
+  for (let press = 0; press < 2; press++) await page.locator('[data-number-popup] [data-key="-"]').click();
+  await expect(page.locator("[data-number-popup] [data-cell-num]")).toContainText("½");
   await page.keyboard.press("Enter");
   await expect(portions).toHaveText("0.5");
   await pick(page, portions, 4);

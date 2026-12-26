@@ -37,12 +37,7 @@ const stack: HTMLElement[] = [];
 
 /** Dialogs on screen that are not on their way out. */
 function shownDialogs(): Element[] {
-  return [...document.querySelectorAll("[role='dialog']")].filter((el) => (
-    !el.classList.contains("sheet-leave-active")
-    && !el.classList.contains("sheet-leave-to")
-    && !el.classList.contains("fade-leave-active")
-    && !el.classList.contains("fade-leave-to")
-  ));
+  return [...document.querySelectorAll("[role='dialog']")].filter((el) => ![...el.classList].some((name) => /-leave-(active|to)$/.test(name)));
 }
 
 /**

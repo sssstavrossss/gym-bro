@@ -507,7 +507,7 @@ function closePad() {
   padLine.value = null;
 }
 
-// On a touch screen each number here is a button that opens the number wheel (README, *Picking a number*).
+// On a touch screen each number here is a button that opens the number keys (README, *Picking a number*).
 const macroLine = (kcal: number, protein: number) => `${int(kcal)} kcal · ${int(protein)} g protein`;
 
 /** The amount to log, in portions or the weight shown, with what it adds as it turns. */
@@ -565,7 +565,7 @@ function pickLine(line: DraftLine, event: MouseEvent) {
     // As on the amount screen: about half the food's helping a turn, a step picked kept for this food.
     step: count ? null : helpingStep(DIAL_PRESETS[id].steps, grams != null ? toShown(grams, line.unit, foodUnit()) : parseAmount(line.amountText) || null),
     stepKey: foodStepKey(id, line.foodId),
-    // The card is out of sight under the wheel, so a portion's figures come with it.
+    // The card is out of sight under the keys, so a portion's figures come with it.
     live: (shown) => {
       const rows = lines.value.map((item) => macrosOf(item.key === line.key ? { ...item, amountText: String(shown), origin: null } : item));
       const one = portionsProblem.value || rows.some((row) => row === null) ? null : perPortion(sumTotals(rows as RecipeTotals[]), portions.value);
@@ -1118,7 +1118,7 @@ html.dt-xl .serving { overflow: visible; text-overflow: clip; white-space: norma
 .amt { display: flex; align-items: center; gap: var(--space-xs); min-height: 40px; padding: 0 var(--space-m); border-radius: var(--radius-m); background: var(--color-surface-2); box-shadow: var(--d-sunk); }
 .amt input { width: 3.6rem; min-height: 40px; border: 0; outline: 0; background: transparent; padding: 0; color: var(--text-primary); }
 .amt input:focus-visible { outline: 0; }
-/* On a touch screen a number is a button that opens the wheel, in the field's place. */
+/* On a touch screen a number is a button that opens the number keys, in the field's place. */
 .pick { min-height: 40px; border: 0; background: transparent; padding: 0; color: var(--text-primary); text-align: left; font-variant-numeric: tabular-nums; }
 .pick.hinted { color: var(--text-tertiary); }
 .amt .pick { min-width: 3.6rem; min-height: 44px; }

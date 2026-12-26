@@ -8,7 +8,7 @@ import { rememberedStep, rememberStep } from "../state/dialSteps";
 import { closeDial, ui } from "../ui";
 
 /**
- * The number wheel, "the arc" (README, *Picking a number*): the numbers on a ring round the ✓, on a dark scrim like the
+ * The number wheel, "the arc" (README, *Picking a number*), where lib/pickers.ts has "wheel": the numbers on a ring round the ✓, on a dark scrim like the
  * + fan, springing out of the number tapped. A flick flies and a slow drag moves one step; it always lands on a step,
  * because the gesture is the browser's own scrolling (momentum and snap) on a see-through strip, and the numbers are
  * drawn from where that strip is. The steps are the preset's (lib/dial.ts); the person can pick another, and it is
@@ -21,7 +21,7 @@ import { closeDial, ui } from "../ui";
  * × and the scrim keep none. The title, the hint's line and the steps' row keep their place, so moving along the row
  * never moves anything.
  */
-const field = computed(() => (ui.dial ? ui.dial.fields[ui.dial.at] ?? null : null));
+const field = computed(() => (ui.dial?.picker === "wheel" ? ui.dial.fields[ui.dial.at] ?? null : null));
 const spec = computed(() => field.value?.spec ?? null);
 /** More than one number: the ‹ › buttons and the swipe. */
 const many = computed(() => (ui.dial?.fields.length ?? 0) > 1);

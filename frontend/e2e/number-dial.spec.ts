@@ -1,12 +1,14 @@
 import { expect, test, type Page } from "./base";
-import { pick } from "./dial";
+import { pick, beforeKeys } from "./dial";
 import { addToWorkout } from "./timeline";
 
 function headers(oid: string) {
   return { "X-Test-Oid": oid, "X-Test-Name": "Test User", "Content-Type": "application/json" };
 }
 
+// The number wheel, which every number can go back to in lib/pickers.ts. Its keys are in number-keys.spec.ts.
 test.use({ viewport: { width: 390, height: 844 } });
+test.beforeEach(({ page }) => beforeKeys(page));
 
 async function setup(page: Page): Promise<string> {
   const oid = `e2e-number-dial-${Date.now()}-${test.info().project.name}`;

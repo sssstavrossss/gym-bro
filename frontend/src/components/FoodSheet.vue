@@ -67,6 +67,7 @@ import { kcalFromMacros, type MacroAmounts } from "../lib/macros";
 import { bindPick, clickPick } from "../lib/cleanTap";
 import { afterInsertion, markWholeSelection, nextQuickInput, tookWholeSelection } from "../lib/quickEntry";
 import { dialSpec, quickDial } from "../lib/dial";
+import { overPicker } from "../lib/pickers";
 import { keyboardEntry } from "../lib/viewport";
 import { connection } from "../state/connection";
 import { deviceTimeZone, foodCountry } from "../state/profile";
@@ -241,9 +242,9 @@ function onQuickBlur(field: Field) {
   armQuick(field);
 }
 /**
- * On a touch screen a field is a button that opens the number wheel (README, *Picking a number*), with the other three
- * a ‹ › or a swipe away (Calories → Protein → Fat → Carbs), as a set's kg, reps and RIR are. ✓ keeps each that changed.
- * Calories turned to 0 are worked out from the macros; a macro's wheel says what that comes to.
+ * On a touch screen a field is a button that opens the number keys (README, *Picking a number*), with the other three
+ * a tap or Next away (Calories → Protein → Fat → Carbs). Done keeps each that changed. Calories typed as 0 are worked
+ * out from the macros; a macro's line says what that comes to.
  */
 function pickQuick(field: Field, event: MouseEvent) {
   const row: DialField[] = fields.map(({ key, label }) => {
@@ -255,15 +256,17 @@ function pickQuick(field: Field, event: MouseEvent) {
     const spec = dialSpec(quickDial(key), {
       label,
       hint: kcal ? "0 works it out from P · F · C" : undefined,
-      value: qa.value[key] !== "" ? num(key) : kcal && qKcalAuto.value ? qKcalAuto.value : null,
+      value: qa.value[key] !== "" ? num(key) : null,
+      start: (kcal && qKcalAuto.value) || undefined,
       live: kcal || qa.value.kcal !== "" ? undefined : (shown) => `${int(fromMacros(shown))} kcal from P · F · C`,
     });
-    const before = spec.value;
+    // The wheel saves the number it opened on too, which on an empty field is only where it starts. The keys never do.
+    const unturned = overPicker(quickDial(key)) === "wheel" ? spec.value : null;
     return {
       name: label,
       spec,
       save: (value: number) => {
-        if (value === before) return;
+        if (value === unturned) return;
         qa.value[key] = kcal && value === 0 ? "" : String(value);
       },
     };
@@ -272,7 +275,7 @@ function pickQuick(field: Field, event: MouseEvent) {
   active.value = field;
   openDialRow("Quick add", row, at, event.currentTarget as Element);
 }
-/** The field the wheel is on is the one outlined, as ‹ › move it. */
+/** The field the keys are on is the one outlined. */
 watch(
   () => (ui.dial?.title === "Quick add" ? ui.dial.at : -1),
   (at) => {
@@ -812,7 +815,7 @@ function focusFor() {
 }
 function onAddTabPointer(event: PointerEvent) {
   const next = (event.target as HTMLElement).closest("button")?.dataset.value;
-  // Describe's words are typed; Quick Add's numbers are typed only with a keyboard and mouse (on a phone, the wheel).
+  // Describe's words are typed; Quick Add's numbers are typed only with a keyboard and mouse (on a phone, the number keys).
   if ((next === "describe" || (next === "quick" && keyboardEntry.value)) && next !== ui.foodTab) primeKeyboard();
 }
 onMounted(() => {

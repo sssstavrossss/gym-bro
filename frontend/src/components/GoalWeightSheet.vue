@@ -16,7 +16,7 @@ import { weightUnit, wt } from "../state/units";
 import { closeSheet, openDial, ui } from "../ui";
 
 /**
- * Goal weight. On a touch screen the number opens the number wheel, like a weigh-in, so a phone never raises its own
+ * Goal weight. On a touch screen the number opens the number keys, so a phone never raises its own
  * number pad; with a keyboard the field takes typing.
  */
 const open = computed(() => ui.sheet === "goal-weight");
@@ -42,7 +42,7 @@ const parsed = computed(() => parseWeight(value.value, weightUnit()));
 const invalid = computed(() => value.value.trim() !== "" && parsed.value == null);
 
 const trendKg = computed(() => profile.weight?.trendKg ?? profile.weight?.usedKg ?? null);
-/** What a goal means from the trend: when it's reached at the rate set. Under the field, and on the wheel as it turns. */
+/** What a goal means from the trend: when it's reached at the rate set. Under the field, and on the number keys as it is typed. */
 function hintFor(goalKg: number | null) {
   const line = goalLine({
     goal: profile.form.goal,

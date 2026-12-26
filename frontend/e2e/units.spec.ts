@@ -55,14 +55,14 @@ test("units: pounds and feet in Settings, typed values kept exactly", async ({ p
     await page.screenshot({ path: "/opt/cursor/artifacts/units-profile.png" });
   }
 
-  // A goal picked in pounds keeps two kilogram decimals. A phone picks it on the number wheel, in pounds.
+  // A goal picked in pounds keeps two kilogram decimals. A phone picks it on the number keys, in pounds.
   await goal.click();
   const goalSheet = page.getByRole("dialog", { name: "Goal weight" });
   await expect(goalSheet.getByRole("textbox")).toHaveCount(0);
   const goalFigure = goalSheet.locator("[data-goal-pick]");
   await expect(goalFigure).toHaveText("176.4");
   await goalFigure.click();
-  await expect(page.locator("[data-dial] [data-dial-value]")).toHaveText("176.4lb");
+  await expect(page.locator("[data-number-popup] [data-cell-num]")).toHaveText("176.4lb");
   await page.keyboard.press("Escape");
   await pick(page, goalFigure, "165");
   await expect(goalFigure).toHaveText("165");
@@ -77,7 +77,7 @@ test("units: pounds and feet in Settings, typed values kept exactly", async ({ p
   await page.getByRole("button", { name: /Weight.*184\.3 lb/ }).click();
   const sheet = page.getByRole("dialog", { name: "Log weight" });
   await expect(sheet.getByText("lb", { exact: true }).first()).toBeVisible();
-  // The wheel is in pounds, in tenths.
+  // The keys are in pounds, in tenths.
   await expect(sheet.locator("[data-inline-dial-value]")).toHaveText("184.3lb");
   await turnTo(sheet, 180);
   await sheet.getByRole("button", { name: /^Save 180(\.0)? lb$/ }).click();
@@ -109,7 +109,7 @@ test("units: Setup in pounds and feet", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Set up" })).toBeVisible();
 
   await page.getByRole("radio", { name: "Male", exact: true }).click();
-  // On a phone each number is picked on the wheel.
+  // On a phone each number is picked on the keys.
   await pick(page, page.getByRole("button", { name: /^Birth year,/ }), new Date().getFullYear() - 36);
   await pick(page, page.getByRole("button", { name: /^Height in centimetres,/ }), 180);
   // Switching carries what was typed.
