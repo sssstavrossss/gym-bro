@@ -1,6 +1,7 @@
 import { addDays, dayMonth, dayNum, parse, weekStart, weekday } from "./dates";
 import { int } from "./format";
 import { macroStatus, type MacroKind } from "./macros";
+import { isLocalId } from "./outbox";
 
 export interface DayNumbers {
   kcal: number;
@@ -155,8 +156,14 @@ export function dayTotalText(kcal: number, count: number): string {
   return `${int(kcal)} kcal · ${count} ${items}`;
 }
 
+/**
+ * A day's rows in the order they were logged. A time has no seconds, so in one minute the server's ids decide: they rise
+ * with each log, compared as they are, since a language can put "aa" after "z" (#528). Rows not sent yet come after them,
+ * in the order given.
+ */
 export function byTime<T extends { time: string; id: string }>(rows: readonly T[]): T[] {
-  return [...rows].sort((a, b) => a.time.localeCompare(b.time) || a.id.localeCompare(b.id));
+  const compare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+  return [...rows].sort((a, b) => compare(a.time, b.time) || (isLocalId(a.id) && isLocalId(b.id) ? 0 : compare(a.id, b.id)));
 }
 
 /** The fasting mark is its own switch. It is never cleared because food was logged. */

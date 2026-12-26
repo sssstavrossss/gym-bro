@@ -77,6 +77,7 @@ import { connection } from "../state/connection";
 import { deviceTimeZone, foodCountry } from "../state/profile";
 import { afterTitle, entriesOn, targetOn } from "../state/foodDay";
 import { findEntry, removeEntries, removeEntry, saveQuickAdd, totalsOf, updateFoodAmount, updateQuickAdd, viewed, type LogEntry } from "../state/log";
+import { useRecentFoods } from "../state/recentFoods";
 import SavedGroups from "./SavedGroups.vue";
 import RecipeList from "./RecipeList.vue";
 import { canSaveGroup, groupTimeNote, matchingGroups, readdToast } from "../lib/groups";
@@ -141,7 +142,7 @@ const results = ref<FoodSearchRow[]>([]);
 /** The spelling the server added foods for ("kjøttdeig" for "kjottdeig"); set with the results it came with. */
 const corrected = ref<string | null>(null);
 const spelling = computed(() => spellingNote(corrected.value));
-const recents = ref<RecentFood[]>([]);
+const { answer: recentAnswer, recents, lastOf } = useRecentFoods();
 const off = ref(idleOff<FoodSearchRow>());
 const searching = ref(false);
 const searchError = ref("");
@@ -358,13 +359,13 @@ function fillQuick(entry: LogEntry | null) {
 }
 
 /** The amount screen. A serving saved there also updates this sheet's lists. */
-// The first quick amount is what this person logged last time, from the recents list.
+// The first quick amount is what this person logged last time.
 const amount = useFoodAmount({
   entry: () => editingFood.value,
   formError,
   saveError,
   onServings: applyServings,
-  lastLogged: (foodId) => recents.value.find((row) => row.id === foodId) ?? null,
+  lastLogged: lastOf,
 });
 const { food: detailFood, unit, amountNumber, preview } = amount;
 /** The preview is the Home card for the day the food goes to, with this food in it. */
@@ -621,8 +622,8 @@ async function loadMine() {
   }
 }
 function listedPreset(food: FoodSearchRow) {
-  const recent = recents.value.find((row) => row.id === food.id);
-  return recent ? amountForRecent(food, recent.amount, recent.unit) : defaultAmount(food);
+  const last = lastOf(food.id);
+  return last ? amountForRecent(food, last.amount, last.unit) : defaultAmount(food);
 }
 /** What the row's + logs, in the food's own words: "1 beger", "150 g". */
 function listedText(food: FoodSearchRow): string {
@@ -672,9 +673,9 @@ async function loadRecents() {
   try {
     const body = await listRecentFoods();
     if (gen !== recentGen) return;
-    recents.value = body.foods;
+    recentAnswer.value = body.foods;
   } catch {
-    if (gen === recentGen) recents.value = [];
+    if (gen === recentGen) recentAnswer.value = [];
   }
 }
 async function askOff() {
@@ -698,7 +699,7 @@ function useQuickAdd() {
   qName.value = quickAddName(qName.value, q.value);
   ui.foodTab = "quick";
 }
-async function addRecent(food: RecentFood) {
+async function addRecent(food: FoodSearchRow & { amount: number; unit: string }) {
   closeSearchKeyboard();
   if (saving.value) return;
   if (needTime.value) {
@@ -1217,7 +1218,7 @@ async function addQuick() {
 
 function applyServings(foodId: string, servings: OwnServing[]) {
   const next = <T extends { id: string }>(food: T): T => food.id === foodId ? { ...food, servings } : food;
-  recents.value = recents.value.map(next);
+  recentAnswer.value = recentAnswer.value.map(next);
   results.value = results.value.map(next);
   mine.value = mine.value.map(next);
   if (off.value.results.some((row) => row.id === foodId)) {

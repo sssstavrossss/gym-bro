@@ -246,6 +246,13 @@ function withQueue(entries: readonly LogEntry[], date: string): LogEntry[] {
   return byTime(overlay(entries, date, outbox.ops));
 }
 
+/** The log rows this phone has at hand: today's, the open day's, and what waits to be sent for other days. */
+export function heldEntries(): LogEntry[] {
+  const open = viewed.date === log.date ? [] : viewed.entries;
+  const waiting = new Set(outbox.ops.map((op) => op.entry.localDate).filter((date) => date !== log.date && date !== viewed.date));
+  return [...log.entries, ...open, ...[...waiting].flatMap((date) => withQueue([], date))];
+}
+
 /** A row shown before its add was answered, under the server id it got since. It waits only while a change of it is queued. */
 function followed(entry: LogEntry): LogEntry {
   const id = serverIdOf(entry.id);

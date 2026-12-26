@@ -62,6 +62,7 @@ import { afterTitle, entriesOn, targetOn } from "../state/foodDay";
 import { deviceTimeZone, foodCountry, profile } from "../state/profile";
 import { foodAmount, foodUnit } from "../state/units";
 import { findEntry, removeEntries, totalsOf, viewed } from "../state/log";
+import { useRecentFoods } from "../state/recentFoods";
 import { deleteRecipeWithUndo, fetchRecipe, logSavedRecipe, saveRecipe } from "../state/recipes";
 import { chosenRows } from "../lib/describe";
 import { importedNotice } from "../lib/recipeImport";
@@ -114,12 +115,13 @@ const searching = ref(false);
 /** Adding an ingredient: the same amount screen as logging a food. */
 const pickError = ref("");
 const pickOffline = ref(false);
+const { answer: recentAnswer, recents, lastOf } = useRecentFoods();
 // Its first quick amount is what this person logged last time, as in Add food.
 const ingredient = useFoodAmount({
   formError: pickError,
   saveError: pickOffline,
   onServings: applyServings,
-  lastLogged: (foodId) => recents.value.find((row) => row.id === foodId) ?? null,
+  lastLogged: lastOf,
 });
 const logAmount = ref("1");
 const logUnit = ref<"portion" | "g">("portion");
@@ -129,7 +131,6 @@ const logKey = ref("");
 const snapshot = ref<RecipeLogInput | null>(null);
 /** The saved recipe's panel past the macros, for the log card's nutrient pages. */
 const recipePanel = ref<NutrientSource>({});
-const recents = ref<RecentFood[]>([]);
 /** Set by a Save tap that could not save yet, so every field says what it still needs. */
 const tried = ref(false);
 // Log recipe has no editor, so it asks for nothing.
@@ -772,7 +773,7 @@ async function openSearch(seed = "") {
   error.value = "";
   const [own, recent] = await Promise.allSettled([listMyFoods(), listRecentFoods()]);
   mine.value = own.status === "fulfilled" ? own.value.foods : [];
-  recents.value = recent.status === "fulfilled" ? recent.value.foods : [];
+  recentAnswer.value = recent.status === "fulfilled" ? recent.value.foods : [];
 }
 
 watch(q, (value) => {
@@ -857,7 +858,7 @@ async function chooseFood(food: FoodSearchRow) {
 function applyServings(foodId: string, servings: OwnServing[]) {
   const next = <T extends { id: string }>(food: T): T => (food.id === foodId ? { ...food, servings } : food);
   results.value = results.value.map(next);
-  recents.value = recents.value.map(next);
+  recentAnswer.value = recentAnswer.value.map(next);
   mine.value = mine.value.map(next);
 }
 

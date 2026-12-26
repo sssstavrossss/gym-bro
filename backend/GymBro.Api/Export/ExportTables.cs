@@ -37,7 +37,7 @@ public static class ExportTables
         var targets = await db.TargetHistories.AsNoTracking().Where(row => row.UserId == userId).OrderBy(row => row.EffectiveDate).ToListAsync(cancellationToken);
         var entries = await db.LogEntries.AsNoTracking()
             .Where(row => row.UserId == userId && row.DeletedAt == null)
-            .OrderBy(row => row.LocalDate).ThenBy(row => row.LoggedAt)
+            .OrderBy(row => row.LocalDate).ThenBy(row => row.LoggedAt).ThenBy(row => row.Id)
             .ToListAsync(cancellationToken);
         var fasting = await db.DayStatuses.AsNoTracking().Where(row => row.UserId == userId && row.Fasting).OrderBy(row => row.LocalDate).ToListAsync(cancellationToken);
         var foods = await db.Foods.AsNoTracking().Where(row => row.UserId == userId).OrderBy(row => row.Name).ToListAsync(cancellationToken);

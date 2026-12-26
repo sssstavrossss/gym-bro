@@ -125,6 +125,26 @@ public sealed class ExportEndpointTests(ApiFactory factory)
         Assert.Equal(0, json.RootElement.GetProperty("log").GetArrayLength());
     }
 
+    [Fact]
+    public async Task Export_keeps_logs_of_one_minute_in_the_order_they_were_made()
+    {
+        factory.Clock.UtcNow = new DateTimeOffset(2026, 10, 24, 18, 0, 0, TimeSpan.Zero);
+        using var client = factory.AsUser(TestData.NewUser("export-minute"));
+        await TestData.PutWeighIn(client, "2026-10-24", """{"kg":83.60,"timeZone":"UTC"}""");
+        await TestData.PutProfile(client, TestData.Profile());
+        var first = await Log(client, "a", """{"name":"Fictional first","kcal":100,"protein":1,"fat":1,"carbs":1,"time":"12:00"}""");
+        await Log(client, "b", """{"name":"Fictional second","kcal":100,"protein":1,"fat":1,"carbs":1,"time":"12:00"}""");
+        // A row moved to another day and back is stored after the others, and Postgres reads rows as stored.
+        foreach (var day in new[] { "2026-10-25", "2026-10-24" })
+        {
+            Assert.Equal(HttpStatusCode.OK, (await client.PatchAsync("/api/log-entries/" + first, Json($$"""{"localDate":"{{day}}"}"""))).StatusCode);
+        }
+
+        using var zip = new ZipArchive(await (await client.GetAsync("/api/export")).Content.ReadAsStreamAsync(), ZipArchiveMode.Read);
+        using var json = JsonDocument.Parse(Read(zip.GetEntry(ExportFiles.JsonName)!));
+        Assert.Equal(["Fictional first", "Fictional second"], json.RootElement.GetProperty("log").EnumerateArray().Select(row => row.GetProperty("name").GetString()));
+    }
+
     [Theory]
     [InlineData("=1+1", "'=1+1")]
     [InlineData("-5 kcal bar", "'-5 kcal bar")]

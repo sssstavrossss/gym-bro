@@ -7,6 +7,9 @@ import {
   unitsForFood,
   type CatalogFood,
 } from "./foodAmount";
+import type { RecentFood } from "../api";
+import type { LogEntry } from "../state/log";
+import { byTime } from "./dayLog";
 import { int } from "./format";
 import { foodAmountLabel, type FoodUnit } from "./foodUnits";
 import { preparedSearch } from "./foodSearch";
@@ -107,6 +110,32 @@ export function lastAmountFor(food: CatalogFood, amount: number, unit: string): 
       ? unitsForFood(food).find((choice) => choice.named && choice.unit.localeCompare(name, undefined, { sensitivity: "accent" }) === 0)
       : undefined;
   return match && amount > 0 ? { amount: String(amount), unit: match.unit } : null;
+}
+
+/** The amount a food was last logged at, and the ones before it, newest first. */
+export interface LoggedAmounts {
+  amount: number;
+  unit: string;
+  earlier: { amount: number; unit: string }[];
+}
+
+/**
+ * From the server's recents (newest first) and the log rows on this phone (`heldEntries`). A log is on the phone before
+ * the recents have it, and made offline it stays only there until it's sent (#527). A food the recents leave out was
+ * logged before the oldest of them, so an older row, as when a day long past is open, may not be its last.
+ */
+export function lastLogged(foodId: string, recents: readonly RecentFood[], held: readonly LogEntry[]): LoggedAmounts | null {
+  const recent = recents.find((food) => food.id === foodId);
+  const since = (recent ?? recents.at(-1))?.loggedAt.slice(0, 16) ?? "";
+  const own = byTime(held.filter((row) => row.foodId === foodId && row.queued !== "failed" && `${row.localDate}T${row.time}` >= since))
+    .sort((a, b) => (a.localDate < b.localDate ? -1 : a.localDate > b.localDate ? 1 : 0))
+    .reverse();
+  const amounts: { amount: number; unit: string }[] = [];
+  for (const { amount, unit } of [...own, ...(recent ? [recent, ...(recent.earlier ?? [])] : [])]) {
+    if (!amounts.some((each) => each.amount === amount && each.unit === unit)) amounts.push({ amount, unit });
+  }
+  const [last, ...earlier] = amounts;
+  return last ? { ...last, earlier } : null;
 }
 
 /** "180 g · 297 kcal · P56 F6 C0" (or "6.3 oz · …") for the amount a one-tap add will log. */

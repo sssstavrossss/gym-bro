@@ -279,6 +279,8 @@ export interface FoodSearchResponse {
 export interface RecentFood extends FoodSearchRow {
   amount: number;
   unit: string;
+  /** The clock time it was last logged at, where it was logged: "2026-12-26T14:05:00". */
+  loggedAt: string;
   /** Its other logged amounts, newest first. An answer kept from an older version has none. */
   earlier?: { amount: number; unit: string }[];
 }

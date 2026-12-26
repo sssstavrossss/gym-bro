@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   byTime,
   clampLogDate,
@@ -84,6 +84,18 @@ describe("fasting day", () => {
 });
 
 describe("timeline and targets", () => {
+  it("keeps logs of one minute in the order they were made (#528)", () => {
+    const order = (...ids: string[]) => byTime(ids.map((id) => ({ id, time: "12:00" }))).map((row) => row.id);
+    // On a Norwegian phone "aa" sorts after "z".
+    const norwegian = new Intl.Collator("nb").compare;
+    const compare = vi.spyOn(String.prototype, "localeCompare").mockImplementation(function (this: string, other: string) { return norwegian(String(this), other); });
+    expect(order("019b-b0", "019b-aa")).toEqual(["019b-aa", "019b-b0"]);
+    compare.mockRestore();
+    // Ids made on the phone are random, so they say nothing about the order.
+    expect(order("local:b", "local:a")).toEqual(["local:b", "local:a"]);
+    expect(order("local:b", "019b-aa")).toEqual(["019b-aa", "local:b"]);
+  });
+
   it("orders entries by time and does not judge a day before the first target", () => {
     const rows = byTime([
       { id: "c", time: "18:00" },
