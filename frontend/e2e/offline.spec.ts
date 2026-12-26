@@ -37,6 +37,23 @@ async function setUp(page: Page, oid: string) {
   return { ...when, foodId: (await food.json()).id as string };
 }
 
+/** Logs the food at each amount that many days ago, for someone set up a month ago. Returns the date of a day that many days ago. */
+async function loggedBefore(page: Page, oid: string, when: Awaited<ReturnType<typeof setUp>>, logs: [days: number, amount: number][]) {
+  execFileSync("psql", [
+    "-h", "127.0.0.1", "-U", "gymbro", "-d", "gymbro",
+    "-c", `UPDATE profiles SET created_at = created_at - interval '30 days' WHERE user_id = '${oid}'`,
+  ], { env: { ...process.env, PGPASSWORD: "gymbro" } });
+  const daysAgo = (days: number) => new Date(Date.parse(`${when.today}T12:00:00Z`) - days * 86_400_000).toISOString().slice(0, 10);
+  for (const [days, amount] of logs) {
+    const logged = await page.request.post("/api/log-entries", {
+      headers: headers(oid),
+      data: { idempotencyKey: `${oid}-${amount}`, localDate: daysAgo(days), time: "08:00", timeZone: when.zone, foodId: when.foodId, amount, unit: "g" },
+    });
+    expect(logged.ok(), await logged.text()).toBeTruthy();
+  }
+  return daysAgo;
+}
+
 async function openAddFood(page: Page) {
   await page.getByRole("button", { name: "Add", exact: true }).click();
   await page.getByRole("dialog", { name: "Add" }).getByRole("button", { name: "Search", exact: true }).click();
@@ -141,19 +158,7 @@ test.describe("on a phone", () => {
     const oid = `e2e-late-recents-${Date.now()}-${test.info().project.name}`;
     await page.setViewportSize({ width: 390, height: 844 });
     const when = await setUp(page, oid);
-    // Set up a month ago, so the older day can be logged.
-    execFileSync("psql", [
-      "-h", "127.0.0.1", "-U", "gymbro", "-d", "gymbro",
-      "-c", `UPDATE profiles SET created_at = created_at - interval '30 days' WHERE user_id = '${oid}'`,
-    ], { env: { ...process.env, PGPASSWORD: "gymbro" } });
-    const daysAgo = (days: number) => new Date(Date.parse(`${when.today}T12:00:00Z`) - days * 86_400_000).toISOString().slice(0, 10);
-    for (const [localDate, amount] of [[daysAgo(20), 60], [daysAgo(1), 230]] as const) {
-      const logged = await page.request.post("/api/log-entries", {
-        headers: headers(oid),
-        data: { idempotencyKey: `${oid}-${amount}`, localDate, time: "08:00", timeZone: when.zone, foodId: when.foodId, amount, unit: "g" },
-      });
-      expect(logged.ok(), await logged.text()).toBeTruthy();
-    }
+    const daysAgo = await loggedBefore(page, oid, when, [[20, 60], [1, 230]]);
     let answer = () => {};
     const answered = new Promise<void>((resolve) => { answer = resolve; });
     await page.route("**/api/foods/recents", async (route) => {
@@ -170,6 +175,28 @@ test.describe("on a phone", () => {
     await expect(amountShown(foodSheet(page))).not.toHaveText("60");
     answer();
     await expect(amountShown(foodSheet(page))).toHaveText("230");
+  });
+
+  test("a food whose last log was deleted on an older day starts at the log before it, also opened again without a server (#537)", async ({ page }) => {
+    const oid = `e2e-deleted-last-${Date.now()}-${test.info().project.name}`;
+    await page.setViewportSize({ width: 390, height: 844 });
+    const when = await setUp(page, oid);
+    const daysAgo = await loggedBefore(page, oid, when, [[10, 60], [3, 230]]);
+
+    await page.goto(`/log/${daysAgo(3)}`);
+    await page.locator("main button.frow").filter({ hasText: "Fictional rye bread" }).click();
+    const refreshed = page.waitForResponse("**/api/foods/recents");
+    await foodSheet(page).getByRole("button", { name: "Delete", exact: true }).click();
+    await expect(page.locator(".toast").filter({ hasText: "Deleted Fictional rye bread" })).toBeVisible();
+    await refreshed;
+
+    await page.route("**/api/**", (route) => route.abort());
+    await page.goto("/today");
+    await expect(page.locator("[data-offline-line]")).toContainText("Offline");
+    const search = await openAddFood(page);
+    await search.fill("rye");
+    await foodSheet(page).getByRole("button", { name: /^Fictional rye bread/ }).click();
+    await expect(amountShown(foodSheet(page))).toHaveText("60");
   });
 });
 

@@ -11,6 +11,7 @@ import type { RecentFood, RecentLog } from "../api";
 import type { HeldEntry, LogEntry } from "../state/log";
 import { byTime } from "./dayLog";
 import { int } from "./format";
+import { typicalGrams } from "./foodTape";
 import { foodAmountLabel, type FoodUnit } from "./foodUnits";
 import { preparedSearch } from "./foodSearch";
 
@@ -95,9 +96,16 @@ export function recentAddBody(input: RecentAddInput): RecentAddResult {
   };
 }
 
-/** Last logged unit when the food still offers it, including a serving this person added. Otherwise the food's usual amount. */
+/** Last logged unit when the food still offers it, including a serving this person added. Otherwise the amount it starts at. */
 export function amountForRecent(food: CatalogFood, amount: number, unit: string): { amount: string; unit: string } {
-  return lastAmountFor(food, amount, unit) ?? defaultAmount(food);
+  return lastAmountFor(food, amount, unit) ?? startAmount(food);
+}
+
+/** Where a food with no last amount starts: its own helping (`defaultAmount`), or a usual one for its kind where that is a plain 100 g (#265, `FOOD_TAPE.typical`). */
+export function startAmount(food: CatalogFood): { amount: string; unit: string } {
+  const start = defaultAmount(food);
+  const usual = start.unit === "g" || start.unit === "ml" ? typicalGrams(food.name, food.nameEn) : null;
+  return usual == null ? start : { amount: String(usual), unit: start.unit };
 }
 
 /** The amount last logged, when the food still offers that unit (a serving this person added counts). */
@@ -132,7 +140,7 @@ export const RECENT_LOGS = 6;
 const loggedAt = (row: Pick<LogEntry, "localDate" | "time">) => `${row.localDate}T${row.time}`;
 
 /**
- * From the server's recents (newest first; null while they're loading or failed) and the log rows on this phone
+ * From the server's recents (newest first; null until they first come in) and the log rows on this phone
  * (`heldEntries`). A log is on the phone before the recents have it, and made offline it stays only there until it's
  * sent (#527). One the phone knows is `deleted` doesn't count, nor does an amount only such logs had (#537).
  */

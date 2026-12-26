@@ -35,7 +35,7 @@ import {
   type QueueMark,
 } from "../lib/outbox";
 import { connection } from "./connection";
-import { dayList, forgetKeptDays, keptEntries, heardGoneSince, heardRows } from "./dayLists";
+import { dayList, entriesSince, forgetKeptDays, keptEntries, heardGoneSince, heardRows } from "./dayLists";
 import { hasSendable, outbox, sendQueued, serverIdOf, setOps, settleOps, type QueuedOp } from "./outbox";
 import { deviceTimeZone } from "./profile";
 import { toast, toastError, ui } from "../ui";
@@ -253,11 +253,18 @@ export type HeldEntry = LogEntry & { sure: boolean };
 /** The keys of what was logged on this phone since the app opened. */
 const loggedHere = new Set<string>();
 
-/** The log rows this phone has at hand: today's, the open day's, and what waits to be sent for other days. */
-export function heldEntries(): HeldEntry[] {
+/**
+ * The log rows this phone has at hand: today's, the open day's, and for other days what waits to be sent and what
+ * changed after `since`, the revision of the recent foods. An older row of such a day may be deleted by now.
+ */
+export function heldEntries(since = Infinity): HeldEntry[] {
+  // An open day this phone has no list of may show fewer rows than it heard of.
+  const elsewhere = (row: { localDate: string }) => row.localDate !== log.date && (viewed.missing || row.localDate !== viewed.date);
   const open = viewed.date === log.date ? [] : viewed.entries;
-  const waiting = new Set(outbox.ops.map((op) => op.entry.localDate).filter((date) => date !== log.date && date !== viewed.date));
-  return [...log.entries, ...open, ...[...waiting].flatMap((date) => withQueue([], date))]
+  const changed = entriesSince(since).map(fromResponse);
+  const dates = new Set([...changed, ...outbox.ops.map((op) => op.entry)].filter(elsewhere).map((row) => row.localDate));
+  const others = [...dates].flatMap((date) => withQueue(changed.filter((row) => row.localDate === date), date));
+  return [...log.entries, ...open, ...others]
     .map((row) => ({ ...row, sure: (log.date !== "" && row.localDate >= log.date) || isLocalId(row.id) || loggedHere.has(row.idempotencyKey) }));
 }
 

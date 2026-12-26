@@ -2,8 +2,6 @@ import { computed, ref, watch, type Ref } from "vue";
 import { ApiError, createServing, deleteServing, ServerUnreachable, updateServing, type FoodSearchRow } from "../api";
 import {
   convertAmount,
-  defaultAmount,
-  helpingGrams,
   distinctUnits,
   gramText,
   hasGramBasis,
@@ -19,7 +17,7 @@ import {
   type OwnServing,
   type UnitChoice,
 } from "./foodAmount";
-import { amountForRecent, lastAmountFor } from "./foodSheet";
+import { amountForRecent, lastAmountFor, startAmount } from "./foodSheet";
 import {
   foodAmountLabel,
   isConverted,
@@ -45,7 +43,6 @@ import type { LogEntry } from "../state/log";
 import { foodCountry } from "../state/profile";
 import { foodUnit } from "../state/units";
 import { foodTitle } from "./foodOrigin";
-import { typicalGrams } from "./foodTape";
 
 export interface FoodAmountOptions {
   /** A logged entry being edited: its own units and stored values, not the food's. */
@@ -189,7 +186,7 @@ export function useFoodAmount(options: FoodAmountOptions) {
 
   /**
    * Show a food at `preset`, else at the amount last logged of it (opened from search too, not only from Recent), else
-   * at its own default (`defaultAmount`: a serving, a portion or a piece before 100 g).
+   * at its own default (`startAmount`).
    */
   function show(next: FoodSearchRow, preset?: { amount: number; unit: string }) {
     startAt(next, preset ?? lastOf(next));
@@ -200,11 +197,9 @@ export function useFoodAmount(options: FoodAmountOptions) {
   const lastOf = (shown: FoodSearchRow) => (entry.value ? null : options.lastLogged?.(shown.id) ?? null);
 
   function startAt(next: FoodSearchRow, last: { amount: number; unit: string } | null) {
-    const start = last ? amountForRecent(next, last.amount, last.unit) : defaultAmount(next);
-    // A food with no size starts at a usual helping for its kind, not 100 g (#265, `FOOD_TAPE.typical`).
-    const usual = !last && !helpingGrams(next) && (start.unit === "g" || start.unit === "ml") && start.amount === "100" ? typicalGrams(next.name, next.nameEn) : null;
+    const start = last ? amountForRecent(next, last.amount, last.unit) : startAmount(next);
     food.value = next;
-    placeWeighed(usual != null ? String(usual) : start.amount, start.unit);
+    placeWeighed(start.amount, start.unit);
     fresh.value = true;
   }
 
