@@ -23,6 +23,8 @@ export default defineConfig({
   retries: process.env.CI ? 1 : 0,
   use: {
     baseURL: "http://127.0.0.1:5173",
+    // CI keeps the recording of a test's first run when it fails, also when the retry passes.
+    trace: process.env.CI ? "retain-on-first-failure" : "off",
   },
   projects: [
     { name: "chromium", use: { ...devices["Desktop Chrome"] } },

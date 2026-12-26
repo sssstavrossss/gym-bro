@@ -21,6 +21,7 @@ export default defineConfig({
   fullyParallel: false,
   workers: 1,
   reporter: "line",
+  use: { trace: process.env.CI ? "retain-on-failure" : "off" },
   webServer: [
     {
       command: "dotnet run --project backend/GymBro.Api --no-launch-profile",
