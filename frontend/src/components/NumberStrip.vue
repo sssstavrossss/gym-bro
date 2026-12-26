@@ -25,7 +25,7 @@ let frame = 0;
 watch(() => props.modelValue, (value) => {
   if (dragging || (own != null && Math.abs(value - own) < 1e-9)) return;
   own = null;
-  glide(value, false);
+  glide(value);
 });
 function send(value: number) {
   own = value;
@@ -64,13 +64,13 @@ function up(event: PointerEvent) {
   if (Math.abs(event.clientY - startY) < 6) {
     const box = (event.currentTarget as Element).getBoundingClientRect();
     const off = event.clientY - (box.top + props.height / 2);
-    glide(snap(pos.value + (Math.abs(off) > props.row / 2 ? Math.round(off / props.row) * props.step : 0)));
+    land(snap(pos.value + (Math.abs(off) > props.row / 2 ? Math.round(off / props.row) * props.step : 0)));
     return;
   }
   const first = samples.find((sample) => event.timeStamp - sample.t < 100) ?? samples[0];
   let speed = (event.clientY - first.y) / Math.max(1, event.timeStamp - first.t);
   if (Math.abs(speed) < 0.15) {
-    glide(snap(pos.value));
+    land(snap(pos.value));
     return;
   }
   let last = performance.now();
@@ -80,11 +80,22 @@ function up(event: PointerEvent) {
     moveTo(pos.value - (speed * dt) / perUnit.value);
     speed *= 0.94 ** (dt / 16);
     if (Math.abs(speed) > 0.03 && pos.value > props.min && pos.value < props.max) frame = requestAnimationFrame(coast);
-    else glide(snap(pos.value));
+    else land(snap(pos.value));
   };
   frame = requestAnimationFrame(coast);
 }
-function glide(to: number, tell = true) {
+/** The system took the finger: what was dragged stays, and nothing is tapped. */
+function cancel() {
+  if (!dragging) return;
+  dragging = false;
+  glide(props.modelValue);
+}
+/** Picks the number at once, so a Log right after takes it, and slides to it. */
+function land(to: number) {
+  if (props.unset || Math.abs(to - props.modelValue) > 1e-9) send(to);
+  glide(to);
+}
+function glide(to: number) {
   cancelAnimationFrame(frame);
   const from = pos.value;
   const t0 = performance.now();
@@ -96,7 +107,6 @@ function glide(to: number, tell = true) {
       return;
     }
     pos.value = to;
-    if (tell && (props.unset || Math.abs(to - props.modelValue) > 1e-9)) send(to);
   };
   frame = requestAnimationFrame(run);
 }
@@ -155,7 +165,7 @@ const isMark = (value: number) => props.mark != null && Math.abs(props.mark - va
   <div
     class="strip" :class="{ unset }" role="slider" tabindex="0" :aria-label="label" :aria-valuenow="modelValue" :aria-valuetext="said"
     :aria-valuemin="min" :aria-valuemax="max" :style="{ height: `${height}px`, '--row-h': `${row}px` }" data-number-strip
-    @pointerdown="down" @pointermove="move" @pointerup="up" @pointercancel="up" @keydown="key"
+    @pointerdown="down" @pointermove="move" @pointerup="up" @pointercancel="cancel" @keydown="key"
   >
     <div class="band" :style="{ height: `${row}px` }" />
     <div

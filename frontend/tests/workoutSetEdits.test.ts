@@ -4,7 +4,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 vi.mock("../src/device/restCue", () => ({ prepareRestCue: () => {}, restEndCue: () => {}, scheduleRestEnd: () => {}, cancelRestEnd: () => {} }));
 
 import { onDockFlush } from "../src/state/setDock";
-import { addSet, discardWorkout, duplicateSet, hintsFor, insertSet, pickValue, removeSet, setsBefore, setSetType, startWorkout, unpickValue, workout } from "../src/state/workout";
+import { addSet, discardWorkout, duplicateSet, hintsFor, insertSet, pickValue, removeSet, setSetType, setValue, startWorkout, toggleDone, unpickValue, workout, type PickLog } from "../src/state/workout";
 import { emptySet, type DraftSet } from "../src/lib/workout";
 
 const set = (kg: number | null, reps: number | null, type: DraftSet["type"] = "working", doneAt: string | null = null): DraftSet => ({ ...emptySet(type), kg, reps, doneAt });
@@ -77,41 +77,72 @@ describe("a set deleted with its drop sets (#413)", () => {
 
 describe("a pick taken back (#519)", () => {
   const reps = () => row().sets.map((each) => each.reps);
-  const start = (...sets: DraftSet[]) => {
+  let log: PickLog;
+  function start(...sets: DraftSet[]) {
     workout.active!.exercises = [{ key: "row", exerciseId: "row", sets }];
-    return setsBefore(row().sets);
-  };
+    log = new Map();
+  }
+  const pick = (value: number, shown: number | null) => pickValue("row", 0, "reps", value, shown, log);
+  const takeBack = () => unpickValue("row", 0, "reps", log);
 
   it("leaves no number where there was none, on the later sets it was carried on to as well", () => {
-    const before = start(set(80, null), set(80, null), set(80, null));
-    pickValue("row", 0, "reps", 8, null);
-    pickValue("row", 0, "reps", 9, 8);
+    start(set(80, null), set(80, null), set(80, null));
+    pick(8, null);
+    pick(9, 8);
     expect(reps()).toEqual([9, 9, 9]);
-    unpickValue("row", 0, "reps", before);
+    takeBack();
     expect(reps()).toEqual([null, null, null]);
   });
 
   it("gives each later set its own number back, and leaves the ones it never reached", () => {
-    const before = start(set(80, null), set(80, 10), set(80, null), set(80, 6));
+    start(set(80, null), set(80, 10), set(80, null), set(80, 6));
     // The set showed 10, its hint.
-    pickValue("row", 0, "reps", 12, 10);
+    pick(12, 10);
     expect(reps()).toEqual([12, 12, 12, 6]);
-    unpickValue("row", 0, "reps", before);
+    takeBack();
     expect(reps()).toEqual([null, 10, null, 6]);
   });
 
+  it("does nothing where nothing was picked", () => {
+    start(set(80, 8), set(80, 9));
+    takeBack();
+    expect(reps()).toEqual([8, 9]);
+  });
+
   it("finds each set again after one of them went", () => {
-    const before = start(set(80, null), set(80, 10), set(80, null));
-    pickValue("row", 0, "reps", 12, 10);
+    start(set(80, null), set(80, 10), set(80, null));
+    pick(12, 10);
     removeSet("row", 1);
-    unpickValue("row", 0, "reps", before);
+    takeBack();
     expect(reps()).toEqual([null, null]);
   });
 
+  it("finds a later set again after it was ticked and unticked, before the pick or since", () => {
+    start(set(80, 8), set(80, 8), set(80, 8));
+    toggleDone("row", 1);
+    toggleDone("row", 1);
+    pick(10, 8);
+    toggleDone("row", 2);
+    toggleDone("row", 2);
+    expect(reps()).toEqual([10, 10, 10]);
+    takeBack();
+    expect(reps()).toEqual([8, 8, 8]);
+  });
+
+  it("leaves a later set that was logged with the number, one changed since, and one added since", () => {
+    start(set(80, 8), set(80, 8), set(80, 8));
+    pick(10, 8);
+    toggleDone("row", 1);
+    setValue("row", 2, "reps", 11);
+    insertSet("row", 3, set(80, 10));
+    takeBack();
+    expect(reps()).toEqual([8, 10, 11, 10]);
+  });
+
   it("changes only its own set once that is done", () => {
-    const before = start(set(80, 8, "working", "2026-12-20T18:01:00Z"), set(80, 9));
-    pickValue("row", 0, "reps", 9, 8);
-    unpickValue("row", 0, "reps", before);
+    start(set(80, 8, "working", "2026-12-20T18:01:00Z"), set(80, 9));
+    pick(9, 8);
+    takeBack();
     expect(reps()).toEqual([8, 9]);
   });
 });
