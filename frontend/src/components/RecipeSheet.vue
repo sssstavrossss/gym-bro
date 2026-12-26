@@ -822,7 +822,7 @@ const searchSections = computed<{ title: string; rows: FoodSearchRow[] }[]>(() =
   return [{ title: "Recent", rows: recent }, { title: "Your foods", rows: own }].filter((section) => section.rows.length);
 });
 function isRecentRow(food: FoodSearchRow): food is RecentFood {
-  return q.value.trim().length < 2 && typeof (food as RecentFood).amount === "number" && typeof (food as RecentFood).unit === "string";
+  return q.value.trim().length < 2 && typeof (food as RecentFood).amount === "number" && typeof (food as RecentFood).unit === "string" && lastOf(food.id) != null;
 }
 function rowFacts(food: FoodSearchRow): string {
   if (!isRecentRow(food)) return foodFacts(food);

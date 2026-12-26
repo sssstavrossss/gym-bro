@@ -15,6 +15,7 @@ import {
   type LogDaysResponse,
   type LogEntryResponse,
   type LogPatchBody,
+  type RecentLog,
   type TargetsResponse,
 } from "../api";
 import { byTime, lastPlanDate } from "../lib/dayLog";
@@ -34,7 +35,7 @@ import {
   type QueueMark,
 } from "../lib/outbox";
 import { connection } from "./connection";
-import { dayList, forgetKeptDays, keptEntries, heardRows } from "./dayLists";
+import { dayList, forgetKeptDays, keptEntries, heardGoneSince, heardRows } from "./dayLists";
 import { hasSendable, outbox, sendQueued, serverIdOf, setOps, settleOps, type QueuedOp } from "./outbox";
 import { deviceTimeZone } from "./profile";
 import { toast, toastError, ui } from "../ui";
@@ -258,6 +259,11 @@ export function heldEntries(): HeldEntry[] {
   const waiting = new Set(outbox.ops.map((op) => op.entry.localDate).filter((date) => date !== log.date && date !== viewed.date));
   return [...log.entries, ...open, ...[...waiting].flatMap((date) => withQueue([], date))]
     .map((row) => ({ ...row, sure: (log.date !== "" && row.localDate >= log.date) || isLocalId(row.id) || loggedHere.has(row.idempotencyKey) }));
+}
+
+/** Whether a log the recent foods list has been deleted since, here or as this phone heard, its delete sent or not (#537). */
+export function deletedSince(entry: RecentLog): boolean {
+  return heardGoneSince(entry) || outbox.ops.some((op) => op.kind === "delete" && op.id === entry.id);
 }
 
 /** A row shown before its add was answered, under the server id it got since. It waits only while a change of it is queued. */

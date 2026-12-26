@@ -1,6 +1,6 @@
-import { listLogEntries, ServerUnreachable, type LogEntryResponse } from "../api";
+import { listLogEntries, ServerUnreachable, type LogEntryResponse, type RecentLog } from "../api";
 import { recallAnswer, updateAnswer } from "../offline/cache";
-import { liveEntries, mergeDays, withoutEntry, type KeptDay } from "../lib/dayMerge";
+import { goneSince, liveEntries, mergeDays, withoutEntry, type KeptDay } from "../lib/dayMerge";
 
 /**
  * A day's entries as the phone last heard the server hold them: every day list and every answer that added, edited,
@@ -62,6 +62,12 @@ export async function dayList(date: string): Promise<void> {
 export function keptEntries(date: string): LogEntryResponse[] | null {
   const day = days.get(date);
   return day && day.revision !== null ? liveEntries(day) : null;
+}
+
+/** Whether a log the server listed was heard to be deleted or moved to another day since. */
+export function heardGoneSince(entry: RecentLog): boolean {
+  const day = days.get(entry.localDate);
+  return !!day && goneSince(day, entry.id, entry.revision);
 }
 
 /** The server answered with these rows: an add, an edit, a delete, a restore, a copy, a recipe or group logged. */
