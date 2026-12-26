@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from "./base";
-import { pick } from "./dial";
+import { expectAccessible, pick } from "./dial";
 import { addToWorkout } from "./timeline";
 
 // The number keys (README, *Picking a number*), where a screen's number is tapped. The wheel they replace is still in
@@ -57,16 +57,17 @@ test("A rest is typed on the keys, stepped, put back to its usual and cancelled,
   await rest.click();
   const keys = page.getByRole("dialog", { name: "Rest · Barbell Squat" });
   const cell = keys.locator("[data-cell-num]");
-  await expect(cell).toHaveText("3:00min");
+  await expect(cell).toHaveText("3:00 min");
   await expect(keys.locator("[data-tray-tip]")).toHaveText("Usual 3:00");
+  await expectAccessible(page, "[data-number-popup]");
   // The first digit starts over, and a clock reads from the right.
   await tap(keys, ["2", "1", "5"]);
-  await expect(cell).toHaveText("2:15min");
+  await expect(cell).toHaveText("2:15 min");
   await tap(keys, ["⌫"]);
-  await expect(cell).toHaveText("0:21min");
+  await expect(cell).toHaveText("0:21 min");
   await tap(keys, ["0", "+"]);
   // + adds a heavy lift's 30 s to the 2:10 typed.
-  await expect(cell).toHaveText("2:40min");
+  await expect(cell).toHaveText("2:40 min");
   await tap(keys, ["next"]);
   await expect(keys).toHaveCount(0);
   await expect(rest).toHaveText("2:40");
@@ -74,7 +75,7 @@ test("A rest is typed on the keys, stepped, put back to its usual and cancelled,
   // × leaves it as it was.
   await rest.click();
   await tap(keys, ["4", "00"]);
-  await expect(cell).toHaveText("4:00min");
+  await expect(cell).toHaveText("4:00 min");
   await keys.getByRole("button", { name: "Cancel" }).click();
   await expect(keys).toHaveCount(0);
   await expect(rest).toHaveText("2:40");
@@ -102,7 +103,7 @@ test("A rest is typed on the keys, stepped, put back to its usual and cancelled,
   // The usual rest, picked and kept: the squat's own is forgotten.
   await rest.click();
   await keys.locator("[data-tray-tip]").click();
-  await expect(cell).toHaveText("3:00min");
+  await expect(cell).toHaveText("3:00 min");
   await tap(keys, ["next"]);
   await expect(rest).toHaveText("3:00");
   await expect.poll(rests).toEqual({});
@@ -118,6 +119,7 @@ test("Setup's numbers go in one after the other, and one left alone stays empty"
   const keys = popup(page);
   await expect(keys).toHaveAccessibleName("About you");
   await expect(keys.locator('[data-key="next"]')).toHaveText("Next");
+  await expectAccessible(page, "[data-number-popup]");
   await tap(keys, ["1", "9", "8", "8", "next"]);
   await expect(keys.locator('[data-cell-num="1"]')).toBeFocused();
   await expect(keys.locator('[data-key="next"]')).toHaveText("Done");
