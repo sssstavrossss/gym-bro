@@ -9,6 +9,8 @@ import { pressKey } from "./foodKeypad";
 export interface KeyNumber {
   key: string;
   name: string;
+  /** Its name for a screen reader, where `name` needs the number beside it to make sense ("to"). */
+  spoken?: string;
   unit: string;
   /** Null: no number yet, so `ghost` shows grey. */
   value: number | null;
@@ -20,10 +22,19 @@ export interface KeyNumber {
   decimals: number;
 }
 
-/** A screen's number (`dialSpec`), as the keys take it, with the value it has now. */
+/** A screen's number (`dialSpec`), as the keys take it, with the value it has now. A unit that only repeats the name is left out ("Portions 4"). */
 export function keyNumber(key: string, name: string, spec: DialSpec, value: number | null): KeyNumber {
-  const { unit, ghost, min, max, step, format, decimals } = spec;
+  const { ghost, min, max, step, format, decimals } = spec;
+  const unit = spec.unit.toLowerCase() === name.toLowerCase() ? "" : spec.unit;
   return { key, name, unit, value, ghost: ghost ?? spec.value, min, max, step, format, decimals };
+}
+
+/** The line about a number as it is now: what it comes to, or its hint. */
+export function keyLine(num: KeyNumber, spec: Pick<DialSpec, "hint" | "live">): string {
+  if (num.value == null) return spec.hint ?? "";
+  // A number half typed ("19" of a birth year) has nothing true to say yet.
+  if (num.value < num.min) return "";
+  return spec.live?.(num.value) ?? spec.hint ?? "";
 }
 
 /** The key left of 0, by what the number needs there. None: 0 is two keys wide. */

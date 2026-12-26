@@ -5,8 +5,9 @@ import { cornerKey, keyText, leftNumber, pressNumberKey, stepped, stepKeyText, t
 /**
  * A row of numbers on the number keys, one of them active: the state behind components/NumberTray.vue. The numbers stay
  * with whoever shows them: `nums` reads them, and `put` keeps one, or null once an empty number is emptied again.
+ * `reached` is called as the keys come to a number, before anything is typed on it.
  */
-export function useNumberTray(row: { nums: () => KeyNumber[]; put: (key: string, value: number | null) => void; start?: number }) {
+export function useNumberTray(row: { nums: () => KeyNumber[]; put: (key: string, value: number | null) => void; start?: number; reached?: () => void }) {
   const at = ref(row.start ?? 0);
   /** What has been typed onto the active number. Null: the next press starts it again. */
   const typed = ref<string | null>(null);
@@ -20,6 +21,7 @@ export function useNumberTray(row: { nums: () => KeyNumber[]; put: (key: string,
     at.value = index;
     before = active.value.value;
     if (before === null) wasEmpty.add(active.value.key);
+    row.reached?.();
   }
   reach(at.value);
 
@@ -38,10 +40,11 @@ export function useNumberTray(row: { nums: () => KeyNumber[]; put: (key: string,
     typed.value = null;
     row.put(active.value.key, value);
   }
-  /** One step from the number as it would be left: "82" on a body weight is 82.0 by then, not 8.2. */
+  /** One step from the number as it would be left: "82" on a body weight is 82.0 by then, not 8.2. From 0 for one just cleared. */
   function step(by: 1 | -1) {
+    const cleared = typed.value !== null && active.value.value === null;
     settle();
-    put(stepped(active.value, by));
+    put(stepped(cleared ? { ...active.value, value: 0 } : active.value, by));
   }
   function press(key: string) {
     const num = active.value;
