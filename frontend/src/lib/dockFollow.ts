@@ -74,7 +74,8 @@ function stay(held: DockHold, exercises: readonly DraftExercise[]): SetPlace | n
 /** Its exercise swapped for another before any set was done: all its sets are new, and the dock keeps its place among them. */
 function swapped(held: DockHold, exercises: readonly DraftExercise[]): SetPlace | null {
   const sets = exercises.find((each) => each.key === held.key)?.sets ?? [];
-  return sets.some((set) => held.order.some((each) => each.set === identityOf(set))) ? null : { key: held.key, index: held.index };
+  const known = sets.some((set) => held.order.some((each) => each.set === identityOf(set)));
+  return known || !sets[held.index] ? null : { key: held.key, index: held.index };
 }
 
 /** Whether the dock's set was itself moved behind `next`, now the set to do, rather than logged or `next` put ahead of it. */

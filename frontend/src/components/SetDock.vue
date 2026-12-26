@@ -170,9 +170,11 @@ function toKeys() {
 }
 watch(setPicker, toKeys);
 // Another set: what was picked on the one before is its own. The same set in another place is still the one ↺ is for.
-watch([() => props.exercise.key, () => props.index, () => set.value && identityOf(set.value)] as const, ([key, index, now], [, , before]) => {
+// Its numbers change with its type, so what was typed on the keys no longer shows.
+watch([() => props.exercise.key, () => props.index, () => set.value && identityOf(set.value), () => set.value?.type] as const, ([key, index, now, type], [, , before, was]) => {
   if (before && now === before) {
     at = { key, index };
+    if (type !== was) toKeys();
     return;
   }
   take();

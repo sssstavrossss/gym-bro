@@ -575,6 +575,29 @@ test("The dock stays on its set as the timeline changes around it, and so does â
   await expect(rows.nth(2)).toHaveAttribute("data-docked", "");
 });
 
+test("The keys show the set's own number once a move makes it a drop set, and once that is undone, not what was typed before", async ({ page }) => {
+  await squatAgain(page);
+  const { rows, panel, cell } = squat(page);
+  const typed = panel.locator('[data-cell-num="kg"] .figure');
+  await rows.nth(2).locator("[data-cell]").nth(1).click();
+  await panel.getByRole("radio", { name: "Keys" }).click();
+  await tapKeys(panel, "80");
+  await expect(cell(2, "kg")).toContainText("80");
+
+  await hold(page, cell(2, "kg"));
+  await page.locator('[data-ghosts] [data-ghost="drop:1"]').click();
+  await expect(rows.nth(1)).toHaveAttribute("data-docked", "");
+  await expect(cell(1, "kg")).not.toContainText("80");
+  await expect(typed).not.toHaveText("80");
+  await tapKeys(panel, "45");
+  await expect(cell(1, "kg")).toContainText("45");
+
+  await page.locator(".toast").getByRole("button", { name: "Undo", exact: true }).click();
+  await expect(rows.nth(2)).toHaveAttribute("data-docked", "");
+  await expect(cell(2, "kg")).toContainText("80");
+  await expect(typed).toHaveText("80");
+});
+
 test("With only RIR missing, the pad's reps aren't grey", async ({ page }) => {
   await again(page, "pullups", "Pullups", { reps: 11 });
   const workout = page.getByRole("dialog", { name: "Workout" });

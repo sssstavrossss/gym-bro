@@ -182,6 +182,22 @@ describe("The set dock's set deleted", () => {
     expect(undo()).toBe("row 2: 13");
   });
 
+  it("does so when the set to do goes with its exercise", () => {
+    tap("squat", 0);
+    const undo = change(() => removeExercise("squat"));
+    expect(look()).toBe("row 1: 12");
+    expect(undo()).toBe("squat 1: 8");
+  });
+
+  it("does so when it was its exercise's only set, the ones before it done", () => {
+    active().exercises = [exercise("squat", 8), exercise("row", 12), exercise("curl", 15)];
+    done("squat", 0);
+    tap("row", 0);
+    const undo = change(() => removeSet("row", 0));
+    expect(look()).toBe("curl 1: 15");
+    expect(undo()).toBe("row 1: 12");
+  });
+
   it("hides it when nothing is left to do", () => {
     done("squat", 0, 1, 2);
     done("row", 0);
