@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { RecentFood } from "../src/api";
 import type { CatalogFood } from "../src/lib/foodAmount";
 import {
   amountForRecent,
@@ -8,6 +9,7 @@ import {
   idleOff,
   isMyFood,
   lastAmountFor,
+  lastLogged,
   missingKcalEditorSeed,
   missingKcalNotice,
   myFoodsEmptyDetail,
@@ -22,6 +24,7 @@ import {
   recentSubtitle,
   typeForLocalSearch,
 } from "../src/lib/foodSheet";
+import type { LogEntry } from "../src/state/log";
 
 const oats: CatalogFood = {
   id: "oats",
@@ -52,6 +55,39 @@ const base = {
   timeZone: "Europe/Oslo",
   idempotencyKey: "key-1",
 };
+
+describe("the amount logged last time (#527)", () => {
+  const held = (id: string, time: string, amount: number, more: Partial<LogEntry> = {}) =>
+    ({ id, foodId: "oats", localDate: "2026-11-09", time, amount, unit: "g", ...more }) as LogEntry;
+  const recent = { id: "oats", amount: 60, unit: "g", loggedAt: "2026-11-09T08:00:00", earlier: [{ amount: 40, unit: "g" }] } as RecentFood;
+
+  it("is the phone's own log when the recents don't have it yet", () => {
+    expect(lastLogged("oats", [recent], [held("a", "12:00", 230), held("b", "12:00", 170)])).toEqual({
+      amount: 170,
+      unit: "g",
+      earlier: [{ amount: 230, unit: "g" }, { amount: 60, unit: "g" }, { amount: 40, unit: "g" }],
+    });
+    expect(lastLogged("oats", [], [held("a", "12:00", 230)])).toEqual({ amount: 230, unit: "g", earlier: [] });
+    expect(lastLogged("oats", [], [held("a", "23:00", 230, { localDate: "2026-11-08" }), held("b", "07:00", 170)])?.amount).toBe(170);
+  });
+
+  it("is the recents' when another phone logged later", () => {
+    const later = { ...recent, loggedAt: "2026-11-09T13:00:00" };
+    expect(lastLogged("oats", [later], [held("a", "12:00", 230)])).toEqual({ amount: 60, unit: "g", earlier: [{ amount: 40, unit: "g" }] });
+  });
+
+  it("isn't an old day's when the recents don't list the food: it may have been logged since", () => {
+    const rye = { ...recent, id: "rye" };
+    expect(lastLogged("oats", [{ ...rye, loggedAt: "2026-11-09T13:00:00" }, rye], [held("a", "12:00", 500, { localDate: "2026-10-01" })])).toBeNull();
+    expect(lastLogged("oats", [{ ...rye, loggedAt: "2026-11-09T13:00:00" }, rye], [held("a", "12:00", 230)])?.amount).toBe(230);
+  });
+
+  it("leaves out other foods, quick adds and what the server refused", () => {
+    const others = [held("a", "12:00", 1, { foodId: "rye" }), held("b", "12:01", 2, { foodId: null }), held("c", "12:02", 3, { queued: "failed" })];
+    expect(lastLogged("oats", [recent], others)?.amount).toBe(60);
+    expect(lastLogged("oats", [], others)).toBeNull();
+  });
+});
 
 describe("recents", () => {
   it("one tap on today logs the last amount and unit and does not invent a clock time", () => {

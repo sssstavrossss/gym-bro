@@ -1,3 +1,4 @@
+import { amountShown, fastAmounts, setAmount } from "./amountTape";
 import { expect, test, type BrowserContext, type Locator, type Page } from "./base";
 
 function headers(oid: string): Record<string, string> {
@@ -99,6 +100,41 @@ test("offline: log from kept foods, see what waits, and it sends once back", asy
   const body = await listed.json();
   expect(body.entries).toHaveLength(1);
   expect(body.entries[0]).toMatchObject({ name: "Fictional rye bread", foodId: when.foodId });
+});
+
+test.describe("on a phone", () => {
+  test.use({ hasTouch: true, isMobile: true });
+
+  test("offline: a food logged again starts at the amount logged last on this phone (#527)", async ({ page, context }) => {
+    const oid = `e2e-offline-last-${Date.now()}-${test.info().project.name}`;
+    await page.setViewportSize({ width: 390, height: 844 });
+    await setUp(page, oid);
+    await page.goto("/today");
+    await expect(page.getByRole("main", { name: "Today" })).toBeVisible();
+    await openAddFood(page);
+    await expect(foodSheet(page).getByRole("button", { name: /My foods 1/ })).toBeVisible();
+    await foodSheet(page).getByRole("button", { name: "Close", exact: true }).click();
+
+    await context.setOffline(true);
+    await expect(page.locator("[data-offline-line]")).toContainText("Offline");
+    const search = await openAddFood(page);
+    const openRye = async () => {
+      await search.fill("rye");
+      await foodSheet(page).getByRole("button", { name: /^Fictional rye bread/ }).click();
+    };
+    for (const grams of [230, 170]) {
+      await openRye();
+      await setAmount(foodSheet(page), grams);
+      await foodSheet(page).getByRole("button", { name: /^Add · \d+ kcal/ }).click();
+      await expect(page.locator("[data-session] button.frow").filter({ hasText: `${grams} g` })).toContainText("Fictional rye bread");
+    }
+
+    await openRye();
+    await expect(amountShown(foodSheet(page))).toHaveText("170");
+    const fast = fastAmounts(foodSheet(page)).getByRole("button");
+    await expect(fast.first()).toHaveAccessibleName("170 g last time");
+    await expect(fast.filter({ hasText: "230 g" })).toBeVisible();
+  });
 });
 
 test("offline: an add the server refuses shows couldn't send and can be deleted", async ({ page, context }) => {
