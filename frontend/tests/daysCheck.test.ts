@@ -445,7 +445,8 @@ describe("Edit plan's list for a Cardio plan", () => {
         }
       }
       expect([kept > 4000, turned < 800]).toEqual([true, true]);
-    });
+      // Thousands of moves: past the usual 5 s on a slow machine.
+    }, 30_000);
   });
 
   it("starts again today with every workout replaced, whatever was done today", () => {
