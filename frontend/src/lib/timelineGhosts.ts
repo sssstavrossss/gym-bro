@@ -572,7 +572,10 @@ function placed(exercises: readonly DraftExercise[], key: string, start: number,
     if (exercise.key !== key) return exercise;
     const sets = [...exercise.sets];
     const [first, ...drops] = sets.splice(start, end - start);
-    sets.splice(at, 0, { ...first, type, rir: type === "warmup" ? null : first.rir }, ...drops);
+    const made: DraftSet = { ...first, type, rir: type === "warmup" ? null : first.rir };
+    // A working set's numbers don't fit a drop set: without them it shows the drop's hints, as in `setSetType` (#536).
+    if (type === "drop" && first.type !== "drop") Object.assign(made, { kg: null, reps: null });
+    sets.splice(at, 0, made, ...drops);
     return { ...exercise, sets };
   });
 }

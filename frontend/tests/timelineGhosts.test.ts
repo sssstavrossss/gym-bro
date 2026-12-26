@@ -437,6 +437,12 @@ describe("ghosts that add (#419)", () => {
   const withPullups: GhostContext = { ...context, measureOf: (id) => (id === "pullups" ? "reps" : MEASURES[id] ?? "weight_reps") };
   const ids = (items: GhostItem[], prefix: string) => all(items).filter((ghost) => ghost.id.startsWith(prefix)).map((ghost) => ghost.id);
 
+  it("a set not done yet hung off an earlier one leaves its numbers for the drop's hints; a drop set keeps its own (#536)", () => {
+    const moved = (sets: DraftSet[]) => shape(taken(byId(timelineGhosts([ex("row", sets)], { kind: "set", key: "row", index: 2 }, context), "drop:1"))[0]);
+    expect(moved([todo(60, 10), todo(60, 10), todo(60, 10)])).toBe("w60 d w60");
+    expect(moved([todo(60, 10), todo(60, 10), todo(45, 12, "drop")])).toBe("w60 d45 w60");
+  });
+
   it("a done set held can't be placed anywhere, nor can a set into a drop chain or before a set already done", () => {
     const sets = [ticked(todo(60, 10)), ticked(todo(60, 10)), todo(60, 10), todo(60, 10)];
     // Held set 2, done: no place to put it, only what changes it.
