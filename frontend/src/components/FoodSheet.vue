@@ -675,7 +675,7 @@ async function loadRecents() {
     if (gen !== recentGen) return;
     recentAnswer.value = body.foods;
   } catch {
-    if (gen === recentGen) recentAnswer.value = [];
+    if (gen === recentGen) recentAnswer.value = null;
   }
 }
 async function askOff() {
@@ -1218,7 +1218,7 @@ async function addQuick() {
 
 function applyServings(foodId: string, servings: OwnServing[]) {
   const next = <T extends { id: string }>(food: T): T => food.id === foodId ? { ...food, servings } : food;
-  recentAnswer.value = recentAnswer.value.map(next);
+  recentAnswer.value = recentAnswer.value?.map(next) ?? null;
   results.value = results.value.map(next);
   mine.value = mine.value.map(next);
   if (off.value.results.some((row) => row.id === foodId)) {

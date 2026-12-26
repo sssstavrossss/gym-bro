@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { amountShown, fastAmounts, setAmount } from "./amountTape";
 import { expect, test, type BrowserContext, type Locator, type Page } from "./base";
 
@@ -134,6 +135,41 @@ test.describe("on a phone", () => {
     const fast = fastAmounts(foodSheet(page)).getByRole("button");
     await expect(fast.first()).toHaveAccessibleName("170 g last time");
     await expect(fast.filter({ hasText: "230 g" })).toBeVisible();
+  });
+
+  test("a food opened on an old day while the recent foods load starts at its last amount once they're in, not at that day's (#535)", async ({ page }) => {
+    const oid = `e2e-late-recents-${Date.now()}-${test.info().project.name}`;
+    await page.setViewportSize({ width: 390, height: 844 });
+    const when = await setUp(page, oid);
+    // Set up a month ago, so the older day can be logged.
+    execFileSync("psql", [
+      "-h", "127.0.0.1", "-U", "gymbro", "-d", "gymbro",
+      "-c", `UPDATE profiles SET created_at = created_at - interval '30 days' WHERE user_id = '${oid}'`,
+    ], { env: { ...process.env, PGPASSWORD: "gymbro" } });
+    const daysAgo = (days: number) => new Date(Date.parse(`${when.today}T12:00:00Z`) - days * 86_400_000).toISOString().slice(0, 10);
+    for (const [localDate, amount] of [[daysAgo(20), 60], [daysAgo(1), 230]] as const) {
+      const logged = await page.request.post("/api/log-entries", {
+        headers: headers(oid),
+        data: { idempotencyKey: `${oid}-${amount}`, localDate, time: "08:00", timeZone: when.zone, foodId: when.foodId, amount, unit: "g" },
+      });
+      expect(logged.ok(), await logged.text()).toBeTruthy();
+    }
+    let answer = () => {};
+    const answered = new Promise<void>((resolve) => { answer = resolve; });
+    await page.route("**/api/foods/recents", async (route) => {
+      await answered;
+      await route.continue();
+    });
+
+    await page.goto(`/log/${daysAgo(20)}`);
+    await expect(page.locator("main button.frow").filter({ hasText: "Fictional rye bread" })).toContainText("60 g");
+    const search = await openAddFood(page);
+    await search.fill("rye");
+    await foodSheet(page).getByRole("button", { name: /^Fictional rye bread/ }).click();
+    await expect(amountShown(foodSheet(page))).toHaveText(/^\d+$/);
+    await expect(amountShown(foodSheet(page))).not.toHaveText("60");
+    answer();
+    await expect(amountShown(foodSheet(page))).toHaveText("230");
   });
 });
 

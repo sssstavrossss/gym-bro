@@ -773,7 +773,7 @@ async function openSearch(seed = "") {
   error.value = "";
   const [own, recent] = await Promise.allSettled([listMyFoods(), listRecentFoods()]);
   mine.value = own.status === "fulfilled" ? own.value.foods : [];
-  recentAnswer.value = recent.status === "fulfilled" ? recent.value.foods : [];
+  recentAnswer.value = recent.status === "fulfilled" ? recent.value.foods : null;
 }
 
 watch(q, (value) => {
@@ -858,7 +858,7 @@ async function chooseFood(food: FoodSearchRow) {
 function applyServings(foodId: string, servings: OwnServing[]) {
   const next = <T extends { id: string }>(food: T): T => (food.id === foodId ? { ...food, servings } : food);
   results.value = results.value.map(next);
-  recentAnswer.value = recentAnswer.value.map(next);
+  recentAnswer.value = recentAnswer.value?.map(next) ?? null;
   mine.value = mine.value.map(next);
 }
 

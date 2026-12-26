@@ -22,9 +22,10 @@ import {
   recentEmptyDetail,
   recentEmptyTitle,
   recentSubtitle,
+  RECENT_FOODS,
   typeForLocalSearch,
 } from "../src/lib/foodSheet";
-import type { LogEntry } from "../src/state/log";
+import type { HeldEntry } from "../src/state/log";
 
 const oats: CatalogFood = {
   id: "oats",
@@ -57,8 +58,8 @@ const base = {
 };
 
 describe("the amount logged last time (#527)", () => {
-  const held = (id: string, time: string, amount: number, more: Partial<LogEntry> = {}) =>
-    ({ id, foodId: "oats", localDate: "2026-11-09", time, amount, unit: "g", ...more }) as LogEntry;
+  const held = (id: string, time: string, amount: number, more: Partial<HeldEntry> = {}) =>
+    ({ id, foodId: "oats", localDate: "2026-11-09", time, amount, unit: "g", sure: false, ...more }) as HeldEntry;
   const recent = { id: "oats", amount: 60, unit: "g", loggedAt: "2026-11-09T08:00:00", earlier: [{ amount: 40, unit: "g" }] } as RecentFood;
 
   it("is the phone's own log when the recents don't have it yet", () => {
@@ -76,16 +77,40 @@ describe("the amount logged last time (#527)", () => {
     expect(lastLogged("oats", [later], [held("a", "12:00", 230)])).toEqual({ amount: 60, unit: "g", earlier: [{ amount: 40, unit: "g" }] });
   });
 
-  it("isn't an old day's when the recents don't list the food: it may have been logged since", () => {
-    const rye = { ...recent, id: "rye" };
-    expect(lastLogged("oats", [{ ...rye, loggedAt: "2026-11-09T13:00:00" }, rye], [held("a", "12:00", 500, { localDate: "2026-10-01" })])).toBeNull();
-    expect(lastLogged("oats", [{ ...rye, loggedAt: "2026-11-09T13:00:00" }, rye], [held("a", "12:00", 230)])?.amount).toBe(230);
+  /** As many recents as the server gives, none of them oats, the oldest at `loggedAt`. */
+  const full = (loggedAt: string) =>
+    Array.from({ length: RECENT_FOODS }, (_, n) => ({ ...recent, id: `food-${n}`, loggedAt: n < RECENT_FOODS - 1 ? "2026-11-10T08:00:00" : loggedAt }));
+
+  it("isn't an old day's when the recents are full without the food: it may have been logged since", () => {
+    const old = held("a", "12:00", 500, { localDate: "2026-10-01" });
+    expect(lastLogged("oats", full("2026-11-09T08:00:00"), [old])).toBeNull();
+    expect(lastLogged("oats", full("2026-11-09T08:00:00"), [held("b", "12:00", 230), old])?.amount).toBe(230);
+  });
+
+  it("is an old day's when the recents have room left: every food logged is in them (#535)", () => {
+    expect(lastLogged("oats", full("2026-11-09T08:00:00").slice(1), [held("a", "12:00", 500, { localDate: "2026-10-01" })])?.amount).toBe(500);
+  });
+
+  it("is a log made on this phone or for today, whatever the recents leave out (#535)", () => {
+    const old = held("a", "12:00", 230, { localDate: "2026-11-08", sure: true });
+    expect(lastLogged("oats", full("2026-11-09T08:00:00"), [old])?.amount).toBe(230);
+    expect(lastLogged("oats", null, [old])?.amount).toBe(230);
+    // The recents know of a later one.
+    expect(lastLogged("oats", [recent], [old])?.amount).toBe(60);
+  });
+
+  it("isn't an old day's while the recents are missing, unless an earlier log made on this phone counts (#535)", () => {
+    const old = held("a", "12:00", 500);
+    expect(lastLogged("oats", null, [old])).toBeNull();
+    expect(lastLogged("oats", null, [old, held("b", "07:00", 90, { sure: true })])?.amount).toBe(500);
+    expect(lastLogged("oats", null, [old, held("b", "13:00", 90, { sure: true })])?.amount).toBe(90);
   });
 
   it("leaves out other foods, quick adds and what the server refused", () => {
     const others = [held("a", "12:00", 1, { foodId: "rye" }), held("b", "12:01", 2, { foodId: null }), held("c", "12:02", 3, { queued: "failed" })];
     expect(lastLogged("oats", [recent], others)?.amount).toBe(60);
     expect(lastLogged("oats", [], others)).toBeNull();
+    expect(lastLogged("oats", null, others.map((row) => ({ ...row, sure: true })))).toBeNull();
   });
 });
 

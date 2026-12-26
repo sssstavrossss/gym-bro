@@ -246,11 +246,18 @@ function withQueue(entries: readonly LogEntry[], date: string): LogEntry[] {
   return byTime(overlay(entries, date, outbox.ops));
 }
 
+/** `sure`: for today or later, or logged on this phone, so its food's last log as far as the phone can tell (`lastLogged`). */
+export type HeldEntry = LogEntry & { sure: boolean };
+
+/** The keys of what was logged on this phone since the app opened. */
+const loggedHere = new Set<string>();
+
 /** The log rows this phone has at hand: today's, the open day's, and what waits to be sent for other days. */
-export function heldEntries(): LogEntry[] {
+export function heldEntries(): HeldEntry[] {
   const open = viewed.date === log.date ? [] : viewed.entries;
   const waiting = new Set(outbox.ops.map((op) => op.entry.localDate).filter((date) => date !== log.date && date !== viewed.date));
-  return [...log.entries, ...open, ...[...waiting].flatMap((date) => withQueue([], date))];
+  return [...log.entries, ...open, ...[...waiting].flatMap((date) => withQueue([], date))]
+    .map((row) => ({ ...row, sure: (log.date !== "" && row.localDate >= log.date) || isLocalId(row.id) || loggedHere.has(row.idempotencyKey) }));
 }
 
 /** A row shown before its add was answered, under the server id it got since. It waits only while a change of it is queued. */
@@ -539,6 +546,7 @@ function queueAdd(input: NewEntry, sent = false): SaveResult {
 
 /** Adds an entry. Without a server it is kept on the phone and sent later under the same key. */
 export async function saveQuickAdd(input: NewEntry): Promise<SaveResult> {
+  loggedHere.add(input.idempotencyKey);
   if (queueing()) return queueAdd(input);
   try {
     const saved = await addLogEntry({
