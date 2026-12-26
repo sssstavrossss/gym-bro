@@ -46,8 +46,8 @@ function next() {
         v-for="(num, index) in tray.nums" :key="num.key" type="button" class="cell" :class="{ on: index === tray.at, ghost: num.value == null }" :aria-pressed="index === tray.at"
         :aria-label="`${num.name}, ${tray.text(num)} ${num.unit}${num.value == null ? ', not set' : ''}`" :data-cell-num="num.key" @click="tray.select(index)"
       >
-        <span v-if="tray.nums.length > 1" class="t-capm c2 name">{{ num.name }}</span>
-        <span class="value"><span class="figure">{{ tray.text(num) }}</span><span v-if="num.unit" class="t-capn c2 unit">{{ num.unit }}</span></span>
+        <span v-if="tray.nums.length > 1" class="t-capm c2 name">{{ num.name }}</span>{{ " " }}
+        <span class="value"><span class="figure">{{ tray.text(num) }}</span>{{ " " }}<span v-if="num.unit" class="t-capn c2 unit">{{ num.unit }}</span></span>
       </button>
     </div>
     <div class="row about">
@@ -70,7 +70,7 @@ function next() {
 .cell.on { box-shadow: inset 0 0 0 1.5px var(--color-action); }
 .cell:focus-visible { outline-offset: -2px; }
 .name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.value { font-size: min(1.18rem, 27px); font-weight: 700; line-height: 1.2; white-space: nowrap; }
+.value { display: flex; align-items: baseline; font-size: min(1.18rem, 27px); font-weight: 700; line-height: 1.2; white-space: nowrap; }
 .unit { margin-left: 3px; }
 .ghost .figure { color: var(--text-tertiary); }
 /* As tall as the chip beside it, whether there is one or not. */

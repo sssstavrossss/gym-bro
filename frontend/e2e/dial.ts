@@ -1,3 +1,4 @@
+import AxeBuilder from "@axe-core/playwright";
 import { expect, type Locator, type Page } from "@playwright/test";
 
 // A number picked over the screen (README, *Picking a number*), as a test drives it: tap the number, type it, Enter, on
@@ -7,6 +8,14 @@ import { expect, type Locator, type Page } from "@playwright/test";
 /** The number wheel back in place of the keys, in this page's tab (lib/pickers.ts keeps both). Before `goto`. */
 export async function beforeKeys(page: Page): Promise<void> {
   await page.addInitScript(() => sessionStorage.setItem("gymbro-pickers", "before"));
+}
+
+/** `part` has no accessibility slip. The one to look for on the keys: a spoken name without the words the number shows ("62.5 kg"). */
+export async function expectAccessible(page: Page, part: string): Promise<void> {
+  // Half way in, it is see-through and its colours look too faint.
+  await expect(page.locator(".sheet-enter-active, .keys-enter-active")).toHaveCount(0);
+  const { violations } = await new AxeBuilder({ page }).include(part).analyze();
+  expect(violations.map((slip) => `${slip.id}: ${slip.nodes.map((node) => node.html.slice(0, 200)).join(" ;; ")}`)).toEqual([]);
 }
 
 /** Picks `value` for the button `target` (a set's kg, reps, time…), typed as a keyboard would: "62.5", or "130" for 1:30. */
