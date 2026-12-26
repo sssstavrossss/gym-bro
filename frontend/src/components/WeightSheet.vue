@@ -247,14 +247,15 @@ async function save(force = false) {
   localError.value = "";
   tray.settle();
   const kg = parsed.value;
-  const result = await saveWeighIn(ui.weightDate, kg, force);
+  const date = ui.weightDate;
+  const result = await saveWeighIn(date, kg, force);
   if (!result) {
     localError.value = profile.error || "Could not save that weigh-in.";
     return;
   }
   if (result.confirm) {
-    // Changed while the server was asking: Save asks about the new number.
-    if (parsed.value !== kg) return;
+    // The number or the day changed while the server was asking: Save asks about the new one.
+    if (parsed.value !== kg || ui.weightDate !== date) return;
     confirm.value = result.confirm;
     input.value?.blur();
     await nextTick();

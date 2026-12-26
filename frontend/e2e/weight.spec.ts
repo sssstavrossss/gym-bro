@@ -222,7 +222,7 @@ test("typo guard asks inline and Fix it saves nothing", async ({ page }) => {
   expect(kept.weighIns[0].kg).toBe(83.6);
 });
 
-test("a number changed while the typo guard asks takes the question away, and is asked about itself", async ({ page }) => {
+test("a number or day changed while the typo guard asks takes the question away, and is asked about itself", async ({ page }) => {
   const oid = `e2e-typo-changed-${Date.now()}`;
   const when = await clock(page);
   await putWeighIn(page.request, oid, when.yesterday, 83.6, when.zone);
@@ -248,22 +248,35 @@ test("a number changed while the typo guard asks takes the question away, and is
   expect(await saved()).toEqual([]);
 
   // Changed before the server has asked: that question is not shown either.
-  await field.fill("38.6");
-  let release = () => {};
-  const held = new Promise<void>((resolve) => { release = resolve; });
-  await page.route("**/api/weigh-ins/*", async (route) => {
-    await held;
-    await route.continue();
-  }, { times: 1 });
-  const asked = page.waitForRequest((request) => request.method() === "PUT" && request.url().includes("/api/weigh-ins/"));
-  const answered = page.waitForResponse((response) => response.url().includes("/api/weigh-ins/") && response.status() === 409);
-  await save.click();
-  await asked;
-  await field.fill("83.1");
-  release();
-  await answered;
-  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-  await expect(guard).toHaveCount(0);
+  const changeWhileAsking = async (change: () => Promise<void>) => {
+    await field.fill("38.6");
+    let release = () => {};
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    await page.route("**/api/weigh-ins/*", async (route) => {
+      await held;
+      await route.continue();
+    }, { times: 1 });
+    const asked = page.waitForRequest((request) => request.method() === "PUT" && request.url().includes("/api/weigh-ins/"));
+    const answered = page.waitForResponse((response) => response.url().includes("/api/weigh-ins/") && response.status() === 409);
+    await save.click();
+    await asked;
+    await change();
+    release();
+    await (await answered).finished();
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await expect(guard).toHaveCount(0);
+  };
+  const pickDay = async (day: string) => {
+    await page.getByRole("button", { name: /^Weigh-in day/ }).click();
+    await page.locator(`.dayopt[data-date="${day}"]`).click();
+  };
+  // The same number on another day is another weigh-in.
+  await changeWhileAsking(async () => {
+    await pickDay(when.yesterday);
+    await field.fill("38.6");
+  });
+  await pickDay(when.today);
+  await changeWhileAsking(() => field.fill("83.1"));
   await save.click();
   await expect(page.getByRole("heading", { name: "Log weight" })).toHaveCount(0);
   expect(await saved()).toEqual([83.1]);
