@@ -3,16 +3,21 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue"
 import type { ConfirmWeighInBody } from "../api";
 import BottomSheet from "./BottomSheet.vue";
 import AccuracyDot from "./AccuracyDot.vue";
+import BigNumber from "./BigNumber.vue";
 import Icon from "./Icon.vue";
 import InlineDial from "./InlineDial.vue";
 import InfoTip from "./InfoTip.vue";
+import NumberKeys from "./NumberKeys.vue";
 import ProgressChart from "./ProgressChart.vue";
 import WeighReading from "./WeighReading.vue";
 import type { ProgressDay } from "../api";
 import { dayMonth, diffDays, shortDate, todayIso } from "../lib/dates";
 import { kgTo, toKg, typoGuardDetail, weightRange } from "../lib/units";
 import { nudgeTenth, parseDecimal } from "../lib/numbers";
-import { DIAL_PRESETS, weightDial } from "../lib/dial";
+import { DIAL_PRESETS, dialSpec, weightDial } from "../lib/dial";
+import { keyNumber, leftNumber } from "../lib/numberKeys";
+import { pickers } from "../lib/pickers";
+import { useNumberTray } from "../lib/useNumberTray";
 import { earliestNewWeighInDate, gapLabel, isFreshStart, isLowAccuracy, newWeighInDates, trendChange } from "../lib/weightDisplay";
 import { profile, removeWeighIn, saveWeighIn } from "../state/profile";
 import { weightUnit, wt, wtSigned, wtUnit } from "../state/units";
@@ -134,9 +139,28 @@ const placeholder = computed(() => {
   return "";
 });
 
+/**
+ * On a touch screen the sheet picks its own number over Save: on the number keys, or on the wheel set into it
+ * (`weighIn` in lib/pickers.ts). Both show the day's weigh-in or the last one in grey until it is typed, turned or
+ * tapped, so Save never saves a number nobody picked.
+ */
+const onKeys = computed(() => !keyboardEntry.value && pickers().weighIn === "keys");
+const shownWeight = computed(() => parseDecimal(placeholder.value));
+const tray = useNumberTray({
+  nums: () => {
+    const typed = parseDecimal(value.value);
+    return [keyNumber("weight", "Weight", dialSpec(weightDial("weight", weightUnit()), { label: "Weight", value: typed, start: shownWeight.value ?? undefined }), typed)];
+  },
+  put: (_key, next) => {
+    value.value = next == null ? "" : next.toFixed(1);
+    localError.value = "";
+  },
+});
+
 function clearEntry() {
   value.value = "";
   replaceFirst.value = true;
+  tray.select(0);
 }
 
 watch(open, async (isOpen) => {
@@ -168,7 +192,8 @@ watch(() => ui.weightDate, () => {
 
 /** The typed weight in kilograms: one decimal in the shown unit, so pounds keep two kilogram decimals. */
 const parsed = computed(() => {
-  const number = parseDecimal(value.value);
+  // On the keys 82 reads 8.2 as it is typed and is saved as 82.0.
+  const number = onKeys.value ? leftNumber(tray.active, null) : parseDecimal(value.value);
   if (number == null) return null;
   const kgValue = toKg(Math.round(number * 10) / 10, weightUnit());
   return kgValue >= 30 && kgValue <= 300 ? kgValue : null;
@@ -179,7 +204,7 @@ const rangeHint = computed(() => {
   const example = unit === "lb" ? "184,3 or 184.3" : "83,4 or 83.4";
   return `Enter a weight between ${range.min} and ${range.max} ${unit}, e.g. ${example}`;
 });
-const invalid = computed(() => value.value.trim() !== "" && parsed.value === null);
+const invalid = computed(() => !onKeys.value && value.value.trim() !== "" && parsed.value === null);
 const low = computed(() => isLowAccuracy(profile.weight));
 const fresh = computed(() => isFreshStart(profile.weight));
 const week = computed(() => trendChange(profile.chart?.series, 7, fresh.value));
@@ -196,6 +221,10 @@ const trendNote = computed(() => (parsed.value == null ? "" : fromTrend(parsed.v
 const saveLabel = computed(() => (parsed.value == null ? "Save" : `Save ${wtUnit(parsed.value)}`));
 
 const hint = computed(() => {
+  if (onKeys.value && value.value && parsed.value == null) {
+    const range = weightRange(weightUnit());
+    return `Between ${range.min} and ${range.max} ${weightUnit()}`;
+  }
   if (ownKg.value != null && parsed.value != null) return `Replaces ${ui.weightDate === today.value ? "today's" : "this day's"} ${wtUnit(ownKg.value)}`;
   if (ownKg.value != null) return `${ui.weightDate === today.value ? "Today's" : "This day's"} weigh-in is ${wtUnit(ownKg.value)} · saving replaces it`;
   const earlier = profile.weighIns.filter((row) => row.localDate < ui.weightDate);
@@ -212,6 +241,7 @@ async function save(force = false) {
     return;
   }
   localError.value = "";
+  tray.settle();
   const result = await saveWeighIn(ui.weightDate, parsed.value, force);
   if (!result) {
     localError.value = profile.error || "Could not save that weigh-in.";
@@ -240,7 +270,7 @@ function focusWeight(el: HTMLInputElement | null) {
   armReplace(el);
 }
 
-/** How far a weight sits from the trend, in the shown unit: under the field, and on the wheel as it turns. */
+/** How far a weight sits from the trend, in the shown unit: under the field, and over the keys or the wheel as it changes. */
 function fromTrend(kgValue: number): string {
   const trend = profile.weight?.trendKg;
   if (trend == null) return "";
@@ -249,12 +279,7 @@ function fromTrend(kgValue: number): string {
   return `${wt(Math.abs(kgValue - trend))} ${weightUnit()} ${gap < 0 ? "under" : "over"} trend`;
 }
 
-/**
- * On a touch screen the number wheel sits in the sheet, over Save (`InlineDial`): it shows the day's weigh-in or the
- * last one in grey until it's turned or its number tapped, so Save never saves a number nobody picked.
- */
 const dial = computed(() => DIAL_PRESETS[weightDial("weight", weightUnit())]);
-const shownWeight = computed(() => parseDecimal(placeholder.value));
 const dialValue = computed({
   get: () => parseDecimal(value.value) ?? shownWeight.value ?? dial.value.start ?? dial.value.min,
   set: (next: number) => {
@@ -264,7 +289,7 @@ const dialValue = computed({
   },
 });
 
-/** Back to the number: the field with a keyboard; on a touch screen the wheel is already there. */
+/** Back to the number: the field with a keyboard; on a touch screen the keys or the wheel are already there. */
 function editWeight() {
   if (keyboardEntry.value) focusWeight(input.value);
 }
@@ -285,7 +310,7 @@ function fix() {
   void nextTick(editWeight);
 }
 
-/** Edit on an only weigh-in: with a keyboard the field; on a touch screen the wheel takes its number to change. */
+/** Edit on an only weigh-in: with a keyboard the field; on a touch screen the sheet takes its number to change. */
 function editOnly() {
   if (!keyboardEntry.value && !value.value && shownWeight.value != null) dialValue.value = shownWeight.value;
   void nextTick(editWeight);
@@ -424,8 +449,12 @@ const diffText = computed(() => (
       <div class="wfoot">
         <template v-if="!keyboardEntry">
           <p class="t-label c2 m0 wline" aria-live="polite" data-weight-line>{{ hint }}<template v-if="trendNote"> · {{ trendNote }}</template></p>
+          <template v-if="onKeys">
+            <BigNumber :tray="tray" :label="`Weight in ${weightUnit() === 'lb' ? 'pounds' : 'kilograms'}`" />
+            <NumberKeys :corner="tray.corner" side="single" :step="tray.stepText" @key="tray.press" @step="tray.step" />
+          </template>
           <InlineDial
-            :key="`${ui.weightDate}-${weightUnit()}`" v-model="dialValue" label="Weight" :min="dial.min" :max="dial.max" :steps="dial.steps" :step="dial.step"
+            v-else :key="`${ui.weightDate}-${weightUnit()}`" v-model="dialValue" label="Weight" :min="dial.min" :max="dial.max" :steps="dial.steps" :step="dial.step"
             :unit="weightUnit()" :ghost="!value" :back="shownWeight" back-label="Back to the weight shown first"
           />
         </template>

@@ -159,7 +159,7 @@ test("a food log fetches only the week around it, compressed, and the card shows
   await page.getByRole("dialog", { name: "Add" }).getByRole("button", { name: "Search", exact: true }).click();
   const sheet = page.getByRole("dialog").last();
   await sheet.getByRole("radio", { name: "Quick add" }).click();
-  await pick(page, sheet.getByRole("button", { name: "Calories", exact: true }), 900);
+  await pick(page, sheet.getByRole("button", { name: "Calories" }), 900);
   await sheet.getByRole("button", { name: /Add · 900 kcal/ }).click();
   await page.keyboard.press("Escape");
 

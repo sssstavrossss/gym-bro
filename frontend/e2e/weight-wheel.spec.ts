@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "./base";
-import { turnTo } from "./dial";
+import { beforeKeys, tapKeys, turnTo } from "./dial";
 
 function headers(oid: string): Record<string, string> {
   return { "X-Test-Oid": oid, "X-Test-Name": "Test User", "Content-Type": "application/json" };
@@ -53,12 +53,63 @@ async function openSheet(page: Page, oid: string) {
 test.describe("on a phone", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
-  test("the weight sheet turns a wheel set in over Save, grey until turned, and previews on the chart", async ({ page }) => {
+  test("the weight is typed on the keys over Save without its point: grey until then, 824 is 82.4 and 82 is 82.0", async ({ page }) => {
+    const oid = `e2e-wdigits-${Date.now()}-${test.info().project.name}`;
+    const when = await seed(page, oid);
+    const sheet = await openSheet(page, oid);
+    await expect(sheet.getByRole("textbox")).toHaveCount(0);
+    expect(await page.evaluate(() => document.activeElement?.classList.contains("kb-proxy") ?? false)).toBe(false);
+    const figure = sheet.locator("[data-big-number]");
+    // Nothing typed yet: the last weigh-in, in grey, and nothing to save.
+    await expect(figure).toHaveText("83.6kg");
+    await expect(figure).toHaveClass(/ghost/);
+    await expect(sheet.getByRole("button", { name: "Save", exact: true })).toBeDisabled();
+    await expect(sheet.locator("[data-preview]")).toHaveCount(0);
+    await expect(page.locator(".sheet-root.sheet-enter-active")).toHaveCount(0);
+
+    // Everything fits on an iPhone 15 without scrolling the sheet, and the trend stays in sight.
+    const overflow = await sheet.locator(".sheet-body").evaluate((node) => ({
+      down: node.scrollHeight - node.clientHeight,
+      side: node.scrollWidth - node.clientWidth,
+    }));
+    expect(overflow.down).toBeLessThanOrEqual(1);
+    expect(overflow.side).toBeLessThanOrEqual(1);
+    await expect(sheet.locator("[data-trend-line]")).toContainText(/^Trend \d+\.\d kg/);
+
+    await tapKeys(sheet, "824");
+    await expect(figure).toHaveText("82.4kg");
+    await expect(figure).not.toHaveClass(/ghost/);
+    await expect(sheet.getByText(/Last weigh-in 83\.6 kg yesterday · \d+\.\d kg under trend/)).toBeVisible();
+    await expect(sheet.locator("[data-preview]")).toHaveCount(1);
+    await expect(sheet.getByRole("button", { name: "Save 82.4 kg" })).toBeEnabled();
+    // A tenth at a time, and the next digit starts the number again.
+    await tapKeys(sheet, ["+"]);
+    await expect(figure).toHaveText("82.5kg");
+    await tapKeys(sheet, "8");
+    await expect(sheet.getByText("Between 30 and 300 kg")).toBeVisible();
+    await expect(sheet.getByRole("button", { name: "Save", exact: true })).toBeDisabled();
+    // Whole kilos without their tenth: the button says what is saved.
+    await tapKeys(sheet, "2");
+    await sheet.getByRole("button", { name: "Save 82.0 kg" }).click();
+    await expect(sheet).toHaveCount(0);
+    const saved = await (await page.request.get(`/api/weigh-ins?from=${when.today}&to=${when.today}`, { headers: headers(oid) })).json();
+    expect(saved.weighIns[0].kg).toBe(82);
+
+    // A tap on the grey number takes it as it is.
+    const again = await openSheet(page, oid);
+    await expect(again.getByText("Today's weigh-in is 82.0 kg · saving replaces it")).toBeVisible();
+    await again.locator("[data-big-number]").click();
+    await expect(again.locator("[data-big-number]")).not.toHaveClass(/ghost/);
+    await expect(again.getByRole("button", { name: "Save 82.0 kg" })).toBeEnabled();
+  });
+
+  test("before the keys, the weight sheet turns a wheel set in over Save, grey until turned, and previews on the chart", async ({ page }) => {
+    await beforeKeys(page);
     const oid = `e2e-wwheel-${Date.now()}-${test.info().project.name}`;
     const when = await seed(page, oid);
     const sheet = await openSheet(page, oid);
-    // No field and no keypad on a phone: the wheel is in the sheet, nothing opens over it.
-    await expect(sheet.getByRole("group", { name: "Number keypad" })).toHaveCount(0);
+    // No field and no keys on a phone: the wheel is in the sheet, nothing opens over it.
+    await expect(sheet.locator("[data-number-keys]")).toHaveCount(0);
     await expect(sheet.getByRole("textbox")).toHaveCount(0);
     const dial = sheet.locator("[data-inline-dial]");
     const shown = dial.locator("[data-inline-dial-value]");

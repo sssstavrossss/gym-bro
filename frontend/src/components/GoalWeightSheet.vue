@@ -1,13 +1,18 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from "vue";
+import BigNumber from "./BigNumber.vue";
 import BottomSheet from "./BottomSheet.vue";
 import Icon from "./Icon.vue";
+import NumberKeys from "./NumberKeys.vue";
 import { todayInZone } from "../lib/dates";
 import { armReplace } from "../lib/focusField";
 import { goalSheetHint, stepWhole } from "../lib/goalCards";
 import { goalLine } from "../lib/goalLine";
 import { parseDecimal } from "../lib/numbers";
 import { dialSpec, weightDial } from "../lib/dial";
+import { keyNumber, leftNumber } from "../lib/numberKeys";
+import { pickers } from "../lib/pickers";
+import { useNumberTray } from "../lib/useNumberTray";
 import { afterInsertion, markWholeSelection, nextQuickInput, tookWholeSelection } from "../lib/quickEntry";
 import { parseWeight, toKg, weightRange, weightRangeError } from "../lib/units";
 import { keyboardEntry } from "../lib/viewport";
@@ -16,8 +21,9 @@ import { weightUnit, wt } from "../state/units";
 import { closeSheet, openDial, ui } from "../ui";
 
 /**
- * Goal weight. On a touch screen the number opens the number keys, so a phone never raises its own
- * number pad; with a keyboard the field takes typing.
+ * Goal weight. On a touch screen it is typed on the number keys in the sheet, or picked over the screen after a tap on
+ * the number (`goal` in lib/pickers.ts), so a phone never raises its own number pad; with a keyboard the field takes
+ * typing.
  */
 const open = computed(() => ui.sheet === "goal-weight");
 const value = ref("");
@@ -27,9 +33,24 @@ const figure = ref<HTMLButtonElement | null>(null);
 const busy = ref(false);
 const localError = ref("");
 
+const onKeys = computed(() => !keyboardEntry.value && pickers().goal === "keys");
+function spec(live?: (shown: number) => string) {
+  const unit = weightUnit();
+  const range = weightRange(unit);
+  return dialSpec(weightDial("goal", unit), { label: "Goal weight", value: parseDecimal(value.value), min: Number(range.min), max: Number(range.max), live });
+}
+const tray = useNumberTray({
+  nums: () => [keyNumber("goal", "Goal weight", spec(), parseDecimal(value.value))],
+  put: (_key, next) => {
+    value.value = next == null ? "" : String(next);
+    localError.value = "";
+  },
+});
+
 watch(open, async (isOpen) => {
   if (!isOpen) return;
   value.value = profile.form.goalWeight;
+  tray.select(0);
   replaceFirst.value = true;
   localError.value = "";
   if (!keyboardEntry.value) return;
@@ -37,9 +58,11 @@ watch(open, async (isOpen) => {
   input.value?.focus();
 });
 
+/** What is kept: on the keys 76 reads 7.6 as it is typed and is saved as 76. */
+const goalText = computed(() => (onKeys.value ? String(leftNumber(tray.active, null) ?? "") : value.value));
 /** The typed goal in kilograms, or null when it is not a weight in range. */
-const parsed = computed(() => parseWeight(value.value, weightUnit()));
-const invalid = computed(() => value.value.trim() !== "" && parsed.value == null);
+const parsed = computed(() => parseWeight(goalText.value, weightUnit()));
+const invalid = computed(() => !onKeys.value && value.value.trim() !== "" && parsed.value == null);
 
 const trendKg = computed(() => profile.weight?.trendKg ?? profile.weight?.usedKg ?? null);
 /** What a goal means from the trend: when it's reached at the rate set. Under the field, and on the number keys as it is typed. */
@@ -53,19 +76,14 @@ function hintFor(goalKg: number | null) {
   });
   return goalSheetHint(line, trendKg.value == null ? null : wt(trendKg.value), weightUnit(), wt);
 }
-const hint = computed(() => hintFor(parsed.value));
+const hint = computed(() => {
+  if (!onKeys.value || !value.value || parsed.value != null) return hintFor(parsed.value);
+  const range = weightRange(weightUnit());
+  return `Between ${range.min} and ${range.max} ${weightUnit()}`;
+});
 
 function pickGoal() {
-  const unit = weightUnit();
-  const range = weightRange(unit);
-  const spec = dialSpec(weightDial("goal", unit), {
-    label: "Goal weight",
-    value: parseDecimal(value.value),
-    min: Number(range.min),
-    max: Number(range.max),
-    live: (shown) => hintFor(toKg(shown, unit)),
-  });
-  openDial(spec, figure.value, (picked) => {
+  openDial(spec((shown) => hintFor(toKg(shown, weightUnit()))), figure.value, (picked) => {
     value.value = String(picked);
     replaceFirst.value = true;
     localError.value = "";
@@ -102,7 +120,8 @@ function onInput(event: Event) {
 async function save() {
   if (parsed.value == null || busy.value) return;
   busy.value = true;
-  profile.form.goalWeight = value.value;
+  profile.form.goalWeight = goalText.value;
+  tray.settle();
   const ok = await commitProfile();
   busy.value = false;
   if (!ok) {
@@ -121,7 +140,8 @@ async function save() {
         <button type="button" class="cbtn" aria-label="Close" @click="closeSheet"><Icon name="x" :size="18" /></button>
       </div>
     </template>
-    <form class="row wfield" data-goal-weight-sheet @submit.prevent="save">
+    <BigNumber v-if="onKeys" :tray="tray" :label="`Goal weight in ${weightUnit() === 'lb' ? 'pounds' : 'kilograms'}`" data-goal-weight-sheet />
+    <form v-else class="row wfield" data-goal-weight-sheet @submit.prevent="save">
       <button type="button" class="cbtn" :aria-label="`1 ${weightUnit()} less`" @mousedown.prevent @click="nudge(-1)"><Icon name="minus" :size="18" /></button>
       <component :is="keyboardEntry ? 'label' : 'span'" class="wlabel">
         <span v-if="keyboardEntry" class="autosize">
@@ -137,9 +157,10 @@ async function save() {
       <button type="button" class="cbtn" :aria-label="`1 ${weightUnit()} more`" @mousedown.prevent @click="nudge(1)"><Icon name="plus" :size="18" /></button>
     </form>
     <p v-if="invalid || localError" class="t-label m0" role="alert">{{ localError || weightRangeError("Goal weight", weightUnit()) }}</p>
-    <p v-else-if="hint" class="t-capn c2 m0" aria-live="polite" data-goal-hint>{{ hint }}</p>
+    <p v-else-if="hint || onKeys" class="t-capn c2 m0 ghint" aria-live="polite" data-goal-hint>{{ hint }}</p>
     <template #footer>
       <div class="wfoot" @mousedown.prevent>
+        <NumberKeys v-if="onKeys" :corner="tray.corner" side="single" :step="tray.stepText" @key="tray.press" @step="tray.step" />
         <button type="button" class="btn primary block t-bodys" :disabled="parsed === null || busy" @click="save">Save</button>
       </div>
     </template>
@@ -150,6 +171,8 @@ async function save() {
 .hdr { gap: var(--space-s); align-items: center; }
 .htitle { min-width: 0; margin: 0; overflow-wrap: anywhere; }
 .m0 { margin: 0; }
+/* Its line is there with nothing to say too, so typing never moves the number. */
+.ghint { min-height: 1lh; }
 /* The same big number as the weight sheet: − and + at the edges, the number in the middle. */
 /* The same box as the amount screens, around the number and its − and + buttons. */
 .wfield { gap: var(--space-s); align-items: center; justify-content: space-between; padding: 10px var(--space-m); border-radius: var(--radius-l); background: var(--color-surface-2); box-shadow: var(--d-sunk); }
