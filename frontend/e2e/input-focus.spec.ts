@@ -121,16 +121,16 @@ test.describe("phone inputs", () => {
     await expect(sheet(page).getByRole("textbox", { name: "Calories" })).toHaveCount(0);
 
     await pick(page, calories, 25);
-    await expect(calories).toHaveText("Calories25kcal");
+    await expect(calories).toHaveText("Calories 25 kcal");
     await pick(page, protein, 30);
-    await expect(protein).toHaveText("Protein30g");
-    await expect(calories).toHaveText("Calories25kcal");
+    await expect(protein).toHaveText("Protein 30 g");
+    await expect(calories).toHaveText("Calories 25 kcal");
 
     // Calories typed as 0 are worked out from the macros: 30 g protein is 120 kcal.
     await pick(page, calories, 0);
     // While they are, the line over the keys says what the macros come to.
     await pick(page, sheet(page).getByRole("button", { name: "Fat" }), 10);
-    await expect(calories).toHaveText("Calories210kcal");
+    await expect(calories).toHaveText("Calories 210 kcal");
     await expect(sheet(page).locator("[data-tray-line]")).toHaveText("P · F · C make 210 kcal");
     await expect(sheet(page).getByRole("button", { name: /Add · 210 kcal/ })).toBeVisible();
   });

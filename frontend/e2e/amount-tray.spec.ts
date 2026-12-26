@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "./base";
 import { amountKeypad, amountShown, amountTape, fastAmounts, setAmount, slideTo, typeOnKeypad, useTape } from "./amountTape";
 import { unitWord } from "./amountUnit";
-import { beforeKeys, tapKeys } from "./dial";
+import { beforeKeys, expectAccessible, tapKeys } from "./dial";
 
 function headers(oid: string): Record<string, string> {
   return { "X-Test-Oid": oid, "X-Test-Name": "Test User", "Content-Type": "application/json" };
@@ -123,6 +123,7 @@ test("on a phone the amount is typed on the keys, doubled, halved and stepped, w
   await expect(amountTape(sheet)).toHaveCount(0);
   await expect(sheet.locator("[data-food-picker]")).toHaveCount(0);
   await expect(amount).toHaveText("56");
+  await expectAccessible(page, '[role="dialog"]');
 
   await tapKeys(sheet, ["x2"]);
   await expect(amount).toHaveText("112");
