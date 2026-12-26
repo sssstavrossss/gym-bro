@@ -262,7 +262,7 @@ public static class GroupEndpoints
 
                 var entry = new LogEntry
                 {
-                    Id = Guid.NewGuid(),
+                    Id = LogEntryIds.Next(),
                     UserId = userId,
                     LocalDate = draft.LocalDate,
                     LoggedAt = LogEntryRules.LocalTimestamp(draft.LocalDate, time),
