@@ -159,7 +159,7 @@ export function moveSet(
     }
   }
 
-  const moved = unit.map((set, index) => (index === 0 ? { ...set, type: becomes } : set));
+  const moved = unit.map((set, index) => (index === 0 && set.type !== becomes ? { ...set, type: becomes } : set));
   const placed = [...rest.slice(0, place), ...moved, ...rest.slice(place)];
   let result: DraftExercise[];
   let emptied = false;

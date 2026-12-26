@@ -184,6 +184,36 @@ describe("↺ on the dock once the timeline changed the sets (#531)", () => {
     expect(kg()).toEqual([100, 100, 100]);
   });
 
+  /** Drop sets of 80 kg under set 1, one or two, then set 2: what a drop set moved under another set is told apart from. */
+  function withDrops(drops: number) {
+    const drop = (): DraftSet => ({ ...todo(), type: "drop", kg: 80 });
+    active().exercises = [{ ...lift("bench", 0), sets: [todo(), ...Array.from({ length: drops }, drop), todo()] }];
+    picks = new Map();
+  }
+
+  it("takes back a number picked on a drop set moved under another set, once the move is undone (#538)", () => {
+    withDrops(1);
+    const undo = dropUnder(1, 2);
+    expect(kg()).toEqual([100, 100, 80]);
+    pickValue("bench", 2, "kg", 85, 80, picks);
+    undo.run();
+    expect(kg()).toEqual([100, 85, 100]);
+    unpickValue("bench", 1, "kg", picks);
+    expect(kg()).toEqual([100, 80, 100]);
+  });
+
+  it("takes it back from a moved drop set the pick on another one went on to (#538)", () => {
+    withDrops(2);
+    const undo = dropUnder(2, 3);
+    expect(sets("bench").map((each) => each.type)).toEqual(["working", "drop", "working", "drop"]);
+    pickValue("bench", 1, "kg", 85, 80, picks);
+    expect(kg()).toEqual([100, 85, 100, 85]);
+    undo.run();
+    expect(kg()).toEqual([100, 85, 85, 100]);
+    unpickValue("bench", 1, "kg", picks);
+    expect(kg()).toEqual([100, 80, 80, 100]);
+  });
+
   it("undoes it with a number picked on the new drop set, beside another drop set without numbers", () => {
     active().exercises = [lift("bench", 5)];
     setSetType("bench", 2, "drop");
