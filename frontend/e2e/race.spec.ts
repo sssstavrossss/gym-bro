@@ -114,7 +114,7 @@ test("Race: the sheet says what changes by date, the card counts down, and Cance
   await expect(page.locator('[data-life-event="race"]')).toBeVisible();
 });
 
-test("Race day: Your time on the wheel with its pace, Log it with Undo, and Didn't race", async ({ page }) => {
+test("Race day: Your time on the keys with its pace, Log it with Undo, and Didn't race", async ({ page }) => {
   await page.goto("/");
   const { oid, today } = await setup(page);
   const made = await page.request.post("/api/life", {
@@ -131,17 +131,18 @@ test("Race day: Your time on the wheel with its pace, Log it with Undo, and Didn
   // The strip flags today.
   await expect(page.locator(`.wkday[data-date="${today}"] [data-race-day]`)).toBeVisible();
 
-  // Your time: typed on the wheel, read as a clock; the pace beside it, always there so nothing moves.
+  // Your time: typed on the number keys, read as a clock; the pace beside it, always there so nothing moves.
   await expect(row.locator("[data-race-time]")).toHaveText("Your time");
   await expect(row.locator("[data-race-pace]")).toHaveText("");
   await row.locator("[data-race-time]").click();
-  const dial = page.getByRole("dialog", { name: "City 10K, your time" });
-  await expect(dial).toBeVisible();
+  const keys = page.getByRole("dialog", { name: "Your time" });
+  const time = keys.getByRole("button", { name: /^City 10K, your time, / });
+  await expect(time).toBeFocused();
   await page.keyboard.type("5240");
-  await expect(dial.locator("[data-dial-value]")).toHaveText(/^52:40/);
-  await expect(dial.locator("[data-dial-live]")).toHaveText("5:16 /km");
+  await expect(time).toHaveText("52:40");
+  await expect(keys.locator("[data-tray-line]")).toHaveText("5:16 /km");
   await page.keyboard.press("Enter");
-  await expect(dial).toHaveCount(0);
+  await expect(keys).toHaveCount(0);
   await expect(row.locator("[data-race-time]")).toHaveText("52:40");
   await expect(row.locator("[data-race-pace]")).toHaveText("5:16 /km");
 

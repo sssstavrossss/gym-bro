@@ -16,7 +16,7 @@ import {
 } from "../state/workout";
 import { openExercise, toast } from "../ui";
 
-/** Once a ghost is done: what the sheet still has to do (the rest wheel, Swap, the dock, the picker), the runs to
+/** Once a ghost is done: what the sheet still has to do (the rest, Swap, the dock, the picker), the runs to
  * leave open, and the row to keep where the press was. */
 export interface GhostsDone {
   action: GhostAction | null;

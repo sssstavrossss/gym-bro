@@ -65,16 +65,16 @@ async function answer(event: LifeEntry, said: SoreAnswer) {
   toast(answeredToast(event, said, to), undoing(event, trainingWas));
 }
 
-// A race: Your time, picked on the wheel before Log it, by race.
+// A race: Your time, picked on the number keys before Log it, by race.
 const times = reactive<Record<string, number>>({});
 const paceOf = (race: RaceWindow, seconds: number | undefined | null) => (seconds != null && race.km != null ? paceText(seconds, race.km) : "");
 
 function pickTime(race: RaceWindow, from: Element, logged: boolean) {
-  const value = logged ? race.seconds ?? RACE_START[race.type] : times[race.id] ?? RACE_START[race.type];
+  const value = (logged ? race.seconds : times[race.id]) ?? null;
   openDialRow("Your time", [{
     name: "Time",
     spec: dialSpec("set.seconds", {
-      label: `${race.title}, your time`, value, min: NUMBERS.race.minSeconds, max: NUMBERS.race.maxSeconds, unit: "", live: (seconds) => paceOf(race, seconds),
+      label: `${race.title}, your time`, value, start: RACE_START[race.type], min: NUMBERS.race.minSeconds, max: NUMBERS.race.maxSeconds, unit: "", live: (seconds) => paceOf(race, seconds),
     }),
     save: (seconds) => {
       if (logged) void log(race, seconds, race.seconds);
@@ -152,7 +152,7 @@ async function end(event: LifeEntry) {
         </div>
         <template v-if="row.race">
           <template v-if="row.state === 'ask'">
-            <!-- Your time: a field that opens the wheel, the pace beside it, always there so nothing moves. -->
+            <!-- Your time: a field that opens the number keys, the pace beside it, always there so nothing moves. -->
             <div class="row g8 nbtns indent timerow">
               <button
                 type="button" class="field t-body tnum tpick" :class="{ hinted: times[row.race.id] == null }" :disabled="life.saving"
@@ -207,7 +207,7 @@ async function end(event: LifeEntry) {
 .nbtns { flex-wrap: wrap; }
 .enote { font-style: italic; overflow-wrap: anywhere; }
 .tnum { font-variant-numeric: tabular-nums; }
-/* Your time: a field that opens the wheel, the pace beside it, always there so nothing moves. */
+/* Your time: a field that opens the number keys, the pace beside it, always there so nothing moves. */
 .timerow { align-items: center; flex-wrap: nowrap; }
 .tpick { min-height: var(--control-hit); width: 8em; text-align: left; white-space: nowrap; }
 .tpick.hinted { color: var(--text-tertiary); }

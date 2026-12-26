@@ -161,7 +161,7 @@ for (const width of [375, 390]) {
       await fieldsAtLeast16(food);
       await search.blur();
 
-      // Quick Add opens on Calories, a button that opens the number wheel, so the name doesn't raise the phone keyboard.
+      // Quick Add opens on Calories, a button that opens the number keys, so the name doesn't raise the phone keyboard.
       await food.getByRole("radio", { name: "Quick add" }).click();
       await expect(food.getByRole("button", { name: "Calories" })).toHaveClass(/\bon\b/);
       await expect(food.getByRole("textbox", { name: "Name (optional)" })).not.toBeFocused();
@@ -304,7 +304,7 @@ test("profile does not focus a field when it loads", async ({ page }) => {
 test.describe("setup", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
-  test("setup picks the birth year on the wheel, so no keyboard comes up", async ({ page }) => {
+  test("setup picks the birth year on the keys, so no keyboard comes up", async ({ page }) => {
     const oid = `e2e-setup-focus-${Date.now()}-${test.info().project.name}`;
     await sign(page, oid);
     await page.goto("/setup");
@@ -354,7 +354,7 @@ async function keyboardUp(page: Page): Promise<boolean> {
 test.describe("amounts on a phone", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
-  test("adding a recipe, picking an ingredient and editing an entry open on the wheel, with no keyboard over them", async ({ page }) => {
+  test("adding a recipe, picking an ingredient and editing an entry open with no keyboard over them", async ({ page }) => {
     const oid = `e2e-amount-kb-${Date.now()}-${test.info().project.name}`;
     const when = await clock(page);
     await putWeighIn(page.request, oid, when.today, when.zone);
@@ -378,7 +378,7 @@ test.describe("amounts on a phone", () => {
     await sign(page, oid);
     await page.goto("/log");
 
-    // A logged food tapped to edit opens on its amount, a button for the wheel: no keyboard.
+    // A logged food tapped to edit opens on its amount, a button for the keys: no keyboard.
     await page.locator("main button.frow").filter({ hasText: "Keyboard oats" }).click();
     const sheet = page.getByRole("dialog", { name: /food/i });
     await expect(sheet.locator("[data-amount-pick]")).toBeVisible();
@@ -386,7 +386,7 @@ test.describe("amounts on a phone", () => {
     await page.keyboard.press("Escape");
     await expect(sheet).toHaveCount(0);
 
-    // Add food → Recipes → the recipe: its portions are on the wheel, no keyboard.
+    // Add food → Recipes → the recipe: its portions are on the keys, no keyboard.
     await openAddFood(page);
     const add = page.getByRole("dialog", { name: "Add food" });
     await add.getByRole("button", { name: /Recipes/ }).click();
@@ -396,7 +396,7 @@ test.describe("amounts on a phone", () => {
     expect(await keyboardUp(page)).toBe(false);
     await page.keyboard.press("Escape");
 
-    // Quick Add opens on Calories, on the wheel: no keyboard. (Its tab sits at the bottom: tap it once the recipe's
+    // Quick Add opens on Calories, on the keys: no keyboard. (Its tab sits at the bottom: tap it once the recipe's
     // sheet has finished sliding away over it.)
     await expect(add).toBeVisible();
     await expect(page.locator(".sheet-root.sheet-leave-active")).toHaveCount(0);

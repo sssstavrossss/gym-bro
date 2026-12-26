@@ -113,7 +113,7 @@ test.describe("touch tape", () => {
     const amount = amountShown(sheet(page));
     await expect(amount).toHaveText("100");
     await amount.click();
-    await expect(page.locator("[data-dial]")).toHaveCount(0);
+    await expect(page.locator("[data-dial], [data-number-popup]")).toHaveCount(0);
     await slideTo(sheet(page), 250);
     await expect(amount).toHaveText("250");
     await expect(sheet(page).getByRole("button", { name: /Add · 125 kcal/ })).toBeVisible();

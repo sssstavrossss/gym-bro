@@ -326,8 +326,8 @@ function deleteSet(exercise: DraftExercise, index: number) {
 /** A set ticked or unticked from its node; the set to do has its own ✓ beside its numbers too. */
 const setDone = (exercise: DraftExercise, index: number) => !!exercise.sets[index]?.doneAt;
 
-/** An exercise's rest on the wheel, or its superset's, with a chip back to the usual one: the plan's, else the group's. */
-function restWheel(exercise: DraftExercise, value: number) {
+/** An exercise's rest on the number keys, or its superset's, with a chip back to the usual one: the plan's, else the group's. */
+function restSpec(exercise: DraftExercise, value: number) {
   const run = groupOf(props.exercises, exercise.key);
   const usual = runUsual(props.exercises, exercise.key) ?? { rest: usualRest(exercise), exercise };
   const back = { label: `${usual.exercise.target?.restSeconds != null ? "Plan" : "Usual"} ${clock(usual.rest)}`, value: usual.rest };
@@ -338,7 +338,7 @@ function restWheel(exercise: DraftExercise, value: number) {
 const restOf = (exercise: DraftExercise) => runRest(props.exercises, exercise);
 /** An exercise's rest, from its menu or a rest still to come: the rest after each of its sets, or each round. */
 function editRest(exercise: DraftExercise, from: Element) {
-  openDial(restWheel(exercise, restOf(exercise)), from, (seconds) => setExerciseRest(exercise.key, seconds));
+  openDial(restSpec(exercise, restOf(exercise)), from, (seconds) => setExerciseRest(exercise.key, seconds));
 }
 /** The set that started the rest running, the last ticked off, and its exercise. */
 const restedAfter = computed(() => {
@@ -360,7 +360,7 @@ function editRunning(event: MouseEvent) {
     setRunningRest(seconds);
     if (exercise) setExerciseRest(exercise.key, seconds);
   };
-  const spec = exercise ? restWheel(exercise, restFor.value) : dialSpec("rest.isolation", { label: "Rest", value: restFor.value });
+  const spec = exercise ? restSpec(exercise, restFor.value) : dialSpec("rest.isolation", { label: "Rest", value: restFor.value });
   openDial(spec, event.currentTarget as Element, save);
 }
 
@@ -478,7 +478,7 @@ function setActs(exercise: DraftExercise, index: number): RowAct[] {
     });
     acts.push({ id: "failure", icon: "bolt", label: "Failure", about: "Taken to failure · RIR 0", off: set.type === "warmup" || set.rir === 0, run: () => setValue(exercise.key, index, "rir", 0) });
   }
-  acts.push({ id: "numbers", icon: "edit", label: "Numbers", about: props.live ? "Its numbers on the dock" : "Its numbers on the wheel", run: () => openNumbers(exercise, index) });
+  acts.push({ id: "numbers", icon: "edit", label: "Numbers", about: props.live ? "Its numbers on the dock" : "Its numbers on the keys", run: () => openNumbers(exercise, index) });
   const drops = dropsOf(exercise, index);
   acts.push(lastUnit(exercise, index)
     ? { id: "remove", icon: "trash", label: "Remove", about: `${drops ? "No set left after it" : "Its only set"}: the exercise goes, with Undo`, away: true, run: () => remove(exercise) }
@@ -511,7 +511,7 @@ function exerciseActs(exercise: DraftExercise): RowAct[] {
   acts.push({ id: "remove", icon: "trash", label: "Remove", about: "With Undo", away: true, run: () => remove(exercise) });
   return acts;
 }
-/** A set's numbers: on the dock in the live workout, else on the wheel, as a tap on them opens it. */
+/** A set's numbers: on the dock in the live workout, else on the number keys, as a tap on them opens them. */
 function openNumbers(exercise: DraftExercise, index: number) {
   if (props.live) {
     dockTo(exercise.key, index);

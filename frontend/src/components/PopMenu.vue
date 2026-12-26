@@ -19,7 +19,7 @@ export interface MenuItem {
   /** Last in its list, set apart by a line: Remove, Delete. */
   apart?: boolean;
   disabled?: boolean;
-  /** Gets the menu's anchor, for a number wheel that opens from it once the menu has closed. */
+  /** Gets the menu's anchor, for a picker that opens from it once the menu has closed. */
   run: (anchor: Element) => void;
 }
 export interface MenuSection {

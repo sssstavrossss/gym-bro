@@ -265,7 +265,7 @@ export function useFoodAmount(options: FoodAmountOptions) {
     formError.value = "";
   }
 
-  /** For the number wheel as it turns: what an amount in the shown unit adds. "248 kcal · 31 g protein", "= 113 g" in ounces. */
+  /** For the number keys (or the wheel) as the number changes: what an amount in the shown unit adds. "248 kcal · 31 g protein", "= 113 g" in ounces. */
   function liveLine(shown: number): string {
     const amount = fromShown(shown, unit.value, setting.value);
     const scaled = entry.value ? scaleStored(entry.value, amount, unit.value) : food.value ? macrosForFood(food.value, amount, unit.value) : null;

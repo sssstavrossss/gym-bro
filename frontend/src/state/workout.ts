@@ -1140,7 +1140,7 @@ export function setExerciseRest(key: string, seconds: number): void {
   save();
 }
 
-/** The rest running set to another length on the number wheel: it ends that long after it started. */
+/** The rest running set to another length on the number keys: it ends that long after it started. */
 export function setRunningRest(seconds: number, now = new Date()): void {
   const active = workout.active;
   if (!active?.restEndsAt) return;

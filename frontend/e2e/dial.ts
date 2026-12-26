@@ -1,8 +1,13 @@
 import { expect, type Locator, type Page } from "@playwright/test";
 
-// The number wheel (README, *Picking a number*), as a test drives it: tap the number, type it, Enter. A live
-// workout's set is on the set dock instead (README, *Logging a workout*): its strip for the number, typed the same way.
+// A number picked over the screen (README, *Picking a number*), as a test drives it: tap the number, type it, Enter, on
+// the number keys or, in a tab that has it back (`beforeKeys`), the number wheel. A live workout's set is on the set dock instead (README, *Logging a workout*): its strip for the number, typed the same way.
 // Not a spec: the specs that log sets import it.
+
+/** The number wheel back in place of the keys, in this page's tab (lib/pickers.ts keeps both). Before `goto`. */
+export async function beforeKeys(page: Page): Promise<void> {
+  await page.addInitScript(() => sessionStorage.setItem("gymbro-pickers", "before"));
+}
 
 /** Picks `value` for the button `target` (a set's kg, reps, time…), typed as a keyboard would: "62.5", or "130" for 1:30. */
 export async function pick(page: Page, target: Locator, value: number | string): Promise<void> {
@@ -14,9 +19,16 @@ export async function pick(page: Page, target: Locator, value: number | string):
     return;
   }
   await target.click();
-  const dial = page.locator("[data-dial]");
-  await expect(dial.locator("[data-dial-track]")).toBeFocused();
   const typed = String(value);
+  const keys = page.locator("[data-number-popup]");
+  const dial = page.locator("[data-dial]");
+  await expect(keys.locator("[data-cell-num]:focus").or(dial.locator("[data-dial-track]:focus"))).toHaveCount(1);
+  if (await keys.count()) {
+    await page.keyboard.type(typed);
+    await page.keyboard.press("Enter");
+    await expect(keys).toHaveCount(0);
+    return;
+  }
   await page.keyboard.type(typed);
   // The wheel has moved to it: a clock's digits (1:30 for "130"), else the same number (70.0 for "70").
   const digits = typed.replace(/\D/g, "").replace(/^0+(?=\d)/, "");
@@ -59,13 +71,13 @@ export function setRow(scope: Page | Locator, exerciseId: string, index: number)
   return scope.locator(`[data-set="${index}"][data-exercise="${exerciseId}"]`);
 }
 
-/** A form's number (`NumberField`, README *Picking a number*), by its label: typed with a keyboard, picked on the wheel on a touch screen. */
+/** A form's number (`NumberField`, README *Picking a number*), by its label: typed with a keyboard, picked on the keys on a touch screen. */
 export function numberField(page: Page, label: string): Locator {
   const escaped = label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   return page.getByRole("textbox", { name: label, exact: true }).or(page.getByRole("button", { name: new RegExp(`^${escaped}, `) }));
 }
 
-/** Enters `value` in the form's number `label`, the way the device would: fill the field, or pick it on the wheel. */
+/** Enters `value` in the form's number `label`, the way the device would: fill the field, or pick it on the keys. */
 export async function enterNumber(page: Page, label: string, value: number | string): Promise<void> {
   const target = numberField(page, label);
   await expect(target).toBeVisible();

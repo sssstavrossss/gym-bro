@@ -87,7 +87,7 @@ test("a label photo fills New food for checking, with saturated fat, sugars, fib
   await expect(sheet(page).getByRole("textbox", { name: /Brand/ })).toHaveValue("Northbar");
   await expect(sheet(page).getByRole("radio", { name: "Per 100 g" })).toBeChecked();
   await expect(sheet(page).getByRole("textbox", { name: /Serving name/ })).toHaveValue("slice");
-  // On a phone the numbers are buttons that open the number wheel.
+  // On a phone the numbers are buttons that open the number keys.
   await expect(sheet(page).getByRole("button", { name: /^Serving size/ })).toHaveText("13");
   await expect(sheet(page).getByRole("button", { name: /^Calories/ })).toHaveText("370");
   await expect(sheet(page).getByRole("button", { name: /^Fat/ })).toHaveText("6.5");

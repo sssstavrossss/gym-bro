@@ -241,9 +241,9 @@ const fields = [
   ["carbs", "Carbs", "g"],
 ] as const;
 const macroText = { kcal, protein, fat, carbs };
-/** On the wheel, a value per 100 g tops out at 1,200 kcal or 100 g; per serving at 10,000 kcal or 1,000 g. */
+/** On the number keys, a value per 100 g tops out at 1,200 kcal or 100 g; per serving at 10,000 kcal or 1,000 g. */
 const per = computed(() => (basis.value === "100g" ? "per 100 g" : "per serving"));
-/** The extras' names on the wheel's ‹ › when it steps through the nutrients, short enough for the chip. */
+/** The extras' names on the number keys' row of nutrients, short enough for a cell. */
 const EXTRA_SHORT: Record<string, string> = { saturatedFat: "Sat. fat", sugars: "Sugars", fiber: "Fibre", salt: "Salt" };
 const kcalMax = computed(() => (basis.value === "100g" ? 1200 : 10000));
 const gramsMax = computed(() => (basis.value === "100g" ? 100 : 1000));

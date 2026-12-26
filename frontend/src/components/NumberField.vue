@@ -1,7 +1,7 @@
 <script lang="ts">
 import type { DialField } from "../ui";
 
-/** A form's number that can join a row on the wheel: where it is on the page, and its wheel. */
+/** A form's number that can join a row on the number keys: where it is on the page, and what the keys need of it. */
 interface Member { el: () => HTMLElement | null; field: () => DialField }
 /** The numbers on show, by the row (`group`) each is in. */
 const rows = new Map<string, Set<Member>>();
@@ -16,25 +16,26 @@ import { openDialRow } from "../ui";
 
 /**
  * A number in a form (Profile, Setup, the food editor). With a mouse or trackpad it is a text field; on a touch screen it
- * is a button that opens the number wheel (README, *Picking a number*), so the phone's own number pad never comes up.
- * The class the form gives it lands on either one. `commit` comes when a value is done: the field's blur, or the wheel's ✓.
+ * is a button that opens the number keys (README, *Picking a number*), so the phone's own number pad never comes up.
+ * The class the form gives it lands on either one. `commit` comes when a value is done: the field's blur, or Done on the
+ * keys.
  *
- * Numbers that go together share a `group`, which is the wheel's title for them ("About you"): a tap on one opens the
- * wheel on it with the others on show a ‹ › or a swipe away, in the order they sit on the page, each called by its
- * `short` name ("Height 180"). ✓ keeps each one changed or looked at, each with its own `commit`.
+ * Numbers that go together share a `group`, which is the keys' title for them ("About you"): a tap on one opens the
+ * keys on it with the others on show a tap or Next away, in the order they sit on the page, each called by its `short`
+ * name ("Height 180"). Done keeps each one that changed, each with its own `commit`.
  */
 const props = withDefaults(
   defineProps<{
     modelValue: string;
-    /** The wheel's preset. */
+    /** Its preset in lib/dial.ts. */
     dial: DialId;
-    /** What the wheel and a screen reader call it: "Birth year", "Height in centimetres". */
+    /** What the picker and a screen reader call it: "Birth year", "Height in centimetres". */
     label: string;
     placeholder?: string;
     hint?: string;
     min?: number;
     max?: number;
-    /** The wheel's unit word, when it isn't the preset's. */
+    /** Its unit word, when it isn't the preset's. */
     unit?: string;
     live?: (value: number) => string;
     /** How a picked number goes into the form, when not as it reads ("2.0" for protein). */
@@ -43,9 +44,9 @@ const props = withDefaults(
     maxlength?: number;
     autofocus?: boolean;
     invalid?: boolean;
-    /** The row on the wheel it joins, and that row's title: "About you". */
+    /** The row it joins, and that row's title: "About you". */
     group?: string;
-    /** Its name on the ‹ › beside it in the row: "Height". */
+    /** Its name in the row: "Height". */
     short?: string;
   }>(),
   { group: undefined, short: undefined, placeholder: "", hint: undefined, min: undefined, max: undefined, unit: undefined, live: undefined, format: undefined, inputmode: "decimal", maxlength: undefined, autofocus: false, invalid: false },

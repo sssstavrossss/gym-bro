@@ -24,7 +24,7 @@ export const RACE_TYPES: { id: RaceType; label: string }[] = [
   { id: "other", label: "Other" },
 ];
 
-/** Where Your time's wheel starts, by type: a middling time for it, in seconds. */
+/** Where Your time starts, by type: a middling time for it, in seconds. */
 export const RACE_START: Record<RaceType, number> = { "5k": 25 * 60, "10k": 55 * 60, half: 2 * 3600, marathon: 4 * 3600 + 15 * 60, hyrox: 90 * 60, other: 60 * 60 };
 
 export const raceType = (mode: string | null | undefined): RaceType => RACE_TYPES.find((item) => item.id === mode)?.id ?? "other";

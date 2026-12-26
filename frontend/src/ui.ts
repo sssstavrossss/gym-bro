@@ -5,6 +5,7 @@ import { primeAmount, primeKeyboard, rememberOpener } from "./lib/focusField";
 import { keyboardEntry } from "./lib/viewport";
 import type { PageCard } from "./lib/cardPages";
 import type { DialSpec } from "./lib/dial";
+import { overPicker } from "./lib/pickers";
 import type { ExerciseArea } from "./lib/exercises";
 import type { FoodPage } from "./lib/foodPages";
 import type { PlanKindId, ScratchKind, Split } from "./lib/plan";
@@ -25,10 +26,11 @@ export type SettingsView = "main" | "home" | "country" | "reset";
 export const ui = reactive({
   sheet: null as SheetName | null,
   /**
-   * The number wheel (NumberDial), open over whatever is on screen, and where it springs out of: a row of numbers
-   * (`fields`, one for most screens) on the one at `at`, under `title`.
+   * The picker open over whatever is on screen: the number keys (NumberPopup) or the number wheel (NumberDial), as
+   * lib/pickers.ts has it for the number tapped. It holds a row of numbers (`fields`, one for most screens), on the one
+   * at `at`, under `title`; `origin` is where the wheel springs out of.
    */
-  dial: null as null | { title: string; fields: DialField[]; at: number; origin: { x: number; y: number } | null },
+  dial: null as null | { picker: "keys" | "wheel"; title: string; fields: DialField[]; at: number; origin: { x: number; y: number } | null },
   foodTab: "search" as FoodTab,
   /** The Add food page the Search tab opens on (the fan's Recipes, My foods and Groups open on theirs). */
   foodPage: "recent" as FoodPage,
@@ -587,14 +589,14 @@ export function openRecalculate(): void {
 }
 
 export function openWeight(): void {
-  // No primeKeyboard: the weight field never takes focus on open, and a phone picks on the number wheel.
+  // No primeKeyboard: the weight field never takes focus on open, and a phone picks on its own picker.
   // Priming would leave the hidden text proxy focused and raise the letter keyboard over the sheet.
   rememberOpener();
   ui.editEntryId = null;
   ui.sheet = "weight";
 }
 
-/** Goal weight is picked on the number wheel on a phone, like the weight sheet, so nothing primes the keyboard. */
+/** Goal weight is picked on the number keys on a phone, so nothing primes the keyboard. */
 export function openGoalWeight(): void {
   rememberOpener();
   ui.sheet = "goal-weight";
@@ -677,7 +679,7 @@ export function openAdd(): void {
 
 export function openFood(tab: FoodTab = "search", date?: string, page: FoodPage = "recent"): void {
   // Search opens on its lists with the keyboard down. Describe opens on its words, so it primes the iOS keyboard; so
-  // does Quick Add, but only where its numbers are typed (on a phone they are picked on the wheel).
+  // does Quick Add, but only where its numbers are typed (on a phone they are picked on the number keys).
   if (tab === "describe" || (tab === "quick" && keyboardEntry.value)) primeKeyboard();
   const today = todayInZone(deviceTimeZone());
   ui.editEntryId = null;
@@ -859,7 +861,7 @@ export function openEdit(id: string, date?: string): void {
   ui.sheet = "food";
 }
 
-/** One number in a row on the wheel: its short name for the ‹ › buttons ("Reps"), its wheel, and where it's kept. */
+/** One number in a row on the picker: its short name in the row ("Reps"), what it is, and where it's kept. */
 export interface DialField {
   name: string;
   spec: DialSpec;
@@ -867,21 +869,21 @@ export interface DialField {
 }
 
 /**
- * Opens the number wheel over the screen for one number (lib/dial.ts `dialSpec`). It springs out of `from`, the
- * number tapped. ✓ calls `save` with the number and the step it was picked on; × and the scrim close it.
+ * Opens the number keys (or the wheel, `ui.dial`) over the screen for one number (lib/dial.ts `dialSpec`). `from` is the
+ * number tapped. Done calls `save` with the number and the step it was picked on; × closes it.
  */
 export function openDial(spec: DialSpec, from: Element | null, save: (value: number, step: number) => void): void {
   openDialRow(spec.label, [{ name: spec.unit, spec, save }], 0, from);
 }
 
 /**
- * Opens the wheel on a row of numbers that go together (a set's kg, reps and RIR), on `fields[at]`, under `title`
- * ("Leg Press · Set 3"). ‹ and › by the ✓, a swipe off the ring, or Tab move to the number before or after, round
- * from the last to the first. ✓ keeps every number that changed, each with its own `save`; × and the scrim keep none.
+ * Opens the picker on a row of numbers that go together (Quick add's four), on `fields[at]`, under `title`. On the keys
+ * a tap, Next or Tab moves along the row; on the wheel ‹ and › by the ✓, a swipe off the ring, or Tab. Done (the
+ * wheel's ✓) keeps every number that changed, each with its own `save`; × keeps none.
  */
 export function openDialRow(title: string, fields: DialField[], at: number, from: Element | null): void {
   const box = from?.getBoundingClientRect();
-  ui.dial = { title, fields, at, origin: box ? { x: box.left + box.width / 2, y: box.top + box.height / 2 } : null };
+  ui.dial = { picker: overPicker(fields[at].spec.id), title, fields, at, origin: box ? { x: box.left + box.width / 2, y: box.top + box.height / 2 } : null };
 }
 
 export function closeDial(): void {

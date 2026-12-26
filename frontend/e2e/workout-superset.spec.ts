@@ -139,13 +139,11 @@ test("a superset has one rest after each round, the longest of its exercises', a
   await expect((await exerciseMenu(page, curlId)).locator('[data-menu-item="rest"]')).toHaveAccessibleName("Rest between rounds · 3:00");
   await closeMenu(page);
 
-  // The wheel is the superset's, its chip the longest usual rest. 2:00 is the round's rest from then on.
+  // The rest picked is the superset's, its chip the longest usual rest. 2:00 is the round's rest from then on.
   await toCome.first().click();
-  const dial = page.getByRole("dialog", { name: "Rest · Superset" });
-  await expect(dial.locator("[data-dial-back]")).toHaveText("Usual 3:00");
-  await expect(dial.locator("[data-dial-track]")).toBeFocused();
-  await page.keyboard.type("200");
-  await dial.locator("[data-dial-keep]").click();
+  const keys = page.getByRole("dialog", { name: "Rest · Superset" });
+  await expect(keys.locator("[data-tray-tip]")).toHaveText("Usual 3:00");
+  for (const key of ["2", "00", "next"]) await keys.locator(`[data-key="${key}"]`).click();
   await expect(toCome.first()).toHaveText("2:00");
   await setRow(workout, benchId, 0).getByRole("button", { name: "Set 1 done" }).click();
   await setRow(workout, curlId, 0).getByRole("button", { name: "Set 1 done" }).click();

@@ -132,7 +132,7 @@ test("an egg goes on a gram tape with its sizes as fast buttons, and a tap on th
   // The box's empty middle opens nothing now: the tape is the way to change it.
   const at = (await box.boundingBox())!;
   await page.touchscreen.tap(at.x + at.width * 0.6, at.y + at.height / 2);
-  await expect(page.locator("[data-dial]")).toHaveCount(0);
+  await expect(page.locator("[data-dial], [data-number-popup]")).toHaveCount(0);
   await expect(page.getByRole("menu")).toHaveCount(0);
 
   await fast.getByRole("button", { name: "2 stk 112 g" }).click();
