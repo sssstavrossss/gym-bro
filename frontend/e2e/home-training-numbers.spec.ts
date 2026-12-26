@@ -194,9 +194,10 @@ test("A light week doesn't dip the Strength line, and holding one of its days sa
   const readout = strength.locator("[data-progress-readout]");
   await touch("touchstart", 0.5);
   await expect(readout).toBeVisible();
-  // The finger goes over every day, so each one's words are seen.
+  // The finger goes back over every day of the last weeks, so each one's words are seen, the newest first. Two weeks
+  // ago is further left the later in the week it is today.
   const said = new Set<string>();
-  for (let share = 0.6; share <= 1; share += 0.01) {
+  for (let share = 1; share >= 0.4; share -= 0.01) {
     await touch("touchmove", share);
     said.add((await readout.textContent())!.trim());
   }
