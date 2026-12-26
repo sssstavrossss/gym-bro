@@ -1,6 +1,7 @@
 import type { ResetSummary } from "./lib/reset";
 import { accessToken } from "./auth/session";
 import type { CatalogFood, OwnServing } from "./lib/foodAmount";
+import type { FoodPicker } from "./lib/foodKeypad";
 import type { LabelFill } from "./lib/customFood";
 import type { ImportSource, RecipeImportResult } from "./lib/recipeImport";
 import { kg as formatKg } from "./lib/format";
@@ -277,6 +278,8 @@ export interface FoodSearchResponse {
 export interface RecentFood extends FoodSearchRow {
   amount: number;
   unit: string;
+  /** Its other logged amounts, newest first. An answer kept from an older version has none. */
+  earlier?: { amount: number; unit: string }[];
 }
 
 export interface RecentFoodsResponse {
@@ -572,7 +575,7 @@ export interface SettingsBody {
   /** "Use my usual weights" (true) or "Ease in again" (false) after a break. */
   easeOff?: boolean;
   setPicker?: "pad" | "strips";
-  foodPicker?: "keypad" | "tape";
+  foodPicker?: FoodPicker;
 }
 
 export interface SettingsResponse {

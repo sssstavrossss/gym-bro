@@ -2,9 +2,16 @@
 // code; what opens where is a value here, so going back, or trying another, is a change to this file only.
 
 import type { DialId } from "./dial";
+import type { FoodPicker } from "./foodKeypad";
 
 /** A kind of number: the first word of its preset's id in lib/dial.ts ("body.height.cm" is a body number). */
 export type NumberKind = DialId extends infer Id ? (Id extends `${infer Kind}.${string}` ? Kind : never) : never;
+
+/** A place that has more than one picker: the ones it offers and the one it starts on. Its switch shows only with two or more. */
+export interface Choice<Picker extends string> {
+  offer: readonly Picker[];
+  start: Picker;
+}
 
 export interface Pickers {
   /**
@@ -12,6 +19,14 @@ export interface Pickers {
    * the number wheel (NumberDial.vue).
    */
   over: Record<NumberKind, "keys" | "wheel">;
+  /** A food's amount, on its own screen: "keys" is the number keys with ×2 ½ + −, "keypad" the plain keypad, "tape" the gram tape. */
+  food: Choice<FoodPicker>;
+  /** The weigh-in, in its sheet: the number keys, or the wheel set into it (InlineDial.vue). */
+  weighIn: "keys" | "wheel";
+  /** The goal weight's sheet: its own keys, or a tap on the number opens what `over` says. */
+  goal: "keys" | "over";
+  /** Quick add: one run on the keys under its numbers, or a tap on a number opens what `over` says. */
+  quick: "keys" | "over";
   /** The side the keys' + − and Next column is on: "left" mirrors it for a left thumb. */
   hand: "right" | "left";
 }
@@ -20,6 +35,10 @@ export const PICKERS: Pickers = {
   over: {
     body: "keys", profile: "keys", label: "keys", food: "keys", recipe: "keys", quick: "keys", water: "keys", set: "keys", session: "keys", rest: "keys",
   },
+  food: { offer: ["keys"], start: "keys" },
+  weighIn: "keys",
+  goal: "keys",
+  quick: "keys",
   hand: "right",
 };
 
@@ -28,6 +47,10 @@ export const BEFORE_KEYS: Pickers = {
   over: {
     body: "wheel", profile: "wheel", label: "wheel", food: "wheel", recipe: "wheel", quick: "wheel", water: "wheel", set: "wheel", session: "wheel", rest: "wheel",
   },
+  food: { offer: ["keypad", "tape"], start: "keypad" },
+  weighIn: "wheel",
+  goal: "over",
+  quick: "over",
   hand: "right",
 };
 
@@ -39,6 +62,11 @@ export function pickers(): Pickers {
     if (sessionStorage.getItem(OVERRIDE_KEY) === "before") return BEFORE_KEYS;
   } catch { /* no storage: the app's own */ }
   return PICKERS;
+}
+
+/** The picker in use where there is a choice: the one this person saved, while it is offered. */
+export function pickedFrom<Picker extends string>(choice: Choice<Picker>, saved: string | null | undefined): Picker {
+  return choice.offer.find((picker) => picker === saved) ?? choice.start;
 }
 
 export function overPicker(id: DialId): "keys" | "wheel" {

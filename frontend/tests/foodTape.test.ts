@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { FOOD_TAPE, fastAmounts, sizesFirst, snapTo, tapeMarks, tapeScale, typicalGrams, type TapeSize } from "../src/lib/foodTape";
+import { FOOD_KEYS, FOOD_TAPE, fastAmounts, keyAmounts, sizesFirst, snapTo, tapeMarks, tapeScale, typicalGrams, type TapeSize } from "../src/lib/foodTape";
 import type { UnitChoice } from "../src/lib/foodAmount";
 
 const size = (unit: string, word: string, each: number): TapeSize => ({ unit, name: () => word, each });
@@ -103,5 +103,28 @@ describe("fast buttons", () => {
 
   it("count one and two servings for a food with no weight", () => {
     expect(fastAmounts({ sizes: [], last: null, helping: 1, tick: 0.5, unitWord: "serving", counting: true }).map((item) => item.label)).toEqual(["1 serving", "2 serving"]);
+  });
+});
+
+describe("the buttons over the number keys", () => {
+  const egg = { unit: "piece", name: (n: number) => (n === 1 ? "stk" : "stk"), each: 56 };
+  const was = (...values: number[]) => values.map((value) => ({ value, label: `${value} g` }));
+
+  it("are last time and one of the food's size, then what it was logged at before", () => {
+    const fast = fastAmounts({ sizes: [egg], last: { value: 112, label: "2 stk" }, helping: 56, tick: 2, unitWord: "g", counting: false });
+    expect(keyAmounts(fast, was(168, 90)).map((item) => item.label)).toEqual(["2 stk", "1 stk", "168 g", "90 g"]);
+  });
+
+  it("leave out the shares of a helping, which ×2 and ½ do", () => {
+    const fast = fastAmounts({ sizes: [], last: { value: 170, label: "170 g" }, helping: 150, tick: 10, unitWord: "g", counting: false });
+    expect(keyAmounts(fast, was(200)).map((item) => item.label)).toEqual(["170 g", "200 g"]);
+    expect(keyAmounts(fastAmounts({ sizes: [], last: null, helping: 150, tick: 10, unitWord: "g", counting: false }), [])).toEqual([]);
+  });
+
+  it("offer an amount once, and only so many of the earlier ones", () => {
+    const fast = fastAmounts({ sizes: [egg], last: { value: 112, label: "2 stk" }, helping: 56, tick: 2, unitWord: "g", counting: false });
+    const items = keyAmounts(fast, was(112, 56, 200, 200, 210, 220, 230));
+    expect(items.map((item) => item.value)).toEqual([112, 56, 200, 210, 220]);
+    expect(items).toHaveLength(FOOD_KEYS.fast + FOOD_KEYS.earlier);
   });
 });

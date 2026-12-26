@@ -2,7 +2,7 @@ import { reactive } from "vue";
 import { describe, expect, it } from "vitest";
 import { DIAL_PRESETS, dialSpec, type DialId } from "../src/lib/dial";
 import { keyNumber, type KeyNumber } from "../src/lib/numberKeys";
-import { overPicker, PICKERS, BEFORE_KEYS } from "../src/lib/pickers";
+import { BEFORE_KEYS, overPicker, pickedFrom, PICKERS } from "../src/lib/pickers";
 import { useNumberTray } from "../src/lib/useNumberTray";
 
 type Ask = [id: DialId, value: number | null, more?: { start?: number; min?: number; max?: number }];
@@ -221,5 +221,12 @@ describe("which picker opens", () => {
   it("is the keys for every number the app has, and every one of them can go back to the wheel", () => {
     for (const id of Object.keys(DIAL_PRESETS) as DialId[]) expect(overPicker(id)).toBe("keys");
     expect(Object.keys(BEFORE_KEYS.over)).toEqual(Object.keys(PICKERS.over));
+  });
+
+  it("is the one a person saved where there is a choice, while it is offered", () => {
+    const choice = { offer: ["keypad", "tape"], start: "keypad" } as const;
+    expect(pickedFrom(choice, "tape")).toBe("tape");
+    expect(pickedFrom(choice, null)).toBe("keypad");
+    expect(pickedFrom(PICKERS.food, "tape")).toBe("keys");
   });
 });

@@ -70,13 +70,17 @@ export function useNumberTray(row: { nums: () => KeyNumber[]; put: (key: string,
     else return point;
     return true;
   }
+  /** For numbers that stay on a screen: what a keyboard does while one of them has the focus. */
+  function onKeydown(event: KeyboardEvent) {
+    if (!event.metaKey && !event.ctrlKey && !event.altKey && hardwareKey(event.key)) event.preventDefault();
+  }
 
   return reactive({
     at, nums, active,
     corner: computed(() => cornerKey(active.value)),
     stepText: computed(() => stepKeyText(active.value)),
     last: computed(() => at.value === nums.value.length - 1),
-    text, select, press, put, step, settle, hardwareKey,
+    text, select, press, put, step, settle, hardwareKey, onKeydown,
     /** Along the row, round from the last to the first. */
     go: (by: 1 | -1) => select(alongRow(at.value, by, nums.value.length)),
   });

@@ -1,18 +1,20 @@
 import { computed, ref } from "vue";
 import { putSettings } from "../api";
-import { foodPickerOf, type FoodPicker } from "../lib/foodKeypad";
+import { FOOD_PICKERS, type FoodPicker } from "../lib/foodKeypad";
+import { pickedFrom, pickers } from "../lib/pickers";
 import { profile } from "./profile";
 
-// How a food's amount is picked on a touch screen (README, *The amount screen*): the keypad or the tape, kept on the
-// account so every phone opens the same one. Never switched, it's the keypad. A switch shows at once; one the server
-// hasn't taken yet (offline) is kept on this device and sent with the next switch or when the app next starts.
+// How a food's amount is picked on a touch screen (README, *The amount screen*). Where the app offers more than one
+// picker, the choice is kept on the account so every phone opens the same one; never switched, or no longer offered, it
+// is the one lib/pickers.ts starts on. A switch shows at once; one the server hasn't taken yet (offline) is kept on this
+// device and sent with the next switch or when the app next starts.
 
 const PENDING = "gymbro-food-picker-pending";
 
 function readPending(): FoodPicker | null {
   try {
     const raw = localStorage.getItem(PENDING);
-    return raw === "keypad" || raw === "tape" ? raw : null;
+    return FOOD_PICKERS.find((picker) => picker === raw) ?? null;
   } catch {
     return null;
   }
@@ -28,8 +30,8 @@ function writePending(value: FoodPicker | null): void {
 
 const pending = ref<FoodPicker | null>(readPending());
 
-/** The picker in use: a switch not sent yet, else the account's, else the keypad. */
-export const foodPicker = computed<FoodPicker>(() => pending.value ?? foodPickerOf(profile.saved?.foodPicker));
+/** The picker in use: a switch not sent yet, else the account's, else the one it starts on. */
+export const foodPicker = computed<FoodPicker>(() => pickedFrom(pickers().food, pending.value ?? profile.saved?.foodPicker));
 
 /** Switches the picker for this person, everywhere. */
 export async function chooseFoodPicker(value: FoodPicker): Promise<void> {
