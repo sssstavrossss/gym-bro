@@ -16,9 +16,9 @@ import { closeExercise, ui, type ExerciseView } from "../ui";
 // One exercise's page: Numbers | How to, switched at the bottom (README → Exercise library → Numbers). Numbers is the
 // chart card and records (ExerciseNumbers.vue). How to is its key points, its muscles, then videos low for the thumb
 // (README → Exercise library → How-to videos), then the steps in a fold. What the list already knows shows at once;
-// the steps and videos load from the API. Without videos the photos take their place. From a workout or the library
-// it opens over that sheet, which stays open under it. Full height, so switching views doesn't move the sheet.
-const under = (sheet: string | null) => sheet === "workout" || sheet === "exercises";
+// the steps and videos load from the API. Without videos the photos take their place. From a workout, the library or
+// the month recap it opens over that sheet, which stays open under it. Full height, so switching views doesn't move the sheet.
+const under = (sheet: string | null) => sheet === "workout" || sheet === "exercises" || sheet === "recap";
 const open = computed(() => (ui.sheet === "exercise" || (ui.exerciseOver && under(ui.sheet))) && ui.exercise != null);
 watch(() => ui.sheet, (sheet) => { if (!under(sheet)) ui.exerciseOver = false; });
 const item = computed(() => exercises.items.find((entry) => entry.id === ui.exercise) ?? null);

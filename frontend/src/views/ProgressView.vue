@@ -2,12 +2,14 @@
 import { computed, nextTick, onMounted, ref, watch } from "vue";
 import Icon from "../components/Icon.vue";
 import OfflineLine from "../components/OfflineLine.vue";
+import RecapRow from "../components/RecapRow.vue";
 import Segmented from "../components/Segmented.vue";
 import StrengthProgress from "../components/StrengthProgress.vue";
 import { ApiError, getProgress, ServerUnreachable, type ProgressDay, type ProgressResponse } from "../api";
 import { dayMonth, spanLabel } from "../lib/dates";
 import { formatDecimal, int } from "../lib/format";
 import { kgTo } from "../lib/units";
+import { progressView as view, type ProgressView } from "../state/progressView";
 import { weightUnit, wtSigned, wtUnit } from "../state/units";
 import { screenLayoutFromFlags } from "../lib/layout";
 import { fewMarks, intakeBars, intakeMax, scaleTicks, targetLine, valueY, weightTrend } from "../lib/progressChart";
@@ -22,29 +24,11 @@ const ranges = [
 ];
 const range = ref("30d");
 
-// Body (weight and food) or Strength (workouts), remembered on this device.
-type ProgressView = "body" | "strength";
-const VIEW_KEY = "gymbro-progress-view";
 const views: { value: ProgressView; label: string }[] = [
   { value: "body", label: "Body" },
   { value: "strength", label: "Strength" },
 ];
-function savedView(): ProgressView {
-  try {
-    return localStorage.getItem(VIEW_KEY) === "strength" ? "strength" : "body";
-  } catch {
-    return "body";
-  }
-}
-const view = ref<ProgressView>(savedView());
-watch(view, (value) => {
-  try {
-    localStorage.setItem(VIEW_KEY, value);
-  } catch {
-    // Private mode: the choice lasts this visit.
-  }
-  if (value === "body") void load();
-});
+watch(view, (value) => { if (value === "body") void load(); });
 const strengthPeriod = ref("");
 const data = ref<ProgressResponse | null>(null);
 const loading = ref(true);
@@ -189,6 +173,7 @@ function weighInOn(date: string): string {
       <Segmented v-model="range" label="Range" :options="ranges" @mousedown.prevent />
     </div>
 
+    <RecapRow />
     <StrengthProgress v-if="view === 'strength'" :range="range" @period="strengthPeriod = $event" />
     <template v-else>
     <p v-if="loading && !data" class="t-body c2" role="status">Loading…</p>

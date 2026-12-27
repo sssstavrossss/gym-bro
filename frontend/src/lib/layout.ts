@@ -66,7 +66,7 @@ export function screenLayoutFromFlags(flags: LayoutFlags): ScreenLayout {
 /** Shown in the desktop sidebar. The same keys work on every width. */
 export const shortcutHint = "N or / add food · Q quick add · W weight · Esc close";
 
-export type SheetName = "weight" | "goal-weight" | "accuracy" | "chooser" | "food" | "copy" | "group" | "recipe" | "recalculate" | "settings" | "notifications" | "nutrient" | "card-pages" | "fan-pages" | "offline" | "exercise" | "exercises" | "workout" | "plan" | "plan-workout" | "plan-view" | "past-plans" | "training" | "plans" | "plan-import" | "import" | "session-log" | "plan-add" | "plan-scratch" | "block-review" | "life" | "fix" | "stuck" | "cut";
+export type SheetName = "weight" | "goal-weight" | "accuracy" | "chooser" | "food" | "copy" | "group" | "recipe" | "recalculate" | "settings" | "notifications" | "nutrient" | "card-pages" | "fan-pages" | "offline" | "exercise" | "exercises" | "workout" | "plan" | "plan-workout" | "plan-view" | "past-plans" | "training" | "plans" | "plan-import" | "import" | "session-log" | "plan-add" | "plan-scratch" | "block-review" | "life" | "fix" | "stuck" | "cut" | "recap";
 
 export interface ShortcutContext {
   key: string;
@@ -86,7 +86,7 @@ export interface ShortcutContext {
   importOver?: boolean;
   /** Life happens' Race is open over an import's check page. Esc closes it first, back to the check page. */
   lifeOver?: boolean;
-  /** An exercise's how-to is open over the workout or the library. Esc closes it first, back to that sheet. */
+  /** An exercise's how-to is open over the workout, the library or the month recap. Esc closes it first, back to that sheet. */
   exerciseOver?: boolean;
   /** A block's review is open over the exercise page. Esc closes it first, back to the page. */
   reviewOver?: boolean;

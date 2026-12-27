@@ -759,6 +759,59 @@ export async function getProgressWeek(to: string | null): Promise<ProgressRespon
   return jsonOrThrow(await request(`/api/progress?range=7d${to ? `&to=${to}` : ""}`));
 }
 
+/** A day of a recap's month. `trendKg` ends with the last day the weight is known; `measured` is solid, else dashed. */
+export interface RecapDay {
+  date: string;
+  trendKg: number | null;
+  measured: boolean;
+  kcal: number | null;
+  protein: number | null;
+  targetKcal: number | null;
+  targetProtein: number | null;
+  workouts: number;
+}
+
+/** A month in the recap's table. Calories and protein are null with too few logged days. */
+export interface RecapMonth {
+  /** YYYY-MM. */
+  month: string;
+  foodDays: number;
+  kcal: number | null;
+  protein: number | null;
+  targetKcal: number | null;
+  targetProtein: number | null;
+  weighIns: number;
+  /** The trend at the month's end, or on its last weigh-in when that's too far from it. */
+  weight: { kg: number; on: string } | null;
+  workouts: number;
+  sets: number;
+  records: number;
+  /** Days off training that lead the month, and its workouts on each side of them. */
+  break: { from: string; to: string; days: number; before: number; after: number } | null;
+}
+
+/** A finished month looked back on (`GET /api/recap`; README → Month recap). */
+export interface RecapResponse {
+  month: string;
+  from: string;
+  to: string;
+  days: RecapDay[];
+  /** The trend on the day before the month, where its weight line starts. */
+  trendBefore: number | null;
+  /** The last months, this one last. */
+  months: RecapMonth[];
+  weightChange: { kg: number; from: string; to: string; kgPerWeek: number; aimKgPerWeek: number | null } | null;
+  /** Cut to the month's days. */
+  phases: DietPhase[];
+  /** Every finished month with something logged, newest first. */
+  available: string[];
+}
+
+/** The last finished month without `month` (YYYY-MM). Kept for offline use, like Progress. */
+export async function getRecap(month: string | null = null): Promise<RecapResponse> {
+  return cachedJson(`/api/recap${month ? `?month=${month}` : ""}`);
+}
+
 /** Progress → Strength (`GET /api/workouts/strength`): done workouts and sets in the range, and each lift's estimated max by day. */
 export interface StrengthResponse {
   range: string;

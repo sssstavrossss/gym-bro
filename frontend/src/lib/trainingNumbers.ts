@@ -390,6 +390,36 @@ export interface TrainingNumbers {
     roundMinutes: number;
     minMinutes: number;
   };
+  /** The month recap (lib/monthRecap.ts; README → Month recap). The server's own settings are in the file beside these. */
+  recap: {
+    /** The months in the table, this one last. */
+    months: number;
+    /** Calories and protein need this many logged days. */
+    foodDays: number;
+    /** A month's weight is known at its end with a weigh-in at most this many days from it. */
+    weight: { nearDays: number };
+    /** Home offers the recap this many days, from the 1st. */
+    homeDays: number;
+    /** Strength needs this many workouts in the month. */
+    workouts: number;
+    /** A weight change under this is steady. */
+    steadyKg: number;
+    /** This share off the target still reads as on it. */
+    near: number;
+    /** The most lifts listed as moved. */
+    lifts: number;
+    /** The one thing worth a look next month. */
+    look: {
+      /** Fewer than this on a cut or a bulk. */
+      weighIns: number;
+      /** On a cut, weekends this many kcal over weekdays. */
+      weekendKcal: number;
+      /** Protein this many grams lower on rest days. */
+      restProtein: number;
+      /** Both compare two kinds of day, with at least this many logged of each. */
+      sideDays: number;
+    };
+  };
 }
 
 export const NUMBERS: TrainingNumbers = json as TrainingNumbers;
