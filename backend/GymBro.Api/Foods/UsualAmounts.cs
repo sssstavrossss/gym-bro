@@ -47,13 +47,13 @@ public sealed class UsualAmounts
         var model = UsualAmountModel.Learn(teachers);
 
         var tallies = FoodSources.All.ToDictionary(source => source.Id, source => new Tally(source.Name), StringComparer.Ordinal);
-        var changed = new List<(Guid Id, decimal? Amount)>();
+        var changed = new List<(Guid Id, DateTimeOffset Read, decimal? Amount)>();
         foreach (var food in foods)
         {
             var guess = NeedsOne(food) ? model.For(food) : null;
             if (food.UsualQuantity != guess?.Amount)
             {
-                changed.Add((food.Id, guess?.Amount));
+                changed.Add((food.Id, food.UpdatedAt, guess?.Amount));
             }
 
             if (food.RetiredAt is null && NeedsOne(food) && tallies.TryGetValue(food.Source, out var tally))
@@ -70,12 +70,14 @@ public sealed class UsualAmounts
 
         if (!dryRun)
         {
+            // A food edited since it was read got its amount from the edit.
             foreach (var batch in changed.Chunk(SaveBatch))
             {
                 var ids = batch.Select(row => row.Id).ToArray();
+                var read = batch.Select(row => row.Read).ToArray();
                 var amounts = batch.Select(row => row.Amount).ToArray();
                 await db.Database.ExecuteSqlAsync(
-                    $"UPDATE foods SET usual_quantity = filled.amount FROM unnest({ids}, {amounts}) AS filled(id, amount) WHERE foods.id = filled.id",
+                    $"UPDATE foods SET usual_quantity = filled.amount FROM unnest({ids}, {read}, {amounts}) AS filled(id, read_at, amount) WHERE foods.id = filled.id AND foods.updated_at = filled.read_at",
                     cancellationToken);
             }
         }
@@ -121,6 +123,7 @@ public sealed class UsualAmounts
         PieceQuantity = food.PieceQuantity,
         Portions = food.Portions,
         UsualQuantity = food.UsualQuantity,
+        UpdatedAt = food.UpdatedAt,
         RetiredAt = food.RetiredAt,
     });
 
