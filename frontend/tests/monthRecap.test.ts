@@ -6,6 +6,7 @@ import { foodCell, monthTitle, offeredOn, recapInfo, recapWords, shapeLabel, wei
 const MONTH = "2026-12";
 const FROM = `${MONTH}-01`;
 const TO = "2026-12-31";
+const TODAY = "2027-01-02";
 const dec = (day: number) => addDays(FROM, day - 1);
 
 const EMPTY: Omit<RecapMonth, "month"> = { foodDays: 0, kcal: null, protein: null, targetKcal: null, targetProtein: null, weighIns: 0, weight: null, workouts: 0, sets: 0, records: 0, break: null };
@@ -32,11 +33,11 @@ const CUT: DietPhase[] = [{ kind: "cut", from: FROM, to: TO }];
 const LIGHTER: Month = { now: weighed(78.4, TO), before: weighed(80, "2026-11-30"), change: {}, phases: CUT };
 
 /** One lift done every third day from October to the day before `until`, at an est. max that depends on the date. */
-function training(lifts: Record<string, (date: string) => number>, { from = "2026-10-01", until = "2027-01-20", off = (_: string) => false } = {}): TrainingNumbersResponse {
+function training(lifts: Record<string, (date: string) => number>, { from = "2026-10-01", until = "2027-01-20", off = (_: string): boolean => false, light = (_: string): boolean => false } = {}): TrainingNumbersResponse {
   const dates = range(from, addDays(until, -1)).filter((date, index) => index % 3 === 0 && !off(date));
   return {
     range: "all", from, to: until, earliest: from, plan: null, weeks: [], run: { kind: "free", weeks: 0, pauses: 0, thisWeekDone: 0, thisWeekNeeded: 0 },
-    lifts: Object.entries(lifts).map(([exerciseId, at]) => ({ exerciseId, bodyWeight: false, points: dates.map((date): LiftPoint => ({ date, value: at(date), likely: 2, kg: 80, reps: 8, rir: 2, bodyKg: null })) })),
+    lifts: Object.entries(lifts).map(([exerciseId, at]) => ({ exerciseId, bodyWeight: false, points: dates.map((date): LiftPoint => ({ date, value: at(date), likely: 2, kg: 80, reps: 8, rir: 2, bodyKg: null, ...(light(date) && { light: true }) })) })),
     names: { bench: "Bench press", squat: "Squat", row: "Row", curl: "Curl" }, bigThree: [], picks: [], sex: null, relative: [], vo2: [],
     muscles: Object.fromEntries(Object.keys(lifts).map((id) => [id, { main: ["chest"], helping: [] }])), phases: [],
   } as TrainingNumbersResponse;
@@ -47,7 +48,7 @@ const climbing = (date: string) => 100 + (8 * diffDays(date, FROM)) / 31;
 /** 100 kg up to the end of November, then `by` more over December. */
 const movesBy = (by: number) => (date: string) => (date < FROM ? 100 : 100 + (by * Math.min(31, range(FROM, date).length)) / 31);
 
-const words = (month: Month, numbers: TrainingNumbersResponse | null = null) => recapWords(december(month), numbers, "kg");
+const words = (month: Month, numbers: TrainingNumbersResponse | null = null) => recapWords(december(month), numbers, "kg", TODAY);
 const headline = (month: Month, numbers: TrainingNumbersResponse | null = null) => words(month, numbers).headline;
 const row = (month: Month, key: string, numbers: TrainingNumbersResponse | null = null) => words(month, numbers).rows.find((item) => item.key === key);
 
@@ -57,7 +58,7 @@ describe("the month in a sentence", () => {
     expect(headline(month, training({ bench: movesBy(8) }))).toMatch(/^1\.6 kg lighter, \d% stronger$/);
     expect(headline(month, training({ bench: movesBy(-8) }))).toMatch(/^1\.6 kg lighter and \d% weaker$/);
     expect(headline(month, training({ bench: flat }))).toBe("1.6 kg lighter, strength held");
-    expect(headline({ ...month, change: { kg: 1.2 } }, training({ bench: movesBy(8) }))).toMatch(/^1\.2 kg heavier and \d% stronger$/);
+    expect(headline({ ...month, before: weighed(77.2, "2026-11-30"), change: { kg: 1.2 } }, training({ bench: movesBy(8) }))).toMatch(/^1\.2 kg heavier and \d% stronger$/);
     expect(headline({ ...month, change: { kg: -0.2 } }, training({ bench: movesBy(8) }))).toMatch(/^Weight steady, \d% stronger$/);
   });
 
@@ -78,8 +79,22 @@ describe("the month in a sentence", () => {
 
   it("dates a change that isn't from month end to month end", () => {
     expect(headline({ ...LIGHTER, change: { from: "2026-11-15" } })).toBe("1.6 kg lighter since 15 Nov");
-    expect(headline({ ...LIGHTER, change: { from: dec(9), to: dec(26) } })).toBe("1.6 kg lighter from the 9th by the 26th");
+    expect(headline({ ...LIGHTER, change: { from: dec(9), to: dec(26) } })).toBe("1.6 kg lighter from the 9th to the 26th");
+    expect(headline({ ...LIGHTER, change: { from: "2026-11-15", to: dec(19) } })).toBe("1.6 kg lighter from 15 Nov to 19 Dec");
     expect(headline({ ...LIGHTER, change: { to: dec(19) } })).toBe("1.6 kg lighter by the 19th");
+  });
+
+  it("dates a change that starts early in the month when the month before has a weight it isn't from", () => {
+    const from = { change: { from: dec(4) } };
+    expect(headline({ ...LIGHTER, ...from, before: weighed(82, "2026-11-02") })).toBe("1.6 kg lighter since 4 Dec");
+    expect(headline({ ...LIGHTER, ...from, before: {} })).toBe("1.6 kg lighter");
+  });
+
+  it("says the change the two numbers in the table make", () => {
+    const month: Month = { ...LIGHTER, now: weighed(78.36, TO), before: weighed(80.04, "2026-11-30"), change: { kg: -1.68 } };
+    expect(row(month, "weight")).toMatchObject({ before: "80.0", now: "78.4" });
+    expect(headline(month)).toBe("1.6 kg lighter");
+    expect(words(month).home).toBe("−1.6 kg");
   });
 
   it("makes do with what was logged", () => {
@@ -100,8 +115,20 @@ describe("the line under it", () => {
 
   it("names the phase most of the month was in, with its days", () => {
     const phases: DietPhase[] = [{ kind: "maintain", from: FROM, to: dec(8) }, { kind: "cut", from: dec(9), to: TO }];
-    expect(words({ ...LIGHTER, phases }).sub).toMatch(/^Cut from the 9th · /);
-    expect(words({ ...LIGHTER, phases: [{ kind: "cut", from: FROM, to: dec(20) }, { kind: "bulk", from: dec(21), to: TO }] }).sub).toMatch(/^Cut until the 20th · /);
+    expect(words({ ...LIGHTER, phases }).sub).toMatch(/^Cut from the 9th/);
+    expect(words({ ...LIGHTER, phases: [{ kind: "cut", from: FROM, to: dec(20) }, { kind: "bulk", from: dec(21), to: TO }] }).sub).toMatch(/^Cut until the 20th/);
+  });
+
+  it("adds up a phase that stopped and went on", () => {
+    const phases: DietPhase[] = [{ kind: "cut", from: FROM, to: dec(10) }, { kind: "maintain", from: dec(11), to: dec(21) }, { kind: "cut", from: dec(22), to: TO }];
+    expect(words({ ...LIGHTER, phases }).sub).toBe("Cut for 20 of 31 days");
+    expect(words({ ...LIGHTER, phases, now: { ...LIGHTER.now, weighIns: 2 } }).look).toMatchObject({ kind: "weigh" });
+  });
+
+  it("gives no pace for a phase that covers only some of the days it's over", () => {
+    const phases: DietPhase[] = [{ kind: "maintain", from: FROM, to: dec(15) }, { kind: "cut", from: dec(16), to: TO }];
+    expect(words({ ...LIGHTER, phases }).sub).toBe("Cut from the 16th");
+    expect(words({ ...LIGHTER, phases, change: { from: dec(16) } }).sub).toBe("Cut from the 16th · 0.36 kg a week, you aimed for 0.50");
   });
 
   it("says why there is no pace", () => {
@@ -127,13 +154,15 @@ describe("the numbers beside the month before", () => {
 
   it("dates a weight that isn't the month's end", () => {
     expect(row(LIGHTER, "weight")!.note).toBe("kg, month end");
-    expect(row({ ...LIGHTER, now: weighed(78.9, dec(19)) }, "weight")!.note).toBe("kg, last on 19 Dec");
+    expect(row({ ...LIGHTER, now: weighed(78.9, dec(19)) }, "weight")!.note).toBe("kg, on 30 Nov and 19 Dec");
+    expect(row({ ...LIGHTER, before: weighed(80, "2026-11-05") }, "weight")!.note).toBe("kg, on 5 Nov and 31 Dec");
+    expect(row({ now: weighed(78.9, dec(19)) }, "weight")!.note).toBe("kg, last on 19 Dec");
   });
 
   it("speaks pounds to someone who weighs in pounds", () => {
-    const pounds = recapWords(december(LIGHTER), null, "lb");
-    expect(pounds.headline).toBe("3.5 lb lighter");
-    expect(pounds.rows[0]).toMatchObject({ note: "lb, month end", before: "176.4" });
+    const pounds = recapWords(december(LIGHTER), null, "lb", TODAY);
+    expect(pounds.headline).toBe("3.6 lb lighter");
+    expect(pounds.rows[0]).toMatchObject({ note: "lb, month end", before: "176.4", now: "172.8" });
   });
 });
 
@@ -156,6 +185,15 @@ describe("strength in a month", () => {
     expect(row({ ...month, now: trained(3) }, "strength", numbers)!.now).toBe("–");
     expect(row(month, "strength", training({ bench: movesBy(8) }, { from: dec(2) }))!.now).toBe("–");
   });
+
+  it("isn't compared over two weeks without lifts that no month counts as its break", () => {
+    // Lifted on 21 November and next on 6 December: 14 days between, 5 of them in December.
+    const over = training({ bench: movesBy(-8) }, { off: (date) => date > "2026-11-21" && date < dec(6) });
+    expect(row(month, "strength", over)!.now).toBe("–");
+    expect(words(month, over)).toMatchObject({ headline: "10 workouts", lifts: [] });
+    const shorter = training({ bench: movesBy(-8) }, { off: (date) => date > "2026-11-24" && date < dec(6) });
+    expect(row(month, "strength", shorter)!.now).toMatch(/^−\d%$/);
+  });
 });
 
 describe("lifts that moved", () => {
@@ -175,6 +213,18 @@ describe("lifts that moved", () => {
     const { lifts, liftsHint } = words({ now: trained(10) }, training({ bench: movesBy(10) }, { from: dec(2) }));
     expect(lifts).toHaveLength(1);
     expect(liftsHint).toBe("est. max, first time to best");
+  });
+
+  it("leaves light days out, as the Strength line does", () => {
+    const light = (date: string) => date >= FROM && date <= dec(8);
+    const numbers = training({ bench: (date) => (light(date) ? 80 : date < FROM ? 100 : 106), row: (date) => (light(date) ? 80 : 100) }, { light });
+    expect(words(month, numbers).lifts).toMatchObject([{ id: "bench", from: "100.0", to: "106.0" }]);
+    const dropped = training({ curl: (date) => (light(date) ? 80 : 100) }, { light, until: dec(9) });
+    expect(words(month, dropped).lifts).toEqual([]);
+  });
+
+  it("needs as many workouts as strength does", () => {
+    expect(words({ ...month, now: trained(3) }, training({ bench: movesBy(10) })).lifts).toEqual([]);
   });
 
   it("leaves them out of a month with a break", () => {
@@ -204,14 +254,30 @@ describe("one thing worth a look", () => {
     expect(words(days(3)).look).toEqual({ kind: "food", text: "Protein ran 35 g lower on rest days", sub: "130 g against 160" });
     expect(words(days(10)).look).toBeNull();
   });
+
+  it("leaves food alone that was within its target anyway", () => {
+    const plenty: Month = { now: { ...fed(2010), ...trained(10) }, day: (day) => ({ kcal: 2000, protein: day % 3 ? 172 : 200, workouts: day % 3 ? 0 : 1 }) };
+    expect(words(plenty).look).toBeNull();
+    expect(words({ ...heavyWeekends, day: (day) => ({ kcal: weekend(day) ? 1950 : 1650, protein: 150 }) }).look).toBeNull();
+  });
 });
 
 describe("Home's card", () => {
   it("says the change, strength and workouts, and is left out with too little logged", () => {
     expect(words({ ...LIGHTER, now: { ...LIGHTER.now, ...trained(12) } }, training({ bench: movesBy(8) })).home).toMatch(/^−1\.6 kg, strength \+\d%, 12 workouts$/);
     expect(words({ ...LIGHTER, now: { ...LIGHTER.now, ...trained(12) } }, training({ bench: flat })).home).toBe("−1.6 kg, strength held, 12 workouts");
-    expect(words({ now: fed(2012) }).home).toBe("2,012 kcal a day");
+    expect(words({ now: fed(2012) }).home).toBe("2,010 kcal a day");
     expect(words({ now: { ...trained(3), foodDays: 5, weighIns: 1 } }).home).toBeNull();
+  });
+
+  it("says the same as the headline with too few workouts to count", () => {
+    const month: Month = { now: { ...fed(2104), ...trained(2) } };
+    expect([words(month).home, words(month).headline]).toEqual(["2,100 kcal a day", "2,100 kcal a day"]);
+  });
+
+  it("stays on one line: dates take the workouts' place", () => {
+    const month: Month = { ...LIGHTER, now: { ...LIGHTER.now, ...trained(12) }, change: { from: "2026-11-15" } };
+    expect(words(month, training({ bench: flat })).home).toBe("−1.6 kg since 15 Nov, strength held");
   });
 
   it("is offered in the month's first week", () => {
@@ -219,9 +285,10 @@ describe("Home's card", () => {
   });
 
   it("names a month with its year only once it's a year back", () => {
-    expect(monthTitle("2026-12", "2026-12")).toBe("December");
-    expect(monthTitle("2026-01", "2026-12")).toBe("January");
-    expect(monthTitle("2025-12", "2026-12")).toBe("December 2025");
+    expect(monthTitle("2026-12", TODAY)).toBe("December");
+    expect(monthTitle("2026-02", TODAY)).toBe("February");
+    expect(monthTitle("2026-01", TODAY)).toBe("January 2026");
+    expect(recapWords(december({}), null, "kg", "2028-03-05").name).toBe("December 2026");
   });
 });
 
@@ -246,5 +313,5 @@ describe("the month's picture", () => {
 });
 
 it("explains itself with the numbers it uses", () => {
-  expect(recapInfo()).toContain("a break of 14 days or more, or with fewer than 4 workouts");
+  expect(recapInfo()).toContain("over 14 days or more without lifts, or with fewer than 4 workouts");
 });

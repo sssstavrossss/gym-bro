@@ -2,29 +2,41 @@
 import { computed, ref, watch } from "vue";
 import Icon from "./Icon.vue";
 import { addMonths, monthKey, todayIso } from "../lib/dates";
-import { offeredOn } from "../lib/monthRecap";
+import { monthTitle, offeredOn } from "../lib/monthRecap";
 import { profile } from "../state/profile";
 import { latestRecap, latestWords, loadLatestRecap } from "../state/recap";
 import { openRecap } from "../ui";
 
-/** Last month's recap, on Home in the first week of a month. ✕ hides that month's on this device; Progress keeps it. */
-const KEY = "gymbro-recap-dismissed";
+/**
+ * Last month's recap, on Home in the first week of a month. ✕ hides that month's on this device; Progress keeps it.
+ * It takes its place before it's loaded, so nothing under it moves, unless the month had nothing to say last time.
+ */
+const DISMISSED = "gymbro-recap-dismissed";
+const QUIET = "gymbro-recap-quiet";
 const emit = defineEmits<{ shown: [boolean] }>();
-function read(): string | null {
-  try { return localStorage.getItem(KEY); } catch { return null; }
+function read(key: string): string | null {
+  try { return localStorage.getItem(key); } catch { return null; }
 }
-const dismissed = ref(read());
+function keep(key: string, month: string) {
+  try { localStorage.setItem(key, month); } catch { /* it holds for this visit */ }
+}
+const dismissed = ref(read(DISMISSED));
 const today = computed(() => profile.weight?.asOf || todayIso());
 const month = computed(() => addMonths(monthKey(today.value), -1));
 const offered = computed(() => offeredOn(today.value) && dismissed.value !== month.value);
-const show = computed(() => offered.value && latestRecap.value?.month === month.value && latestWords.value?.home != null);
+const line = computed(() => (latestRecap.value?.month === month.value ? latestWords.value!.home : null));
+const waiting = computed(() => latestRecap.value === undefined && read(QUIET) !== month.value);
+const show = computed(() => offered.value && (waiting.value || line.value != null));
+const name = computed(() => monthTitle(month.value, today.value));
 watch([offered, month], () => {
   if (offered.value && latestRecap.value?.month !== month.value) void loadLatestRecap();
 }, { immediate: true });
 
+watch(latestRecap, (loaded) => { if (loaded !== undefined && offered.value) keep(QUIET, line.value == null ? month.value : ""); });
+
 function dismiss() {
   dismissed.value = month.value;
-  try { localStorage.setItem(KEY, month.value); } catch { /* still hidden for this visit */ }
+  keep(DISMISSED, month.value);
 }
 /** Home's suggestion stack needs to know whether this card shows. */
 watch(show, (value) => emit("shown", value), { immediate: true });
@@ -35,11 +47,11 @@ watch(show, (value) => emit("shown", value), { immediate: true });
     <div class="grid">
       <span class="disc ic" aria-hidden="true"><Icon name="cal" :size="16" /></span>
       <div class="col grow txt">
-        <p id="mr-h" class="t-bodys m0">Your {{ latestWords!.name }}</p>
-        <span class="t-label c2 tnum">{{ latestWords!.home }}</span>
+        <p id="mr-h" class="t-bodys m0">Your {{ name }}</p>
+        <span class="t-label c2 tnum" data-recap-line>{{ line ?? "\u00a0" }}</span>
       </div>
-      <button type="button" class="btn sm primary t-label go" :aria-label="`See your ${latestWords!.name}`" data-recap-see @click="openRecap">See</button>
-      <button type="button" class="cbtn x" :aria-label="`Dismiss your ${latestWords!.name}`" @click="dismiss"><Icon name="x" :size="16" /></button>
+      <button type="button" class="btn sm primary t-label go" :aria-label="`See your ${name}`" :disabled="line == null" data-recap-see @click="openRecap">See</button>
+      <button type="button" class="cbtn x" :aria-label="`Dismiss your ${name}`" @click="dismiss"><Icon name="x" :size="16" /></button>
     </div>
   </section>
 </template>

@@ -9,6 +9,7 @@ import InfoTip from "./InfoTip.vue";
 import MonthShape from "./MonthShape.vue";
 import RecapTable from "./RecapTable.vue";
 import { ApiError, getRecap, ServerUnreachable, type RecapResponse } from "../api";
+import { todayIso } from "../lib/dates";
 import { monthTitle, recapInfo, type Look } from "../lib/monthRecap";
 import { progressView } from "../state/progressView";
 import { latestRecap, loadLatestRecap, wordsOf } from "../state/recap";
@@ -26,7 +27,7 @@ const words = computed(() => wordsOf(answer.value));
 const available = computed(() => latestRecap.value?.available ?? []);
 const older = computed(() => available.value[available.value.indexOf(answer.value.month) + 1] ?? null);
 const newer = computed(() => available.value[available.value.indexOf(answer.value.month) - 1] ?? null);
-const titleOf = (month: string) => monthTitle(month, available.value[0]);
+const titleOf = (month: string) => monthTitle(month, todayIso());
 
 /** Loads a month, or says why it can't. */
 async function load(month: string): Promise<string | null> {
@@ -40,17 +41,18 @@ async function load(month: string): Promise<string | null> {
   }
 }
 
-// Opening asks for the newest again, as a late log changes it, and forgets the others.
+let wanted = "";
+// Opening asks for the newest again, as a late log changes it, and forgets the others and a month still on its way.
 watch(open, (now) => {
   if (!now) return;
   loaded.clear();
+  wanted = "";
   at.value = latestRecap.value!.month;
   void loadLatestRecap();
 });
 // The month before is loaded ahead, so ‹ answers at once.
 watch(() => open.value && older.value, (month) => { if (month) void load(month); });
 
-let wanted = "";
 /** The month shown stays until the next one is here. */
 async function go(month: string | null) {
   if (!month) return;
