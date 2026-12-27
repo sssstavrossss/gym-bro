@@ -88,6 +88,15 @@ describe("the month in a sentence", () => {
     const from = { change: { from: dec(4) } };
     expect(headline({ ...LIGHTER, ...from, before: weighed(82, "2026-11-02") })).toBe("1.6 kg lighter since 4 Dec");
     expect(headline({ ...LIGHTER, ...from, before: {} })).toBe("1.6 kg lighter");
+    const october = december({ ...LIGHTER, ...from, before: {} });
+    october.months.at(-3)!.weight = { kg: 82, on: "2026-10-31" };
+    expect(recapWords(october, null, "kg", TODAY).headline).toBe("1.6 kg lighter since 4 Dec");
+  });
+
+  it("says the change the picture's two ends make when it starts in the month", () => {
+    const month: Month = { now: weighed(78.44, TO), change: { kg: -1.62, from: FROM }, day: (day) => ({ trendKg: 80.06 - (1.62 * (day - 1)) / 30, measured: true }) };
+    expect(shapeLabel(december(month), "kg")).toMatch(/^Weight 80\.1 kg to 78\.4 kg/);
+    expect(headline(month)).toBe("1.7 kg lighter");
   });
 
   it("says the change the two numbers in the table make", () => {
@@ -129,6 +138,11 @@ describe("the line under it", () => {
     const phases: DietPhase[] = [{ kind: "maintain", from: FROM, to: dec(15) }, { kind: "cut", from: dec(16), to: TO }];
     expect(words({ ...LIGHTER, phases }).sub).toBe("Cut from the 16th");
     expect(words({ ...LIGHTER, phases, change: { from: dec(16) } }).sub).toBe("Cut from the 16th · 0.36 kg a week, you aimed for 0.50");
+  });
+
+  it("gives no pace over days before the month, as the phase isn't known to cover them", () => {
+    expect(words({ ...LIGHTER, change: { from: "2026-11-15" } }).sub).toBe("Cut all month");
+    expect(words({ ...LIGHTER, change: { from: "2026-11-30" } }).sub).toBe("Cut all month · 0.36 kg a week, you aimed for 0.50");
   });
 
   it("says why there is no pace", () => {
@@ -278,6 +292,8 @@ describe("Home's card", () => {
   it("stays on one line: dates take the workouts' place", () => {
     const month: Month = { ...LIGHTER, now: { ...LIGHTER.now, ...trained(12) }, change: { from: "2026-11-15" } };
     expect(words(month, training({ bench: flat })).home).toBe("−1.6 kg since 15 Nov, strength held");
+    expect(words({ ...month, change: { from: "2026-11-15", to: dec(19) } }, training({ bench: flat })).home).toBe("−1.6 kg from 15 Nov to 19 Dec");
+    expect(words({ ...month, change: { kg: -0.2 } }, training({ bench: flat })).home).toBe("Weight steady, strength held");
   });
 
   it("is offered in the month's first week", () => {
