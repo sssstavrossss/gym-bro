@@ -31,7 +31,8 @@ public sealed record KassalappImportReport(
     int Reconfirm,
     string Sha256,
     IReadOnlyDictionary<string, int> SkipReasons,
-    string Coverage);
+    string Coverage,
+    UsualAmountReport? UsualAmounts);
 
 public sealed class KassalappImporter(AppDbContext db, TimeProvider clock, ILogger<KassalappImporter> logger)
 {
@@ -169,6 +170,7 @@ public sealed class KassalappImporter(AppDbContext db, TimeProvider clock, ILogg
             await db.SaveChangesAsync(cancellationToken);
         }
 
+        var usual = dryRun ? null : await UsualAmounts.ApplyAsync(db, dryRun: false, cancellationToken);
         logger.LogInformation(
             "Kassalapp import complete={Complete} accepted={Accepted} upserted={Upserted}.",
             complete,
@@ -202,7 +204,8 @@ public sealed class KassalappImporter(AppDbContext db, TimeProvider clock, ILogg
             report.Reconfirm,
             Convert.ToHexString(hashing.Hash()).ToLowerInvariant(),
             reasons,
-            coverage);
+            coverage,
+            usual);
     }
 
     public static string Stamp(decimal kcal, decimal protein, decimal fat, decimal carbs) =>

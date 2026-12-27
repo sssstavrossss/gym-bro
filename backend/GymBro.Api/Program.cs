@@ -31,6 +31,7 @@ builder.Services.AddScoped<LivsmedelsverketImporter>();
 builder.Services.AddScoped<FineliImporter>();
 builder.Services.AddScoped<UsdaImporter>();
 builder.Services.AddScoped<KassalappImporter>();
+builder.Services.AddSingleton<UsualAmounts>();
 builder.Services.Configure<WebPushOptions>(builder.Configuration.GetSection(WebPushOptions.SectionName));
 builder.Services.AddScoped<MondayReminder>();
 builder.Services.Configure<DescribeOptions>(builder.Configuration.GetSection(DescribeOptions.SectionName));
@@ -257,6 +258,7 @@ if (args.Contains("--import-matvaretabellen"))
         Console.WriteLine(
             $"Matvaretabellen: {result.Upserted} foods upserted, {result.Retired} retired, {result.Skipped} skipped, {result.Keywords} keywords, {result.Categories} category words.");
         Console.WriteLine(result.Coverage);
+        Console.WriteLine(result.UsualAmounts);
         Console.WriteLine(Matvaretabellen.Citation);
         if (result.Upserted == 0)
         {
@@ -282,6 +284,7 @@ if (args.Contains("--import-livsmedelsverket"))
         Console.WriteLine(
             $"Livsmedelsverket: {result.Upserted} foods upserted, {result.Retired} retired, {result.Skipped} skipped.");
         Console.WriteLine(result.Coverage);
+        Console.WriteLine(result.UsualAmounts);
         Console.WriteLine(Livsmedelsverket.Citation);
         if (result.Upserted == 0)
         {
@@ -316,6 +319,7 @@ if (args.Contains("--import-fineli"))
         Console.WriteLine(
             $"Fineli: {result.Upserted} foods upserted, {result.Retired} retired, {result.Skipped} skipped.");
         Console.WriteLine(result.Coverage);
+        Console.WriteLine(result.UsualAmounts);
         Console.WriteLine(Fineli.Citation);
         if (result.Upserted == 0)
         {
@@ -350,6 +354,7 @@ if (args.Contains("--import-usda"))
         Console.WriteLine(
             $"USDA SR Legacy: {result.Upserted} foods upserted, {result.Retired} retired, {result.Skipped} skipped.");
         Console.WriteLine(result.Coverage);
+        Console.WriteLine(result.UsualAmounts);
         Console.WriteLine(Usda.Citation);
         if (result.Upserted == 0)
         {
@@ -386,6 +391,7 @@ if (args.Contains("--import-kassalapp"))
         Console.WriteLine(
             $"Kassalapp: complete={report.Complete} dryRun={report.DryRun} sha256={report.Sha256} rows={report.RowsRead} accepted={report.Accepted} upserted={report.Upserted} unchanged={report.Unchanged} reconfirm={report.Reconfirm}.");
         Console.WriteLine(report.Coverage);
+        Console.WriteLine(report.UsualAmounts);
         foreach (var reason in report.SkipReasons.OrderBy(pair => pair.Key))
         {
             if (reason.Key == "rows")
@@ -427,6 +433,21 @@ if (args.Contains("--backfill-food-measures"))
     var measures = await FoodMeasures.ApplyAsync(db, null, CancellationToken.None);
     Console.WriteLine(
         $"Food measures v{FoodMeasures.Current.Version}: {measures.Updated} rows given measures, {measures.AlreadyPresent} already had them, {measures.Renamed} skipped because the name changed, {measures.Missing} not in the database.");
+    return;
+}
+
+if (args.Contains("--fill-usual-amounts"))
+{
+    var dryRun = args.Contains("--dry-run");
+    await using var scope = app.Services.CreateAsyncScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+    var report = await UsualAmounts.ApplyAsync(db, dryRun, CancellationToken.None);
+    Console.WriteLine(report);
+    if (dryRun)
+    {
+        Console.WriteLine("Dry run: nothing was saved.");
+    }
+
     return;
 }
 

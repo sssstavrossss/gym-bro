@@ -528,6 +528,26 @@ It prints how many rows got measures, how many already had them, and how many we
 
 Matvaretabellen's own search keywords (`searchKeywords` in foods.json, Norwegian and English) are stored as search phrases too. A keyword is split on commas, must fold to at least four letters, and is dropped when the food's names already contain it. A keyword more than three foods share (`fisk`, `frukt`, `grønnsaker`) is a category: it still finds those foods, but never ranks them as an exact or starting match, so `fisk` still opens with `Fiskeboller` and `Fiskeburger` rather than any of the 76 foods tagged with it. Nynorsk spellings shared by many foods (`kaffi`, `mjølk`) are categories too. The rest are synonyms and spellings of one or two foods (`sylteagurk`, `semulegraut`, `kjøtkaker`) and rank one level below a name, so `smør` lists the butters before the spreads tagged with it and `pølse` lists sausages before `Pølsebrød`. The 2026 file gives 487 keyword phrases and 1,328 category phrases. Each import replaces the table's keyword and category phrases. A lexicon phrase is never removed, and when a keyword is also a lexicon phrase the lexicon's wins. Migration `20261126090000_AddFoodAliasKind` adds `food_aliases.kind` (`lexicon`, `keyword`, `category`; existing rows become `lexicon`). Run `--import-matvaretabellen` once after deploying it to add the keywords. Its `Down` deletes keyword and category rows and drops the column; the lexicon stays.
 
+#### Usual amounts for foods without a size
+
+Most foods say nothing about how much of them people have: no Kassalapp product does, and nor do most Swedish and USDA rows. Each of those gets a **usual amount** (`foods.usual_quantity`, sent as `usualQuantity`; `Foods/UsualAmountModel.cs`, `Foods/UsualAmounts.cs`, #265). It is learned, never written by hand, so a new table needs no work of its own. Every import ends with the same step:
+
+1. **Collect the helpings** the tables publish: a serving, or a measure that is a helping (portion, glass, cup, beaker, fillet, the amount for one slice of bread). A slice, a spoon or a piece is a unit, not a helping. More than 600 g or 600 kcal is a pack.
+2. **Learn from them.** A word of the name decides ("cheese", "peanut butter", the `brød` of `grovbrød`), among foods of the same kind (the food's icon) and about the same energy, so cheese says nothing about cottage cheese. The last word counts most. A table with no helpings still teaches its words through its English names. A food with no known word gets the middle helping of its kind and energy, or of its energy alone.
+3. **Fill every food without a size**, in every source, since a new table improves the others too. The amount is rounded to a usual step (10, 15, 20, …) and is never more than the pack in a product's name ("33cl"). Foods with a serving or a piece of 500 g or less keep theirs and get none.
+4. **Print the score**, one line for each source: how many helpings it taught, how close the other tables come to them on their own, how many foods were filled and from what, and how many open over 600 kcal.
+
+A food made or fetched after the import (your own, a scan, an Open Food Facts search) gets its amount when it is saved. People's own foods never teach, so nobody's sizes reach anyone else. The numbers that tune it are in `UsualAmountRules`.
+
+Read the score after adding a table. A table in a new language with no English names shows a high share "by energy alone": its food words are unknown until its names are translated.
+
+For a database that has the tables already, or after a change to the rules, run this once. `--dry-run` prints the score and saves nothing:
+
+```bash
+docker compose run --rm app --fill-usual-amounts --dry-run
+docker compose run --rm app --fill-usual-amounts
+```
+
 #### Food words across languages
 
 Lexicon v2 gives a table's foods the words the other two Nordic tables use for the same food, so a neighbour's word finds the home table's row first. In Norway the Swedish `kyckling` lists Matvaretabellen's `Kylling, …` rows first; in Finland the Norwegian `kylling` lists Fineli's `Broileri, …` rows first, and in Sweden Livsmedelsverket's `Kyckling …` rows. The phrase only adds a match: the row stays in its normal band, and the home table still comes first inside it, so the neighbour's own row is listed too. The `words` list in the lexicon file has 151 concepts (meats and cuts, fish, dairy, eggs, grains and bread, vegetables, fruit and berries, drinks, sweets and condiments), each with its Norwegian (`nb`, Matvaretabellen), Swedish (`sv`, Livsmedelsverket) and Finnish (`fi`, Fineli) words. It was checked by hand against the 2026 tables (2,121, 2,606 and 4,232 foods); the names are pinned in the tests (`Fixtures/slv-names.v2.json`, `Fixtures/fineli-names.v2.json`).

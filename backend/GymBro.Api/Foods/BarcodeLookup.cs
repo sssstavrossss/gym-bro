@@ -53,6 +53,7 @@ public static class BarcodeLookup
     public static async Task<BarcodeOutcome> FindAsync(
         AppDbContext db,
         IOpenFoodFactsClient off,
+        UsualAmounts usual,
         TimeProvider clock,
         string userId,
         string code,
@@ -80,9 +81,9 @@ public static class BarcodeLookup
             return new BarcodeOutcome(BarcodeOutcome.NotFound, null);
         }
 
-        var ids = await FoodCatalog.UpsertCatalogAsync(db, [product], clock, cancellationToken);
-        var stored = ids.TryGetValue(product.SourceId, out var id)
-            ? await db.Foods.AsNoTracking().FirstOrDefaultAsync(food => food.Id == id, cancellationToken)
+        var rows = await FoodCatalog.UpsertCatalogAsync(db, [product], usual, clock, cancellationToken);
+        var stored = rows.TryGetValue(product.SourceId, out var row)
+            ? await db.Foods.AsNoTracking().FirstOrDefaultAsync(food => food.Id == row.Id, cancellationToken)
             : null;
         return stored is null
             ? new BarcodeOutcome(BarcodeOutcome.NotFound, null)
