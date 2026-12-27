@@ -2,11 +2,11 @@
 // into words, with Strength read from the lifts Home's card already loads. What isn't known is left out, never guessed.
 import type { DietPhase, RecapDay, RecapMonth, RecapResponse, TrainingNumbersResponse } from "../api";
 import { addDays, addMonths, dayMonth, dayNum, diffDays, monthKey, monthName, weekday } from "./dates";
-import { formatDecimal, int, kg, roundHalfAwayFromZero, setsLabel, signed } from "./format";
+import { formatDecimal, int, kg, roundHalfAwayFromZero, setsLabel } from "./format";
 import { ordinal } from "./runWeeks";
 import { cardDays } from "./trainingCard";
 import { NUMBERS, type TrainingNumbers } from "./trainingNumbers";
-import { countedLifts, lastValue, liftWeights, noiseOf, percentFrom, strengthSeries } from "./trainingPages";
+import { change as movedBy, countedLifts, lastValue, liftWeights, noiseOf, percentFrom, strengthSeries } from "./trainingPages";
 import { signedWeight, weightText, type WeightUnit } from "./units";
 
 export interface RecapRow {
@@ -45,7 +45,6 @@ const count = (value: number, word: string) => `${int(value)} ${word}${value ===
 const times = (value: number) => (value === 1 ? "once" : value === 2 ? "twice" : `${value} times`);
 const average = (values: number[]) => values.reduce((sum, value) => sum + value, 0) / values.length;
 const tens = (value: number) => int(Math.round(value / 10) * 10);
-const percentText = (percent: number) => `${signed(percent)}%`;
 const nth = (date: string) => ordinal(dayNum(date));
 
 /** "December", with its year once the newest recap is a year or more past it. */
@@ -59,6 +58,9 @@ export const offeredOn = (today: string, numbers: TrainingNumbers = NUMBERS) => 
 // ---- Strength ----
 
 interface Strength { percent: number; lifts: number }
+
+/** Whether it moved less than the line can tell from day-to-day ups and downs. */
+const heldIn = ({ percent, lifts }: Strength, numbers: TrainingNumbers) => Math.abs(percent) < noiseOf(lifts, numbers);
 
 /**
  * How far the Strength line moved in a month: its last day in the month against its last in the month before. Read as
@@ -98,7 +100,7 @@ function movedLifts(answer: RecapResponse, training: TrainingNumbersResponse, nu
       .filter((lift) => Math.abs(lift.percent) >= numbers.sameWithin * 100)
       .sort((a, b) => Math.abs(b.percent) - Math.abs(a.percent))
       .slice(0, numbers.recap.lifts)
-      .map(({ id, name, from, to, percent }) => ({ id, name, from: kg(from), to: kg(to), change: percentText(percent), up: percent > 0 })),
+      .map(({ id, name, from, to, percent }) => ({ id, name, from: kg(from), to: kg(to), change: movedBy(percent), up: percent > 0 })),
     liftsHint,
   };
 }
@@ -142,7 +144,7 @@ function headlineOf(answer: RecapResponse, strength: Strength | null, unit: Weig
   const moved = change && (steady ? "weight steady" : `${weightText(Math.abs(change.kg), unit)} ${unit} ${change.kg < 0 ? "lighter" : "heavier"}`);
   const weight = moved ? [moved, changeDates(answer, numbers)].filter(Boolean).join(" ") : "";
   if (strength) {
-    const held = Math.abs(strength.percent) < noiseOf(strength.lifts, numbers);
+    const held = heldIn(strength, numbers);
     const words = held ? "strength held" : `${Math.round(Math.abs(strength.percent))}% ${strength.percent > 0 ? "stronger" : "weaker"}`;
     if (!change) return upper(`${words}, ${count(now.workouts, "workout")}`);
     // "Lighter, stronger" and "heavier and stronger": a comma where one happened in spite of the other.
@@ -198,7 +200,7 @@ function homeLine(answer: RecapResponse, strength: Strength | null, unit: Weight
   if (!change && now.kcal == null && now.workouts < numbers.recap.workouts) return null;
   return upper([
     change ? [`${signedWeight(change.kg, unit)} ${unit}`, changeDates(answer, numbers)].filter(Boolean).join(" ") : "",
-    strength ? `strength ${percentText(strength.percent)}` : "",
+    !strength ? "" : heldIn(strength, numbers) ? "strength held" : `strength ${movedBy(strength.percent)}`,
     now.workouts ? count(now.workouts, "workout") : now.kcal == null ? "" : `${int(now.kcal)} kcal a day`,
   ].filter(Boolean).join(", "));
 }
@@ -224,7 +226,7 @@ function rowsOf(answer: RecapResponse, strengths: (Strength | null)[], unit: Wei
       row("protein", "Protein", `g a day${target(now.targetProtein)}`, (month) => month.protein, int, 40),
     ] : []),
     ...(last.some((month) => month.workouts) ? [
-      row("strength", "Strength", "change in the month", (_, index) => strengths[index]?.percent, percentText),
+      row("strength", "Strength", "change in the month", (_, index) => strengths[index]?.percent, movedBy),
       row("workouts", "Workouts", setsLabel(now.sets), (month) => month.workouts, int),
       row("records", "Records", "new bests", (month) => month.records, int),
     ] : []),
@@ -307,7 +309,7 @@ export function weightPoints({ days, trendBefore }: RecapResponse): WeightPoint[
 export type FoodCell = "near" | "off" | "none";
 export function foodCell({ kcal, targetKcal }: RecapDay, numbers: TrainingNumbers = NUMBERS): FoodCell {
   if (kcal == null) return "none";
-  return targetKcal != null && Math.abs(kcal / targetKcal - 1) > numbers.recap.near ? "off" : "near";
+  return targetKcal != null && Math.abs(kcal - targetKcal) > numbers.recap.near * targetKcal ? "off" : "near";
 }
 
 /** What the picture shows, for a screen reader. */

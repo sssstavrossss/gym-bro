@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { DietPhase, LiftPoint, RecapDay, RecapMonth, RecapResponse, TrainingNumbersResponse } from "../src/api";
-import { addDays, addMonths, range } from "../src/lib/dates";
+import { addDays, addMonths, diffDays, range } from "../src/lib/dates";
 import { foodCell, monthTitle, offeredOn, recapInfo, recapWords, shapeLabel, weightPoints } from "../src/lib/monthRecap";
 
 const MONTH = "2026-12";
@@ -42,6 +42,8 @@ function training(lifts: Record<string, (date: string) => number>, { from = "202
   } as TrainingNumbersResponse;
 }
 const flat = () => 100;
+/** Climbing at the same pace since October, 8 kg by the end of December's 31 days. */
+const climbing = (date: string) => 100 + (8 * diffDays(date, FROM)) / 31;
 /** 100 kg up to the end of November, then `by` more over December. */
 const movesBy = (by: number) => (date: string) => (date < FROM ? 100 : 100 + (by * Math.min(31, range(FROM, date).length)) / 31);
 
@@ -139,7 +141,7 @@ describe("strength in a month", () => {
   const month: Month = { now: trained(10), before: trained(10) };
 
   it("is what the line moved from the month before's last day to its own", () => {
-    expect(row(month, "strength", training({ bench: movesBy(8) }))!.now).toMatch(/^\+[5-8]%$/);
+    expect(row(month, "strength", training({ bench: climbing }))!.now).toMatch(/^\+[678]%$/);
     expect(row(month, "strength", training({ bench: flat }))!.now).toBe("0%");
   });
 
@@ -162,10 +164,10 @@ describe("lifts that moved", () => {
   it("lists the three that moved most, either way, and none that held", () => {
     const { lifts, liftsHint } = words(month, training({ bench: movesBy(6), squat: movesBy(12), row: movesBy(-9), curl: movesBy(4), dip: flat }));
     expect(lifts.map((lift) => lift.id)).toEqual(["squat", "bench", "curl"]);
-    expect(lifts[0]).toMatchObject({ name: "Squat", from: "100", up: true });
+    expect(lifts[0]).toMatchObject({ name: "Squat", from: "100.0", up: true });
     expect(liftsHint).toBe("best est. max, Nov to Dec");
     // Its best was its first in December, so it's compared with November from there.
-    expect(words(month, training({ row: (date) => (date < FROM ? 100 : 91) })).lifts).toEqual([{ id: "row", name: "Row", from: "100", to: "91", change: "−9%", up: false }]);
+    expect(words(month, training({ row: (date) => (date < FROM ? 100 : 91) })).lifts).toEqual([{ id: "row", name: "Row", from: "100.0", to: "91.0", change: "−9%", up: false }]);
     expect(words(month, training({ dip: flat })).lifts).toEqual([]);
   });
 
@@ -207,6 +209,7 @@ describe("one thing worth a look", () => {
 describe("Home's card", () => {
   it("says the change, strength and workouts, and is left out with too little logged", () => {
     expect(words({ ...LIGHTER, now: { ...LIGHTER.now, ...trained(12) } }, training({ bench: movesBy(8) })).home).toMatch(/^−1\.6 kg, strength \+\d%, 12 workouts$/);
+    expect(words({ ...LIGHTER, now: { ...LIGHTER.now, ...trained(12) } }, training({ bench: flat })).home).toBe("−1.6 kg, strength held, 12 workouts");
     expect(words({ now: fed(2012) }).home).toBe("2,012 kcal a day");
     expect(words({ now: { ...trained(3), foodDays: 5, weighIns: 1 } }).home).toBeNull();
   });
