@@ -139,6 +139,71 @@ test("a month that can't be loaded leaves the one on screen and says so", async 
   await expect(sheet.locator("[data-recap-title]")).toHaveText(`Your ${months.last}`);
 });
 
+/** Holds the answers to `url` until the returned function is called, which waits until each is in and drawn. */
+async function hold(page: Page, url: RegExp) {
+  let release = () => {};
+  const gate = new Promise<void>((done) => { release = done; });
+  const answers: Promise<void>[] = [];
+  await page.route(url, (route) => {
+    const answer = gate.then(async () => route.fulfill({ response: await route.fetch() }));
+    answers.push(answer);
+    return answer;
+  });
+  return async () => {
+    release();
+    await Promise.all(answers);
+    await page.evaluate(() => new Promise((done) => { requestAnimationFrame(() => requestAnimationFrame(done)); }));
+  };
+}
+
+test("a month still on its way when the sheet closed doesn't come up in it later", async ({ page }) => {
+  const months = await setup(page);
+  const release = await hold(page, /\/api\/recap\?month=/);
+  await page.goto("/progress");
+  const row = page.locator("[data-recap-row-open]");
+  const sheet = sheetOf(page);
+  await row.click();
+  await sheet.locator("[data-recap-older]").click();
+  await sheet.getByRole("button", { name: "Close" }).click();
+  await expect(sheet).toHaveCount(0);
+  await row.click();
+  await expect(sheet.locator("[data-recap-title]")).toHaveText(`Your ${months.last}`);
+  await release();
+  await expect(sheet.locator("[data-recap-title]")).toHaveText(`Your ${months.last}`);
+});
+
+test("Home's card has its place before it's loaded, and none again when there was nothing to say", async ({ page }) => {
+  const months = await setup(page);
+  const release = await hold(page, /\/api\/recap$/);
+  await homeOn(page, months.day(3));
+  const card = page.locator("[data-recap-prompt]");
+  await expect(card).toContainText(`Your ${months.last}`);
+  await expect(card.locator("[data-recap-see]")).toBeDisabled();
+  const before = await card.boundingBox();
+  await release();
+  await expect(card.locator("[data-recap-line]")).toHaveText(/^−\d\.\d kg, /);
+  await expect(card.locator("[data-recap-see]")).toBeEnabled();
+  expect(await card.boundingBox()).toEqual(before);
+
+  await page.unroute(/\/api\/recap$/);
+  await page.route(/\/api\/recap$/, async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...(await response.json()), available: [] } });
+  });
+  // The card asks for it, so it's up when the answer comes, and goes with it.
+  const nothing = page.waitForResponse(/\/api\/recap$/);
+  await page.reload();
+  await nothing;
+  await expect(card).toHaveCount(0);
+  await page.unroute(/\/api\/recap$/);
+  const again = await hold(page, /\/api\/recap$/);
+  await page.reload();
+  await expect(page.getByRole("main", { name: "Today" })).toBeVisible();
+  await expect(card).toHaveCount(0);
+  await again();
+  await expect(card).toBeVisible();
+});
+
 test("Home offers it in the month's first week, until it's dismissed", async ({ page }) => {
   const months = await setup(page);
   await homeOn(page, months.day(3));

@@ -1,5 +1,6 @@
 import { computed, shallowRef } from "vue";
 import { getRecap, type RecapResponse } from "../api";
+import { todayIso } from "../lib/dates";
 import { recapWords } from "../lib/monthRecap";
 import { numbersAtHand, trainingNumbers } from "./behind";
 import { weightUnit } from "./units";
@@ -10,7 +11,7 @@ const latest = shallowRef<RecapResponse | null | undefined>(undefined);
 export const latestRecap = computed(() => latest.value);
 
 /** A month in words, with Strength from the training numbers the rest of the app reads. */
-export const wordsOf = (answer: RecapResponse) => recapWords(answer, trainingNumbers.value, weightUnit());
+export const wordsOf = (answer: RecapResponse) => recapWords(answer, trainingNumbers.value, weightUnit(), todayIso());
 export const latestWords = computed(() => (latest.value ? wordsOf(latest.value) : null));
 
 let asked = 0;
