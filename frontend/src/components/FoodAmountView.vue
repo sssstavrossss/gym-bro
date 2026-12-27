@@ -8,7 +8,7 @@ import NumberField from "./NumberField.vue";
 import NumberKeys from "./NumberKeys.vue";
 import NutrientCard from "./NutrientCard.vue";
 import { primeKeyboard } from "../lib/focusField";
-import { helpingGrams, parseAmount, unitsForFood } from "../lib/foodAmount";
+import { START_PIECE_MAX, helpingGrams, parseAmount, unitsForFood } from "../lib/foodAmount";
 import { FOOD_TAPE, fastAmounts, keyAmounts, sizesFirst, snapTo, tapeMarks, tapeScale, type TapeSize } from "../lib/foodTape";
 import { isConverted, toShown, unitName } from "../lib/foodUnits";
 import { stepKeyText } from "../lib/numberKeys";
@@ -80,9 +80,10 @@ const sizes = computed<TapeSize[]>(() => (a.isCount ? [] : sizesFirst(sized.valu
   each: shownOf(choice.gramsEach ?? 0),
 }))));
 const usualGrams = computed(() => a.food?.usualQuantity ?? null);
-/** A helping in the shown unit: the food's own size, else its usual amount, else 100. */
+/** A helping in the shown unit: the food's own size, else its usual amount, else 100. A whole cabbage is no helping. */
 const helping = computed(() => {
-  const own = sizes.value[0]?.each ?? (a.food ? helpingGrams(a.food) : null);
+  const size = sizes.value.find((item) => item.unit !== "piece" || item.each <= shownOf(START_PIECE_MAX));
+  const own = size?.each ?? (a.food ? helpingGrams(a.food) : null);
   return own ?? shownOf(usualGrams.value ?? FOOD_TAPE.fallback);
 });
 const scale = computed(() => tapeScale(helping.value, a.isCount ? "count" : isConverted(a.unit, setting.value) ? "oz" : "metric"));

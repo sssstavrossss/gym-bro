@@ -162,6 +162,18 @@ test("on a phone the amount is typed on the keys, doubled, halved and stepped, w
   expect(key.width).toBeGreaterThan(70);
 });
 
+test("a food sold whole starts at its usual amount and steps by it, not by the whole thing", async ({ page }) => {
+  const name = "Fictional tray cabbage";
+  await setUp(page, name, { pieceQuantity: 1200, pieceLabel: "stk" }, [], { [name]: 75 });
+  await openFood(page, name);
+
+  const sheet = foodSheet(page);
+  await expect(amountShown(sheet)).toHaveText("75");
+  await expect(fastAmounts(sheet).getByRole("button", { name: "1 stk 1200 g" })).toBeVisible();
+  await tapKeys(sheet, ["+"]);
+  await expect(amountShown(sheet)).toHaveText("80");
+});
+
 test("before the keys, an egg goes on a gram tape with its sizes as fast buttons, and a tap on the box opens nothing", async ({ page }) => {
   await beforeKeys(page);
   const name = "Fictional tray egg";
