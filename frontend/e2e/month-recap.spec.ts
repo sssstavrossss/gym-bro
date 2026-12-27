@@ -172,6 +172,28 @@ test("a month still on its way when the sheet closed doesn't come up in it later
   await expect(sheet.locator("[data-recap-title]")).toHaveText(`Your ${months.last}`);
 });
 
+test("the month it opened on stays when a newer one turns out to be there", async ({ page }) => {
+  const months = await setup(page);
+  let asked = 0;
+  await page.route(/\/api\/recap$/, async (route) => {
+    if (asked++) return route.fallback();
+    const response = await route.fetch();
+    const available = (await response.json()).available.slice(1);
+    const older = await page.request.get(`/api/recap?month=${available[0]}`, { headers: route.request().headers() });
+    await route.fulfill({ response, json: { ...(await older.json()), available } });
+  });
+  const release = await hold(page, /\/api\/recap\?month=/);
+  await page.goto("/progress");
+  const sheet = sheetOf(page);
+  await page.locator("[data-recap-row-open]").click();
+  await expect(sheet.locator("[data-recap-newer]")).toBeEnabled();
+  await expect(sheet.locator("[data-recap-title]")).toHaveText(`Your ${months.older}`);
+  await release();
+  await expect(sheet.locator("[data-recap-title]")).toHaveText(`Your ${months.older}`);
+  await sheet.locator("[data-recap-newer]").click();
+  await expect(sheet.locator("[data-recap-title]")).toHaveText(`Your ${months.last}`);
+});
+
 test("Home's card has its place before it's loaded, and none again when there was nothing to say", async ({ page }) => {
   const months = await setup(page);
   const release = await hold(page, /\/api\/recap$/);
@@ -184,6 +206,20 @@ test("Home's card has its place before it's loaded, and none again when there wa
   await expect(card.locator("[data-recap-line]")).toHaveText(/^−\d\.\d kg, /);
   await expect(card.locator("[data-recap-see]")).toBeEnabled();
   expect(await card.boundingBox()).toEqual(before);
+
+  // One that failed says nothing of the month, so the next still has its place.
+  await page.unroute(/\/api\/recap$/);
+  await page.route(/\/api\/recap$/, (route) => route.fulfill({ status: 500, json: { title: "Down" } }));
+  const failed = page.waitForResponse(/\/api\/recap$/);
+  await page.reload();
+  await failed;
+  await expect(card).toHaveCount(0);
+  await page.unroute(/\/api\/recap$/);
+  const later = await hold(page, /\/api\/recap$/);
+  await page.reload();
+  await expect(card.locator("[data-recap-see]")).toBeDisabled();
+  await later();
+  await expect(card.locator("[data-recap-see]")).toBeEnabled();
 
   await page.unroute(/\/api\/recap$/);
   await page.route(/\/api\/recap$/, async (route) => {

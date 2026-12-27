@@ -140,21 +140,24 @@ function mainPhase({ phases, from, to }: RecapResponse): MainPhase | null {
   return { kind, text: `${PHASES[kind]}${since}${until}`, run: only };
 }
 
-/** How far the weight moved, in the unit. Between the table's two numbers it's what they differ by as shown. */
-function movedBetween({ weightChange: change, months }: RecapResponse, unit: WeightUnit): number {
-  const [before, now] = months.slice(-2).map((month) => month.weight);
-  if (before?.on !== change!.from || now?.on !== change!.to) return kgTo(change!.kg, unit);
+/** How far the weight moved, in the unit: what its two numbers differ by as the table and the picture show them. */
+function movedBetween({ weightChange: change, months, days }: RecapResponse, unit: WeightUnit): number {
+  const on = (date: string) => months.find((month) => month.weight?.on === date)?.weight?.kg ?? days.find((day) => day.date === date)?.trendKg;
+  const [before, now] = [on(change!.from), on(change!.to)];
+  if (before == null || now == null) return kgTo(change!.kg, unit);
   const shown = (value: number) => roundHalfAwayFromZero(kgTo(value, unit), 1);
-  return shown(now.kg) - shown(before.kg);
+  return shown(now) - shown(before);
 }
+
+const isSteady = (kg: number, numbers: TrainingNumbers) => Math.abs(kg) < numbers.recap.steadyKg;
 
 /**
  * The days a weight change is between, when they aren't the ends of two months: "since 15 Nov", "by the 20th", "from
- * the 9th to the 20th". With no weight in the month before, one that starts in the first days needs no date.
+ * the 9th to the 20th". With no weight in the months before, one that starts in the first days needs no date.
  */
 function changeDates({ weightChange: change, months, from, to }: RecapResponse, numbers: TrainingNumbers): string {
   if (!change) return "";
-  const early = !months.at(-2)?.weight && change.from >= from && diffDays(change.from, from) < numbers.recap.weight.nearDays;
+  const early = !months.slice(0, -1).some((month) => month.weight) && change.from >= from && diffDays(change.from, from) < numbers.recap.weight.nearDays;
   const start = early || change.from === addDays(from, -1) ? "" : change.from;
   const end = change.to === to ? "" : change.to;
   if (start && end) return start < from ? `from ${dayMonth(start)} to ${dayMonth(end)}` : `from the ${nth(start)} to the ${nth(end)}`;
@@ -172,7 +175,7 @@ function headlineOf(answer: RecapResponse, strength: Strength | null, unit: Weig
   if (off?.before) return `${count(off.before, "workout")}, then ${count(off.days, "day")} off`;
 
   const change = answer.weightChange;
-  const steady = change != null && Math.abs(change.kg) < numbers.recap.steadyKg;
+  const steady = change != null && isSteady(change.kg, numbers);
   const moved = change && (steady ? "weight steady" : `${formatDecimal(Math.abs(movedBetween(answer, unit)), 1)} ${unit} ${change.kg < 0 ? "lighter" : "heavier"}`);
   const weight = moved ? [moved, changeDates(answer, numbers)].filter(Boolean).join(" ") : "";
   if (strength) {
@@ -218,8 +221,8 @@ function subOf(answer: RecapResponse, unit: WeightUnit): string {
   let pace = "";
   if (!weighed) pace = "not weighed";
   else if (!change) pace = `weighed ${times(weighed)}, not enough for a change`;
-  // Over days the phase didn't cover, the pace isn't the phase's.
-  else if (!phase || (phase.kind !== "maintain" && phase.run && phase.run.to >= change.to && (phase.run.from === answer.from || phase.run.from <= change.from))) {
+  // Over days the phase isn't known to cover, the pace isn't the phase's. It's cut to the month, so days before that aren't.
+  else if (!phase || (phase.kind !== "maintain" && phase.run && phase.run.to >= change.to && phase.run.from <= addDays(change.from, 1))) {
     const rate = (value: number) => weightText(Math.abs(value), unit, 2);
     const aim = change.aimKgPerWeek;
     pace = `${rate(change.kgPerWeek)} ${unit} a week`;
@@ -233,17 +236,20 @@ function subOf(answer: RecapResponse, unit: WeightUnit): string {
   return upper([phase?.text ?? "", pace].filter(Boolean).join(" · "));
 }
 
+/** The characters Home's card has room for on its one line at 390px. */
+const HOME_LINE = 36;
+
 function homeLine(answer: RecapResponse, strength: Strength | null, unit: WeightUnit, numbers: TrainingNumbers): string | null {
   const now = answer.months.at(-1)!;
   const change = answer.weightChange;
   if (!change && now.kcal == null && now.workouts < numbers.recap.workouts) return null;
-  const dates = changeDates(answer, numbers);
-  return upper([
-    change ? [`${signed(movedBetween(answer, unit), 1)} ${unit}`, dates].filter(Boolean).join(" ") : "",
+  const moved = change && (isSteady(change.kg, numbers) ? "weight steady" : `${signed(movedBetween(answer, unit), 1)} ${unit}`);
+  const parts = [
+    moved ? [moved, changeDates(answer, numbers)].filter(Boolean).join(" ") : "",
     !strength ? "" : heldIn(strength, numbers) ? "strength held" : `strength ${movedBy(strength.percent)}`,
-    // One line on a phone: with dates in it there's no room for a third thing.
-    dates && strength ? "" : trainedText(answer, numbers) || (now.kcal == null ? "" : `${tens(now.kcal)} kcal a day`),
-  ].filter(Boolean).join(", "));
+    trainedText(answer, numbers) || (now.kcal == null ? "" : `${tens(now.kcal)} kcal a day`),
+  ].filter(Boolean);
+  return upper(parts.reduce((line, part) => (line.length + part.length + 2 > HOME_LINE ? line : `${line}, ${part}`)));
 }
 
 /** When the table's two weights are from. */

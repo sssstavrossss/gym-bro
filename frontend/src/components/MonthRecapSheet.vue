@@ -18,7 +18,7 @@ import { closeSheet, openExercise, openWeight, toastError, ui } from "../ui";
 const router = useRouter();
 const open = computed(() => ui.sheet === "recap" && latestRecap.value != null);
 
-/** The older months, as they loaded since the sheet opened. */
+/** The month it opened on and the older ones, as they loaded since. */
 const loaded = shallowReactive(new Map<string, RecapResponse>());
 const at = ref("");
 const answerOf = (month: string) => (month === latestRecap.value?.month ? latestRecap.value : loaded.get(month));
@@ -42,12 +42,14 @@ async function load(month: string): Promise<string | null> {
 }
 
 let wanted = "";
-// Opening asks for the newest again, as a late log changes it, and forgets the others and a month still on its way.
+// Opening asks for the newest again, as a late log changes it, and forgets the others and a month still on its way. The
+// one it opens on stays, also when a newer one turns out to be there.
 watch(open, (now) => {
   if (!now) return;
   loaded.clear();
   wanted = "";
   at.value = latestRecap.value!.month;
+  loaded.set(at.value, latestRecap.value!);
   void loadLatestRecap();
 });
 // The month before is loaded ahead, so ‹ answers at once.
