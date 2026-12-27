@@ -388,15 +388,17 @@ public static class FoodCatalog
             .Take(MineLimit)
             .ToListAsync(cancellationToken);
 
-    public static async Task<IReadOnlyDictionary<string, Guid>> UpsertCatalogAsync(
+    /// <summary>Stores Open Food Facts products and returns their rows by source id.</summary>
+    public static async Task<IReadOnlyDictionary<string, Food>> UpsertCatalogAsync(
         AppDbContext db,
         IReadOnlyList<ParsedFood> foods,
+        UsualAmounts usual,
         TimeProvider clock,
         CancellationToken cancellationToken)
     {
         if (foods.Count == 0)
         {
-            return new Dictionary<string, Guid>();
+            return new Dictionary<string, Food>();
         }
 
         var source = foods[0].Source;
@@ -446,8 +448,9 @@ public static class FoodCatalog
             row.UpdatedAt = now;
         }
 
+        await usual.SetAsync(db, existing.Values, cancellationToken);
         await db.SaveChangesAsync(cancellationToken);
-        return existing.ToDictionary(pair => pair.Key, pair => pair.Value.Id);
+        return existing;
     }
 
     public static string? ValidateQuery(string? query)

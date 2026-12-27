@@ -15,11 +15,11 @@ public sealed record FoodTableRow(
     IReadOnlyList<string> Keywords,
     IReadOnlyList<string>? OtherNames = null);
 
-public sealed record FoodTableImportResult(int Upserted, int Retired, int Skipped, int Keywords, int Categories, string Coverage, int OtherNames = 0);
+public sealed record FoodTableImportResult(int Upserted, int Retired, int Skipped, int Keywords, int Categories, string Coverage, UsualAmountReport UsualAmounts, int OtherNames = 0);
 
 /// <summary>
 /// Stores a whole food table for one <see cref="FoodSource"/>: upserts every row by source id, retires rows the
-/// table no longer has, replaces the table's keywords, and records the citation. Each table's importer only reads
+/// table no longer has, replaces the table's keywords, records the citation, and fills usual amounts again. Each table's importer only reads
 /// its own format and maps it to <see cref="FoodTableRow"/>s.
 /// </summary>
 public sealed class FoodTableImporter(AppDbContext db, TimeProvider clock, ILogger<FoodTableImporter> logger)
@@ -89,6 +89,7 @@ public sealed class FoodTableImporter(AppDbContext db, TimeProvider clock, ILogg
 
         // Measures the table does not publish, put back on the rows the copy above just cleared.
         var measures = await FoodMeasures.ApplyAsync(db, source.Id, cancellationToken);
+        var usual = await UsualAmounts.ApplyAsync(db, dryRun: false, cancellationToken);
         var (keywords, categories, otherNames) = await ReplacePhrasesAsync(source, seen.Values.ToList(), cancellationToken);
         // Our phrases after the keywords, so a word the table also lists ranks as ours.
         var aliases = await FoodAliasCatalogue.ApplyAsync(db, source.Id, cancellationToken);
@@ -116,7 +117,7 @@ public sealed class FoodTableImporter(AppDbContext db, TimeProvider clock, ILogg
             live.Count(food => food.FiberPer100 is not null),
             live.Count(food => food.SaltPer100 is not null))
             + " " + Micronutrients.PanelCoverage(live);
-        return new FoodTableImportResult(upserted, retired, skipped, keywords, categories, coverage, otherNames);
+        return new FoodTableImportResult(upserted, retired, skipped, keywords, categories, coverage, usual, otherNames);
     }
 
     /// <summary>

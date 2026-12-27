@@ -656,6 +656,11 @@ namespace GymBro.Api.Data.Migrations
                         .HasColumnType("character varying(64)")
                         .HasColumnName("user_id");
 
+                    b.Property<decimal?>("UsualQuantity")
+                        .HasPrecision(8, 2)
+                        .HasColumnType("numeric(8,2)")
+                        .HasColumnName("usual_quantity");
+
                     b.Property<decimal?>("VitaminAPer100")
                         .HasPrecision(8, 2)
                         .HasColumnType("numeric(8,2)")

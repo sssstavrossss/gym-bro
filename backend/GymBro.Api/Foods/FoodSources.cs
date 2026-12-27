@@ -42,6 +42,9 @@ public static class FoodSources
     public static FoodSource? Find(string source) =>
         All.FirstOrDefault(entry => string.Equals(entry.Id, source, StringComparison.Ordinal));
 
+    /// <summary>True for a national food table, which describes foods, not the packs a shop sells.</summary>
+    public static bool IsTable(string source) => source != Foods.Kassalapp.Source && Find(source) is not null;
+
     /// <summary>The country of a catalogue source, or null for a food that is not from a national table.</summary>
     public static string? Country(string source) => Find(source)?.Country;
 

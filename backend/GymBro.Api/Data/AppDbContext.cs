@@ -269,6 +269,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
         food.Property(f => f.ServingLabel).HasColumnName("serving_label").HasMaxLength(80);
         food.Property(f => f.PieceQuantity).HasColumnName("piece_quantity").HasPrecision(8, 2);
         food.Property(f => f.PieceLabel).HasColumnName("piece_label").HasMaxLength(80);
+        food.Property(f => f.UsualQuantity).HasColumnName("usual_quantity").HasPrecision(8, 2);
         food.Property(f => f.Portions).HasColumnName("portions").HasColumnType("jsonb");
         food.Property(f => f.RetiredAt).HasColumnName("retired_at");
         food.Property(f => f.UpdatedAt).HasColumnName("updated_at");

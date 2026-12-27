@@ -19,6 +19,7 @@ public static class BarcodeEndpoints
         string code,
         AppDbContext db,
         IOpenFoodFactsClient off,
+        UsualAmounts usual,
         TimeProvider clock,
         CancellationToken cancellationToken)
     {
@@ -34,7 +35,7 @@ public static class BarcodeEndpoints
         }
 
         var userId = Caller.Id(principal);
-        var outcome = await BarcodeLookup.FindAsync(db, off, clock, userId, normalized, cancellationToken);
+        var outcome = await BarcodeLookup.FindAsync(db, off, usual, clock, userId, normalized, cancellationToken);
         if (outcome.Food is not { } food)
         {
             return Results.Ok(new { code = normalized, status = outcome.Status, food = (object?)null });

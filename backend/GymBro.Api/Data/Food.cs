@@ -90,6 +90,12 @@ public sealed partial class Food
 
     public string? PieceLabel { get; set; }
 
+    /// <summary>
+    /// Grams or ml to open the food at when it has no size of its own, learned from the tables that publish helpings;
+    /// see <see cref="Foods.UsualAmounts"/>. Null when it has one, or when nothing learned fits it.
+    /// </summary>
+    public decimal? UsualQuantity { get; set; }
+
     /// <summary>JSON list of Matvaretabellen household measures; see <see cref="Foods.FoodPortions"/>. Null on other foods.</summary>
     public string? Portions { get; set; }
 

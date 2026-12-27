@@ -117,6 +117,7 @@ public static class FoodEndpoints
         OffSearchRequest request,
         AppDbContext db,
         IOpenFoodFactsClient off,
+        UsualAmounts usual,
         TimeProvider clock,
         CancellationToken cancellationToken)
     {
@@ -138,10 +139,10 @@ public static class FoodEndpoints
         var confirmed = await ConfirmedBases(db, userId, localBefore, cancellationToken);
         var servings = await ServingEndpoints.ForFoods(db, userId, localBefore.Select(food => food.Id), cancellationToken);
         var outcome = await off.SearchAsync(query, cancellationToken);
-        IReadOnlyDictionary<string, Guid> cachedIds = new Dictionary<string, Guid>();
+        IReadOnlyDictionary<string, Food> cached = new Dictionary<string, Food>();
         if (outcome.Status == OffStatus.Ok && outcome.Foods.Count > 0)
         {
-            cachedIds = await FoodCatalog.UpsertCatalogAsync(db, outcome.Foods, clock, cancellationToken);
+            cached = await FoodCatalog.UpsertCatalogAsync(db, outcome.Foods, usual, clock, cancellationToken);
         }
 
         return Results.Ok(new
@@ -157,9 +158,7 @@ public static class FoodEndpoints
                     _ => "unavailable",
                 },
                 missingKcal = outcome.MissingKcal,
-                results = outcome.Foods.Select(food => ToParsedResponse(
-                    food,
-                    cachedIds.TryGetValue(food.SourceId, out var id) ? id : null)).ToList(),
+                results = outcome.Foods.Select(food => ToParsedResponse(food, cached.GetValueOrDefault(food.SourceId))).ToList(),
             },
         });
     }
@@ -242,6 +241,7 @@ public static class FoodEndpoints
         CustomFoodRequest request,
         AppDbContext db,
         UserDirectory users,
+        UsualAmounts usual,
         TimeProvider clock,
         CancellationToken cancellationToken)
     {
@@ -268,6 +268,7 @@ public static class FoodEndpoints
             UpdatedAt = clock.GetUtcNow(),
         };
         Apply(food, normalized);
+        await usual.SetAsync(db, [food], cancellationToken);
         db.Foods.Add(food);
         await db.SaveChangesAsync(cancellationToken);
         return Results.Json(ToResponse(food), statusCode: StatusCodes.Status201Created);
@@ -278,6 +279,7 @@ public static class FoodEndpoints
         Guid id,
         AppDbContext db,
         IOpenFoodFactsClient off,
+        UsualAmounts usual,
         TimeProvider clock,
         CancellationToken cancellationToken)
     {
@@ -302,7 +304,7 @@ public static class FoodEndpoints
                 && outcome.Food is { } fresh
                 && string.Equals(fresh.SourceId, food.SourceId, StringComparison.Ordinal))
             {
-                await FoodCatalog.UpsertCatalogAsync(db, [fresh], clock, cancellationToken);
+                await FoodCatalog.UpsertCatalogAsync(db, [fresh], usual, clock, cancellationToken);
                 food = await FindVisible(db, userId, id, cancellationToken) ?? food;
             }
         }
@@ -317,6 +319,7 @@ public static class FoodEndpoints
         Guid id,
         CustomFoodRequest request,
         AppDbContext db,
+        UsualAmounts usual,
         TimeProvider clock,
         CancellationToken cancellationToken)
     {
@@ -361,6 +364,7 @@ public static class FoodEndpoints
         }
 
         Apply(food, normalized);
+        await usual.SetAsync(db, [food], cancellationToken);
         food.UpdatedAt = clock.GetUtcNow();
         await db.SaveChangesAsync(cancellationToken);
         var servings = await ServingEndpoints.ForFoods(db, userId, [food.Id], cancellationToken);
@@ -811,6 +815,7 @@ public static class FoodEndpoints
         servingLabel = food.ServingLabel,
         pieceQuantity = food.PieceQuantity,
         pieceLabel = food.PieceLabel,
+        usualQuantity = food.UsualQuantity,
         owned = food.UserId is not null,
         servings = ServingEndpoints.ToJsonList(servings),
         icon = FoodIcons.ForFood(food.Icon, food.NameEn, food.Name),
@@ -848,6 +853,7 @@ public static class FoodEndpoints
         servingLabel = food.ServingLabel,
         pieceQuantity = food.PieceQuantity,
         pieceLabel = food.PieceLabel,
+        usualQuantity = food.UsualQuantity,
         owned = food.UserId is not null,
         servings = ServingEndpoints.ToJsonList(servings),
         icon = FoodIcons.ForFood(food.Icon, food.NameEn, food.Name),
@@ -867,9 +873,9 @@ public static class FoodEndpoints
         }).ToList(),
     };
 
-    private static object ToParsedResponse(ParsedFood food, Guid? id) => new
+    private static object ToParsedResponse(ParsedFood food, Food? stored) => new
     {
-        id,
+        id = stored?.Id,
         source = food.Source,
         sourceId = food.SourceId,
         barcode = food.Barcode,
@@ -890,6 +896,7 @@ public static class FoodEndpoints
         servingLabel = food.ServingLabel,
         pieceQuantity = food.PieceQuantity,
         pieceLabel = food.PieceLabel,
+        usualQuantity = stored?.UsualQuantity,
         servings = Array.Empty<object>(),
         icon = FoodIcons.ForName(food.Name),
         iconPick = (string?)null,
