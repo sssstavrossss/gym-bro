@@ -1,4 +1,5 @@
 using System.Net.Http.Json;
+using System.Text;
 using System.Text.Json;
 using GymBro.Api.Data;
 using GymBro.Api.Foods;
@@ -44,6 +45,10 @@ public sealed class UsualAmountTests(ApiFactory factory)
     [InlineData("Lager beer 25cl", 250)]
     [InlineData("Lager beer 6x0,33l", 330)]
     [InlineData("Lager beer 1,5 l", 350)]
+    [InlineData("Lager beer 1.000ml", 350)]
+    [InlineData("Lager beer 0,24125 l", 241.25)]
+    [InlineData("Lager beer 0,2412567 l", 241.26)]
+    [InlineData("Lager beer 99999999999999999999999999 l", 350)]
     public void A_product_never_opens_above_its_pack(string name, decimal expected)
     {
         Assert.Equal(expected, UsualAmountModel.Learn(Table).For(Product(name, 40))!.Value.Amount);
@@ -105,6 +110,53 @@ public sealed class UsualAmountTests(ApiFactory factory)
 
         await Import(Helpings("Zqbolk", 125));
         Assert.Equal(125, await Usual(client, product));
+        await Retire();
+    }
+
+    [Fact]
+    public async Task A_kassalapp_import_fills_its_products()
+    {
+        await Import(Helpings("Zqkjeks", 25));
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        const string Line = """{"id":1,"ean":"2000000265001","name":"Zqkjeks","brand":"Fictional","updated_at":"2026-11-14T08:00:00Z","nutrition":[{"code":"energi_kcal","unit":"kcal","amount":200},{"code":"protein","unit":"g","amount":5},{"code":"fett_totalt","unit":"g","amount":5},{"code":"karbohydrater","unit":"g","amount":20}]}""";
+        using var file = new MemoryStream(Encoding.UTF8.GetBytes(Line));
+
+        await scope.ServiceProvider.GetRequiredService<KassalappImporter>().ImportFileAsync(file, CancellationToken.None);
+
+        var product = db.Foods.Where(food => food.Source == Kassalapp.Source && food.SourceId == "2000000265001");
+        Assert.Equal(25, (await product.AsNoTracking().SingleAsync()).UsualQuantity);
+        await product.ExecuteDeleteAsync();
+        await Retire();
+    }
+
+    [Fact]
+    public async Task A_piece_too_big_to_start_at_does_not_stand_in_for_an_amount()
+    {
+        using var client = factory.AsUser(TestData.NewUser("usual-piece"));
+        var fillet = await Store(new Food { Source = "off", Name = "Zqkalkun", KcalPer100 = 200, PieceQuantity = 500 });
+        var whole = await Store(new Food { Source = "off", Name = "Zqkalkun", KcalPer100 = 200, PieceQuantity = 501 });
+
+        await Import(Helpings("Zqkalkun", 150));
+
+        Assert.Null(await Usual(client, fillet));
+        Assert.Equal(150, await Usual(client, whole));
+        await Retire();
+    }
+
+    [Fact]
+    public async Task A_retired_row_teaches_nothing()
+    {
+        using var client = factory.AsUser(TestData.NewUser("usual-retired"));
+        var product = await Store(new Food { Source = "off", Name = "Zqgammel", KcalPer100 = 200 });
+        for (var count = 0; count < 3; count++)
+        {
+            await Store(new Food { Source = Fineli.Source, Name = "Zqgammel", KcalPer100 = 200, ServingQuantity = 150, RetiredAt = factory.Clock.GetUtcNow() });
+        }
+
+        await Import(Helpings("Zqnytt", 60));
+
+        Assert.NotEqual(150, await Usual(client, product));
         await Retire();
     }
 

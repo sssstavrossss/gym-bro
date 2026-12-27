@@ -19,6 +19,9 @@ public static class UsualAmountRules
     /// <summary>A piece over this is a whole roast, so the app opens the food at an amount instead (<c>START_PIECE_MAX</c>).</summary>
     public const decimal MaxStartPiece = 500;
 
+    /// <summary>A number before "kg" or "g" above this is not the pack's size.</summary>
+    public const decimal MaxPackSize = 100_000;
+
     /// <summary>Kilocalories per 100 where one band ends and the next begins. A word counts for foods one band away at most.</summary>
     public static readonly IReadOnlyList<double> EnergyBands = [15, 50, 100, 160, 230, 320, 420, 550, 700];
 
@@ -323,18 +326,21 @@ public sealed partial class UsualAmountModel
     {
         if (FoodSources.IsTable(food.Source)
             || PackSize().Match(food.Name) is not { Success: true } match
-            || !decimal.TryParse(match.Groups[1].Value.Replace(',', '.'), NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var size))
+            || !decimal.TryParse(match.Groups[1].Value.Replace(',', '.'), NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var size)
+            || size > UsualAmountRules.MaxPackSize)
         {
             return null;
         }
 
-        var grams = size * match.Groups[2].Value.ToLowerInvariant() switch
+        var each = match.Groups[2].Value.ToLowerInvariant() switch
         {
             "kg" or "l" or "ltr" or "liter" => 1000,
             "dl" => 100,
             "cl" => 10,
-            _ => 1,
+            // "1.000g" is a thousand grams, not one.
+            _ => size.Scale == 3 ? 1000 : 1,
         };
+        var grams = Math.Round(size * each, 2);
         return grams >= 1 ? grams : null;
     }
 
