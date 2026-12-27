@@ -25,7 +25,7 @@ public sealed class RecentFoodTests(ApiFactory factory)
         await Setup(clientA, "2026-10-24");
         await Setup(clientB, "2026-10-24");
 
-        var oats = await CatalogueFood("Fictional recent oats", 100);
+        var oats = await CatalogueFood("Fictional recent oats", 100, usual: 60);
         var yoghurt = await CatalogueFood("Fictional recent yoghurt", 80);
         var first = await LogFood(clientA, "a-oats-100", "2026-10-24", oats, 100, "g", "08:00");
         await LogFood(clientA, "a-yoghurt", "2026-10-24", yoghurt, 150, "g", "09:00");
@@ -42,6 +42,7 @@ public sealed class RecentFoodTests(ApiFactory factory)
         Assert.Equal(oats, rowsA[0].GetProperty("id").GetGuid());
         Assert.Equal(250, rowsA[0].GetProperty("amount").GetDecimal());
         Assert.Equal("g", rowsA[0].GetProperty("unit").GetString());
+        Assert.Equal(60, rowsA[0].GetProperty("usualQuantity").GetDecimal());
         Assert.Equal(yoghurt, rowsA[1].GetProperty("id").GetGuid());
         Assert.Equal(150, rowsA[1].GetProperty("amount").GetDecimal());
         Assert.DoesNotContain(rowsA, row => row.GetProperty("name").GetString() == "Fictional loose bar");
@@ -379,7 +380,7 @@ public sealed class RecentFoodTests(ApiFactory factory)
         Assert.True(OpenFoodFactsCredit.NeedsRefresh(updated, updated.AddDays(30).AddMinutes(1)));
     }
 
-    private async Task<Guid> CatalogueFood(string name, decimal kcal)
+    private async Task<Guid> CatalogueFood(string name, decimal kcal, decimal? usual = null)
     {
         var id = Guid.NewGuid();
         await using var scope = factory.Services.CreateAsyncScope();
@@ -396,6 +397,7 @@ public sealed class RecentFoodTests(ApiFactory factory)
             ProteinPer100 = 10,
             FatPer100 = 2,
             CarbsPer100 = 12,
+            UsualQuantity = usual,
             UpdatedAt = factory.Clock.GetUtcNow(),
         });
         await db.SaveChangesAsync();
