@@ -9,7 +9,7 @@ import NumberKeys from "./NumberKeys.vue";
 import NutrientCard from "./NutrientCard.vue";
 import { primeKeyboard } from "../lib/focusField";
 import { helpingGrams, parseAmount, unitsForFood } from "../lib/foodAmount";
-import { FOOD_TAPE, fastAmounts, keyAmounts, sizesFirst, snapTo, tapeMarks, tapeScale, typicalGrams, type TapeSize } from "../lib/foodTape";
+import { FOOD_TAPE, fastAmounts, keyAmounts, sizesFirst, snapTo, tapeMarks, tapeScale, type TapeSize } from "../lib/foodTape";
 import { isConverted, toShown, unitName } from "../lib/foodUnits";
 import { stepKeyText } from "../lib/numberKeys";
 import { pickers } from "../lib/pickers";
@@ -68,7 +68,6 @@ function setUnit(id: string) {
 }
 
 const value = computed(() => parseAmount(a.amountText) || 0);
-const name = computed(() => (a.food ? [a.food.name, a.food.nameEn] : [a.entry?.name]));
 /** An entry keeps its own units; one logged in grams borrows the food's sizes as they are now, for the fast buttons. */
 const sized = computed(() => {
   if (!a.entry || !a.food || sizesFirst(a.units).length || a.unit !== "g") return a.units;
@@ -80,8 +79,8 @@ const sizes = computed<TapeSize[]>(() => (a.isCount ? [] : sizesFirst(sized.valu
   name: (count: number) => unitName(choice, count, setting.value),
   each: shownOf(choice.gramsEach ?? 0),
 }))));
-const usualGrams = computed(() => typicalGrams(...name.value));
-/** A helping in the shown unit: the food's own size, else a usual one for its kind, else 100. */
+const usualGrams = computed(() => a.food?.usualQuantity ?? null);
+/** A helping in the shown unit: the food's own size, else its usual amount, else 100. */
 const helping = computed(() => {
   const own = sizes.value[0]?.each ?? (a.food ? helpingGrams(a.food) : null);
   return own ?? shownOf(usualGrams.value ?? FOOD_TAPE.fallback);

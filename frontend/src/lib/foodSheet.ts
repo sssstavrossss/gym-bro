@@ -11,7 +11,6 @@ import type { RecentFood, RecentLog } from "../api";
 import type { HeldEntry, LogEntry } from "../state/log";
 import { byTime } from "./dayLog";
 import { int } from "./format";
-import { typicalGrams } from "./foodTape";
 import { foodAmountLabel, type FoodUnit } from "./foodUnits";
 import { preparedSearch } from "./foodSearch";
 
@@ -101,11 +100,11 @@ export function amountForRecent(food: CatalogFood, amount: number, unit: string)
   return lastAmountFor(food, amount, unit) ?? startAmount(food);
 }
 
-/** Where a food with no last amount starts: its own helping (`defaultAmount`), or a usual one for its kind where that is a plain 100 g (#265, `FOOD_TAPE.typical`). */
+/** Where a food with no last amount starts: its own helping (`defaultAmount`), or the usual amount where that is a plain 100 g (#265). */
 export function startAmount(food: CatalogFood): { amount: string; unit: string } {
   const start = defaultAmount(food);
-  const usual = start.unit === "g" || start.unit === "ml" ? typicalGrams(food.name, food.nameEn) : null;
-  return usual == null ? start : { amount: String(usual), unit: start.unit };
+  if (food.usualQuantity == null || (start.unit !== "g" && start.unit !== "ml")) return start;
+  return { amount: String(food.usualQuantity), unit: start.unit };
 }
 
 /** The amount last logged, when the food still offers that unit (a serving this person added counts). */

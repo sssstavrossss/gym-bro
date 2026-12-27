@@ -22,6 +22,7 @@ import {
   recentEmptyDetail,
   recentEmptyTitle,
   recentSubtitle,
+  startAmount,
   RECENT_FOODS,
   RECENT_LOGS,
   typeForLocalSearch,
@@ -160,6 +161,21 @@ describe("recents", () => {
     expect(picked.ok && picked.body.time).toBe("08:15");
     expect(picked.ok && picked.body.amount).toBe(180);
     expect(picked.ok && picked.body.unit).toBe("g");
+  });
+
+  it("starts a food never logged at its size, else its usual amount, else 100 (#265)", () => {
+    const plain = { ...oats, servingQuantity: null, servingLabel: null };
+    expect(startAmount({ ...plain, usualQuantity: 40 })).toEqual({ amount: "40", unit: "g" });
+    expect(startAmount({ ...plain, basis: "ml", usualQuantity: 200 })).toEqual({ amount: "200", unit: "ml" });
+    // A shop product whose label may be per 100 g or per 100 ml.
+    expect(startAmount({ ...plain, nutrientBasis: "unconfirmed", usualQuantity: 12.5 })).toEqual({ amount: "12.5", unit: "g" });
+    expect(startAmount({ ...plain, usualQuantity: null })).toEqual({ amount: "100", unit: "g" });
+    // One kept on the phone from before the server sent it.
+    expect(startAmount(plain)).toEqual({ amount: "100", unit: "g" });
+    // A serving this person added, and the last amount logged, come first.
+    const own = { ...plain, usualQuantity: 40, servings: [{ id: "slice", name: "slice", grams: 35 }] };
+    expect(startAmount(own)).toEqual({ amount: "1", unit: "slice" });
+    expect(amountForRecent({ ...plain, usualQuantity: 40 }, 60, "g")).toEqual({ amount: "60", unit: "g" });
   });
 
   it("shows the last amount and unit on the row", () => {

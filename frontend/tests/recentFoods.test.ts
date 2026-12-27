@@ -150,7 +150,7 @@ it("starts at the day's later log when an earlier one was just added here", asyn
 
 it("keeps a food's usual helping when the last amount was in a serving it no longer has", async () => {
   const { answer, amount, shown } = openSheet();
-  amount.show({ ...rye, name: "Chicken breast" });
+  amount.show({ ...rye, name: "Chicken breast", usualQuantity: 150 });
   expect(shown()).toBe("150");
   answer.value = { foods: [{ ...recent(1, today), unit: "slice" }] };
   await nextTick();
@@ -356,7 +356,7 @@ describe("once a log moved, was copied or was deleted on another day", () => {
   });
 
   it("starts at the same usual helping from Recent and from search when its only log is deleted", async () => {
-    const oil = { ...rye, name: "Olive oil" };
+    const oil = { ...rye, name: "Olive oil", usualQuantity: 10 };
     const { answer, recents, lastOf } = await open(row("only", 999, today));
     answer.value = recentFoods(oil);
     await removeEntries(log.entries);

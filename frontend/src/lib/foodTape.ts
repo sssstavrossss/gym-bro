@@ -26,21 +26,7 @@ export const FOOD_TAPE = {
   fastShares: [0.5, 1, 2],
   /** The tape's far end, in the shown unit. */
   max: { metric: 5000, oz: 176, count: 99 },
-  /**
-   * A food with no size of its own (#265) gets a usual helping by words in its name (Norwegian and English, matched
-   * at the start of a word); it starts there, marks it and ticks by it. Anything else counts a helping as `fallback`.
-   */
-  typical: [
-    { words: ["olje", "oil"], grams: 10 },
-    { words: ["smør", "butter", "margarin"], grams: 10 },
-    { words: ["salt", "krydder", "pepper"], grams: 2 },
-    { words: ["sukker", "sugar", "honning", "honey", "syltetøy", "jam"], grams: 15 },
-    { words: ["ost", "cheese"], grams: 20 },
-    { words: ["øl", "beer", "pils"], grams: 500 },
-    { words: ["melk", "milk", "juice", "vann", "water", "brus"], grams: 250 },
-    { words: ["kylling", "chicken", "kjøtt", "meat", "biff", "beef", "laks", "salmon", "fisk", "fish", "torsk", "cod"], grams: 150 },
-    { words: ["ris", "rice", "pasta", "spagetti", "spaghetti", "poteter", "potatoes"], grams: 180 },
-  ],
+  /** A helping of a food with no size and no usual amount from the server. */
   fallback: 100,
 } as const;
 
@@ -81,14 +67,6 @@ export interface TapeSize {
 
 const isWeight = (unit: string) => unit === "g" || unit === "ml";
 const round = (value: number, places = 2) => Math.round(value * 10 ** places) / 10 ** places;
-
-/** The usual helping in grams for a food with no size, by the words in its name; null when none matches. */
-export function typicalGrams(...names: (string | null | undefined)[]): number | null {
-  const text = names.filter(Boolean).join(" ").toLocaleLowerCase();
-  if (!text) return null;
-  const row = FOOD_TAPE.typical.find((item) => item.words.some((word) => new RegExp(`(^|[^\\p{L}])${word}`, "u").test(text)));
-  return row ? row.grams : null;
-}
 
 /** The tape for a helping in the shown unit; `count` for servings or portions with no weight. */
 export function tapeScale(helping: number, kind: "metric" | "oz" | "count"): TapeScale {
