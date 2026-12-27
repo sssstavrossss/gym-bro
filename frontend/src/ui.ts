@@ -83,7 +83,7 @@ export const ui = reactive({
   nutrient: null as null | { key: string; kcalTarget: number | null },
   /** Exercise open in the how-to sheet (Train → Exercises). */
   exercise: null as string | null,
-  /** The how-to is open over the workout sheet, which stays open under it. */
+  /** The how-to is open over the workout, the library or the month recap, which stays open under it. */
   exerciseOver: false,
   /** The exercise page's view, as asked for when it opened (null: Numbers when the exercise has been done). */
   exerciseView: null as ExerciseView | null,
@@ -313,12 +313,12 @@ export type ExerciseView = "numbers" | "howto";
 
 /**
  * One exercise's page: its numbers, or how to do it (photos, muscles and steps). `view` picks one; without it, Numbers
- * when the exercise is in your history. From the workout or the library it opens over it.
+ * when the exercise is in your history. From the workout, the library or the month recap it opens over it.
  */
 export function openExercise(id: string, view: ExerciseView | null = null): void {
   ui.exercise = id;
   ui.exerciseView = view;
-  if (ui.sheet === "workout" || ui.sheet === "exercises") {
+  if (ui.sheet === "workout" || ui.sheet === "exercises" || ui.sheet === "recap") {
     ui.exerciseOver = true;
     return;
   }
@@ -433,6 +433,11 @@ export function closeStuckLift(): void {
 export function openCut(strength: string): void {
   ui.cutStrength = strength;
   ui.sheet = "cut";
+}
+
+/** The month recap, on the newest one (state/recap.ts). */
+export function openRecap(): void {
+  ui.sheet = "recap";
 }
 
 /** Fix on a clash between plans (components/FixSheet.vue; docs/training.md → Plans side by side), from Up next. */

@@ -3,6 +3,7 @@ import { computed, reactive, ref } from "vue";
 import FreshStart from "./FreshStart.vue";
 import GoalReached from "./GoalReached.vue";
 import RecalcPrompt from "./RecalcPrompt.vue";
+import RecapPrompt from "./RecapPrompt.vue";
 import WeighNudge from "./WeighNudge.vue";
 import { nextFront, stackPlaces, stackThrow } from "../lib/promptStack";
 
@@ -14,12 +15,12 @@ import { nextFront, stackPlaces, stackThrow } from "../lib/promptStack";
  */
 const props = defineProps<{ fresh: boolean; goal: boolean }>();
 
-/** Front to back. Goal reached is a one-off question, so it goes before the weekly reminders. */
-const ORDER = ["fresh", "goal", "recalc", "weigh"];
+/** Front to back. Goal reached is a one-off question and the recap comes once a month, so they go before the weekly reminders. */
+const ORDER = ["fresh", "goal", "recap", "recalc", "weigh"];
 type Place = "front" | "back" | "rest" | "off";
 
-/** Recalculate and Weigh in decide for themselves whether they show, and say so. */
-const reported = reactive({ recalc: false, weigh: false });
+/** The recap, Recalculate and Weigh in decide for themselves whether they show, and say so. */
+const reported = reactive({ recap: false, recalc: false, weigh: false });
 const shown = computed(() => {
   const keys = new Set<string>();
   if (props.fresh) keys.add("fresh");
@@ -28,6 +29,7 @@ const shown = computed(() => {
     if (reported.weigh) keys.add("weigh");
   }
   if (props.goal) keys.add("goal");
+  if (reported.recap) keys.add("recap");
   return keys;
 });
 const chosen = ref<string | null>(null);
@@ -97,7 +99,7 @@ function slotStyle(key: string) {
 </script>
 
 <template>
-  <!-- Always mounted: Recalculate and Weigh in have to be, to find out whether they show. -->
+  <!-- Always mounted: the recap, Recalculate and Weigh in have to be, to find out whether they show. -->
   <div class="pstack" :class="{ deep, empty: !shown.size }" role="group" aria-label="Suggestions" data-prompt-stack>
     <div
       v-for="key in ORDER"
@@ -114,6 +116,7 @@ function slotStyle(key: string) {
       @pointercancel="cancel"
     >
       <FreshStart v-if="key === 'fresh' && fresh" />
+      <RecapPrompt v-else-if="key === 'recap'" @shown="reported.recap = $event" />
       <RecalcPrompt v-else-if="key === 'recalc' && !fresh" @shown="reported.recalc = $event" />
       <WeighNudge v-else-if="key === 'weigh' && !fresh" @shown="reported.weigh = $event" />
       <GoalReached v-else-if="key === 'goal' && goal" />

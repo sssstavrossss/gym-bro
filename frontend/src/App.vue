@@ -31,6 +31,7 @@ import PastPlansSheet from "./components/PastPlansSheet.vue";
 import BlockReviewSheet from "./components/BlockReviewSheet.vue";
 import StuckLiftSheet from "./components/StuckLiftSheet.vue";
 import CutSheet from "./components/CutSheet.vue";
+import MonthRecapSheet from "./components/MonthRecapSheet.vue";
 import FixSheet from "./components/FixSheet.vue";
 import PlanAddSheet from "./components/PlanAddSheet.vue";
 import PlanScratchSheet from "./components/PlanScratchSheet.vue";
@@ -235,8 +236,9 @@ function onKey(event: KeyboardEvent) {
     <SessionLogSheet />
     <LifeSheet />
     <WorkoutSheet />
-    <!-- After the workout: its how-to opens on top. -->
+    <!-- After the workout and the recap: an exercise opens on top. -->
     <ExercisesSheet />
+    <MonthRecapSheet />
     <ExerciseSheet />
     <!-- After the exercise page: a block's review opens over it from its plan strip. -->
     <BlockReviewSheet />

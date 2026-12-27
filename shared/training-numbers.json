@@ -313,10 +313,16 @@
     "minMinutes": 10
   },
   "recap": {
-    "_about": "Month recap (README → Month recap): a finished month beside the months before it, months in all. Calories and protein need foodDays logged days. A break is card.strength.fit.breakDays days without a workout or more, and leads the month with breakInMonth of its days in it, the one with most of them when there are two. weight: a month's weight is the trend at its end with a weigh-in at most nearDays from it, else at its last weigh-in; a change needs spanDays between the two and weighIns weigh-ins in the month.",
+    "_about": "Month recap (README → Month recap): a finished month beside the months before it, months in all. Calories and protein need foodDays logged days. A break is card.strength.fit.breakDays days without a workout or more, and leads the month with breakInMonth of its days in it, the one with most of them when there are two. weight: a month's weight is the trend at its end with a weigh-in at most nearDays from it, else at its last weigh-in; a change needs spanDays between the two and weighIns weigh-ins in the month. The rest is the app's: Home offers it for homeDays from the 1st; strength needs workouts; a weight change under steadyKg is steady; near is the share off a target that still reads as on it; lifts are listed at most; look is the one thing worth a look: under weighIns on a cut or a bulk, weekends weekendKcal over weekdays on a cut, or protein restProtein g lower on rest days, both over sideDays or more logged days a side.",
     "months": 6,
     "foodDays": 10,
     "breakInMonth": 7,
-    "weight": { "nearDays": 7, "spanDays": 14, "weighIns": 2 }
+    "weight": { "nearDays": 7, "spanDays": 14, "weighIns": 2 },
+    "homeDays": 7,
+    "workouts": 4,
+    "steadyKg": 0.3,
+    "near": 0.1,
+    "lifts": 3,
+    "look": { "weighIns": 4, "weekendKcal": 200, "restProtein": 20, "sideDays": 4 }
   }
 }
