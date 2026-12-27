@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { FOOD_KEYS, FOOD_TAPE, fastAmounts, keyAmounts, sizesFirst, snapTo, tapeMarks, tapeScale, typicalGrams, type TapeSize } from "../src/lib/foodTape";
+import { FOOD_KEYS, FOOD_TAPE, fastAmounts, keyAmounts, sizesFirst, snapTo, tapeMarks, tapeScale, type TapeSize } from "../src/lib/foodTape";
 import type { UnitChoice } from "../src/lib/foodAmount";
 
 const size = (unit: string, word: string, each: number): TapeSize => ({ unit, name: () => word, each });
@@ -32,18 +32,6 @@ describe("the tape's tick", () => {
     expect(snapTo(112.6, 2)).toBe(112);
     expect(snapTo(-4, 10)).toBe(0);
     expect(snapTo(1.3, 0.5)).toBe(1.5);
-  });
-});
-
-describe("usual helpings by name (#265)", () => {
-  it("match a word at the start of a word, in Norwegian or English", () => {
-    expect(typicalGrams("Olivenolje")).toBeNull();
-    expect(typicalGrams("Olje, raps")).toBe(10);
-    expect(typicalGrams("Kokt ris", null)).toBe(180);
-    expect(typicalGrams("Øl, pils")).toBe(500);
-    expect(typicalGrams("Ukjent", "Chicken breast")).toBe(150);
-    expect(typicalGrams("Kokosmelk")).toBeNull();
-    expect(typicalGrams(null, undefined)).toBeNull();
   });
 });
 

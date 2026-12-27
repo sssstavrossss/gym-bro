@@ -24,6 +24,8 @@ export interface CatalogFood {
   servingLabel: string | null;
   pieceQuantity: number | null;
   pieceLabel: string | null;
+  /** How much of a food with no size people usually have, in g or ml, learned by the server (#265). Null for a food with one. */
+  usualQuantity?: number | null;
   brand?: string | null;
   barcode?: string | null;
   /** Servings this person added. Empty or absent when they have none. */

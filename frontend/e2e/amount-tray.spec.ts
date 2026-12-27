@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { expect, test, type Page } from "./base";
 import { amountKeypad, amountShown, amountTape, fastAmounts, setAmount, slideTo, typeOnKeypad, useTape } from "./amountTape";
 import { unitWord } from "./amountUnit";
@@ -7,13 +8,22 @@ function headers(oid: string): Record<string, string> {
   return { "X-Test-Oid": oid, "X-Test-Name": "Test User", "Content-Type": "application/json" };
 }
 
+/** The server learns usual amounts from imported food tables, and the test database has none, so the test writes them. */
+function setUsual(oid: string, amounts: Record<string, number>) {
+  for (const [name, grams] of Object.entries(amounts)) {
+    execFileSync("psql", ["-h", "127.0.0.1", "-U", "gymbro", "-d", "gymbro", "-v", "ON_ERROR_STOP=1", "-c", `update foods set usual_quantity = ${grams} where user_id = '${oid}' and name = '${name}'`], {
+      env: { ...process.env, PGPASSWORD: "gymbro" },
+    });
+  }
+}
+
 function foodSheet(page: Page) {
   return page.getByRole("dialog").last();
 }
 
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
-async function setUp(page: Page, name: string, extra: Record<string, unknown> = {}, others: string[] = []) {
+async function setUp(page: Page, name: string, extra: Record<string, unknown> = {}, others: string[] = [], usual: Record<string, number> = {}) {
   const oid = `e2e-amount-tray-${Date.now()}-${test.info().project.name}`;
   const when = await page.evaluate(() => {
     const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
@@ -41,6 +51,7 @@ async function setUp(page: Page, name: string, extra: Record<string, unknown> = 
     });
     expect(more.ok(), await more.text()).toBeTruthy();
   }
+  setUsual(oid, usual);
   await page.addInitScript((id) => {
     sessionStorage.setItem("gymbro-e2e", "1");
     sessionStorage.setItem("gymbro-e2e-oid", id);
@@ -299,7 +310,7 @@ test("before the keys, the tape's tick follows the food: a gram for oil, ten for
   const oil = "Fictional tray olje";
   const chicken = "Fictional tray kylling";
   const bar = "Fictional tray bar";
-  await setUp(page, oil, {}, [chicken]);
+  await setUp(page, oil, {}, [chicken], { [oil]: 10, [chicken]: 150 });
   const sheet = foodSheet(page);
   const amount = amountShown(sheet);
   const tape = amountTape(sheet);
