@@ -102,7 +102,7 @@ function look(kind: Look["kind"]) {
           <li v-for="lift in words.lifts" :key="lift.id">
             <button type="button" class="row lrow" :data-recap-lift="lift.id" @click="openExercise(lift.id, 'numbers')">
               <span class="t-body grow lname">{{ lift.name }}</span>
-              <span class="t-capn c2 tnum">{{ lift.from }} → {{ lift.to }}</span>
+              <span class="t-capn c2 tnum lkg">{{ lift.from }} → {{ lift.to }}</span>
               <span class="tag t-label ltag tnum" :class="{ up: lift.up }">{{ lift.change }}</span>
             </button>
           </li>
@@ -135,10 +135,12 @@ function look(kind: Look["kind"]) {
 .list > li + li { border-top: 1px solid var(--color-border); }
 .lrow { width: 100%; min-height: var(--control-hit); gap: var(--space-s); flex-wrap: nowrap; align-items: center; background: none; border: 0; padding: 0; color: inherit; text-align: left; cursor: pointer; }
 .lname { min-width: 0; }
+.lkg { flex: none; white-space: nowrap; }
 .ltag { min-width: 4.4em; text-align: center; justify-content: center; }
 .ltag.up { background: color-mix(in srgb, var(--color-hit) 18%, transparent); color: var(--text-primary); }
 .tip { width: 100%; gap: var(--space-m); flex-wrap: nowrap; align-items: center; border: 0; color: inherit; text-align: left; cursor: pointer; }
 .tip > svg { flex: none; }
+html.dt-xl .verdict, html.dt-xl .tip { flex-wrap: nowrap; }
 html.dt-xl .lrow { flex-wrap: wrap; padding-block: var(--space-xs); }
 html.dt-xl .lname { flex: 1 0 100%; }
 </style>

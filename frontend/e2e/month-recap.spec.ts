@@ -99,6 +99,15 @@ test("Progress opens last month on one page, with the month before behind it", a
   expect(await sheet.locator("[data-recap-older]").boundingBox()).toEqual(at);
   await sheet.getByRole("button", { name: `Show ${months.last}` }).click();
   await expect(title).toHaveText(`Your ${months.last}`);
+
+  // At the largest text size the small pictures give way, so the numbers and the lifts stay on the page.
+  await page.addStyleTag({ content: "html { font-size: 30px }" });
+  await page.setViewportSize({ width: 390, height: 1400 });
+  await expect(page.locator("html")).toHaveClass(/dt-xl/);
+  for (const item of ["[data-recap-table]", "[data-recap-lift]", "[data-recap-look]"]) {
+    const box = (await sheet.locator(item).first().boundingBox())!;
+    expect(box.x + box.width, item).toBeLessThanOrEqual(390);
+  }
 });
 
 test("a lift opens its page over the recap, and the tip opens where it can be seen", async ({ page }) => {
