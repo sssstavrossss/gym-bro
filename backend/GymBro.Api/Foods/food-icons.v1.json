@@ -62,7 +62,8 @@
         "paprikapulver", "hvitløkspulver", "chutney", "spearmint"
       ],
       "endings": [
-        "saus", "sås", "kastike", "dressing", "krydder", "kraft", "buljong", "dip"
+        "saus", "sås", "kastike", "dressing", "krydder", "kraft", "buljong", "dip", "ketchup", "ketsjup",
+        "ketsuppi", "sennep", "senap", "sinappi", "eddik", "cidereddik", "bæreddik", "etikka", "marinade"
       ],
       "phrases": [
         "soy sauce", "black pepper", "white pepper", "cayenne pepper", "bay leaf", "bay leaves", "garlic powder",
@@ -93,7 +94,7 @@
         "riesling", "champagner", "mead"
       ],
       "endings": [
-        "øl", "vin", "öl", "olut", "viini"
+        "øl", "vin", "öl", "olut", "viini", "cider"
       ],
       "phrases": []
     },
@@ -106,7 +107,7 @@
         "appelsinjuice", "farris", "cordial"
       ],
       "endings": [
-        "juice", "brus", "vann", "saft", "drikk", "dryck", "läsk", "mehu", "juoma", "vesi"
+        "juice", "brus", "vann", "saft", "drikk", "dryck", "läsk", "mehu", "juoma", "vesi", "nektar", "smoothie"
       ],
       "phrases": [
         "soft drink", "energy drink", "sports drink", "fruit drink", "tomato juice", "coconut water", "ice tea",
@@ -244,7 +245,8 @@
         "krutonger"
       ],
       "endings": [
-        "brød", "bröd", "leipä", "sämpylä", "lefse", "lefser", "rundstykke", "deig", "toast"
+        "brød", "bröd", "leipä", "sämpylä", "lefse", "lefser", "rundstykke", "deig", "toast", "loff", "baguett",
+        "baguette", "lompe", "lomper"
       ],
       "phrases": [
         "rice cake", "rice cakes", "corn cakes", "pie crust", "pie shell", "taco shell", "taco shells", "puff pastry",
@@ -302,7 +304,7 @@
       ],
       "endings": [
         "grønnsaker", "kål", "løk", "sopp", "bønner", "potet", "poteter", "lök", "svamp", "bönor", "potatis", "kaali",
-        "sipuli", "sieni", "papu", "peruna", "tomat", "tomater", "erter", "linser", "beans", "sopper"
+        "sipuli", "sieni", "papu", "peruna", "tomat", "tomater", "erter", "linser", "beans", "sopper", "reddik"
       ],
       "phrases": [
         "sweet potato", "sweet pepper", "sweet peppers", "bell pepper", "chili pepper", "french fries",
@@ -399,7 +401,7 @@
       "endings": [
         "sjokolade", "kake", "kjeks", "bolle", "vaffel", "syltetøy", "choklad", "kaka", "bulle", "sylt", "suklaa",
         "kakku", "keksi", "jäätelö", "pulla", "hillo", "cake", "chips", "kaker", "boller", "godteri", "snop", "eis",
-        "iskrem"
+        "iskrem", "sirup", "sorbet", "muffins", "karamell", "marmelad", "marmelade"
       ],
       "phrases": [
         "ice cream", "ice creams", "milk chocolate", "dark chocolate", "candy bar", "panna cotta", "frozen novelties",
