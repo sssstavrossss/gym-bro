@@ -3,6 +3,7 @@ using GymBro.Api.Data;
 using GymBro.Api.Logging;
 using GymBro.Api.Nutrition;
 using GymBro.Api.Progress;
+using GymBro.Api.Training;
 using Microsoft.EntityFrameworkCore;
 
 namespace GymBro.Api.Endpoints;
@@ -12,6 +13,7 @@ public static class ProgressEndpoints
     public static RouteGroupBuilder MapProgress(this RouteGroupBuilder api)
     {
         api.MapGet("/progress", Get);
+        api.MapGet("/recap", Recap);
         return api;
     }
 
@@ -144,6 +146,36 @@ public static class ProgressEndpoints
             days,
             burnNow is null ? null : new ProgressBurn(burnNow.Kcal, burnNow.BmrKcal, burnNow.SdKcal, burnNow.Measured, burnNow.SetOn),
             earliest));
+    }
+
+    /// <summary>A finished month looked back on (<see cref="MonthRecap"/>): the last one, or the one asked for.</summary>
+    private static async Task<IResult> Recap(
+        ClaimsPrincipal principal,
+        string? month,
+        AppDbContext db,
+        TimeProvider clock,
+        CancellationToken cancellationToken)
+    {
+        if (Caller.MissingOid(principal) is { } denied)
+        {
+            return denied;
+        }
+
+        var userId = Caller.Id(principal);
+        var today = await TodayAsync(userId, db, clock, cancellationToken);
+        var last = MonthRecap.LastFinished(today);
+        var first = last;
+        if (!string.IsNullOrWhiteSpace(month) && !MonthRecap.TryMonth(month, out first))
+        {
+            return ApiResults.Error("Use a month as YYYY-MM.");
+        }
+
+        if (first > last)
+        {
+            return ApiResults.Error("That month isn't over yet.");
+        }
+
+        return Results.Ok(await MonthRecap.ReadAsync(db, userId, first, today, TrainingNumbers.Current, cancellationToken));
     }
 
     /// <summary>The caller's today in their saved time zone, else UTC.</summary>

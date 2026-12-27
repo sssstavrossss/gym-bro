@@ -311,5 +311,12 @@
     "maxSeconds": 36000,
     "roundMinutes": 5,
     "minMinutes": 10
+  },
+  "recap": {
+    "_about": "Month recap (README → Month recap): a finished month beside the months before it, months in all. Calories and protein need foodDays logged days. A break is card.strength.fit.breakDays days without a workout or more, and leads the month with breakInMonth of its days in it. weight: a month's weight is the trend at its end with a weigh-in at most nearDays from it, else at its last weigh-in; a change needs spanDays between the two and weighIns weigh-ins in the month.",
+    "months": 6,
+    "foodDays": 10,
+    "breakInMonth": 7,
+    "weight": { "nearDays": 7, "spanDays": 14, "weighIns": 2 }
   }
 }

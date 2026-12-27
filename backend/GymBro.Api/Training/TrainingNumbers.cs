@@ -308,6 +308,15 @@ public sealed record RangeSwitch(int From, IReadOnlyList<int> Heavy, IReadOnlyLi
 public sealed record VolumeSettings(IReadOnlyDictionary<string, VolumeTarget> Aims);
 
 /// <summary>
+/// What a month's recap (<see cref="Progress.MonthRecap"/>) needs before it says something: see <c>recap._about</c> in
+/// <c>shared/training-numbers.json</c>.
+/// </summary>
+public sealed record RecapSettings(int Months, int FoodDays, int BreakInMonth, RecapWeightSettings Weight);
+
+/// <summary>When a month's weight is known at its end, and what a change needs: days between its two readings, and weigh-ins in the month.</summary>
+public sealed record RecapWeightSettings(int NearDays, int SpanDays, int WeighIns);
+
+/// <summary>
 /// Every threshold the workout numbers use, from <c>shared/training-numbers.json</c>, which the app reads too, so the
 /// phone and the API can't disagree and a value changes without a change to the rules. Pass another instance in tests.
 /// </summary>
@@ -331,7 +340,8 @@ public sealed record TrainingNumbers(
     SideBySideSettings SideBySide,
     VolumeSettings Volume,
     RaceSettings Race,
-    PlateauSettings Plateau)
+    PlateauSettings Plateau,
+    RecapSettings Recap)
 {
     public const string File = "training-numbers.json";
 
