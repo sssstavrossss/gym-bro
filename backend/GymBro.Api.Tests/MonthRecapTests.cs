@@ -103,6 +103,8 @@ public sealed class MonthRecapTests
 
         Assert.Equal(Nov(15), recap.Months[^2].Weight!.On);
         Assert.Equal((Nov(15), Dec(31)), (recap.WeightChange!.From, recap.WeightChange.To));
+        // 0.1 kg a day over the 46 days between.
+        Assert.InRange(recap.WeightChange.KgPerWeek, -0.75m, -0.6m);
     }
 
     [Fact]
@@ -146,9 +148,13 @@ public sealed class MonthRecapTests
     {
         Assert.Null(Of([.. Every(2, Nov(1), Nov(29)), Dec(20)]).WeightChange);
         Assert.NotNull(Of([.. Every(2, Nov(1), Nov(29)), Dec(18), Dec(20)]).WeightChange);
+        // Last weighed on the 3rd, three days after November's end.
+        Assert.Null(Of([.. Every(1, Nov(1), Nov(30)), Dec(2), Dec(3)]).WeightChange);
         // The first month, begun on the 18th: 13 days to the 31st.
         Assert.Null(Of(Every(1, Dec(18), Dec(31))).WeightChange);
         Assert.Equal((Dec(17), Dec(31)), Of(Every(1, Dec(17), Dec(31))).WeightChange is { } change ? (change.From, change.To) : default);
+        // Over 28 days between its only two: a fresh start inside the month.
+        Assert.Null(Of([Dec(1), Dec(31)]).WeightChange);
     }
 
     [Fact]
@@ -171,7 +177,13 @@ public sealed class MonthRecapTests
         // 15 days at −0.5 and 16 at 0, over 31.
         Assert.Equal(-0.24m, recap.WeightChange!.AimKgPerWeek);
         Assert.Equal([new DietPhase("cut", Dec(1), Dec(15)), new DietPhase("maintain", Dec(16), Dec(31))], recap.Phases);
+        // Weighed until the 15th only, so the days after it aren't in the pace nor in its aim.
+        Assert.Equal(-0.5m, Of(Every(2, Nov(1), Dec(15)), targets: [(Nov(1), 1950, 150, 2500), (Dec(16), 2500, 150, 2500)]).WeightChange!.AimKgPerWeek);
         Assert.Null(Of(Every(2, Nov(1), Dec(31))).WeightChange!.AimKgPerWeek);
+        // A cut that ended before the month isn't one of its phases.
+        Assert.Equal(
+            [new DietPhase("maintain", Dec(1), Dec(31))],
+            Of(targets: [(Nov(1), 1950, 150, 2500), (Nov(20), 2500, 150, 2500)]).Phases);
     }
 
     [Fact]
@@ -214,6 +226,15 @@ public sealed class MonthRecapTests
         Assert.Equal(new RecapBreak(Nov(13), Dec(9), 27, 0, 4), recap.Months[^1].Break);
         // November is read as it ended, with the break still running.
         Assert.Equal(new RecapBreak(Nov(13), Nov(30), 18, 3, 0), recap.Months[^2].Break);
+    }
+
+    [Fact]
+    public void Of_two_breaks_the_one_with_more_of_the_month_in_it_leads()
+    {
+        // 36 days from 2 November with 7 of them in December, then 22 from the 10th.
+        Assert.Equal(new RecapBreak(Dec(10), Dec(31), 22, 2, 0), Of(workouts: [Nov(1), Dec(8), Dec(9)]).Months[^1].Break);
+        // 16 days, then 14.
+        Assert.Equal(new RecapBreak(Dec(1), Dec(16), 16, 0, 1), Of(workouts: [Nov(30), Dec(17)]).Months[^1].Break);
     }
 
     [Theory]
@@ -272,6 +293,19 @@ public sealed class MonthRecapEndpointTests(ApiFactory factory)
     }
 
     [Fact]
+    public async Task A_month_is_over_when_it_is_over_where_the_caller_is()
+    {
+        factory.Clock.UtcNow = new DateTimeOffset(2026, 12, 31, 12, 0, 0, TimeSpan.Zero);
+        var client = await SignIn(TestData.NewUser("recap-zone"));
+        await TestData.PutWeighIn(client, "2026-12-31", """{"kg":80,"timeZone":"UTC"}""");
+        await TestData.PutProfile(client, TestData.Profile());
+        (await client.PutAsJsonAsync("/api/profile/settings", new { timeZone = "Pacific/Auckland", timeZoneFollowsDevice = false })).EnsureSuccessStatusCode();
+
+        // Already 1 January in Auckland.
+        Assert.Equal("2026-12", (await Get(client)).GetProperty("month").GetString());
+    }
+
+    [Fact]
     public async Task A_recap_reads_the_callers_own_log_up_to_the_months_end()
     {
         var user = TestData.NewUser("recap");
@@ -291,13 +325,16 @@ public sealed class MonthRecapEndpointTests(ApiFactory factory)
                 Weight(other, new DateOnly(2026, 10, 1), 60),
                 Food(other, new DateOnly(2026, 12, 20), 3000),
             ]);
+        await Train(client, new DateOnly(2026, 9, 2), 60);
+        await Train(client, new DateOnly(2026, 9, 9), 70);
         await Train(client, new DateOnly(2026, 12, 3), 60);
         await Train(client, new DateOnly(2026, 12, 10), 65);
         await Train(client, new DateOnly(2027, 1, 3), 70);
+        await Train(client, new DateOnly(2026, 12, 17), 100, status: "skipped");
 
         var recap = await Get(client);
 
-        Assert.Equal(["2026-12", "2026-11", "2026-08"], recap.GetProperty("available").EnumerateArray().Select(month => month.GetString()));
+        Assert.Equal(["2026-12", "2026-11", "2026-09", "2026-08"], recap.GetProperty("available").EnumerateArray().Select(month => month.GetString()));
         var month = recap.GetProperty("months")[5];
         Assert.Equal(12, month.GetProperty("foodDays").GetInt32());
         Assert.Equal(2050, month.GetProperty("kcal").GetInt32());
@@ -305,9 +342,11 @@ public sealed class MonthRecapEndpointTests(ApiFactory factory)
         Assert.Equal(31, month.GetProperty("weighIns").GetInt32());
         Assert.Equal("2026-12-31", month.GetProperty("weight").GetProperty("on").GetString());
         Assert.Equal(2, month.GetProperty("workouts").GetInt32());
-        // Two working sets each time, and a warm-up that doesn't count.
+        // Two working sets each time, not the warm-up or the one never ticked off.
         Assert.Equal(4m, month.GetProperty("sets").GetDecimal());
-        Assert.True(month.GetProperty("records").GetInt32() > 0);
+        // 65 kg beats the 60 a week before it, but not September's 70.
+        Assert.Equal(0, month.GetProperty("records").GetInt32());
+        Assert.True(recap.GetProperty("months")[2].GetProperty("records").GetInt32() > 0);
         // Off from the 11th to the month's end, whatever came in January.
         Assert.Equal(21, month.GetProperty("break").GetProperty("days").GetInt32());
         Assert.Equal(2, month.GetProperty("break").GetProperty("before").GetInt32());
@@ -321,7 +360,7 @@ public sealed class MonthRecapEndpointTests(ApiFactory factory)
 
         // November on its own: the same months to page through, and nothing of December's.
         var before = await Get(client, "2026-11");
-        Assert.Equal(3, before.GetProperty("available").GetArrayLength());
+        Assert.Equal(4, before.GetProperty("available").GetArrayLength());
         Assert.Equal(0, before.GetProperty("months")[5].GetProperty("workouts").GetInt32());
         // Its first weigh-in is the first ever, so the change starts there.
         Assert.Equal("2026-11-01", before.GetProperty("weightChange").GetProperty("from").GetString());
@@ -331,6 +370,23 @@ public sealed class MonthRecapEndpointTests(ApiFactory factory)
         Assert.Equal(1, theirs.GetProperty("months")[5].GetProperty("foodDays").GetInt32());
         Assert.Equal(0, theirs.GetProperty("months")[5].GetProperty("workouts").GetInt32());
         Assert.Equal(0, theirs.GetProperty("phases").GetArrayLength());
+    }
+
+    [Fact]
+    public async Task A_month_reads_the_same_after_weigh_ins_that_came_later()
+    {
+        var user = TestData.NewUser("recap-later");
+        factory.Clock.UtcNow = new DateTimeOffset(2027, 1, 5, 12, 0, 0, TimeSpan.Zero);
+        var client = await SignIn(user);
+        await Save(Enumerable.Range(1, 20).Select(day => Weight(user, new DateOnly(2026, 11, day), 80)));
+        var then = (await Get(client, "2026-11")).GetProperty("months")[5].GetRawText();
+
+        // Within a week of November's end, so December's recap knows where November ended.
+        await Save([Weight(user, new DateOnly(2026, 12, 3), 78)]);
+
+        Assert.Equal(then, (await Get(client, "2026-11")).GetProperty("months")[5].GetRawText());
+        Assert.Contains("\"on\":\"2026-11-20\"", then);
+        Assert.Equal("2026-11-30", (await Get(client, "2026-12")).GetProperty("months")[4].GetProperty("weight").GetProperty("on").GetString());
     }
 
     private static WeighIn Weight(string user, DateOnly date, decimal kg) => new() { Id = Guid.NewGuid(), UserId = user, LocalDate = date, Kg = kg };
@@ -367,11 +423,11 @@ public sealed class MonthRecapEndpointTests(ApiFactory factory)
         CreatedAt = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero),
     };
 
-    private static async Task Train(HttpClient client, DateOnly date, decimal kg)
+    private static async Task Train(HttpClient client, DateOnly date, decimal kg, string status = "done")
     {
-        object Set(string type, decimal load) =>
-            new { exerciseId = "barbell-squat", block = 0, type, kg = load, reps = 5, rir = 2, doneAt = DateTimeOffset.UtcNow };
-        var saved = await client.PutAsJsonAsync($"/api/workouts/{Guid.NewGuid()}", new { date, timeZone = "UTC", sets = new[] { Set("warmup", 40), Set("working", kg), Set("working", kg) } });
+        object Set(string type, decimal load, bool ticked = true) =>
+            new { exerciseId = "barbell-squat", block = 0, type, kg = load, reps = 5, rir = 2, doneAt = ticked ? DateTimeOffset.UtcNow : (DateTimeOffset?)null };
+        var saved = await client.PutAsJsonAsync($"/api/workouts/{Guid.NewGuid()}", new { date, timeZone = "UTC", status, sets = new[] { Set("warmup", 40), Set("working", kg), Set("working", kg), Set("working", kg, ticked: false) } });
         Assert.True(saved.IsSuccessStatusCode, await saved.Content.ReadAsStringAsync());
     }
 

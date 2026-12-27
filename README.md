@@ -594,7 +594,7 @@ A new or edited weigh-in farther from the reference trend than the threshold ret
 
 ## Month recap
 
-A finished month beside the months before it (#322). `GET /api/recap` sends facts and the app words them (`Progress/MonthRecap.cs`, numbers in `shared/training-numbers.json` → `recap`). A month is read as it stood on its last day, so a recap opened later says the same. Editing something logged in the month does change it. Nothing is stored.
+A finished month beside the months before it (#322). `GET /api/recap` sends facts and the app words them (`Progress/MonthRecap.cs`, numbers in `shared/training-numbers.json` → `recap`). A month is read as it stood on its last day, so a recap opened later says the same. Editing something logged in the month or before it does change it. The month after can read it a little differently, as its trend knows the weigh-ins since. Nothing is stored.
 
 **Averages.** Calories and protein are averaged over the logged days, and need 10 of them, else they are null. The month's targets are averaged over the same days. Sets count as everywhere (a drop is half a set), and records are new bests against all the workouts before.
 
@@ -605,7 +605,7 @@ A finished month beside the months before it (#322). `GET /api/recap` sends fact
 - The pace is the change over the real days between, and `aimKgPerWeek` is what the targets were set for over the same days: calories minus burn, at 7,700 kcal a kilo.
 - The trend line ends on the day the month's weight is from, and is empty inside a fresh-start gap.
 
-**Gaps in training.** A break is 14 days or more in a row without a workout, counted from the workout before it, as Home's Strength line counts one. It may start in the month before, and it may still run at the month's end. It counts for a month with at least 7 of its days in it. Each month in `months` is read at its own end, so a break over a month's end shows in both, longer in the second. The days before the first workout ever are no break.
+**Gaps in training.** A break is 14 days or more in a row without a workout, counted from the workout before it. That's as long as on Home's Strength line, but any workout ends it, a run too. It may start in the month before, and it may still run at the month's end. It counts for a month with at least 7 of its days in it, and of two breaks the one with more days in the month is sent. After training stops for good, every month from then on is one. Each month in `months` is read at its own end, so a break over a month's end shows in both, longer in the second. The days before the first workout ever are no break.
 
 ## Barcode scanning
 

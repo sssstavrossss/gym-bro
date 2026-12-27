@@ -211,18 +211,19 @@ public sealed record MonthRecap(
     }
 
     /// <summary>
-    /// The month's longest break: <paramref name="breakDays"/> or more days in a row without a workout after one, as the
-    /// Strength line counts it. It may start in the month before and still run at the month's end, but it belongs to
-    /// this month only with <paramref name="inMonth"/> of its days in it.
+    /// The break with the most days in the month: <paramref name="breakDays"/> or more in a row without a workout after
+    /// one. It may start in the month before and still run at the month's end, but it belongs to this month only with
+    /// <paramref name="inMonth"/> of its days in it.
     /// </summary>
     private static RecapBreak? BreakOf(DateOnly first, IReadOnlyList<DateOnly> workouts, int breakDays, int inMonth)
     {
         var to = End(first);
         var done = workouts.Where(day => day <= to).ToList();
+        int InMonth((DateOnly From, DateOnly To) off) => Length(off.From < first ? first : off.From, off.To);
         return done
             .Select((day, i) => (From: day.AddDays(1), To: i + 1 < done.Count ? done[i + 1].AddDays(-1) : to))
-            .Where(off => Length(off.From, off.To) >= breakDays && Length(off.From < first ? first : off.From, off.To) >= inMonth)
-            .OrderByDescending(off => Length(off.From, off.To))
+            .Where(off => Length(off.From, off.To) >= breakDays && InMonth(off) >= inMonth)
+            .OrderByDescending(InMonth)
             .Select(off => new RecapBreak(
                 off.From,
                 off.To,
