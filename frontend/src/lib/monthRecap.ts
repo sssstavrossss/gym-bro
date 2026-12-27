@@ -64,12 +64,13 @@ const heldIn = ({ percent, lifts }: Strength, numbers: TrainingNumbers) => Math.
 
 /**
  * Whether a month's lifts can be set against the month before's: enough workouts, no break in it, and none of that
- * length without lifts on the way into it either, which may be too short on each side of the 1st to be a month's break.
+ * length without lifts either, on the way into it, in it or up to its end. The 1st may split one, or runs may fill it.
  */
 function comparable(month: RecapMonth, days: readonly CardDay[], numbers: TrainingNumbers): boolean {
   if (month.break || month.workouts < numbers.recap.workouts) return false;
-  const lifted = days.filter((day) => Object.keys(day.lifts).length > 0).map((day) => day.date);
-  return lifted.every((date, i) => i === 0 || monthKey(date) !== month.month || diffDays(date, lifted[i - 1]) <= numbers.card.strength.fit.breakDays);
+  const [from, end] = [`${month.month}-01`, `${addMonths(month.month, 1)}-01`];
+  const lifted = days.filter((day) => day.date < end && Object.keys(day.lifts).length > 0).map((day) => day.date);
+  return [...lifted, end].every((date, i, all) => i === 0 || date < from || diffDays(date, all[i - 1]) <= numbers.card.strength.fit.breakDays);
 }
 
 /**

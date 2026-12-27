@@ -233,7 +233,13 @@ test("Home's card has its place before it's loaded, and none again when there wa
   await expect(card).toHaveCount(0);
   await page.unroute(/\/api\/recap$/);
   const again = await hold(page, /\/api\/recap$/);
-  await page.reload();
+  // Nor has Progress's row, once it's known that no month has anything.
+  const asked = page.waitForRequest(/\/api\/recap$/);
+  await page.getByRole("link", { name: "Progress" }).click();
+  await asked;
+  await expect(page.getByRole("heading", { name: "Progress" })).toBeVisible();
+  await expect(page.locator("[data-recap-row-place]")).toHaveCount(0);
+  await page.goto("/today");
   await expect(page.getByRole("main", { name: "Today" })).toBeVisible();
   await expect(card).toHaveCount(0);
   await again();

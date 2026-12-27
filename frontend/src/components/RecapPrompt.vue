@@ -26,7 +26,7 @@ const today = computed(() => profile.weight?.asOf || todayIso());
 const month = computed(() => addMonths(monthKey(today.value), -1));
 const offered = computed(() => offeredOn(today.value) && dismissed.value !== month.value);
 const line = computed(() => (latestRecap.value?.month === month.value ? latestWords.value!.home : null));
-const waiting = computed(() => recapLoading.value && latestRecap.value?.month !== month.value && quiet.value !== month.value);
+const waiting = computed(() => recapLoading.value && latestRecap.value !== null && latestRecap.value?.month !== month.value && quiet.value !== month.value);
 const show = computed(() => offered.value && (waiting.value || line.value != null));
 const name = computed(() => monthTitle(month.value, today.value));
 // Asked for each time Home opens, as a late log changes it.

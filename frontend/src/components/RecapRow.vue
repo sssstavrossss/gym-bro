@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onMounted } from "vue";
 import Icon from "./Icon.vue";
-import { latestWords, loadLatestRecap, recapLoading } from "../state/recap";
+import { latestRecap, latestWords, loadLatestRecap, recapLoading } from "../state/recap";
 import { openRecap } from "../ui";
 
 /** The last month's recap on Progress, with the months before it behind it. Its room is kept while it loads. */
@@ -17,7 +17,7 @@ onMounted(() => { void loadLatestRecap(); });
     </span>
     <Icon name="right" :size="16" class="c3" />
   </button>
-  <div v-else-if="recapLoading" class="row card mrow" aria-hidden="true">
+  <div v-else-if="recapLoading && latestRecap === undefined" class="row card mrow" aria-hidden="true" data-recap-row-place>
     <span class="col grow txt"><span class="t-bodys">&nbsp;</span><span class="t-label line">&nbsp;</span></span>
   </div>
 </template>

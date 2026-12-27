@@ -200,6 +200,14 @@ describe("strength in a month", () => {
     expect(row(month, "strength", training({ bench: movesBy(8) }, { from: dec(2) }))!.now).toBe("–");
   });
 
+  it("isn't compared when the lifts stop two weeks before the month's end and runs fill the rest", () => {
+    const month: Month = { ...LIGHTER, now: { ...LIGHTER.now, ...trained(12) } };
+    const until = (day: number) => training({ bench: movesBy(16) }, { off: (date) => date > dec(day) && date <= TO });
+    expect(headline(month, until(15))).toBe("1.6 kg lighter, 12 workouts");
+    expect(words(month, until(15)).lifts).toEqual([]);
+    expect(headline(month, until(21))).toMatch(/^1\.6 kg lighter, \d+% stronger$/);
+  });
+
   it("isn't compared over two weeks without lifts that no month counts as its break", () => {
     // Lifted on 21 November and next on 6 December: 14 days between, 5 of them in December.
     const over = training({ bench: movesBy(-8) }, { off: (date) => date > "2026-11-21" && date < dec(6) });
