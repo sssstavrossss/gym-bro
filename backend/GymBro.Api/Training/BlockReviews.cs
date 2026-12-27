@@ -317,7 +317,7 @@ public static class BlockReviews
                 others,
                 data.Races,
                 before);
-            return BlockReview.Review(input, plan.Id, plan.Name, plan.Split, numbers, library, MeasureOf);
+            return BlockReview.Review(input, plan.Id, plan.Name, plan.Split, numbers, library, CardSets.MeasureOf);
         }
     }
 
@@ -695,6 +695,4 @@ public static class BlockReviews
         var events = tracked ? db.TrainingPlanEvents : db.TrainingPlanEvents.AsNoTracking();
         return events.FirstOrDefaultAsync(row => row.UserId == plan.UserId && row.PlanId == plan.Id && row.Kind == AccessorySwaps.Event && row.Position == block, cancellationToken);
     }
-
-    private static string MeasureOf(string exerciseId) => ExerciseCatalog.Current.Find(exerciseId)?.Measure ?? ExerciseMeasure.WeightReps;
 }

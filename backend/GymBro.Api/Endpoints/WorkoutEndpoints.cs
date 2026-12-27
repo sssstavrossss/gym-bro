@@ -481,8 +481,8 @@ public static class WorkoutEndpoints
                 ? null
                 : new BestSet(best.Id, best.LocalDate, best.Kg, best.Reps, best.Rir, EstimatedMax.Of(SetTypes.Working, best.Kg, best.Reps, best.Rir)!.Value);
             var records = Training.Records.Of(
-                await RecordSetsAsync(db, userId, id, except, cancellationToken), MeasureOf(id), TrainingNumbers.Current);
-            var back = MeasureOf(id) == ExerciseMeasure.WeightReps ? await breaks.ForAsync(id, cancellationToken) : null;
+                await RecordSetsAsync(db, userId, id, except, cancellationToken), CardSets.MeasureOf(id), TrainingNumbers.Current);
+            var back = CardSets.MeasureOf(id) == ExerciseMeasure.WeightReps ? await breaks.ForAsync(id, cancellationToken) : null;
             // A break wins over a try's weight.
             var start = back is null ? starts.GetValueOrDefault(id) : null;
             found[id] = new PreviousSets(latest[0].Id, latest[0].LocalDate, On(latest[0].Id), earlier, bestSet, records, back, start);
@@ -706,28 +706,7 @@ public static class WorkoutEndpoints
 
         // Every set of every done workout: records are measured against all the workouts before, and a total carries
         // each lift's last est. max forward.
-        var rows = await db.WorkoutSets.AsNoTracking()
-            .Where(set => set.UserId == userId)
-            .Join(done, set => set.SessionId, row => row.Id, (set, row) => new
-            {
-                row.Id,
-                row.LocalDate,
-                Started = row.StartedAt ?? row.CreatedAt,
-                set.ExerciseId,
-                set.Position,
-                set.Type,
-                Done = set.DoneAt != null,
-                set.Kg,
-                set.Reps,
-                set.Rir,
-                set.Seconds,
-                set.Metres,
-            })
-            .OrderBy(row => row.LocalDate).ThenBy(row => row.Started).ThenBy(row => row.Position)
-            .ToListAsync(cancellationToken);
-        var sets = rows
-            .Select(row => new CardSet(row.ExerciseId, new RecordSet(row.Id, row.LocalDate, row.Type, row.Done, row.Kg, row.Reps, row.Rir, row.Seconds, row.Metres)))
-            .ToList();
+        var sets = await CardSets.LoadAsync(db, userId, today, cancellationToken);
 
         var weighIns = await db.WeighIns.AsNoTracking()
             .Where(row => row.UserId == userId && row.LocalDate <= today)
@@ -749,7 +728,7 @@ public static class WorkoutEndpoints
             .ToListAsync(cancellationToken);
         var life = await LifeCalendar.ReadAsync(db, userId, cancellationToken);
 
-        var lifts = TrainingCard.Lifts(sets, MeasureOf, WeightOn, numbers);
+        var lifts = TrainingCard.Lifts(sets, CardSets.MeasureOf, WeightOn, numbers);
         var (bigThree, picked) = TrainingCard.Picks(profile?.BigThree, profile?.CardLifts, lifts, numbers);
         var bigLifts = bigThree.Select(id => lifts.FirstOrDefault(lift => lift.ExerciseId == id)).ToList();
         var relative = bigLifts.All(lift => lift is not null)
@@ -794,7 +773,7 @@ public static class WorkoutEndpoints
         var weeks = TrainingCard.Weeks(
             trainingWeeks,
             cardioByDay,
-            TrainingCard.RecordsByDay(sets, MeasureOf, numbers),
+            TrainingCard.RecordsByDay(sets, CardSets.MeasureOf, numbers),
             numbers,
             TrainingCard.Efforts(sets.Where(row => row.Set.Date >= weekFrom), library, numbers),
             TrainingCard.SoFar(workouts, cardioByDay, today, numbers),
@@ -839,9 +818,6 @@ public static class WorkoutEndpoints
             diet = await SteepCut.ReadAsync(db, userId, today, phases.LastOrDefault(), sessions.Select(row => row.LocalDate).ToList(), life, numbers, cancellationToken),
         });
     }
-
-    /// <summary>What an exercise records, for its records; load and reps for one the library doesn't know.</summary>
-    private static string MeasureOf(string exerciseId) => ExerciseCatalog.Current.Find(exerciseId)?.Measure ?? ExerciseMeasure.WeightReps;
 
     /// <summary>An exercise's sets in done workouts, oldest first (by day, start, then place), leaving out <paramref name="except"/>.</summary>
     private static async Task<List<RecordSet>> RecordSetsAsync(AppDbContext db, string userId, string exerciseId, Guid? except, CancellationToken cancellationToken)
