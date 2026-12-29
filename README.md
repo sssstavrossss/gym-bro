@@ -157,6 +157,11 @@ Sign-in settings are not baked into the JavaScript bundle. The API reads them fr
 | `GET` | `/api/reset` | bearer | What each reset would delete: `{ training: { workouts, plan: { goal, split } \| null }, nutrition: { entries, days, foods, recipes, groups } }`. See *Reset data* under Screens. |
 | `POST` | `/api/reset/training` | bearer | Deletes the caller's workouts, their sets, the plan, life events and the answers about stuck lifts. Answers `{ workouts, plan }`. |
 | `POST` | `/api/reset/nutrition` | bearer | Body `{ foods }`. Deletes the caller's log entries and closed or fasting days, and empties Describe's recent list; with `foods: true` also their own foods, recipes and groups. Answers `{ entries, foods, recipes, groups }`. |
+| `GET` | `/api/ai/connections` | bearer | The caller's connected AIs, oldest first: `[{ id, name, rights, createdAt, expiresAt, lastUsedAt }]`. See *Connected AIs*. |
+| `POST` | `/api/ai/connections` | bearer | Makes a connection. Answers `{ connection, key }`, the only time the key is ever sent. 409 when there are five already. |
+| `PUT` `/DELETE` | `/api/ai/connections/{id}` | bearer | `{ rights }` replaces what the connection may see (`food`, `training`, `notes`; 400 for any other). Delete ends it and its key at once. Both answer 204, or 404 when it isn't the caller's. |
+| `GET` | `/api/ai/connections/{id}/calls` | bearer | What the connection looked at, newest first: `[{ at, tool, from, to }]`, the latest 200. |
+| `POST` | `/mcp` | a connection's key | The address a connected AI talks to (MCP, streamable HTTP, stateless). The app's own sign-in doesn't open it, and a key opens nothing under `/api`. |
 | `GET` | `/api/exercises` | bearer | `{ version, photos, exercises }`: the whole exercise library without steps, by name, each `{ id, name, category, equipment, level, mechanic, force, measure, primaryMuscles, secondaryMuscles, images }`. The same for everyone. It sends `ETag: "<version>"` and `Cache-Control: private, no-cache`, and a matching `If-None-Match` gets 304. See *Exercise library*. |
 | `GET` | `/api/exercises/{id}` | bearer | One exercise in full: the list fields plus `instructions`, `photos` (the photo folder, or null when it has none), `source` and `licence`. An unknown id is 404 "That exercise is not known." |
 | `GET` | `/api/exercises/{id}/swaps` | bearer | What an exercise can be swapped for in a workout: `{ exerciseId, planKit, options: [{ id, why }] }`. `why` is `movement` (the core exercises for the same movement, in the generator's order) or `muscle` (up to 10 others with the same first main muscle, closest first: the same main muscles, compound or isolation, push or pull, what it records; expert moves lower; lifts for lifts, never cardio or stretches for a lift). With a plan (`planKit` true), only what its equipment allows and nothing that loads its go-easy areas. 404 for an unknown id (`Training/Swaps.cs`). |
@@ -295,7 +300,7 @@ npm install
 npm run dev
 ```
 
-Open <http://localhost:5173>. Vite proxies `/api` and `/config.json` to `http://127.0.0.1:$BIND_PORT` (8100 unless you changed it). The browser only talks to port 5173, which is also the redirect URI.
+Open <http://localhost:5173>. Vite proxies `/api`, `/config.json` and `/mcp` to `http://127.0.0.1:$BIND_PORT` (8100 unless you changed it). The browser only talks to port 5173, which is also the redirect URI.
 
 `dotnet run` listens on `BIND_ADDRESS`:`BIND_PORT` from `.env` when `ASPNETCORE_URLS` is not set. Stop the Compose app container first if it is already bound to that port.
 
@@ -902,6 +907,30 @@ A plan is made from the setup's answers by fixed rules, not AI (`training_plans`
   - **What the plans do.** On a day the plans wait, Up next says "Waits until you're back" with Train anyway (or Log anyway), no Skip, and its day is the first one back; This week's waiting days are dashed. Not 100% lighter, and the first workout back within 14 days after resting, take a third fewer sets (at least 1) and 2 more reps in reserve, weights kept, with no Go lighter offer (not in a lighter week, already lighter). A busy week with shorter workouts drops accessories from the end until the workout fits (the first 2 exercises keep their sets) and holds a priority step that falls that week; a Cardio or Mobility plan's workouts stay. A busy week with fewer days moves the rest to the week after. Up next's line says which: "· lighter, not 100%", "· lighter, first back", "· busy week", "· with what's there", "· easy on knees", "· on the bike" and, the week after Yes, back in, "· lighter, back in" (only the swapped-out exercises are lighter: a third fewer sets and 2 more reps in reserve). A remade workout starts with its swapped exercises, fitted to Away's minutes and a Busy week's, whichever is fewer. A break you told about shows "Back after 3 weeks" instead of the question. Home's This week leaves the weeks the plans waited out of your usual, and the plan's History lists each event in its time with its note.
   - **Growth follows your diet** is a switch in Your training, under Priorities. The plan sheet's line says it ("…sets step up in week 3, then hold while you cut.", "…a step more while you gain."), and Up next says "steps hold while you cut" in a week that would have stepped up.
 - Every query is scoped by your `oid`. The tables cascade from your user row. Settings → Reset data deletes every plan, past ones too, and every life event. The export includes the active plan (`training-plan`, one row per exercise).
+
+## Connected AIs
+
+An AI the person already uses, Claude Code first, can read their Gym Bro through `/mcp` and talk about it. It only reads. The code is in `Ai/`, every limit in `Ai/AiLimits.cs`, and it is a plain MCP server, so any AI that speaks MCP with a header works.
+
+- **A key is a connection.** Settings → Your data → Connected AIs → Make a key (`Ai/AiConnections.cs`). A key is `gb_` and 256 random bits, works for 90 days, and is shown once: only its SHA-256 is stored (`ai_connections`). A person can have five. Disconnect deletes the row and its calls, and the key opens nothing from then on. A key that has run out stays in the list, saying so, until it is disconnected.
+- **What it may see.** Each connection has its own rights (`Ai/AiRights.cs`): food and weight, training, and notes and life events. The first two are on in a new connection, the third is off. A right is read on every call, so a switch counts from the next question. A right added in a later version is off for every connection made before.
+- **The gate.** Every tool names the rights it needs with `[Sees(…)]`, and `Ai/AiGate.cs` is the one place that checks them, for every tool. A tool that names none can't be called. When every right a tool needs is off, the AI is told what is switched off and where to turn it on. When only some are, it gets the rest, and `leftOut` names what is missing.
+- **What it did.** Every answered call is kept with its tool and the days it covered (`ai_calls`), never with what was asked or answered. The latest 200 of a connection are kept.
+
+| Tool | Needs | What it answers |
+| --- | --- | --- |
+| `get_week` | food or training | One week in short: average food against the targets, the trend, workouts done against the plans, new bests |
+| `get_food` | food | Each logged day against that day's targets, and the averages. Up to 92 days, or 7 with every food listed |
+| `get_weight` | food | Weigh-ins, the trend with its plus or minus and pace, the goal, and the burn, as they stood on the last day asked about. Up to 366 days |
+| `get_workouts` | training | Workouts done and skipped, each exercise with its sets and top set. Up to 92 days, or 31 with every set listed |
+| `get_plan` | training | The plans running now: their days, the block, what comes next, and each workout's exercises with this week's sets |
+
+- **The numbers are the app's own.** The tools read through the same rules as the screens (`TrendWeight`, `PlanWeeks`, `TrainingCard`, `LifeCalendar`), so an AI never works out a trend or a set count itself. Averages leave today out and say how many days they are over. A day with nothing logged isn't listed, because it is unknown and not empty. Fibre, saturated fat and sodium are left out when none of the foods say them.
+- **Units.** Weights are always kg and food always grams or ml, with `showWeightsIn` and `showFoodIn` when the person uses other units, so the AI can convert when it talks.
+- **Notes** on a workout, and life events with theirs, are in an answer only when that right is on.
+- **Limits.** 120 calls a minute for each connection (429 after that). A question over too many days is refused in words, with the most it can cover.
+- **`/.well-known/`** answers 404. An AI looks there for a sign-in page, and there is none yet.
+- **Reset data** and **Export** leave connections alone. Both tables cascade from the user row.
 
 ## Offline
 

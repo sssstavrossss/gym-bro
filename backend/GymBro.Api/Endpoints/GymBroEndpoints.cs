@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using GymBro.Api.Ai;
 using GymBro.Api.Auth;
 using GymBro.Api.Configuration;
 using GymBro.Api.Data;
@@ -55,7 +56,10 @@ public static class GymBroEndpoints
         api.MapLife();
         api.MapPlanSides();
         api.MapLiftTries();
+        api.MapAiConnections();
         api.MapFallback(() => Results.Json(new { error = "Not found" }, statusCode: StatusCodes.Status404NotFound));
+
+        app.MapConnectedAis();
 
         // The fallback serves the page for every app route, with the same revalidation as /index.html.
         app.MapFallbackToFile("index.html", AppFiles.Options);

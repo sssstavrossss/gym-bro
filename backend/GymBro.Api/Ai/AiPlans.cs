@@ -1,0 +1,129 @@
+using GymBro.Api.Data;
+using GymBro.Api.Endpoints;
+using GymBro.Api.Training;
+using Microsoft.EntityFrameworkCore;
+
+namespace GymBro.Api.Ai;
+
+public sealed record AiPlansAnswer(IReadOnlyList<AiPlan> Plans, IReadOnlyList<AiLifeEvent>? LifeEvents) : AiAnswer;
+
+/// <summary>A running plan. The block fields are only there for a plan with blocks.</summary>
+public sealed record AiPlan(
+    string Name,
+    string Kind,
+    string Goal,
+    bool? Main,
+    IReadOnlyList<string> Days,
+    int? Block,
+    int? Week,
+    int? WeeksInBlock,
+    bool? LighterWeek,
+    int? RepsInReserve,
+    IReadOnlyList<string> ComingUp,
+    IReadOnlyList<AiPlanWorkout> Workouts);
+
+/// <summary>A workout of the plan as it is in <see cref="AiPlan.Week"/>.</summary>
+public sealed record AiPlanWorkout(string Name, int Minutes, AiRun? Run, IReadOnlyList<AiPlanExercise>? Exercises);
+
+public sealed record AiPlanExercise(string Name, int Sets, string? Reps, int? Seconds, int? Metres, int? Minutes, int? RestSeconds, string? Format, bool? SupersetWithPrevious);
+
+/// <summary>What a session of a Cardio plan with weeks is this week.</summary>
+public sealed record AiRun(int Minutes, int? Repeats, decimal? OnMinutes, decimal? OffMinutes, decimal? Km, string? Words);
+
+public sealed record AiLifeEvent(string What, string? Name, DateOnly From, DateOnly To, string? Note);
+
+/// <summary>The running plans as Train shows them, for a connected AI (README → Connected AIs).</summary>
+public static class AiPlans
+{
+    private static readonly string[] DayNames = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+
+    public static async Task<AiPlansAnswer> ReadAsync(AppDbContext db, AiPerson person, TimeProvider clock, bool withLife, CancellationToken cancellationToken)
+    {
+        var active = await db.TrainingPlans.AsNoTracking().Active().Where(row => row.UserId == person.UserId).ToListAsync(cancellationToken);
+        var plans = new List<AiPlan>();
+        foreach (var plan in PlanKinds.Ordered(active))
+        {
+            plans.Add(Of(plan, await PlanEndpoints.ViewAsync(db, plan, clock, cancellationToken), person.Today, only: active.Count == 1));
+        }
+
+        var life = withLife ? (await LifeCalendar.ReadAsync(db, person.UserId, cancellationToken)).Events.Where(item => item.To >= person.Today).ToList() : null;
+        return person.Sign(new AiPlansAnswer(
+            plans,
+            life is not { Count: > 0 } ? null : [.. life.Select(item => new AiLifeEvent(LifeKinds.Label(item.Kind), item.Name, item.From, item.To, item.Note))])
+        {
+            LeftOut = withLife ? null : ["life events"],
+        });
+    }
+
+    /// <summary>A plan's own name, else what the app calls it: its split, or its kind when it has none (lib/plan.ts, planName).</summary>
+    public static string NameOf(string? name, string kind, string split) => name ?? (PlanKinds.Scratch(kind) ? KindName(kind) : split switch
+    {
+        Splits.FullBody => "Full body",
+        Splits.UpperLower => "Upper / Lower",
+        Splits.PushPullLegs => "Push / Pull / Legs",
+        Splits.PplUpperLower => "Push / Pull / Legs + Upper / Lower",
+        Splits.Hyrox => "Hyrox",
+        _ => "Your own",
+    });
+
+    private static string KindName(string kind) => kind == PlanKinds.Cardio ? "Cardio" : "Mobility";
+
+    private static AiPlan Of(TrainingPlan plan, PlanView view, DateOnly today, bool only)
+    {
+        var turns = new PlanTurns(view.Turns.Order, view.LastPosition, view.Turns.Last, view.Turns.Instead);
+        var names = view.Workouts.ToDictionary(workout => workout.Id, workout => workout.Name);
+        IReadOnlyList<string> coming = [.. turns.Coming(names.Keys).Take(view.Workouts.Count).Select(id => names[id])];
+        var days = view.Weekdays.Order().Select(day => DayNames[day]).ToList();
+        // Away with what's there or sore: Train shows and starts these instead, so they are the plan for now.
+        var now = view.Life?.FirstOrDefault(span => span.From <= today && today <= span.To)?.Workouts.ToDictionary(workout => workout.Id);
+        if (PlanKinds.Scratch(view.Kind))
+        {
+            return new AiPlan(
+                NameOf(view.Name, view.Kind, view.Split), view.Kind, view.Goal, only ? null : view.Main, days,
+                null, view.Weeks?.Week, view.Weeks?.Of, null, null, coming,
+                [.. view.Workouts.Select(workout => new AiPlanWorkout(workout.Name, workout.Minutes, RunOf(workout, view.Weeks?.Week), null))]);
+        }
+
+        var at = PlanRecord.BlockAt(plan, (view.LastPosition ?? -1) + 1);
+        var lighter = at.Early || (view.LighterWeek && at.Week >= view.BlockWeeks);
+        var easing = view.EaseIn && at.Block == view.BlocksBefore + 1;
+        return new AiPlan(
+            NameOf(view.Name, view.Kind, view.Split), view.Kind, view.Goal, only ? null : view.Main, days,
+            at.Block, at.Week, view.BlockWeeks, lighter ? true : null,
+            BlockReview.WeekRir(lighter ? view.BlockWeeks : at.Week, view.BlockWeeks, easing, lighter || view.LighterWeek),
+            coming,
+            [
+                .. view.Workouts.Select(workout =>
+                {
+                    var changed = now?.GetValueOrDefault(workout.Id);
+                    return new AiPlanWorkout(
+                        workout.Name,
+                        changed?.Minutes ?? workout.Minutes,
+                        null,
+                        [.. (changed?.Exercises ?? workout.Exercises).Select(exercise => Of(exercise, Growth.SetsFor(exercise, at.Week, view.StepWeeks ?? [], lighter)))]);
+                }),
+            ]);
+    }
+
+    private static AiPlanExercise Of(PlanExercise exercise, int sets) => new(
+        AiWorkouts.ExerciseName(exercise.ExerciseId),
+        sets,
+        exercise switch
+        {
+            { RepMin: { } min, RepMax: { } max } when min != max => $"{min}–{max}",
+            { RepMin: { } min } => $"{min}",
+            { RepMax: { } max } => $"{max}",
+            _ => null,
+        },
+        exercise.Seconds,
+        exercise.Metres,
+        exercise.Minutes,
+        exercise.RestSeconds == 0 ? null : exercise.RestSeconds,
+        exercise.Format,
+        exercise.Superset ? true : null);
+
+    private static AiRun? RunOf(PlanWorkout workout, int? week) =>
+        week is { } number && workout.Weeks is { Count: > 0 } weeks && weeks[Math.Clamp(number, 1, weeks.Count) - 1] is { } run
+            ? new AiRun(run.Minutes, run.Reps, run.On, run.Off, run.Km, run.Words)
+            : null;
+}
