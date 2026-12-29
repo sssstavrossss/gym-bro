@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { callLine, connectCommand, connectionLine, endsLine, toggleRight, whenLabel } from "../src/lib/connectedAis";
+import { callLine, connectCommand, connectionLine, endsLine, rightsSaver, toggleRight, whenLabel, type AiRight } from "../src/lib/connectedAis";
 
 const zone = "Europe/Oslo";
 const now = new Date("2026-12-29T11:30:00Z");
@@ -25,7 +25,7 @@ describe("connected AIs", () => {
 
   it("gives the command to run once", () => {
     expect(connectCommand("https://gym.example", "gb_abc")).toBe(
-      'claude mcp add --scope user --transport http gym-bro https://gym.example/mcp --header "Authorization: Bearer gb_abc"',
+      'claude mcp remove --scope user gym-bro; claude mcp add --scope user --transport http gym-bro https://gym.example/mcp --header "Authorization: Bearer gb_abc"',
     );
   });
 
@@ -44,5 +44,62 @@ describe("connected AIs", () => {
     expect(whenLabel("2026-12-28T11:04:00Z", now, zone)).toBe("Yesterday");
     expect(whenLabel("2026-12-23T11:04:00Z", now, zone)).toBe("Wed");
     expect(whenLabel("2026-12-22T11:04:00Z", now, zone)).toBe("22 Dec");
+  });
+});
+
+describe("saving what an AI sees", () => {
+  /** A server where each save waits its turn, then does what `answers` says. "lost" keeps the change but fails. */
+  function setUp(answers: ("ok" | "refused" | "lost")[], canRead = true) {
+    const server = { rights: ["food"] as AiRight[], failures: 0 };
+    const saver = rightsSaver({
+      put: async (_id, rights) => {
+        const answer = answers.shift();
+        await Promise.resolve();
+        if (answer !== "refused") server.rights = [...rights];
+        if (answer !== "ok") throw new Error(answer);
+      },
+      read: async () => {
+        if (!canRead) throw new Error("offline");
+        return server.rights;
+      },
+      failed: () => { server.failures += 1; },
+    });
+    return { server, saver, row: { id: "a", rights: ["food"] as AiRight[] } };
+  }
+
+  it("keeps a right off when switching it on failed but off again didn't", async () => {
+    const { server, saver, row } = setUp(["refused", "ok"]);
+    saver.tap(row, "notes");
+    saver.tap(row, "notes");
+    await saver.settled();
+    expect(row.rights).toEqual(["food"]);
+    expect(server.rights).toEqual(["food"]);
+    expect(server.failures).toBe(0);
+  });
+
+  it("goes back to what the server has when the last save fails", async () => {
+    const { server, saver, row } = setUp(["ok", "refused"]);
+    saver.tap(row, "training");
+    saver.tap(row, "notes");
+    await saver.settled();
+    expect(row.rights).toEqual(["food", "training"]);
+    expect(server.rights).toEqual(["food", "training"]);
+    expect(server.failures).toBe(1);
+  });
+
+  it("shows a change whose answer was lost", async () => {
+    const { server, saver, row } = setUp(["lost"]);
+    saver.tap(row, "notes");
+    await saver.settled();
+    expect(row.rights).toEqual(["food", "notes"]);
+    expect(server.failures).toBe(1);
+  });
+
+  it("goes back to the last saved rights when the server can't be reached", async () => {
+    const { saver, row } = setUp(["ok", "refused"], false);
+    saver.tap(row, "training");
+    saver.tap(row, "food");
+    await saver.settled();
+    expect(row.rights).toEqual(["food", "training"]);
   });
 });

@@ -5,7 +5,7 @@ import Icon from "./Icon.vue";
 import SwitchRow from "./SwitchRow.vue";
 import { ApiError, endAiConnection, getAiCalls, getAiConnections, makeAiConnection, putAiRights } from "../api";
 import { copyText } from "../device/share";
-import { callLine, connectCommand, connectionLine, endsLine, RIGHTS, toggleRight, whenLabel, type AiCall, type AiConnection, type AiRight } from "../lib/connectedAis";
+import { callLine, connectCommand, connectionLine, endsLine, RIGHTS, rightsSaver, whenLabel, type AiCall, type AiConnection } from "../lib/connectedAis";
 import { connection } from "../state/connection";
 import { deviceTimeZone } from "../state/profile";
 import { toast, toastError } from "../ui";
@@ -67,7 +67,7 @@ async function copyAndFinish() {
 
 async function end(row: AiConnection, said?: string) {
   busy.value = true;
-  await saving;
+  await saver.settled();
   try {
     await endAiConnection(row.id);
     rows.value = rows.value.filter((item) => item.id !== row.id);
@@ -94,19 +94,11 @@ async function unfold(row: AiConnection) {
   }
 }
 
-// One change of rights at a time, so the last tap is the one that stays.
-let saving: Promise<void> = Promise.resolve();
-function toggle(row: AiConnection, key: AiRight) {
-  row.rights = toggleRight(row.rights, key);
-  saving = saving.then(async () => {
-    try {
-      await putAiRights(row.id, row.rights);
-    } catch (failure) {
-      row.rights = toggleRight(row.rights, key);
-      failed(failure, "Couldn't change what it sees.");
-    }
-  });
-}
+const saver = rightsSaver({
+  put: putAiRights,
+  read: async (id) => (await getAiConnections()).find((row) => row.id === id)?.rights,
+  failed: (failure) => failed(failure, "Couldn't change what it sees."),
+});
 </script>
 
 <template>
@@ -123,11 +115,11 @@ function toggle(row: AiConnection, key: AiRight) {
           <code class="well t-label cmd" data-ai-command>{{ command }}</code>
           <p v-if="copyFailed" class="t-body m0" role="alert">Couldn't copy it. Select the text and copy it yourself.</p>
         </div>
-        <SwitchRow v-for="right in RIGHTS" :key="right.key" :title="right.title" :caption="right.caption" :on="made.row.rights.includes(right.key)" :data-right="right.key" @toggle="toggle(made.row, right.key)" />
+        <SwitchRow v-for="right in RIGHTS" :key="right.key" :title="right.title" :caption="right.caption" :on="made.row.rights.includes(right.key)" :disabled="off" :data-right="right.key" @toggle="saver.tap(made.row, right.key)" />
         <p class="t-capn c2 gnote">What it reads becomes part of your chat with it. It can't change or delete anything, or see what's switched off here.</p>
         <div class="row pair">
           <button type="button" class="btn secondary t-bodys" :disabled="off" @click="end(made.row)">Cancel</button>
-          <button type="button" class="btn primary t-bodys" data-ai-copy @click="copyAndFinish">Copy and finish</button>
+          <button type="button" class="btn primary t-bodys" :disabled="busy" data-ai-copy @click="copyAndFinish">Copy and finish</button>
         </div>
       </section>
 
@@ -150,7 +142,7 @@ function toggle(row: AiConnection, key: AiRight) {
             </button>
             <div v-if="openId === row.id" class="col detail">
               <div class="col">
-                <SwitchRow v-for="right in RIGHTS" :key="right.key" :title="right.title" :caption="right.caption" :on="row.rights.includes(right.key)" :data-right="right.key" @toggle="toggle(row, right.key)" />
+                <SwitchRow v-for="right in RIGHTS" :key="right.key" :title="right.title" :caption="right.caption" :on="row.rights.includes(right.key)" :disabled="off" :data-right="right.key" @toggle="saver.tap(row, right.key)" />
               </div>
               <div class="col" data-ai-calls>
                 <h3 class="t-label c2 m0">What it did</h3>
