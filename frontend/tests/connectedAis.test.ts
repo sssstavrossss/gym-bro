@@ -131,4 +131,65 @@ describe("saving what an AI sees", () => {
     expect(row.rights).toEqual(["food", "training", "notes"]);
     expect(server.rights).toEqual(["food", "training", "notes"]);
   });
+
+  it("doesn't let a look asked for before a tap undo the tap", async () => {
+    const { server, saver, row } = setUp(["lost", "ok"]);
+    server.rights = ["food", "notes"];
+    row.rights = ["food", "notes"];
+    saver.tap(row, "notes");
+    saver.recheck(row);
+    saver.tap(row, "notes");
+    await saver.settled();
+    expect(server.rights).toEqual(["food", "notes"]);
+    expect(row.rights).toEqual(["food", "notes"]);
+  });
+
+  /** One order of events from a right that's on or off. The answers go to the request that's waiting, if there is one. */
+  async function play(events: readonly string[], start: AiRight[]) {
+    let rights = start;
+    const waiting: { answer?: (how: string) => void } = {};
+    const asked = <T>(done: (how: string) => T) =>
+      new Promise<T>((resolve, reject) => {
+        waiting.answer = (how) => {
+          waiting.answer = undefined;
+          const value = done(how);
+          if (how === "answered") resolve(value);
+          else reject(new Error(how));
+        };
+      });
+    const saver = rightsSaver({
+      put: (_id, wanted) => asked((how) => { if (how !== "refused") rights = [...wanted]; }),
+      read: () => asked(() => rights),
+      failed: () => {},
+    });
+    const row = { id: "a", rights: start };
+    const pause = async () => { for (let i = 0; i < 30; i += 1) await Promise.resolve(); };
+    const rest = async () => { for (await pause(); waiting.answer; await pause()) waiting.answer("answered"); };
+    for (const event of events) {
+      if (event === "tap") saver.tap(row, "notes");
+      else if (event === "recheck") saver.recheck(row);
+      else waiting.answer?.(event);
+      await pause();
+    }
+    await rest();
+    const shownOff = rights.filter((right) => !row.rights.includes(right));
+    saver.recheck(row);
+    await rest();
+    return { shownOff, shown: row.rights, rights };
+  }
+
+  it("never leaves a right off that the server has on, whatever the order", async () => {
+    const wrong: string[] = [];
+    let orders: string[][] = [[]];
+    for (let length = 1; length <= 6; length += 1) {
+      orders = orders.flatMap((order) => ["tap", "recheck", "answered", "lost", "refused"].map((event) => [...order, event]));
+    }
+    for (const order of orders) {
+      for (const start of [[], ["notes"]] as AiRight[][]) {
+        const { shownOff, shown, rights } = await play(order, start);
+        if (shownOff.length || shown.join() !== rights.join()) wrong.push(`${start.join() || "off"}: ${order.join(" ")}`);
+      }
+    }
+    expect(wrong).toEqual([]);
+  });
 });
