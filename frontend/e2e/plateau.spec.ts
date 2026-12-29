@@ -29,8 +29,10 @@ interface Person {
   rir?: number;
 }
 
-/** Bench has been the same for ten weeks; squat and row go on climbing. */
-const flat: Person["kg"] = (weeksAgo) => ({ bench: 80 - Math.max(0, weeksAgo - 10) * 1.5, squat: 120 - weeksAgo * 1.5, row: 80 - weeksAgo });
+/** Bench has been the same for a number of weeks; squat and row go on climbing. */
+const flatFor = (weeks: number): Person["kg"] => (weeksAgo) =>
+  ({ bench: 80 - Math.max(0, weeksAgo - weeks) * 1.5, squat: 120 - weeksAgo * 1.5, row: 80 - weeksAgo });
+const flat = flatFor(10);
 
 /** A workout on the Monday and the Thursday of each week, and a plan with the bench in its next workout. */
 async function setup(page: Page, { kg, weeks = 16, off = [], cut = false, rir = 2 }: Person) {
@@ -246,7 +248,8 @@ test("a lift done again after a month off says where it is against before, not t
 test("a light week in the middle neither hides a flat lift nor makes one", async ({ page }) => {
   await setup(page, {
     kg: (weeksAgo) => {
-      const usual = flat(weeksAgo);
+      // The light week makes the app look a week further back: from a Monday to a Wednesday, past ten weeks.
+      const usual = flatFor(12)(weeksAgo);
       return weeksAgo === 3 ? { bench: usual.bench * 0.8, squat: usual.squat * 0.8, row: usual.row * 0.8 } : usual;
     },
   });
