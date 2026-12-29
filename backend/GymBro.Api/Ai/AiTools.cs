@@ -83,7 +83,7 @@ public sealed class AiTools(AppDbContext db, AiCaller caller, TimeProvider clock
 
     [McpServerTool(Name = "get_plan", Title = "Training plans", ReadOnly = true, Idempotent = true, OpenWorld = false)]
     [Sees(AiRights.Training)]
-    [Description("The training plans running now: their days, where they are in the block, what comes next, and each workout's exercises with the sets for the week the next workout is in. A plan's workouts come in turn, not on fixed days. These are the plan's own sets: during a life event, in the first workout back after a rest, or when two plans clash, the app can lower them on the day, and Train shows that. A life event called Not 100% means ill or run down.")]
+    [Description("The training plans running now: their days, where they are in the block, what comes next, and each workout's exercises with the sets for the week the next workout is in. A plan's workouts come in turn, not on fixed days. These are the plan's own sets. The app can give fewer on the day, and Train shows that: during a life event or right after one, in the first workout back after a rest, when two plans clash, or when another plan already trains the same muscles. A life event called Not 100% means ill or run down.")]
     public async Task<AiPlansAnswer> GetPlan(CancellationToken cancellationToken = default) =>
         await AiPlans.ReadAsync(db, await PersonAsync(cancellationToken), clock, caller.MaySee(AiRights.Notes), cancellationToken);
 
