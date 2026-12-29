@@ -1,6 +1,7 @@
 import { expect, test } from "./base";
 
-test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+// No service worker, so page.route can hold the app's own requests in WebKit too.
+test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, serviceWorkers: "block" });
 
 function headers(oid: string) {
   return { "X-Test-Oid": oid, "X-Test-Name": "Test User", "Content-Type": "application/json" };
@@ -75,6 +76,25 @@ test("Settings connects an AI, shows what it did, and ends its key", async ({ pa
   expect((await saved).status()).toBe(204);
   await expect(row.locator("[data-ai-line]")).toHaveText("Sees food, weight · changes nothing");
   expect(await (await page.request.post("/mcp", ask(key, "get_plan"))).text()).toContain("has not let this connection see their training");
+
+  // Left twice while a switch is still being saved, the list waits for the save.
+  let letSave = () => {};
+  const held = new Promise<void>((resolve) => { letSave = resolve; });
+  await page.route("**/api/ai/connections/*", async (route) => {
+    if (route.request().method() === "PUT") await held;
+    await route.continue();
+  });
+  await row.getByRole("switch", { name: "See notes and life events" }).click();
+  const back = page.getByRole("button", { name: "Back to settings" });
+  const open = page.getByRole("dialog", { name: "Settings" }).getByRole("button", { name: "Connected AIs" });
+  await back.click();
+  await open.click();
+  await back.click();
+  await open.click();
+  await expect(sheet.getByText("Loading…")).toBeVisible();
+  letSave();
+  await expect(row.locator("[data-ai-line]")).toHaveText("Sees food, weight, notes · changes nothing");
+  await row.getByRole("button", { name: "Claude Code" }).click();
 
   // Disconnect asks first, then the key opens nothing.
   await row.getByRole("button", { name: "Disconnect" }).click();

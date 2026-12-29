@@ -56,8 +56,8 @@ export function rightsSaver(server: {
     unsure.delete(id);
   }
 
-  async function look(row: Row) {
-    const turn = taps.get(row.id);
+  /** Reads what the server has. `turn` is the last tap when the look was asked for: a later one keeps the switches. */
+  async function look(row: Row, turn: number | undefined) {
     const rights = await server.read(row.id).catch(() => undefined);
     if (rights) know(row.id, rights);
     if (taps.get(row.id) === turn) row.rights = [...maybe.get(row.id)!];
@@ -78,7 +78,7 @@ export function rightsSaver(server: {
         maybe.set(id, RIGHTS.map((right) => right.key).filter((right) => maybe.get(id)!.includes(right) || wanted.includes(right)));
         unsure.add(id);
         if (taps.get(id) !== turn) return;
-        await look(row);
+        await look(row, turn);
         server.failed(failure);
       }
     });
@@ -86,8 +86,9 @@ export function rightsSaver(server: {
 
   /** Reads a connection again when it isn't known what the server has. For when there's a connection again. */
   function recheck(row: Row) {
+    const turn = taps.get(row.id);
     queue = queue.then(async () => {
-      if (unsure.has(row.id)) await look(row);
+      if (unsure.has(row.id)) await look(row, turn);
     });
   }
 

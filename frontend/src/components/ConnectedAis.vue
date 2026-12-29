@@ -1,5 +1,5 @@
 <script lang="ts">
-/** The switches saved when the view was last left, so opening it again doesn't read the rights from before them. */
+/** Every switch still being saved when the view was left, so opening it again doesn't read the rights from before. */
 let leftSaving: Promise<void> = Promise.resolve();
 </script>
 
@@ -108,7 +108,7 @@ const saver = rightsSaver({
 watch(() => connection.offline, (offline) => {
   if (!offline) rows.value.forEach(saver.recheck);
 });
-onBeforeUnmount(() => { leftSaving = saver.settled(); });
+onBeforeUnmount(() => { leftSaving = leftSaving.then(saver.settled); });
 </script>
 
 <template>
