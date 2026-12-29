@@ -1,3 +1,4 @@
+import type { AiCall, AiConnection, AiRight } from "./lib/connectedAis";
 import type { ResetSummary } from "./lib/reset";
 import { accessToken } from "./auth/session";
 import type { CatalogFood, OwnServing } from "./lib/foodAmount";
@@ -1329,6 +1330,39 @@ export async function describeWorkout(text: string): Promise<DescribedWorkout> {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ text }),
   }));
+}
+
+/** Settings → Connected AIs, oldest first. */
+export async function getAiConnections(): Promise<AiConnection[]> {
+  return jsonOrThrow(await request("/api/ai/connections"));
+}
+
+/** A new connection with its key. The server keeps no copy of the key, so this answer is the only one with it. */
+export async function makeAiConnection(): Promise<{ connection: AiConnection; key: string }> {
+  return jsonOrThrow(await request("/api/ai/connections", { method: "POST" }));
+}
+
+/** What a connection may see from now on. */
+export async function putAiRights(id: string, rights: readonly AiRight[]): Promise<void> {
+  const response = await request(`/api/ai/connections/${id}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ rights }),
+  });
+  if (response.status === 204) return;
+  await jsonOrThrow(response);
+}
+
+/** Ends a connection. Its key opens nothing from here. */
+export async function endAiConnection(id: string): Promise<void> {
+  const response = await request(`/api/ai/connections/${id}`, { method: "DELETE" });
+  if (response.status === 204) return;
+  await jsonOrThrow(response);
+}
+
+/** What a connection looked at, newest first. */
+export async function getAiCalls(id: string): Promise<AiCall[]> {
+  return jsonOrThrow(await request(`/api/ai/connections/${id}/calls`));
 }
 
 /** Settings → Reset data: what each reset would delete. */
