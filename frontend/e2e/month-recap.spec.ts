@@ -50,6 +50,8 @@ async function setup(page: Page) {
     });
     expect(saved.ok(), await saved.text()).toBeTruthy();
   }
+  // Late in a month today's weigh-in comes over 28 days after the one before: a Fresh start, whose card lies on the recap's.
+  expect((await page.request.post("/api/weight/fresh-start", { headers, data: { accept: false } })).ok()).toBeTruthy();
   await page.addInitScript((id) => {
     sessionStorage.setItem("gymbro-e2e", "1");
     sessionStorage.setItem("gymbro-e2e-oid", id);
