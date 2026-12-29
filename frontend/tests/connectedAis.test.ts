@@ -50,7 +50,7 @@ describe("connected AIs", () => {
 describe("saving what an AI sees", () => {
   /** A server where each save waits its turn, then does what `answers` says. "lost" keeps the change but fails. */
   function setUp(answers: ("ok" | "refused" | "lost")[], canRead = true) {
-    const server = { rights: ["food"] as AiRight[], failures: 0 };
+    const server = { rights: ["food"] as AiRight[], failures: 0, canRead };
     const saver = rightsSaver({
       put: async (_id, rights) => {
         const answer = answers.shift();
@@ -59,7 +59,7 @@ describe("saving what an AI sees", () => {
         if (answer !== "ok") throw new Error(answer);
       },
       read: async () => {
-        if (!canRead) throw new Error("offline");
+        if (!server.canRead) throw new Error("offline");
         return server.rights;
       },
       failed: () => { server.failures += 1; },
@@ -101,5 +101,34 @@ describe("saving what an AI sees", () => {
     saver.tap(row, "food");
     await saver.settled();
     expect(row.rights).toEqual(["food", "training"]);
+  });
+
+  it("never says a right is off when the server may have it on, and looks again once it can", async () => {
+    const { server, saver, row } = setUp(["lost", "refused"], false);
+    saver.tap(row, "notes");
+    saver.tap(row, "notes");
+    await saver.settled();
+    expect(server.rights).toEqual(["food", "notes"]);
+    expect(row.rights).toEqual(["food", "notes"]);
+    expect(server.failures).toBe(1);
+
+    server.rights = ["food"];
+    server.canRead = true;
+    saver.recheck(row);
+    await saver.settled();
+    expect(row.rights).toEqual(["food"]);
+  });
+
+  it("doesn't look again over a tap that's still being saved", async () => {
+    const { server, saver, row } = setUp(["refused", "ok"], false);
+    saver.tap(row, "notes");
+    await saver.settled();
+    expect(row.rights).toEqual(["food", "notes"]);
+    server.canRead = true;
+    saver.tap(row, "training");
+    saver.recheck(row);
+    await saver.settled();
+    expect(row.rights).toEqual(["food", "training", "notes"]);
+    expect(server.rights).toEqual(["food", "training", "notes"]);
   });
 });

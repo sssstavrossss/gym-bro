@@ -1,5 +1,10 @@
+<script lang="ts">
+/** The switches saved when the view was last left, so opening it again doesn't read the rights from before them. */
+let leftSaving: Promise<void> = Promise.resolve();
+</script>
+
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from "vue";
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import CappedList from "./CappedList.vue";
 import Icon from "./Icon.vue";
 import SwitchRow from "./SwitchRow.vue";
@@ -30,6 +35,7 @@ onMounted(load);
 
 async function load() {
   try {
+    await leftSaving;
     rows.value = await getAiConnections();
     state.value = "ready";
   } catch {
@@ -99,6 +105,10 @@ const saver = rightsSaver({
   read: async (id) => (await getAiConnections()).find((row) => row.id === id)?.rights,
   failed: (failure) => failed(failure, "Couldn't change what it sees."),
 });
+watch(() => connection.offline, (offline) => {
+  if (!offline) rows.value.forEach(saver.recheck);
+});
+onBeforeUnmount(() => { leftSaving = saver.settled(); });
 </script>
 
 <template>
