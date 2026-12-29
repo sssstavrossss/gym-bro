@@ -919,15 +919,16 @@ An AI the person already uses, Claude Code first, can read their Gym Bro through
 
 | Tool | Needs | What it answers |
 | --- | --- | --- |
-| `get_week` | food or training | One week in short: average food against the targets, the trend, workouts done against the plans, new bests |
+| `get_week` | food or training | One week in short: average food against the targets, the trend, workouts done against the plans, new bests. Up to 104 weeks back |
 | `get_food` | food | Each logged day against that day's targets, and the averages. Up to 92 days, or 7 with every food listed |
-| `get_weight` | food | Weigh-ins, the trend with its plus or minus and pace, the goal, and the burn, as they stood on the last day asked about. Up to 366 days |
+| `get_weight` | food | Weigh-ins, the trend with its plus or minus and pace, the goal, and the burn, as they stood on the last day asked about. The goal is the one set now. Up to 366 days |
 | `get_workouts` | training | Workouts done and skipped, each exercise with its sets and top set. Up to 92 days, or 31 with every set listed |
 | `get_plan` | training | The plans running now: their days, the block, what comes next, and each workout's exercises with this week's sets |
 
-- **The numbers are the app's own.** The tools read through the same rules as the screens (`TrendWeight`, `PlanWeeks`, `TrainingCard`, `LifeCalendar`), so an AI never works out a trend or a set count itself. Averages leave today out and say how many days they are over. A day with nothing logged isn't listed, because it is unknown and not empty. Fibre, saturated fat and sodium are left out when none of the foods say them.
+- **The numbers are the app's own.** The tools read through the same rules as the screens (`TrendWeight`, `PlanWeeks`, `TrainingCard`, `LifeCalendar`), so an AI never works out a trend or a set count itself. Averages leave today out and say how many days they are over, so in the current week they differ from Progress and Home, which count today so far. A day with nothing logged isn't listed, because it is unknown and not empty. Fibre, saturated fat and sodium are left out when none of the foods say them.
+- **What Train takes off on the day isn't in `get_plan`.** A lighter workout while Not 100% or in the first one back, a busy week's or Away's shorter one, and the fix for a clash are worked out in the app (`lib/life.ts`). The AI gets the plan's own sets and is told so.
 - **Units.** Weights are always kg and food always grams or ml, with `showWeightsIn` and `showFoodIn` when the person uses other units, so the AI can convert when it talks.
-- **Notes** on a workout, and life events with theirs, are in an answer only when that right is on.
+- **Notes** on a workout, and life events with theirs, are in an answer only when that right is on. With it off, what an event changed still shows without a reason: a swapped exercise in a plan, fewer planned sets in a week.
 - **Limits.** 120 calls a minute for each connection (429 after that). A question over too many days is refused in words, with the most it can cover.
 - **`/.well-known/`** answers 404. An AI looks there for a sign-in page, and there is none yet.
 - **Reset data** and **Export** leave connections alone. Both tables cascade from the user row.

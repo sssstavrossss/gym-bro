@@ -336,6 +336,7 @@ public sealed class ConnectedAiTests(ApiFactory factory)
     [InlineData("get_food", "from", "2026-01-01", "That's more than 92 days, the most one call can cover. Ask for fewer days, or in parts.")]
     [InlineData("get_food", "from", "2027-01-02", "Nothing is logged after today, 2026-12-29.")]
     [InlineData("get_week", "weekOf", "2027-01-04", "That week hasn't started. Today is 2026-12-29.")]
+    [InlineData("get_week", "weekOf", "0001-01-01", "The oldest week this can show starts on 2024-12-30.")]
     public async Task A_question_it_cant_answer_says_why(string tool, string name, string value, string why)
     {
         using var person = await SignIn("ai-why");

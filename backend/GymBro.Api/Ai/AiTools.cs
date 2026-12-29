@@ -19,7 +19,7 @@ public sealed class AiTools(AppDbContext db, AiCaller caller, TimeProvider clock
 
     [McpServerTool(Name = "get_week", Title = "Your week", ReadOnly = true, Idempotent = true, OpenWorld = false)]
     [Sees(AiRights.Food, AiRights.Training)]
-    [Description("One week, Monday to Sunday, in short: average food against the targets, the weight trend, and workouts done against the plans. `records` counts every kind of best (heaviest, estimated max, most reps), so one set can be several. Start here.")]
+    [Description("One week, Monday to Sunday, in short: average food against the targets, the weight trend, and workouts done against the plans. `records` counts every kind of best (heaviest, estimated max, most reps), so one set can be several. The goal is the one set now, for a past week too. Start here.")]
     public async Task<AiWeekAnswer> GetWeek(
         [Description("Any day in the week, YYYY-MM-DD. This week when left out.")] string? weekOf = null,
         CancellationToken cancellationToken = default)
@@ -30,6 +30,12 @@ public sealed class AiTools(AppDbContext db, AiCaller caller, TimeProvider clock
         if (start > person.Today)
         {
             throw new McpException($"That week hasn't started. Today is {person.Today:yyyy-MM-dd}.");
+        }
+
+        var first = TrainingNumbers.Current.WeekStart(person.Today).AddDays(-7 * AiLimits.WeeksBack);
+        if (start < first)
+        {
+            throw new McpException($"The oldest week this can show starts on {first:yyyy-MM-dd}.");
         }
 
         caller.LookedAt(start, start.AddDays(6) < person.Today ? start.AddDays(6) : person.Today);
@@ -51,7 +57,7 @@ public sealed class AiTools(AppDbContext db, AiCaller caller, TimeProvider clock
 
     [McpServerTool(Name = "get_weight", Title = "Weight, trend and burn", ReadOnly = true, Idempotent = true, OpenWorld = false)]
     [Sees(AiRights.Food)]
-    [Description("Weigh-ins, the smoothed trend through them and its pace, the goal, and the energy burned a day. Judge by the trend, not by single weigh-ins. The last 28 days when no dates are given, 366 at most.")]
+    [Description("Weigh-ins, the smoothed trend through them and its pace, the goal set now, and the energy burned a day. Judge by the trend, not by single weigh-ins. The last 28 days when no dates are given, 366 at most.")]
     public async Task<AiWeightAnswer> GetWeight(
         [Description(FromText)] string? from = null,
         [Description(ToText)] string? to = null,
@@ -77,7 +83,7 @@ public sealed class AiTools(AppDbContext db, AiCaller caller, TimeProvider clock
 
     [McpServerTool(Name = "get_plan", Title = "Training plans", ReadOnly = true, Idempotent = true, OpenWorld = false)]
     [Sees(AiRights.Training)]
-    [Description("The training plans running now: their days, where they are in the block, what comes next, and each workout's exercises with the sets for the week the next workout is in. A plan's workouts come in turn, not on fixed days. A life event called Not 100% means ill or run down.")]
+    [Description("The training plans running now: their days, where they are in the block, what comes next, and each workout's exercises with the sets for the week the next workout is in. A plan's workouts come in turn, not on fixed days. These are the plan's own sets: during a life event, in the first workout back after a rest, or when two plans clash, the app can lower them on the day, and Train shows that. A life event called Not 100% means ill or run down.")]
     public async Task<AiPlansAnswer> GetPlan(CancellationToken cancellationToken = default) =>
         await AiPlans.ReadAsync(db, await PersonAsync(cancellationToken), clock, caller.MaySee(AiRights.Notes), cancellationToken);
 

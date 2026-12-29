@@ -17,6 +17,9 @@ public static class AiLimits
     /// <summary>The most days one question can cover, by how much each day says.</summary>
     public const int FoodDays = 92;
 
+    /// <summary>How far back a week can be. Reading one works through every week since.</summary>
+    public const int WeeksBack = 104;
+
     public const int EachFoodDays = 7;
 
     public const int WeightDays = 366;

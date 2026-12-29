@@ -32,7 +32,10 @@ public sealed record AiRun(int Minutes, int? Repeats, decimal? OnMinutes, decima
 
 public sealed record AiLifeEvent(string What, string? Name, DateOnly From, DateOnly To, string? Note);
 
-/// <summary>The running plans as Train shows them, for a connected AI (README → Connected AIs).</summary>
+/// <summary>
+/// The running plans, for a connected AI (README → Connected AIs). The exercises a life event swaps are in them. What
+/// the app takes off on the day (lib/life.ts, lifeNext) isn't.
+/// </summary>
 public static class AiPlans
 {
     private static readonly string[] DayNames = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
@@ -74,7 +77,7 @@ public static class AiPlans
         var names = view.Workouts.ToDictionary(workout => workout.Id, workout => workout.Name);
         IReadOnlyList<string> coming = [.. turns.Coming(names.Keys).Take(view.Workouts.Count).Select(id => names[id])];
         var days = view.Weekdays.Order().Select(day => DayNames[day]).ToList();
-        // Away with what's there or sore: Train shows and starts these instead, so they are the plan for now.
+        // Away with what's there or sore: Train shows and starts these instead, so they are the plan for now, whatever the notes right says.
         var now = view.Life?.FirstOrDefault(span => span.From <= today && today <= span.To)?.Workouts.ToDictionary(workout => workout.Id);
         if (PlanKinds.Scratch(view.Kind))
         {
