@@ -2,6 +2,7 @@
 import { computed, nextTick, ref, watch } from "vue";
 import Bar from "./Bar.vue";
 import BottomSheet from "./BottomSheet.vue";
+import ConnectedAis from "./ConnectedAis.vue";
 import Segmented from "./Segmented.vue";
 import Icon from "./Icon.vue";
 import SwitchRow from "./SwitchRow.vue";
@@ -35,8 +36,8 @@ import { setOps } from "../state/outbox";
 import { forgetWorkouts } from "../state/workout";
 
 const open = computed(() => ui.sheet === "settings");
-const view = ref<"main" | "zone" | "home" | "country" | "reset">("main");
-const titles = { main: "Settings", zone: "Time zone", home: "Home sections", country: "Food country", reset: "Reset data" } as const;
+const view = ref<"main" | "zone" | "home" | "country" | "ai" | "reset">("main");
+const titles = { main: "Settings", zone: "Time zone", home: "Home sections", country: "Food country", ai: "Connected AIs", reset: "Reset data" } as const;
 const theme = ref<ThemeId>(readTheme());
 const accent = ref<AccentId>(readAccent());
 const themeLabel = computed(() => themes.find((item) => item.id === theme.value)?.label ?? "");
@@ -336,6 +337,13 @@ async function onSignOut() {
           </button>
         </div>
         <p v-if="exportError" class="t-body m0" role="alert">{{ exportError }}</p>
+        <button type="button" class="frow" data-ai-open @click="view = 'ai'">
+          <span class="col grow">
+            <span class="t-body">Connected AIs</span>
+            <span class="t-capn c2">Ask Claude about your training and food</span>
+          </span>
+          <Icon name="right" :size="16" class="fchev" />
+        </button>
         <button type="button" class="frow" data-reset-row @click="view = 'reset'">
           <span class="col grow">
             <span class="t-body">Reset data</span>
@@ -358,6 +366,8 @@ async function onSignOut() {
 
       <p v-if="build" class="t-capn c3 m0 build" data-build>{{ build }}</p>
     </div>
+
+    <ConnectedAis v-else-if="view === 'ai'" />
 
     <div v-else-if="view === 'reset'" class="col body" data-reset>
       <p v-if="resetState === 'loading'" class="t-body c2 m0">Loading…</p>
