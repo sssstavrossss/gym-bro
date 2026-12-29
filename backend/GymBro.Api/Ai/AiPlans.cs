@@ -34,7 +34,7 @@ public sealed record AiLifeEvent(string What, string? Name, DateOnly From, DateO
 
 /// <summary>
 /// The running plans, for a connected AI (README → Connected AIs). The exercises a life event swaps are in them. What
-/// the app takes off on the day (lib/life.ts, lib/across.ts, lib/sideBySide.ts) isn't.
+/// the app takes off on the day (lib/life.ts, lib/race.ts, lib/across.ts, lib/sideBySide.ts) isn't.
 /// </summary>
 public static class AiPlans
 {
