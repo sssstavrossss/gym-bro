@@ -1,4 +1,5 @@
 using System.Net.Http.Headers;
+using GymBro.Api.Ai;
 using GymBro.Api.Auth;
 using GymBro.Api.Configuration;
 using GymBro.Api.Data;
@@ -158,6 +159,8 @@ builder.Services.AddAuthorization(options =>
         policy.RequireAssertion(context => ApiAccess.HasAcceptedScope(context.User));
     });
 });
+// After the app's own sign-in, which stays the default: an AI's key opens /mcp and nothing else.
+builder.Services.AddConnectedAis();
 
 // TLS stops at the reverse proxy (Tailscale serve). The app is plain HTTP.
 // Forwarded headers restore the original https scheme and host. The known-proxy
@@ -220,6 +223,8 @@ if (app.Environment.IsDevelopment())
 
 app.UseAuthentication();
 app.UseAuthorization();
+// After sign-in: the limit is counted per connected AI.
+app.UseRateLimiter();
 
 app.UseDefaultFiles();
 app.UseStaticFiles(AppFiles.Options);

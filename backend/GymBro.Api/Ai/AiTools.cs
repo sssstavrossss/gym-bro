@@ -1,0 +1,92 @@
+using System.ComponentModel;
+using GymBro.Api.Data;
+using GymBro.Api.Training;
+using ModelContextProtocol;
+using ModelContextProtocol.Server;
+
+namespace GymBro.Api.Ai;
+
+/// <summary>
+/// The tools a connected AI has (README → Connected AIs). Each says which rights it needs (<see cref="SeesAttribute"/>)
+/// and which days it looked at; <see cref="AiGate"/> does the rest. The descriptions are what the AI chooses by.
+/// </summary>
+[McpServerToolType]
+public sealed class AiTools(AppDbContext db, AiCaller caller, TimeProvider clock)
+{
+    private const string FromText = "First day, YYYY-MM-DD.";
+
+    private const string ToText = "Last day, YYYY-MM-DD. Today when left out.";
+
+    [McpServerTool(Name = "get_week", Title = "Your week", ReadOnly = true, Idempotent = true, OpenWorld = false)]
+    [Sees(AiRights.Food, AiRights.Training)]
+    [Description("One week, Monday to Sunday, in short: average food against the targets, the weight trend, and workouts done against the plans. `records` counts every kind of best (heaviest, estimated max, most reps), so one set can be several. Start here.")]
+    public async Task<AiWeekAnswer> GetWeek(
+        [Description("Any day in the week, YYYY-MM-DD. This week when left out.")] string? weekOf = null,
+        CancellationToken cancellationToken = default)
+    {
+        var person = await PersonAsync(cancellationToken);
+        var day = AiDays.Date(weekOf, "weekOf") ?? person.Today;
+        var start = TrainingNumbers.Current.WeekStart(day);
+        if (start > person.Today)
+        {
+            throw new McpException($"That week hasn't started. Today is {person.Today:yyyy-MM-dd}.");
+        }
+
+        caller.LookedAt(start, start.AddDays(6) < person.Today ? start.AddDays(6) : person.Today);
+        return await AiWeek.ReadAsync(db, person, start, caller.MaySee(AiRights.Food), caller.MaySee(AiRights.Training), cancellationToken);
+    }
+
+    [McpServerTool(Name = "get_food", Title = "Food and targets", ReadOnly = true, Idempotent = true, OpenWorld = false)]
+    [Sees(AiRights.Food)]
+    [Description("What was eaten each day against that day's targets, and the averages. The last 7 days when no dates are given, 92 at most. A day that isn't listed has nothing logged. A food with no figure for fibre, saturated fat or sodium counts as 0 of it, and a figure none of the foods have is left out: it is unknown, not 0.")]
+    public async Task<AiFoodAnswer> GetFood(
+        [Description(FromText)] string? from = null,
+        [Description(ToText)] string? to = null,
+        [Description("List each food too, with its time, amount and macros. 7 days at most.")] bool withFoods = false,
+        CancellationToken cancellationToken = default)
+    {
+        var person = await PersonAsync(cancellationToken);
+        return await AiFood.ReadAsync(db, person, Days(person, from, to, 7, withFoods ? AiLimits.EachFoodDays : AiLimits.FoodDays), withFoods, cancellationToken);
+    }
+
+    [McpServerTool(Name = "get_weight", Title = "Weight, trend and burn", ReadOnly = true, Idempotent = true, OpenWorld = false)]
+    [Sees(AiRights.Food)]
+    [Description("Weigh-ins, the smoothed trend through them and its pace, the goal, and the energy burned a day. Judge by the trend, not by single weigh-ins. The last 28 days when no dates are given, 366 at most.")]
+    public async Task<AiWeightAnswer> GetWeight(
+        [Description(FromText)] string? from = null,
+        [Description(ToText)] string? to = null,
+        CancellationToken cancellationToken = default)
+    {
+        var person = await PersonAsync(cancellationToken);
+        return await AiWeight.ReadAsync(db, person, Days(person, from, to, 28, AiLimits.WeightDays), cancellationToken);
+    }
+
+    [McpServerTool(Name = "get_workouts", Title = "Workouts", ReadOnly = true, Idempotent = true, OpenWorld = false)]
+    [Sees(AiRights.Training)]
+    [Description("Workouts done and skipped: each exercise with its sets and top set, time, volume, how hard it felt, and the plan it came from. Sets leave warm-ups out and count a drop set as half. The last 7 days when no dates are given, 92 at most.")]
+    public async Task<AiWorkoutsAnswer> GetWorkouts(
+        [Description(FromText)] string? from = null,
+        [Description(ToText)] string? to = null,
+        [Description("List every set instead of the top set. 31 days at most.")] bool withSets = false,
+        CancellationToken cancellationToken = default)
+    {
+        var person = await PersonAsync(cancellationToken);
+        var days = Days(person, from, to, 7, withSets ? AiLimits.SetDays : AiLimits.WorkoutDays);
+        return await AiWorkouts.ReadAsync(db, person, days, withSets, caller.MaySee(AiRights.Notes), cancellationToken);
+    }
+
+    [McpServerTool(Name = "get_plan", Title = "Training plans", ReadOnly = true, Idempotent = true, OpenWorld = false)]
+    [Sees(AiRights.Training)]
+    [Description("The training plans running now: their days, where they are in the block, what comes next, and each workout's exercises with the sets for the week the next workout is in. A plan's workouts come in turn, not on fixed days. A life event called Not 100% means ill or run down.")]
+    public async Task<AiPlansAnswer> GetPlan(CancellationToken cancellationToken = default) =>
+        await AiPlans.ReadAsync(db, await PersonAsync(cancellationToken), clock, caller.MaySee(AiRights.Notes), cancellationToken);
+
+    private Task<AiPerson> PersonAsync(CancellationToken cancellationToken) => AiPerson.ReadAsync(db, caller.UserId, clock, cancellationToken);
+
+    private AiDays Days(AiPerson person, string? from, string? to, int usual, int most)
+    {
+        var days = AiDays.Read(from, to, person.Today, usual, most);
+        caller.LookedAt(days.From, days.To);
+        return days;
+    }
+}

@@ -72,6 +72,10 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
 
     public DbSet<LiftTry> LiftTries => Set<LiftTry>();
 
+    public DbSet<AiConnection> AiConnections => Set<AiConnection>();
+
+    public DbSet<AiCall> AiCalls => Set<AiCall>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         var user = modelBuilder.Entity<AppUser>();
@@ -960,5 +964,33 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
         attempt.HasIndex(e => e.PlanId);
         attempt.HasOne<TrainingPlan>().WithMany().HasForeignKey(e => e.PlanId).OnDelete(DeleteBehavior.Cascade);
         attempt.HasOne<AppUser>().WithMany().HasForeignKey(e => e.UserId).OnDelete(DeleteBehavior.Cascade);
+
+        // Connected AIs (README → Connected AIs): a key each, found by its hash, and what each one looked at.
+        var connection = modelBuilder.Entity<AiConnection>();
+        connection.ToTable("ai_connections");
+        connection.HasKey(e => e.Id);
+        connection.Property(e => e.Id).HasColumnName("id").ValueGeneratedNever();
+        connection.Property(e => e.UserId).HasColumnName("user_id").HasMaxLength(64);
+        connection.Property(e => e.Name).HasColumnName("name").HasMaxLength(40);
+        connection.Property(e => e.KeyHash).HasColumnName("key_hash").HasMaxLength(64);
+        connection.Property(e => e.Rights).HasColumnName("rights").HasColumnType("text[]");
+        connection.Property(e => e.CreatedAt).HasColumnName("created_at");
+        connection.Property(e => e.ExpiresAt).HasColumnName("expires_at");
+        connection.Property(e => e.LastUsedAt).HasColumnName("last_used_at");
+        connection.HasIndex(e => e.KeyHash).IsUnique();
+        connection.HasIndex(e => e.UserId);
+        connection.HasOne<AppUser>().WithMany().HasForeignKey(e => e.UserId).OnDelete(DeleteBehavior.Cascade);
+
+        var call = modelBuilder.Entity<AiCall>();
+        call.ToTable("ai_calls");
+        call.HasKey(e => e.Id);
+        call.Property(e => e.Id).HasColumnName("id").ValueGeneratedNever();
+        call.Property(e => e.ConnectionId).HasColumnName("connection_id");
+        call.Property(e => e.At).HasColumnName("at");
+        call.Property(e => e.Tool).HasColumnName("tool").HasMaxLength(40);
+        call.Property(e => e.FromDate).HasColumnName("from_date");
+        call.Property(e => e.ToDate).HasColumnName("to_date");
+        call.HasIndex(e => new { e.ConnectionId, e.At });
+        call.HasOne<AiConnection>().WithMany().HasForeignKey(e => e.ConnectionId).OnDelete(DeleteBehavior.Cascade);
     }
 }

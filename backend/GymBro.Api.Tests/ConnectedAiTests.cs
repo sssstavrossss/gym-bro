@@ -1,0 +1,496 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text;
+using System.Text.Json;
+using GymBro.Api.Ai;
+using GymBro.Api.Data;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using ModelContextProtocol.Client;
+using ModelContextProtocol.Protocol;
+using ModelContextProtocol.Server;
+
+namespace GymBro.Api.Tests;
+
+/// <summary>What an AI you connect can and can't do (README → Connected AIs), through the client an AI app uses.</summary>
+[Collection(ApiCollection.Name)]
+public sealed class ConnectedAiTests(ApiFactory factory)
+{
+    // Tuesday 29 December 2026; its week starts on Monday the 28th.
+    private static readonly DateTimeOffset Now = new(2026, 12, 29, 12, 0, 0, TimeSpan.Zero);
+
+    private static readonly string[] ToolNames = ["get_food", "get_plan", "get_week", "get_weight", "get_workouts"];
+
+    [Fact]
+    public async Task A_key_opens_the_tools_and_nothing_else()
+    {
+        using var person = await SignIn("ai-doors");
+        var (_, key) = await Connect(person);
+
+        await using var ai = await Open(key);
+        Assert.Equal(ToolNames, (await ai.ListToolsAsync()).Select(tool => tool.Name).Order());
+
+        using var withKey = factory.CreateClient();
+        withKey.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", key);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await withKey.GetAsync("/api/me")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await withKey.GetAsync("/api/ai/connections")).StatusCode);
+
+        // And the app's own sign-in doesn't open the tools.
+        Assert.Equal(HttpStatusCode.Unauthorized, await Knock(person));
+        Assert.Equal(HttpStatusCode.Unauthorized, await Knock(factory.CreateClient()));
+        using var wrong = factory.CreateClient();
+        wrong.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", AiKeys.New());
+        Assert.Equal(HttpStatusCode.Unauthorized, await Knock(wrong));
+    }
+
+    [Fact]
+    public async Task A_key_is_shown_once_and_only_its_hash_is_kept()
+    {
+        using var person = await SignIn("ai-once");
+        var made = await person.PostAsync("/api/ai/connections", null);
+        Assert.True(made.Headers.CacheControl?.NoStore);
+        var key = (await made.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("key").GetString()!;
+
+        Assert.StartsWith(AiKeys.Prefix, key);
+        Assert.DoesNotContain(key, await person.GetStringAsync("/api/ai/connections"));
+        await using var scope = factory.Services.CreateAsyncScope();
+        var hashes = await scope.ServiceProvider.GetRequiredService<AppDbContext>().AiConnections.Select(row => row.KeyHash).ToListAsync();
+        Assert.Contains(AiKeys.Hash(key), hashes);
+        Assert.DoesNotContain(hashes, hash => hash.Contains(key));
+    }
+
+    [Fact]
+    public async Task A_key_stops_when_its_disconnected_and_after_its_last_day()
+    {
+        using var person = await SignIn("ai-ends");
+        var (first, firstKey) = await Connect(person);
+        var (_, secondKey) = await Connect(person);
+
+        Assert.Equal(HttpStatusCode.NoContent, (await person.DeleteAsync($"/api/ai/connections/{first}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await person.DeleteAsync($"/api/ai/connections/{first}")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, await Knock(WithKey(firstKey)));
+        Assert.Equal(HttpStatusCode.OK, await Knock(WithKey(secondKey)));
+
+        factory.Clock.UtcNow = Now.AddDays(AiLimits.KeyDays).AddMinutes(-1);
+        Assert.Equal(HttpStatusCode.OK, await Knock(WithKey(secondKey)));
+        factory.Clock.UtcNow = Now.AddDays(AiLimits.KeyDays);
+        Assert.Equal(HttpStatusCode.Unauthorized, await Knock(WithKey(secondKey)));
+    }
+
+    [Fact]
+    public async Task A_person_has_five_connections_at_most_each_with_its_own_name()
+    {
+        using var person = await SignIn("ai-five");
+        for (var made = 0; made < AiLimits.Connections; made++)
+        {
+            factory.Clock.UtcNow = Now.AddMinutes(made);
+            await Connect(person);
+        }
+
+        var full = await person.PostAsync("/api/ai/connections", null);
+        Assert.Equal(HttpStatusCode.Conflict, full.StatusCode);
+        Assert.Equal(AiConnections.TooMany, (await full.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("error").GetString());
+        Assert.Equal(
+            ["Claude Code", "Claude Code 2", "Claude Code 3", "Claude Code 4", "Claude Code 5"],
+            (await Listed(person)).Select(row => row.GetProperty("name").GetString()));
+    }
+
+    [Fact]
+    public async Task Nobody_else_sees_or_changes_a_connection()
+    {
+        using var person = await SignIn("ai-mine");
+        using var stranger = await SignIn("ai-stranger");
+        var (id, _) = await Connect(person);
+
+        Assert.Empty(await Listed(stranger));
+        Assert.Equal(HttpStatusCode.NotFound, (await stranger.GetAsync($"/api/ai/connections/{id}/calls")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await Allow(stranger, id, "food")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await stranger.DeleteAsync($"/api/ai/connections/{id}")).StatusCode);
+        Assert.Single(await Listed(person));
+    }
+
+    [Fact]
+    public async Task An_ai_reads_its_own_persons_days_only()
+    {
+        var mine = TestData.NewUser("ai-own");
+        var theirs = TestData.NewUser("ai-other");
+        using var person = await SignInAs(mine);
+        using var other = await SignInAs(theirs);
+        await Save([Food(mine, 27, 1800), Food(theirs, 27, 3333), Weight(mine, 27, 80), Weight(theirs, 27, 111)]);
+        await Train(person, 27, 100);
+        await Train(other, 27, 222);
+        var (_, key) = await Connect(person);
+        await using var ai = await Open(key);
+
+        foreach (var tool in ToolNames)
+        {
+            var text = await Text(ai, tool);
+            Assert.DoesNotContain("3333", text);
+            Assert.DoesNotContain("111", text);
+            Assert.DoesNotContain("222", text);
+        }
+
+        Assert.Equal(1800, (await Ask(ai, "get_food")).GetProperty("averages").GetProperty("eaten").GetProperty("kcal").GetDecimal());
+    }
+
+    [Fact]
+    public async Task Whats_switched_off_is_refused_by_name_and_left_out_of_the_week()
+    {
+        using var person = await SignIn("ai-rights");
+        var (id, key) = await Connect(person);
+        await using var ai = await Open(key);
+        Assert.Equal(["food", "training"], Rights(await Listed(person)));
+
+        // It counts from the next call: the same open connection is refused.
+        Assert.Equal(HttpStatusCode.NoContent, (await Allow(person, id, "training")).StatusCode);
+        Assert.Contains("food and weight", await Refused(ai, "get_food"));
+        Assert.Contains("food and weight", await Refused(ai, "get_weight"));
+        var week = await Ask(ai, "get_week");
+        Assert.False(week.TryGetProperty("food", out _));
+        Assert.False(week.TryGetProperty("weight", out _));
+        Assert.True(week.TryGetProperty("training", out _));
+        Assert.Equal(["food", "weight"], week.GetProperty("leftOut").EnumerateArray().Select(item => item.GetString()));
+
+        Assert.Equal(HttpStatusCode.NoContent, (await Allow(person, id)).StatusCode);
+        Assert.Contains("food and weight or training", await Refused(ai, "get_week"));
+        Assert.Contains("training", await Refused(ai, "get_plan"));
+
+        // A refusal isn't a look: only the week was read.
+        Assert.Equal(["get_week"], (await Calls(person, id)).Select(call => call.GetProperty("tool").GetString()));
+        Assert.Equal(HttpStatusCode.BadRequest, (await Allow(person, id, "food", "everything")).StatusCode);
+        Assert.Empty(Rights(await Listed(person)));
+    }
+
+    [Fact]
+    public async Task Notes_and_life_events_need_their_own_switch()
+    {
+        using var person = await SignIn("ai-notes");
+        await Train(person, 28, 100, notes: "Left knee clicked");
+        var sick = await person.PostAsJsonAsync("/api/life", new { kind = "sick", from = "2026-12-28", to = "2026-12-30", mode = "lighter" });
+        Assert.True(sick.IsSuccessStatusCode, await sick.Content.ReadAsStringAsync());
+        var (id, key) = await Connect(person);
+        await using var ai = await Open(key);
+
+        var workouts = await Ask(ai, "get_workouts");
+        Assert.DoesNotContain("knee", workouts.GetRawText());
+        Assert.Equal("notes", workouts.GetProperty("leftOut")[0].GetString());
+        var plan = await Ask(ai, "get_plan");
+        Assert.False(plan.TryGetProperty("lifeEvents", out _));
+        Assert.Equal("life events", plan.GetProperty("leftOut")[0].GetString());
+
+        await Allow(person, id, "training", "notes");
+        workouts = await Ask(ai, "get_workouts");
+        Assert.Equal("Left knee clicked", workouts.GetProperty("workouts")[0].GetProperty("notes").GetString());
+        Assert.False(workouts.TryGetProperty("leftOut", out _));
+        Assert.Equal("Not 100%", (await Ask(ai, "get_plan")).GetProperty("lifeEvents")[0].GetProperty("what").GetString());
+    }
+
+    [Fact]
+    public async Task What_it_did_keeps_the_days_it_looked_at_and_the_newest_calls()
+    {
+        using var person = await SignIn("ai-calls");
+        var (id, key) = await Connect(person);
+        await using var ai = await Open(key);
+        await Ask(ai, "get_week", ("weekOf", "2026-12-23"));
+        factory.Clock.UtcNow = Now.AddMinutes(1);
+        await Ask(ai, "get_food", ("from", "2026-12-24"), ("to", "2027-01-31"));
+        factory.Clock.UtcNow = Now.AddMinutes(2);
+        await Ask(ai, "get_plan");
+
+        Assert.Equal(
+            [("get_plan", null, null), ("get_food", "2026-12-24", "2026-12-29"), ("get_week", "2026-12-21", "2026-12-27")],
+            (await Calls(person, id)).Select(call => (call.GetProperty("tool").GetString(), call.GetProperty("from").GetString(), call.GetProperty("to").GetString())));
+        Assert.Equal(Now.AddMinutes(2), (await Listed(person)).Single().GetProperty("lastUsedAt").GetDateTimeOffset());
+
+        await Save(Enumerable.Range(3, AiLimits.CallsKept).Select(minute => new AiCall { Id = Guid.NewGuid(), ConnectionId = id, At = Now.AddMinutes(minute), Tool = "get_food" }));
+        factory.Clock.UtcNow = Now.AddDays(1);
+        await Ask(ai, "get_plan");
+        var kept = await Calls(person, id);
+        Assert.Equal(AiLimits.CallsKept, kept.Count);
+        Assert.Equal("get_plan", kept[0].GetProperty("tool").GetString());
+        Assert.DoesNotContain(kept, call => call.GetProperty("tool").GetString() == "get_week");
+    }
+
+    [Fact]
+    public async Task Food_is_averaged_over_the_logged_days_that_are_over()
+    {
+        var user = TestData.NewUser("ai-food");
+        using var person = await SignInAs(user);
+        await Save([Target(user, 1), Food(user, 24, 1900), Food(user, 26, 1000), Food(user, 26, 1100), Food(user, 29, 400), Food(user, 29, 5000, deleted: Now)]);
+        await using var ai = await Open((await Connect(person)).Key);
+
+        var food = await Ask(ai, "get_food");
+        Assert.Equal(("2026-12-29", "2026-12-23", "2026-12-29", 3), (Date(food, "today"), Date(food, "from"), Date(food, "to"), food.GetProperty("daysLogged").GetInt32()));
+        var averages = food.GetProperty("averages");
+        Assert.Equal((2, 2000m, 2000), (averages.GetProperty("overDays").GetInt32(), averages.GetProperty("eaten").GetProperty("kcal").GetDecimal(), averages.GetProperty("target").GetProperty("kcal").GetInt32()));
+        Assert.Equal(["2026-12-24", "2026-12-26", "2026-12-29"], food.GetProperty("days").EnumerateArray().Select(day => Date(day, "date")));
+        Assert.DoesNotContain("Fictional bar", food.GetRawText());
+        Assert.False(averages.GetProperty("eaten").TryGetProperty("fibreG", out _), "none of the foods say their fibre");
+
+        var listed = await Ask(ai, "get_food", ("withFoods", true));
+        Assert.Equal(2, listed.GetProperty("days")[1].GetProperty("foods").GetArrayLength());
+        Assert.Equal("12:00", listed.GetProperty("days")[1].GetProperty("foods")[0].GetProperty("time").GetString());
+    }
+
+    [Fact]
+    public async Task Fibre_counts_a_food_that_doesnt_say_as_0_once_another_says()
+    {
+        var user = TestData.NewUser("ai-fibre");
+        using var person = await SignInAs(user);
+        var salted = Food(user, 25, 900);
+        salted.Fiber = 12;
+        salted.Salt = 1;
+        await Save([Target(user, 1), Food(user, 24, 1900), Food(user, 25, 1000), salted]);
+        await using var ai = await Open((await Connect(person)).Key);
+
+        var food = await Ask(ai, "get_food");
+        Assert.False(food.GetProperty("days")[0].GetProperty("eaten").TryGetProperty("fibreG", out _));
+        var day = food.GetProperty("days")[1].GetProperty("eaten");
+        Assert.Equal((12m, 400m), (day.GetProperty("fibreG").GetDecimal(), day.GetProperty("sodiumMg").GetDecimal()));
+        Assert.False(day.TryGetProperty("saturatedFatG", out _));
+        Assert.Equal(6m, food.GetProperty("averages").GetProperty("eaten").GetProperty("fibreG").GetDecimal());
+    }
+
+    [Fact]
+    public async Task Weight_reads_as_it_stood_on_the_last_day_asked_about()
+    {
+        var user = TestData.NewUser("ai-weight");
+        using var person = await SignInAs(user);
+        await Save(Enumerable.Range(1, 28).Select(day => Weight(user, day, 82 - day * 0.1m)));
+        var profile = await person.PutAsJsonAsync("/api/profile", TestData.Profile());
+        Assert.True(profile.IsSuccessStatusCode, await profile.Content.ReadAsStringAsync());
+        await using var ai = await Open((await Connect(person)).Key);
+
+        var weight = await Ask(ai, "get_weight", ("from", "2026-12-08"), ("to", "2026-12-21"));
+        Assert.Equal(14, weight.GetProperty("weighIns").GetArrayLength());
+        Assert.Equal("2026-12-21", Date(weight.GetProperty("trendAtEnd"), "date"));
+        Assert.True(weight.GetProperty("trendAtEnd").GetProperty("plusMinusKg").GetDecimal() > 0);
+        // The app's own figures for that day.
+        var app = await person.GetFromJsonAsync<JsonElement>("/api/weight/trend?date=2026-12-21");
+        Assert.Equal(app.GetProperty("trendKg").GetDecimal(), weight.GetProperty("trendAtEnd").GetProperty("kg").GetDecimal());
+        Assert.Equal(app.GetProperty("rateKgPerWeek").GetDecimal(), weight.GetProperty("trendKgPerWeek").GetDecimal());
+        var change = weight.GetProperty("trendAtEnd").GetProperty("kg").GetDecimal() - weight.GetProperty("trendAtStart").GetProperty("kg").GetDecimal();
+        Assert.True(change < 0);
+        Assert.Equal(change, weight.GetProperty("trendChangeKg").GetDecimal());
+        Assert.Equal(("lose", 80m), (weight.GetProperty("goal").GetProperty("direction").GetString(), weight.GetProperty("goal").GetProperty("goalWeightKg").GetDecimal()));
+
+        // What came after isn't in it.
+        await Save([Weight(user, 29, 95)]);
+        Assert.Equal(weight.GetRawText(), (await Ask(ai, "get_weight", ("from", "2026-12-08"), ("to", "2026-12-21"))).GetRawText());
+    }
+
+    [Fact]
+    public async Task Workouts_show_what_was_ticked_and_each_set_only_when_asked()
+    {
+        using var person = await SignIn("ai-workouts");
+        await Train(person, 28, 100);
+        await using var ai = await Open((await Connect(person)).Key);
+
+        var workout = (await Ask(ai, "get_workouts")).GetProperty("workouts")[0];
+        Assert.Equal(2, workout.GetProperty("sets").GetDecimal());
+        var squat = workout.GetProperty("exercises")[0];
+        Assert.Equal((100m, 5), (squat.GetProperty("topSet").GetProperty("kg").GetDecimal(), squat.GetProperty("topSet").GetProperty("reps").GetInt32()));
+        Assert.False(squat.TryGetProperty("eachSet", out _));
+
+        var sets = (await Ask(ai, "get_workouts", ("withSets", true))).GetProperty("workouts")[0].GetProperty("exercises")[0].GetProperty("eachSet");
+        Assert.Equal(["warmup", null, null], sets.EnumerateArray().Select(set => set.TryGetProperty("type", out var type) ? type.GetString() : null));
+    }
+
+    [Fact]
+    public async Task The_plan_and_the_week_say_what_was_planned_and_done()
+    {
+        using var person = await SignIn("ai-plan");
+        var made = await person.PutAsJsonAsync("/api/plan", new
+        {
+            goal = "muscle", weekdays = new[] { 0, 1, 3, 4 }, minutes = 60, experience = "some", equipment = new[] { "gym" }, goEasy = Array.Empty<string>(), timeZone = "UTC",
+        });
+        Assert.True(made.IsSuccessStatusCode, await made.Content.ReadAsStringAsync());
+        await Train(person, 28, 100);
+        await using var ai = await Open((await Connect(person)).Key);
+
+        var plan = (await Ask(ai, "get_plan")).GetProperty("plans").EnumerateArray().Single();
+        Assert.Equal(4, plan.GetProperty("workouts").GetArrayLength());
+        Assert.All(plan.GetProperty("workouts").EnumerateArray(), workout => Assert.NotEqual(0, workout.GetProperty("exercises").GetArrayLength()));
+
+        var training = (await Ask(ai, "get_week")).GetProperty("training");
+        Assert.Equal(1, training.GetProperty("workoutsDone").GetInt32());
+        var line = training.GetProperty("plans").EnumerateArray().Single();
+        Assert.Equal(("sets", plan.GetProperty("name").GetString()), (line.GetProperty("unit").GetString(), line.GetProperty("name").GetString()));
+        Assert.True(line.GetProperty("planned").GetInt32() > 0);
+    }
+
+    [Fact]
+    public async Task A_new_person_gets_empty_answers_not_errors()
+    {
+        using var person = await SignIn("ai-new");
+        await using var ai = await Open((await Connect(person)).Key);
+        foreach (var tool in ToolNames)
+        {
+            Assert.Equal("2026-12-29", Date(await Ask(ai, tool), "today"));
+        }
+    }
+
+    [Theory]
+    [InlineData("get_food", "from", "yesterday", "`from` must be a date like 2026-10-24.")]
+    [InlineData("get_food", "from", "2026-01-01", "That's more than 92 days, the most one call can cover. Ask for fewer days, or in parts.")]
+    [InlineData("get_food", "from", "2027-01-02", "Nothing is logged after today, 2026-12-29.")]
+    [InlineData("get_week", "weekOf", "2027-01-04", "That week hasn't started. Today is 2026-12-29.")]
+    public async Task A_question_it_cant_answer_says_why(string tool, string name, string value, string why)
+    {
+        using var person = await SignIn("ai-why");
+        await using var ai = await Open((await Connect(person)).Key);
+        Assert.Equal(why, await Refused(ai, tool, (name, value)));
+    }
+
+    [Fact]
+    public async Task Looking_for_a_sign_in_page_finds_none()
+    {
+        // The app answers unknown paths with its own page, which an AI app would read as a broken sign-in.
+        using var client = factory.CreateClient();
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync("/.well-known/oauth-protected-resource/mcp")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync("/.well-known/oauth-authorization-server")).StatusCode);
+    }
+
+    [Fact]
+    public void Every_tool_only_reads_and_says_what_it_sees()
+    {
+        var tools = factory.Services.GetServices<McpServerTool>().ToList();
+        Assert.Equal(ToolNames, tools.Select(tool => tool.ProtocolTool.Name).Order());
+        Assert.All(tools, tool =>
+        {
+            Assert.NotEmpty(AiGate.RightsOf(tool));
+            Assert.All(AiGate.RightsOf(tool), right => Assert.NotNull(AiRights.Find(right)));
+            Assert.True(tool.ProtocolTool.Annotations?.ReadOnlyHint);
+        });
+    }
+
+    private Task<HttpClient> SignIn(string label) => SignInAs(TestData.NewUser(label));
+
+    // A first call makes the user's row, which the rest hangs on.
+    private async Task<HttpClient> SignInAs(string user)
+    {
+        factory.Clock.UtcNow = Now;
+        var client = factory.AsUser(user);
+        (await client.GetAsync("/api/me")).EnsureSuccessStatusCode();
+        return client;
+    }
+
+    private static async Task<(Guid Id, string Key)> Connect(HttpClient person)
+    {
+        var made = await person.PostAsync("/api/ai/connections", null);
+        Assert.Equal(HttpStatusCode.OK, made.StatusCode);
+        var body = await made.Content.ReadFromJsonAsync<JsonElement>();
+        return (body.GetProperty("connection").GetProperty("id").GetGuid(), body.GetProperty("key").GetString()!);
+    }
+
+    private static Task<HttpResponseMessage> Allow(HttpClient person, Guid id, params string[] rights) =>
+        person.PutAsJsonAsync($"/api/ai/connections/{id}", new { rights });
+
+    private static async Task<List<JsonElement>> Listed(HttpClient person) => (await person.GetFromJsonAsync<List<JsonElement>>("/api/ai/connections"))!;
+
+    private static async Task<List<JsonElement>> Calls(HttpClient person, Guid id) => (await person.GetFromJsonAsync<List<JsonElement>>($"/api/ai/connections/{id}/calls"))!;
+
+    private static IEnumerable<string?> Rights(List<JsonElement> rows) => rows.Single().GetProperty("rights").EnumerateArray().Select(right => right.GetString());
+
+    private HttpClient WithKey(string key)
+    {
+        var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", key);
+        return client;
+    }
+
+    /// <summary>How the AI's address answers a first message.</summary>
+    private static async Task<HttpStatusCode> Knock(HttpClient client)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, AiServer.Path)
+        {
+            Content = new StringContent("""{"jsonrpc":"2.0","id":1,"method":"tools/list"}""", Encoding.UTF8, "application/json"),
+        };
+        request.Headers.Accept.ParseAdd("application/json");
+        request.Headers.Accept.ParseAdd("text/event-stream");
+        return (await client.SendAsync(request)).StatusCode;
+    }
+
+    private async Task<McpClient> Open(string key) => await McpClient.CreateAsync(new HttpClientTransport(
+        new HttpClientTransportOptions { Endpoint = new Uri(factory.Server.BaseAddress, AiServer.Path), TransportMode = HttpTransportMode.StreamableHttp },
+        WithKey(key),
+        ownsHttpClient: true));
+
+    private static async Task<CallToolResult> Call(McpClient ai, string tool, params (string Name, object? Value)[] asks) =>
+        await ai.CallToolAsync(tool, asks.ToDictionary(ask => ask.Name, ask => ask.Value));
+
+    private static async Task<string> Text(McpClient ai, string tool, params (string Name, object? Value)[] asks)
+    {
+        var result = await Call(ai, tool, asks);
+        var text = Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text;
+        Assert.False(result.IsError is true, text);
+        return text;
+    }
+
+    private static async Task<JsonElement> Ask(McpClient ai, string tool, params (string Name, object? Value)[] asks) =>
+        JsonDocument.Parse(await Text(ai, tool, asks)).RootElement;
+
+    private static async Task<string> Refused(McpClient ai, string tool, params (string Name, object? Value)[] asks)
+    {
+        var result = await Call(ai, tool, asks);
+        Assert.True(result.IsError);
+        return Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text;
+    }
+
+    private static string? Date(JsonElement item, string name) => item.GetProperty(name).GetString();
+
+    private static DateOnly Dec(int day) => new(2026, 12, day);
+
+    private static WeighIn Weight(string user, int day, decimal kg) => new() { Id = Guid.NewGuid(), UserId = user, LocalDate = Dec(day), Kg = kg };
+
+    private static LogEntry Food(string user, int day, decimal kcal, DateTimeOffset? deleted = null) => new()
+    {
+        Id = Guid.NewGuid(),
+        UserId = user,
+        LocalDate = Dec(day),
+        LoggedAt = Dec(day).ToDateTime(new TimeOnly(12, 0)),
+        TimeZone = "UTC",
+        Source = "quick",
+        Name = "Fictional bar",
+        Amount = 1,
+        Unit = "serving",
+        Kcal = kcal,
+        Protein = 100,
+        IdempotencyKey = Guid.NewGuid().ToString("N"),
+        DeletedAt = deleted,
+    };
+
+    private static TargetHistory Target(string user, int day) => new()
+    {
+        UserId = user,
+        EffectiveDate = Dec(day),
+        Bmr = 1700,
+        Tdee = 2550,
+        Kcal = 2000,
+        ProteinGrams = 150,
+        FormulaTdee = 2550,
+        BurnSdKcal = 350,
+        Reasons = ["setup"],
+        CreatedAt = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero),
+    };
+
+    private static async Task Train(HttpClient client, int day, decimal kg, string? notes = null)
+    {
+        object Set(string type, decimal load, bool ticked = true) =>
+            new { exerciseId = "barbell-squat", block = 0, type, kg = load, reps = 5, rir = 2, doneAt = ticked ? DateTimeOffset.UtcNow : (DateTimeOffset?)null };
+        var saved = await client.PutAsJsonAsync($"/api/workouts/{Guid.NewGuid()}", new
+        {
+            date = Dec(day), timeZone = "UTC", status = "done", notes, sets = new[] { Set("warmup", 40), Set("working", kg), Set("working", kg), Set("working", kg, ticked: false) },
+        });
+        Assert.True(saved.IsSuccessStatusCode, await saved.Content.ReadAsStringAsync());
+    }
+
+    private async Task Save(IEnumerable<object> rows)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        db.AddRange(rows);
+        await db.SaveChangesAsync();
+    }
+}

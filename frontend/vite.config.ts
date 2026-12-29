@@ -32,6 +32,7 @@ export default defineConfig(({ mode }) => {
         "/api": `http://127.0.0.1:${port}`,
         "/config.json": `http://127.0.0.1:${port}`,
         "/exercise-photos": `http://127.0.0.1:${port}`,
+        "/mcp": `http://127.0.0.1:${port}`,
       },
     },
     build: {

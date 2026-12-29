@@ -1,0 +1,74 @@
+using System.Text.Encodings.Web;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
+using System.Threading.RateLimiting;
+using GymBro.Api.Auth;
+using Microsoft.AspNetCore.Authentication;
+using ModelContextProtocol.AspNetCore;
+using ModelContextProtocol.Protocol;
+
+namespace GymBro.Api.Ai;
+
+/// <summary>The address connected AIs talk to (README → Connected AIs): its sign-in, its limit, and its tools.</summary>
+public static class AiServer
+{
+    public const string Path = "/mcp";
+
+    private const string RateLimit = "ConnectedAi";
+
+    /// <summary>What every connected AI is told about reading the numbers, whatever it's asked.</summary>
+    private const string Instructions = """
+        Gym Bro is this person's own food, weight and training log. These tools only read; they never change anything.
+
+        - Call get_week first for "how is it going". Ask the others for more detail.
+        - Weights are always kg. When an answer has `showWeightsIn` or `showFoodIn`, convert to that unit when you talk.
+        - A barbell weight includes the bar. A dumbbell weight is one dumbbell.
+        - Today isn't over, so don't judge it, and leave it out of averages. The averages here already do.
+        - Say how sure a number is: the weight trend and the burn come with a plus or minus.
+        - A day with nothing logged is unknown, not a day without food, unless it's marked as fasting.
+        - `leftOut` names what the person has switched off for you. Say it's switched off and don't guess it.
+        """;
+
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
+    {
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+        TypeInfoResolver = new DefaultJsonTypeInfoResolver(),
+    };
+
+    public static IServiceCollection AddConnectedAis(this IServiceCollection services)
+    {
+        services.AddScoped<AiCaller>();
+        services.AddAuthentication().AddScheme<AuthenticationSchemeOptions, AiKeyHandler>(AiKeyHandler.SchemeName, _ => { });
+        services.AddAuthorizationBuilder().AddPolicy(AiKeyHandler.PolicyName, policy => policy
+            .AddAuthenticationSchemes(AiKeyHandler.SchemeName)
+            .RequireClaim(AiCaller.ConnectionClaim));
+        services.AddRateLimiter(options =>
+        {
+            options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+            options.AddPolicy(RateLimit, http => RateLimitPartition.GetFixedWindowLimiter(
+                http.User.FindFirst(AiCaller.ConnectionClaim)?.Value ?? "",
+                _ => new FixedWindowRateLimiterOptions { PermitLimit = AiLimits.CallsPerMinute, Window = TimeSpan.FromMinutes(1) }));
+        });
+        services
+            .AddMcpServer(options =>
+            {
+                options.ServerInfo = new Implementation { Name = "gym-bro", Title = "Gym Bro", Version = "1.0.0" };
+                options.ServerInstructions = Instructions;
+            })
+            // Every call stands on its own: nothing about a chat is kept between calls.
+            .WithHttpTransport(options => options.SessionMode = HttpServerSessionMode.Stateless)
+            .WithTools<AiTools>(Json)
+            .WithRequestFilters(filters => filters.AddCallToolFilter(AiGate.Filter));
+        return services;
+    }
+
+    public static WebApplication MapConnectedAis(this WebApplication app)
+    {
+        app.MapMcp(Path).RequireAuthorization(AiKeyHandler.PolicyName).RequireRateLimiting(RateLimit);
+        // An AI looks here for a sign-in page of ours. There is none yet, and the app's own page would confuse it.
+        app.MapGet("/.well-known/{**path}", () => Results.NotFound());
+        return app;
+    }
+}
