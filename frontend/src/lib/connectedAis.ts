@@ -34,41 +34,65 @@ export function toggleRight(rights: readonly AiRight[], key: AiRight): AiRight[]
 
 /**
  * Saves the switches one tap at a time. A tap sends the rights as it left them, so one that fails can't change what a
- * later one asked for. When the last one fails, the switches show what the server kept, for its answer may be all that
- * was lost.
+ * later one asked for. When the last one fails, the switches show what the server has, for its answer may be all that
+ * was lost. While that can't be read either, a right the server may have shows as on: a switch never says an AI can't
+ * see something it can.
  */
 export function rightsSaver(server: {
   put: (id: string, rights: readonly AiRight[]) => Promise<void>;
   read: (id: string) => Promise<AiRight[] | undefined>;
   failed: (failure: unknown) => void;
 }) {
-  const kept = new Map<string, AiRight[]>();
+  type Row = Pick<AiConnection, "id" | "rights">;
+  /** Every right the server may have for a connection, by its id. */
+  const maybe = new Map<string, readonly AiRight[]>();
+  /** The connections with a save that got no answer. */
+  const unsure = new Set<string>();
   const taps = new Map<string, number>();
   let queue: Promise<void> = Promise.resolve();
 
-  function tap(row: Pick<AiConnection, "id" | "rights">, key: AiRight) {
+  function know(id: string, rights: readonly AiRight[]) {
+    maybe.set(id, rights);
+    unsure.delete(id);
+  }
+
+  async function look(row: Row) {
+    const turn = taps.get(row.id);
+    const rights = await server.read(row.id).catch(() => undefined);
+    if (rights) know(row.id, rights);
+    if (taps.get(row.id) === turn) row.rights = [...maybe.get(row.id)!];
+  }
+
+  function tap(row: Row, key: AiRight) {
     const { id } = row;
-    if (!kept.has(id)) kept.set(id, [...row.rights]);
+    if (!maybe.has(id)) maybe.set(id, row.rights);
     const wanted = toggleRight(row.rights, key);
     row.rights = wanted;
     const turn = (taps.get(id) ?? 0) + 1;
     taps.set(id, turn);
-    const isLast = () => taps.get(id) === turn;
     queue = queue.then(async () => {
       try {
         await server.put(id, wanted);
-        kept.set(id, wanted);
+        know(id, wanted);
       } catch (failure) {
-        if (!isLast()) return;
-        kept.set(id, (await server.read(id).catch(() => undefined)) ?? kept.get(id)!);
-        if (isLast()) row.rights = [...kept.get(id)!];
+        maybe.set(id, RIGHTS.map((right) => right.key).filter((right) => maybe.get(id)!.includes(right) || wanted.includes(right)));
+        unsure.add(id);
+        if (taps.get(id) !== turn) return;
+        await look(row);
         server.failed(failure);
       }
     });
   }
 
+  /** Reads a connection again when it isn't known what the server has. For when there's a connection again. */
+  function recheck(row: Row) {
+    queue = queue.then(async () => {
+      if (unsure.has(row.id)) await look(row);
+    });
+  }
+
   /** `settled` waits for every tap so far to be saved. */
-  return { tap, settled: () => queue };
+  return { tap, recheck, settled: () => queue };
 }
 
 /** Under a connection's name: "Sees food, weight, training · changes nothing", or that its key has ended. */
