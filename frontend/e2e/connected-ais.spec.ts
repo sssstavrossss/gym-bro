@@ -46,7 +46,7 @@ test("Settings connects an AI, shows what it did, and ends its key", async ({ pa
 
   // Cancel leaves nothing behind.
   await sheet.getByRole("button", { name: "Make a key" }).click();
-  await expect(sheet.locator("[data-ai-command]")).toContainText("claude mcp add");
+  await expect(sheet.locator("[data-ai-command]")).toContainText("claude mcp remove --scope user gym-bro; claude mcp add");
   await sheet.getByRole("button", { name: "Cancel" }).click();
   await expect(sheet.getByRole("button", { name: "Make a key" })).toBeVisible();
 

@@ -1,10 +1,10 @@
 <script setup lang="ts">
 /**
  * One on/off row: a name, a line about it, and a switch on the right. A locked row is on and
- * can't change (the first page of a card, Home's week). Used by the card pages sheet and
- * Settings → Home sections.
+ * can't change (the first page of a card, Home's week). A disabled one keeps showing on or off
+ * but can't change for now. Used by the card pages sheet and Settings → Home sections.
  */
-defineProps<{ title: string; caption: string; on: boolean; locked?: boolean }>();
+defineProps<{ title: string; caption: string; on: boolean; locked?: boolean; disabled?: boolean }>();
 const emit = defineEmits<{ toggle: [] }>();
 </script>
 
@@ -14,14 +14,14 @@ const emit = defineEmits<{ toggle: [] }>();
     class="srow"
     role="switch"
     :aria-checked="locked || on"
-    :disabled="locked"
+    :disabled="locked || disabled"
     @click="emit('toggle')"
   >
     <span class="col grow">
       <span class="t-body">{{ title }}</span>
       <span class="t-capn c2">{{ caption }}</span>
     </span>
-    <span class="switch" :class="{ on: locked || on, lock: locked }" aria-hidden="true"><i /></span>
+    <span class="switch" :class="{ on: locked || on, lock: locked || disabled }" aria-hidden="true"><i /></span>
   </button>
 </template>
 

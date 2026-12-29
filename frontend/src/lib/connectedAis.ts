@@ -32,6 +32,45 @@ export function toggleRight(rights: readonly AiRight[], key: AiRight): AiRight[]
   return RIGHTS.map((right) => right.key).filter((right) => rights.includes(right) !== (right === key));
 }
 
+/**
+ * Saves the switches one tap at a time. A tap sends the rights as it left them, so one that fails can't change what a
+ * later one asked for. When the last one fails, the switches show what the server kept, for its answer may be all that
+ * was lost.
+ */
+export function rightsSaver(server: {
+  put: (id: string, rights: readonly AiRight[]) => Promise<void>;
+  read: (id: string) => Promise<AiRight[] | undefined>;
+  failed: (failure: unknown) => void;
+}) {
+  const kept = new Map<string, AiRight[]>();
+  const taps = new Map<string, number>();
+  let queue: Promise<void> = Promise.resolve();
+
+  function tap(row: Pick<AiConnection, "id" | "rights">, key: AiRight) {
+    const { id } = row;
+    if (!kept.has(id)) kept.set(id, [...row.rights]);
+    const wanted = toggleRight(row.rights, key);
+    row.rights = wanted;
+    const turn = (taps.get(id) ?? 0) + 1;
+    taps.set(id, turn);
+    const isLast = () => taps.get(id) === turn;
+    queue = queue.then(async () => {
+      try {
+        await server.put(id, wanted);
+        kept.set(id, wanted);
+      } catch (failure) {
+        if (!isLast()) return;
+        kept.set(id, (await server.read(id).catch(() => undefined)) ?? kept.get(id)!);
+        if (isLast()) row.rights = [...kept.get(id)!];
+        server.failed(failure);
+      }
+    });
+  }
+
+  /** `settled` waits for every tap so far to be saved. */
+  return { tap, settled: () => queue };
+}
+
 /** Under a connection's name: "Sees food, weight, training · changes nothing", or that its key has ended. */
 export function connectionLine(connection: Pick<AiConnection, "rights" | "expiresAt">, now: Date): string {
   if (hasEnded(connection, now)) return "Its key has ended";
@@ -49,9 +88,12 @@ export function endsLine(connection: Pick<AiConnection, "expiresAt">, now: Date,
   return hasEnded(connection, now) ? `This key ended on ${day}. Make a new one.` : `This key ends on ${day}.`;
 }
 
-/** What to run once on the computer. `--scope user` makes it work in every folder there. */
+/**
+ * What to run once on the computer. `--scope user` makes it work in every folder there. The remove is for a computer
+ * that had a key before: Claude Code keeps the old one otherwise. With nothing to remove it says so and goes on.
+ */
 export function connectCommand(origin: string, key: string): string {
-  return `claude mcp add --scope user --transport http gym-bro ${origin}/mcp --header "Authorization: Bearer ${key}"`;
+  return `claude mcp remove --scope user gym-bro; claude mcp add --scope user --transport http gym-bro ${origin}/mcp --header "Authorization: Bearer ${key}"`;
 }
 
 const LOOKED: Record<string, { icon: string; what: string }> = {
