@@ -7,7 +7,6 @@ import Icon from "../components/Icon.vue";
 import SwitchRow from "../components/SwitchRow.vue";
 import { askFrom, doubtWords, nextLine, type AiAsking } from "../lib/connect";
 import { RIGHTS, toggleRight, type AiRight } from "../lib/connectedAis";
-import { useReloadOnReturn } from "../lib/useReloadOnReturn";
 import { boot } from "../state/boot";
 import { keepLink, takeLink } from "../state/keptLink";
 import { openSettings, toastError } from "../ui";
@@ -37,7 +36,6 @@ const refused = computed(() => {
 });
 
 onMounted(ask);
-useReloadOnReturn();
 
 async function ask() {
   state.value = "loading";

@@ -92,3 +92,19 @@ test("Switch keeps you signed in unless you pick someone else, and says when it 
   await expect(page.getByRole("alert")).toHaveCount(0);
   expect(entra.trips).toEqual([null, "select_account", "select_account", "select_account"]);
 });
+
+test("Back from Entra opens the app again, not the page as it was left", async ({ page }) => {
+  const ann = someone("Ann");
+  await setUp(page, ann);
+  await page.addInitScript((oid) => { sessionStorage.setItem("gymbro-e2e", "1"); sessionStorage.setItem("gymbro-e2e-oid", oid); }, ann.oid);
+  await page.goto("/");
+  const nav = page.getByRole("navigation").first();
+  await expect(nav).toBeVisible();
+  // Playwright's browsers don't keep the pages they leave, so this is the event one that does would send.
+  await nav.evaluate((el) => {
+    el.setAttribute("data-left", "");
+    window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+  });
+  await expect(page.locator("[data-left]")).toHaveCount(0);
+  await expect(nav).toBeVisible();
+});
