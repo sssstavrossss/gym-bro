@@ -11,12 +11,12 @@ import UpNextPlan from "../components/UpNextPlan.vue";
 import { addDays, todayInZone, weekStart } from "../lib/dates";
 import { EXERCISE_AREAS } from "../lib/exercises";
 import { growsTag } from "../lib/growth";
-import { backOn, busyDays, jointWords, lifeNext, lifeToday, waitWords } from "../lib/life";
-import { doneThisWeek, kindOfPlan, planLine, planName, projectDays, whereLine } from "../lib/plan";
+import { backOn, busyDays, jointWords, waitWords } from "../lib/life";
+import { kindOfPlan, planLine, planName, whereLine } from "../lib/plan";
 import { comingWeek, ownTaper, raceHistoryLine, raceNote } from "../lib/race";
 import { kindIcon, pastNames } from "../lib/planHistory";
 import { weeksNow } from "../lib/runWeeks";
-import { CLASH_SHORT, clashesOf, legsNext, pairLine, sameDayTips, tipLine, weekItems, type Clash } from "../lib/sideBySide";
+import { CLASH_SHORT, clashesOf, pairLine, sameDayTips, tipLine, weekItems, type Clash } from "../lib/sideBySide";
 import { behindNames, planBehindLine, plansBehind, usingLine } from "../lib/training";
 import { DONE_ALREADY, lastWorkout, repeatName, startText, trainCards, weekDiscs } from "../lib/train";
 import { NUMBERS } from "../lib/trainingNumbers";
@@ -29,7 +29,7 @@ import { describe, loadDescribe } from "../state/describe";
 import { exercises, loadExercises } from "../state/exercises";
 import { life, loadLife } from "../state/life";
 import { loadPastPlans, loadPlan, mainPlanId, pastPlans, plan } from "../state/plan";
-import { planNext, planSkip, races, sidePlans, weekOf } from "../state/sideBySide";
+import { planDays, races, sidePlans } from "../state/sideBySide";
 import { training } from "../state/training";
 import { deviceTimeZone } from "../state/profile";
 import { trainingDays } from "../state/trainingDays";
@@ -106,35 +106,17 @@ const hasHistory = computed(() => workoutHistory.rows.length > 0 || workout.pend
 // with its coming days, a week's worth; the plan whose next day is soonest first. Life events shape it (docs/training.md
 // → Life events): days the plans wait and a busy week's fewer days are skipped, and the workout is lighter or shorter.
 const today = computed(() => todayInZone(deviceTimeZone(), new Date(now.value)));
-/** The latest workout done, counting those waiting to send: after resting, the first one back is lighter. */
-const lastDone = computed(() => [...workoutHistory.rows.filter((row) => row.status === "done").map((row) => row.date), ...workout.pending.map((draft) => draft.date)]
-  .sort().at(-1) ?? null);
-const shaped = computed(() => lifeToday(life.events, today.value, lastDone.value));
 /** The plans wait today (Away, Not 100% resting): the day they pick up again. */
 const backDay = computed(() => backOn(life.events, today.value));
 const upNexts = computed(() => {
-  const waiting = workout.pending.flatMap((draft) => (draft.plan ? [draft.plan] : []));
-  const rows = plan.plans.flatMap((current) => {
-    const planned = planNext(current, waiting, today.value);
-    if (!planned) return [];
-    // Life events, then this week's lighter legs (docs/training.md → Plans side by side).
-    const next = legsNext(lifeNext(planned, current, shaped.value), current, plan.week, today.value);
-    const ids = ownIds(current);
-    const doneToday = workoutHistory.rows.some((row) => row.planWorkoutId != null && ids.has(row.planWorkoutId) && row.date === today.value)
-      || workout.pending.some((draft) => draft.plan && ids.has(draft.plan.workoutId) && draft.date === today.value);
-    // A plan without blocks (Cardio, Mobility) counts its week instead: done from the history and waiting to send.
-    const weekDone = doneThisWeek(ids, [
-      ...savedRows.value,
-      ...workout.pending.flatMap((draft) => (draft.plan ? [{ date: draft.date, planWorkoutId: draft.plan.workoutId }] : [])),
-    ], today.value);
+  const rows = planDays(today.value).map(({ plan: current, next, days: all }) => {
     // With a race about (docs/training.md → Race day), its left-out days stay in, marked, for the strip and the note.
-    const all = projectDays(current, next, today.value, doneToday, current.weekdays.length, planSkip(current, today.value, weekDone), weekOf(current.id, today.value), true);
     const coming = all.filter((day) => !day.out);
     // A plan that ends with its race keeps its own day before (docs/training.md → Weeks from an import).
     const weeks = weeksNow(current, workout.pending);
     const keeps = (day: (typeof all)[number]) => ownTaper(current.workouts, comingWeek(weeks, coming.indexOf(day)), true);
     const note = raceNote(kindOfPlan(current), all, races.value, today.value, keeps);
-    return [{ plan: current, next, coming, all, note, day: coming[0]?.date ?? null, weekDone, busyKeep: busyDays(life.events, current.id, today.value) }];
+    return { plan: current, next, coming, all, note, day: coming[0]?.date ?? null, busyKeep: busyDays(life.events, current.id, today.value) };
   });
   return rows.sort((a, b) => (a.day ?? "9999") < (b.day ?? "9999") ? -1 : (a.day ?? "9999") > (b.day ?? "9999") ? 1 : 0);
 });

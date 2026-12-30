@@ -1,18 +1,16 @@
 // Plans side by side (docs/training.md → Plans side by side): the running plans as lib/sideBySide.ts works out this
 // week from them, and each plan's next workout with this week's swap. Reactive: call inside a computed.
 import { computed } from "vue";
-import { acrossNext } from "../lib/across";
-import { addDays, diffDays, todayInZone } from "../lib/dates";
-import { skipDay, waitsOn } from "../lib/life";
-import { besidePlans, doneThisWeek, kindOfPlan, placeOf, planName, projectDays, turnsOf, upNext, weekdayOf, type Plan, type PlanKindId, type PlannedDay, type PlanWorkout, type ScratchKind, type UpNext } from "../lib/plan";
+import { diffDays, todayInZone } from "../lib/dates";
+import { besidePlans, kindOfPlan, placeOf, planName, projectDays, turnsOf, upNext, weekdayOf, type Plan, type PlanKindId, type PlannedDay, type PlanWorkout, type ScratchKind, type UpNext } from "../lib/plan";
+import * as rules from "../lib/planDays";
+import type { PlanDay, PlanFacts } from "../lib/planDays";
 import type { PlanHistory } from "../lib/planHistory";
-import { listed } from "../lib/priorities";
-import { passedOut, raceNext, raceSkip, raceWindows, type RacePlan, type RaceWindow } from "../lib/race";
+import { raceWindows, type RacePlan } from "../lib/race";
 import { weeksNow } from "../lib/runWeeks";
-import { NUMBERS } from "../lib/trainingNumbers";
-import { mergeOrder, ownIds, type PlanPlace } from "../lib/turns";
+import { mergeOrder, type PlanPlace } from "../lib/turns";
 import {
-  clashesWith, daysWithout, swapNext, templateOf, usualWeek, weekly, weekShape, type Load, type PlanWeek, type PlanWeekShape, type SidePlan,
+  clashesWith, daysWithout, templateOf, usualWeek, weekly, weekShape, type Load, type PlanWeek, type PlanWeekShape, type SidePlan,
   type TemplateClash, type TemplatePlan,
 } from "../lib/sideBySide";
 import { life } from "./life";
@@ -21,28 +19,39 @@ import { deviceTimeZone } from "./profile";
 import { savedRows, workout } from "./workout";
 
 const todayHere = () => todayInZone(deviceTimeZone());
+
+/** Every race's days (lib/race.ts), from the life events. */
+export const races = computed(() => raceWindows(life.events));
+
+const known = computed<Omit<PlanFacts, "today">>(() => ({
+  plans: plan.plans,
+  week: plan.week,
+  events: life.events,
+  races: races.value,
+  done: [
+    ...savedRows.value,
+    ...workout.pending.map((draft) => ({
+      date: draft.date, status: draft.skipped ? "skipped" : "done", planWorkoutId: draft.plan?.workoutId ?? null, sequencePosition: draft.plan?.position ?? null,
+    })),
+  ],
+  waiting: workout.pending,
+}));
+/** What the plans' days are worked out from (lib/planDays.ts), as this phone knows it. */
+const facts = (today: string): PlanFacts => ({ ...known.value, today });
 /** The plan places of the finished workouts still waiting to send. */
-const waitingPlaces = () => workout.pending.flatMap((draft) => (draft.plan ? [draft.plan] : []));
+const waitingPlaces = () => rules.waitingPlaces(workout.pending);
 
 /** A plan's moves and swaps this week. */
 export function weekOf(planId: string, today: string = todayHere()): PlanWeekShape {
   return weekShape(plan.week, planId, today);
 }
 
-/**
- * A plan's next workout, counting finished ones waiting to send, with this week's swap and the sets it gives up while
- * other plans run (docs/training.md → Sets counted across plans), and what a race makes of it on the day it comes
- * (docs/training.md → Race day): past the heavy-legs workouts left out, tapered, easy or lighter. Every way to start
- * one comes through here.
- */
-export function planNext(current: Plan, waiting: readonly PlanPlace[], today: string = todayHere()): UpNext | null {
-  const first = upNext(current, waiting);
-  if (!first) return null;
-  const { next: placed, on } = racePlace(current, first, waiting, today);
-  const next = swapNext(placed, current, weekOf(current.id, today));
-  const across = acrossNext(next, current.across, current.minutes, acrossWith(current));
-  return across ? raceShaped(across, current, on) : null;
-}
+/** Every running plan's next workout and days, as Train and Home show them (lib/planDays.ts). */
+export const planDays = (today: string): PlanDay[] => rules.planDays(facts(today));
+
+/** A plan's next workout before life events shape it (lib/planDays.ts), counting `waiting` as done. */
+export const planNext = (current: Plan, waiting: readonly PlanPlace[], today: string = todayHere()): UpNext | null =>
+  rules.planNext(current, facts(today), waiting);
 
 /**
  * A plan's next `count` training days: its own order, with this week's fixes, the days life and races take out, and
@@ -51,7 +60,7 @@ export function planNext(current: Plan, waiting: readonly PlanPlace[], today: st
 export function comingDays(current: Plan, today: string, count: number): PlannedDay[] {
   const next = planNext(current, waitingPlaces(), today);
   if (!next) return [];
-  const doneToday = planRows(current).some((row) => row.date === today);
+  const doneToday = rules.planRows(current, facts(today)).some((row) => row.date === today);
   return projectDays(current, next, today, doneToday, count, planSkip(current, today), weekOf(current.id, today));
 }
 
@@ -101,77 +110,11 @@ export function againFirst(past: Pick<PlanHistory, "kind" | "firstDay" | "versio
   return scratchStart(past.kind as ScratchKind, days, workouts.map((item) => ({ ...item, load: "none" as const })), today).order[0].id;
 }
 
-/** Every race's days (lib/race.ts), from the life events. */
-export const races = computed(() => raceWindows(life.events));
-
-const loadOf = (current: Pick<Plan, "loads">) => (id: string) => current.loads?.[id]?.load ?? "none";
-
-/** A plan's workouts done or skipped, the ones it has dropped since too, counting those waiting to send. */
-function planRows(current: Plan): { date: string; workoutId: string; position: number | null; done: boolean }[] {
-  const ids = ownIds(current);
-  return [
-    ...savedRows.value.flatMap((row) => (row.planWorkoutId != null && ids.has(row.planWorkoutId) ? [{ date: row.date, workoutId: row.planWorkoutId, position: row.sequencePosition, done: row.status === "done" }] : [])),
-    ...workout.pending.flatMap((draft) => (draft.plan && ids.has(draft.plan.workoutId) ? [{ date: draft.date, workoutId: draft.plan.workoutId, position: draft.plan.position, done: !draft.skipped }] : [])),
-  ];
-}
-
-/** Its workouts done this week, counting those waiting to send (a busy week's fewer days count them). */
-function weekDoneOf(current: Pick<Plan, "workouts" | "turns">, today: string): number {
-  const ids = ownIds(current);
-  return doneThisWeek(ids, [
-    ...savedRows.value,
-    ...workout.pending.flatMap((draft) => (draft.plan ? [{ date: draft.date, planWorkoutId: draft.plan.workoutId }] : [])),
-  ], today);
-}
-
-/**
- * A plan's coming days' rule (lib/plan.ts `projectDays`): life's days the plans wait and a busy week's fewer days, and
- * the races' (lib/race.ts `raceSkip`): days the plan waits, heavy-legs workouts left out, and the race in a run's place.
- */
-export function planSkip(current: Pick<Plan, "id" | "split" | "kind" | "workouts" | "turns" | "loads">, today: string, weekDone: number = weekDoneOf(current, today), windows: readonly RaceWindow[] = races.value) {
-  const lifeSkip = skipDay(life.events, current.id, today, weekDone);
-  const raceDay = raceSkip(windows, kindOfPlan(current), loadOf(current), today);
-  return (date: string, taken: readonly PlannedDay[], workout: PlanWorkout): boolean | "out" | "race" => {
-    if (lifeSkip(date, taken)) return true;
-    const said = raceDay(date, workout);
-    return said === "wait" ? true : said;
-  };
-}
-
-/**
- * Where a plan's line is with a race about (docs/training.md → Race day): past the heavy-legs workouts left out since
- * its last one, and past those left out on their coming days (`head` keeps where it stood, for the coming days), with
- * the day its next one comes on. No race near: as it was.
- */
-function racePlace(current: Plan, first: UpNext, waiting: readonly PlanPlace[], today: string): { next: UpNext; on: string | null } {
-  const rows = planRows(current);
-  const last = rows.map((row) => row.date).sort().at(-1) ?? null;
-  const from = last ? addDays(last, 1) : current.startDate;
-  const near = races.value.filter((race) => addDays(race.easyTo, NUMBERS.race.backDays) >= (from < today ? from : today));
-  if (!near.length) return { next: first, on: null };
-  const head = passedOut({ ...current, kind: kindOfPlan(current) }, first.position, from, today, near, loadOf(current), (day) => !!waitsOn(life.events, day), first.turns);
-  const doneToday = rows.some((row) => row.date === today);
-  const day = projectDays(current, { ...first, position: head }, today, doneToday, 1, planSkip(current, today), weekOf(current.id, today))[0] ?? null;
-  const position = day?.position ?? head;
-  const next = position === first.position ? first : upNext(current, waiting, position) ?? first;
-  return { next: { ...next, head }, on: day?.date ?? null };
-}
-
-/** The next workout as the race around its day makes it (lib/race.ts `raceNext`). */
-function raceShaped(next: UpNext, current: Plan, on: string | null): UpNext {
-  if (!on) return next;
-  const legs = loadOf(current);
-  const lastLegs = planRows(current).filter((row) => row.done && legs(row.workoutId) === "legs").map((row) => row.date).sort().at(-1) ?? null;
-  return raceNext(next, { ...current, kind: kindOfPlan(current) }, on, races.value, legs(next.workout.id), lastLegs, weeksNow(current, workout.pending)?.week ?? null);
-}
+/** A plan's coming days' rule (lib/planDays.ts). */
+export const planSkip = (current: Parameters<typeof rules.planSkip>[0], today: string) => rules.planSkip(current, facts(today));
 
 /** The plans a plan gives way to for sets a week, as a phrase: "Hyrox", "Upper / Lower and Hyrox". */
-export function acrossWith(current: Pick<Plan, "across">): string {
-  return listed((current.across?.with ?? []).flatMap((id) => {
-    const other = plan.plans.find((item) => item.id === id);
-    return other ? [planName(other)] : [];
-  })) || "another plan";
-}
+export const acrossWith = (current: Pick<Plan, "across">): string => rules.acrossWith(current, plan.plans);
 
 /** A running plan as the week is worked out from it: its next place, what it did lately, and the days life takes out. */
 function sidePlan(current: Plan, today: string): SidePlan | null {
@@ -179,8 +122,8 @@ function sidePlan(current: Plan, today: string): SidePlan | null {
   const first = upNext(current, waiting);
   if (!first) return null;
   // Past the heavy-legs workouts a race leaves out (docs/training.md → Race day).
-  const next = racePlace(current, first, waiting, today).next;
-  const rows = planRows(current);
+  const next = rules.racePlace(current, first, waiting, facts(today)).next;
+  const rows = rules.planRows(current, facts(today));
   return {
     id: current.id, name: planName(current), kind: kindOfPlan(current), weekdays: current.weekdays, workouts: current.workouts,
     turns: next.turns, loads: current.loads ?? {}, position: next.head ?? next.position,
@@ -278,7 +221,7 @@ export function raceLink(race: { day: string; km: number | null }): PlanPlace | 
   if (race.km == null) return null;
   for (const current of plan.plans) {
     if (kindOfPlan(current) !== "cardio" || !current.weekdays.includes(weekdayOf(race.day))) continue;
-    if (planRows(current).some((row) => row.date >= race.day)) continue;
+    if (rules.planRows(current, known.value).some((row) => row.date >= race.day)) continue;
     const next = upNext(current, waitingPlaces());
     if (next) return placeOf(next);
   }
@@ -291,13 +234,13 @@ export function raceLink(race: { day: string; km: number | null }): PlanPlace | 
  * life's days still count.
  */
 export function racePlans(until: string, except: string | null, today: string = todayHere()): RacePlan[] {
-  const others = races.value.filter((race) => race.id !== except);
+  const without = { ...facts(today), races: races.value.filter((race) => race.id !== except) };
   return plan.plans.flatMap((current) => {
     const next = upNext(current, waitingPlaces());
     if (!next) return [];
     const count = (Math.ceil((Math.max(0, diffDays(until, today)) + 1) / 7) + 1) * Math.max(1, current.weekdays.length);
-    const doneToday = planRows(current).some((row) => row.date === today);
-    const coming = projectDays(current, next, today, doneToday, count, planSkip(current, today, weekDoneOf(current, today), others), weekOf(current.id, today))
+    const doneToday = rules.planRows(current, without).some((row) => row.date === today);
+    const coming = projectDays(current, next, today, doneToday, count, rules.planSkip(current, without), weekOf(current.id, today))
       .filter((day) => day.date <= until);
     return [{
       name: planName(current), kind: kindOfPlan(current), coming, weekdays: current.weekdays, blockWeeks: current.blockWeeks,

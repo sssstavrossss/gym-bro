@@ -3,9 +3,8 @@ import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import Icon from "./Icon.vue";
 import { todayInZone } from "../lib/dates";
 import { setsLabel } from "../lib/format";
-import { lifeNext, lifeTag, lifeToday, waitsOn } from "../lib/life";
-import { dayLabel, doneThisWeek, emptyScratch, kindOfPlan, placeLine, planBadgeKind, planName, projectDays, usualLine, workoutLine, type PlanKindId, type UpNext } from "../lib/plan";
-import { legsNext } from "../lib/sideBySide";
+import { lifeTag, waitsOn } from "../lib/life";
+import { dayLabel, emptyScratch, kindOfPlan, placeLine, planBadgeKind, planName, usualLine, workoutLine, type PlanKindId, type UpNext } from "../lib/plan";
 import { KIND_ICONS } from "../lib/trainingDays";
 import { ownIds } from "../lib/turns";
 import { waitingLine } from "../lib/waitingWorkouts";
@@ -13,9 +12,9 @@ import { workoutStatus } from "../lib/workout";
 import { effortName, logsSession, sessionLine, sessionMinutes } from "../lib/workoutLog";
 import { life, loadLife } from "../state/life";
 import { loadPlan, plan } from "../state/plan";
-import { planNext, planSkip, weekOf } from "../state/sideBySide";
+import { planDays } from "../state/sideBySide";
 import { deviceTimeZone } from "../state/profile";
-import { loadHistory, savedRows, startPlanWorkout, workout, workoutHistory } from "../state/workout";
+import { loadHistory, startPlanWorkout, workout, workoutHistory } from "../state/workout";
 import { openPlanWorkout, openSessionLog, openWorkout } from "../ui";
 
 // Today's training card (docs/training.md, phase 3; Settings → Home sections → Training). It shows the
@@ -51,29 +50,14 @@ interface PlanToday {
 
 // Each plan's day (docs/training.md → Several plans): due today, done today, or resting, with its next day. Life
 // events shape it as on Train (docs/training.md → Life events): days the plans wait are rest, lighter or shorter.
-const lastDone = computed(() => [...workoutHistory.rows.filter((row) => row.status === "done").map((row) => row.date), ...workout.pending.map((draft) => draft.date)]
-  .sort().at(-1) ?? null);
-const plans = computed<PlanToday[]>(() => {
-  const waiting = workout.pending.flatMap((draft) => (draft.plan ? [draft.plan] : []));
-  const shaped = lifeToday(life.events, today.value, lastDone.value);
-  return plan.plans.flatMap((current) => {
-    const planned = planNext(current, waiting, today.value);
-    if (!planned) return [];
-    // Life events, then this week's lighter legs (docs/training.md → Plans side by side).
-    const next = legsNext(lifeNext(planned, current, shaped), current, plan.week, today.value);
-    const ids = ownIds(current);
-    const done = doneOf(ids);
-    const weekDone = doneThisWeek(ids, [
-      ...savedRows.value,
-      ...workout.pending.flatMap((draft) => (draft.plan ? [{ date: draft.date, planWorkoutId: draft.plan.workoutId }] : [])),
-    ], today.value);
-    const coming = projectDays(current, next, today.value, !!done, 1, planSkip(current, today.value, weekDone), weekOf(current.id, today.value))[0] ?? null;
-    const state = done ? "done" : coming?.date === today.value ? "today" : "rest";
-    const session = logsSession(current, next);
-    const place = placeLine(current, next, today.value);
-    return [{ id: current.id, name: planName(current), kind: kindOfPlan(current), blockWeeks: current.blockWeeks, place, next, session, done, coming, state } satisfies PlanToday];
-  });
-});
+const plans = computed<PlanToday[]>(() => planDays(today.value).map(({ plan: current, next, days }) => {
+  const done = doneOf(ownIds(current));
+  const coming = days.find((day) => !day.out) ?? null;
+  const state = done ? "done" : coming?.date === today.value ? "today" : "rest";
+  const session = logsSession(current, next);
+  const place = placeLine(current, next, today.value);
+  return { id: current.id, name: planName(current), kind: kindOfPlan(current), blockWeeks: current.blockWeeks, place, next, session, done, coming, state };
+}));
 
 function doneOf(ids: ReadonlySet<string>): PlanToday["done"] {
   const waiting = workout.pending.find((draft) => draft.plan && ids.has(draft.plan.workoutId) && draft.date === today.value);
