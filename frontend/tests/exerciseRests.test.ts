@@ -51,8 +51,11 @@ it("forgets one with null, over the account's", async () => {
   expect(profile.saved?.exerciseRests).toEqual({});
 });
 
-it("keeps a change made offline and sends it next time", async () => {
-  api.putSettings.mockRejectedValueOnce(new ServerUnreachable());
+it.each([
+  ["made offline", new ServerUnreachable()],
+  ["the server failed on", new ApiError("Something went wrong.", 500)],
+])("keeps a change %s and sends it next time", async (_, failure) => {
+  api.putSettings.mockRejectedValueOnce(failure);
   rememberRest("pullups", 90);
   await sendRests();
   expect(rememberedRest("pullups")).toBe(90);
