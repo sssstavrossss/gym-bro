@@ -282,10 +282,13 @@ function easyRun(workout: PlanWorkout, was: number, minutes: number): PlanWorkou
   };
 }
 
+/** A repeat's length in whole and half minutes, else in seconds: "3 min", "1½ min", "20 s". */
+const repeatLength = (minutes: number) => (Number.isInteger(minutes * 2) ? `${frac(minutes)} min` : `${Math.round(minutes * 60)} s`);
+
 /** "45 min, was 60 · taper", "4 × 3 min, was 6 · taper, same pace", "8 km, was 12 · taper". */
 function taperLine(was: RunSize, now: RunSize): string {
   if (was.reps && now.reps) {
-    const each = now.on != null ? `${now.reps} × ${frac(now.on)} min` : `${now.reps} repeats`;
+    const each = now.on != null ? `${now.reps} × ${repeatLength(now.on)}` : `${now.reps} repeats`;
     return `${each}, was ${was.reps} · taper, same pace`;
   }
   if (was.km && now.km) return `${now.km} km, was ${was.km} · taper`;
