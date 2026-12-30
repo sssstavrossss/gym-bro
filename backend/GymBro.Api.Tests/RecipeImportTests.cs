@@ -4,6 +4,7 @@ using System.Text.Json;
 using GymBro.Api.Data;
 using GymBro.Api.Describe;
 using GymBro.Api.Endpoints;
+using GymBro.Api.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
