@@ -94,6 +94,39 @@ test("a plan workout suggests each lift's weight from the last two times, and ti
   await closeMenu(page);
 });
 
+test("on a Not 100% day the line says it's lighter today, with the reps for the sets there are", async ({ page }) => {
+  await page.goto("/");
+  const { oid, zone, today, days } = await setup(page);
+  const weekday = await page.evaluate(() => (new Date().getDay() + 6) % 7);
+  const made = await page.request.put("/api/plan", {
+    headers: headers(oid),
+    data: { goal: "muscle", weekdays: [0, 1, 2, 3].map((n) => (weekday + n) % 7).sort((a, b) => a - b), minutes: 60, experience: "some", equipment: ["gym"], goEasy: [], timeZone: "UTC" },
+  });
+  expect(made.status(), await made.text()).toBe(201);
+  // Four sets last time; a Not 100% day has fewer.
+  const bench = "barbell-bench-press-medium-grip";
+  const saved = await page.request.put(`/api/workouts/${crypto.randomUUID()}`, {
+    headers: headers(oid),
+    data: { date: days[1], timeZone: zone, kind: "strength", status: "done", sets: [set(bench, 70, 9, 2), set(bench, 70, 8, 2), set(bench, 70, 8, 1), set(bench, 70, 7, 1)] },
+  });
+  expect(saved.ok(), await saved.text()).toBeTruthy();
+  const life = await page.request.post("/api/life", { headers: headers(oid), data: { kind: "sick", mode: "lighter", from: today, to: today, note: null } });
+  expect(life.ok(), await life.text()).toBeTruthy();
+
+  await page.goto("/train");
+  await expect(page.locator("[data-next-line]").first()).toContainText("lighter, not 100%");
+  await page.locator("[data-up-next]").getByRole("button", { name: "Start Upper A" }).click();
+  const workout = page.getByRole("dialog", { name: "Upper A" });
+  const line = (await exerciseMenu(page, bench)).locator('[data-load-suggestion="lighter"]');
+  await expect(line).toHaveText("Lighter today: stay at 70 kg for 6, 5 reps");
+  await expect(line).toHaveAttribute("data-advice-icon", "feather");
+  await closeMenu(page);
+  // The line's reps are the sets' own hints, one each.
+  await expect(setRow(workout, bench, 0).getByLabel("Set 1, Reps")).toContainText("6");
+  await expect(setRow(workout, bench, 1).getByLabel("Set 2, Reps")).toContainText("5");
+  await expect(setRow(workout, bench, 2)).toHaveCount(0);
+});
+
 test("a free workout learns the range from the reps done, and asks for a rep more at the same weight", async ({ page }) => {
   await page.goto("/");
   const { oid, zone, days } = await setup(page);

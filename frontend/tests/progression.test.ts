@@ -136,7 +136,7 @@ describe("load suggestions", () => {
     const lighter = { ...range, rir: 4, lighter: true };
     const week = suggestLoad([set(100, 9, 1), set(100, 8, 1)], null, lighter, "barbell");
     expect(week).toEqual({ kind: "lighter", kg: 100, change: 0, reps: [6, 5], more: false, lastKg: 100 });
-    expect(suggestionLine(week!, lighter)).toBe("Lighter week: stay at 100 kg for 6, 5 reps");
+    expect(suggestionLine(week!, lighter)).toBe("Lighter today: stay at 100 kg for 6, 5 reps");
     // Even after reaching the top: no step up in a lighter week.
     expect(suggestLoad([set(100, 10, 1)], null, lighter, "barbell")).toMatchObject({ kind: "lighter", kg: 100, reps: [7] });
     expect(suggestLoad([set(100, 2, 0)], null, lighter, "barbell")!.reps).toEqual([1]);
@@ -154,6 +154,15 @@ describe("load suggestions", () => {
     expect(suggestLoad([set(0, 12)], null, range, "barbell")).toBeNull();
     expect(suggestLoad([set(20, 10, null, "warmup")], null, range, "barbell")).toBeNull();
     expect(suggestLoad([set(10, 12)], null, range, "body only")).toBeNull();
+  });
+
+  it("lists the reps for today's working sets, not last time's", () => {
+    const hold = suggestLoad([set(80, 9), set(80, 9), set(80, 7)], null, range, "barbell")!;
+    expect(suggestionLine(hold, range, 3)).toBe("Stay at 80 kg and aim for 10, 10, 8 reps");
+    expect(suggestionLine(hold, range, 2)).toBe("Stay at 80 kg and aim for 10 reps a set");
+    expect(suggestionLine(hold, range, 4)).toBe("Stay at 80 kg and aim for 10, 10, 8, 8 reps");
+    // No working set left today: last time's.
+    expect(suggestionLine(hold, range, 0)).toBe("Stay at 80 kg and aim for 10, 10, 8 reps");
   });
 
   it("gives each working set its reps, and a set past the last the last one's", () => {
@@ -256,7 +265,16 @@ describe("body-weight moves and holds", () => {
   it("takes 3 reps off in a lighter week", () => {
     const lighter = suggestMore([reps(12), reps(3)], { repMin: 8, repMax: 15, seconds: null, lighter: true }, "reps", "compound");
     expect(lighter).toEqual({ kind: "lighter", reps: [9, 1], top: 15 });
-    expect(moreLine(lighter!)).toBe("Lighter week: 9, 1 reps");
+    expect(moreLine(lighter!)).toBe("Lighter today: 9, 1 reps");
+  });
+
+  it("lists the reps or seconds for today's working sets, not last time's", () => {
+    const more = suggestMore([reps(9), reps(9), reps(7)], null, "reps", "compound")!;
+    expect(moreLine(more, 2)).toBe("Aim for 10 reps a set, a rep more than last time");
+    expect(moreLine(more, 4)).toBe("Aim for 10, 10, 8, 8 reps, a rep more than last time");
+    const held = suggestMore([hold(45), hold(40)], null, "time", "isolation")!;
+    expect(moreLine(held, 1)).toBe("Hold 50 s a set, 5 s more than last time");
+    expect(moreLine(held, 3)).toBe("Hold 50, 45, 45 s, 5 s more than last time");
   });
 
   it("adds 5 s to each hold up to 90 s, then says to try a harder version", () => {
