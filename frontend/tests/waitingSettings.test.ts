@@ -13,8 +13,9 @@ vi.stubGlobal("localStorage", {
 // The pickers from before the keys, where a food's amount has a choice too.
 vi.stubGlobal("sessionStorage", { getItem: (key: string) => (key === "gymbro-pickers" ? "before" : null) });
 
+vi.stubGlobal("fetch", () => new Promise(() => {}));
 // Nothing here comes back online by itself.
-vi.stubGlobal("window", { addEventListener() {} });
+vi.stubGlobal("window", { addEventListener() {}, setTimeout, clearTimeout });
 vi.stubGlobal("document", { addEventListener() {}, createElement: () => ({}) });
 
 const server = vi.hoisted(() => ({ reachable: false, got: [] as object[] }));
@@ -33,14 +34,15 @@ vi.mock("../src/api", async (importOriginal) => {
 /** The app opened as `account`: the modules start over, and what the device keeps stays. */
 async function open(account: string) {
   vi.resetModules();
-  const [{ startSync }, { profile }, rests, sets, foods, lists, home, cards, fan] = await Promise.all([
-    import("../src/state/sync"), import("../src/state/profile"), import("../src/state/exerciseRests"), import("../src/state/setPicker"), import("../src/state/foodPicker"),
+  const [{ startSync }, { noteAnswer, noteNoAnswer }, { profile }, rests, sets, foods, lists, home, cards, fan] = await Promise.all([
+    import("../src/state/sync"), import("../src/state/connection"), import("../src/state/profile"), import("../src/state/exerciseRests"), import("../src/state/setPicker"), import("../src/state/foodPicker"),
     import("../src/state/accountLists"), import("../src/state/homeSections"), import("../src/state/cardPages"), import("../src/state/fanPages"),
   ]);
   startSync(account);
   profile.saved = { setPicker: "pad", foodPicker: "keypad", exerciseRests: {} } as typeof profile.saved;
   return {
     ...rests, ...sets, ...foods, ...home, ...cards, ...fan,
+    goneAndBack: () => { noteNoAnswer(); noteAnswer(); },
     sendAll: () => Promise.all([rests.sendRests(), sets.sendSetPicker(), foods.sendFoodPicker(), lists.sendLists()]),
     seen: () => [rests.rememberedRest("pullups"), sets.setPicker.value, foods.foodPicker.value],
     layout: () => ({ off: home.homeSections.hidden, pagesOff: cards.cardPages.progress, order: cards.pageOrder.macros, fan: fan.fanLayout.value }),
@@ -88,5 +90,12 @@ describe("settings changed offline", () => {
 
     await (await open("ann")).sendAll();
     expect(server.got).toHaveLength(7);
+  });
+
+  it("go when the server answers again", async () => {
+    const ann = await open("ann");
+    server.reachable = true;
+    ann.goneAndBack();
+    await vi.waitFor(() => expect(Object.assign({}, ...server.got)).toMatchObject({ homeHidden: ["foods"], fanPages: ["scan"] }));
   });
 });
