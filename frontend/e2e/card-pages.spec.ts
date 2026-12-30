@@ -41,7 +41,7 @@ async function savedProfile(page: Page, oid: string) {
 
 test("the Progress cog hides pages, keeps the page you're on, and remembers the choice", async ({ page }) => {
   await page.goto("/");
-  await setup(page, 5);
+  const oid = await setup(page, 5);
   await page.goto("/today");
 
   const progress = page.getByRole("region", { name: "Progress", exact: true });
@@ -82,8 +82,7 @@ test("the Progress cog hides pages, keeps the page you're on, and remembers the 
   await expect(title).toHaveText("Weight");
   await sheet.getByRole("button", { name: "Close" }).click();
 
-  const stored = await page.evaluate(() => localStorage.getItem("gymbro-home-progress-hidden"));
-  expect(JSON.parse(stored ?? "[]")).toEqual(["kcal", "fat", "carbs", "saturatedFat", "burn"]);
+  await expect.poll(async () => (await savedProfile(page, oid)).progressHidden).toEqual(["kcal", "fat", "carbs", "saturatedFat", "burn"]);
 
   await page.reload();
   await expect(title).toHaveText("Weight");

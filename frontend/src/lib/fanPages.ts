@@ -7,7 +7,6 @@ import { FAN_ACTIONS, FAN_PER_PAGE, fanActions, fanPages, type FanAction, type F
  */
 
 export const FAN_MAX_PAGES = 4;
-export const FAN_PAGES_KEY = "gymbro-fan-pages";
 
 export type FanLayout = FanActionId[][];
 

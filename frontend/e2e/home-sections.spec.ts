@@ -110,25 +110,12 @@ test.describe("phone", () => {
       const state = await (await page.request.get("/api/profile", { headers: headers(oid) })).json();
       return state.profile.homeHidden;
     }).toEqual(["suggestions", "training", "foods", "progress", "trainingNumbers"]);
-    expect(await page.evaluate(() => localStorage.getItem("gymbro-home-hidden"))).toBe('["suggestions","training","foods","progress","trainingNumbers"]');
   });
 
-  test("a device's earlier choice moves to the account, and card pages follow it", async ({ page, browser }) => {
+  test("card pages picked on one phone show on the other", async ({ page, browser }) => {
     await page.goto("/");
     const oid = await setup(page);
-    // Chosen on this phone before the account kept it.
-    await page.evaluate(() => {
-      localStorage.setItem("gymbro-home-hidden", JSON.stringify(["foods"]));
-      localStorage.setItem("gymbro-home-progress-hidden", JSON.stringify(["sodium"]));
-    });
     await page.goto("/today");
-    await expect(page.getByRole("button", { name: /Log your first food today/ })).toHaveCount(0);
-    await expect.poll(async () => {
-      const state = await (await page.request.get("/api/profile", { headers: headers(oid) })).json();
-      return [state.profile.homeHidden, state.profile.progressHidden, state.profile.macrosHidden];
-    }).toEqual([["foods"], ["sodium"], null]);
-
-    // The cog's pages on this phone show up on the other one.
     await page.getByRole("region", { name: "Today's macros" }).getByRole("button", { name: "Choose macros card pages" }).click();
     await page.getByRole("dialog", { name: "Macros card pages" }).getByRole("switch", { name: /^Vitamins/ }).click();
     await expect.poll(async () => {
@@ -138,12 +125,53 @@ test.describe("phone", () => {
 
     const other = await otherDevice(browser, oid);
     await other.page.goto("/today");
-    await expect(other.page.getByRole("button", { name: /Log your first food today/ })).toHaveCount(0);
     await other.page.getByRole("region", { name: "Today's macros" }).getByRole("button", { name: "Choose macros card pages" }).click();
     const sheet = other.page.getByRole("dialog", { name: "Macros card pages" });
     await expect(sheet.getByRole("switch", { name: /^Vitamins/ })).toHaveAttribute("aria-checked", "false");
     await expect(sheet.getByRole("switch", { name: /^Minerals/ })).toHaveAttribute("aria-checked", "true");
     await other.context.close();
+  });
+
+  test.describe("two people on one phone", () => {
+    // WebKit doesn't show a page's requests to the test while a service worker runs.
+    test.use({ serviceWorkers: "block" });
+
+    test("a card switched off stays off for the one who did it, and only for them", async ({ page }) => {
+      const firstFood = (on: Page) => on.getByRole("button", { name: /Log your first food today/ });
+      const saved = async (oid: string) => (await (await page.request.get("/api/profile", { headers: headers(oid) })).json()).profile.homeHidden;
+
+      await page.goto("/");
+      const ann = await setup(page);
+      let attempts = 0;
+      await page.route("**/api/profile/settings", (route) => {
+        attempts += 1;
+        return route.abort();
+      });
+      const settings = await openHomeSections(page);
+      await settings.locator("[data-home-row]").click();
+      await page.getByRole("dialog", { name: "Home sections" }).getByRole("switch", { name: /^Foods today/ }).click();
+      await expect.poll(() => attempts).toBeGreaterThan(0);
+      await page.goto("/today");
+      await expect(page.getByRole("region", { name: "Today's macros" })).toBeVisible();
+      await expect(firstFood(page)).toHaveCount(0);
+
+      const next = await page.context().newPage();
+      await next.goto("/");
+      const ben = await setup(next);
+      await next.goto("/today");
+      await expect(firstFood(next)).toBeVisible();
+      expect(await saved(ben)).toBeNull();
+      expect(await saved(ann)).toBeNull();
+
+      await page.unroute("**/api/profile/settings");
+      await page.reload();
+      await expect(page.getByRole("region", { name: "Today's macros" })).toBeVisible();
+      await expect(firstFood(page)).toHaveCount(0);
+      await expect.poll(() => saved(ann)).toEqual(["foods"]);
+      await next.reload();
+      await expect(firstFood(next)).toBeVisible();
+      expect(await saved(ben)).toBeNull();
+    });
   });
 });
 

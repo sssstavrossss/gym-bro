@@ -1,9 +1,8 @@
-import { parseHidden } from "./cardPages";
 import type { ScreenLayout } from "./layout";
 
 // Home's cards under the week strip. The week always shows; every other card can be switched off
 // in Settings → Home sections. A new card joins HOME_SECTIONS and shows until it is switched off,
-// because only the hidden ids are stored. The choice is kept on this device, like the theme.
+// because only the hidden ids are stored.
 
 export type HomeSection = "suggestions" | "training" | "macros" | "foods" | "progress" | "trainingNumbers";
 
@@ -21,8 +20,6 @@ export const HOME_SECTIONS: readonly SectionRow[] = [
 /** The locked first row of the picker. It isn't stored and can't be hidden. */
 export const WEEK_ROW = { title: "Week", caption: "Always shown" } as const;
 
-export const HOME_HIDDEN_KEY = "gymbro-home-hidden";
-
 /** Wider layouts show the weight card (and This week) where the phone shows Progress. */
 export function sectionRows(layout: ScreenLayout): SectionRow[] {
   if (layout === "phone") return [...HOME_SECTIONS];
@@ -30,24 +27,6 @@ export function sectionRows(layout: ScreenLayout): SectionRow[] {
   return HOME_SECTIONS.map((row) => (row.id === "progress"
     ? { ...row, caption: progress }
     : row.id === "trainingNumbers" ? { ...row, caption: "On a phone-sized screen for now" } : row));
-}
-
-export function readHiddenSections(): HomeSection[] {
-  try {
-    return knownOnly(parseHidden(localStorage.getItem(HOME_HIDDEN_KEY)));
-  } catch {
-    // Private mode can reject storage. Every card shows.
-    return [];
-  }
-}
-
-export function writeHiddenSections(hidden: readonly HomeSection[]): void {
-  try {
-    if (hidden.length) localStorage.setItem(HOME_HIDDEN_KEY, JSON.stringify(hidden));
-    else localStorage.removeItem(HOME_HIDDEN_KEY);
-  } catch {
-    // The choice still applies for this visit.
-  }
 }
 
 /** The hidden list after a switch, in Home's order. Ids that are no longer cards drop out. */
@@ -64,6 +43,7 @@ export function sectionsSummary(hidden: readonly string[]): { names: string; cou
   };
 }
 
-function knownOnly(ids: readonly string[]): HomeSection[] {
+/** The saved ids that are still cards, in Home's order. */
+export function knownSections(ids: readonly string[]): HomeSection[] {
   return HOME_SECTIONS.map((row) => row.id).filter((id) => ids.includes(id));
 }

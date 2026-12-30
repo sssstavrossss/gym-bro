@@ -3,81 +3,13 @@ import { goalKind, PAGE_TITLES, PROGRESS_PAGES, type GoalKind } from "./progress
 import { DEFAULT_HIDDEN, TRAINING_CAPTIONS, TRAINING_GROUPS, TRAINING_PAGES, TRAINING_TITLES } from "./trainingCard";
 
 // Home's swipe cards (Macros, Progress and Training numbers) can hide and reorder pages. Each card's first page in
-// the default order (Macros, Weight, Strength) can move but is always shown. The choices follow the account,
-// with a copy on each device (see hiddenSync).
+// the default order (Macros, Weight, Strength) can move but is always shown. The choices are kept on the account
+// (state/accountLists.ts).
 
 export type PageCard = "macros" | "progress" | "training";
 
-export const PAGE_CARDS: readonly PageCard[] = ["macros", "progress", "training"];
-
-export const HIDDEN_KEYS: Record<PageCard, string> = {
-  macros: "gymbro-home-macros-hidden",
-  progress: "gymbro-home-progress-hidden",
-  training: "gymbro-home-training-hidden",
-};
-
-export const ORDER_KEYS: Record<PageCard, string> = {
-  macros: "gymbro-home-macros-order",
-  progress: "gymbro-home-progress-order",
-  training: "gymbro-home-training-order",
-};
-
-/**
- * Pages a card starts with off (Training numbers has some). Its hidden list is then stored even when empty, so
- * switching them all on isn't read back as "never chosen".
- */
+/** Pages a card has off until the person chooses. */
 export const DEFAULT_HIDDEN_PAGES: Record<PageCard, readonly string[]> = { macros: [], progress: [], training: DEFAULT_HIDDEN };
-
-/** Reads a stored list of hidden page ids. Anything that isn't a list of strings is "none hidden". */
-export function parseHidden(raw: string | null): string[] {
-  if (!raw) return [];
-  try {
-    const value: unknown = JSON.parse(raw);
-    return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
-  } catch {
-    return [];
-  }
-}
-
-/** Reads a stored id list (hidden pages, or a page order). Private mode can reject storage: then it's empty. */
-export function readIds(key: string): string[] {
-  try {
-    return parseHidden(localStorage.getItem(key));
-  } catch {
-    return [];
-  }
-}
-
-export function writeIds(key: string, ids: readonly string[]): void {
-  try {
-    if (ids.length) localStorage.setItem(key, JSON.stringify(ids));
-    else localStorage.removeItem(key);
-  } catch {
-    // The choice still applies for this visit.
-  }
-}
-
-/** A card's hidden pages on this device; never chosen, its defaults. */
-export function readHidden(card: PageCard): string[] {
-  try {
-    const raw = localStorage.getItem(HIDDEN_KEYS[card]);
-    return raw == null ? [...DEFAULT_HIDDEN_PAGES[card]] : parseHidden(raw);
-  } catch {
-    return [...DEFAULT_HIDDEN_PAGES[card]];
-  }
-}
-
-export function writeHidden(card: PageCard, hidden: readonly string[]): void {
-  if (hidden.length || !DEFAULT_HIDDEN_PAGES[card].length) {
-    writeIds(HIDDEN_KEYS[card], hidden);
-    return;
-  }
-  try {
-    localStorage.setItem(HIDDEN_KEYS[card], "[]");
-  } catch {
-    // The choice still applies for this visit.
-  }
-}
 
 /**
  * The card's pages in the saved order. Unknown ids drop out. A page the order doesn't name (one

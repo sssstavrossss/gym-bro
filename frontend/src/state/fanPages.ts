@@ -1,26 +1,11 @@
-import { computed, ref } from "vue";
-import type { ProfileResponse } from "../api";
-import { readIds, writeIds } from "../lib/cardPages";
-import { FAN_PAGES_KEY, readFanLayout, sameFan, writeFanLayout, type FanLayout } from "../lib/fanPages";
-import { adoptHidden, sendHidden } from "./hiddenSync";
+import { computed } from "vue";
+import { readFanLayout, sameFan, writeFanLayout, type FanLayout } from "../lib/fanPages";
+import { accountList, saveList } from "./accountLists";
 
-/** The + fan's pages as saved (empty is the default). Saved on the account, with this device's copy. */
-const saved = ref<string[]>(readIds(FAN_PAGES_KEY));
-
-/** The fan's pages, for the fan and its editor. */
-export const fanLayout = computed<FanLayout>(() => readFanLayout(saved.value));
+/** The + fan's pages, for the fan and its editor. Saved on the account; empty there is the default. */
+export const fanLayout = computed<FanLayout>(() => readFanLayout(accountList("fanPages") ?? []));
 
 export function saveFanLayout(pages: FanLayout): void {
   if (sameFan(pages, fanLayout.value)) return;
-  const next = writeFanLayout(pages);
-  saved.value = next;
-  writeIds(FAN_PAGES_KEY, next);
-  sendHidden("fan", next);
-}
-
-/** The account's layout once the profile loads; this device's copy follows it. */
-export function adoptFanPages(profile: ProfileResponse): void {
-  const next = adoptHidden("fan", profile, saved.value);
-  saved.value = next;
-  writeIds(FAN_PAGES_KEY, next);
+  saveList("fanPages", writeFanLayout(pages));
 }
