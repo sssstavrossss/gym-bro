@@ -149,7 +149,7 @@ function whyOf({ plan, next, days }: PlanDay, facts: Facts): Why[] {
     const until = liveOf(events, today, "sick", "lighter")?.to;
     say(`Not 100%${until ? ` until ${raceDate(until)}` : ""}: a lighter workout with the same weights`, true);
   }
-  say(life?.lighter === "rested" && "First workout back after resting: lighter, with the same weights", true);
+  say(life?.lighter === "rested" && "First workout back after resting: fewer sets, and more reps left in reserve", true);
   say(!!life?.eased?.length && "Back in after being sore or hurt: some exercises are lighter for now", true);
   const span = plan.life?.find((item) => item.from <= today && today <= item.to);
   say(life?.kit && `Away: made for ${kitWords(span?.equipment ?? []) || "the kit there"}`, true);
@@ -162,7 +162,7 @@ function whyOf({ plan, next, days }: PlanDay, facts: Facts): Why[] {
   say(!!life?.legs?.length && "Lighter legs, so it doesn't clash with another plan");
 
   if (race?.role === "week") say(`Race week (${race.title}): a lighter week`, true);
-  else if (race?.role === "back") say(`First legs workout back after a race (${race.title}): lighter, with the same weights`, true);
+  else if (race?.role === "back") say(`First legs workout back after a race (${race.title}): fewer sets, and more reps left in reserve`, true);
   else if (race) say(`${race.title}: ${race.line}`, true);
   if (back) return why;
   const coming = days.filter((day) => !day.out);

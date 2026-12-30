@@ -111,7 +111,7 @@ var Rules = (function(exports) {
   function loadTargetOf(target, measure, mechanic, last, planned) {
     if (measure !== "weight_reps" || target?.seconds != null) return null;
     if (target?.repMin != null && target.repMax != null) {
-      return { repMin: target.repMin, repMax: target.repMax, rir: target.rir, easing: !!target.easing, ...target.lighter ? { lighter: true, usualRir: target.usualRir } : {} };
+      return { repMin: target.repMin, repMax: target.repMax, rir: target.rir, easing: !!target.easing, ...target.lighter ? { lighter: true, usualRir: target.usualRir } : {}, ...target.firstBack ? { firstBack: true } : {} };
     }
     const free = { rir: null, easing: false };
     const usual = defaultRange(mechanic);
@@ -146,9 +146,9 @@ var Rules = (function(exports) {
   const SPARE = 2;
   function suggestLoad(last, earlier, target, equipment, back, numbers = NUMBERS, start) {
     const normal = progress(last, earlier, target, equipment);
-    if (!normal || target.lighter) return normal;
+    if (!normal || target.lighter && !target.firstBack) return normal;
     if (back) return easeBack(normal, last, back, target, equipment, numbers) ?? normal;
-    return start ? tryStart(normal, last, start, target) : normal;
+    return start && !target.lighter ? tryStart(normal, last, start, target) : normal;
   }
   function tryStart(normal, last, start, target) {
     const top = judgedSets(last);
@@ -551,6 +551,7 @@ var Rules = (function(exports) {
   }
   function targetOf(exercise, next) {
     const eased = !!next.life?.eased?.includes(exercise.exerciseId) || !!next.life?.legs?.includes(exercise.exerciseId);
+    const firstBack = next.life?.lighter === "rested" || next.race?.role === "back";
     return {
       repMin: exercise.repMin,
       repMax: exercise.repMax,
@@ -560,7 +561,8 @@ var Rules = (function(exports) {
       rir: next.rir + (eased ? NUMBERS.life.lighterRir : 0),
       restSeconds: exercise.restSeconds,
       easing: next.easing ?? false,
-      ...next.lighter || next.life?.lighter || next.race?.role === "back" || eased ? { lighter: true, usualRir: next.usualRir } : {},
+      ...next.lighter || next.life?.lighter || firstBack || eased ? { lighter: true, usualRir: next.usualRir } : {},
+      ...firstBack ? { firstBack } : {},
       ...exercise.superset || exercise.format ? { circuit: true } : {}
     };
   }
@@ -1188,7 +1190,7 @@ var Rules = (function(exports) {
       const until = liveOf(events, today, "sick", "lighter")?.to;
       say(`Not 100%${until ? ` until ${raceDate(until)}` : ""}: a lighter workout with the same weights`, true);
     }
-    say(life2?.lighter === "rested" && "First workout back after resting: lighter, with the same weights", true);
+    say(life2?.lighter === "rested" && "First workout back after resting: fewer sets, and more reps left in reserve", true);
     say(!!life2?.eased?.length && "Back in after being sore or hurt: some exercises are lighter for now", true);
     const span = plan.life?.find((item) => item.from <= today && today <= item.to);
     say(life2?.kit && `Away: made for ${kitWords(span?.equipment ?? []) || "the kit there"}`, true);
@@ -1200,7 +1202,7 @@ var Rules = (function(exports) {
     say(keeps != null && `A busy week: ${keeps} ${keeps === 1 ? "day" : "days"} of this plan`, true);
     say(!!life2?.legs?.length && "Lighter legs, so it doesn't clash with another plan");
     if (race2?.role === "week") say(`Race week (${race2.title}): a lighter week`, true);
-    else if (race2?.role === "back") say(`First legs workout back after a race (${race2.title}): lighter, with the same weights`, true);
+    else if (race2?.role === "back") say(`First legs workout back after a race (${race2.title}): fewer sets, and more reps left in reserve`, true);
     else if (race2) say(`${race2.title}: ${race2.line}`, true);
     if (back) return why;
     const coming = days.filter((day) => !day.out);

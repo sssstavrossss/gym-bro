@@ -102,7 +102,7 @@ public sealed record PlanWeekHistory(IReadOnlyList<PlanWeekPlan> Plans, IReadOnl
 /// sequence: the places done or skipped that week first, then the places after the last one, each its turn's
 /// workout (<see cref="PlanTurns"/>). What a place plans is
 /// its workout's sets for its week of the block (a lighter week halves them, growth adds, warm-up moves and stretches
-/// one each, <see cref="Growth.SetsFor"/>) or its usual minutes. What got done counts every workout from the plan done
+/// one each, <see cref="Growth.WorkoutSets"/>) or its usual minutes. What got done counts every workout from the plan done
 /// that week, and the extras.
 /// </summary>
 public static class PlanWeeks

@@ -224,7 +224,7 @@ describe("what to try", () => {
   it("stays at last time's weight on the first legs workout after a race", () => {
     const events = [event("race", "2026-12-06", "2026-12-06", { mode: "half", name: "City Half" })];
     const back = next({ events, previous, items, done: done.slice(1) });
-    expect(back.why.map((item) => item.text)).toEqual(["First legs workout back after a race (City Half): lighter, with the same weights"]);
+    expect(back.why.map((item) => item.text)).toEqual(["First legs workout back after a race (City Half): fewer sets, and more reps left in reserve"]);
     expect(back.exercises[1]).toMatchObject({ tryKg: 80, tryReps: [8, 8, 8] });
   });
 
@@ -232,5 +232,15 @@ describe("what to try", () => {
     const back = { lastBefore: "2026-11-02", back: "2026-12-14", days: 41, share: 0.8, workoutId: "w0", date: "2026-11-02", sets: sets({ kg: 100, reps: 8 }), off: false };
     const bench = next({ previous: { bench: last({ kg: 100, reps: 8 }, { back }) }, items }).exercises[1];
     expect(bench).toMatchObject({ tryKg: 80, tryWhy: "Easing back in after 5 weeks without it; the usual weight is 100 kg" });
+  });
+
+  it.each([
+    ["a race", event("race", "2026-12-06", "2026-12-06", { mode: "half" }), done.slice(1)],
+    ["resting", event("sick", "2026-11-16", "2026-12-13", { mode: "rest" }), []],
+  ])("eases back in on the first workout after %s too, when it was long enough", (_name, off, since) => {
+    const back = { lastBefore: "2026-11-15", back: "2026-12-16", days: 30, share: 0.9, workoutId: "w0", date: "2026-11-15", sets: sets({ kg: 100, reps: 8 }), off: false };
+    const first = next({ events: [off], previous: { bench: last({ kg: 100, reps: 8 }, { back }) }, items, done: since });
+    expect(first.why.map((item) => item.text).join()).toContain("back after");
+    expect(first.exercises[1]).toMatchObject({ sets: 3, plannedSets: 4, tryKg: 90, tryReps: [8, 8, 8], tryWhy: "Easing back in after 4 weeks without it; the usual weight is 100 kg" });
   });
 });
