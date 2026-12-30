@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from "vue";
+import { computed, onMounted, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { allowAi, ApiError, askForAi } from "../api";
 import { signIn } from "../auth/session";
@@ -7,6 +7,7 @@ import Icon from "../components/Icon.vue";
 import SwitchRow from "../components/SwitchRow.vue";
 import { askFrom, doubtWords, nextLine, type AiAsking } from "../lib/connect";
 import { RIGHTS, toggleRight, type AiRight } from "../lib/connectedAis";
+import { useReloadOnReturn } from "../lib/useReloadOnReturn";
 import { boot } from "../state/boot";
 import { keepLink, takeLink } from "../state/keptLink";
 import { openSettings, toastError } from "../ui";
@@ -35,16 +36,8 @@ const refused = computed(() => {
   return null;
 });
 
-onMounted(() => {
-  window.addEventListener("pageshow", onShow);
-  void ask();
-});
-onUnmounted(() => window.removeEventListener("pageshow", onShow));
-
-/** Back from the account picker can bring this page as it was left, with its buttons off. */
-function onShow(event: PageTransitionEvent) {
-  if (event.persisted) window.location.reload();
-}
+onMounted(ask);
+useReloadOnReturn();
 
 async function ask() {
   state.value = "loading";
