@@ -33,7 +33,7 @@ import type { FatLimitsSetting, SodiumLimitSetting } from "./lib/nutrientCards";
 import type { FoodUnit } from "./lib/foodUnits";
 import { e2eSession } from "./auth/e2e";
 import { loadPublicConfig, type PublicConfig } from "./auth/publicConfig";
-import { recallAnswer, rememberAnswer } from "./offline/cache";
+import { recallAnswer, rememberAnswer, updateAnswer } from "./offline/cache";
 import { noteAnswer, noteNoAnswer } from "./state/connection";
 
 export class ServerUnreachable extends Error {
@@ -558,16 +558,31 @@ export async function getHealth(): Promise<HealthResponse> {
   return (await response.json()) as HealthResponse;
 }
 
+const PROFILE = "/api/profile";
+let profileSaves = 0;
+
 export async function getProfile(): Promise<ProfileStateResponse> {
-  return cachedJson("/api/profile");
+  const saves = profileSaves;
+  const state = await cachedJson<ProfileStateResponse>(PROFILE);
+  // Something was saved while this was on its way, and it may not be in this answer: ask again.
+  return saves === profileSaves ? state : getProfile();
+}
+
+/** A save the server took goes into the profile kept for offline too. A GET still on its way may not have it, so that answer isn't kept. */
+function profileSaved(change: (old: ProfileStateResponse | null) => ProfileStateResponse | null): void {
+  profileSaves++;
+  keptOf.set(PROFILE, ++getsSent);
+  void updateAnswer(PROFILE, change);
 }
 
 export async function putProfile(body: ProfileBody): Promise<ProfileStateResponse> {
-  return jsonOrThrow(await request("/api/profile", {
+  const state = await jsonOrThrow<ProfileStateResponse>(await request(PROFILE, {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   }));
+  profileSaved(() => state);
+  return state;
 }
 
 export interface SettingsBody {
@@ -632,11 +647,15 @@ export interface SettingsResponse {
 
 /** Display preferences. Saving one never changes the targets or adds history. */
 export async function putSettings(body: SettingsBody): Promise<SettingsResponse> {
-  return jsonOrThrow(await request("/api/profile/settings", {
+  const settings = await jsonOrThrow<SettingsResponse>(await request("/api/profile/settings", {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   }));
+  // Only the ones sent: another save's answer can come in after this one with an older value of the rest.
+  const sent = Object.fromEntries(Object.entries(settings).filter(([name]) => name in body));
+  profileSaved((old) => (old?.profile ? { ...old, profile: { ...old.profile, ...sent } } : null));
+  return settings;
 }
 
 /** What a profile would give. `fresh` previews a fresh start: the formula at the restarted trend, as accepting one saves. */

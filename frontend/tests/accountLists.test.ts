@@ -70,3 +70,28 @@ it("sends a change made while the last one was on its way, and keeps the newest 
   expect(api.putSettings.mock.calls).toEqual([[{ homeHidden: ["progress"] }], [{ homeHidden: ["macros"] }]]);
   expect(accountList("homeHidden")).toEqual(["macros"]);
 });
+
+it("keeps a change waiting that another tab made to another list", async () => {
+  const kept = new Map<string, string>();
+  vi.stubGlobal("localStorage", {
+    getItem: (key: string) => kept.get(key) ?? null,
+    setItem: (key: string, value: string) => void kept.set(key, value),
+    removeItem: (key: string) => void kept.delete(key),
+  });
+  try {
+    api.putSettings.mockRejectedValue(new ServerUnreachable());
+    useListsAccount("ann");
+    vi.resetModules();
+    const otherTab = await import("../src/state/accountLists");
+    otherTab.useListsAccount("ann");
+    otherTab.saveList("homeHidden", ["progress"]);
+    saveList("macrosHidden", ["vitamins"]);
+    await Promise.all([otherTab.sendLists(), sendLists()]);
+
+    useListsAccount("ann");
+    expect(accountList("homeHidden")).toEqual(["progress"]);
+    expect(accountList("macrosHidden")).toEqual(["vitamins"]);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});

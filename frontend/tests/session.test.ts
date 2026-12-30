@@ -79,7 +79,7 @@ vi.mock("@azure/msal-browser", () => {
 });
 
 const forgetAnswers = vi.hoisted(() => vi.fn(async (_account: string) => {}));
-vi.mock("../src/offline/cache", () => ({ forgetAnswers }));
+vi.mock("../src/offline/cache", () => ({ forgetAnswers, updateAnswer: async () => null }));
 vi.mock("../src/state/connection", () => ({ noteAnswer() {}, noteNoAnswer() {} }));
 
 const config = { tenantSubdomain: "gym", tenantId: "t", spaClientId: "spa", apiClientId: "api", apiScope: "api://api/access" };

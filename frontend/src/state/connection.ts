@@ -18,6 +18,17 @@ let retryTimer = 0;
 
 const RETRY_MS = 30_000;
 const SAVE_EVERY_MS = 30_000;
+/**
+ * How soon after the last time the back listeners may run again, longer each time. A server that fails one call and
+ * answers another goes away and comes back with every round, so without a pause it would be asked nonstop.
+ */
+const BACK_WAITS_MS = [0, 1_000, 2_000, 4_000, 8_000, 16_000, 30_000];
+/** Longer ago than this, the waits start over. */
+const BACK_STEADY_MS = 60_000;
+
+let backs = 0;
+let lastBack = 0;
+let backTimer = 0;
 
 function contactKey(): string {
   return `gymbro-contact:${account}`;
@@ -44,7 +55,24 @@ export function noteAnswer(): void {
     savedAt = connection.contactAt;
     try { localStorage.setItem(contactKey(), String(savedAt)); } catch { /* private mode */ }
   }
-  if (wasOffline) for (const listener of backListeners) listener();
+  if (wasOffline) scheduleBack();
+}
+
+function scheduleBack(): void {
+  const since = performance.now() - lastBack;
+  if (since > BACK_STEADY_MS) backs = 0;
+  const wait = BACK_WAITS_MS[Math.min(backs, BACK_WAITS_MS.length - 1)] - since;
+  window.clearTimeout(backTimer);
+  if (wait > 0) backTimer = window.setTimeout(back, wait);
+  else back();
+}
+
+function back(): void {
+  // Gone again meanwhile: the next answer brings it back.
+  if (connection.offline) return;
+  backs++;
+  lastBack = performance.now();
+  for (const listener of backListeners) listener();
 }
 
 /** A call could not reach the server. */
@@ -78,7 +106,11 @@ function scheduleChance(): void {
 }
 
 if (typeof window !== "undefined") {
-  window.addEventListener("online", chance);
+  window.addEventListener("online", () => {
+    // The phone was the one away, not the server.
+    backs = 0;
+    chance();
+  });
   window.addEventListener("offline", () => noteNoAnswer());
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible" && navigator.onLine !== false) chance();
