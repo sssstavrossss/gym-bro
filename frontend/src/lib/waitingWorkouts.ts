@@ -8,7 +8,9 @@ export type SendTry =
   /** The server couldn't take it (an error of its own, signed out, too many requests). It goes again at `next`. */
   | { kind: "failed"; count: number; at: number; next: number }
   /** The server said no: the same workout would get the same answer, so it waits for a change. */
-  | { kind: "refused"; reason: string };
+  | { kind: "refused"; reason: string }
+  /** The server has it. It's listed until History has it too, so it doesn't go from the screen and come back. */
+  | { kind: "sent" };
 
 /** Minutes from one failed try to the next. The last one repeats. */
 const WAITS_MIN = [1, 5, 15, 60];
@@ -29,18 +31,21 @@ export function isDue(tried: SendTry | undefined, now: number): boolean {
 }
 
 /** On the workout itself: where it is, and when it goes. */
-export function waitingNote(tried: SendTry | undefined, offline: boolean): string {
+export function waitingNote(tried: Exclude<SendTry, { kind: "sent" }> | undefined, offline: boolean): string {
   return `Only on this phone. ${tried?.kind === "refused" ? `${couldntSend(tried.reason)} Edit lets you fix it or delete it.` : whenOne(tried, offline)}`;
 }
 
-function whenOne(tried: Extract<SendTry, { kind: "failed" }> | undefined, offline: boolean): string {
+function whenOne(tried: Going, offline: boolean): string {
   if (offline) return "It goes when you're back online.";
   return tried ? `Couldn't send it at ${clockTime(tried.at)}, tries again at ${clockTime(tried.next)}.` : "It goes in a moment.";
 }
 
-/** Train's two lines over History, for every waiting workout's last try: how many wait, and when they go. */
+type Going = Extract<SendTry, { kind: "failed" }> | undefined;
+
+/** Train's two lines over History, for the last try of each still to send: how many wait, and when they go. With none left, they say so in the same room. */
 export function waitingLines(tries: readonly (SendTry | undefined)[], offline: boolean): [string, string] {
-  const going = tries.filter((tried) => tried?.kind !== "refused");
+  if (!tries.length) return ["Nothing is waiting to send.", "Your workouts are all on your account."];
+  const going = tries.filter((tried): tried is Going => tried?.kind !== "refused");
   const refused = tries.length - going.length;
   if (!going.length) return [`${workouts(refused)} couldn't send.`, `Open ${refused === 1 ? "it" : "them"} to see why.`];
   const first = `${workouts(going.length)} ${going.length === 1 ? "is" : "are"} waiting to send${refused ? `, ${refused} couldn't` : ""}.`;

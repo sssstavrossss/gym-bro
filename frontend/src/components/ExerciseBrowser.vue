@@ -22,7 +22,7 @@ import {
 import { exercises, loadExercises } from "../state/exercises";
 import { keyboardRaised } from "../lib/layout";
 import { keyboardEntry } from "../lib/viewport";
-import { loadHistory, workout, workoutHistory } from "../state/workout";
+import { doneWorkouts, loadHistory, workoutHistory } from "../state/workout";
 
 // The exercise library: search, then two rows. The first is the type (a filter, All first); the second names the
 // muscle groups the list swipes between, like Add food's pages, wrapping at the ends. The library sheet opens the
@@ -108,9 +108,7 @@ const near = computed(() => {
 
 const recentIds = computed(() => {
   if (!props.recent) return [];
-  const waiting = workout.pending.map((draft) => ({ exercises: draft.exercises.map((exercise) => exercise.exerciseId) }));
-  const done = workoutHistory.rows.filter((row) => row.status !== "skipped");
-  return recentExercises([...waiting, ...done]);
+  return recentExercises(doneWorkouts.value.filter((row) => row.status !== "skipped"));
 });
 const recentRows = computed<ExerciseItem[]>(() => {
   if (query.value.trim()) return [];

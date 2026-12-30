@@ -66,4 +66,8 @@ describe("Train's lines over History", () => {
   ] as const)("%s", (_name, tries, offline, first, second) => {
     expect(waitingLines(tries, offline)).toEqual([first, second]);
   });
+
+  it("say so once nothing waits any more", () => {
+    expect(waitingLines([], false)).toEqual(["Nothing is waiting to send.", "Your workouts are all on your account."]);
+  });
 });

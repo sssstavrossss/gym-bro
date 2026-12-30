@@ -14,7 +14,7 @@ import { life, loadLife } from "../state/life";
 import { loadPlan, plan } from "../state/plan";
 import { planNext, planSkip, weekOf } from "../state/sideBySide";
 import { deviceTimeZone } from "../state/profile";
-import { loadHistory, startPlanWorkout, workout, workoutHistory } from "../state/workout";
+import { loadHistory, savedRows, startPlanWorkout, workout, workoutHistory } from "../state/workout";
 import { openPlanWorkout, openSessionLog, openWorkout } from "../ui";
 
 // Today's training card (docs/training.md, phase 3; Settings → Home sections → Training). It shows the
@@ -63,7 +63,7 @@ const plans = computed<PlanToday[]>(() => {
     const ids = ownIds(current);
     const done = doneOf(ids);
     const weekDone = doneThisWeek(ids, [
-      ...workoutHistory.rows,
+      ...savedRows.value,
       ...workout.pending.flatMap((draft) => (draft.plan ? [{ date: draft.date, planWorkoutId: draft.plan.workoutId }] : [])),
     ], today.value);
     const coming = projectDays(current, next, today.value, !!done, 1, planSkip(current, today.value, weekDone), weekOf(current.id, today.value))[0] ?? null;

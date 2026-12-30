@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watchEffect } from "vue";
+import { computed, ref, shallowRef, watchEffect } from "vue";
 import { waitingNote } from "../lib/waitingWorkouts";
 import { connection } from "../state/connection";
 import { sendWaitingNow, waitingWorkout, workout } from "../state/workout";
@@ -8,13 +8,16 @@ import { sendWaitingNow, waitingWorkout, workout } from "../state/workout";
 const props = defineProps<{ id: string }>();
 
 const gone = computed(() => !waitingWorkout(props.id));
-const tried = computed(() => workout.tries[props.id]);
-/** What it said last stays in place, unseen, once the workout has gone, so nothing under the note moves. */
-const said = ref("");
+/**
+ * What it says, and whether Send now is there. Nothing under the note moves while the workout goes: changed, it stays as
+ * it was until the answer, and gone, it stays in place unseen.
+ */
+const said = shallowRef<{ text: string; canSend: boolean } | null>(null);
 watchEffect(() => {
-  if (!gone.value) said.value = waitingNote(tried.value, connection.offline);
+  const tried = workout.tries[props.id];
+  if (gone.value || tried?.kind === "sent" || (said.value && !tried && !connection.offline)) return;
+  said.value = { text: waitingNote(tried, connection.offline), canSend: !connection.offline && tried?.kind !== "refused" };
 });
-const canSend = computed(() => gone.value || (!connection.offline && tried.value?.kind !== "refused"));
 
 const sending = ref(false);
 async function sendNow() {
@@ -27,11 +30,11 @@ async function sendNow() {
 <template>
   <div class="well row wait" role="status" data-wait-note>
     <span class="t-label grow words">
-      <span :class="{ gone }">{{ said }}</span>
+      <span :class="{ gone }">{{ said?.text }}</span>
       <span v-if="gone">Sent. It's on your account now.</span>
     </span>
     <button
-      v-if="canSend" type="button" class="btn sm secondary t-label send" :class="{ gone }" :disabled="sending || gone" data-send-now @click="sendNow"
+      v-if="said?.canSend" type="button" class="btn sm secondary t-label send" :class="{ gone }" :disabled="sending || gone" data-send-now @click="sendNow"
     >{{ sending ? "Sending…" : "Send now" }}</button>
   </div>
 </template>

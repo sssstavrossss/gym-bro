@@ -5,12 +5,18 @@ vi.mock("../src/device/restCue", () => ({ prepareRestCue: () => {}, restEndCue: 
 
 type Body = { effort: number | null; sets: { reps: number | null }[] };
 const server = vi.hoisted(() => ({
-  /** What it says to a workout; none: it saves it. */
+  /** What it says to a workout, or with "delete" before the id only to its delete; none: it does it. */
   answers: {} as Record<string, Error>,
   asked: [] as string[],
   saved: new Map<string, unknown>(),
   /** While set, an answer waits for it. */
   hold: null as Promise<void> | null,
+  /** While set, a delete's answer waits for it. */
+  holdDelete: null as Promise<void> | null,
+  /** What the next answers about the history wait for, one each. */
+  holdHistory: [] as Promise<void>[],
+  /** The history: what it has saved. */
+  rows: () => [] as unknown[],
 }));
 vi.mock("../src/api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/api")>()),
@@ -22,15 +28,29 @@ vi.mock("../src/api", async (importOriginal) => ({
   },
   deleteWorkout: async (id: string) => {
     server.asked.push(`delete ${id}`);
-    if (server.answers[id]) throw server.answers[id];
+    await server.holdDelete;
+    const answer = server.answers[`delete ${id}`] ?? server.answers[id];
+    if (answer) throw answer;
     server.saved.delete(id);
   },
+  getPreviousSets: async () => null,
   getWorkout: async () => { throw new Error("A waiting workout opens from the phone."); },
-  listWorkouts: async () => [],
+  listWorkouts: async () => {
+    const rows = server.rows();
+    await server.holdHistory.shift();
+    return rows;
+  },
 }));
 vi.mock("../src/state/plan", async (importOriginal) => ({ ...(await importOriginal<typeof import("../src/state/plan")>()), loadPlan: async () => {} }));
 
 const kept = new Map<string, string>();
+const tab = { storage: (_event: { key: string }) => {} };
+// Before there's a document here: Vue would draw in it.
+await import("vue");
+vi.stubGlobal("document", { addEventListener: () => {} });
+vi.stubGlobal("window", {
+  addEventListener: (type: string, listener: () => void) => { if (type === "storage") tab.storage = listener; },
+});
 vi.stubGlobal("localStorage", {
   getItem: (key: string) => kept.get(key) ?? null,
   setItem: (key: string, value: string) => void kept.set(key, value),
@@ -39,12 +59,17 @@ vi.stubGlobal("localStorage", {
 
 const { ApiError, ServerUnreachable } = await import("../src/api");
 const { connection } = await import("../src/state/connection");
-const { changeDone, deletePast, openPast, PAST_OFFLINE, restorePast, savePast, sendPendingWorkouts, sendWaitingNow, unlogSession, useWorkoutAccount, workout, workoutHistory } = await import("../src/state/workout");
+const { changeDone, deletePast, doneWorkouts, loadHistory, openPast, PAST_OFFLINE, restorePast, savePast, sendPendingWorkouts, sendWaitingNow, uncounted, unlogSession, useWorkoutAccount, waitingWorkout, workout, workoutHistory } = await import("../src/state/workout");
 
 const set = (reps: number) => ({ type: "working", kg: 100, reps, rir: null, seconds: null, metres: null, doneAt: "2026-12-29T10:00:00.000Z" });
 const finished = (id: string) => ({
   id, date: "2026-12-29", startedAt: null, endedAt: null, name: null, restEndsAt: null, restFor: 0,
   exercises: [{ key: "e1", exerciseId: "squat", sets: [set(5)] }],
+});
+/** The history as the server has it. */
+server.rows = () => [...server.saved].map(([id, body]) => {
+  const { date, planWorkoutId } = body as { date: string; planWorkoutId: string | null };
+  return { id, date, planWorkoutId, name: null, status: "done", exercises: ["squat"] };
 });
 const waiting = () => (JSON.parse(kept.get("gymbro-workouts-pending:ann") ?? "[]") as { id: string }[]).map((each) => each.id);
 const reps = (id: string) => (server.saved.get(id) as Body | undefined)?.sets.map((each) => each.reps);
@@ -58,10 +83,17 @@ function holdAnswers() {
   server.hold = new Promise((resolve) => { release = () => { server.hold = null; resolve(); }; });
   return release;
 }
+/** Holds the next answer about the history that isn't held yet. */
+function holdHistory() {
+  let release = () => {};
+  server.holdHistory.push(new Promise((resolve) => { release = resolve; }));
+  return release;
+}
+const listed = () => doneWorkouts.value.map((each) => each.id);
 
 beforeEach(() => {
   vi.useFakeTimers({ now: new Date("2026-12-30T12:00:00Z") });
-  Object.assign(server, { answers: {}, asked: [], saved: new Map(), hold: null });
+  Object.assign(server, { answers: {}, asked: [], saved: new Map(), hold: null, holdDelete: null, holdHistory: [] });
   connection.offline = false;
   workout.past = null;
   workoutHistory.rows = [];
@@ -175,6 +207,12 @@ describe("a waiting workout, opened from the phone", () => {
     workout.past!.draft.exercises[0].sets[0].reps = count;
   }
 
+  /** Its change waits: the server has it as it was. */
+  async function savedBefore(id: string) {
+    server.saved.set(id, { date: "2026-12-29", planWorkoutId: null });
+    await loadHistory();
+  }
+
   it("changes nothing on the phone until it's saved", async () => {
     await edit("push", 8);
     expect(kept.get("gymbro-workouts-pending:ann")).toContain('"reps":5');
@@ -276,7 +314,8 @@ describe("a waiting workout, opened from the phone", () => {
   });
 
   it("saved before its change waited, is deleted only when the server deleted it", async () => {
-    workoutHistory.rows = [{ id: "push" }] as typeof workoutHistory.rows;
+    await savedBefore("push");
+    connection.offline = true;
     server.answers = { push: new ServerUnreachable() };
     await openPast("push");
     expect(await deletePast()).toBe(PAST_OFFLINE);
@@ -288,10 +327,164 @@ describe("a waiting workout, opened from the phone", () => {
     expect(waiting()).toEqual(["pull"]);
   });
 
+  it("goes on waiting as it did when it couldn't be deleted, and is sent at its time", async () => {
+    await savedBefore("push");
+    server.answers = { push: broken };
+    await sendPendingWorkouts();
+    await openPast("push");
+    expect(await deletePast()).toBe("Something went wrong.");
+    await minutes(0.5);
+    expect(server.asked).toEqual(["push", "pull", "delete push"]);
+
+    server.answers = {};
+    await minutes(0.5);
+    expect(server.saved.has("push")).toBe(true);
+    expect(waiting()).toEqual([]);
+  });
+
+  it("isn't sent while it's being deleted, and goes when its time came meanwhile but the delete failed", async () => {
+    await savedBefore("push");
+    server.answers = { push: broken };
+    await sendPendingWorkouts();
+    let release = () => {};
+    server.holdDelete = new Promise((resolve) => { release = resolve; });
+    await openPast("push");
+    const deleted = deletePast();
+    await minutes(2);
+    await sendWaitingNow();
+    expect(server.asked).toEqual(["push", "pull", "delete push"]);
+
+    server.answers = { "delete push": broken };
+    release();
+    expect(await deleted).toBe("Something went wrong.");
+    await minutes(0);
+    expect(server.asked).toEqual(["push", "pull", "delete push", "push"]);
+    expect(waiting()).toEqual([]);
+  });
+
+  it("stays refused, with why, when it couldn't be deleted", async () => {
+    await savedBefore("push");
+    server.answers = { push: tooMany };
+    await sendPendingWorkouts();
+    await openPast("push");
+    await deletePast();
+    expect(workout.tries.push).toEqual({ kind: "refused", reason: "A set has too many reps." });
+    expect(server.asked).toEqual(["push", "pull", "delete push"]);
+  });
+
+  it.each([true, false])("isn't lost when its send gets there first and then it can't be deleted (offline: %s)", async (offline) => {
+    const release = holdAnswers();
+    const sent = sendPendingWorkouts();
+    await minutes(0);
+    await openPast("push");
+    connection.offline = offline;
+    server.answers = { "delete push": broken };
+    const deleted = deletePast();
+    release();
+    await sent;
+    expect(await deleted).toBe("Something went wrong.");
+    await minutes(0);
+    expect(server.saved.has("push")).toBe(true);
+    expect(listed()).toContain("push");
+  });
+
   it("goes with Undo for Log it, on the phone and in the account", async () => {
     server.saved.set("push", {});
     expect(await unlogSession("push")).toBe(true);
     expect(waiting()).toEqual(["pull"]);
     expect(server.saved.has("push")).toBe(false);
+  });
+});
+
+describe("a workout the server has just taken", () => {
+  it("stays listed, once, until the history has it too", async () => {
+    const release = holdHistory();
+    await sendPendingWorkouts();
+    expect(waiting()).toEqual([]);
+    expect(waitingWorkout("push")).toBeUndefined();
+    expect(listed()).toEqual(["pull", "push"]);
+
+    release();
+    await minutes(0);
+    expect(workout.pending).toEqual([]);
+    expect(listed().sort()).toEqual(["pull", "push"]);
+  });
+
+  it("isn't sent again meanwhile, nor taken for one that waits", async () => {
+    holdHistory();
+    await sendPendingWorkouts();
+    await sendWaitingNow();
+    await minutes(60);
+    expect(server.asked).toEqual(["push", "pull"]);
+  });
+
+  it("isn't gone when the history that comes was asked for before it was sent", async () => {
+    const [older] = [holdHistory(), holdHistory()];
+    const first = loadHistory();
+    await sendPendingWorkouts();
+    older();
+    await first;
+    expect(workoutHistory.rows).toEqual([]);
+    expect(listed()).toEqual(["pull", "push"]);
+  });
+
+  it("isn't gone when an older answer about the history comes last", async () => {
+    const older = holdHistory();
+    const first = loadHistory();
+    await sendPendingWorkouts();
+    await minutes(0);
+    expect(workout.pending).toEqual([]);
+    older();
+    await first;
+    expect(listed().sort()).toEqual(["pull", "push"]);
+  });
+
+  it("counts once for its plan's week, waiting or saved", async () => {
+    const inPlan = { ...finished("push"), plan: { workoutId: "upper", position: 4 } };
+    kept.set("gymbro-workouts-pending:ann", JSON.stringify([inPlan]));
+    useWorkoutAccount("ann");
+    server.answers = { push: broken };
+    await sendPendingWorkouts();
+    expect(uncounted.value.map((each) => each.id)).toEqual(["push"]);
+
+    // Saved after all, with a change that waits.
+    workoutHistory.rows = [{ id: "push", date: "2026-12-29", planWorkoutId: "upper", status: "done" }] as typeof workoutHistory.rows;
+    expect(uncounted.value).toEqual([]);
+    expect(listed()).toEqual(["push"]);
+  });
+});
+
+describe("two tabs", () => {
+  const other = (items: unknown[]) => {
+    kept.set("gymbro-workouts-pending:ann", JSON.stringify(items));
+    tab.storage({ key: "gymbro-workouts-pending:ann" });
+  };
+
+  it("don't send what the other one deleted or changed", async () => {
+    server.answers = { push: broken, pull: broken };
+    await sendPendingWorkouts();
+    server.answers = {};
+    const changed = finished("pull");
+    changed.exercises[0].sets[0].reps = 12;
+    other([changed]);
+    await sendWaitingNow();
+    expect(server.saved.has("push")).toBe(false);
+    expect(reps("pull")).toEqual([12]);
+  });
+
+  it("show what the other one sent", async () => {
+    server.answers = { push: broken, pull: broken };
+    await sendPendingWorkouts();
+    server.saved.set("push", { date: "2026-12-29", planWorkoutId: null });
+    other([finished("pull")]);
+    await minutes(0);
+    expect(listed()).toEqual(["pull", "push"]);
+  });
+
+  it("keep listing one this one has just sent", async () => {
+    holdHistory();
+    await sendPendingWorkouts();
+    other([]);
+    expect(listed()).toEqual(["pull", "push"]);
   });
 });

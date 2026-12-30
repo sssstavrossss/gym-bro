@@ -46,8 +46,8 @@ describe("startText", () => {
 });
 
 describe("lastWorkout", () => {
-  const row = (name: string | null, status: string, exercises: string[], id = `w-${name}`) => ({ id, name, status, exercises });
-  const draft = (name: string | null, ids: string[], skipped?: boolean) => ({ name, exercises: ids.map((exerciseId) => ({ exerciseId, sets: [{ type: "working" }] })), skipped });
+  const row = (name: string | null, status: string, exercises: string[], date = "2026-12-28") => ({ id: `w-${name}`, name, date, status, exercises });
+  const draft = (name: string | null, ids: string[], date = "2026-12-28", skipped?: boolean) => ({ name, date, exercises: ids.map((exerciseId) => ({ exerciseId, sets: [{ type: "working" }] })), skipped });
 
   it("takes the newest done workout by its id and exercises, skipping skips and empty ones", () => {
     expect(lastWorkout([], [row("Upper A", "skipped", []), row(null, "done", []), row("Lower B", "done", ["barbell-squat", "plank", "plank"]), row("Upper B", "done", ["pullups"])]))
@@ -55,9 +55,16 @@ describe("lastWorkout", () => {
     expect(lastWorkout([], [])).toBeNull();
   });
 
-  it("prefers a finished workout still waiting to send, the newest one, whole", () => {
-    const pending = [draft("Old", ["plank"]), draft(null, ["run", "run", "plank"]), draft("Skip", [], true)];
+  it("takes one still waiting to send whole, the last one of the latest day", () => {
+    const pending = [draft("Old", ["plank"]), draft(null, ["run", "run", "plank"]), draft("Skip", [], "2026-12-29", true)];
     expect(lastWorkout(pending, [row("Lower B", "done", ["barbell-squat"])])).toEqual({ name: null, exercises: pending[1].exercises });
+    expect(lastWorkout([draft("New", ["run"]), draft("Logged later", ["plank"], "2026-12-20")], [])).toMatchObject({ name: "New" });
+  });
+
+  it("isn't one that waits from before a saved one", () => {
+    const refused = draft("Refused", ["plank"], "2026-12-20");
+    expect(lastWorkout([refused], [row("Lower B", "done", ["barbell-squat"])])).toMatchObject({ name: "Lower B" });
+    expect(lastWorkout([refused], [row("Lower B", "skipped", [])])).toMatchObject({ name: "Refused" });
   });
 
   it("names an unnamed workout for the button", () => {

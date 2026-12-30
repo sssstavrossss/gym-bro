@@ -6,7 +6,7 @@ import type { RepeatSource } from "../lib/train";
 import type { MenuSection } from "../components/PopMenu.vue";
 import { plan, planOfWorkout } from "./plan";
 import { planNext } from "./sideBySide";
-import { copyDay, copyPlanDay, loadHistory, workout, workoutHistory, type Copied } from "./workout";
+import { copyDay, copyPlanDay, doneWorkouts, loadHistory, workout, workoutHistory, type Copied } from "./workout";
 import { toast, toastError } from "../ui";
 
 // Copy a day (README, *Logging a workout*): the days a live workout can be copied from, for the card in an empty
@@ -24,12 +24,7 @@ const sources = computed(() => {
 });
 
 /** The days done, newest first, one per name. */
-export const doneCopyDays = computed(() => doneDays([
-  ...[...workout.pending].reverse().map((draft) => ({
-    id: draft.id, name: draft.name, date: draft.date, status: draft.skipped ? "skipped" : "done", exercises: draft.exercises.map((each) => each.exerciseId),
-  })),
-  ...workoutHistory.rows,
-], shortDay));
+export const doneCopyDays = computed(() => doneDays(doneWorkouts.value, shortDay));
 
 const nextOf = (each: Plan) => planNext(each, workout.pending.flatMap((draft) => (draft.plan ? [draft.plan] : [])));
 /** Each plan's days, its next one first (one plan per kind, Gym first). */

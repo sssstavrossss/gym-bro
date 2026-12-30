@@ -52,7 +52,11 @@ async function setup(page: Page, status: number, says = "Something went wrong.")
       const { status, error } = JSON.parse(localStorage.getItem("e2e-answer") ?? "{}") as { status: number; error: string };
       const url = String(input instanceof Request ? input.url : input);
       if (status === 200 || init?.method !== "PUT" || !url.includes("/api/workouts/")) return real(input, init);
-      return Promise.resolve(new Response(JSON.stringify({ error }), { status, headers: { "Content-Type": "application/json" } }));
+      const answer = new Response(JSON.stringify({ error }), { status, headers: { "Content-Type": "application/json" } });
+      return new Promise((resolve) => setTimeout(() => {
+        resolve(answer);
+        setTimeout(() => window.dispatchEvent(new Event("e2e-answered")), 50);
+      }, 50));
     };
   }, [oid, JSON.stringify([draft]), JSON.stringify({ status, error: says })] as const);
   await page.clock.install();
@@ -68,6 +72,21 @@ async function setup(page: Page, status: number, says = "Something went wrong.")
       return response.ok() ? ((await response.json()) as { sets: { reps: number }[] }) : null;
     },
   };
+}
+
+/** Follows where these are and how tall, at every change of the page: `places()` gives all it was, one when nothing moved. */
+async function follow(page: Page, selectors: string[]) {
+  await page.evaluate((followed) => {
+    const seen = new Set<string>();
+    const look = () => seen.add(followed.map((selector) => {
+      const box = document.querySelector(selector)?.getBoundingClientRect();
+      return box ? `${selector} at ${Math.round(box.y)}, ${Math.round(box.height)} tall` : `no ${selector}`;
+    }).join("; "));
+    look();
+    new MutationObserver(look).observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true });
+    Object.assign(window, { places: () => [...seen] });
+  }, selectors);
+  return () => page.evaluate(() => (window as unknown as { places: () => string[] }).places());
 }
 
 const TIME = String.raw`\d{1,2}:\d{2}`;
@@ -92,11 +111,15 @@ test("a workout the server fails on opens, is changed on the phone, and goes by 
   await expect(row).toBeVisible();
   expect(await onAccount()).toBeNull();
 
+  // The row stays until History has the workout, and nothing on Train moves.
+  await expect(page.getByText("Saved on this phone. Couldn't send it yet")).toBeHidden();
+  const places = await follow(page, ["[data-history-list]", "[data-history-list] li"]);
   await works();
   await page.clock.runFor("01:01");
   await expect(saved).toBeVisible();
   await expect(row).toHaveCount(0);
-  await expect(status).toHaveCount(0);
+  await expect(status).toHaveText("Nothing is waiting to send.Your workouts are all on your account.");
+  expect(await places()).toHaveLength(1);
   expect((await onAccount())?.sets.map((set) => set.reps)).toEqual([8, 10]);
 });
 
@@ -129,6 +152,14 @@ test("a workout the server refuses stays, says why, and can be deleted, with Und
   await expect(done.locator("[data-wait-note]")).toHaveText("Only on this phone. Couldn't send: a set has a number outside what the app accepts. Edit lets you fix it or delete it.");
   await expect(done.locator("[data-send-now]")).toHaveCount(0);
 
+  // How it felt goes to the server with the workout, which refuses it again: the note stays as it was meanwhile.
+  const places = await follow(page, ["[data-wait-note]", "[data-done-exercise]"]);
+  const asked = page.evaluate(() => new Promise((resolve) => window.addEventListener("e2e-answered", resolve, { once: true })).then(() => true));
+  await done.getByRole("radio", { name: "Hard" }).click();
+  expect(await asked).toBe(true);
+  await expect(done.getByRole("radio", { name: "Hard" })).toBeChecked();
+  expect(await places()).toHaveLength(1);
+
   const editor = page.getByRole("dialog", { name: "Edit workout" });
   await done.locator("[data-done-edit]").click();
   await editor.locator("[data-past-save]").click();
@@ -146,4 +177,14 @@ test("a workout the server refuses stays, says why, and can be deleted, with Und
   await page.reload();
   await expect(page.getByText("Workouts you finish show here.")).toBeVisible();
   await expect(row).toHaveCount(0);
+});
+
+test("a waiting workout whose time came while the phone slept goes when the app is back in front", async ({ page }) => {
+  const { saved, status, works } = await setup(page, 500);
+  await expect(status).toContainText("Couldn't send it at");
+  await works();
+  // Asleep, the clock goes on and no timer runs.
+  await page.clock.setSystemTime(Date.now() + 2 * 60_000);
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await expect(saved).toBeVisible();
 });

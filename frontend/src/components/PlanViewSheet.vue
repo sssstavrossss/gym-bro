@@ -23,7 +23,7 @@ import { deletePast, loadPlanHistory, mainPlanId, pastPlans, plan, PLAN_OFFLINE,
 import { acrossWith, againFirst, planNext } from "../state/sideBySide";
 import { deviceTimeZone } from "../state/profile";
 import { copyAndSay, reopenShare, sendAndSay, sharePlan, stopShare } from "../state/share";
-import { workout } from "../state/workout";
+import { uncounted, workout } from "../state/workout";
 import { LINK_STOPPED, shareLink, type TextPlan } from "../lib/share";
 import { closeSheet, openBlockReview, openPastPlans, openPlan, openPlanScratch, openPlanView, openPlanWorkout, toast, toastError, ui } from "../ui";
 
@@ -206,7 +206,7 @@ function editPlan() {
 }
 
 // A written Cardio plan's weeks (docs/training.md → The plan library → Weeks): week by week, where it is, and Repeat.
-const weeks = computed(() => (active.value && !pastId.value ? weeksNow(active.value, workout.pending) : null));
+const weeks = computed(() => (active.value && !pastId.value ? weeksNow(active.value, uncounted.value) : null));
 const weeksBike = computed(() => workouts.value.some((item) => item.weeks?.length && isBike(item.name)));
 const weekList = computed(() => (weeks.value ? weekRows(workouts.value, weeksBike.value) : []));
 const weeksNote = computed(() => {
