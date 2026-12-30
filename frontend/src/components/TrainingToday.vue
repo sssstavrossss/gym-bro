@@ -8,6 +8,7 @@ import { dayLabel, doneThisWeek, emptyScratch, kindOfPlan, placeLine, planBadgeK
 import { legsNext } from "../lib/sideBySide";
 import { KIND_ICONS } from "../lib/trainingDays";
 import { ownIds } from "../lib/turns";
+import { waitingLine } from "../lib/waitingWorkouts";
 import { workoutStatus } from "../lib/workout";
 import { effortName, logsSession, sessionLine, sessionMinutes } from "../lib/workoutLog";
 import { life, loadLife } from "../state/life";
@@ -76,7 +77,7 @@ const plans = computed<PlanToday[]>(() => {
 
 function doneOf(ids: ReadonlySet<string>): PlanToday["done"] {
   const waiting = workout.pending.find((draft) => draft.plan && ids.has(draft.plan.workoutId) && draft.date === today.value);
-  if (waiting) return { name: waiting.name ?? "Workout", skipped: false, line: "Waiting to send" };
+  if (waiting) return { name: waiting.name ?? "Workout", skipped: false, line: waitingLine(workout.tries[waiting.id]) };
   const row = workoutHistory.rows.find((item) => item.planWorkoutId != null && ids.has(item.planWorkoutId) && item.date === today.value);
   if (!row) return null;
   const minutes = row.startedAt && row.endedAt ? Math.round((Date.parse(row.endedAt) - Date.parse(row.startedAt)) / 60_000) : null;

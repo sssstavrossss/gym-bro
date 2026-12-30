@@ -17,6 +17,7 @@ const server = vi.hoisted(() => ({
   holdHistory: [] as Promise<void>[],
   /** The history: what it has saved. */
   rows: () => [] as unknown[],
+  noHistory: false,
 }));
 vi.mock("../src/api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/api")>()),
@@ -38,6 +39,7 @@ vi.mock("../src/api", async (importOriginal) => ({
   listWorkouts: async () => {
     const rows = server.rows();
     await server.holdHistory.shift();
+    if (server.noHistory) throw new Error("No history now.");
     return rows;
   },
 }));
@@ -93,7 +95,7 @@ const listed = () => doneWorkouts.value.map((each) => each.id);
 
 beforeEach(() => {
   vi.useFakeTimers({ now: new Date("2026-12-30T12:00:00Z") });
-  Object.assign(server, { answers: {}, asked: [], saved: new Map(), hold: null, holdDelete: null, holdHistory: [] });
+  Object.assign(server, { answers: {}, asked: [], saved: new Map(), hold: null, holdDelete: null, holdHistory: [], noHistory: false });
   connection.offline = false;
   workout.past = null;
   workoutHistory.rows = [];
@@ -327,6 +329,74 @@ describe("a waiting workout, opened from the phone", () => {
     expect(waiting()).toEqual(["pull"]);
   });
 
+  /** A saved workout changed with no server, from its own page. */
+  async function changedOffline(before: object, change: Parameters<typeof changeDone>[1]) {
+    connection.offline = true;
+    server.answers = { legs: new ServerUnreachable() };
+    expect(await changeDone({ ...finished("legs"), ...before } as Parameters<typeof changeDone>[0], change)).toBeNull();
+    expect(waiting()).toContain("legs");
+  }
+  /** The app starts again on a new day, with no history kept. */
+  function startAgain() {
+    workoutHistory.rows = [];
+    useWorkoutAccount("ann");
+  }
+
+  it("saved before its change waited, is deleted only when the server deleted it after a restart too", async () => {
+    await changedOffline({}, { effort: 5 });
+    startAgain();
+    await openPast("legs");
+    workout.past!.draft.exercises[0].sets[0].reps = 8;
+    expect(await savePast()).toBeNull();
+    await openPast("legs");
+    expect(await deletePast()).toBe(PAST_OFFLINE);
+    expect(waiting()).toContain("legs");
+  });
+
+  it.each([false, true])("changed while the server took it, is deleted only when the server deleted it after a restart too (edited again: %s)", async (again) => {
+    server.noHistory = true;
+    const release = holdAnswers();
+    const sent = sendPendingWorkouts();
+    await minutes(0);
+    await openPast("push");
+    await changeDone(workout.past!.draft, { effort: 5 });
+    release();
+    const releaseChanged = holdAnswers();
+    await minutes(0);
+    expect(server.saved.has("push")).toBe(true);
+    server.answers = { push: new ServerUnreachable() };
+    releaseChanged();
+    await sent;
+    connection.offline = true;
+    if (again) await savePast();
+    startAgain();
+    await openPast("push");
+    expect(await deletePast()).toBe(PAST_OFFLINE);
+    expect(waiting()).toContain("push");
+  });
+
+  it("back with Undo after the account's was deleted, is the phone's again", async () => {
+    await changedOffline({}, { effort: 5 });
+    server.answers = {};
+    await openPast("legs");
+    const deleted = await deletePast();
+    if (typeof deleted === "string") throw new Error(deleted);
+    server.answers = { legs: new ServerUnreachable() };
+    await restorePast(deleted);
+    await openPast("legs");
+    expect(await deletePast()).toMatchObject({ waiting: true });
+    expect(waiting()).not.toContain("legs");
+  });
+
+  it.each([
+    ["how it felt", { plan: { workoutId: "upper", position: 4 } }, { effort: 5 as const }, []],
+    ["its plan", {}, { plan: { workoutId: "upper", position: 4 } }, ["legs"]],
+  ])("counts for its plan's week once, with no history and a change to %s waiting", async (_what, before, change, counted) => {
+    await changedOffline(before, change);
+    startAgain();
+    expect(uncounted.value.filter((each) => each.plan).map((each) => each.id)).toEqual(counted);
+  });
+
   it("goes on waiting as it did when it couldn't be deleted, and is sent at its time", async () => {
     await savedBefore("push");
     server.answers = { push: broken };
@@ -418,6 +488,20 @@ describe("a workout the server has just taken", () => {
     expect(server.asked).toEqual(["push", "pull"]);
   });
 
+  it("is looked for in the history again when the server is back, when that couldn't be loaded", async () => {
+    server.noHistory = true;
+    await sendPendingWorkouts();
+    await minutes(0);
+    expect(workout.pending).toHaveLength(2);
+
+    server.noHistory = false;
+    await sendWaitingNow();
+    await minutes(0);
+    expect(workout.pending).toEqual([]);
+    expect(server.asked).toEqual(["push", "pull"]);
+    expect(listed().sort()).toEqual(["pull", "push"]);
+  });
+
   it("isn't gone when the history that comes was asked for before it was sent", async () => {
     const [older] = [holdHistory(), holdHistory()];
     const first = loadHistory();
@@ -470,6 +554,19 @@ describe("two tabs", () => {
     await sendWaitingNow();
     expect(server.saved.has("push")).toBe(false);
     expect(reps("pull")).toEqual([12]);
+  });
+
+  it("send one refused here that the other one changed, and leave alone one it didn't", async () => {
+    server.answers = { push: tooMany, pull: tooMany };
+    await sendPendingWorkouts();
+    server.answers = {};
+    const changed = finished("pull");
+    changed.exercises[0].sets[0].reps = 12;
+    other([finished("push"), changed]);
+    await sendPendingWorkouts();
+    expect(reps("pull")).toEqual([12]);
+    expect(waiting()).toEqual(["push"]);
+    expect(workout.tries.push).toMatchObject({ kind: "refused" });
   });
 
   it("show what the other one sent", async () => {

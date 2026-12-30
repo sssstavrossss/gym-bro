@@ -40,6 +40,11 @@ function whenOne(tried: Going, offline: boolean): string {
   return tried ? `Couldn't send it at ${clockTime(tried.at)}, tries again at ${clockTime(tried.next)}.` : "It goes in a moment.";
 }
 
+/** Where a saved workout's line has its time and sets. */
+export function waitingLine(tried: SendTry | undefined): string {
+  return { failed: "Waiting to send", refused: "Couldn't send", sent: "Sent" }[tried?.kind ?? "failed"];
+}
+
 type Going = Extract<SendTry, { kind: "failed" }> | undefined;
 
 /** Train's two lines over History, for the last try of each still to send: how many wait, and when they go. With none left, they say so in the same room. */

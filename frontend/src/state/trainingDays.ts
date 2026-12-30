@@ -28,5 +28,5 @@ export function trainingDays(today: string): Record<string, DayWorkout[]> {
     coming.push(...comingDays(current, today, current.weekdays.length * WEEKS_AHEAD).map((day) => ({ ...day, planId: current.id })));
   }
   coming.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
-  return trainingByDay(workoutHistory.rows, workout.pending, coming, kinds, owners);
+  return trainingByDay(workoutHistory.rows, workout.pending.map((draft) => ({ ...draft, tried: workout.tries[draft.id] })), coming, kinds, owners);
 }

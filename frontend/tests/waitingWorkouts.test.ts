@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { failedTry, isDue, keptToast, waitingLines, waitingNote, type SendTry } from "../src/lib/waitingWorkouts";
+import { failedTry, isDue, keptToast, waitingLine, waitingLines, waitingNote, type SendTry } from "../src/lib/waitingWorkouts";
 
 const minutes = (count: number) => count * 60_000;
 const at = (hour: number, minute: number) => new Date(2026, 11, 30, hour, minute).getTime();
@@ -48,6 +48,17 @@ describe("what a waiting workout says", () => {
   it("after an edit that is still on the phone", () => {
     expect(keptToast(true)).toBe("Saved on this phone. It goes when you're back online");
     expect(keptToast(false)).toBe("Saved on this phone. Couldn't send it yet");
+  });
+});
+
+describe("a waiting workout's line where a saved one has its time and sets", () => {
+  it.each<[string, SendTry | undefined]>([
+    ["Waiting to send", undefined],
+    ["Waiting to send", { kind: "failed", count: 1, at: 0, next: 1 }],
+    ["Couldn't send", { kind: "refused", reason: "A set has too many reps." }],
+    ["Sent", { kind: "sent" }],
+  ])("is %s", (line, tried) => {
+    expect(waitingLine(tried)).toBe(line);
   });
 });
 
