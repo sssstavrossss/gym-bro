@@ -503,6 +503,33 @@ public sealed class AiSignInTests(ApiFactory factory)
     }
 
     [Fact]
+    public async Task What_makes_the_next_token_is_forgotten_once_it_cant_be_asked_for_again()
+    {
+        using var person = await SignIn("sign-in-forgets");
+        var (_, oldest) = await Connect(person, new Link(), "food");
+        var (_, older) = await Tokens(await Renew(oldest));
+        async Task<bool> Kept(string token)
+        {
+            var kept = false;
+            await Store(async db => kept = await db.AiTokens.AnyAsync(row => row.Hash == AiKeys.Hash(token) && row.NextSalt != null));
+            return kept;
+        }
+
+        factory.Clock.UtcNow = Now.AddSeconds(AiLimits.RefreshAgainSeconds);
+        var (_, latest) = await Tokens(await Renew(older));
+        Assert.True(await Kept(oldest));
+
+        factory.Clock.UtcNow = Now.AddSeconds(AiLimits.RefreshAgainSeconds + 1);
+        await Tokens(await Renew(latest));
+        Assert.False(await Kept(oldest));
+        Assert.True(await Kept(older));
+
+        // An old token still gives itself away.
+        await Refused("invalid_grant", await Renew(oldest));
+        Assert.Empty(await Listed(person));
+    }
+
+    [Fact]
     public async Task Renewing_at_once_gives_everyone_the_same_next_token()
     {
         using var person = await SignIn("sign-in-renew-at-once");
