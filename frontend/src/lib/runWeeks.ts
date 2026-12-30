@@ -3,7 +3,7 @@
 // the plan has days, so skipped or missed ones wait. This words it: "6 × (3 min run, 1½ min walk) · ~32 min",
 // "Run 3 · walk 1½ · run 5 min", "Week 3 of 9 · 2nd of 3".
 import { NUMBERS } from "./trainingNumbers";
-import { ownIds, type PlanTurns } from "./turns";
+import { ownIds, type PlanPlace, type PlanTurns } from "./turns";
 
 /** One piece of a mixed run: minutes running, then walking (none after the last). */
 export interface RunPart {
@@ -231,14 +231,23 @@ export function withPending(weeks: RunWeeks, done: number): RunWeeks {
   return { ...weeks, week, done: count, again, finished: finished || weeks.finished, hard: null };
 }
 
-/** A plan's weeks now: the server's, with its workouts done on the phone and not sent yet counted in. */
+/** A workout done on the phone. `counted`: the account has counted it for its plan, though maybe after this plan was loaded. */
+export interface PendingDone {
+  plan?: PlanPlace | null;
+  skipped?: boolean;
+  counted?: boolean;
+}
+
+/** A plan's weeks now: the server's, with its workouts done on the phone counted in, but the ones it had when it was loaded. */
 export function weeksNow(
-  plan: { weeks?: RunWeeks | null; workouts: readonly { id: string }[]; turns?: Pick<PlanTurns, "order"> },
-  pending: readonly { plan?: { workoutId: string } | null; skipped?: boolean }[],
+  plan: { weeks?: RunWeeks | null; workouts: readonly { id: string }[]; turns?: Pick<PlanTurns, "order">; lastPosition: number | null },
+  pending: readonly PendingDone[],
 ): RunWeeks | null {
   if (!plan.weeks) return null;
   const ids = ownIds(plan);
-  return withPending(plan.weeks, pending.filter((draft) => draft.plan && ids.has(draft.plan.workoutId) && !draft.skipped).length);
+  const has = (place: PlanPlace) => place.position <= (plan.lastPosition ?? -1);
+  return withPending(plan.weeks, pending.filter((draft) =>
+    draft.plan && ids.has(draft.plan.workoutId) && !draft.skipped && !(draft.counted && has(draft.plan))).length);
 }
 
 /** A workout's weeks, as a library plan's page or the plan sheet lists them. */

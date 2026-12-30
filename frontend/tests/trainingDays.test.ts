@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cardTitle, fourWeekTotals, kcalLine, kindOf, savedLine, trainingByDay, trainingSaid, type SavedWorkout } from "../src/lib/trainingDays";
+import { cardTitle, fourWeekTotals, kcalLine, kindOf, savedLine, trainingByDay, trainingSaid, type SavedWorkout, type WaitingWorkout } from "../src/lib/trainingDays";
 
 const row = (over: Partial<SavedWorkout>): SavedWorkout => ({
   id: "w1", date: "2026-11-23", kind: "strength", name: "Upper A", status: "done",
@@ -76,6 +76,17 @@ describe("trainingByDay", () => {
     expect(days["2026-11-27"][0]).toEqual({ state: "planned", kind: "strength", name: "Upper A", line: "Planned · about 55 min" });
     expect(days["2026-11-29"][0].kind).toBe("hybrid");
     expect(days["2026-11-24"]).toBeUndefined();
+  });
+
+  it.each<[string, Partial<WaitingWorkout>]>([
+    ["Waiting to send", {}],
+    ["Waiting to send", { tried: { kind: "failed", count: 1, at: 0, next: 1 } }],
+    ["Couldn't send", { tried: { kind: "refused", reason: "A set has too many reps." } }],
+    ["Sent", { tried: { kind: "sent", history: 1, plans: 1 } }],
+    ["Skipped", { skipped: true }],
+  ])("says %s for a waiting one", (line, waiting) => {
+    const days = trainingByDay([], [{ id: "d1", date: "2026-11-25", name: "Stations A", ...waiting }], [], {});
+    expect(days["2026-11-25"][0].line).toBe(line);
   });
 
   it("drops a waiting copy once it's saved, and a planned day that already has a workout", () => {

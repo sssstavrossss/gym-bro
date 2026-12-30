@@ -12,8 +12,11 @@ test.beforeEach(async ({ page }) => {
   await page.route("**/*.webp", (route) => route.fulfill({ contentType: "image/webp", body: tinyWebp }));
 });
 
-/** An account with a workout from yesterday waiting on the phone, bench 80 × 8 twice, and the server saying `status` to every workout sent. */
-async function setup(page: Page, status: number, says = "Something went wrong.") {
+/**
+ * An account with a workout waiting on the phone, and the server saying `status` to every workout sent: from yesterday,
+ * bench 80 × 8 twice, or with `run` today's first run of the Start running plan.
+ */
+async function setup(page: Page, status: number, says = "Something went wrong.", run = false) {
   const oid = `e2e-waiting-${Date.now()}-${test.info().project.name}`;
   const headers = { "X-Test-Oid": oid, "X-Test-Name": "Test User", "Content-Type": "application/json" };
   await page.goto("/");
@@ -35,10 +38,21 @@ async function setup(page: Page, status: number, says = "Something went wrong.")
 
   const id = crypto.randomUUID();
   const set = (minute: number) => ({ type: "working", kg: 80, reps: 8, rir: 2, seconds: null, metres: null, doneAt: `${yesterday}T17:${minute}:00.000Z` });
-  const draft = {
+  const draft = run ? await firstRun() : {
     id, date: yesterday, startedAt: `${yesterday}T17:00:00.000Z`, endedAt: `${yesterday}T17:40:00.000Z`, name: null, restEndsAt: null, restFor: 0,
     exercises: [{ key: "w1", exerciseId: bench, sets: [set(10), set(20)] }],
   };
+  async function firstRun() {
+    const training = { minutes: 45, experience: "new", equipment: ["bodyweight"], goEasy: [], warmUp: false, coolDown: false, priorities: [] };
+    expect((await page.request.put("/api/profile/settings", { headers, data: { training } })).ok()).toBeTruthy();
+    const plan = await page.request.post("/api/plans/library/start-running", { headers, data: { weekdays: [0, 2, 4] } });
+    expect(plan.ok(), await plan.text()).toBeTruthy();
+    const { workouts } = (await plan.json()) as { workouts: { id: string; name: string }[] };
+    return {
+      id, date: today, startedAt: new Date(Date.now() - 30 * 60_000).toISOString(), endedAt: new Date().toISOString(), name: workouts[0].name, kind: "cardio",
+      restEndsAt: null, restFor: 0, exercises: [], plan: { workoutId: workouts[0].id, position: 0 },
+    };
+  }
   // The server's answer is given in the page: WebKit asks `page.route` nothing about a tab's second load.
   await page.addInitScript(([account, workouts, answer]) => {
     sessionStorage.setItem("gymbro-e2e", "1");
@@ -49,8 +63,9 @@ async function setup(page: Page, status: number, says = "Something went wrong.")
     }
     const real = window.fetch.bind(window);
     window.fetch = (input, init) => {
-      const { status, error } = JSON.parse(localStorage.getItem("e2e-answer") ?? "{}") as { status: number; error: string };
+      const { status, error, dropped } = JSON.parse(localStorage.getItem("e2e-answer") ?? "{}") as { status: number; error: string; dropped?: boolean };
       const url = String(input instanceof Request ? input.url : input);
+      if (dropped && url.includes("/api/") && init?.method !== "PUT") return Promise.reject(new TypeError("Failed to fetch"));
       if (status === 200 || init?.method !== "PUT" || !url.includes("/api/workouts/")) return real(input, init);
       const answer = new Response(JSON.stringify({ error }), { status, headers: { "Content-Type": "application/json" } });
       return new Promise((resolve) => setTimeout(() => {
@@ -65,8 +80,8 @@ async function setup(page: Page, status: number, says = "Something went wrong.")
     row: page.locator(`[data-waiting-row="${id}"]`),
     saved: page.locator(`[data-workout-row="${id}"]`),
     status: page.locator("[data-waiting-status]"),
-    /** From now on it saves workouts. */
-    works: () => page.evaluate(() => localStorage.setItem("e2e-answer", JSON.stringify({ status: 200 }))),
+    /** From now on it saves workouts, and with `dropped` it answers nothing else. */
+    works: (dropped = false) => page.evaluate((answer) => localStorage.setItem("e2e-answer", answer), JSON.stringify({ status: 200, dropped })),
     onAccount: async () => {
       const response = await page.request.get(`/api/workouts/${id}`, { headers });
       return response.ok() ? ((await response.json()) as { sets: { reps: number }[] }) : null;
@@ -187,4 +202,35 @@ test("a waiting workout whose time came while the phone slept goes when the app 
   await page.clock.setSystemTime(Date.now() + 2 * 60_000);
   await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
   await expect(saved).toBeVisible();
+});
+
+test("a waiting run says how it stands on Home, and counts once in its plan's week when the connection drops after it's sent", async ({ page }) => {
+  const { saved, works, onAccount } = await setup(page, 500, undefined, true);
+  const place = page.locator('[data-up-next-plan="Start running"] [data-next-place]');
+  const today = page.locator('[data-today-plan="Start running"]');
+  const tab = (name: string) => page.getByRole("navigation").getByRole("link", { name, exact: true }).click();
+  await expect(place).toHaveText("Week 1 of 9 · 2nd of 3");
+  await tab("Today");
+  await expect(today).toContainText("Run / walk · done");
+  await expect(today).toContainText("Waiting to send");
+
+  await works(true);
+  await page.clock.runFor("01:01");
+  await expect(today).toContainText("Sent");
+  expect(await onAccount()).not.toBeNull();
+  await tab("Train");
+  await expect(place).toHaveText("Week 1 of 9 · 2nd of 3");
+
+  await works();
+  await page.clock.runFor("00:31");
+  await expect(saved).toBeVisible();
+  await expect(place).toHaveText("Week 1 of 9 · 2nd of 3");
+  await tab("Today");
+  await expect(today).toContainText("30 min");
+});
+
+test("a waiting run the server refuses says so on Home", async ({ page }) => {
+  await setup(page, 400, "A set has a number outside what the app accepts.", true);
+  await page.goto("/");
+  await expect(page.locator('[data-today-plan="Start running"]')).toContainText("Couldn't send");
 });
