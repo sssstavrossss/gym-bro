@@ -15,15 +15,17 @@ public interface IAiClientReader
 /// Reads it from the public internet only (<see cref="PublicAddress"/>): the address comes from whoever made the
 /// link, so it must never make the server look inside a private network. No redirects, 5 seconds, 64 KB.
 /// </summary>
-public sealed class PublicClientReader(ILogger<PublicClientReader> logger) : IAiClientReader
+public sealed class PublicClientReader(
+    ILogger<PublicClientReader> logger,
+    Func<SocketsHttpConnectionContext, CancellationToken, ValueTask<Stream>>? connect = null) : IAiClientReader
 {
-    private static readonly HttpClient Client = CreateClient();
+    private readonly HttpClient client = CreateClient(connect ?? PublicAddress.ConnectAsync);
 
     public async Task<string?> ReadAsync(Uri address, CancellationToken cancellationToken)
     {
         try
         {
-            using var response = await Client.GetAsync(address, cancellationToken);
+            using var response = await client.GetAsync(address, cancellationToken);
             return response.StatusCode == HttpStatusCode.OK && IsJson(response.Content.Headers.ContentType?.MediaType)
                 ? await response.Content.ReadAsStringAsync(cancellationToken)
                 : null;
@@ -39,7 +41,7 @@ public sealed class PublicClientReader(ILogger<PublicClientReader> logger) : IAi
     private static bool IsJson(string? mediaType) =>
         mediaType is "application/json" || (mediaType?.StartsWith("application/", StringComparison.Ordinal) == true && mediaType.EndsWith("+json", StringComparison.Ordinal));
 
-    private static HttpClient CreateClient()
+    private static HttpClient CreateClient(Func<SocketsHttpConnectionContext, CancellationToken, ValueTask<Stream>> connect)
     {
         var client = new HttpClient(new SocketsHttpHandler
         {
@@ -48,7 +50,7 @@ public sealed class PublicClientReader(ILogger<PublicClientReader> logger) : IAi
             UseCookies = false,
             PooledConnectionLifetime = TimeSpan.FromMinutes(2),
             MaxResponseHeadersLength = 64,
-            ConnectCallback = PublicAddress.ConnectAsync,
+            ConnectCallback = connect,
         })
         {
             Timeout = TimeSpan.FromSeconds(5),

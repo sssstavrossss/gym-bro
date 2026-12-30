@@ -119,7 +119,7 @@ public sealed class AiSignInOptions
     public bool On => !string.IsNullOrWhiteSpace(PublicUrl);
 
     /// <summary>Who hands out the tokens, exactly as every document and answer names it.</summary>
-    public string Issuer => PublicUrl.Trim().TrimEnd('/');
+    public string Issuer => new Uri(PublicUrl.Trim()).GetLeftPart(UriPartial.Authority);
 
     /// <summary>What the tokens open, which is also the address a person pastes into an AI.</summary>
     public string Resource => Issuer + Ai.AiServer.Path;

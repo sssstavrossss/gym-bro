@@ -15,4 +15,7 @@ public sealed class AiToken
 
     /// <summary>When a refresh token was swapped for a new one. Kept, so using it again later is noticed.</summary>
     public DateTimeOffset? ReplacedAt { get; set; }
+
+    /// <summary>With the token itself, makes the one it was swapped for (<see cref="Ai.AiKeys.Next"/>), so asking again gives the same one.</summary>
+    public byte[]? NextSalt { get; set; }
 }

@@ -210,15 +210,17 @@ public sealed class AiSignIn(
             return (null, new AiTokenError("invalid_grant", AiConnections.TooMany));
         }
 
-        var tokens = NewTokens(connection.Id, now);
+        var tokens = new AiTokens(AiKeys.New(), AiKeys.New(AiKeys.RefreshPrefix));
+        db.AiTokens.AddRange(Access(tokens.Access, connection.Id, now), Refresh(tokens.Refresh, connection.Id, now));
         await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return (tokens, null);
     }
 
     /// <summary>
-    /// New tokens for a refresh token, which stops working. Using it again soon after is an answer that got lost;
-    /// later than that, two hold the same token, and the connection ends for both.
+    /// New tokens for a refresh token, which stops working. Using it again soon after is an answer that got lost, and
+    /// gives the same refresh token. Later than that, two hold the same token, and the connection ends for both. An
+    /// account that is off the list gets none.
     /// </summary>
     public async Task<(AiTokens? Tokens, AiTokenError? Error)> RefreshAsync(string? refresh, string? clientId, string? resource, CancellationToken cancellationToken)
     {
@@ -235,45 +237,53 @@ public sealed class AiSignIn(
         var now = clock.GetUtcNow();
         var hash = AiKeys.Hash(refresh!);
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
-        var id = await db.AiTokens
-            .Where(row => row.Hash == hash && row.ExpiresAt > now)
-            .Join(db.AiConnections.Where(row => row.ClientId == clientId), token => token.ConnectionId, connection => connection.Id, (_, connection) => (Guid?)connection.Id)
-            .FirstOrDefaultAsync(cancellationToken);
+        var owner = await (
+            from token in db.AiTokens
+            join connection in db.AiConnections on token.ConnectionId equals connection.Id
+            join user in db.Users on connection.UserId equals user.ObjectId
+            where token.Hash == hash && token.ExpiresAt > now && connection.ClientId == clientId
+            select new { connection.Id, user.ObjectId, user.Email }).FirstOrDefaultAsync(cancellationToken);
         // The connection is written first, so two renewals and a disconnect at once wait for each other here.
         var ends = now.AddDays(AiLimits.SignedInDays);
-        if (id is null || await db.AiConnections.Where(row => row.Id == id)
-            .ExecuteUpdateAsync(set => set.SetProperty(row => row.ExpiresAt, ends), cancellationToken) == 0)
+        if (owner is null
+            || !options.Value.Allows(owner.ObjectId, owner.Email)
+            || await db.AiConnections.Where(row => row.Id == owner.Id)
+                .ExecuteUpdateAsync(set => set.SetProperty(row => row.ExpiresAt, ends), cancellationToken) == 0)
         {
             return (null, InvalidGrant);
         }
 
-        var first = await db.AiTokens.Where(row => row.Hash == hash && row.ReplacedAt == null)
-            .ExecuteUpdateAsync(set => set.SetProperty(row => row.ReplacedAt, now), cancellationToken) > 0;
-        var again = now.AddSeconds(-AiLimits.RefreshAgainSeconds);
-        if (!first && await db.AiTokens.AnyAsync(row => row.Hash == hash && row.ReplacedAt < again, cancellationToken))
+        var used = await db.AiTokens.SingleAsync(row => row.Hash == hash, cancellationToken);
+        if (used.ReplacedAt < now.AddSeconds(-AiLimits.RefreshAgainSeconds))
         {
-            await db.AiConnections.Where(row => row.Id == id).ExecuteDeleteAsync(cancellationToken);
+            await db.AiConnections.Where(row => row.Id == owner.Id).ExecuteDeleteAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
             return (null, InvalidGrant);
         }
 
-        await db.AiTokens.Where(row => row.ConnectionId == id && row.ExpiresAt <= now).ExecuteDeleteAsync(cancellationToken);
-        var tokens = NewTokens(id.Value, now);
+        var first = used.NextSalt is null;
+        used.ReplacedAt ??= now;
+        used.NextSalt ??= AiKeys.NewSalt();
+        var tokens = new AiTokens(AiKeys.New(), AiKeys.Next(refresh!, used.NextSalt));
+        db.AiTokens.Add(Access(tokens.Access, owner.Id, now));
+        if (first)
+        {
+            db.AiTokens.Add(Refresh(tokens.Refresh, owner.Id, now));
+        }
+
         await db.SaveChangesAsync(cancellationToken);
+        await db.AiTokens.Where(row => row.ConnectionId == owner.Id && row.ExpiresAt <= now).ExecuteDeleteAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return (tokens, null);
     }
 
     private static AiTokenError WrongResource { get; } = new("invalid_target", "These tokens open Gym Bro's own address only.");
 
-    private AiTokens NewTokens(Guid connectionId, DateTimeOffset now)
-    {
-        var tokens = new AiTokens(AiKeys.New(), AiKeys.New(AiKeys.RefreshPrefix));
-        db.AiTokens.AddRange(
-            new AiToken { Hash = AiKeys.Hash(tokens.Access), ConnectionId = connectionId, ExpiresAt = now.AddMinutes(AiLimits.AccessMinutes) },
-            new AiToken { Hash = AiKeys.Hash(tokens.Refresh), ConnectionId = connectionId, ExpiresAt = now.AddDays(AiLimits.SignedInDays) });
-        return tokens;
-    }
+    private static AiToken Access(string secret, Guid connectionId, DateTimeOffset now) =>
+        new() { Hash = AiKeys.Hash(secret), ConnectionId = connectionId, ExpiresAt = now.AddMinutes(AiLimits.AccessMinutes) };
+
+    private static AiToken Refresh(string secret, Guid connectionId, DateTimeOffset now) =>
+        new() { Hash = AiKeys.Hash(secret), ConnectionId = connectionId, ExpiresAt = now.AddDays(AiLimits.SignedInDays) };
 
     /// <summary>The app names what it wants to open. An older one doesn't, and there is only one thing here.</summary>
     private bool IsOurs(string? resource) =>
