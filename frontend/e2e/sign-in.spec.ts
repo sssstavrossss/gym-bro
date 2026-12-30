@@ -1,3 +1,4 @@
+import { addressFor, askLink, CLAUDE } from "./askingApp";
 import { expect, test, type Page } from "./base";
 import { standInForEntra, type Person } from "./entra";
 
@@ -52,4 +53,42 @@ test("Sign in says when its page can't be opened, and works at the next tap", as
   entra.answer = ann;
   await button.click();
   await expect(page.getByRole("navigation").first()).toBeVisible();
+});
+
+test("Switch keeps you signed in unless you pick someone else, and says when it went wrong", async ({ page, browserName }) => {
+  test.skip(browserName === "webkit", "WebKit drops Secure cookies over http, and MSAL can't read its accounts on the next page without its own");
+  const entra = await standInForEntra(page);
+  const [ann, ben] = [someone("Ann"), someone("Ben")];
+  await setUp(page, ann);
+  await setUp(page, ben);
+  await page.goto("/");
+  entra.answer = ann;
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByRole("navigation").first()).toBeVisible();
+
+  await page.goto(askLink(CLAUDE, await addressFor(page.request, ann.oid)).path);
+  const account = page.locator("[data-account]");
+  const button = page.getByRole("button", { name: "Switch account" });
+  await expect(account).toHaveText("Ann");
+  /** To the picker and back, until the page that was left is gone and a new one has opened. */
+  const switchTo = async (answer: typeof entra.answer) => {
+    entra.answer = answer;
+    await account.evaluate((el) => el.setAttribute("data-left", ""));
+    await button.click();
+    await expect(page.locator("[data-left]")).toHaveCount(0);
+    await expect(account).toBeVisible();
+  };
+
+  await switchTo("access_denied");
+  await expect(account).toHaveText("Ann");
+  await expect(page.getByRole("alert")).toHaveCount(0);
+
+  await switchTo("server_error");
+  await expect(account).toHaveText("Ann");
+  await expect(page.getByRole("alert")).toHaveText("Couldn't switch account. Try again.");
+
+  await switchTo(ben);
+  await expect(account).toHaveText("Ben");
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  expect(entra.trips).toEqual([null, "select_account", "select_account", "select_account"]);
 });

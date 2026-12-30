@@ -1,10 +1,9 @@
-import { createHash, randomBytes } from "node:crypto";
-import { expect, settled, test, type APIRequestContext, type Page } from "./base";
+import { addressFor, askLink, CLAUDE } from "./askingApp";
+import { expect, settled, test, type Page } from "./base";
 
 // No service worker, so page.route can answer the app's own requests in WebKit too.
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, serviceWorkers: "block" });
 
-const CLAUDE = { client_id: "https://claude.ai/oauth/mcp-oauth-client-metadata", redirect_uri: "https://claude.ai/api/mcp/auth_callback" };
 const FITCHAT = { client_id: "https://fitchat.example/client.json", redirect_uri: "https://fitchat.example/back" };
 
 function headers(oid: string) {
@@ -37,20 +36,6 @@ async function enter(page: Page, oid: string, setUp = true) {
     // The clipboard isn't the same in every browser, so the page keeps what it was asked to copy.
     Object.defineProperty(navigator, "clipboard", { value: { writeText: async (text: string) => { (window as unknown as { copied: string }).copied = text; } } });
   }, oid);
-}
-
-async function addressFor(request: APIRequestContext, oid: string): Promise<string> {
-  return (await (await request.get("/api/ai/sign-in", { headers: headers(oid) })).json()).address;
-}
-
-/** The link an app sends the browser to, and what it keeps to swap the code with. */
-function askLink(app: typeof CLAUDE, resource: string) {
-  const verifier = randomBytes(32).toString("base64url");
-  const query = new URLSearchParams({
-    response_type: "code", ...app, state: "the-app-s-own", resource,
-    code_challenge: createHash("sha256").update(verifier).digest("base64url"), code_challenge_method: "S256",
-  });
-  return { verifier, path: `/connect?${query}` };
 }
 
 /** The other app's site, as an empty page. */

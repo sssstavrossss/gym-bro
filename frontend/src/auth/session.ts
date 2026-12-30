@@ -25,6 +25,8 @@ type BuiltClient = {
   /** Who this tab opened as. Another tab can switch account, and this one never sends that one's token. */
   account: AccountInfo | null;
   redirectError: unknown;
+  /** The account picker came back with an error nobody asked for, so the first account stayed. */
+  switchFailed: boolean;
 };
 
 let clientPromise: Promise<BuiltClient> | null = null;
@@ -56,15 +58,19 @@ async function createClient(config: PublicConfig, redirectUri: string): Promise<
   }
   // Coming back takes two page loads and the first one leaves without an answer, so the mark waits for the second.
   const switching = takeSwitching(sessionStorage);
+  let switchFailed = false;
   // No other account was picked, so whoever was signed in still is.
-  if (switching && app.getActiveAccount()) redirectError = null;
+  if (switching && redirectError !== null && app.getActiveAccount()) {
+    switchFailed = !isCancel(redirectError);
+    redirectError = null;
+  }
   if (redirectError !== null && isRedirectStop(redirectError)) blockSilentSignIn(sessionStorage);
   const account = result?.account ?? app.getActiveAccount() ?? app.getAllAccounts()[0] ?? null;
   if (account) {
     app.setActiveAccount(account);
     await forgetOthers(app, account);
   }
-  return { app, account, redirectError };
+  return { app, account, redirectError, switchFailed };
 }
 
 /** One account on a device at a time: any other one's tokens and kept answers go. What it still has to send stays. */
@@ -74,6 +80,11 @@ async function forgetOthers(app: PublicClientApplication, account: AccountInfo):
     await app.clearCache({ account: other });
     await forgetAnswers(other.localAccountId);
   }
+}
+
+/** Someone said no at Entra, rather than something going wrong there. */
+function isCancel(error: unknown): boolean {
+  return error instanceof AuthError && error.errorCode === "access_denied";
 }
 
 function isRedirectStop(error: unknown): boolean {
@@ -105,6 +116,11 @@ export async function currentAccount(config: PublicConfig): Promise<AccountInfo 
   return null;
 }
 
+/** Whether this page load comes back from a switch that went wrong. Cancelling one isn't that. */
+export async function switchFailed(config: PublicConfig): Promise<boolean> {
+  return (await clientFor(config, window.location.origin)).switchFailed;
+}
+
 /** `select_account` asks someone signed in who to go on as. The account they leave is signed out on this device. */
 export async function signIn(config: PublicConfig, prompt?: "select_account"): Promise<void> {
   clearExplicitLogout(localStorage);
@@ -112,7 +128,13 @@ export async function signIn(config: PublicConfig, prompt?: "select_account"): P
   const redirectUri = window.location.origin;
   const { app } = await clientFor(config, redirectUri);
   if (prompt) markSwitching(sessionStorage);
-  await app.loginRedirect({ scopes: msalSettings(config, redirectUri).scopes, prompt });
+  try {
+    await app.loginRedirect({ scopes: msalSettings(config, redirectUri).scopes, prompt });
+  } catch (error) {
+    // It never left, so the next trip to Entra isn't this switch coming back.
+    takeSwitching(sessionStorage);
+    throw error;
+  }
 }
 
 export async function signOut(config: PublicConfig): Promise<void> {
