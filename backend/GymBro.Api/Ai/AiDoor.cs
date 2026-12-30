@@ -1,3 +1,5 @@
+using System.Net;
+using System.Net.Sockets;
 using System.Threading.RateLimiting;
 using GymBro.Api.Configuration;
 using Microsoft.AspNetCore.Mvc;
@@ -35,9 +37,21 @@ public static class AiDoor
     public static string ResourceDocument(AiSignInOptions options) => options.Issuer + ResourcePath + AiServer.Path;
 
     public static void AddLimit(RateLimiterOptions limits) =>
-        limits.AddPolicy(RateLimit, http => RateLimitPartition.GetFixedWindowLimiter(
-            http.Connection.RemoteIpAddress?.ToString() ?? "",
-            _ => new FixedWindowRateLimiterOptions { PermitLimit = AiLimits.TokensPerMinute, Window = TimeSpan.FromMinutes(1) }));
+        limits.AddPolicy(RateLimit, PerCaller(AiLimits.TokensPerMinute));
+
+    /// <summary>So many a minute for each address that asks.</summary>
+    public static Func<HttpContext, RateLimitPartition<string>> PerCaller(int permits) => http => RateLimitPartition.GetFixedWindowLimiter(
+        CallerOf(http.Connection.RemoteIpAddress),
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = permits, Window = TimeSpan.FromMinutes(1) });
+
+    /// <summary>An IPv6 caller has a whole /64 to itself and could use a new address for every call, so that counts as one.</summary>
+    private static string CallerOf(IPAddress? address) => address switch
+    {
+        null => "",
+        { IsIPv4MappedToIPv6: true } => address.MapToIPv4().ToString(),
+        { AddressFamily: AddressFamily.InterNetworkV6 } => Convert.ToHexString(address.GetAddressBytes(), 0, 8),
+        _ => address.ToString(),
+    };
 
     /// <summary>Before everything that could answer.</summary>
     public static WebApplication UseAiDoor(this WebApplication app)

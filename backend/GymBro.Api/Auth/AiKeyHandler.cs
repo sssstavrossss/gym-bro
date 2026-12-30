@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Claims;
 using System.Text.Encodings.Web;
 using GymBro.Api.Ai;
@@ -20,6 +21,7 @@ public sealed class AiKeyHandler(
     UrlEncoder encoder,
     AppDbContext db,
     IOptions<AiSignInOptions> signIn,
+    AiKeyTries tries,
     TimeProvider clock)
     : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
 {
@@ -28,6 +30,9 @@ public sealed class AiKeyHandler(
     public const string PolicyName = "AiAccess";
 
     private const string Bearer = "Bearer ";
+
+    /// <summary>Set when this address has tried too many keys, so nothing was looked up.</summary>
+    private TimeSpan? wait;
 
     protected override async Task<AuthenticateResult> HandleAuthenticateAsync()
     {
@@ -38,7 +43,19 @@ public sealed class AiKeyHandler(
         }
 
         var key = header[Bearer.Length..].Trim();
-        var connection = AiKeys.Looks(key, AiKeys.Prefix) ? await AiConnections.OpenAsync(db, key, clock.GetUtcNow(), Context.RequestAborted) : null;
+        if (!AiKeys.Looks(key, AiKeys.Prefix))
+        {
+            return AuthenticateResult.Fail("Not a key.");
+        }
+
+        wait = tries.Wait(Context, key);
+        if (wait is not null)
+        {
+            return AuthenticateResult.Fail("Too many keys tried from this address.");
+        }
+
+        var connection = await AiConnections.OpenAsync(db, key, clock.GetUtcNow(), Context.RequestAborted);
+        tries.Tell(key, works: connection is not null);
         return connection is null
             ? AuthenticateResult.Fail("Unknown or ended key.")
             : AuthenticateResult.Success(new AuthenticationTicket(AiCaller.PrincipalFor(connection, SchemeName), SchemeName));
@@ -46,6 +63,13 @@ public sealed class AiKeyHandler(
 
     protected override Task HandleChallengeAsync(AuthenticationProperties properties)
     {
+        if (wait is { } left)
+        {
+            Response.StatusCode = StatusCodes.Status429TooManyRequests;
+            Response.Headers.RetryAfter = Math.Ceiling(left.TotalSeconds).ToString(CultureInfo.InvariantCulture);
+            return Response.WriteAsJsonAsync(new { error = "Too many wrong keys. Try again in a minute." });
+        }
+
         Response.StatusCode = StatusCodes.Status401Unauthorized;
         if (AiDoor.IsAt(Context, signIn.Value))
         {

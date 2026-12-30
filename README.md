@@ -939,7 +939,7 @@ An AI the person already uses, Claude Code first, can read their Gym Bro through
 - **What Train takes off on the day isn't in `get_plan`.** A lighter workout while Not 100% or in the first one back, a busy week's or Away's shorter one, swapped exercises coming back lighter after Sore or hurt (`lib/life.ts`), what a race changes before and after it (`lib/race.ts`), the fix for a clash (`lib/sideBySide.ts`) and the sets a second plan gives up (`lib/across.ts`) are worked out in the app. The AI gets the plan's own sets and is told so.
 - **Units.** Weights are always kg and food always grams or ml, with `showWeightsIn` and `showFoodIn` when the person uses other units, so the AI can convert when it talks.
 - **Notes** on a workout, and life events with theirs, are in an answer only when that right is on. With it off, what an event changed still shows without a reason: a swapped exercise in a plan, fewer planned sets in a week.
-- **Limits.** 120 calls a minute for each connection (429 after that). A question over too many days is refused in words, with the most it can cover.
+- **Limits.** 120 calls a minute for each connection (429 after that). An address may try 60 keys a minute that haven't worked in the last hour (`Ai/AiKeyTries.cs`). Past that nothing is looked up, and the answer is 429 with `Retry-After`. A key that worked in that hour isn't a try, because many people's AIs call from the same few addresses and one with a wrong key must not shut out the rest. A question over too many days is refused in words, with the most it can cover.
 - **`/.well-known/`** answers 404 at the app's own address. An AI looks there for a way to sign in, and that is only at the door.
 - **Reset data** and **Export** leave connections alone. Their tables cascade from the user row.
 
@@ -954,7 +954,7 @@ For AIs that run on somebody else's servers, like Claude on the web and phone, o
 - **Tokens.** An access token (`gb_`) works for an hour and only on `/mcp`. A refresh token (`gbr_`) gives a new pair and stops working. Using an old one within a minute gives the same next refresh token again, because an answer can get lost. What makes that repeat possible is deleted at the first renewal after the minute. After that it means two hold the same token, and the connection ends for both. Only hashes are stored (`ai_tokens`, `ai_codes`).
 - **How long.** A connection ends after 90 days without use. Disconnect stops both tokens at once. When the same app connects again, its ended connections go, and they don't count towards the five.
 - **Who may.** `AI_ACCOUNTS` lists the accounts, by email, while this is being tried. `*` is everyone, empty is nobody. An account taken off the list loses its access within the hour, and gets it back when it's listed again. Keys work for everyone either way.
-- **Limits.** 60 requests a minute to `/oauth/token` from one address.
+- **Limits.** 60 requests a minute to `/oauth/token` from one address. Here and for keys, an IPv6 network (/64) counts as one address.
 - **Tests** use `RuleClientReader`, which has the known apps' documents as they are and two made-up apps. Nothing leaves the machine.
 
 ## Offline
