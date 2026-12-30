@@ -26,6 +26,8 @@ import {
   weekLine,
   weekRir,
   weekSets,
+  workoutSets,
+  type PlanExercise,
   planLine,
   projectDays,
   prescription,
@@ -338,6 +340,13 @@ describe("up next", () => {
     expect(weekSets(workouts[0].exercises[0], true)).toBe(2);
   });
 
+  it("gives an EMOM a set each round, whatever the plan's count or the week", () => {
+    const lift = (exerciseId: string, over: Partial<PlanExercise> = {}): PlanExercise => ({ exerciseId, sets: 4, repMin: 6, repMax: 10, seconds: null, restSeconds: 60, ...over });
+    const exercises = [lift("a"), lift("b", { format: "emom", minutes: 12, sets: 10 }), lift("c", { superset: true, sets: 10 }), lift("d"), lift("e", { format: "amrap", minutes: 12 })];
+    expect(workoutSets(exercises, { week: 1, lighter: false })).toEqual([4, 12, 12, 4, 4]);
+    expect(workoutSets(exercises, { week: 6, lighter: true })).toEqual([2, 12, 12, 2, 2]);
+  });
+
   it("lists a day's exercises in the order they're done, the warm-up and the cool-down with their own sets", () => {
     const move = (exerciseId: string, sets: number, superset = false) => ({ exerciseId, sets, repMin: 6, repMax: 10, seconds: null, restSeconds: 60, superset });
     const day = { ...workouts[0], warmUp: [move("hip-circle", 2)], exercises: [move("squat", 4, true), move("row", 3, true)], coolDown: [move("calf-stretch", 2)] } as PlanWorkout;
@@ -355,6 +364,11 @@ describe("up next", () => {
     expect(lighter.lighter).toBe(true);
     expect(nextLine(lighter)).toBe("2 exercises · 4 sets");
     expect(nextLine(upNext(plan)!)).toBe("2 exercises · 6 sets · ~50 min");
+    // On the clock, a lighter week counts as any other: a finisher by its minutes, a circuit by rounds.
+    const lift = (exerciseId: string, over: Partial<PlanExercise> = {}): PlanExercise => ({ exerciseId, sets: 4, repMin: 6, repMax: 10, seconds: null, restSeconds: 60, ...over });
+    const having = (exercises: PlanExercise[]) => ({ ...lighter, workout: { ...lighter.workout, exercises } });
+    expect(nextLine(having([lift("a"), lift("b"), lift("c", { format: "emom", minutes: 10, sets: 10 }), lift("d", { superset: true, sets: 10 })]))).toBe("4 exercises · 4 sets + EMOM 10 min");
+    expect(nextLine(having([lift("a", { format: "for_time" }), lift("b", { superset: true })]))).toBe("2 exercises · 2 rounds");
   });
 
   it("gives each exercise its target", () => {

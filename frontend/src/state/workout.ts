@@ -215,8 +215,6 @@ export function startPlanWorkout(next: UpNext, now = new Date()): DraftWorkout {
   active.name = next.workout.name;
   active.plan = placeOf(next);
   active.exercises = planExercises(next);
-  // An EMOM gets a set each round, whatever the plan's (or the lighter week's) count.
-  for (const exercise of [...active.exercises]) if (exercise.timed) fitEmom(active, exercise.key);
   save();
   for (const exercise of active.exercises) void loadPrevious(exercise.exerciseId);
   return active;
@@ -532,10 +530,7 @@ export function copyPlanDay(next: UpNext): Copied | null {
   // Only a live workout becomes the plan's: a past one is saved as it is, off the plan.
   const plan = active === workout.active && !active.exercises.length && !active.plan ? placeOf(next) : null;
   const copied = putIn(active, added, skipped, next.workout.name, plan);
-  for (const exercise of added) {
-    if (exercise.timed) fitEmom(active, exercise.key);
-    void loadPrevious(exercise.exerciseId);
-  }
+  for (const exercise of added) void loadPrevious(exercise.exerciseId);
   if (added.length) save();
   return copied;
 }
