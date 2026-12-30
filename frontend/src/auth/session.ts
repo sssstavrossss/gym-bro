@@ -29,6 +29,8 @@ type BuiltClient = {
 
 let clientPromise: Promise<BuiltClient> | null = null;
 let silentAttempted = false;
+/** This tab is on its way out, so nothing may reload it. */
+let signingOut = false;
 
 async function clientFor(config: PublicConfig, redirectUri: string): Promise<BuiltClient> {
   clientPromise ??= createClient(config, redirectUri);
@@ -43,7 +45,6 @@ async function createClient(config: PublicConfig, redirectUri: string): Promise<
   });
   await app.initialize();
 
-  const switching = takeSwitching(sessionStorage);
   // After Entra redirects back, this redeems the authorization code (PKCE)
   // and must run on every page load, including ones that are not a redirect.
   let result: AuthenticationResult | null = null;
@@ -51,12 +52,13 @@ async function createClient(config: PublicConfig, redirectUri: string): Promise<
   try {
     result = await app.handleRedirectPromise();
   } catch (error) {
-    // No other account was picked, so whoever was signed in still is.
-    if (!switching || !app.getActiveAccount()) {
-      redirectError = error;
-      if (isRedirectStop(error)) blockSilentSignIn(sessionStorage);
-    }
+    redirectError = error;
   }
+  // Coming back takes two page loads and the first one leaves without an answer, so the mark waits for the second.
+  const switching = takeSwitching(sessionStorage);
+  // No other account was picked, so whoever was signed in still is.
+  if (switching && app.getActiveAccount()) redirectError = null;
+  if (redirectError !== null && isRedirectStop(redirectError)) blockSilentSignIn(sessionStorage);
   const account = result?.account ?? app.getActiveAccount() ?? app.getAllAccounts()[0] ?? null;
   if (account) {
     app.setActiveAccount(account);
@@ -117,7 +119,12 @@ export async function signOut(config: PublicConfig): Promise<void> {
   markExplicitLogout(localStorage);
   const { app, account } = await clientFor(config, window.location.origin);
   if (account) await forgetOthers(app, account);
-  await app.logoutRedirect({ account: account ?? undefined });
+  signingOut = true;
+  try {
+    await app.logoutRedirect({ account: account ?? undefined });
+  } finally {
+    signingOut = false;
+  }
 }
 
 export async function accessToken(config: PublicConfig): Promise<string> {
@@ -128,8 +135,9 @@ export async function accessToken(config: PublicConfig): Promise<string> {
   }
   if (!app.getAccount({ homeAccountId: account.homeAccountId })) {
     // Signed out or switched in another tab: open again as whoever is signed in now.
-    window.location.reload();
-    return "";
+    // It throws like being offline does, so what this account still has to send waits for it.
+    if (!signingOut) window.location.reload();
+    throw new Error("Not signed in.");
   }
 
   const scopes = msalSettings(config, redirectUri).scopes;

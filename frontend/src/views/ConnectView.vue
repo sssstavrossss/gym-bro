@@ -172,7 +172,7 @@ function openConnected() {
 .warn .grow { min-width: 0; gap: var(--space-xs); overflow-wrap: anywhere; }
 .end { gap: var(--space-m); margin-top: auto; }
 .end > p { text-align: center; }
-.pair { gap: var(--space-s); flex-wrap: wrap; }
+.pair { gap: var(--space-s); flex-wrap: wrap; align-items: stretch; }
 .pair > .btn { flex: 1 1 0; }
 .is-desktop .screen.connect { min-height: 0; }
 .is-desktop .end { margin-top: 0; }
