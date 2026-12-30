@@ -174,7 +174,7 @@ function whyOf({ plan, next, days }: PlanDay, facts: Facts): Why[] {
   say(!!life?.legs?.length && "Lighter legs, so it doesn't clash with another plan");
 
   if (race?.role === "week") say(`Race week (${race.title}): a lighter week`, true);
-  else if (race?.role === "back") say(`First legs workout back after a race (${race.title}): lighter`, true);
+  else if (race?.role === "back") say(`First legs workout back after a race (${race.title}): lighter, with the same weights`, true);
   else if (race) say(`${race.title}: ${race.line}`, true);
   if (back) return why;
   const coming = days.filter((day) => !day.out);

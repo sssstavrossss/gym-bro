@@ -140,6 +140,9 @@ describe("load suggestions", () => {
     // Even after reaching the top: no step up in a lighter week.
     expect(suggestLoad([set(100, 10, 1)], null, lighter, "barbell")).toMatchObject({ kind: "lighter", kg: 100, reps: [7] });
     expect(suggestLoad([set(100, 2, 0)], null, lighter, "barbell")!.reps).toEqual([1]);
+    // Last time doesn't say its reps in reserve: the ones the plan had without the lighter day, 1 when it doesn't know.
+    const unsaid = (usualRir?: number) => suggestLoad([set(100, 8)], null, { ...range, rir: 5, lighter: true, usualRir }, "barbell")!.reps;
+    expect([3, 2, 1, undefined].map((usual) => unsaid(usual))).toEqual([[6], [5], [4], [4]]);
   });
 
   it("halves a bar's or a stack's step when easing in or when a step is over 10%; dumbbells and bells can't", () => {

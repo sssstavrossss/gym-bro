@@ -19,6 +19,8 @@ export interface LoadTarget {
   easing: boolean;
   /** A lighter workout, whatever makes it one: the same weight, stopping further from failure. */
   lighter?: boolean;
+  /** With `lighter`: the reps in reserve the plan has without it, for last time's sets that don't say. */
+  usualRir?: number;
 }
 
 /** "ease" is easing off after falling short; "back" is easing back in after a break; "start" is a try's first weight. */
@@ -112,7 +114,7 @@ export function rangeFor(reps: number, usual: Range): Range {
  *   time's reps were in (the middle set of the ones judged), else the default for the kind of lift. No effort target.
  */
 export function loadTargetOf(
-  target: { repMin: number | null; repMax: number | null; seconds: number | null; rir: number; easing?: boolean; lighter?: boolean } | null | undefined,
+  target: { repMin: number | null; repMax: number | null; seconds: number | null; rir: number; easing?: boolean; lighter?: boolean; usualRir?: number } | null | undefined,
   measure: string,
   mechanic: string | null | undefined,
   last?: readonly LoggedSet[] | null,
@@ -120,7 +122,7 @@ export function loadTargetOf(
 ): LoadTarget | null {
   if (measure !== "weight_reps" || target?.seconds != null) return null;
   if (target?.repMin != null && target.repMax != null) {
-    return { repMin: target.repMin, repMax: target.repMax, rir: target.rir, easing: !!target.easing, ...(target.lighter ? { lighter: true } : {}) };
+    return { repMin: target.repMin, repMax: target.repMax, rir: target.rir, easing: !!target.easing, ...(target.lighter ? { lighter: true, usualRir: target.usualRir } : {}) };
   }
   const free = { rir: null, easing: false };
   if (planned?.repMin != null && planned.repMax != null && planned.repMin < planned.repMax) return { repMin: planned.repMin, repMax: planned.repMax, ...free };
@@ -264,9 +266,9 @@ function progress(
   const top = judgedSets(last);
   if (step == null || !top) return null;
   const kg = top.kg;
-  // A set with no RIR is taken as on target; one in a free workout as 2 short of failure. Before a lighter week, the
-  // week was at 1.
-  const assumed = target.lighter ? 1 : target.rir ?? 2;
+  // A set with no RIR is taken as on target, on a lighter day the target without it; one in a free workout as 2 short
+  // of failure.
+  const assumed = target.lighter ? target.usualRir ?? 1 : target.rir ?? 2;
   // The effort to aim for: the target's, or in a free workout the same as last time.
   const aim = (row: Row) => target.rir ?? row.rir ?? assumed;
   const at = (to: number, low: number) => top.sets.map((row) => clamp(repsAt(row, assumed, to, aim(row)), low, target.repMax));

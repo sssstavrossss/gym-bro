@@ -213,6 +213,21 @@ describe("what to try", () => {
     expect(bench.tryReps).toHaveLength(3);
   });
 
+  it("counts reps in reserve nobody wrote down as the week had them, on a lighter day", () => {
+    const events = [event("sick", "2026-12-14", "2026-12-20", { mode: "lighter" })];
+    const unsaid = { bench: last({ kg: 80, reps: 8, rir: null }) };
+    expect(next({ events, previous: unsaid, items }).exercises[1].tryReps).toEqual([6, 6, 6]);
+    // The block's own lighter week comes after its hardest week.
+    expect(next({ plans: [gym({ lastPosition: 14 })], previous: unsaid, items }).exercises[1].tryReps).toEqual([5, 5]);
+  });
+
+  it("stays at last time's weight on the first legs workout after a race", () => {
+    const events = [event("race", "2026-12-06", "2026-12-06", { mode: "half", name: "City Half" })];
+    const back = next({ events, previous, items, done: done.slice(1) });
+    expect(back.why.map((item) => item.text)).toEqual(["First legs workout back after a race (City Half): lighter, with the same weights"]);
+    expect(back.exercises[1]).toMatchObject({ tryKg: 80, tryReps: [8, 8, 8] });
+  });
+
   it("says when it eases back in", () => {
     const back = { lastBefore: "2026-11-02", back: "2026-12-14", days: 41, share: 0.8, workoutId: "w0", date: "2026-11-02", sets: sets({ kg: 100, reps: 8 }), off: false };
     const bench = next({ previous: { bench: last({ kg: 100, reps: 8 }, { back }) }, items }).exercises[1];
