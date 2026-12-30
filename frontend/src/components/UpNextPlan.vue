@@ -6,17 +6,15 @@ import { fewerLine } from "../lib/across";
 import { dueLine } from "../lib/blockReview";
 import { shortName } from "../lib/exercisePicker";
 import { stepLine } from "../lib/growth";
-import { jointWords, lifeTag } from "../lib/life";
 import { dayShort } from "../lib/sideBySide";
 import { tryingText, tryingWhen } from "../lib/liftTries";
 import { nextText, stuckIn } from "../lib/plateau";
 import { awayText } from "../lib/progression";
-import { dayLabel, droppingLine, emptyScratch, kindOfPlan, lighterOffer, nextLine, placeLine, planBadgeKind, planName, returnChoices, returnLine, usualLine, type Plan, type ReturnChoice, type UpNext } from "../lib/plan";
-import { againLine, buildsOn, doneLine, hardLine, isBike, keepLine, pickLine, placeLine as weeksPlace, repeatPending, runWords, showsWhatNext, targetLine, targetOf, weeksNow, type RunTarget } from "../lib/runWeeks";
-import { racePlace, raceTag } from "../lib/race";
+import { dayLabel, droppingLine, emptyScratch, kindOfPlan, lighterOffer, planBadgeKind, planName, returnChoices, returnLine, type Plan, type ReturnChoice, type UpNext } from "../lib/plan";
+import { againLine, buildsOn, doneLine, hardLine, isBike, keepLine, pickLine, repeatPending, runWords, showsWhatNext, targetOf, weeksNow, type RunTarget } from "../lib/runWeeks";
 import { KIND_ICONS } from "../lib/trainingDays";
-import { NUMBERS } from "../lib/trainingNumbers";
-import { logsSession, sessionLine } from "../lib/workoutLog";
+import { upNextLine, upNextPlace } from "../lib/upNextLine";
+import { logsSession } from "../lib/workoutLog";
 import { exercises } from "../state/exercises";
 import { library, loadLibrary } from "../state/library";
 import { answerReturn, endPlan, keepWeeks, plan as plans, repeatWeek, setLighter } from "../state/plan";
@@ -85,14 +83,8 @@ const hiddenLine = computed(() => (offer.value ? AFTER_LIGHTER : undoable.value 
 // place is the week and the session in it, and a week that felt Hard is offered again (Undo until a session is done).
 const weeks = computed(() => weeksNow(props.plan, workout.pending));
 const bike = computed(() => isBike(props.next.workout.name, props.next.life));
-const target = computed(() => targetOf(props.next.workout, weeks.value));
-/** On the bike as the plan was fitted, for a joint you go easy on; a life event's bike says so in its own tag. */
-const bikeJoint = computed(() => {
-  if (!bike.value || props.next.life?.bike) return null;
-  const joint = props.plan.goEasy.find((item) => NUMBERS.life.bikeFor.includes(item));
-  return joint ? jointWords([joint]) : null;
-});
-const place = computed(() => (weeks.value ? weeksPlace(weeks.value, target.value, bikeJoint.value) : placeLine(props.plan, props.next, props.today)));
+// While the plans wait, the race isn't what its day is for.
+const place = computed(() => upNextPlace(props.plan, props.backDay ? { ...props.next, race: undefined } : props.next, weeks.value, props.today));
 const hardWeek = computed(() => (props.backDay || !weeks.value ? null : weeks.value.hard));
 const repeating = computed(() => (weeks.value && repeatPending(weeks.value) ? weeks.value.week : null));
 // The offer and the line after it swap in one slot, as tall as the taller, so the buttons stay put.
@@ -158,15 +150,7 @@ const choices = computed(() => returnChoices(props.next, props.plan.blockWeeks))
 /** Back after a break told about (Away, Not 100%): no question, a line until the first workout back. */
 const told = computed(() => (props.plan.back?.told && props.plan.back.choice == null ? props.plan.back : null));
 /** "6 exercises · 12 sets · ~40 min · lighter, not 100%"; while the plans wait, that it waits. */
-const line = computed(() => {
-  if (props.backDay) return "Waits until you're back";
-  // Race day (docs/training.md → Race day): a run the race shapes says how: "45 min, was 60 · taper".
-  if (props.next.race?.line) return `${props.next.race.line}${lifeTag(props.next)}`;
-  if (target.value && (session.value || bare.value)) return `${targetLine(target.value, props.next.workout.name, bike.value)}${lifeTag(props.next)}`;
-  if (session.value) return `${sessionLine(props.next.workout)}${lifeTag(props.next)}`;
-  if (bare.value) return usualLine(props.next.workout);
-  return `${nextLine(props.next)}${lifeTag(props.next)}${raceTag(props.next)}`;
-});
+const line = computed(() => (props.backDay ? "Waits until you're back" : upNextLine(props.plan, props.next, weeks.value)));
 const busyLine = computed(() => (props.busyKeep ? ` · busy week, ${props.busyKeep} ${props.busyKeep === 1 ? "day" : "days"}` : "")
   + (props.movedFrom && !props.backDay ? ` · moved from ${dayShort(props.movedFrom)}` : ""));
 /** "4 sets fewer with Hyrox": what it gives up while the main plan runs (lib/across.ts). */
@@ -303,7 +287,7 @@ async function skip() {
             <span v-if="nextDay" class="t-capn c3" data-next-day>{{ nextDay }}</span>
           </span>
           <span class="t-capn c2" data-next-line>{{ line }}</span>
-          <span class="t-capn c2" data-next-place>{{ several ? `${name} · ` : "" }}{{ place }}{{ backDay ? "" : racePlace(next) }}{{ busyLine }}<template v-if="step && !backDay"> · <span class="c1" data-next-step>{{ step }}</span></template><template v-if="fewer && !backDay"> · <span class="c1" data-next-across>{{ fewer }}</span></template></span>
+          <span class="t-capn c2" data-next-place>{{ several ? `${name} · ` : "" }}{{ place }}{{ busyLine }}<template v-if="step && !backDay"> · <span class="c1" data-next-step>{{ step }}</span></template><template v-if="fewer && !backDay"> · <span class="c1" data-next-across>{{ fewer }}</span></template></span>
           <span v-if="next.workout.exercises.length && !session && !backDay" class="t-capn c3 names">{{ next.workout.exercises.map((exercise) => nameOf(exercise.exerciseId)).join(" · ") }}</span>
           <span v-if="stuck" class="row t-capn c2 drop" data-next-stuck><StallIcon :kind="stuck.kind" :size="14" class="c2" /> {{ stuck.text }}</span>
           <span v-if="raceNote && !backDay" class="t-capn c3" data-race-note>{{ raceNote }}</span>

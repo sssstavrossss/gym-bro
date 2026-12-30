@@ -1135,6 +1135,13 @@ var Rules = (function(exports) {
   function logsSession(plan, next) {
     return logOf(plan, next.workout) === "session";
   }
+  const asSession = (plan, workout) => logsSession(plan, { workout }) || emptyScratch(plan.kind, workout);
+  const runOf = (plan, workout, weeks) => asSession(plan, workout) ? targetOf$1(workout, weeks) : null;
+  function workoutMinutes(plan, workout, weeks, lighter) {
+    if (asSession(plan, workout)) return runOf(plan, workout, weeks)?.minutes ?? sessionMinutes(workout);
+    return lighter || !workout.exercises.length ? null : workout.minutes;
+  }
+  const upNextMinutes = (plan, next, weeks) => next.race?.minutes?.now ?? workoutMinutes(plan, next.workout, weeks, next.lighter);
   const range = (min, max) => (min != null && max != null && min !== max ? `${min}–${max}` : min ?? max)?.toString() ?? null;
   const unless = (planned, today) => planned === today ? null : planned;
   function totalSets(exercises, sets) {
@@ -1159,12 +1166,6 @@ var Rules = (function(exports) {
     }
     const more = moreNext(last.sets, item, target);
     return more ? { ...none, tryReps: eachSet(more.reps), trySeconds: eachSet(more.seconds) } : none;
-  }
-  const asSession = (plan, workout) => logsSession(plan, { workout }) || emptyScratch(plan.kind, workout);
-  const runOf = (plan, workout, weeks) => asSession(plan, workout) ? targetOf$1(workout, weeks) : null;
-  function minutesOf(plan, workout, weeks, lighter) {
-    if (asSession(plan, workout)) return runOf(plan, workout, weeks)?.minutes ?? sessionMinutes(workout);
-    return lighter || !workout.exercises.length ? null : workout.minutes;
   }
   function whyOf({ plan, next, days }, facts) {
     const { today, events } = facts;
@@ -1217,8 +1218,7 @@ var Rules = (function(exports) {
     const main = dayExercises(next).filter((item) => !item.part);
     const alone = /* @__PURE__ */ new Set([...next.life?.eased ?? [], ...next.life?.legs ?? []]);
     const sets = totalSets(next.workout.exercises, main.map((item) => item.sets));
-    const race2 = next.race?.minutes;
-    const minutes = race2?.now ?? minutesOf(plan, next.workout, weeks, next.lighter);
+    const minutes = upNextMinutes(plan, next, weeks);
     const run = runOf(plan, next.workout, weeks);
     const today = planRows(plan, facts).filter((row) => row.date === facts.today);
     const [first, ...later] = days.filter((item) => !item.out);
@@ -1235,7 +1235,7 @@ var Rules = (function(exports) {
       lighterWeek: next.lighter,
       session: run && targetLine(run, next.workout.name, isBike(next.workout.name, next.life)),
       minutes,
-      plannedMinutes: unless(race2?.was ?? minutesOf(plan, made, weeks, own.lighter), minutes),
+      plannedMinutes: unless(next.race?.minutes?.was ?? workoutMinutes(plan, made, weeks, own.lighter), minutes),
       sets,
       plannedSets: unless(totalSets(made.exercises, madeSets), sets),
       why: whyOf(day, facts),
