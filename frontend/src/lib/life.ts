@@ -164,7 +164,7 @@ export function trimmed(
 /**
  * The plan's next workout as life makes it today (docs/training.md → Life events). Away with what's there and Sore or
  * hurt: the workout as the server remade it (the plan's `life`), a run logged as a session on the bike. Not 100%
- * lighter, and the first workout back after resting: a third fewer sets and 2 more reps in reserve, weights kept (not
+ * lighter, and the first workout back after resting: a third fewer sets and 2 more reps in reserve (not
  * in a lighter week, which is lighter already); back in after a Sore or hurt, just what it swapped (the plan's
  * `lifeEase`). Busy with shorter workouts, and Away's minutes: accessories dropped to fit; a busy week's priority step
  * waits. A Cardio or Mobility plan keeps its workouts' length. Unchanged, the same object comes back.

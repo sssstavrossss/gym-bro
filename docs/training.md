@@ -561,7 +561,7 @@ A lift that has been flat for weeks needs one thing changed, not a new plan. The
 - **A try over a try** puts the first one back before it goes in, and Undo brings the first one back. A try whose change is nowhere in an active plan any more (the plan ended or was remade) is over.
 - **A swap comes back by itself** after its 4 weeks, when the plan is next read. Sets and reps wait for Keep it or Go back.
 - **Quiet for 8 weeks** after Leave it be or Keep it, and after easier sets or a lighter week (from the day they started): there's nothing to keep, so the lift just gets time.
-- **The weight to start at** shows on the workout screen until the lift is done again. A lighter week keeps its own weights, so it waits until that's over. Easing back in after a break wins over it.
+- **The weight to start at** shows on the workout screen until the lift is done again. A lighter week keeps its own weights, so it waits until that's over. The first workout back after a race or resting takes it when it isn't heavier. Easing back in after a break wins over it.
 
 ### The screens
 

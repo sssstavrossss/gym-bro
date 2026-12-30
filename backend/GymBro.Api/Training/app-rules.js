@@ -148,7 +148,7 @@ var Rules = (function(exports) {
     const normal = progress(last, earlier, target, equipment);
     if (!normal || target.lighter && !target.firstBack) return normal;
     if (back) return easeBack(normal, last, back, target, equipment, numbers) ?? normal;
-    return start && !target.lighter ? tryStart(normal, last, start, target) : normal;
+    return start && !(target.lighter && start.kg > normal.lastKg) ? tryStart(normal, last, start, target) : normal;
   }
   function tryStart(normal, last, start, target) {
     const top = judgedSets(last);

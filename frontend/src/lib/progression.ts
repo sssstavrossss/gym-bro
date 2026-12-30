@@ -195,7 +195,8 @@ const SPARE = 2;
  *
  * After a break (`back`, docs/training.md → Long breaks) the lift eases back in: see `easeBack`. A lighter workout keeps
  * its weights, but the first one back after a race or resting (`firstBack`) eases in too.
- * The first time after a try for a stuck lift (`start`), the weight is the try's: see `tryStart`. A break wins.
+ * The first time after a try for a stuck lift (`start`), the weight is the try's: see `tryStart`. A break wins, and
+ * the first workout back takes it only when it isn't heavier.
  */
 export function suggestLoad(
   last: readonly LoggedSet[],
@@ -209,7 +210,7 @@ export function suggestLoad(
   const normal = progress(last, earlier, target, equipment);
   if (!normal || (target.lighter && !target.firstBack)) return normal;
   if (back) return easeBack(normal, last, back, target, equipment, numbers) ?? normal;
-  return start && !target.lighter ? tryStart(normal, last, start, target) : normal;
+  return start && !(target.lighter && start.kg > normal.lastKg) ? tryStart(normal, last, start, target) : normal;
 }
 
 /** The try's weight, with the reps that leave the target's effort at it, from last time's best sets. */
