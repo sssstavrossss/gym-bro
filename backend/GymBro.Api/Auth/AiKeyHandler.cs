@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Security.Claims;
 using System.Text.Encodings.Web;
 using GymBro.Api.Ai;
@@ -31,8 +30,8 @@ public sealed class AiKeyHandler(
 
     private const string Bearer = "Bearer ";
 
-    /// <summary>Set when this address has tried too many keys, so nothing was looked up.</summary>
-    private TimeSpan? wait;
+    /// <summary>This address has tried too many keys, so nothing was looked up.</summary>
+    private bool slowed;
 
     protected override async Task<AuthenticateResult> HandleAuthenticateAsync()
     {
@@ -48,8 +47,8 @@ public sealed class AiKeyHandler(
             return AuthenticateResult.Fail("Not a key.");
         }
 
-        wait = tries.Wait(Context, key);
-        if (wait is not null)
+        slowed = !tries.May(Context, key);
+        if (slowed)
         {
             return AuthenticateResult.Fail("Too many keys tried from this address.");
         }
@@ -63,10 +62,10 @@ public sealed class AiKeyHandler(
 
     protected override Task HandleChallengeAsync(AuthenticationProperties properties)
     {
-        if (wait is { } left)
+        if (slowed)
         {
             Response.StatusCode = StatusCodes.Status429TooManyRequests;
-            Response.Headers.RetryAfter = Math.Ceiling(left.TotalSeconds).ToString(CultureInfo.InvariantCulture);
+            Response.Headers.RetryAfter = "60";
             return Response.WriteAsJsonAsync(new { error = "Too many wrong keys. Try again in a minute." });
         }
 
