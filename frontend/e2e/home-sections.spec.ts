@@ -132,13 +132,36 @@ test.describe("phone", () => {
     await other.context.close();
   });
 
-  test.describe("two people on one phone", () => {
+  test.describe("with the server out of reach", () => {
     // WebKit doesn't show a page's requests to the test while a service worker runs.
     test.use({ serviceWorkers: "block" });
 
-    test("a card switched off stays off for the one who did it, and only for them", async ({ page }) => {
-      const firstFood = (on: Page) => on.getByRole("button", { name: /Log your first food today/ });
-      const saved = async (oid: string) => (await (await page.request.get("/api/profile", { headers: headers(oid) })).json()).profile.homeHidden;
+    const firstFood = (on: Page) => on.getByRole("button", { name: /Log your first food today/ });
+    const homeHidden = async (page: Page, oid: string) =>
+      (await (await page.request.get("/api/profile", { headers: headers(oid) })).json()).profile.homeHidden;
+
+    test("a card switched off is still off when the app opens without the server", async ({ page }) => {
+      await page.goto("/");
+      const oid = await setup(page);
+      await page.goto("/today");
+      await expect(firstFood(page)).toBeVisible();
+      // By the link: a new page load could cut off the answers still being kept.
+      await page.getByRole("link", { name: "Profile" }).click();
+      await page.getByRole("button", { name: "Settings", exact: true }).click();
+      await page.getByRole("dialog", { name: "Settings" }).locator("[data-home-row]").click();
+      await page.getByRole("dialog", { name: "Home sections" }).getByRole("switch", { name: /^Foods today/ }).click();
+      await expect.poll(() => homeHidden(page, oid)).toEqual(["foods"]);
+
+      // Not page.route: WebKit no longer asks it about the requests of a tab's second load.
+      await page.addInitScript(() => { window.fetch = () => Promise.reject(new TypeError("Failed to fetch")); });
+      await page.goto("/today");
+      await expect(page.locator("[data-offline-line]")).toBeVisible();
+      await expect(page.getByRole("region", { name: "Today's macros" })).toBeVisible();
+      await expect(firstFood(page)).toHaveCount(0);
+    });
+
+    test("on a shared phone a card switched off stays off for the one who did it, and only for them", async ({ page }) => {
+      const saved = (oid: string) => homeHidden(page, oid);
 
       await page.goto("/");
       const ann = await setup(page);
@@ -163,6 +186,7 @@ test.describe("phone", () => {
       expect(await saved(ben)).toBeNull();
       expect(await saved(ann)).toBeNull();
 
+      expect(attempts, "a failing save isn't tried nonstop").toBeLessThan(20);
       await page.unroute("**/api/profile/settings");
       await page.reload();
       await expect(page.getByRole("region", { name: "Today's macros" })).toBeVisible();

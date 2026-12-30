@@ -21,27 +21,35 @@ const LISTS = [
 export type AccountList = (typeof LISTS)[number];
 type Waiting = Partial<Record<AccountList, readonly string[]>>;
 
-const waiting = waitingHere("gymbro-lists-pending");
+// Each list on its own, so a change made in another tab isn't written over.
+const waiting = Object.fromEntries(LISTS.map((list) => [list, waitingHere(`gymbro-${list}-pending`)])) as Record<
+  AccountList,
+  ReturnType<typeof waitingHere>
+>;
 const pending = shallowRef<Waiting>({});
 let sending: Promise<void> | null = null;
 
 /** Loads the lists this account changed that haven't reached the server. */
 export function useListsAccount(id: string): void {
-  pending.value = readLists(waiting.open(id));
+  pending.value = Object.fromEntries(
+    LISTS.map((list) => [list, readList(waiting[list].open(id))]).filter(([, ids]) => ids),
+  );
 }
 
-function readLists(kept: string | null): Waiting {
+function readList(kept: string | null): string[] | null {
   try {
-    const parsed: unknown = kept ? JSON.parse(kept) : null;
-    return parsed && typeof parsed === "object" ? (parsed as Waiting) : {};
+    const ids: unknown = kept ? JSON.parse(kept) : null;
+    return Array.isArray(ids) ? ids : null;
   } catch {
-    return {};
+    return null;
   }
 }
 
-function keep(next: Waiting): void {
-  pending.value = next;
-  waiting.keep(Object.keys(next).length ? JSON.stringify(next) : null);
+/** Null once it no longer waits. */
+function keep(list: AccountList, ids: readonly string[] | null): void {
+  const { [list]: _old, ...others } = pending.value;
+  pending.value = ids ? { ...others, [list]: ids } : others;
+  waiting[list].keep(ids && JSON.stringify(ids));
 }
 
 /** The person's list: a change not sent yet, else the account's. Null when they never chose one. */
@@ -51,7 +59,7 @@ export function accountList(list: AccountList): readonly string[] | null {
 
 /** Changes a list for this person, everywhere. Saved in the background. */
 export function saveList(list: AccountList, ids: readonly string[]): void {
-  keep({ ...pending.value, [list]: [...ids] });
+  keep(list, [...ids]);
   void sendLists();
 }
 
@@ -78,9 +86,6 @@ async function sendWaiting(): Promise<void> {
         continue;
       }
     }
-    if (pending.value[list] === before[list]) {
-      const { [list]: _done, ...left } = pending.value;
-      keep(left);
-    }
+    if (pending.value[list] === before[list]) keep(list, null);
   }
 }
