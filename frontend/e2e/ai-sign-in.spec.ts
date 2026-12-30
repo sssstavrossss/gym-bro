@@ -137,7 +137,7 @@ test("an app we don't know is named by its site, and starts with everything off"
 
   await expect(page.getByRole("heading")).toHaveText("Let fitchat.example use your Gym Bro?");
   await expect(page.locator("[data-doubt]")).toContainText("We don't know this app");
-  await expect(page.locator("[data-doubt]")).toContainText("It calls itself FitChat and goes back to fitchat.example.");
+  await expect(page.locator("[data-doubt]")).toContainText("It calls itself “FitChat” and goes back to fitchat.example.");
   for (const right of await page.getByRole("switch").all()) await expect(right).toHaveAttribute("aria-checked", "false");
   const allow = page.getByRole("button", { name: "Allow" });
   await expect(allow).toBeDisabled();
@@ -197,6 +197,13 @@ test("tells a broken link from one it couldn't check", async ({ page }) => {
   await expect(page.getByRole("heading")).toHaveText("Couldn't check who is asking");
   await page.getByRole("button", { name: "Try again" }).click();
   await expect(page.getByRole("heading")).toHaveText("Let Claude use your Gym Bro?");
+
+  // Our own trouble isn't the link's.
+  await page.route("**/api/ai/sign-in", (route) => route.fulfill({ status: 500, json: {} }), { times: 1 });
+  await page.goto(path);
+  await expect(page.getByRole("heading")).toHaveText("Couldn't check who is asking");
+  await page.getByRole("button", { name: "Open Gym Bro" }).click();
+  await expect(page).toHaveURL(/\/today$/);
 
   await page.goto(path.replace("claude.ai%2Fapi", "elsewhere.example%2Fapi"));
   await expect(page.getByRole("heading")).toHaveText("This link doesn't work");

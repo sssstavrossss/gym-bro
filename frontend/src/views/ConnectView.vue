@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from "vue";
+import { computed, onMounted, onUnmounted, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { allowAi, ApiError, askForAi } from "../api";
 import { signIn } from "../auth/session";
@@ -8,7 +8,7 @@ import SwitchRow from "../components/SwitchRow.vue";
 import { askFrom, doubtWords, nextLine, type AiAsking } from "../lib/connect";
 import { RIGHTS, toggleRight, type AiRight } from "../lib/connectedAis";
 import { boot } from "../state/boot";
-import { keepLink } from "../state/keptLink";
+import { keepLink, takeLink } from "../state/keptLink";
 import { openSettings, toastError } from "../ui";
 
 /** An AI asks to connect (README → Connected AIs): who it is, what it may see, and yes or no. */
@@ -35,7 +35,16 @@ const refused = computed(() => {
   return null;
 });
 
-onMounted(ask);
+onMounted(() => {
+  window.addEventListener("pageshow", onShow);
+  void ask();
+});
+onUnmounted(() => window.removeEventListener("pageshow", onShow));
+
+/** Back from the account picker can bring this page as it was left, with its buttons off. */
+function onShow(event: PageTransitionEvent) {
+  if (event.persisted) window.location.reload();
+}
 
 async function ask() {
   state.value = "loading";
@@ -44,7 +53,7 @@ async function ask() {
     rights.value = [...asking.value.rights];
     state.value = "asking";
   } catch (failure) {
-    state.value = failure instanceof ApiError && failure.status !== 424 ? "broken" : "unsure";
+    state.value = failure instanceof ApiError && [400, 404].includes(failure.status) ? "broken" : "unsure";
   }
 }
 
@@ -65,10 +74,17 @@ async function allow(ticket: string) {
   }
 }
 
-function switchAccount() {
+async function switchAccount() {
   if (!boot.config) return;
+  busy.value = true;
   keepLink(route.fullPath);
-  void signIn(boot.config, "select_account");
+  try {
+    await signIn(boot.config, "select_account");
+  } catch {
+    takeLink();
+    busy.value = false;
+    toastError("Couldn't switch account. Check your connection and try again.");
+  }
 }
 
 function openConnected() {
@@ -89,8 +105,11 @@ function openConnected() {
 
     <template v-else-if="state === 'unsure'">
       <h1 class="t-title">Couldn't check who is asking</h1>
-      <p class="t-body c2 m0">Nothing was connected. Check your connection and try again.</p>
-      <button type="button" class="btn primary block t-bodys" @click="ask">Try again</button>
+      <p class="t-body c2 m0">Nothing was connected. Your connection may be down, or the app that asked isn't answering.</p>
+      <div class="row pair">
+        <button type="button" class="btn secondary t-bodys" @click="router.replace('/today')">Open Gym Bro</button>
+        <button type="button" class="btn primary t-bodys" @click="ask">Try again</button>
+      </div>
     </template>
 
     <template v-else-if="asking && state === 'late'">

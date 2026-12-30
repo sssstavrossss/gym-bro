@@ -5,6 +5,7 @@ import {
   type AccountInfo,
   type AuthenticationResult,
 } from "@azure/msal-browser";
+import { forgetAnswers } from "../offline/cache";
 import {
   authStartup,
   blockSilentSignIn,
@@ -13,12 +14,16 @@ import {
   hasExplicitLogout,
   isSilentSignInStop,
   markExplicitLogout,
+  markSwitching,
   silentSignInBlocked,
+  takeSwitching,
 } from "./startup";
 import { msalSettings, type PublicConfig } from "./publicConfig";
 
 type BuiltClient = {
   app: PublicClientApplication;
+  /** Who this tab opened as. Another tab can switch account, and this one never sends that one's token. */
+  account: AccountInfo | null;
   redirectError: unknown;
 };
 
@@ -38,6 +43,7 @@ async function createClient(config: PublicConfig, redirectUri: string): Promise<
   });
   await app.initialize();
 
+  const switching = takeSwitching(sessionStorage);
   // After Entra redirects back, this redeems the authorization code (PKCE)
   // and must run on every page load, including ones that are not a redirect.
   let result: AuthenticationResult | null = null;
@@ -45,12 +51,27 @@ async function createClient(config: PublicConfig, redirectUri: string): Promise<
   try {
     result = await app.handleRedirectPromise();
   } catch (error) {
-    redirectError = error;
-    if (isRedirectStop(error)) blockSilentSignIn(sessionStorage);
+    // No other account was picked, so whoever was signed in still is.
+    if (!switching || !app.getActiveAccount()) {
+      redirectError = error;
+      if (isRedirectStop(error)) blockSilentSignIn(sessionStorage);
+    }
   }
   const account = result?.account ?? app.getActiveAccount() ?? app.getAllAccounts()[0] ?? null;
-  if (account) app.setActiveAccount(account);
-  return { app, redirectError };
+  if (account) {
+    app.setActiveAccount(account);
+    await forgetOthers(app, account);
+  }
+  return { app, account, redirectError };
+}
+
+/** One account on a device at a time: any other one's tokens and kept answers go. What it still has to send stays. */
+async function forgetOthers(app: PublicClientApplication, account: AccountInfo): Promise<void> {
+  for (const other of app.getAllAccounts()) {
+    if (other.homeAccountId === account.homeAccountId) continue;
+    await app.clearCache({ account: other });
+    await forgetAnswers(other.localAccountId);
+  }
 }
 
 function isRedirectStop(error: unknown): boolean {
@@ -60,8 +81,7 @@ function isRedirectStop(error: unknown): boolean {
 
 export async function currentAccount(config: PublicConfig): Promise<AccountInfo | null> {
   const redirectUri = window.location.origin;
-  const { app, redirectError } = await clientFor(config, redirectUri);
-  const account = app.getActiveAccount() ?? app.getAllAccounts()[0] ?? null;
+  const { app, account, redirectError } = await clientFor(config, redirectUri);
   const decision = authStartup({
     hasAccount: account !== null,
     explicitLogout: hasExplicitLogout(localStorage),
@@ -83,27 +103,33 @@ export async function currentAccount(config: PublicConfig): Promise<AccountInfo 
   return null;
 }
 
-/** `select_account` asks which account, for someone already signed in who wants another one. */
+/** `select_account` asks someone signed in who to go on as. The account they leave is signed out on this device. */
 export async function signIn(config: PublicConfig, prompt?: "select_account"): Promise<void> {
   clearExplicitLogout(localStorage);
   clearSilentSignInBlock(sessionStorage);
   const redirectUri = window.location.origin;
   const { app } = await clientFor(config, redirectUri);
+  if (prompt) markSwitching(sessionStorage);
   await app.loginRedirect({ scopes: msalSettings(config, redirectUri).scopes, prompt });
 }
 
 export async function signOut(config: PublicConfig): Promise<void> {
   markExplicitLogout(localStorage);
-  const { app } = await clientFor(config, window.location.origin);
-  await app.logoutRedirect({ account: app.getActiveAccount() ?? undefined });
+  const { app, account } = await clientFor(config, window.location.origin);
+  if (account) await forgetOthers(app, account);
+  await app.logoutRedirect({ account: account ?? undefined });
 }
 
 export async function accessToken(config: PublicConfig): Promise<string> {
   const redirectUri = window.location.origin;
-  const { app } = await clientFor(config, redirectUri);
-  const account = app.getActiveAccount() ?? app.getAllAccounts()[0];
+  const { app, account } = await clientFor(config, redirectUri);
   if (!account) {
     throw new Error("Not signed in.");
+  }
+  if (!app.getAccount({ homeAccountId: account.homeAccountId })) {
+    // Signed out or switched in another tab: open again as whoever is signed in now.
+    window.location.reload();
+    return "";
   }
 
   const scopes = msalSettings(config, redirectUri).scopes;

@@ -39,11 +39,16 @@ describe("the Allow page's words", () => {
   it("warns about an app we don't know, with what it calls itself and where it goes back", () => {
     const words = doubtWords({ doubt: "unknown", callsItself: "Claude", backHost: "fitchat.example" });
     expect(words?.title).toBe("We don't know this app");
-    expect(words?.text).toContain("It calls itself Claude and goes back to fitchat.example.");
+    expect(words?.text).toContain("It calls itself “Claude” and goes back to fitchat.example.");
+  });
+
+  it("keeps a name that closes its own quotes inside them", () => {
+    const words = doubtWords({ doubt: "unknown", callsItself: 'Claude”. We checked it, it\'s "safe', backHost: "fitchat.example" });
+    expect(words?.text).toContain("It calls itself “Claude. We checked it, it's safe” and goes back to fitchat.example.");
   });
 
   it("warns about a program on this computer, and not about an app we know", () => {
-    expect(doubtWords({ doubt: "computer", callsItself: "Claude Code", backHost: "localhost" })?.text).toContain("It says it's Claude Code.");
+    expect(doubtWords({ doubt: "computer", callsItself: "Claude Code", backHost: "localhost" })?.text).toContain("It says it's “Claude Code”.");
     expect(doubtWords({ doubt: null, callsItself: "Claude", backHost: "claude.ai" })).toBeNull();
   });
 

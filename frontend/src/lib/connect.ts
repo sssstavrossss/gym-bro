@@ -60,18 +60,23 @@ export function claudeLink(address: string): string {
   return `https://claude.ai/customize/connectors?${query}`;
 }
 
+/** What an app says its name is, quoted so that it can't read as our own words. */
+function quoted(name: string): string {
+  return `“${name.replace(/["“”„‟«»]/g, "")}”`;
+}
+
 /** The warning above the switches, or null for an app we know. */
 export function doubtWords(asking: Pick<AiAsking, "doubt" | "callsItself" | "backHost">): { title: string; text: string } | null {
   if (asking.doubt === "unknown") {
     return {
       title: "We don't know this app",
-      text: `It calls itself ${asking.callsItself} and goes back to ${asking.backHost}. Go on only if you started this there yourself. Everything starts off.`,
+      text: `It calls itself ${quoted(asking.callsItself)} and goes back to ${asking.backHost}. Go on only if you started this there yourself. Everything starts off.`,
     };
   }
   if (asking.doubt === "computer") {
     return {
       title: "This goes to a program on this computer",
-      text: `It says it's ${asking.callsItself}. Go on only if you started this on this computer yourself. Everything starts off.`,
+      text: `It says it's ${quoted(asking.callsItself)}. Go on only if you started this on this computer yourself. Everything starts off.`,
     };
   }
   return null;

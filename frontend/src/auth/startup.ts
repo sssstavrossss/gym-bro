@@ -12,6 +12,7 @@ export type AuthStartup = "use-account" | "show-sign-in" | "prompt-none";
 
 export const explicitLogoutKey = "gymbro-explicit-logout";
 export const silentBlockKey = "gymbro-silent-sign-in-blocked";
+export const switchingKey = "gymbro-switching-account";
 
 const silentStopCodes = new Set([
   "login_required",
@@ -53,6 +54,18 @@ export function clearSilentSignInBlock(storage: Storage): void {
 
 export function silentSignInBlocked(storage: Storage): boolean {
   return storage.getItem(silentBlockKey) === "1";
+}
+
+/** Before the account picker opens for someone signed in, so that cancelling there keeps them signed in. */
+export function markSwitching(storage: Storage): void {
+  storage.setItem(switchingKey, "1");
+}
+
+/** Whether this page load comes back from that picker. It answers once. */
+export function takeSwitching(storage: Storage): boolean {
+  const switching = storage.getItem(switchingKey) === "1";
+  storage.removeItem(switchingKey);
+  return switching;
 }
 
 export function authStartup(input: {

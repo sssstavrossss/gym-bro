@@ -35,8 +35,8 @@ export function keptLink(): KeptLink | null {
   }
 }
 
-/** The link waiting to open, taken: it opens once. */
-function takeLink(): KeptLink | null {
+/** The link waiting to open, taken: it opens once, or not at all when its page is already done with. */
+export function takeLink(): KeptLink | null {
   const link = keptLink();
   try {
     sessionStorage.removeItem(KEPT);
