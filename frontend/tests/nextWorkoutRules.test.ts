@@ -98,6 +98,10 @@ describe("why it differs from the plan", () => {
     const events = [event("sick", "2026-12-14", "2026-12-17", { mode: "rest" })];
     expect(next({ events }).on).toBe("2026-12-18");
     expect(said({ events }, true)[0]).toBe("Every plan waits until Fri 18 Dec");
+    // What Train says of the days only once it's back.
+    const race = event("race", "2026-12-27", "2026-12-27", { mode: "10k", name: "City 10K" });
+    const week = [{ planId: "Gym", week: "2026-12-14", kind: "move", position: 3, from: "2026-12-18", to: "2026-12-19" }] as unknown as NextWorkoutFacts["week"];
+    expect(next({ events: [...events, race], week }).why.map((item) => item.text)).toEqual(["Every plan waits until Fri 18 Dec"]);
   });
 
   it("drops what doesn't fit a busy day", () => {
@@ -172,6 +176,14 @@ describe("a Cardio plan", () => {
   it("counts its weeks by the calendar without weeks of its own", () => {
     const plain = run({ weeks: null, workouts: [{ id: "Easy run", name: "Easy run", minutes: 30, exercises: [] }] });
     expect(next({ plans: [plain], done: [] })).toMatchObject({ week: 2, weeks: null, minutes: 30, session: null });
+  });
+
+  it.each(["sets", "session"])("has the race's minutes for a run near one, logged by %s, whatever else is up", (log) => {
+    const events = [event("race", "2026-12-20", "2026-12-20", { mode: "10k", name: "City 10K" }), event("sick", "2026-12-14", "2026-12-20", { mode: "lighter" })];
+    const easy = { id: "Easy run", name: "Easy run", minutes: 40, exercises: [lift("run", { sets: 1, repMin: null, repMax: null, seconds: 2400, restSeconds: 0 })] };
+    const tapered = next({ plans: [run({ log, weeks: null, workouts: [easy] } as Partial<Plan>)], done: [], events });
+    expect(tapered.why.map((item) => item.text)).toContain("City 10K: 25 min, was 40 · taper");
+    expect(tapered).toMatchObject({ minutes: 25, plannedMinutes: 40 });
   });
 
   it("keeps a session's minutes in a lighter week, and has no run when its exercises are logged", () => {

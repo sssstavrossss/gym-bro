@@ -845,19 +845,20 @@ var Rules = (function(exports) {
       if (before && ownTaper(plan.workouts, week, true)) return next;
       if (before) {
         const minutes = numbers.race.dayBeforeMinutes;
-        return { ...next, workout: easyRun(workout, was.minutes, minutes), race: { role: "before", title: before.title, line: `${minutes} min easy · the day before` } };
+        return { ...next, workout: easyRun(workout, was.minutes, minutes), race: { role: "before", title: before.title, line: `${minutes} min easy · the day before`, minutes: { now: minutes, was: was.minutes } } };
       }
       const taper = windows.find((race2) => race2.taperFrom != null && race2.taperFrom <= on && on < race2.before);
       if (taper && ownTaper(plan.workouts, week)) return next;
       if (taper) {
         const share = taperShare(diffDays(taper.day, on), raceDays(taper.type, numbers).taper, numbers);
         const shaped = taperRun(workout, share, numbers);
-        return { ...next, workout: shaped, race: { role: "taper", title: taper.title, line: taperLine(was, sizeOf(shaped, week)) } };
+        const now = sizeOf(shaped, week);
+        return { ...next, workout: shaped, race: { role: "taper", title: taper.title, line: taperLine(was, now), minutes: { now: now.minutes, was: was.minutes } } };
       }
       const easy = windows.find((race2) => race2.after != null && race2.after < on && on <= race2.easyTo);
       if (easy) {
         const minutes = raceMinutes(was.minutes * numbers.race.easyShare, numbers);
-        return { ...next, workout: easyRun(workout, was.minutes, minutes), race: { role: "easy", title: easy.title, line: `${minutes} min, was ${was.minutes} · easy after the race` } };
+        return { ...next, workout: easyRun(workout, was.minutes, minutes), race: { role: "easy", title: easy.title, line: `${minutes} min, was ${was.minutes} · easy after the race`, minutes: { now: minutes, was: was.minutes } } };
       }
       return next;
     }
@@ -1175,7 +1176,7 @@ var Rules = (function(exports) {
     const asks = plan.back && plan.back.choice == null && !plan.back.told;
     say(asks && `${returnLine(plan.back, next, plan.blockWeeks)}. Train asks first whether to start the block again, pick up there, make a new plan or end it`);
     const from = days.find((day) => !day.out)?.from;
-    say(from && `Moved from ${weekdayShort(from)}, just this week`);
+    say(!back && from && `Moved from ${weekdayShort(from)}, just this week`);
     const swapped = weekShape(facts.week, plan.id, today).swaps[next.position] != null && next.turnId !== next.workout.id;
     say(swapped && `In ${plan.workouts.find((item) => item.id === next.turnId)?.name ?? "another workout"}'s place, just this week`);
     say(next.early && "A lighter week taken early");
@@ -1198,6 +1199,7 @@ var Rules = (function(exports) {
     if (race2?.role === "week") say(`Race week (${race2.title}): a lighter week`, true);
     else if (race2?.role === "back") say(`First legs workout back after a race (${race2.title}): lighter`, true);
     else if (race2) say(`${race2.title}: ${race2.line}`, true);
+    if (back) return why;
     const coming = days.filter((day) => !day.out);
     const weeks = weeksNow(plan, facts.waiting);
     say(raceNote(kindOfPlan(plan), days, facts.races, today, (day) => ownTaper(plan.workouts, comingWeek(weeks, coming.indexOf(day)), true)), true);
@@ -1213,7 +1215,8 @@ var Rules = (function(exports) {
     const main = dayExercises(next).filter((item) => !item.part);
     const alone = /* @__PURE__ */ new Set([...next.life?.eased ?? [], ...next.life?.legs ?? []]);
     const sets = totalSets(next.workout.exercises, main.map((item) => item.sets));
-    const minutes = minutesOf(plan, next.workout, weeks, next.lighter);
+    const race2 = next.race?.minutes;
+    const minutes = race2?.now ?? minutesOf(plan, next.workout, weeks, next.lighter);
     const run = runOf(plan, next.workout, weeks);
     const today = planRows(plan, facts).filter((row) => row.date === facts.today);
     const [first, ...later] = days.filter((item) => !item.out);
@@ -1230,7 +1233,7 @@ var Rules = (function(exports) {
       lighterWeek: next.lighter,
       session: run && targetLine(run, next.workout.name, isBike(next.workout.name, next.life)),
       minutes,
-      plannedMinutes: unless(minutesOf(plan, made, weeks, own.lighter), minutes),
+      plannedMinutes: unless(race2?.was ?? minutesOf(plan, made, weeks, own.lighter), minutes),
       sets,
       plannedSets: unless(totalSets(made.exercises, madeSets), sets),
       why: whyOf(day, facts),

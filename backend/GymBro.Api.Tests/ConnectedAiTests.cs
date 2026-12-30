@@ -408,6 +408,34 @@ public sealed class ConnectedAiTests(ApiFactory factory)
     }
 
     [Fact]
+    public async Task A_swap_thats_over_is_put_back_in_the_answer_and_only_the_app_saves_it()
+    {
+        const string bench = "barbell-bench-press-medium-grip";
+        var user = TestData.NewUser("ai-swap-over");
+        using var person = await SignInAs(user);
+        await MakePlan(person);
+        await Train(person, 28, 60, exercise: bench);
+        var swap = await person.PutAsJsonAsync($"/api/plan/tries/{bench}", new { answer = "swap" });
+        Assert.True(swap.IsSuccessStatusCode, await swap.Content.ReadAsStringAsync());
+        await using var ai = await Open((await Connect(person)).Key);
+        Assert.NotEqual("Barbell Bench Press - Medium Grip", await First());
+
+        factory.Clock.UtcNow = Now.AddDays(28);
+        Assert.Equal("Barbell Bench Press - Medium Grip", await First());
+        Assert.Equal("open", await State());
+        await person.GetAsync("/api/plan");
+        Assert.Equal("back", await State());
+
+        async Task<string?> First() => (await Ask(ai, "get_next_workout")).GetProperty("workouts")[0].GetProperty("exercises")[0].GetProperty("name").GetString();
+
+        async Task<string> State()
+        {
+            await using var scope = factory.Services.CreateAsyncScope();
+            return await scope.ServiceProvider.GetRequiredService<AppDbContext>().LiftTries.Where(row => row.UserId == user).Select(row => row.State).SingleAsync();
+        }
+    }
+
+    [Fact]
     public async Task A_lighter_day_shows_and_its_reason_needs_the_notes_switch()
     {
         using var person = await SignIn("ai-lighter");

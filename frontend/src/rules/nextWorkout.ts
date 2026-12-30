@@ -149,7 +149,7 @@ function whyOf({ plan, next, days }: PlanDay, facts: Facts): Why[] {
   say(asks && `${returnLine(plan.back!, next, plan.blockWeeks)}. Train asks first whether to start the block again, pick up there, make a new plan or end it`);
 
   const from = days.find((day) => !day.out)?.from;
-  say(from && `Moved from ${weekdayShort(from)}, just this week`);
+  say(!back && from && `Moved from ${weekdayShort(from)}, just this week`);
   // A swap's second half can come up in its own turn, with nothing to say.
   const swapped = weekShape(facts.week, plan.id, today).swaps[next.position] != null && next.turnId !== next.workout.id;
   say(swapped && `In ${plan.workouts.find((item) => item.id === next.turnId)?.name ?? "another workout"}'s place, just this week`);
@@ -176,6 +176,7 @@ function whyOf({ plan, next, days }: PlanDay, facts: Facts): Why[] {
   if (race?.role === "week") say(`Race week (${race.title}): a lighter week`, true);
   else if (race?.role === "back") say(`First legs workout back after a race (${race.title}): lighter`, true);
   else if (race) say(`${race.title}: ${race.line}`, true);
+  if (back) return why;
   const coming = days.filter((day) => !day.out);
   const weeks = weeksNow(plan, facts.waiting);
   say(raceNote(kindOfPlan(plan), days, facts.races, today, (day) => ownTaper(plan.workouts, comingWeek(weeks, coming.indexOf(day)), true)), true);
@@ -193,7 +194,9 @@ function nextOf(day: PlanDay, facts: Facts): NextWorkout {
   const main = dayExercises(next).filter((item) => !item.part);
   const alone = new Set([...(next.life?.eased ?? []), ...(next.life?.legs ?? [])]);
   const sets = totalSets(next.workout.exercises, main.map((item) => item.sets));
-  const minutes = minutesOf(plan, next.workout, weeks, next.lighter);
+  // A run near a race has the race's minutes, as its line does.
+  const race = next.race?.minutes;
+  const minutes = race?.now ?? minutesOf(plan, next.workout, weeks, next.lighter);
   const run = runOf(plan, next.workout, weeks);
   const today = planRows(plan, facts).filter((row) => row.date === facts.today);
   const [first, ...later] = days.filter((item) => !item.out);
@@ -204,7 +207,7 @@ function nextOf(day: PlanDay, facts: Facts): NextWorkout {
     block: blocks ? next.block : null, week: weeks?.week ?? (blocks ? next.week : planWeek(plan.startDate, facts.today)), weeks: weeks?.of ?? (blocks ? plan.blockWeeks : null),
     lighterWeek: next.lighter,
     session: run && targetLine(run, next.workout.name, isBike(next.workout.name, next.life)),
-    minutes, plannedMinutes: unless(minutesOf(plan, made, weeks, own.lighter), minutes),
+    minutes, plannedMinutes: unless(race?.was ?? minutesOf(plan, made, weeks, own.lighter), minutes),
     sets, plannedSets: unless(totalSets(made.exercises, madeSets), sets),
     why: whyOf(day, facts),
     exercises: main.map((item): NextExercise => {
