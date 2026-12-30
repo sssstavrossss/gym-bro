@@ -56,7 +56,7 @@ describe("a waiting workout's line where a saved one has its time and sets", () 
     ["Waiting to send", undefined],
     ["Waiting to send", { kind: "failed", count: 1, at: 0, next: 1 }],
     ["Couldn't send", { kind: "refused", reason: "A set has too many reps." }],
-    ["Sent", { kind: "sent" }],
+    ["Sent", { kind: "sent", history: 1, plans: 1 }],
   ])("is %s", (line, tried) => {
     expect(waitingLine(tried)).toBe(line);
   });

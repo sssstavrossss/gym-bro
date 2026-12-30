@@ -18,11 +18,11 @@ import {
 import { life } from "./life";
 import { plan } from "./plan";
 import { deviceTimeZone } from "./profile";
-import { savedRows, uncounted, workout } from "./workout";
+import { pendingForPlans, savedRows, workout } from "./workout";
 
 const todayHere = () => todayInZone(deviceTimeZone());
-/** The plan places of the finished workouts still waiting to send. */
-const waitingPlaces = () => workout.pending.flatMap((draft) => (draft.plan ? [draft.plan] : []));
+/** The plan places of the finished workouts the plans may not have yet. */
+const waitingPlaces = () => pendingForPlans.value.flatMap((draft) => (draft.plan ? [draft.plan] : []));
 
 /** A plan's moves and swaps this week. */
 export function weekOf(planId: string, today: string = todayHere()): PlanWeekShape {
@@ -162,7 +162,7 @@ function raceShaped(next: UpNext, current: Plan, on: string | null): UpNext {
   if (!on) return next;
   const legs = loadOf(current);
   const lastLegs = planRows(current).filter((row) => row.done && legs(row.workoutId) === "legs").map((row) => row.date).sort().at(-1) ?? null;
-  return raceNext(next, { ...current, kind: kindOfPlan(current) }, on, races.value, legs(next.workout.id), lastLegs, weeksNow(current, uncounted.value)?.week ?? null);
+  return raceNext(next, { ...current, kind: kindOfPlan(current) }, on, races.value, legs(next.workout.id), lastLegs, weeksNow(current, pendingForPlans.value)?.week ?? null);
 }
 
 /** The plans a plan gives way to for sets a week, as a phrase: "Hyrox", "Upper / Lower and Hyrox". */
@@ -302,7 +302,7 @@ export function racePlans(until: string, except: string | null, today: string = 
     return [{
       name: planName(current), kind: kindOfPlan(current), coming, weekdays: current.weekdays, blockWeeks: current.blockWeeks,
       lighterWeek: current.lighterWeek, lighterPlaces: current.lighterPlaces, blocksBefore: current.blocksBefore, pastDays: current.pastDays,
-      workouts: current.workouts, weeks: weeksNow(current, uncounted.value),
+      workouts: current.workouts, weeks: weeksNow(current, pendingForPlans.value),
     }];
   });
 }

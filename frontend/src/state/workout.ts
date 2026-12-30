@@ -1,4 +1,4 @@
-import { computed, markRaw, reactive, toRaw } from "vue";
+import { computed, markRaw, reactive, toRaw, watch } from "vue";
 import { ApiError, deleteWorkout, getExerciseNumbers, getPreviousSets, getWorkout, listWorkouts, putSettings, putWorkout, refused, ServerUnreachable, type DescribedWorkoutExercise, type PreviousSets, type WorkoutSummary } from "../api";
 import { describedExercises } from "../lib/describeWorkout";
 import { recentExercises } from "../lib/exercises";
@@ -45,6 +45,7 @@ import { beforeFromDays, nextLine, type Before } from "../lib/workoutDone";
 import { warmupRamp, workingKg } from "../lib/warmup";
 import { carryOn, nextSet } from "../lib/timeline";
 import { setUnit, workingAt } from "../lib/timelineMove";
+import type { PendingDone } from "../lib/runWeeks";
 import { NUMBERS } from "../lib/trainingNumbers";
 import { failedTry, isDue, type SendTry } from "../lib/waitingWorkouts";
 import { undoKeeping, type EditedSet } from "../lib/undoKeeping";
@@ -55,7 +56,7 @@ import { connection } from "./connection";
 import { exercises } from "./exercises";
 import { rememberedRest, rememberRest } from "./exerciseRests";
 import { flushDock } from "./setDock";
-import { loadPlan, plan } from "./plan";
+import { loadPlan, plan, plansAsked } from "./plan";
 import { toastError } from "../ui";
 import { deviceTimeZone } from "./profile";
 
@@ -1455,7 +1456,7 @@ async function sendDue(): Promise<void> {
         }
       } else if (error) workout.tries[item.id] = refused(error) ? { kind: "refused", reason: error.message } : failedTry(workout.tries[item.id], Date.now());
       else {
-        workout.tries[item.id] = { kind: "sent" };
+        workout.tries[item.id] = { kind: "sent", history: historyAsked, plans: plansAsked() };
         keepPending();
       }
     }
@@ -1464,7 +1465,7 @@ async function sendDue(): Promise<void> {
     sendAhead.clear();
     timeNextSend();
   }
-  // One sent before is still listed when the history couldn't be loaded then.
+  // One sent before is still listed when the history or the plans couldn't be loaded then.
   if (sent || workout.pending.some((item) => !waitingWorkout(item.id))) void refreshSent();
 }
 
@@ -1490,9 +1491,14 @@ function timeNextSend(): void {
 /** The saved workouts, but the ones with a newer copy among the waiting ones: with those, everything done, each once. */
 export const savedRows = computed(() => workoutHistory.rows.filter((row) => !workout.pending.some((item) => item.id === row.id)));
 
-/** The waiting workouts the server hasn't counted for a plan yet (one saved before, with a change waiting, it has). */
-export const uncounted = computed(() => workout.pending.filter((item) =>
-  !item.onAccount?.counted && !workoutHistory.rows.some((row) => row.id === item.id && row.planWorkoutId != null && row.status === "done")));
+/** The waiting workouts the plans here may not have yet: one sent, until they've come from the server since. */
+export const pendingForPlans = computed(() => workout.pending.flatMap((item): (PendingDone & { id: string })[] => {
+  const sent = workout.tries[item.id]?.kind === "sent";
+  if (sent && plansHave(item.id)) return [];
+  const counted = workoutHistory.rows.some((row) => row.id === item.id && row.planWorkoutId != null && row.status === "done")
+    || (item.onAccount?.counted ?? sent);
+  return [{ id: item.id, plan: item.plan, skipped: item.skipped, counted }];
+}));
 
 /** Everything done or skipped, newest first: a waiting one is where its day is, before the saved ones of that day. */
 export const doneWorkouts = computed(() => [
@@ -1557,23 +1563,41 @@ export async function loadHistory(): Promise<void> {
 
 let historyAsked = 0;
 let historyShown = 0;
+/** The last time the server was asked for it and answered, not the copy kept for offline. */
+let historyAnswered = 0;
 
-/** Asks for the history, and hands back what shows the answer. The workouts sent leave the waiting ones as it has them. */
+/** Whether the plans here came from the server after a workout was sent: they have it as it is there now. */
+function plansHave(id: string): boolean {
+  const tried = workout.tries[id];
+  return tried?.kind === "sent" && plan.answered > tried.plans;
+}
+
+/** The workouts sent leave the waiting ones once the history and the plans came since. One in neither was deleted elsewhere. */
+function forgetSent(): void {
+  for (const item of workout.pending) {
+    const tried = workout.tries[item.id];
+    if (tried?.kind === "sent" && historyAnswered > tried.history && plansHave(item.id)) forgetWaiting(item.id);
+  }
+}
+watch(() => plan.answered, forgetSent);
+
+/** Asks for the history, and hands back what shows the answer. */
 async function askHistory(): Promise<() => void> {
   if (workoutHistory.state === "idle" || workoutHistory.state === "failed") workoutHistory.state = "loading";
   const order = ++historyAsked;
   const to = today();
   const from = addDays(to, -365);
   try {
-    const rows = markRaw(await listWorkouts(from, to));
+    const { workouts, kept } = await listWorkouts(from, to);
     return () => {
       // A later question was answered first.
       if (order < historyShown) return;
       historyShown = order;
-      workoutHistory.rows = rows;
+      workoutHistory.rows = markRaw(workouts);
       workoutHistory.state = "ready";
-      const shown = (item: DraftWorkout) => rows.some((row) => row.id === item.id) || item.date < from || item.date > to;
-      for (const item of workout.pending) if (workout.tries[item.id]?.kind === "sent" && shown(item)) forgetWaiting(item.id);
+      if (kept) return;
+      historyAnswered = order;
+      forgetSent();
     };
   } catch {
     return () => {

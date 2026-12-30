@@ -9,8 +9,11 @@ export type SendTry =
   | { kind: "failed"; count: number; at: number; next: number }
   /** The server said no: the same workout would get the same answer, so it waits for a change. */
   | { kind: "refused"; reason: string }
-  /** The server has it. It's listed until History has it too, so it doesn't go from the screen and come back. */
-  | { kind: "sent" };
+  /**
+   * The server has it. It's listed until the history and the plans come from the server again, so it doesn't go from
+   * the screen and come back, nor count for no plan or twice. `history` and `plans`: the last time each was asked for by then.
+   */
+  | { kind: "sent"; history: number; plans: number };
 
 /** Minutes from one failed try to the next. The last one repeats. */
 const WAITS_MIN = [1, 5, 15, 60];

@@ -21,6 +21,8 @@ export const plan = reactive({
   /** The answers about stuck lifts (docs/training.md → Stuck lifts). */
   tries: [] as LiftTry[],
   saving: false,
+  /** The last time the server was asked for them and answered (`plansAsked`): not the copy kept for offline. */
+  answered: 0,
 });
 
 /** An active plan by its id. */
@@ -120,6 +122,9 @@ export const PLAN_OFFLINE = "You're offline. Making or changing a plan needs a c
 let asked = 0;
 let kept = 0;
 
+/** The last time they were asked for: an answer to a later one has what the server has now. */
+export const plansAsked = () => asked;
+
 /** Every plan as the server has them now, unless newer ones are here (`order`: when they were asked for). */
 export function keepPlans(body: Plans, order = ++asked): void {
   if (order < kept) return;
@@ -139,6 +144,7 @@ export async function loadPlan(): Promise<void> {
     // An answer landed while this was on its way: which of the two is newer can't be told, so it's asked again.
     if (order < kept && kept === asked) return loadPlan();
     keepPlans(body, order);
+    if (kept === order && !body.kept) plan.answered = order;
   } catch {
     if (plan.state !== "ready") plan.state = "failed";
   }

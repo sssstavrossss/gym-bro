@@ -519,6 +519,11 @@ const keptOf = new Map<string, number>();
  * when there is none (or the kept one won't do: `orKept` false).
  */
 async function cachedJson<T>(path: string, orKept = true): Promise<T> {
+  return (await answerOrKept<T>(path, orKept)).body;
+}
+
+/** The same, and whether it's the kept answer. */
+async function answerOrKept<T>(path: string, orKept = true): Promise<{ body: T; kept: boolean }> {
   const sent = ++getsSent;
   try {
     const body = await jsonOrThrow<T>(await request(path));
@@ -527,12 +532,12 @@ async function cachedJson<T>(path: string, orKept = true): Promise<T> {
       keptOf.set(path, sent);
       void rememberAnswer(path, body);
     }
-    return body;
+    return { body, kept: false };
   } catch (error) {
     if (!orKept || !(error instanceof ServerUnreachable)) throw error;
     const kept = await recallAnswer<T>(path);
     if (kept === null) throw error;
-    return kept;
+    return { body: kept, kept: true };
   }
 }
 
@@ -2211,10 +2216,10 @@ export interface WorkoutSummary {
   plan?: { id: string } | null;
 }
 
-/** Workouts from one date through another (up to 366 days), newest first. Kept for offline use. */
-export async function listWorkouts(from: string, to: string): Promise<WorkoutSummary[]> {
-  const body = await cachedJson<{ workouts: WorkoutSummary[] }>(`/api/workouts?from=${from}&to=${to}`);
-  return body.workouts;
+/** Workouts from one date through another (up to 366 days), newest first. Kept for offline use (`kept`: it's that copy). */
+export async function listWorkouts(from: string, to: string): Promise<{ workouts: WorkoutSummary[]; kept: boolean }> {
+  const { body, kept } = await answerOrKept<{ workouts: WorkoutSummary[] }>(`/api/workouts?from=${from}&to=${to}`);
+  return { workouts: body.workouts, kept };
 }
 
 export async function getWorkout(id: string): Promise<WorkoutResponse> {
@@ -2248,10 +2253,12 @@ const plansOf = (body: PlansBody): Plans => ({
 
 /**
  * Every active plan, one per kind, Gym first (an older server sends only `plan`), this week's fixes to them (Plans
- * side by side) and the answers about stuck lifts. Kept for offline use; `orKept` false asks only the server.
+ * side by side) and the answers about stuck lifts. Kept for offline use (`kept`: it's that copy); `orKept` false asks
+ * only the server.
  */
-export async function getPlans(orKept = true): Promise<Plans> {
-  return plansOf(await cachedJson<PlansBody>("/api/plan", orKept));
+export async function getPlans(orKept = true): Promise<Plans & { kept: boolean }> {
+  const { body, kept } = await answerOrKept<PlansBody>("/api/plan", orKept);
+  return { ...plansOf(body), kept };
 }
 
 /** What can be tried for a stuck lift (docs/training.md → Stuck lifts). */
