@@ -3,6 +3,7 @@ import blockCases from "../../shared/plan-blocks.cases.json";
 import turnCases from "../../shared/plan-turns.cases.json";
 import {
   blockAt,
+  dayExercises,
   kindDays,
   kindGoal,
   PLAN_KINDS,
@@ -335,6 +336,15 @@ describe("up next", () => {
     expect(weekSets(exercise, true)).toBe(2);
     expect(weekSets(workouts[3].exercises[2], true)).toBe(1);
     expect(weekSets(workouts[0].exercises[0], true)).toBe(2);
+  });
+
+  it("lists a day's exercises in the order they're done, the warm-up and the cool-down with their own sets", () => {
+    const move = (exerciseId: string, sets: number, superset = false) => ({ exerciseId, sets, repMin: 6, repMax: 10, seconds: null, restSeconds: 60, superset });
+    const day = { ...workouts[0], warmUp: [move("hip-circle", 2)], exercises: [move("squat", 4, true), move("row", 3, true)], coolDown: [move("calf-stretch", 2)] } as PlanWorkout;
+    const next = { ...upNext(plan)!, workout: day, lighter: true };
+    expect(dayExercises(next).map((item) => [item.exercise.exerciseId, item.sets, item.part, item.joined])).toEqual([
+      ["hip-circle", 2, "warmup", false], ["squat", 2, undefined, false], ["row", 2, undefined, true], ["calf-stretch", 2, "cooldown", false],
+    ]);
   });
 
   it("writes the week and the workout", () => {

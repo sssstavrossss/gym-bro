@@ -36,10 +36,11 @@ import {
   type SetType,
   type WorkoutPart,
 } from "../lib/workout";
-import { placeOf, targetOf, weekSets, type PlanExercise, type UpNext } from "../lib/plan";
+import { dayExercises, placeOf, type PlanExercise, type UpNext } from "../lib/plan";
 import { sessionTimes, type PlanLink } from "../lib/workoutLog";
 import type { RepeatSource } from "../lib/train";
-import { loadStep, loadTargetOf, suggestLoad, suggestMore, type EaseFrom, type LoadSuggestion, type LoadTarget, type MoreSuggestion } from "../lib/progression";
+import { easeFrom, loadNext, moreNext } from "../lib/nextTime";
+import { loadTargetOf, suggestLoad, type LoadSuggestion, type LoadTarget, type MoreSuggestion } from "../lib/progression";
 import { newBests, type NewBest } from "../lib/records";
 import { beforeFromDays, nextLine, type Before } from "../lib/workoutDone";
 import { warmupRamp, workingKg } from "../lib/warmup";
@@ -221,24 +222,18 @@ export function startPlanWorkout(next: UpNext, now = new Date()): DraftWorkout {
   return active;
 }
 
-/** A plan day's exercises as the workout starts them: this week's sets (half in a lighter week), targets, circuits joined. */
+/** A plan day's exercises (lib/plan.ts `dayExercises`) as the workout starts them: empty sets, circuits joined. */
 function planExercises(next: UpNext): DraftExercise[] {
-  // A plan circuit starts joined, and on the clock when it's done for time, as an EMOM or as an AMRAP (with its minutes).
-  const main: DraftExercise[] = next.workout.exercises.map((exercise, index) => ({
-    key: newKey(),
-    exerciseId: exercise.exerciseId,
-    sets: Array.from({ length: weekSets(exercise, next.lighter, next.week, next.stepWeeks ?? []) }, () => emptySet()),
-    target: targetOf(exercise, next),
-    superset: index > 0 && !!exercise.superset,
-    timed: exercise.format && !exercise.superset
-      ? { ...newTimed(exercise.format), ...(exercise.format !== "for_time" && exercise.minutes ? { minutes: exercise.minutes } : {}) }
-      : null,
+  return dayExercises(next).map(({ exercise, sets, target, part, joined }) => ({
+    key: newKey(), exerciseId: exercise.exerciseId, sets: Array.from({ length: sets }, () => emptySet()), target,
+    ...(part ? { part } : {
+      superset: joined,
+      // On the clock when it's done for time, as an EMOM or as an AMRAP (with its minutes).
+      timed: exercise.format && !exercise.superset
+        ? { ...newTimed(exercise.format), ...(exercise.format !== "for_time" && exercise.minutes ? { minutes: exercise.minutes } : {}) }
+        : null,
+    }),
   }));
-  // The warm-up's moves and the cool-down's stretches are one set each, whatever the week.
-  const mobility = (list: PlanExercise[] | null | undefined, part: WorkoutPart): DraftExercise[] => (list ?? []).map((exercise) => ({
-    key: newKey(), exerciseId: exercise.exerciseId, sets: Array.from({ length: exercise.sets }, () => emptySet()), target: targetOf(exercise, next), part,
-  }));
-  return [...mobility(next.workout.warmUp, "warmup"), ...main, ...mobility(next.workout.coolDown, "cooldown")];
 }
 
 export const SKIP_OFFLINE = "You're offline. Skipping a workout needs a connection.";
@@ -1039,24 +1034,14 @@ export function exerciseLoadTarget(exercise: DraftExercise): LoadTarget | null {
 }
 
 /**
- * What a lift eases back in from after a break (docs/training.md → Long breaks), or null. Off after "Use my usual
- * weights", unless `evenOff`. The first session back is one with no session of the lift since the break.
- */
-function easeFrom(last: PreviousSets | null | undefined, evenOff = false): EaseFrom | null {
-  const back = last?.back;
-  if (!last || !back || (back.off && !evenOff)) return null;
-  return { usual: back.sets, share: back.share, days: back.days, first: last.date < back.back };
-}
-
-/**
- * The suggested weight for an exercise in the live workout, from its last two times (lib/progression.ts), eased after
+ * The suggested weight for an exercise in the live workout, from its last two times (lib/nextTime.ts), eased after
  * a break. `evenOff` asks what it would be eased to after "Use my usual weights".
  */
 export function exerciseSuggestion(exercise: DraftExercise, evenOff = false): LoadSuggestion | null {
   const last = workout.previous[exercise.exerciseId];
+  const item = exerciseItem(exercise.exerciseId);
   const target = exerciseLoadTarget(exercise);
-  if (!last || !target) return null;
-  return suggestLoad(last.sets, last.earlier?.sets ?? null, target, exerciseItem(exercise.exerciseId)?.equipment, easeFrom(last, evenOff), NUMBERS, last.start);
+  return last && item && target ? loadNext(last, item, target, evenOff) : null;
 }
 
 /**
@@ -1073,14 +1058,13 @@ export function setEaseOff(off: boolean): void {
 
 /**
  * Next time's reps or seconds for a body-weight move or a strength hold (a plank) in the live workout, from last time
- * (lib/progression.ts `suggestMore`). Not for kit with a load to step, warm-up and cool-down moves, or cardio.
+ * (lib/nextTime.ts). Not for warm-up and cool-down moves.
  */
 export function exerciseMore(exercise: DraftExercise): MoreSuggestion | null {
   const last = workout.previous[exercise.exerciseId];
   const item = exerciseItem(exercise.exerciseId);
-  if (!last || !item || item.category !== "strength" || exercise.part) return null;
-  if (item.measure === "weight_reps" && loadStep(item.equipment) != null) return null;
-  return suggestMore(last.sets, exercise.target, item.measure, item.mechanic, exercise.target ? null : plannedRange(exercise.exerciseId));
+  if (!last || !item || exercise.part) return null;
+  return moreNext(last.sets, item, exercise.target, plannedRange(exercise.exerciseId));
 }
 
 /** What a set's hints take from the suggestion: the load one, else the body-weight or hold one. */
@@ -1520,10 +1504,7 @@ export function doneNext(exercise: Pick<DraftExercise, "exerciseId" | "target" |
   // After a break, a good first session back closes part of the gap (the first session is behind it now).
   const back = easeFrom(workout.before[exercise.exerciseId]);
   const load = target ? suggestLoad(sets, workout.before[exercise.exerciseId]?.sets ?? null, target, item.equipment, back && { ...back, first: false }) : null;
-  const more = !load && item.category === "strength" && !(item.measure === "weight_reps" && loadStep(item.equipment) != null)
-    ? suggestMore(sets, exercise.target, item.measure, item.mechanic, planned)
-    : null;
-  return nextLine(load, more);
+  return nextLine(load, load ? null : moreNext(sets, item, exercise.target, planned));
 }
 
 /** Workout done's Edit: the workout just finished opens to edit, as from the history. False when it can't be loaded (offline). */

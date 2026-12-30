@@ -840,6 +840,30 @@ export function targetOf(exercise: PlanExercise, next: Pick<UpNext, "rir"> & Par
   };
 }
 
+/** An exercise of a plan's next workout as the day has it. */
+export interface DayExercise {
+  exercise: PlanExercise;
+  sets: number;
+  target: PlanTarget;
+  part?: "warmup" | "cooldown";
+  /** Done with the one before it: a superset or a circuit. */
+  joined: boolean;
+}
+
+/**
+ * The exercises of a plan's next workout in the order they're done, with this week's sets (half in a lighter week).
+ * The warm-up's moves and the cool-down's stretches keep their sets, whatever the week.
+ */
+export function dayExercises(next: UpNext): DayExercise[] {
+  const { warmUp, coolDown, exercises } = next.workout;
+  const mobility = (list: PlanExercise[] | null | undefined, part: "warmup" | "cooldown"): DayExercise[] =>
+    (list ?? []).map((exercise) => ({ exercise, sets: exercise.sets, target: targetOf(exercise, next), part, joined: false }));
+  const main = exercises.map((exercise, index): DayExercise => ({
+    exercise, sets: weekSets(exercise, next.lighter, next.week, next.stepWeeks ?? []), target: targetOf(exercise, next), joined: index > 0 && !!exercise.superset,
+  }));
+  return [...mobility(warmUp, "warmup"), ...main, ...mobility(coolDown, "cooldown")];
+}
+
 /**
  * "6–10 reps · 2 in reserve", "45 s hold", "1 km". The line over a plan exercise's set table.
  * A warm-up move keeps going rather than holding, so it's just "30 s".
