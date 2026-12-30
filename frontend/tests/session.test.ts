@@ -16,6 +16,12 @@ const device = vi.hoisted(() => ({
   loggedOut: [] as (string | undefined)[],
   /** Settles when signing out does, without leaving the page. */
   signedOut: Promise.resolve(),
+  /** The sign-in is too old to renew without the person. */
+  expired: false,
+  /** Trips to Entra to renew it. */
+  renewals: 0,
+  /** Settles when such a trip fails. One that works leaves the page. */
+  renewed: Promise.resolve(),
 }));
 
 vi.mock("@azure/msal-browser", () => {
@@ -52,7 +58,12 @@ vi.mock("@azure/msal-browser", () => {
       if (device.active === account.homeAccountId) device.active = null;
     }
     async acquireTokenSilent({ account }: { account: Account }) {
+      if (device.expired) throw new InteractionRequiredAuthError("login_required");
       return { accessToken: `token of ${account.username}` };
+    }
+    async acquireTokenRedirect() {
+      device.renewals += 1;
+      await device.renewed;
     }
     async loginRedirect({ prompt }: { prompt?: string }) {
       if (device.stuck) throw new AuthError("network_error");
@@ -100,7 +111,7 @@ async function entraSays(code: string) {
 }
 
 beforeEach(() => {
-  Object.assign(device, { accounts: [], active: null, back: null, leaving: false, login: [], stuck: false, loggedOut: [], signedOut: Promise.resolve() });
+  Object.assign(device, { accounts: [], active: null, back: null, leaving: false, login: [], stuck: false, loggedOut: [], signedOut: Promise.resolve(), expired: false, renewals: 0, renewed: Promise.resolve() });
   forgetAnswers.mockClear();
   reload.mockClear();
   vi.stubGlobal("localStorage", memory());
@@ -179,6 +190,26 @@ describe("one account on a device at a time", () => {
     expect(device.accounts).toEqual([]);
     expect(forgetAnswers.mock.calls).toEqual([["ben"]]);
     expect(await (await openTab()).currentAccount(config)).toBeNull();
+  });
+});
+
+describe("a sign-in too old to renew by itself", () => {
+  it("goes to Entra once for all the calls that need it, and again after a trip that failed", async () => {
+    device.accounts = [ann];
+    device.active = ann.homeAccountId;
+    device.expired = true;
+    let failed = (_: Error) => {};
+    device.renewed = new Promise((_, reject) => (failed = reject));
+    const tab = await openTab();
+    const both = Promise.allSettled([tab.accessToken(config), tab.accessToken(config)]);
+    await vi.waitFor(() => expect(device.renewals).toBeGreaterThan(0));
+    failed(new Error("offline"));
+    expect((await both).map((call) => call.status)).toEqual(["rejected", "rejected"]);
+    expect(device.renewals).toBe(1);
+
+    device.renewed = Promise.resolve();
+    await tab.accessToken(config);
+    expect(device.renewals).toBe(2);
   });
 });
 

@@ -33,6 +33,8 @@ let clientPromise: Promise<BuiltClient> | null = null;
 let silentAttempted = false;
 /** This tab is on its way out, so nothing may reload it. */
 let signingOut = false;
+/** The trip to Entra for a sign-in that can't renew itself. Calls share it: a second one would undo the first. */
+let renewing: Promise<void> | null = null;
 
 async function clientFor(config: PublicConfig, redirectUri: string): Promise<BuiltClient> {
   clientPromise ??= createClient(config, redirectUri);
@@ -168,7 +170,8 @@ export async function accessToken(config: PublicConfig): Promise<string> {
     return result.accessToken;
   } catch (error) {
     if (error instanceof InteractionRequiredAuthError) {
-      await app.acquireTokenRedirect({ account, scopes });
+      renewing ??= app.acquireTokenRedirect({ account, scopes }).finally(() => { renewing = null; });
+      await renewing;
       return "";
     }
     throw error;
