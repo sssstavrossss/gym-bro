@@ -96,3 +96,45 @@ test("Today's training card: rest day, today's workout, in progress, skipped, an
   await expect(page.getByRole("region", { name: "Today's macros" })).toBeVisible();
   await expect(card).toHaveCount(0);
 });
+
+test("Today's training card says what Up next on Train says, in a lighter week and for a run", async ({ page }) => {
+  await page.goto("/");
+  const oid = await setup(page);
+  const { weekday, before } = await page.evaluate(() => ({
+    weekday: (new Date().getDay() + 6) % 7,
+    before: new Intl.DateTimeFormat("en-CA", { year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(Date.now() - 10 * 86_400_000)),
+  }));
+  const days = [0, 2, 4].map((n) => (weekday + n) % 7).sort((a, b) => a - b);
+  const plan = await putPlan(page, oid, days);
+  // Five weeks of it behind, so its lighter week is next.
+  for (let position = 0; position < 15; position++) {
+    const workout = plan.workouts[position % plan.workouts.length];
+    const skipped = await page.request.put(`/api/workouts/${crypto.randomUUID()}`, {
+      headers: headers(oid),
+      data: { date: before, timeZone: "UTC", name: workout.name, status: "skipped", planWorkoutId: workout.id, sequencePosition: position },
+    });
+    expect(skipped.ok(), await skipped.text()).toBeTruthy();
+  }
+  const texts = (selector: string) => page.locator(selector).allTextContents();
+  const same = async (count: number) => {
+    await page.goto("/train");
+    await expect(page.locator("[data-next-line]")).toHaveCount(count);
+    const [lines, places] = [await texts("[data-next-line]"), await texts("[data-next-place]")];
+    await page.goto("/today");
+    await expect(page.locator("[data-today-line]")).toHaveCount(count);
+    expect(await texts("[data-today-line]")).toEqual(lines);
+    // Train adds what the plans give up for each other after the place.
+    for (const [at, place] of (await texts("[data-today-place]")).entries()) expect(places[at].startsWith(place), `${place} | ${places[at]}`).toBe(true);
+    return { lines, places };
+  };
+
+  const gym = await same(1);
+  expect(gym.lines[0]).toMatch(/^\d+ exercises · \d+ sets$/);
+  expect(gym.places[0]).toContain("Week 6 of 6 · lighter week");
+
+  const added = await page.request.post("/api/plans/library/start-running", { headers: headers(oid), data: { weekdays: days, timeZone: "UTC" } });
+  expect(added.ok(), await added.text()).toBeTruthy();
+  const both = await same(2);
+  expect(both.lines.some((line) => /^\d+ × \(.+ min run, .+ min walk\) · ~\d+ min$/.test(line)), both.lines.join(" | ")).toBe(true);
+  expect(both.places.some((place) => place.includes("Week 1 of 9 · 1st of 3"))).toBe(true);
+});

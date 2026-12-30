@@ -12,9 +12,9 @@ import { dayExercises, emptyScratch, finisherOf, hasBlocks, kindOfPlan, oneCircu
 import { planDays, planRows, type PastWorkout, type PlanDay, type PlanFacts } from "../lib/planDays";
 import { awayText, loadTargetOf, perSet } from "../lib/progression";
 import { comingWeek, ownTaper, raceDate, raceNote, raceWindows } from "../lib/race";
-import { isBike, targetLine, targetOf, weeksNow, type RunWeeks } from "../lib/runWeeks";
+import { isBike, targetLine, weeksNow } from "../lib/runWeeks";
 import { weekShape } from "../lib/sideBySide";
-import { logsSession, sessionMinutes } from "../lib/workoutLog";
+import { runOf, upNextMinutes, workoutMinutes } from "../lib/upNextLine";
 
 export interface NextWorkoutFacts {
   today: string;
@@ -124,18 +124,6 @@ function toTry({ exercise, sets, target }: DayExercise, facts: Facts): Pick<Next
   return more ? { ...none, tryReps: eachSet(more.reps), trySeconds: eachSet(more.seconds) } : none;
 }
 
-/** Done as one session: just logged, or with no exercises to log in it. */
-const asSession = (plan: Plan, workout: PlanWorkout) => logsSession(plan, { workout }) || emptyScratch(plan.kind, workout);
-
-/** The run a session is this week, in a plan with weeks of its own. */
-const runOf = (plan: Plan, workout: PlanWorkout, weeks: RunWeeks | null) => (asSession(plan, workout) ? targetOf(workout, weeks) : null);
-
-/** How long a workout takes, where its line in Train says so: a run's session, a session's usual time, else the estimate. */
-function minutesOf(plan: Plan, workout: PlanWorkout, weeks: RunWeeks | null, lighter: boolean): number | null {
-  if (asSession(plan, workout)) return runOf(plan, workout, weeks)?.minutes ?? sessionMinutes(workout);
-  return lighter || !workout.exercises.length ? null : workout.minutes;
-}
-
 /** What made today's workout differ from the plan, in the order the day was shaped. Hints: what happened, never by how much. */
 function whyOf({ plan, next, days }: PlanDay, facts: Facts): Why[] {
   const { today, events } = facts;
@@ -194,9 +182,7 @@ function nextOf(day: PlanDay, facts: Facts): NextWorkout {
   const main = dayExercises(next).filter((item) => !item.part);
   const alone = new Set([...(next.life?.eased ?? []), ...(next.life?.legs ?? [])]);
   const sets = totalSets(next.workout.exercises, main.map((item) => item.sets));
-  // A run near a race has the race's minutes, as its line does.
-  const race = next.race?.minutes;
-  const minutes = race?.now ?? minutesOf(plan, next.workout, weeks, next.lighter);
+  const minutes = upNextMinutes(plan, next, weeks);
   const run = runOf(plan, next.workout, weeks);
   const today = planRows(plan, facts).filter((row) => row.date === facts.today);
   const [first, ...later] = days.filter((item) => !item.out);
@@ -207,7 +193,7 @@ function nextOf(day: PlanDay, facts: Facts): NextWorkout {
     block: blocks ? next.block : null, week: weeks?.week ?? (blocks ? next.week : planWeek(plan.startDate, facts.today)), weeks: weeks?.of ?? (blocks ? plan.blockWeeks : null),
     lighterWeek: next.lighter,
     session: run && targetLine(run, next.workout.name, isBike(next.workout.name, next.life)),
-    minutes, plannedMinutes: unless(race?.was ?? minutesOf(plan, made, weeks, own.lighter), minutes),
+    minutes, plannedMinutes: unless(next.race?.minutes?.was ?? workoutMinutes(plan, made, weeks, own.lighter), minutes),
     sets, plannedSets: unless(totalSets(made.exercises, madeSets), sets),
     why: whyOf(day, facts),
     exercises: main.map((item): NextExercise => {

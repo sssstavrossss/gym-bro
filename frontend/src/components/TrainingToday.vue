@@ -3,13 +3,15 @@ import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import Icon from "./Icon.vue";
 import { todayInZone } from "../lib/dates";
 import { setsLabel } from "../lib/format";
-import { lifeTag, waitsOn } from "../lib/life";
-import { dayLabel, emptyScratch, kindOfPlan, placeLine, planBadgeKind, planName, usualLine, workoutLine, type PlanKindId, type UpNext } from "../lib/plan";
+import { waitsOn } from "../lib/life";
+import { dayLabel, emptyScratch, kindOfPlan, planBadgeKind, planName, type PlanKindId, type UpNext } from "../lib/plan";
+import { weeksNow } from "../lib/runWeeks";
 import { KIND_ICONS } from "../lib/trainingDays";
 import { ownIds } from "../lib/turns";
+import { upNextLine, upNextMinutes, upNextPlace } from "../lib/upNextLine";
 import { waitingLine } from "../lib/waitingWorkouts";
 import { workoutStatus } from "../lib/workout";
-import { effortName, logsSession, sessionLine, sessionMinutes } from "../lib/workoutLog";
+import { effortName, logsSession } from "../lib/workoutLog";
 import { life, loadLife } from "../state/life";
 import { loadPlan, plan } from "../state/plan";
 import { planDays } from "../state/sideBySide";
@@ -36,9 +38,10 @@ interface PlanToday {
   id: string;
   name: string;
   kind: PlanKindId;
-  blockWeeks: number;
-  /** "Week 2 of 6 · 3 reps in reserve", or for a plan without blocks "1 of 2 this week". */
+  /** Its line and its place, as Up next on Train has them (lib/upNextLine.ts). */
+  line: string;
   place: string;
+  minutes: number | null;
   next: UpNext;
   /** The next workout logs just the session (docs/training.md → Logging and links): Log it, not Start. */
   session: boolean;
@@ -55,8 +58,11 @@ const plans = computed<PlanToday[]>(() => planDays(today.value).map(({ plan: cur
   const coming = days.find((day) => !day.out) ?? null;
   const state = done ? "done" : coming?.date === today.value ? "today" : "rest";
   const session = logsSession(current, next);
-  const place = placeLine(current, next, today.value);
-  return { id: current.id, name: planName(current), kind: kindOfPlan(current), blockWeeks: current.blockWeeks, place, next, session, done, coming, state };
+  const weeks = weeksNow(current, workout.pending);
+  return {
+    id: current.id, name: planName(current), kind: kindOfPlan(current), next, session, done, coming, state,
+    line: upNextLine(current, next, weeks), place: upNextPlace(current, next, weeks, today.value), minutes: upNextMinutes(current, next, weeks),
+  };
 }));
 
 function doneOf(ids: ReadonlySet<string>): PlanToday["done"] {
@@ -127,8 +133,8 @@ function start(item: PlanToday) {
         <span class="tdisc" aria-hidden="true"><Icon :name="KIND_ICONS[planBadgeKind(item.kind)]" :size="18" :sw="2.2" /></span>
         <span class="col grow ttext">
           <span class="t-bodys">{{ item.next.workout.name }}</span>
-          <span class="t-capn c2">{{ item.session ? `${sessionLine(item.next.workout)}${lifeTag(item.next)}` : emptyScratch(item.kind, item.next.workout) ? usualLine(item.next.workout) : `${workoutLine(item.next.workout)}${lifeTag(item.next)}` }}</span>
-          <span class="t-capn c2">{{ several ? `${item.name} · ` : "" }}{{ item.place }}</span>
+          <span class="t-capn c2" data-today-line>{{ item.line }}</span>
+          <span class="t-capn c2" data-today-place>{{ several ? `${item.name} · ` : "" }}{{ item.place }}</span>
         </span>
         <button v-if="item.session" type="button" class="btn sm primary t-label" :aria-label="`Log it, ${item.next.workout.name}`" data-today-log @click="start(item)"><Icon name="check" :size="14" /> Log it</button>
         <button v-else-if="!item.next.workout.exercises.length && !emptyScratch(item.kind, item.next.workout)" type="button" class="btn sm primary t-label" :aria-label="`Add exercises to ${item.next.workout.name}`" @click="openPlanWorkout(item.next.workout.id)"><Icon name="plus" :size="14" /> Add</button>
@@ -142,7 +148,7 @@ function start(item: PlanToday) {
     <span class="tdisc rest" aria-hidden="true"><Icon :name="KIND_ICONS[planBadgeKind(soonest.kind)]" :size="18" :sw="2.2" /></span>
     <span class="col grow ttext">
       <span class="t-bodys">{{ waitTitle }}</span>
-      <span class="t-capn c2">{{ several ? restLine(soonest) : nextText(soonest) }} · ~{{ soonest.session ? sessionMinutes(soonest.next.workout) : soonest.next.workout.minutes }} min</span>
+      <span class="t-capn c2">{{ several ? restLine(soonest) : nextText(soonest) }}{{ soonest.minutes === null ? "" : ` · ~${soonest.minutes} min` }}</span>
     </span>
     <button type="button" class="btn sm secondary t-label" :aria-label="`Train anyway: start ${soonest.next.workout.name}`" @click="start(soonest)">Train anyway</button>
   </section>
