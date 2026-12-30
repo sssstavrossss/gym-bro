@@ -13,6 +13,9 @@ namespace GymBro.Api.Endpoints;
 /// </summary>
 public sealed record PlanTurnsView(IReadOnlyList<Guid> Order, Guid? Last, IReadOnlyDictionary<Guid, Guid> Instead);
 
+/// <summary>What GET /plan says. <paramref name="Plan"/> is the first, for an app from before several plans.</summary>
+public sealed record RunningPlans(PlanView? Plan, IReadOnlyList<PlanView> Plans, IReadOnlyList<PlanWeekChangeView> Week, IReadOnlyList<LiftTryView> Tries);
+
 public sealed record PlanView(
     Guid Id,
     string Goal,
@@ -194,7 +197,7 @@ public static class PlanEndpoints
     /// What GET /plan says: the active plans, this week's moves and the answers about stuck lifts. A swap that has
     /// reached its end is put back first.
     /// </summary>
-    internal static async Task<object> AllAsync(AppDbContext db, string userId, TimeProvider clock, CancellationToken cancellationToken)
+    internal static async Task<RunningPlans> AllAsync(AppDbContext db, string userId, TimeProvider clock, CancellationToken cancellationToken)
     {
         await LiftTryEndpoints.ReturnSwapsAsync(db, userId, clock, cancellationToken);
         var active = await db.TrainingPlans.AsNoTracking().Active().Where(row => row.UserId == userId).ToListAsync(cancellationToken);
@@ -208,8 +211,7 @@ public static class PlanEndpoints
         var today = await ProgressEndpoints.TodayAsync(userId, db, clock, cancellationToken);
         var week = await PlanSideEndpoints.WeekAsync(db, userId, [.. active.Select(row => row.Id)], TrainingNumbers.Current.WeekStart(today), cancellationToken);
         var tries = await LiftTryEndpoints.ListAsync(db, userId, active, today, cancellationToken);
-        // `plan` is the first, for an app from before several plans.
-        return new { plan = plans.FirstOrDefault(), plans, week, tries };
+        return new RunningPlans(plans.FirstOrDefault(), plans, week, tries);
     }
 
     /// <summary>
