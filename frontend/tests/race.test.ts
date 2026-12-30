@@ -132,7 +132,7 @@ describe("Race day: the next workout", () => {
 
   it("shortens a run in the taper, and an interval session loses repeats at the same pace", () => {
     const made = raceNext(next(easyRun), cardio, "2027-03-02", windows, "easy", null);
-    expect(made.race).toEqual({ role: "taper", title: "City 10K", line: "35 min, was 60 · taper" });
+    expect(made.race).toEqual({ role: "taper", title: "City 10K", line: "35 min, was 60 · taper", minutes: { now: 35, was: 60 } });
     expect(made.workout.minutes).toBe(35);
     const hard = raceNext(next(intervals), cardio, "2027-03-02", windows, "easy", null);
     expect(hard.race?.line).toBe("4 × 3 min, was 6 · taper, same pace");
@@ -141,7 +141,7 @@ describe("Race day: the next workout", () => {
 
   it("makes the day before 15 minutes easy, and the easy days about half", () => {
     const before = raceNext(next(intervals), cardio, "2027-03-06", windows, "easy", null);
-    expect(before.race).toEqual({ role: "before", title: "City 10K", line: "15 min easy · the day before" });
+    expect(before.race).toEqual({ role: "before", title: "City 10K", line: "15 min easy · the day before", minutes: { now: 15, was: 45 } });
     expect(before.workout.minutes).toBe(15);
     const easy = raceNext(next(easyRun), cardio, "2027-03-09", windows, "easy", null);
     expect(easy.race?.line).toBe("30 min, was 60 · easy after the race");

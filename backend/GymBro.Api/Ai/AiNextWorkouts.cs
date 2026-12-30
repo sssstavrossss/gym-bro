@@ -68,7 +68,7 @@ public static class AiNextWorkouts
     private static async Task<(IReadOnlyList<NextWorkout> Workouts, IReadOnlyDictionary<string, PreviousSets> Previous)> WorkoutsAsync(
         AppDbContext db, AiPerson person, TimeProvider clock, CancellationToken cancellationToken)
     {
-        var running = await PlanEndpoints.AllAsync(db, person.UserId, clock, cancellationToken);
+        var running = await PlansAsync(db, person, clock, cancellationToken);
         var since = person.Today.AddDays(-AiLimits.PastWorkoutDays);
         var facts = new NextWorkoutFacts(
             person.Today,
@@ -88,6 +88,16 @@ public static class AiNextWorkouts
         var items = ids.Select(ExerciseCatalog.Current.Find).OfType<Exercise>()
             .ToDictionary(item => item.Id, item => new ExerciseKind(item.Measure, item.Mechanic, item.Equipment, item.Category));
         return (AppRules.NextWorkouts(facts with { Previous = previous, Items = items }), previous);
+    }
+
+    /// <summary>
+    /// The plans as Train gets them. A swap whose weeks are over is put back while they're read, which Train saves. A
+    /// tool only reads, so this is never committed: the app saves it when it's next opened.
+    /// </summary>
+    private static async Task<RunningPlans> PlansAsync(AppDbContext db, AiPerson person, TimeProvider clock, CancellationToken cancellationToken)
+    {
+        await using var hold = await PlanHold.BeginAsync(db, person.UserId, cancellationToken);
+        return await PlanEndpoints.AllAsync(db, person.UserId, clock, cancellationToken);
     }
 
     private static AiNextWorkout Of(NextWorkout workout, IReadOnlyDictionary<string, PreviousSets> previous, bool withLife, bool only) => new(

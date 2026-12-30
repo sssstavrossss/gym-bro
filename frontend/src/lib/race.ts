@@ -180,6 +180,8 @@ export interface NextRace {
   title: string;
   /** Up next's first line for a run: "45 min, was 60 · taper". */
   line?: string;
+  /** The run's minutes, as that line has them. */
+  minutes?: { now: number; was: number };
 }
 
 /** A workout's session in `week` of its plan, or null for one without weeks. */
@@ -335,19 +337,20 @@ export function raceNext(
     if (before && ownTaper(plan.workouts, week, true)) return next;
     if (before) {
       const minutes = numbers.race.dayBeforeMinutes;
-      return { ...next, workout: easyRun(workout, was.minutes, minutes), race: { role: "before", title: before.title, line: `${minutes} min easy · the day before` } };
+      return { ...next, workout: easyRun(workout, was.minutes, minutes), race: { role: "before", title: before.title, line: `${minutes} min easy · the day before`, minutes: { now: minutes, was: was.minutes } } };
     }
     const taper = windows.find((race) => race.taperFrom != null && race.taperFrom <= on && on < race.before);
     if (taper && ownTaper(plan.workouts, week)) return next;
     if (taper) {
       const share = taperShare(diffDays(taper.day, on), raceDays(taper.type, numbers).taper, numbers);
       const shaped = taperRun(workout, share, numbers);
-      return { ...next, workout: shaped, race: { role: "taper", title: taper.title, line: taperLine(was, sizeOf(shaped, week)) } };
+      const now = sizeOf(shaped, week);
+      return { ...next, workout: shaped, race: { role: "taper", title: taper.title, line: taperLine(was, now), minutes: { now: now.minutes, was: was.minutes } } };
     }
     const easy = windows.find((race) => race.after != null && race.after < on && on <= race.easyTo);
     if (easy) {
       const minutes = raceMinutes(was.minutes * numbers.race.easyShare, numbers);
-      return { ...next, workout: easyRun(workout, was.minutes, minutes), race: { role: "easy", title: easy.title, line: `${minutes} min, was ${was.minutes} · easy after the race` } };
+      return { ...next, workout: easyRun(workout, was.minutes, minutes), race: { role: "easy", title: easy.title, line: `${minutes} min, was ${was.minutes} · easy after the race`, minutes: { now: minutes, was: was.minutes } } };
     }
     return next;
   }
