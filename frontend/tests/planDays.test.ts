@@ -8,7 +8,8 @@ import type { DraftWorkout } from "../src/lib/workout";
 import { life } from "../src/state/life";
 import { keepPlans } from "../src/state/plan";
 import * as state from "../src/state/sideBySide";
-import { workout, workoutHistory } from "../src/state/workout";
+import { discardWorkout, startPlanWorkout, workout, workoutHistory } from "../src/state/workout";
+import { nextWorkouts } from "../src/rules/nextWorkout";
 
 // A running plan's days (docs/training.md → Several plans), from what's known and from the app's state. Today is
 // Tuesday 15 December 2026; the plan trains Monday, Wednesday and Friday, and Lower A is heavy on the legs.
@@ -90,5 +91,22 @@ describe("the app's days", () => {
     expect(app().next).toMatchObject({ workout: { name: "Upper A" }, life: { lighter: "rested" } });
     workout.pending = [draft({ id: "w3", date: "2026-12-14" })];
     expect(app().next.life?.lighter ?? null).toBeNull();
+  });
+
+  // What Start puts in the workout is what a connected AI is told (rules/nextWorkout.ts).
+  it.each([
+    ["an ordinary week", 2, []],
+    ["a lighter week", 14, []],
+    ["a Not 100% day", 2, [event("sick", "2026-12-14", "2026-12-20", { mode: "lighter" })]],
+    ["a short day", 2, [event("busy", "2026-12-14", "2026-12-20", { mode: "short", minutes: 30 })]],
+  ] as const)("starts the workout the server tells of, in %s", (_, lastPosition, events) => {
+    const exercises = [lift("squat"), lift("bench_press"), { ...lift("swing"), sets: 10, format: "emom", minutes: 12 }, { ...lift("row"), sets: 10, superset: true }];
+    const plans = [gym({ lastPosition, workouts: NAMES.map((name) => ({ id: name, name, minutes: 60, exercises })) as Plan["workouts"] })];
+    keepPlans({ plans, week: [], tries: [] });
+    life.events = [...events];
+    const started = startPlanWorkout(app().next);
+    discardWorkout();
+    const [told] = nextWorkouts({ today: TODAY, plans, week: [], events: [...events], done: lastWeek });
+    expect(told.exercises.map((item) => [item.id, item.sets])).toEqual(started.exercises.map((item) => [item.exerciseId, item.sets.length]));
   });
 });

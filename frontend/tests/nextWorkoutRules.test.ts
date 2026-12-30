@@ -25,16 +25,22 @@ const said = (over: Partial<NextWorkoutFacts>, life: boolean) => next(over).why.
 describe("the next workout", () => {
   it("is the plan's own on a plain day", () => {
     expect(next()).toMatchObject({
-      plan: "Gym", kind: "gym", workout: "Lower A", on: "2026-12-16", doneToday: false, block: 1, week: 2, weeks: 6, lighterWeek: false,
+      plan: "Gym", kind: "gym", workout: "Lower A", on: "2026-12-16", already: null, block: 1, week: 2, weeks: 6, lighterWeek: false,
       minutes: 60, plannedMinutes: null, sets: 8, plannedSets: null, why: [], notToday: [],
       comingDays: [{ on: "2026-12-18", workout: "Upper A" }, { on: "2026-12-21", workout: "Lower B" }],
     });
     expect(next().exercises[0]).toMatchObject({ id: "squat", sets: 4, plannedSets: null, reps: "6–10", restSeconds: 120, lighter: false, tryKg: null });
   });
 
-  it("says when one was done today", () => {
-    const plans = [gym({ lastPosition: 3 })];
-    expect(next({ plans, done: [...done, { date: TODAY, status: "done", planWorkoutId: "Lower A", sequencePosition: 3 }] })).toMatchObject({ workout: "Upper A", doneToday: true, on: "2026-12-16" });
+  it("says when today's was done or skipped", () => {
+    const today = (...statuses: string[]) => next({
+      plans: [gym({ lastPosition: 2 + statuses.length })],
+      done: [...done, ...statuses.map((status, index) => ({ date: TODAY, status, planWorkoutId: NAMES[index], sequencePosition: 3 + index }))],
+    });
+    expect(today("done")).toMatchObject({ workout: "Upper A", already: "done", on: "2026-12-16" });
+    expect(today("skipped")).toMatchObject({ workout: "Upper A", already: "skipped", on: "2026-12-16" });
+    expect(today("skipped", "done")).toMatchObject({ workout: "Lower B", already: "done" });
+    expect(next({ done: [...done, { date: TODAY, status: "done", planWorkoutId: "Another plan's", sequencePosition: 0 }] }).already).toBeNull();
   });
 
   it("puts the plan that comes first first", () => {
@@ -59,6 +65,23 @@ describe("the next workout", () => {
     const having = (exercises: PlanExercise[]) => next({ plans: [gym({ workouts: NAMES.map((name) => ({ id: name, name, minutes: 45, exercises })) })] });
     expect(having(finisher)).toMatchObject({ sets: 4, exercises: [{ inReserve: 3 }, { format: "emom", minutes: 10, inReserve: null }, { joined: true, inReserve: null }] });
     expect(having(circuit).sets).toBeNull();
+  });
+
+  // A lighter week, and a Not 100% day in week 2: an EMOM keeps a round each minute, 12 here, though the plan stores 10.
+  it.each([
+    ["an ordinary day", {}, [], [4, 12, 12], 4],
+    ["a lighter week", { lastPosition: 14 }, [], [2, 12, 12], 2],
+    ["a Not 100% day", {}, [event("sick", "2026-12-14", "2026-12-20", { mode: "lighter" })], [3, 12, 12], 3],
+  ] as const)("counts an EMOM's rounds on %s", (_, over, events, sets, total) => {
+    const exercises = [lift("squat"), lift("swing", { format: "emom", minutes: 12, sets: 10 }), lift("row", { superset: true, sets: 10 })];
+    const workout = next({ plans: [gym({ workouts: NAMES.map((name) => ({ id: name, name, minutes: 45, exercises })), ...over })], events: [...events] });
+    expect(workout.exercises.map((item) => item.sets)).toEqual(sets);
+    expect(workout.exercises.slice(1).map((item) => item.plannedSets)).toEqual([null, null]);
+    expect(workout.sets).toBe(total);
+  });
+
+  it("has no minutes with nothing to do in it yet", () => {
+    expect(next({ plans: [gym({ workouts: NAMES.map((name) => ({ id: name, name, minutes: 60, exercises: [] })) })] })).toMatchObject({ minutes: null, plannedMinutes: null, sets: null, exercises: [] });
   });
 });
 
@@ -106,6 +129,14 @@ describe("why it differs from the plan", () => {
     const swapped = change({ kind: "swap", position: 3, other: 4 });
     expect(next({ week: swapped })).toMatchObject({ workout: "Upper A", sets: 8, plannedSets: null });
     expect(said({ week: swapped }, false)).toEqual(["In Lower A's place, just this week"]);
+    // Its other half takes the turn left over, or its own when the first was done without the swap.
+    const second = (turns: Plan["turns"]) => ({ week: swapped, plans: [gym({ lastPosition: 3, turns })] });
+    const left = { order: NAMES, last: "Lower A", instead: { "Upper A": "Lower A" } } as unknown as Plan["turns"];
+    expect(next(second(left)).workout).toBe("Lower A");
+    expect(said(second(left), false)).toEqual(["In Upper A's place, just this week"]);
+    const own = { order: NAMES, last: "Lower A", instead: {} } as unknown as Plan["turns"];
+    expect(next(second(own)).workout).toBe("Upper A");
+    expect(said(second(own), false)).toEqual([]);
     const legs = change({ kind: "lighter", position: 3 });
     expect(next({ week: legs }).exercises).toMatchObject([{ id: "squat", sets: 3, plannedSets: 4, lighter: true }, { id: "bench", sets: 4, plannedSets: null, lighter: false }]);
     expect(said({ week: legs }, false)).toEqual(["Lighter legs, so it doesn't clash with another plan"]);
@@ -141,6 +172,12 @@ describe("a Cardio plan", () => {
   it("counts its weeks by the calendar without weeks of its own", () => {
     const plain = run({ weeks: null, workouts: [{ id: "Easy run", name: "Easy run", minutes: 30, exercises: [] }] });
     expect(next({ plans: [plain], done: [] })).toMatchObject({ week: 2, weeks: null, minutes: 30, session: null });
+  });
+
+  it("keeps a session's minutes in a lighter week, and has no run when its exercises are logged", () => {
+    const session = gym({ kind: "hybrid", log: "session", lastPosition: 14 });
+    expect(next({ plans: [session] })).toMatchObject({ lighterWeek: true, minutes: 60, plannedMinutes: null });
+    expect(next({ plans: [{ ...session, log: "sets" }] })).toMatchObject({ lighterWeek: true, minutes: null });
   });
 });
 

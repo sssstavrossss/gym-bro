@@ -8,8 +8,8 @@ import type { ExerciseItem } from "../lib/exercises";
 import { asShown } from "../lib/growth";
 import { backOn, busyDays, jointWords, kitWords, lifeToday, liveOf } from "../lib/life";
 import { loadNext, moreNext } from "../lib/nextTime";
-import { dayExercises, emptyScratch, finisherOf, hasBlocks, kindOfPlan, planName, planWeek, returnLine, upNext, weekSets, type DayExercise, type Plan, type PlanExercise, type PlanWorkout, type UpNext } from "../lib/plan";
-import { planDays, type PastWorkout, type PlanDay, type PlanFacts } from "../lib/planDays";
+import { dayExercises, emptyScratch, finisherOf, hasBlocks, kindOfPlan, oneCircuit, planName, planWeek, returnLine, upNext, workoutSets, type DayExercise, type Plan, type PlanExercise, type PlanWorkout } from "../lib/plan";
+import { planDays, planRows, type PastWorkout, type PlanDay, type PlanFacts } from "../lib/planDays";
 import { awayText, loadTargetOf, perSet } from "../lib/progression";
 import { comingWeek, ownTaper, raceDate, raceNote, raceWindows } from "../lib/race";
 import { isBike, targetLine, targetOf, weeksNow, type RunWeeks } from "../lib/runWeeks";
@@ -67,7 +67,8 @@ export interface NextWorkout {
   workout: string;
   /** The day it comes on; null when the plan has none ahead. */
   on: string | null;
-  doneToday: boolean;
+  /** One of the plan's workouts was done or skipped today, so this is the one after it. */
+  already: "done" | "skipped" | null;
   /** Null for a plan without blocks. */
   block: number | null;
   week: number;
@@ -75,7 +76,7 @@ export interface NextWorkout {
   lighterWeek: boolean;
   /** A run's session this week, in words. */
   session: string | null;
-  /** Null in a lighter week, whose sets are fewer than the estimate was made for. */
+  /** Null in a lighter week, whose sets are fewer than the estimate was made for, and with nothing to estimate from. */
   minutes: number | null;
   plannedMinutes: number | null;
   sets: number | null;
@@ -99,7 +100,7 @@ const unless = (planned: number | null, today: number | null) => (planned === to
  * minutes, and a workout that's all one circuit goes by rounds, so it has none.
  */
 function totalSets(exercises: readonly PlanExercise[], sets: readonly number[]): number | null {
-  if (!exercises.length || (exercises[0].format && exercises.slice(1).every((item) => item.superset))) return null;
+  if (!exercises.length || oneCircuit({ exercises: [...exercises] })) return null;
   return sets.slice(0, finisherOf({ exercises: [...exercises] })?.at).reduce((sum, count) => sum + count, 0);
 }
 
@@ -123,15 +124,20 @@ function toTry({ exercise, sets, target }: DayExercise, facts: Facts): Pick<Next
   return more ? { ...none, tryReps: eachSet(more.reps), trySeconds: eachSet(more.seconds) } : none;
 }
 
-/** How long a workout takes: a run's session, a logged session's usual time, else the estimate. */
-function minutesOf(plan: Plan, workout: PlanWorkout, weeks: RunWeeks | null): number {
-  const run = targetOf(workout, weeks);
-  if (run) return run.minutes;
-  return logsSession(plan, { workout }) || emptyScratch(plan.kind, workout) ? sessionMinutes(workout) : workout.minutes;
+/** Done as one session: just logged, or with no exercises to log in it. */
+const asSession = (plan: Plan, workout: PlanWorkout) => logsSession(plan, { workout }) || emptyScratch(plan.kind, workout);
+
+/** The run a session is this week, in a plan with weeks of its own. */
+const runOf = (plan: Plan, workout: PlanWorkout, weeks: RunWeeks | null) => (asSession(plan, workout) ? targetOf(workout, weeks) : null);
+
+/** How long a workout takes, where its line in Train says so: a run's session, a session's usual time, else the estimate. */
+function minutesOf(plan: Plan, workout: PlanWorkout, weeks: RunWeeks | null, lighter: boolean): number | null {
+  if (asSession(plan, workout)) return runOf(plan, workout, weeks)?.minutes ?? sessionMinutes(workout);
+  return lighter || !workout.exercises.length ? null : workout.minutes;
 }
 
 /** What made today's workout differ from the plan, in the order the day was shaped. Hints: what happened, never by how much. */
-function whyOf({ plan, next, days }: PlanDay, own: UpNext, facts: Facts): Why[] {
+function whyOf({ plan, next, days }: PlanDay, facts: Facts): Why[] {
   const { today, events } = facts;
   const { life, race } = next;
   const why: Why[] = [];
@@ -144,8 +150,11 @@ function whyOf({ plan, next, days }: PlanDay, own: UpNext, facts: Facts): Why[] 
 
   const from = days.find((day) => !day.out)?.from;
   say(from && `Moved from ${weekdayShort(from)}, just this week`);
-  say(weekShape(facts.week, plan.id, today).swaps[next.position] != null && `In ${own.workout.name}'s place, just this week`);
-  say(own.early && "A lighter week taken early, as asked");
+  // A swap's second half can come up in its own turn, with nothing to say.
+  const swapped = weekShape(facts.week, plan.id, today).swaps[next.position] != null && next.turnId !== next.workout.id;
+  say(swapped && `In ${plan.workouts.find((item) => item.id === next.turnId)?.name ?? "another workout"}'s place, just this week`);
+  // Asked for, or begun by a race week.
+  say(next.early && "A lighter week taken early");
   say(fewerLine(next));
 
   if (life?.lighter === "sick") {
@@ -174,28 +183,30 @@ function whyOf({ plan, next, days }: PlanDay, own: UpNext, facts: Facts): Why[] 
 }
 
 function nextOf(day: PlanDay, facts: Facts): NextWorkout {
-  const { plan, next, days, doneToday } = day;
+  const { plan, next, days } = day;
   // The same place in the plan with nothing taken off for the day. A swap keeps the week and has the other workout.
   const own = upNext(plan, [], next.position)!;
   const made = plan.workouts.find((item) => item.id === next.workout.id) ?? own.workout;
   const weeks = weeksNow(plan, facts.waiting);
   const blocks = hasBlocks(plan);
-  const madeSets = made.exercises.map((item) => weekSets(item, own.lighter, own.week, own.stepWeeks ?? []));
+  const madeSets = workoutSets(made.exercises, own);
   const main = dayExercises(next).filter((item) => !item.part);
   const alone = new Set([...(next.life?.eased ?? []), ...(next.life?.legs ?? [])]);
   const sets = totalSets(next.workout.exercises, main.map((item) => item.sets));
-  const minutes = next.lighter ? null : minutesOf(plan, next.workout, weeks);
-  const run = targetOf(next.workout, weeks);
+  const minutes = minutesOf(plan, next.workout, weeks, next.lighter);
+  const run = runOf(plan, next.workout, weeks);
+  const today = planRows(plan, facts).filter((row) => row.date === facts.today);
   const [first, ...later] = days.filter((item) => !item.out);
 
   return {
-    plan: planName(plan), kind: kindOfPlan(plan), main: !!plan.main, workout: next.workout.name, on: first?.date ?? null, doneToday,
+    plan: planName(plan), kind: kindOfPlan(plan), main: !!plan.main, workout: next.workout.name, on: first?.date ?? null,
+    already: today.some((row) => row.done) ? "done" : today.length ? "skipped" : null,
     block: blocks ? next.block : null, week: weeks?.week ?? (blocks ? next.week : planWeek(plan.startDate, facts.today)), weeks: weeks?.of ?? (blocks ? plan.blockWeeks : null),
     lighterWeek: next.lighter,
     session: run && targetLine(run, next.workout.name, isBike(next.workout.name, next.life)),
-    minutes, plannedMinutes: next.lighter && own.lighter ? null : unless(minutesOf(plan, made, weeks), minutes),
+    minutes, plannedMinutes: unless(minutesOf(plan, made, weeks, own.lighter), minutes),
     sets, plannedSets: unless(totalSets(made.exercises, madeSets), sets),
-    why: whyOf(day, own, facts),
+    why: whyOf(day, facts),
     exercises: main.map((item): NextExercise => {
       const { exercise, target } = item;
       const at = made.exercises.findIndex((one) => one.exerciseId === exercise.exerciseId);

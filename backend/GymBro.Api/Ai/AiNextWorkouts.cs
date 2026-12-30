@@ -14,7 +14,7 @@ public sealed record AiNextWorkout(
     bool? Main,
     string Workout,
     DateOnly? On,
-    bool? DoneToday,
+    string? AlreadyToday,
     int? Block,
     int Week,
     int? WeeksInBlock,
@@ -54,7 +54,7 @@ public sealed record AiLastTime(DateOnly On, IReadOnlyList<AiSet> Sets);
 /// <summary>What to train next as Train shows it, for a connected AI (README → Connected AIs). The app's rules decide (<see cref="AppRules"/>).</summary>
 public static class AiNextWorkouts
 {
-    private const string LifeOff = "It isn't quite as planned. The reason is under notes and life events, which is switched off.";
+    private const string LifeOff = "This workout, or the days after it, isn't quite as planned. The reason is under notes and life events, which is switched off.";
 
     public static async Task<AiNextWorkoutsAnswer> ReadAsync(AppDbContext db, AiPerson person, TimeProvider clock, bool withLife, CancellationToken cancellationToken)
     {
@@ -96,7 +96,7 @@ public static class AiNextWorkouts
         only ? null : workout.Main,
         workout.Workout,
         workout.On,
-        True(workout.DoneToday),
+        workout.Already,
         workout.Block,
         workout.Week,
         workout.Weeks,

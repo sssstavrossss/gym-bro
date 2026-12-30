@@ -23,14 +23,17 @@ public sealed record PastWorkout(DateOnly Date, string Status, Guid? PlanWorkout
 
 public sealed record ExerciseKind(string Measure, string? Mechanic, string Equipment, string Category);
 
-/// <summary>A running plan's next workout, as Train shows it. The planned numbers are null when today's are the same.</summary>
+/// <summary>
+/// A running plan's next workout, as Train shows it. The planned numbers are null when today's are the same.
+/// <paramref name="Already"/>: what happened to the plan's workout today, done or skipped, when this is the one after it.
+/// </summary>
 public sealed record NextWorkout(
     string Plan,
     string Kind,
     bool Main,
     string Workout,
     DateOnly? On,
-    bool DoneToday,
+    string? Already,
     int? Block,
     int Week,
     int? Weeks,

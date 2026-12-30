@@ -384,6 +384,29 @@ public sealed class ConnectedAiTests(ApiFactory factory)
         Assert.False(next.GetProperty("exercises")[1].TryGetProperty("last", out _), "never done");
     }
 
+    [Theory]
+    [InlineData("done")]
+    [InlineData("skipped")]
+    public async Task After_todays_workout_it_says_what_happened_to_it(string status)
+    {
+        using var person = await SignIn($"ai-already-{status}");
+        var today = (await MakePlan(person)).GetProperty("workouts")[0];
+        await using var ai = await Open((await Connect(person)).Key);
+        Assert.False((await Next()).TryGetProperty("alreadyToday", out _));
+
+        var set = new { exerciseId = "barbell-squat", block = 0, type = "working", kg = 60, reps = 5, doneAt = DateTimeOffset.UtcNow };
+        var saved = await person.PutAsJsonAsync($"/api/workouts/{Guid.NewGuid()}", new
+        {
+            date = Dec(29), timeZone = "UTC", status, planWorkoutId = today.GetProperty("id").GetGuid(), sequencePosition = 0, sets = status == "done" ? new[] { set } : [],
+        });
+        Assert.True(saved.IsSuccessStatusCode, await saved.Content.ReadAsStringAsync());
+
+        var next = await Next();
+        Assert.Equal(("Lower A", status), (next.GetProperty("workout").GetString(), next.GetProperty("alreadyToday").GetString()));
+
+        async Task<JsonElement> Next() => (await Ask(ai, "get_next_workout")).GetProperty("workouts")[0];
+    }
+
     [Fact]
     public async Task A_lighter_day_shows_and_its_reason_needs_the_notes_switch()
     {
@@ -397,7 +420,7 @@ public sealed class ConnectedAiTests(ApiFactory factory)
         var answer = await Ask(ai, "get_next_workout");
         var next = answer.GetProperty("workouts")[0];
         Assert.True(next.GetProperty("sets").GetInt32() < next.GetProperty("plannedSets").GetInt32());
-        Assert.Equal(["It isn't quite as planned. The reason is under notes and life events, which is switched off."], Why(next));
+        Assert.Equal(["This workout, or the days after it, isn't quite as planned. The reason is under notes and life events, which is switched off."], Why(next));
         Assert.Equal("life events", answer.GetProperty("leftOut")[0].GetString());
 
         await Allow(person, id, "training", "notes");
