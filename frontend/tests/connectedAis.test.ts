@@ -58,6 +58,7 @@ describe("connected AIs", () => {
     expect(callLine({ tool: "get_weight", from: "2026-11-30", to: "2026-12-28" }).text).toBe("Looked at weight, 30 Nov – 28 Dec");
     expect(callLine({ tool: "get_workouts", from: "2026-12-28", to: "2026-12-28" }).text).toBe("Looked at workouts, 28 Dec");
     expect(callLine({ tool: "get_plan", from: null, to: null }).text).toBe("Looked at your plans");
+    expect(callLine({ tool: "get_next_workout", from: null, to: null }).text).toBe("Looked at your next workout");
     expect(callLine({ tool: "get_sleep", from: null, to: null })).toEqual({ icon: "list", text: "Looked at your data" });
   });
 

@@ -99,6 +99,9 @@ public static class AiWorkouts
     private static AiSet Of(WorkoutSet set) =>
         new(set.Type == SetTypes.Working ? null : set.Type, set.Kg, set.Reps, set.Rir, set.Metres, set.Seconds, set.Calories);
 
+    public static AiSet Of(WorkoutSetView set) =>
+        new(set.Type == SetTypes.Working ? null : set.Type, set.Kg, set.Reps, set.Rir, set.Metres, set.Seconds, set.Calories);
+
     public static string ExerciseName(string id) => ExerciseCatalog.Current.Find(id)?.Name ?? id;
 
     private static string? EffortOf(short? effort) => effort switch

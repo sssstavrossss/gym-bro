@@ -1,4 +1,5 @@
-import { expect, test } from "./base";
+import { expect, test, type Page } from "./base";
+import { setRow } from "./dial";
 
 // No service worker, so page.route can hold the app's own requests in WebKit too.
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, serviceWorkers: "block" });
@@ -15,10 +16,20 @@ function ask(key: string, name: string) {
   };
 }
 
-test("Settings connects an AI, shows what it did, and ends its key", async ({ page }) => {
-  // An account that isn't on the sign-in list yet: a key is the only way to connect.
-  await page.route("**/api/ai/sign-in", (route) => route.fulfill({ json: { address: null } }));
-  const oid = `e2e-ai-${Date.now()}-${test.info().project.name}`;
+/** What the AI is told to train next. */
+async function nextWorkout(page: Page, key: string) {
+  const answer = await page.request.post("/mcp", ask(key, "get_next_workout"));
+  expect(answer.ok(), await answer.text()).toBeTruthy();
+  const body = await answer.text();
+  return JSON.parse(JSON.parse(body.slice(body.indexOf("{"))).result.content[0].text).workouts[0] as {
+    workout: string; sets: number; plannedSets?: number; minutes: number; why?: string[];
+    exercises: { name: string; sets: number; tryKg?: number; tryReps?: number[] }[];
+  };
+}
+
+/** Somebody with a weight and a profile, signed in from the next page on. */
+async function setup(page: Page, name: string) {
+  const oid = `e2e-${name}-${Date.now()}-${test.info().project.name}`;
   await page.goto("/");
   const when = await page.evaluate(() => {
     const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
@@ -38,9 +49,18 @@ test("Settings connects an AI, shows what it did, and ends its key", async ({ pa
   await page.addInitScript((id) => {
     sessionStorage.setItem("gymbro-e2e", "1");
     sessionStorage.setItem("gymbro-e2e-oid", id);
-    // The clipboard isn't the same in every browser, so the page keeps what it was asked to copy.
-    Object.defineProperty(navigator, "clipboard", { value: { writeText: async (text: string) => { (window as unknown as { copied: string }).copied = text; } } });
   }, oid);
+  return { oid, ...when };
+}
+
+test("Settings connects an AI, shows what it did, and ends its key", async ({ page }) => {
+  // An account that isn't on the sign-in list yet: a key is the only way to connect.
+  await page.route("**/api/ai/sign-in", (route) => route.fulfill({ json: { address: null } }));
+  await setup(page, "ai");
+  // The clipboard isn't the same in every browser, so the page keeps what it was asked to copy.
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "clipboard", { value: { writeText: async (text: string) => { (window as unknown as { copied: string }).copied = text; } } });
+  });
 
   await page.goto("/profile");
   await page.getByRole("button", { name: "Settings" }).click();
@@ -106,4 +126,50 @@ test("Settings connects an AI, shows what it did, and ends its key", async ({ pa
   await sure.getByRole("button", { name: "Disconnect" }).click();
   await expect(sheet.getByRole("button", { name: "Make a key" })).toBeVisible();
   expect((await page.request.post("/mcp", ask(key, "get_plan"))).status()).toBe(401);
+});
+
+test("An AI is told the workout Train shows, on a lighter day too", async ({ page }) => {
+  const { oid, zone, today } = await setup(page, "ai-next");
+  const bench = "barbell-bench-press-medium-grip";
+  const post = async (method: "post" | "put", path: string, data: object) => {
+    const answer = await page.request[method](path, { headers: headers(oid), data });
+    expect(answer.ok(), await answer.text()).toBeTruthy();
+    return answer.json();
+  };
+  const weekday = (new Date(`${today}T12:00:00Z`).getUTCDay() + 6) % 7;
+  await post("put", "/api/plan", {
+    goal: "muscle", weekdays: [0, 1, 2, 3].map((n) => (weekday + n) % 7).sort((a, b) => a - b), minutes: 60, experience: "some", equipment: ["gym"], goEasy: [], timeZone: zone,
+  });
+  const before = new Date(`${today}T12:00:00Z`);
+  before.setUTCDate(before.getUTCDate() - 2);
+  const set = { exerciseId: bench, block: 0, type: "working", kg: 60, reps: 10, rir: 3, doneAt: before.toISOString() };
+  await post("put", `/api/workouts/${crypto.randomUUID()}`, { date: before.toISOString().slice(0, 10), timeZone: zone, kind: "strength", status: "done", sets: [set, set, set] });
+  const { key } = await post("post", "/api/ai/connections", {});
+
+  const usual = await nextWorkout(page, key);
+  expect(usual.why).toBeUndefined();
+  expect(usual.exercises[0].tryKg).toBe(62.5);
+  await page.goto("/train");
+  const row = page.locator("[data-up-next-plan]");
+  await expect(row).toContainText(usual.workout);
+  await expect(row.locator("[data-next-line]")).toHaveText(`${usual.exercises.length} exercises · ${usual.sets} sets · ~${usual.minutes} min`);
+
+  await post("post", "/api/life", { kind: "sick", mode: "lighter", from: today, to: today });
+  const lighter = await nextWorkout(page, key);
+  expect(lighter.plannedSets).toBe(usual.sets);
+  expect(lighter.sets).toBeLessThan(usual.sets);
+  await page.reload();
+  await expect(row.locator("[data-next-line]")).toContainText(`${lighter.exercises.length} exercises · ${lighter.sets} sets`);
+  await expect(row.locator("[data-next-line]")).toContainText("lighter, not 100%");
+
+  // The weight and the reps to try are what the workout itself offers, set by set.
+  await row.getByRole("button", { name: `Start ${lighter.workout}` }).click();
+  const workout = page.getByRole("dialog", { name: lighter.workout });
+  const [first] = lighter.exercises;
+  for (const [index, reps] of first.tryReps!.entries()) {
+    const line = setRow(workout, bench, index);
+    await expect(line.getByLabel(`Set ${index + 1}, kg`)).toContainText(String(first.tryKg));
+    await expect(line.getByLabel(`Set ${index + 1}, Reps`)).toContainText(String(reps));
+  }
+  await expect(setRow(workout, bench, first.sets)).toHaveCount(0);
 });

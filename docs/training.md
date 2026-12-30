@@ -615,6 +615,16 @@ How it works is in the README, *Logging a workout*, "Waiting to send".
 - **Counted once for its plan's week (#572).** The phone's plan may be older than what the account has, for example when the connection drops right after a send, so the phone can't tell from a send what that plan has counted. The plan says it itself: the server sends the ids of the workouts counted with the weeks, and the phone adds only the ones that aren't among them. Working it out on the phone, from the place in the sequence, went wrong when an earlier workout was sent after a later one.
 - **Deleting offline takes only the phone's copy.** When an earlier try reached the server but its answer was lost, the workout shows in History once you're back, and is deleted there.
 
+## The app's rules on the server (#516, agreed 2026-12-30)
+
+A connected AI is asked "what do I train today?" and has to give the answer Train gives. What Train shows is worked out on the phone, from the plan and life events, races, clashes, other plans, breaks and last time's sets. The server had none of that.
+
+- **One set of rules, run in two places.** `frontend/src/rules/nextWorkout.ts` puts the app's own rule files together: facts in, answer out. `npm run rules` bundles it into `backend/GymBro.Api/Training/app-rules.js`, and `Training/AppRules.cs` runs that with [Jint](https://github.com/sebastienros/jint), a JavaScript engine written in .NET. Writing the rules again in C# would have been a second copy of about a thousand lines, and the two would drift apart with the first change to one of them.
+- **The bundle is in git.** So the Docker build, CI and the server's tests need nothing new. The cost is that a changed rule needs `npm run rules` again. `tests/rulesBundle.test.ts` fails when it was forgotten, and says so.
+- **Facts only.** The server reads the plans, events, workouts and last times the same way it answers the app, and hands them over as JSON. The rules read no clock, no storage and no network. Each run has its own engine, with a limit on memory and time.
+- **Asked twice.** Which exercises come up is itself the rules' answer, so they run once for that and again with the last time of each.
+- **It knows what the account has.** A workout that waits on the phone isn't counted until it's sent.
+
 ## Phases
 
 1. Tabs, data model, exercise library (browse, search, how-to).

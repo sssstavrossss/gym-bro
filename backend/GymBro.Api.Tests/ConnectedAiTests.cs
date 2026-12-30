@@ -20,7 +20,7 @@ public sealed class ConnectedAiTests(ApiFactory factory)
     // Tuesday 29 December 2026; its week starts on Monday the 28th.
     private static readonly DateTimeOffset Now = new(2026, 12, 29, 12, 0, 0, TimeSpan.Zero);
 
-    private static readonly string[] ToolNames = ["get_food", "get_plan", "get_week", "get_weight", "get_workouts"];
+    private static readonly string[] ToolNames = ["get_food", "get_next_workout", "get_plan", "get_week", "get_weight", "get_workouts"];
 
     [Fact]
     public async Task A_key_opens_the_tools_and_nothing_else()
@@ -346,11 +346,7 @@ public sealed class ConnectedAiTests(ApiFactory factory)
     public async Task The_plan_and_the_week_say_what_was_planned_and_done()
     {
         using var person = await SignIn("ai-plan");
-        var made = await person.PutAsJsonAsync("/api/plan", new
-        {
-            goal = "muscle", weekdays = new[] { 0, 1, 3, 4 }, minutes = 60, experience = "some", equipment = new[] { "gym" }, goEasy = Array.Empty<string>(), timeZone = "UTC",
-        });
-        Assert.True(made.IsSuccessStatusCode, await made.Content.ReadAsStringAsync());
+        await MakePlan(person);
         await Train(person, 28, 100);
         await using var ai = await Open((await Connect(person)).Key);
 
@@ -363,6 +359,53 @@ public sealed class ConnectedAiTests(ApiFactory factory)
         var line = training.GetProperty("plans").EnumerateArray().Single();
         Assert.Equal(("sets", plan.GetProperty("name").GetString()), (line.GetProperty("unit").GetString(), line.GetProperty("name").GetString()));
         Assert.True(line.GetProperty("planned").GetInt32() > 0);
+    }
+
+    [Fact]
+    public async Task The_next_workout_is_the_one_train_shows_with_what_to_try()
+    {
+        using var person = await SignIn("ai-next");
+        await MakePlan(person);
+        // The top of the plan's 6 to 10 reps, with the 3 in reserve its first week asks for: time to go up.
+        await Train(person, 28, 60, exercise: "barbell-bench-press-medium-grip", reps: 10, rir: 3);
+        await using var ai = await Open((await Connect(person)).Key);
+
+        var next = (await Ask(ai, "get_next_workout")).GetProperty("workouts").EnumerateArray().Single();
+        Assert.Equal(("Upper A", "2026-12-29", 1, 6), (next.GetProperty("workout").GetString(), Date(next, "on"), next.GetProperty("week").GetInt32(), next.GetProperty("weeksInBlock").GetInt32()));
+        Assert.Equal(["Lower A", "Upper B", "Lower B"], next.GetProperty("comingDays").EnumerateArray().Select(day => day.GetProperty("workout").GetString()));
+        Assert.False(next.TryGetProperty("why", out _), "nothing differs from the plan");
+        Assert.False(next.TryGetProperty("plannedSets", out _));
+
+        var bench = next.GetProperty("exercises")[0];
+        Assert.Equal(("Barbell Bench Press - Medium Grip", 62.5m), (bench.GetProperty("name").GetString(), bench.GetProperty("tryKg").GetDecimal()));
+        Assert.Equal(bench.GetProperty("sets").GetInt32(), bench.GetProperty("tryReps").GetArrayLength());
+        var last = bench.GetProperty("last");
+        Assert.Equal(("2026-12-28", 2, 60m), (Date(last, "on"), last.GetProperty("sets").GetArrayLength(), last.GetProperty("sets")[0].GetProperty("kg").GetDecimal()));
+        Assert.False(next.GetProperty("exercises")[1].TryGetProperty("last", out _), "never done");
+    }
+
+    [Fact]
+    public async Task A_lighter_day_shows_and_its_reason_needs_the_notes_switch()
+    {
+        using var person = await SignIn("ai-lighter");
+        await MakePlan(person);
+        var sick = await person.PostAsJsonAsync("/api/life", new { kind = "sick", from = "2026-12-28", to = "2026-12-30", mode = "lighter" });
+        Assert.True(sick.IsSuccessStatusCode, await sick.Content.ReadAsStringAsync());
+        var (id, key) = await Connect(person);
+        await using var ai = await Open(key);
+
+        var answer = await Ask(ai, "get_next_workout");
+        var next = answer.GetProperty("workouts")[0];
+        Assert.True(next.GetProperty("sets").GetInt32() < next.GetProperty("plannedSets").GetInt32());
+        Assert.Equal(["It isn't quite as planned. The reason is under notes and life events, which is switched off."], Why(next));
+        Assert.Equal("life events", answer.GetProperty("leftOut")[0].GetString());
+
+        await Allow(person, id, "training", "notes");
+        answer = await Ask(ai, "get_next_workout");
+        Assert.Equal(["Not 100% until Wed 30 Dec: a lighter workout with the same weights"], Why(answer.GetProperty("workouts")[0]));
+        Assert.False(answer.TryGetProperty("leftOut", out _));
+
+        static IEnumerable<string?> Why(JsonElement workout) => workout.GetProperty("why").EnumerateArray().Select(line => line.GetString());
     }
 
     [Fact]
@@ -524,10 +567,21 @@ public sealed class ConnectedAiTests(ApiFactory factory)
         CreatedAt = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero),
     };
 
-    private static async Task Train(HttpClient client, int day, decimal kg, string? notes = null)
+    /// <summary>A plan for Monday, Tuesday, Thursday and Friday.</summary>
+    private static async Task<JsonElement> MakePlan(HttpClient client)
+    {
+        var made = await client.PutAsJsonAsync("/api/plan", new
+        {
+            goal = "muscle", weekdays = new[] { 0, 1, 3, 4 }, minutes = 60, experience = "some", equipment = new[] { "gym" }, goEasy = Array.Empty<string>(), timeZone = "UTC",
+        });
+        Assert.True(made.IsSuccessStatusCode, await made.Content.ReadAsStringAsync());
+        return await made.Content.ReadFromJsonAsync<JsonElement>();
+    }
+
+    private static async Task Train(HttpClient client, int day, decimal kg, string? notes = null, string exercise = "barbell-squat", int reps = 5, int rir = 2)
     {
         object Set(string type, decimal load, bool ticked = true) =>
-            new { exerciseId = "barbell-squat", block = 0, type, kg = load, reps = 5, rir = 2, doneAt = ticked ? DateTimeOffset.UtcNow : (DateTimeOffset?)null };
+            new { exerciseId = exercise, block = 0, type, kg = load, reps, rir, doneAt = ticked ? DateTimeOffset.UtcNow : (DateTimeOffset?)null };
         var saved = await client.PutAsJsonAsync($"/api/workouts/{Guid.NewGuid()}", new
         {
             date = Dec(day), timeZone = "UTC", status = "done", notes, sets = new[] { Set("warmup", 40), Set("working", kg), Set("working", kg), Set("working", kg, ticked: false) },

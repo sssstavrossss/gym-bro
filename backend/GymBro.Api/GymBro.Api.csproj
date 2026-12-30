@@ -14,6 +14,8 @@
     <EmbeddedResource Include="Training\free-exercise-db.json" />
     <EmbeddedResource Include="Training\gym-bro-exercises.json" />
     <EmbeddedResource Include="Training\exercise-key-points.json" />
+    <!-- The app's own rules, made by `npm run rules` in frontend/ (docs/training.md → The app's rules on the server). -->
+    <EmbeddedResource Include="Training\app-rules.js" />
     <!-- The workout numbers' thresholds, shared with the app (docs/training.md → Workout numbers). -->
     <EmbeddedResource Include="..\..\shared\training-numbers.json" LogicalName="GymBro.Api.Training.training-numbers.json" />
     <EmbeddedResource Include="..\..\shared\plan-library.json" LogicalName="GymBro.Api.Training.plan-library.json" />
@@ -21,6 +23,7 @@
 
   <ItemGroup>
     <PackageReference Include="Anthropic" Version="13.11.0" />
+    <PackageReference Include="Jint" Version="4.19.0" />
     <PackageReference Include="Microsoft.EntityFrameworkCore" Version="10.0.13" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.13">
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
