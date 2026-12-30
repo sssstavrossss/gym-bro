@@ -125,9 +125,10 @@ function writeJson(key: string, value: unknown): void {
 export function useWorkoutAccount(id: string): void {
   account = id;
   workout.active = readJson<DraftWorkout | null>(activeKey(), null);
-  setPending(readJson<DraftWorkout[]>(pendingKey(), []));
   workout.tries = {};
+  setPending(readJson<DraftWorkout[]>(pendingKey(), []));
   sendAhead.clear();
+  onAccount.clear();
   seeKeys(workout.active);
   if (workout.active) for (const exercise of workout.active.exercises) void loadPrevious(exercise.exerciseId);
 }
@@ -394,7 +395,7 @@ export async function linkDone(
 /** Undo for Skip. */
 export async function unskipPlanWorkout(id: string): Promise<boolean> {
   try {
-    await deleteWorkout(id);
+    await deleteSaved(id);
   } catch {
     return false;
   }
@@ -1320,13 +1321,33 @@ export async function finishWorkout(now = new Date()): Promise<"saved" | "waitin
 
 // ---- Finished workouts waiting on the phone (README, *Logging a workout*) ----
 
+/** One still to send. */
 export function waitingWorkout(id: string): DraftWorkout | undefined {
-  return workout.pending.find((item) => item.id === id);
+  return workout.pending.find((item) => item.id === id && workout.tries[id]?.kind !== "sent");
 }
 
 function setPending(items: DraftWorkout[]): void {
   workout.pending = items;
-  writeJson(pendingKey(), items);
+  keepPending();
+}
+
+function keepPending(): void {
+  writeJson(pendingKey(), workout.pending.filter((item) => workout.tries[item.id]?.kind !== "sent"));
+}
+
+/** Another tab sent, changed or deleted one: this one follows, so it doesn't send the old copy. */
+if (typeof window !== "undefined") {
+  window.addEventListener("storage", (event) => {
+    if (!account || event.key !== pendingKey()) return;
+    const kept = readJson<DraftWorkout[]>(pendingKey(), []);
+    const isKept = (item: DraftWorkout) => kept.some((other) => other.id === item.id);
+    const gone = workout.pending.some((item) => waitingWorkout(item.id) && !isKept(item));
+    const sent = workout.pending.filter((item) => !waitingWorkout(item.id) && !isKept(item));
+    for (const item of kept) if (!waitingWorkout(item.id)) delete workout.tries[item.id];
+    workout.pending = [...sent, ...kept];
+    timeNextSend();
+    if (gone) void refreshSent();
+  });
 }
 
 /** A copy that shares nothing with the workout on screen, as the phone's storage gives it back. */
@@ -1334,11 +1355,11 @@ function copyOf(draft: DraftWorkout): DraftWorkout {
   return JSON.parse(JSON.stringify(draft)) as DraftWorkout;
 }
 
-/** Keeps a finished workout on the phone until the server has it, in place of the copy of it there. Changed, a refused one may go. */
+/** Keeps a finished workout on the phone until the server has it, in place of the copy of it there. Changed, a refused or sent one may go. */
 function keepWaiting(draft: DraftWorkout): void {
-  if (workout.tries[draft.id]?.kind === "refused") delete workout.tries[draft.id];
+  if (workout.tries[draft.id]?.kind !== "failed") delete workout.tries[draft.id];
   const copy = copyOf(draft);
-  setPending(waitingWorkout(draft.id) ? workout.pending.map((item) => (item.id === draft.id ? copy : item)) : [...workout.pending, copy]);
+  setPending(workout.pending.some((item) => item.id === draft.id) ? workout.pending.map((item) => (item.id === draft.id ? copy : item)) : [...workout.pending, copy]);
 }
 
 function forgetWaiting(id: string): void {
@@ -1346,24 +1367,39 @@ function forgetWaiting(id: string): void {
   delete workout.tries[id];
 }
 
+/** Deletes a workout from the account, and what the phone still lists of it. */
+async function deleteSaved(id: string): Promise<void> {
+  await deleteWorkout(id);
+  onAccount.delete(id);
+  forgetWaiting(id);
+}
+
+/** Workouts being deleted: they aren't sent meanwhile. */
+const dropping = new Set<string>();
+
 /**
- * Deletes a waiting workout. Of one never saved, a try whose answer was lost may have got to the server, so it's
- * deleted there too when the server can be asked, once a try on its way is over. One saved before the change that
- * waits is only gone once the server deleted it: throws when it can't, and the change goes on waiting.
+ * Deletes a waiting workout, once a try on its way is over. The account has it when it was saved before the change that
+ * waits, or when that try got there: then it's only gone once the server deleted it, and this throws when it can't.
+ * Otherwise a try whose answer was lost may still have got there, so the server is asked too, when it can be.
  */
-async function dropWaiting(waiting: DraftWorkout): Promise<void> {
-  const saved = workoutHistory.rows.some((row) => row.id === waiting.id);
-  forgetWaiting(waiting.id);
-  if (connection.offline && !saved) return;
-  await sending;
+async function dropWaiting({ id }: DraftWorkout): Promise<void> {
+  dropping.add(id);
   try {
-    await deleteWorkout(waiting.id);
+    await sending;
+    const saved = onAccount.has(id) || workoutHistory.rows.some((row) => row.id === id);
+    if (saved) await deleteSaved(id);
+    else {
+      if (!connection.offline) await deleteWorkout(id).catch(() => {});
+      forgetWaiting(id);
+    }
   } catch (error) {
-    if (!saved) return;
-    keepWaiting(waiting);
+    // It goes on waiting, and its time may have come meanwhile.
+    dropping.delete(id);
+    if (!connection.offline) void sendPendingWorkouts();
     throw error;
   }
-  refresh();
+  dropping.delete(id);
+  if (!connection.offline) refresh();
 }
 
 /** The send going on, if any: one at a time. */
@@ -1371,6 +1407,8 @@ let sending: Promise<void> | null = null;
 let sendTimer: ReturnType<typeof setTimeout> | undefined;
 /** The workouts to send whatever their wait. */
 const sendAhead = new Set<string>();
+/** The ones the server took since the app opened. */
+const onAccount = new Set<string>();
 
 /** Sends the finished workouts waiting on the phone whose wait is over, oldest first (lib/waitingWorkouts.ts). */
 export function sendPendingWorkouts(): Promise<void> {
@@ -1380,14 +1418,14 @@ export function sendPendingWorkouts(): Promise<void> {
 /** Sends without the wait: the workout asked for, or all of them but the ones the server refused. */
 export function sendWaitingNow(id?: string): Promise<void> {
   for (const item of workout.pending) {
-    if (id ? item.id === id : workout.tries[item.id]?.kind !== "refused") sendAhead.add(item.id);
+    if (waitingWorkout(item.id) && (id ? item.id === id : workout.tries[item.id]?.kind !== "refused")) sendAhead.add(item.id);
   }
   return sendPendingWorkouts();
 }
 
 function nextToSend(): DraftWorkout | undefined {
   const now = Date.now();
-  return workout.pending.find((item) => sendAhead.has(item.id) || isDue(workout.tries[item.id], now));
+  return workout.pending.find((item) => !dropping.has(item.id) && (sendAhead.has(item.id) || isDue(workout.tries[item.id], now)));
 }
 
 async function sendDue(): Promise<void> {
@@ -1397,6 +1435,7 @@ async function sendDue(): Promise<void> {
       let error: unknown = null;
       try {
         await putWorkout(item.id, toRequest(item, deviceTimeZone()));
+        onAccount.add(item.id);
         sent = true;
       } catch (thrown) {
         error = thrown;
@@ -1404,17 +1443,28 @@ async function sendDue(): Promise<void> {
       // They all go once it answers.
       if (error instanceof ServerUnreachable) break;
       sendAhead.delete(item.id);
-      // Deleted, or changed since: the answer was about the workout as it was. A changed one goes again, now.
+      // Changed since: the answer was about the workout as it was, and this one goes again, now.
       if (waitingWorkout(item.id) !== item) delete workout.tries[item.id];
-      else if (!error) forgetWaiting(item.id);
-      else workout.tries[item.id] = refused(error) ? { kind: "refused", reason: error.message } : failedTry(workout.tries[item.id], Date.now());
+      else if (error) workout.tries[item.id] = refused(error) ? { kind: "refused", reason: error.message } : failedTry(workout.tries[item.id], Date.now());
+      else {
+        workout.tries[item.id] = { kind: "sent" };
+        keepPending();
+      }
     }
   } finally {
     sending = null;
     sendAhead.clear();
     timeNextSend();
   }
-  if (sent) refresh();
+  if (sent) void refreshSent();
+}
+
+/** The history and the plan once workouts were sent, shown in one step, so none goes from the screen and comes back. */
+async function refreshSent(): Promise<void> {
+  workoutHistory.changes++;
+  const show = await askHistory();
+  await loadPlan();
+  show();
 }
 
 /** Wakes up for the next try. One already due has just found no server: it goes when the server answers. */
@@ -1427,6 +1477,21 @@ function timeNextSend(): void {
   }));
   if (next < Infinity) sendTimer = setTimeout(() => void sendPendingWorkouts(), next - now);
 }
+
+/** The saved workouts, but the ones with a newer copy among the waiting ones: with those, everything done, each once. */
+export const savedRows = computed(() => workoutHistory.rows.filter((row) => !workout.pending.some((item) => item.id === row.id)));
+
+/** The waiting workouts the server hasn't counted for a plan yet (one saved before, with a change waiting, it has). */
+export const uncounted = computed(() => workout.pending.filter((item) =>
+  !workoutHistory.rows.some((row) => row.id === item.id && row.planWorkoutId != null && row.status === "done")));
+
+/** Everything done or skipped, newest first: a waiting one is where its day is, before the saved ones of that day. */
+export const doneWorkouts = computed(() => [
+  ...[...workout.pending].reverse().map((draft) => ({
+    id: draft.id, name: draft.name, date: draft.date, status: draft.skipped ? "skipped" : "done", exercises: draft.exercises.map((each) => each.exerciseId),
+  })),
+  ...savedRows.value,
+].sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0)));
 
 export function closeSummary(): void {
   workout.summary = null;
@@ -1477,13 +1542,34 @@ function today(): string {
 
 /** Loads the last year of workouts for Train's history. Offline, the last copy shows. */
 export async function loadHistory(): Promise<void> {
+  const show = await askHistory();
+  show();
+}
+
+let historyAsked = 0;
+let historyShown = 0;
+
+/** Asks for the history, and hands back what shows the answer. The workouts sent leave the waiting ones as it has them. */
+async function askHistory(): Promise<() => void> {
   if (workoutHistory.state === "idle" || workoutHistory.state === "failed") workoutHistory.state = "loading";
+  const order = ++historyAsked;
   const to = today();
+  const from = addDays(to, -365);
   try {
-    workoutHistory.rows = markRaw(await listWorkouts(addDays(to, -365), to));
-    workoutHistory.state = "ready";
+    const rows = markRaw(await listWorkouts(from, to));
+    return () => {
+      // A later question was answered first.
+      if (order < historyShown) return;
+      historyShown = order;
+      workoutHistory.rows = rows;
+      workoutHistory.state = "ready";
+      const shown = (item: DraftWorkout) => rows.some((row) => row.id === item.id) || item.date < from || item.date > to;
+      for (const item of workout.pending) if (workout.tries[item.id]?.kind === "sent" && shown(item)) forgetWaiting(item.id);
+    };
   } catch {
-    if (workoutHistory.state !== "ready") workoutHistory.state = "failed";
+    return () => {
+      if (workoutHistory.state !== "ready") workoutHistory.state = "failed";
+    };
   }
 }
 
@@ -1606,7 +1692,7 @@ export async function deletePast(): Promise<DeletedWorkout | string> {
   workout.saving = true;
   try {
     if (waiting) await dropWaiting(waiting);
-    else if (!past.isNew) await deleteWorkout(past.draft.id);
+    else if (!past.isNew) await deleteSaved(past.draft.id);
   } catch (error) {
     return error instanceof ApiError ? error.message : PAST_OFFLINE;
   } finally {
@@ -1635,8 +1721,5 @@ export async function restorePast({ draft, waiting }: DeletedWorkout): Promise<b
   }
 }
 
-/** What you've done, newest first: the workouts waiting to go and the year's history. The picker and the tray rank by it. */
-export const doneExercises = computed(() => recentExercises([
-  ...workout.pending.map((draft) => ({ exercises: draft.exercises.map((exercise) => exercise.exerciseId) })),
-  ...workoutHistory.rows.filter((row) => row.status !== "skipped"),
-], Infinity));
+/** The exercises you've done, the latest first. The picker and the tray rank by it. */
+export const doneExercises = computed(() => recentExercises(doneWorkouts.value.filter((row) => row.status !== "skipped"), Infinity));

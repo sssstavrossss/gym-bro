@@ -7,10 +7,10 @@ import MuscleMap from "./MuscleMap.vue";
 import Segmented from "./Segmented.vue";
 import SwipePanels from "./SwipePanels.vue";
 import { getExercise, getExerciseVideos, type ExerciseDetail, type HowToVideo } from "../api";
-import { demoUrl, exerciseFacts, muscleLabel, photoUrl, recentExercises } from "../lib/exercises";
+import { demoUrl, exerciseFacts, muscleLabel, photoUrl } from "../lib/exercises";
 import { VIDEO_SORTS, sortVideos, videoEmbed, videoLength, videoMeta, videoPage, videoThumb, type VideoSort } from "../lib/videos";
 import { exercises } from "../state/exercises";
-import { workout, workoutHistory } from "../state/workout";
+import { doneExercises } from "../state/workout";
 import { closeExercise, ui, type ExerciseView } from "../ui";
 
 // One exercise's page: Numbers | How to, switched at the bottom (README → Exercise library → Numbers). Numbers is the
@@ -24,10 +24,7 @@ watch(() => ui.sheet, (sheet) => { if (!under(sheet)) ui.exerciseOver = false; }
 const item = computed(() => exercises.items.find((entry) => entry.id === ui.exercise) ?? null);
 
 /** Done before: in a workout waiting to send or in History (Train's last year). */
-function done(id: string) {
-  const waiting = workout.pending.map((draft) => ({ exercises: draft.exercises.map((exercise) => exercise.exerciseId) }));
-  return recentExercises([...waiting, ...workoutHistory.rows.filter((row) => row.status !== "skipped")], Infinity).includes(id);
-}
+const done = (id: string) => doneExercises.value.includes(id);
 const view = ref<ExerciseView>("howto");
 const VIEWS = [{ value: "numbers", label: "Numbers", icon: "pulse" }, { value: "howto", label: "How to", icon: "info" }];
 const detail = ref<ExerciseDetail | null>(null);

@@ -33,7 +33,7 @@ import { planNext, planSkip, races, sidePlans, weekOf } from "../state/sideBySid
 import { training } from "../state/training";
 import { deviceTimeZone } from "../state/profile";
 import { trainingDays } from "../state/trainingDays";
-import { loadHistory, newPast, openPast, quickStart, readyQuickAdd, repeatWorkout, waitingWorkout, workout, workoutHistory } from "../state/workout";
+import { loadHistory, newPast, openPast, quickStart, readyQuickAdd, repeatWorkout, savedRows, uncounted, waitingWorkout, workout, workoutHistory } from "../state/workout";
 import { openExercises, openFix, openImport, openLife, openPastPlans, openPlanAdd, openPlans, openPlanUpdate, openPlanView, openTraining, openWorkout, toastError } from "../ui";
 
 // Training (docs/training.md): start or resume a workout, the plan and the history. The exercise library is its own
@@ -87,7 +87,7 @@ const cards = computed(() => trainCards({
 }));
 // Repeat: the last workout done, again, off the plan.
 // A race (docs/training.md → Race day) isn't one to repeat.
-const again = computed(() => lastWorkout(workout.pending, workoutHistory.rows.filter((row) => !races.value.some((race) => race.id === row.id))));
+const again = computed(() => lastWorkout(workout.pending, savedRows.value.filter((row) => !races.value.some((race) => race.id === row.id))));
 const startCopy = computed(() => startText(plan.plans.length > 0, describe.available, again.value));
 const repeating = ref(false);
 async function repeat() {
@@ -124,14 +124,14 @@ const upNexts = computed(() => {
       || workout.pending.some((draft) => draft.plan && ids.has(draft.plan.workoutId) && draft.date === today.value);
     // A plan without blocks (Cardio, Mobility) counts its week instead: done from the history and waiting to send.
     const weekDone = doneThisWeek(ids, [
-      ...workoutHistory.rows,
+      ...savedRows.value,
       ...workout.pending.flatMap((draft) => (draft.plan ? [{ date: draft.date, planWorkoutId: draft.plan.workoutId }] : [])),
     ], today.value);
     // With a race about (docs/training.md → Race day), its left-out days stay in, marked, for the strip and the note.
     const all = projectDays(current, next, today.value, doneToday, current.weekdays.length, planSkip(current, today.value, weekDone), weekOf(current.id, today.value), true);
     const coming = all.filter((day) => !day.out);
     // A plan that ends with its race keeps its own day before (docs/training.md → Weeks from an import).
-    const weeks = weeksNow(current, workout.pending);
+    const weeks = weeksNow(current, uncounted.value);
     const keeps = (day: (typeof all)[number]) => ownTaper(current.workouts, comingWeek(weeks, coming.indexOf(day)), true);
     const note = raceNote(kindOfPlan(current), all, races.value, today.value, keeps);
     return [{ plan: current, next, coming, all, note, day: coming[0]?.date ?? null, weekDone, busyKeep: busyDays(life.events, current.id, today.value) }];
@@ -219,7 +219,7 @@ const weekSpan = computed(() => {
 /** "Block 1 · week 2 of 6 · Upper B next" on Your plans; "Week 3 · Run next" for a plan without blocks. */
 const whereOf = (id: string) => {
   const row = upNexts.value.find((item) => item.plan.id === id);
-  return row ? whereLine({ ...row.plan, weeks: weeksNow(row.plan, workout.pending) }, row.next, today.value) : "";
+  return row ? whereLine({ ...row.plan, weeks: weeksNow(row.plan, uncounted.value) }, row.next, today.value) : "";
 };
 
 // History: the last year, five rows and the rest scrolling in the card. Finished workouts still waiting to send show first.
@@ -227,6 +227,7 @@ const nameOf = (id: string) => exercises.items.find((item) => item.id === id)?.n
 const waitingRows = computed(() => workout.pending.map((draft) => ({
   id: draft.id,
   date: draft.date,
+  state: { refused: "couldn't send", sent: "sent", failed: "waiting" }[workout.tries[draft.id]?.kind ?? "failed"],
   refused: workout.tries[draft.id]?.kind === "refused",
   line: waitingLine(draft),
 })));
@@ -238,9 +239,11 @@ function totalsOf(draft: (typeof workout.pending)[number]) {
   const totals = workoutTotals(draft);
   return { sets: totals.sets, volumeKg: totals.volumeKg, metres: totals.metres };
 }
-const waitingSays = computed(() => waitingLines(workout.pending.map((draft) => workout.tries[draft.id]), connection.offline));
-/** One saved before, with a change waiting to send, is among the waiting ones. */
-const rows = computed(() => workoutHistory.rows.filter((row) => !waitingWorkout(row.id)));
+const toSend = computed(() => workout.pending.filter((draft) => waitingWorkout(draft.id)));
+const waitingSays = computed(() => waitingLines(toSend.value.map((draft) => workout.tries[draft.id]), connection.offline));
+/** Once there were lines, they stay while Train is open: the list under them doesn't move when the last one goes. */
+const saysWaiting = ref(false);
+watch(() => toSend.value.length, (count) => { if (count) saysWaiting.value = true; }, { immediate: true });
 /** How it felt joins the line; a workout off the plans that a plan could count, not answered yet, says Link?. */
 const rowLine = (row: (typeof workoutHistory.rows)[number]) => historyRowLine(row, historyLine(row, nameOf));
 /** A race's session (docs/training.md → Race day): saved with the race's id, it has a flag and the race's line. */
@@ -404,18 +407,18 @@ function logPast() {
         <h2 id="history-title" class="section-title c2 grow">History</h2>
         <button type="button" class="btn sm secondary t-label" @click="logPast"><Icon name="plus" :size="14" /> Log past</button>
       </div>
-      <p v-if="workout.pending.length" class="t-capn c2 m0 tnum" role="status" data-waiting-status>{{ waitingSays[0] }}<br />{{ waitingSays[1] }}</p>
-      <CappedList v-if="waitingRows.length || rows.length" tag="ul" :max-rows="5" :watch-key="waitingRows.length + rows.length" class="list" data-history-list>
+      <p v-if="saysWaiting" class="t-capn c2 m0 tnum" role="status" data-waiting-status>{{ waitingSays[0] }}<br />{{ waitingSays[1] }}</p>
+      <CappedList v-if="waitingRows.length || savedRows.length" tag="ul" :max-rows="5" :watch-key="waitingRows.length + savedRows.length" class="list" data-history-list>
         <li v-for="row in waitingRows" :key="row.id">
           <button type="button" class="row hrow" :data-waiting-row="row.id" @click="openRow(row.id)">
             <span class="col grow text">
-              <span class="t-body">{{ shortDay(row.date) }} <span class="t-label c2">· <span v-if="row.refused" class="qmark"><Icon name="alert" :size="13" />couldn't send</span><template v-else>waiting</template></span></span>
+              <span class="t-body">{{ shortDay(row.date) }} <span class="t-label c2">· <span v-if="row.refused" class="qmark"><Icon name="alert" :size="13" />{{ row.state }}</span><template v-else>{{ row.state }}</template></span></span>
               <span class="t-label c2 line">{{ row.line }}</span>
             </span>
             <Icon name="right" :size="16" class="c3" />
           </button>
         </li>
-        <li v-for="row in rows" :key="row.id">
+        <li v-for="row in savedRows" :key="row.id">
           <button type="button" class="row hrow" :data-workout-row="row.id" :data-race-row="raceOf(row) ? true : undefined" @click="openRow(row.id)">
             <span v-if="raceOf(row)" class="racedot" aria-hidden="true"><Icon name="flag" :size="14" :sw="2.4" /></span>
             <span class="col grow text">

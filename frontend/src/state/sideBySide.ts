@@ -18,7 +18,7 @@ import {
 import { life } from "./life";
 import { plan } from "./plan";
 import { deviceTimeZone } from "./profile";
-import { workout, workoutHistory } from "./workout";
+import { savedRows, uncounted, workout } from "./workout";
 
 const todayHere = () => todayInZone(deviceTimeZone());
 /** The plan places of the finished workouts still waiting to send. */
@@ -110,7 +110,7 @@ const loadOf = (current: Pick<Plan, "loads">) => (id: string) => current.loads?.
 function planRows(current: Plan): { date: string; workoutId: string; position: number | null; done: boolean }[] {
   const ids = ownIds(current);
   return [
-    ...workoutHistory.rows.flatMap((row) => (row.planWorkoutId != null && ids.has(row.planWorkoutId) ? [{ date: row.date, workoutId: row.planWorkoutId, position: row.sequencePosition, done: row.status === "done" }] : [])),
+    ...savedRows.value.flatMap((row) => (row.planWorkoutId != null && ids.has(row.planWorkoutId) ? [{ date: row.date, workoutId: row.planWorkoutId, position: row.sequencePosition, done: row.status === "done" }] : [])),
     ...workout.pending.flatMap((draft) => (draft.plan && ids.has(draft.plan.workoutId) ? [{ date: draft.date, workoutId: draft.plan.workoutId, position: draft.plan.position, done: !draft.skipped }] : [])),
   ];
 }
@@ -119,7 +119,7 @@ function planRows(current: Plan): { date: string; workoutId: string; position: n
 function weekDoneOf(current: Pick<Plan, "workouts" | "turns">, today: string): number {
   const ids = ownIds(current);
   return doneThisWeek(ids, [
-    ...workoutHistory.rows,
+    ...savedRows.value,
     ...workout.pending.flatMap((draft) => (draft.plan ? [{ date: draft.date, planWorkoutId: draft.plan.workoutId }] : [])),
   ], today);
 }
@@ -162,7 +162,7 @@ function raceShaped(next: UpNext, current: Plan, on: string | null): UpNext {
   if (!on) return next;
   const legs = loadOf(current);
   const lastLegs = planRows(current).filter((row) => row.done && legs(row.workoutId) === "legs").map((row) => row.date).sort().at(-1) ?? null;
-  return raceNext(next, { ...current, kind: kindOfPlan(current) }, on, races.value, legs(next.workout.id), lastLegs, weeksNow(current, workout.pending)?.week ?? null);
+  return raceNext(next, { ...current, kind: kindOfPlan(current) }, on, races.value, legs(next.workout.id), lastLegs, weeksNow(current, uncounted.value)?.week ?? null);
 }
 
 /** The plans a plan gives way to for sets a week, as a phrase: "Hyrox", "Upper / Lower and Hyrox". */
@@ -302,7 +302,7 @@ export function racePlans(until: string, except: string | null, today: string = 
     return [{
       name: planName(current), kind: kindOfPlan(current), coming, weekdays: current.weekdays, blockWeeks: current.blockWeeks,
       lighterWeek: current.lighterWeek, lighterPlaces: current.lighterPlaces, blocksBefore: current.blocksBefore, pastDays: current.pastDays,
-      workouts: current.workouts, weeks: weeksNow(current, workout.pending),
+      workouts: current.workouts, weeks: weeksNow(current, uncounted.value),
     }];
   });
 }

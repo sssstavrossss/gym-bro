@@ -70,18 +70,16 @@ export interface RepeatSource {
 }
 
 /**
- * The last workout done: the newest finished one still waiting to send (whole), else the newest saved one that was
- * done (not skipped), by its ids. One without exercises can't be repeated.
+ * The last workout done (not skipped), by its day: one still waiting to send, whole, or a saved one, by its ids. Of the
+ * same day, the waiting one. One without exercises can't be repeated.
  */
 export function lastWorkout(
-  pending: readonly { name: string | null; exercises: readonly RepeatExercise[]; skipped?: boolean }[],
-  rows: readonly { id: string; name: string | null; status: string; exercises: readonly string[] }[],
+  pending: readonly { name: string | null; date: string; exercises: readonly RepeatExercise[]; skipped?: boolean }[],
+  rows: readonly { id: string; name: string | null; date: string; status: string; exercises: readonly string[] }[],
 ): RepeatSource | null {
-  for (let i = pending.length - 1; i >= 0; i--) {
-    const draft = pending[i];
-    if (!draft.skipped && draft.exercises.length) return { name: draft.name, exercises: draft.exercises };
-  }
   const row = rows.find((item) => item.status === "done" && item.exercises.length);
+  const draft = pending.filter((item) => !item.skipped && item.exercises.length).reduce<(typeof pending)[number] | null>((last, item) => (last && last.date > item.date ? last : item), null);
+  if (draft && !(row && row.date > draft.date)) return { name: draft.name, exercises: draft.exercises };
   return row ? { name: row.name, workoutId: row.id, exercises: unique(row.exercises).map((exerciseId) => ({ exerciseId })) } : null;
 }
 

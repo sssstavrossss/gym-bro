@@ -1,6 +1,6 @@
 import { ping } from "../api";
 import { sendLists, useListsAccount } from "./accountLists";
-import { useAccount, whenBack, whenChance } from "./connection";
+import { connection, useAccount, whenBack, whenChance } from "./connection";
 import { useRestsAccount } from "./exerciseRests";
 import { useFoodPickerAccount } from "./foodPicker";
 import { catchUp, sendQueue } from "./log";
@@ -35,5 +35,9 @@ export function startSync(accountId: string): void {
   });
   whenChance(() => {
     void (hasSendable() ? sendQueue() : ping());
+  });
+  // A phone asleep holds the timers: a workout whose wait ended meanwhile goes when the app is back in front.
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible" && !connection.offline) void sendPendingWorkouts();
   });
 }

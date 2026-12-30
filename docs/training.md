@@ -611,6 +611,7 @@ How it works is in the README, *Logging a workout*, "Waiting to send".
 - **A growing wait.** A workout the server fails on is tried again after 1, 5, 15 and 60 minutes, then every hour. Once was too few: with the app open all day it never went. Every 30 seconds was too many. Send now, a change or coming back online start the same wait again, so they never make it longer.
 - **A refused workout is kept.** It used to be dropped without a word, with the only copy of what you lifted. Now it stays, says why, and you fix it or delete it.
 - **No comparison with last time while it waits.** The server works that out, and it doesn't know the workout yet.
+- **Listed until History has it.** A workout sent stays in the list until the reloaded history shows it. Taking it off at once made the list, and the page under it, jump for a moment.
 - **Deleting offline takes only the phone's copy.** When an earlier try reached the server but its answer was lost, the workout shows in History once you're back, and is deleted there.
 
 ## Phases
