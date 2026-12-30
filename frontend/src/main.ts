@@ -5,14 +5,15 @@ import { installBack } from "./back";
 import { vAutofocus } from "./lib/autofocus";
 import { routes } from "./router";
 import { applyAccent, applyTheme, readAccent, readTheme } from "./lib/theme";
-import { keepLink } from "./state/share";
+import { keepLink } from "./state/keptLink";
 import "./styles/main.css";
 import "./styles/depth.css";
 
 applyTheme(readTheme());
 applyAccent(readAccent());
-// A shared plan's link (/p/…) or a library page's: kept before signing in leaves the page, opened once you're in.
-keepLink(location.pathname);
+// A shared plan's link, a library page's, or an AI asking to connect: kept before signing in leaves the page, opened
+// once you're in.
+keepLink(location.pathname + location.search);
 
 const router = createRouter({
   history: createWebHistory(),

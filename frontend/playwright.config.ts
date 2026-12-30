@@ -11,6 +11,10 @@ const apiEnv = {
   Postgres__Database: "gymbro",
   Postgres__Username: "gymbro",
   Postgres__Password: "gymbro",
+  // AIs may sign in here, on their own port, and the page they send the browser to is this app's.
+  AiSignIn__PublicUrl: "http://127.0.0.1:8101",
+  AiSignIn__AppUrl: "http://127.0.0.1:5173",
+  AiSignIn__Accounts: "*",
 };
 
 export default defineConfig({

@@ -1,3 +1,4 @@
+import type { AiAsk, AiAsking } from "./lib/connect";
 import type { AiCall, AiConnection, AiRight } from "./lib/connectedAis";
 import type { ResetSummary } from "./lib/reset";
 import { accessToken } from "./auth/session";
@@ -1363,6 +1364,30 @@ export async function endAiConnection(id: string): Promise<void> {
 /** What a connection looked at, newest first. */
 export async function getAiCalls(id: string): Promise<AiCall[]> {
   return jsonOrThrow(await request(`/api/ai/connections/${id}/calls`));
+}
+
+/** The address to give an AI that connects by signing in, or null when this account can't connect one that way. */
+export async function getAiAddress(): Promise<string | null> {
+  return (await jsonOrThrow<{ address: string | null }>(await request("/api/ai/sign-in"))).address;
+}
+
+/** Who is asking on the Allow page. 424 when that couldn't be checked now, 400 when the link is broken. */
+export async function askForAi(ask: AiAsk): Promise<AiAsking> {
+  return jsonOrThrow(await request("/api/ai/sign-in", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(ask),
+  }));
+}
+
+/** Allows it, and says where to send the browser. 410 when the page was open too long. */
+export async function allowAi(ticket: string, rights: readonly AiRight[]): Promise<string> {
+  const response = await request("/api/ai/sign-in/allow", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ticket, rights }),
+  });
+  return (await jsonOrThrow<{ back: string }>(response)).back;
 }
 
 /** Settings → Reset data: what each reset would delete. */

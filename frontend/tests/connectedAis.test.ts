@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { callLine, connectCommand, connectionLine, endsLine, rightsSaver, toggleRight, whenLabel, type AiRight } from "../src/lib/connectedAis";
+import { callLine, connectCommand, connectionLine, disconnectWords, endsLine, freshRows, rightsSaver, toggleRight, whenLabel, type AiRight } from "../src/lib/connectedAis";
 
 const zone = "Europe/Oslo";
 const now = new Date("2026-12-29T11:30:00Z");
@@ -7,9 +7,16 @@ const later = "2027-03-29T10:00:00Z";
 
 describe("connected AIs", () => {
   it("says what a connection sees", () => {
-    expect(connectionLine({ rights: ["food", "training"], expiresAt: later }, now)).toBe("Sees food, weight, training · changes nothing");
-    expect(connectionLine({ rights: [], expiresAt: later }, now)).toBe("Sees nothing · changes nothing");
-    expect(connectionLine({ rights: ["food"], expiresAt: "2026-12-29T11:30:00Z" }, now)).toBe("Its key has ended");
+    const key = { signedIn: false, expiresAt: later };
+    expect(connectionLine({ ...key, rights: ["food", "training"] }, now)).toBe("Sees food, weight, training · changes nothing");
+    expect(connectionLine({ ...key, rights: [] }, now)).toBe("Sees nothing · changes nothing");
+    expect(connectionLine({ signedIn: true, expiresAt: later, rights: ["food"] }, now)).toBe("Sees food, weight · changes nothing");
+  });
+
+  it("says that a connection has ended, and why", () => {
+    const ended = { rights: ["food"] as AiRight[], expiresAt: "2026-12-29T11:30:00Z" };
+    expect(connectionLine({ ...ended, signedIn: false }, now)).toBe("Its key has ended");
+    expect(connectionLine({ ...ended, signedIn: true }, now)).toBe("Ended after 90 days without use");
   });
 
   it("switches one right and keeps their order", () => {
@@ -18,9 +25,25 @@ describe("connected AIs", () => {
     expect(toggleRight(["food", "training"], "notes")).toEqual(["food", "training", "notes"]);
   });
 
-  it("says when a key ends, by the person's own day", () => {
-    expect(endsLine({ expiresAt: "2027-03-28T22:30:00Z" }, now, zone)).toBe("This key ends on 29 Mar.");
-    expect(endsLine({ expiresAt: "2026-12-01T10:00:00Z" }, now, zone)).toBe("This key ended on 1 Dec. Make a new one.");
+  it("says when a connection ends, by the person's own day", () => {
+    const key = { signedIn: false, createdAt: "2026-12-28T23:30:00Z" };
+    const signedIn = { ...key, signedIn: true };
+    expect(endsLine({ ...key, expiresAt: "2027-03-28T22:30:00Z" }, now, zone)).toBe("This key ends on 29 Mar.");
+    expect(endsLine({ ...key, expiresAt: "2026-12-01T10:00:00Z" }, now, zone)).toBe("This key ended on 1 Dec. Make a new one.");
+    expect(endsLine({ ...signedIn, expiresAt: later }, now, zone)).toBe("Connected 29 Dec. Ends after 90 days without use.");
+    expect(endsLine({ ...signedIn, createdAt: "2026-08-01T10:00:00Z", expiresAt: "2026-12-01T10:00:00Z" }, now, zone)).toBe("Connected 1 Aug. Ended on 1 Dec. Connect it again.");
+  });
+
+  it("says what connecting it again takes, before disconnecting", () => {
+    expect(disconnectWords({ signedIn: false })).toContain("you make a new key.");
+    expect(disconnectWords({ signedIn: true })).toContain("you allow it again.");
+  });
+
+  it("takes the server's list and keeps the rows it was already showing", () => {
+    const [claude, code, chat] = ["claude", "code", "chat"].map((id) => ({ id }));
+    const rows = freshRows([claude, code], [{ id: "code" }, chat]);
+    expect(rows).toEqual([{ id: "code" }, { id: "chat" }]);
+    expect(rows[0]).toBe(code);
   });
 
   it("gives the command to run once", () => {

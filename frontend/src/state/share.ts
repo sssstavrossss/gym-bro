@@ -2,9 +2,8 @@ import { markRaw, reactive } from "vue";
 import { ApiError, deletePlanShare, getSharedPlan, postPlanShare, postPlanShareAgain, postSharedPlan } from "../api";
 import { copyText, sendLink } from "../device/share";
 import { withSaved } from "../lib/plan";
-import { COPY_FAILED, copiedText, LINK_COPIED, parseLink, planText, type OpenedLink, type PlanShare, type SharedPlan, type TextPlan } from "../lib/share";
-import { openPlans, openSharedPlan, toast, toastError } from "../ui";
-import { library, loadLibrary } from "./library";
+import { COPY_FAILED, copiedText, LINK_COPIED, planText, type PlanShare, type SharedPlan, type TextPlan } from "../lib/share";
+import { toast, toastError } from "../ui";
 import { loadPastPlans, pastPlans, plan, PLAN_BUSY, PLAN_OFFLINE, take } from "./plan";
 
 // Sharing a plan (docs/training.md → Sharing a plan): a plan's one link, and a link someone sent you, opened.
@@ -120,58 +119,4 @@ export async function startSharedPlan(token: string, weekdays: number[], name: s
 /** Forgets that you started it, after Undo: the page offers Use this plan again. */
 export function unstartShared(token: string): void {
   if (shared.token === token && shared.plan) shared.plan = markRaw({ ...shared.plan, started: null });
-}
-
-// ---------- A link opened before sign-in ----------
-
-// A link opens the app at /p/… or /library/…; signing in (and setting up, for someone new) leaves that page, so the
-// link waits in the tab's session until the app is ready to open it.
-const KEPT = "gymbro.link";
-
-/** At start-up, before signing in: keeps the link the app was opened on, if it was one. */
-export function keepLink(path: string): void {
-  if (!parseLink(path)) return;
-  try {
-    sessionStorage.setItem(KEPT, path);
-  } catch {
-    // Private mode with no storage: the link opens only when already signed in.
-  }
-}
-
-/** The link waiting to open, left in place (the sign-in page words it). */
-export function keptLink(): OpenedLink | null {
-  try {
-    return parseLink(sessionStorage.getItem(KEPT) ?? "");
-  } catch {
-    return null;
-  }
-}
-
-/** The link waiting to open, taken: it opens once. */
-export function takeLink(): OpenedLink | null {
-  const link = keptLink();
-  try {
-    sessionStorage.removeItem(KEPT);
-  } catch {
-    // Nothing kept.
-  }
-  return link;
-}
-
-/**
- * Once you're in (signed in, and set up): the link the app was opened on. A shared plan opens on the library's page,
- * fitted to you; a library page opens as it does from Explore.
- */
-export async function openKeptLink(): Promise<void> {
-  const link = takeLink();
-  if (!link) return;
-  if (link.kind === "share") {
-    openSharedPlan(link.token);
-    return;
-  }
-  await loadLibrary();
-  const item = library.plans.find((each) => each.id === link.id);
-  if (item) openPlans(item.kind, "explore", item.id);
-  else if (library.state === "failed") toastError("Opening a library plan needs a connection the first time.");
-  else toastError("That plan isn't in the library anymore.");
 }

@@ -16,6 +16,8 @@ function ask(key: string, name: string) {
 }
 
 test("Settings connects an AI, shows what it did, and ends its key", async ({ page }) => {
+  // An account that isn't on the sign-in list yet: a key is the only way to connect.
+  await page.route("**/api/ai/sign-in", (route) => route.fulfill({ json: { address: null } }));
   const oid = `e2e-ai-${Date.now()}-${test.info().project.name}`;
   await page.goto("/");
   const when = await page.evaluate(() => {

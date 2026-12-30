@@ -46,6 +46,7 @@ import { useBack } from "./back";
 import { e2eSession } from "./auth/e2e";
 import { isConfigured, loadPublicConfig } from "./auth/publicConfig";
 import { currentAccount } from "./auth/session";
+import { CONNECT_PATH } from "./lib/connect";
 import { bindFocusProxy } from "./lib/focusField";
 import { RESET_FLASH_KEY } from "./lib/reset";
 import { isTypingTarget, screenLayoutFromFlags, shortcutEffect } from "./lib/layout";
@@ -53,12 +54,12 @@ import { vp } from "./lib/viewport";
 import { boot } from "./state/boot";
 import { followDeviceZone, loadProfile, profile, retryLoad } from "./state/profile";
 import { refreshInbox } from "./state/inbox";
+import { openKeptLink } from "./state/keptLink";
 import { loadToday, sendQueue, viewed } from "./state/log";
 import { startRestTimer } from "./state/restTimer";
 import { sendRests } from "./state/exerciseRests";
 import { sendFoodPicker } from "./state/foodPicker";
 import { sendSetPicker } from "./state/setPicker";
-import { openKeptLink } from "./state/share";
 import { startSync } from "./state/sync";
 import { closeCardPages, closeCopy, closeExercise, closeFanPages, closeFoodLayer, closeGroupSheet, closeImport, closeLife, closeRecipeSheet, closeReview, closeSheet, closeStuckLift, closeTraining, endSelect, openFood, openWeight, toast, ui } from "./ui";
 import SignInView from "./views/SignInView.vue";
@@ -67,7 +68,8 @@ const route = useRoute();
 const router = useRouter();
 const kbProxy = ref<HTMLInputElement | null>(null);
 watch(kbProxy, (el) => bindFocusProxy(el));
-const showNav = computed(() => profile.hasSaved && route.path !== "/setup");
+/** Setup and the Allow page are one step of their own: no tabs to leave by. */
+const showNav = computed(() => profile.hasSaved && route.path !== "/setup" && route.path !== CONNECT_PATH);
 const layoutName = computed(() => screenLayoutFromFlags({ tablet: vp.tablet, desktop: vp.desktop, wide: vp.wide }));
 const sheetOpen = computed(() => ui.sheet != null);
 // Select mode is a step of its own: Back ends it, after any sheet opened from it (Copy to…) has closed.
@@ -148,10 +150,10 @@ watch(
   },
 );
 
-// A link the app was opened on (a shared plan, a library page) opens once you're in: signed in, and set up. After
-// the render, so the sheets are there to see it open.
+// A link the app was opened on (a shared plan, a library page, an AI asking) opens once you're in: signed in, and set
+// up. After the render, so the sheets are there to see it open.
 watch(() => boot.ready && boot.signedIn && profile.hasSaved, (inside) => {
-  if (inside) void openKeptLink();
+  if (inside) void openKeptLink((address) => router.replace(address));
 }, { flush: "post" });
 
 onBeforeUnmount(() => window.removeEventListener("keydown", onKey));

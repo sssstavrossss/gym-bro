@@ -8,16 +8,21 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue"
 import CappedList from "./CappedList.vue";
 import Icon from "./Icon.vue";
 import SwitchRow from "./SwitchRow.vue";
-import { ApiError, endAiConnection, getAiCalls, getAiConnections, makeAiConnection, putAiRights } from "../api";
+import WaysIn from "./WaysIn.vue";
+import { ApiError, endAiConnection, getAiAddress, getAiCalls, getAiConnections, makeAiConnection, putAiRights } from "../api";
 import { copyText } from "../device/share";
-import { callLine, connectCommand, connectionLine, endsLine, RIGHTS, rightsSaver, whenLabel, type AiCall, type AiConnection } from "../lib/connectedAis";
+import { callLine, connectCommand, connectionLine, disconnectWords, endsLine, freshRows, RIGHTS, rightsSaver, whenLabel, type AiCall, type AiConnection } from "../lib/connectedAis";
 import { connection } from "../state/connection";
 import { deviceTimeZone } from "../state/profile";
 import { toast, toastError } from "../ui";
 
-/** Settings → Connected AIs (README → Connected AIs): make a key, choose what it may see, read what it did, disconnect. */
+/** Settings → Connected AIs (README → Connected AIs): connect one, choose what it may see, read what it did, disconnect. */
 const state = ref<"loading" | "failed" | "ready">("loading");
 const rows = ref<AiConnection[]>([]);
+/** The address an AI signs in at. Null when this account can only make keys. */
+const address = ref<string | null>(null);
+/** The ways to connect are unfolded under the list. */
+const adding = ref(false);
 const now = ref(new Date());
 const zone = deviceTimeZone();
 /** The connection just made, with its key. The key is only ever here, and goes when this view does. */
@@ -31,16 +36,30 @@ const confirming = ref(false);
 const calls = reactive<Record<string, AiCall[] | "failed">>({});
 const off = computed(() => busy.value || connection.offline);
 
-onMounted(load);
+onMounted(() => {
+  void load();
+  document.addEventListener("visibilitychange", lookAgain);
+});
+onBeforeUnmount(() => document.removeEventListener("visibilitychange", lookAgain));
 
 async function load() {
   try {
     await leftSaving;
-    rows.value = await getAiConnections();
+    [rows.value, address.value] = await Promise.all([getAiConnections(), getAiAddress()]);
     state.value = "ready";
   } catch {
     state.value = "failed";
   }
+}
+
+/** An AI that signs in is allowed in another tab, so back here the list may have one more. */
+async function lookAgain() {
+  if (document.visibilityState !== "visible" || !address.value || busy.value) return;
+  const before = rows.value.length;
+  const fresh = await getAiConnections().catch(() => null);
+  if (!fresh || busy.value || rows.value.length !== before) return;
+  if (fresh.some((row) => !rows.value.some((old) => old.id === row.id))) adding.value = false;
+  rows.value = freshRows(rows.value, fresh);
 }
 
 function failed(failure: unknown, what: string) {
@@ -53,6 +72,7 @@ async function make() {
     const answer = await makeAiConnection();
     rows.value.push(answer.connection);
     copyFailed.value = false;
+    adding.value = false;
     openId.value = null;
     made.value = { row: rows.value[rows.value.length - 1], key: answer.key };
   } catch (failure) {
@@ -135,8 +155,11 @@ onBeforeUnmount(() => { leftSaving = leftSaving.then(saver.settled); });
 
       <section v-else-if="!rows.length" class="col group intro" aria-label="Connect an AI">
         <p class="t-body c2 m0">Ask about your training and food in the AI you already use. It sees only what you allow, and changes nothing.</p>
-        <button type="button" class="btn primary block t-bodys" :disabled="off" data-ai-make @click="make">Make a key</button>
-        <p class="t-capn c2 m0">For Claude Code on your own computer.</p>
+        <WaysIn v-if="address" :address="address" :disabled="off" @key="make" />
+        <template v-else>
+          <button type="button" class="btn primary block t-bodys" :disabled="off" data-ai-make @click="make">Make a key</button>
+          <p class="t-capn c2 m0">For Claude Code on your own computer.</p>
+        </template>
       </section>
 
       <template v-else>
@@ -169,7 +192,7 @@ onBeforeUnmount(() => { leftSaving = leftSaving.then(saver.settled); });
               </div>
               <div v-if="confirming" class="col confirm" role="alertdialog" aria-labelledby="ai-end" aria-describedby="ai-end-d">
                 <h4 id="ai-end" class="t-bodys m0">Disconnect {{ row.name }}?</h4>
-                <p id="ai-end-d" class="t-label c2 m0">Its key stops working now, and this list of what it did goes. To connect it again you make a new key.</p>
+                <p id="ai-end-d" class="t-label c2 m0">{{ disconnectWords(row) }}</p>
                 <div class="row cbtns">
                   <button type="button" class="btn sm secondary t-label" :disabled="off" data-ai-end @click="end(row, `Disconnected ${row.name}`)">Disconnect</button>
                   <button type="button" class="btn sm primary t-label" @click="confirming = false">Keep</button>
@@ -182,7 +205,10 @@ onBeforeUnmount(() => { leftSaving = leftSaving.then(saver.settled); });
             </div>
           </div>
         </section>
-        <button type="button" class="btn secondary block t-bodys" :disabled="off" data-ai-make @click="make">Connect another</button>
+        <section v-if="address && adding" class="col group intro" aria-label="Connect another">
+          <WaysIn :address="address" :disabled="off" @key="make" />
+        </section>
+        <button v-else type="button" class="btn secondary block t-bodys" :disabled="off" data-ai-make @click="address ? (adding = true) : make()">Connect another</button>
       </template>
     </template>
   </div>
