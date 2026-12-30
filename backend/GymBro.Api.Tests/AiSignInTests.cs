@@ -298,6 +298,22 @@ public sealed class AiSignInTests(ApiFactory factory)
     }
 
     [Fact]
+    public async Task An_account_taken_off_the_list_stops_within_the_hour_and_goes_on_when_its_back()
+    {
+        using var person = await SignIn("sign-in-unlisted");
+        var (_, refresh) = await Connect(person, new Link(), "food");
+        var id = Assert.Single(await Listed(person)).GetProperty("id").GetGuid();
+        async Task Email(string email) => await Store(db => db.Users
+            .Where(user => db.AiConnections.Any(row => row.Id == id && row.UserId == user.ObjectId))
+            .ExecuteUpdateAsync(set => set.SetProperty(user => user.Email, email)));
+
+        await Email("someone@example.com");
+        await Refused("invalid_grant", await Renew(refresh));
+        await Email(ApiFactory.AiTester);
+        Assert.Equal(HttpStatusCode.OK, (await Renew(refresh)).StatusCode);
+    }
+
+    [Fact]
     public async Task Only_a_signed_in_person_can_open_or_answer_the_page()
     {
         using var nobody = factory.CreateClient();
@@ -354,6 +370,28 @@ public sealed class AiSignInTests(ApiFactory factory)
         Assert.Equal(AiLimits.Connections, (await Listed(person)).Count);
     }
 
+    [Fact]
+    public async Task Apps_and_keys_that_come_at_once_still_make_five_at_most()
+    {
+        using var person = await SignIn("sign-in-crowd");
+        for (var i = 0; i < AiLimits.Connections - 1; i++)
+        {
+            await person.PostAsync("/api/ai/connections", null);
+        }
+
+        var link = new Link();
+        var codes = new List<string>();
+        for (var i = 0; i < 3; i++)
+        {
+            codes.Add(await Code(person, link, "food"));
+        }
+
+        var answers = await Task.WhenAll(
+            codes.Select(code => Swap(code, link)).Concat(Enumerable.Range(0, 3).Select(_ => person.PostAsync("/api/ai/connections", null))));
+        Assert.Single(answers, answer => answer.StatusCode == HttpStatusCode.OK);
+        Assert.Equal(AiLimits.Connections, (await Listed(person)).Count);
+    }
+
     [Theory]
     [InlineData("code_verifier", "0123456789012345678901234567890123456789012345", "invalid_grant")]
     [InlineData("code_verifier", null, "invalid_grant")]
@@ -396,13 +434,13 @@ public sealed class AiSignInTests(ApiFactory factory)
     }
 
     [Fact]
-    public async Task A_code_taken_twice_at_once_opens_one_connection_at_most()
+    public async Task A_code_taken_twice_at_once_works_for_one_and_ends_what_it_opened()
     {
         using var person = await SignIn("sign-in-at-once");
         var link = new Link();
         var code = await Code(person, link, "food");
         var answers = await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => Swap(code, link)));
-        Assert.InRange(answers.Count(answer => answer.StatusCode == HttpStatusCode.OK), 0, 1);
+        Assert.Single(answers, answer => answer.StatusCode == HttpStatusCode.OK);
         Assert.All(answers, answer => Assert.True(answer.StatusCode is HttpStatusCode.OK or HttpStatusCode.BadRequest));
         Assert.Empty(await Listed(person));
     }
@@ -450,9 +488,11 @@ public sealed class AiSignInTests(ApiFactory factory)
     {
         using var person = await SignIn("sign-in-stolen");
         var (_, refresh) = await Connect(person, new Link(), "food");
-        var (first, _) = await Tokens(await Renew(refresh));
+        var (first, next) = await Tokens(await Renew(refresh));
         factory.Clock.UtcNow = Now.AddSeconds(AiLimits.RefreshAgainSeconds);
-        var (second, _) = await Tokens(await Renew(refresh));
+        var (second, same) = await Tokens(await Renew(refresh));
+        // One line of tokens, so someone who took the old one can't start their own.
+        Assert.Equal(next, same);
         Assert.Equal(HttpStatusCode.OK, (await Knock(Door(first))).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await Knock(Door(second))).StatusCode);
 
@@ -460,6 +500,37 @@ public sealed class AiSignInTests(ApiFactory factory)
         await Refused("invalid_grant", await Renew(refresh));
         Assert.Equal(HttpStatusCode.Unauthorized, (await Knock(Door(second))).StatusCode);
         Assert.Empty(await Listed(person));
+    }
+
+    [Fact]
+    public async Task Renewing_at_once_gives_everyone_the_same_next_token()
+    {
+        using var person = await SignIn("sign-in-renew-at-once");
+        var (_, refresh) = await Connect(person, new Link(), "food");
+        var pairs = await Task.WhenAll((await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => Renew(refresh)))).Select(Tokens));
+        var next = Assert.Single(pairs.Select(pair => pair.Refresh).Distinct());
+        Assert.Equal(4, pairs.Select(pair => pair.Access).Distinct().Count());
+        Assert.Equal(HttpStatusCode.OK, (await Renew(next)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Disconnecting_while_it_renews_leaves_nothing_that_works()
+    {
+        using var person = await SignIn("sign-in-renew-off");
+        var (_, refresh) = await Connect(person, new Link(), "food");
+        var id = Assert.Single(await Listed(person)).GetProperty("id").GetGuid();
+        var renewals = Enumerable.Range(0, 3).Select(_ => Renew(refresh)).ToList();
+        Assert.Equal(HttpStatusCode.NoContent, (await person.DeleteAsync($"/api/ai/connections/{id}")).StatusCode);
+        foreach (var answer in await Task.WhenAll(renewals))
+        {
+            Assert.True(answer.StatusCode is HttpStatusCode.OK or HttpStatusCode.BadRequest);
+            if (answer.StatusCode == HttpStatusCode.OK)
+            {
+                Assert.Equal(HttpStatusCode.Unauthorized, (await Knock(Door((await Tokens(answer)).Access))).StatusCode);
+            }
+        }
+
+        await Store(async db => Assert.False(await db.AiTokens.AnyAsync(row => row.ConnectionId == id)));
     }
 
     [Theory]

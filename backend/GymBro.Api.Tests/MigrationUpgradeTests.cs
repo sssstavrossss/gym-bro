@@ -91,6 +91,14 @@ public sealed class MigrationUpgradeTests(ApiFactory factory)
         Assert.Equal(connection.Id, token.ConnectionId);
         Assert.Null(connection.ClientId);
 
+        // One that signed in has no key to go back to, so it goes.
+        await db.Database.ExecuteSqlRawAsync("""
+            INSERT INTO ai_connections (id, user_id, name, client_id, rights, created_at, expires_at)
+            VALUES ('66666666-6666-6666-6666-666666666666', 'mig-ai', 'Claude', 'https://claude.ai/client.json', ARRAY['food'], '2026-12-30', '2027-03-30');
+            INSERT INTO ai_tokens (hash, connection_id, expires_at, next_salt)
+            VALUES ('ACCESS', '66666666-6666-6666-6666-666666666666', '2026-12-31', NULL),
+                   ('REFRESH', '66666666-6666-6666-6666-666666666666', '2027-03-30', 'salt');
+            """);
         await db.Database.MigrateAsync("20261231150000_AddAiConnections");
         Assert.Equal(["THE-HASH"], await db.Database.SqlQueryRaw<string>("SELECT key_hash AS \"Value\" FROM ai_connections").ToListAsync());
     }

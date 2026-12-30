@@ -38,6 +38,7 @@ public sealed class AiClientTests
     [InlineData("""{"client_id":"https://app.example/client.json","client_name":" \u200b ","redirect_uris":["https://app.example/back"]}""")]
     [InlineData("""{"client_id":"https://app.example/client.json","client_name":"App"}""")]
     [InlineData("""{"client_id":"https://app.example/client.json","client_name":"App","redirect_uris":[1]}""")]
+    [InlineData("""{"client_id":"https://app.example/client.json","client_name":"\ud800","redirect_uris":["https://app.example/back"]}""")]
     public void A_document_that_says_too_little_is_no_app(string document) => Assert.Null(AiClient.Read(Id, document));
 
     [Fact]
@@ -48,6 +49,13 @@ public sealed class AiClientTests
         Assert.True(app?.CallsItself.Length <= 36);
         // What we call it is the site it comes from.
         Assert.Equal("app.example", app?.Name);
+    }
+
+    [Fact]
+    public void A_long_site_shows_its_end_because_that_says_whose_it_is()
+    {
+        var name = new AiClient("https://claude.ai.connect-your-gym-bro-account.evil.example/client.json", "Claude", []).Name;
+        Assert.Equal("…t-your-gym-bro-account.evil.example", name);
     }
 
     [Theory]
@@ -92,10 +100,12 @@ public sealed class AiClientTests
         Assert.Equal(works, Record.Exception(options.EnsureUsable) is null);
     }
 
-    [Fact]
-    public void Addresses_are_named_one_way_however_they_were_typed()
+    [Theory]
+    [InlineData(" https://ai.example.com/ ")]
+    [InlineData("https://AI.Example.com:443")]
+    public void Addresses_are_named_one_way_however_they_were_typed(string publicUrl)
     {
-        var options = new AiSignInOptions { PublicUrl = " https://ai.example.com/ ", AppUrl = "https://app.example.com/" };
+        var options = new AiSignInOptions { PublicUrl = publicUrl, AppUrl = "https://app.example.com/" };
         Assert.Equal("https://ai.example.com", options.Issuer);
         Assert.Equal("https://ai.example.com/mcp", options.Resource);
         Assert.Equal("https://app.example.com/connect", options.AllowPage);

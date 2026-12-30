@@ -35,6 +35,7 @@ public static class AiConnections
             CreatedAt = now,
             ExpiresAt = now.AddDays(AiLimits.KeyDays),
         };
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         if (!await AddAsync(db, row, now, cancellationToken))
         {
             return null;
@@ -43,15 +44,19 @@ public static class AiConnections
         var key = AiKeys.New();
         db.AiTokens.Add(new AiToken { Hash = AiKeys.Hash(key), ConnectionId = row.Id, ExpiresAt = row.ExpiresAt });
         await db.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
         return (row, key);
     }
 
     /// <summary>
-    /// Adds <paramref name="row"/> under a name the person doesn't have yet, for the caller to save. False when they
-    /// have as many as they can. The same app signing in again takes the place of its ended connections.
+    /// Adds <paramref name="row"/> under a name the person doesn't have yet, for the caller to save in the transaction
+    /// it began. False when they have as many as they can. The same app signing in again takes the place of its ended
+    /// connections.
     /// </summary>
     public static async Task<bool> AddAsync(AppDbContext db, AiConnection row, DateTimeOffset now, CancellationToken cancellationToken)
     {
+        // One at a time, or two at once would both take the last place. The 1 keeps it apart from PlanHold.
+        await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended({row.UserId}, 1))", cancellationToken);
         if (!await HasRoomAsync(db, row.UserId, row.ClientId, now, cancellationToken))
         {
             return false;

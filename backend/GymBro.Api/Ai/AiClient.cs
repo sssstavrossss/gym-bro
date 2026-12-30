@@ -44,7 +44,7 @@ public sealed record AiClient(string Id, string CallsItself, IReadOnlyList<strin
     public const string ChatGptId = "https://chatgpt.com/oauth/client.json";
 
     /// <summary>What we call it: its name when we know it, else the site it comes from, which it can't make up.</summary>
-    public string Name => Known.TryGetValue(Id, out var name) ? name : Cut(new Uri(Id).IdnHost);
+    public string Name => Known.TryGetValue(Id, out var name) ? name : Site(new Uri(Id).IdnHost);
 
     /// <summary>Where its document is, or null when the id can't be such an address.</summary>
     public static Uri? Address(string? id) =>
@@ -81,7 +81,8 @@ public sealed record AiClient(string Id, string CallsItself, IReadOnlyList<strin
                 .ToList();
             return back.Count == 0 ? null : new AiClient(id, name, back);
         }
-        catch (JsonException)
+        // Half of a character is fine JSON, but no text.
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException)
         {
             return null;
         }
@@ -123,6 +124,9 @@ public sealed record AiClient(string Id, string CallsItself, IReadOnlyList<strin
 
     private static string? Text(JsonElement owner, string name) =>
         owner.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+
+    /// <summary>A long one loses its start: who owns a site is at its end, and the start can say "claude.ai".</summary>
+    private static string Site(string host) => host.Length <= NameMax ? host : $"…{host[^(NameMax - 1)..]}";
 
     /// <summary>On one line, without the marks that turn or hide text, and short enough to keep.</summary>
     private static string Cut(string? name)

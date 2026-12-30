@@ -991,6 +991,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
         token.Property(e => e.ConnectionId).HasColumnName("connection_id");
         token.Property(e => e.ExpiresAt).HasColumnName("expires_at");
         token.Property(e => e.ReplacedAt).HasColumnName("replaced_at");
+        token.Property(e => e.NextSalt).HasColumnName("next_salt");
         token.HasIndex(e => e.ConnectionId);
         token.HasOne<AiConnection>().WithMany().HasForeignKey(e => e.ConnectionId).OnDelete(DeleteBehavior.Cascade);
 
