@@ -14,9 +14,9 @@ test.beforeEach(async ({ page }) => {
 
 /**
  * An account with a workout waiting on the phone, and the server saying `status` to every workout sent: from yesterday,
- * bench 80 × 8 twice, or with `run` today's first run of the Start running plan.
+ * bench 80 × 8 twice, or with `run` today's first run of the Start running plan, done or skipped.
  */
-async function setup(page: Page, status: number, says = "Something went wrong.", run = false) {
+async function setup(page: Page, status: number, says = "Something went wrong.", run: "done" | "skipped" | null = null) {
   const oid = `e2e-waiting-${Date.now()}-${test.info().project.name}`;
   const headers = { "X-Test-Oid": oid, "X-Test-Name": "Test User", "Content-Type": "application/json" };
   await page.goto("/");
@@ -50,7 +50,7 @@ async function setup(page: Page, status: number, says = "Something went wrong.",
     const { workouts } = (await plan.json()) as { workouts: { id: string; name: string }[] };
     return {
       id, date: today, startedAt: new Date(Date.now() - 30 * 60_000).toISOString(), endedAt: new Date().toISOString(), name: workouts[0].name, kind: "cardio",
-      restEndsAt: null, restFor: 0, exercises: [], plan: { workoutId: workouts[0].id, position: 0 },
+      restEndsAt: null, restFor: 0, exercises: [], plan: { workoutId: workouts[0].id, position: 0 }, skipped: run === "skipped",
     };
   }
   // The server's answer is given in the page: WebKit asks `page.route` nothing about a tab's second load.
@@ -205,7 +205,7 @@ test("a waiting workout whose time came while the phone slept goes when the app 
 });
 
 test("a waiting run says how it stands on Home, and counts once in its plan's week when the connection drops after it's sent", async ({ page }) => {
-  const { saved, works, onAccount } = await setup(page, 500, undefined, true);
+  const { saved, works, onAccount } = await setup(page, 500, undefined, "done");
   const place = page.locator('[data-up-next-plan="Start running"] [data-next-place]');
   const today = page.locator('[data-today-plan="Start running"]');
   const tab = (name: string) => page.getByRole("navigation").getByRole("link", { name, exact: true }).click();
@@ -229,8 +229,12 @@ test("a waiting run says how it stands on Home, and counts once in its plan's we
   await expect(today).toContainText("30 min");
 });
 
-test("a waiting run the server refuses says so on Home", async ({ page }) => {
-  await setup(page, 400, "A set has a number outside what the app accepts.", true);
-  await page.goto("/");
-  await expect(page.locator('[data-today-plan="Start running"]')).toContainText("Couldn't send");
-});
+for (const what of ["done", "skipped"] as const) {
+  test(`a waiting run ${what} today that the server refuses says so on Home`, async ({ page }) => {
+    await setup(page, 400, "A set has a number outside what the app accepts.", what);
+    await page.goto("/");
+    const today = page.locator('[data-today-plan="Start running"]');
+    await expect(today).toContainText(`Run / walk · ${what}`);
+    if (what === "done") await expect(today).toContainText("Couldn't send");
+  });
+}

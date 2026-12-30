@@ -612,7 +612,7 @@ How it works is in the README, *Logging a workout*, "Waiting to send".
 - **A refused workout is kept.** It used to be dropped without a word, with the only copy of what you lifted. Now it stays, says why, and you fix it or delete it.
 - **No comparison with last time while it waits.** The server works that out, and it doesn't know the workout yet.
 - **Listed until History has it.** A workout sent stays in the list until the history and the plans have been loaded again. Taking it off at once made the list, and the page under it, jump for a moment.
-- **Counted once for its plan's week (#572).** The phone's plan may be older than what the account has counted, for example when the connection drops right after a send. So a workout the account has counted is left out of the phone's own count only when the loaded plan has reached its place in the sequence (`lastPosition`), and one just sent once the plans came from the server again.
+- **Counted once for its plan's week (#572).** The phone's plan may be older than what the account has, for example when the connection drops right after a send, so the phone can't tell from a send what that plan has counted. The plan says it itself: the server sends the ids of the workouts counted with the weeks, and the phone adds only the ones that aren't among them. Working it out on the phone, from the place in the sequence, went wrong when an earlier workout was sent after a later one.
 - **Deleting offline takes only the phone's copy.** When an earlier try reached the server but its answer was lost, the workout shows in History once you're back, and is deleted there.
 
 ## Phases

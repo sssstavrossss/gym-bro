@@ -45,7 +45,6 @@ import { beforeFromDays, nextLine, type Before } from "../lib/workoutDone";
 import { warmupRamp, workingKg } from "../lib/warmup";
 import { carryOn, nextSet } from "../lib/timeline";
 import { setUnit, workingAt } from "../lib/timelineMove";
-import type { PendingDone } from "../lib/runWeeks";
 import { NUMBERS } from "../lib/trainingNumbers";
 import { failedTry, isDue, type SendTry } from "../lib/waitingWorkouts";
 import { undoKeeping, type EditedSet } from "../lib/undoKeeping";
@@ -353,7 +352,6 @@ export async function unlogSession(id: string): Promise<boolean> {
  * Returns null when saved (or waiting), else what the server said.
  */
 export async function changeDone(draft: DraftWorkout, change: Partial<Pick<DraftWorkout, "effort" | "notes" | "planLink" | "linkPlanId" | "plan" | "name">>): Promise<string | null> {
-  const onAccount = asSaved(draft);
   Object.assign(draft, change);
   if (workout.summary?.id === draft.id) save();
   const waiting = waitingWorkout(draft.id);
@@ -366,7 +364,7 @@ export async function changeDone(draft: DraftWorkout, change: Partial<Pick<Draft
     await putWorkout(draft.id, toRequest(dropUndone(draft), deviceTimeZone()));
   } catch (error) {
     if (error instanceof ApiError) return error.message;
-    keepWaiting({ ...dropUndone(draft), onAccount });
+    keepWaiting({ ...dropUndone(draft), onAccount: true });
     return null;
   }
   refresh();
@@ -1377,9 +1375,6 @@ async function deleteSaved(id: string): Promise<void> {
   forgetWaiting(id);
 }
 
-/** The mark of a workout the account has as it is here, for a change to it that waits. */
-const asSaved = (draft: DraftWorkout) => ({ counted: !!draft.plan && !draft.skipped });
-
 /** Workouts being deleted: they aren't sent meanwhile. */
 const dropping = new Set<string>();
 
@@ -1451,7 +1446,7 @@ async function sendDue(): Promise<void> {
         // Changed since: the answer was about the workout as it was, and this one goes again, now.
         delete workout.tries[item.id];
         if (now && !error) {
-          now.onAccount = asSaved(item);
+          now.onAccount = true;
           keepPending();
         }
       } else if (error) workout.tries[item.id] = refused(error) ? { kind: "refused", reason: error.message } : failedTry(workout.tries[item.id], Date.now());
@@ -1490,15 +1485,6 @@ function timeNextSend(): void {
 
 /** The saved workouts, but the ones with a newer copy among the waiting ones: with those, everything done, each once. */
 export const savedRows = computed(() => workoutHistory.rows.filter((row) => !workout.pending.some((item) => item.id === row.id)));
-
-/** The waiting workouts the plans here may not have yet: one sent, until they've come from the server since. */
-export const pendingForPlans = computed(() => workout.pending.flatMap((item): (PendingDone & { id: string })[] => {
-  const sent = workout.tries[item.id]?.kind === "sent";
-  if (sent && plansHave(item.id)) return [];
-  const counted = workoutHistory.rows.some((row) => row.id === item.id && row.planWorkoutId != null && row.status === "done")
-    || (item.onAccount?.counted ?? sent);
-  return [{ id: item.id, plan: item.plan, skipped: item.skipped, counted }];
-}));
 
 /** Everything done or skipped, newest first: a waiting one is where its day is, before the saved ones of that day. */
 export const doneWorkouts = computed(() => [
@@ -1566,17 +1552,11 @@ let historyShown = 0;
 /** The last time the server was asked for it and answered, not the copy kept for offline. */
 let historyAnswered = 0;
 
-/** Whether the plans here came from the server after a workout was sent: they have it as it is there now. */
-function plansHave(id: string): boolean {
-  const tried = workout.tries[id];
-  return tried?.kind === "sent" && plan.answered > tried.plans;
-}
-
 /** The workouts sent leave the waiting ones once the history and the plans came since. One in neither was deleted elsewhere. */
 function forgetSent(): void {
   for (const item of workout.pending) {
     const tried = workout.tries[item.id];
-    if (tried?.kind === "sent" && historyAnswered > tried.history && plansHave(item.id)) forgetWaiting(item.id);
+    if (tried?.kind === "sent" && historyAnswered > tried.history && plan.answered > tried.plans) forgetWaiting(item.id);
   }
 }
 watch(() => plan.answered, forgetSent);

@@ -13,7 +13,7 @@ import { EFFORT_OPTIONS, effortOf, SESSION_BACK_DAYS, sessionDayLabel, sessionMi
 import { planById } from "../state/plan";
 import { planNext } from "../state/sideBySide";
 import { deviceTimeZone } from "../state/profile";
-import { logSession, pendingForPlans, startPlanWorkout, unlogSession, workout } from "../state/workout";
+import { logSession, startPlanWorkout, unlogSession, workout } from "../state/workout";
 import { closeSheet, openWorkout, toast, toastError, ui } from "../ui";
 
 // Log it (docs/training.md, Logging and links; README → Just the session): a plan workout that logs just the session,
@@ -50,7 +50,7 @@ const kind = computed(() => {
 });
 // A written Cardio plan's weeks (docs/training.md → The plan library → Weeks): this week's time to start with, and
 // what the session is in a well; Hard says the week can be done again.
-const weeks = computed(() => (owner.value ? weeksNow(owner.value, pendingForPlans.value) : null));
+const weeks = computed(() => (owner.value ? weeksNow(owner.value, workout.pending) : null));
 const target = computed(() => (next.value ? targetOf(next.value.workout, weeks.value) : null));
 const life = computed(() => ({ bike: ui.sessionLogBike }));
 const bike = computed(() => !!next.value && isBike(next.value.workout.name, life.value));

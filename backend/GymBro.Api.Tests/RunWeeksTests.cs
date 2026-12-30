@@ -166,11 +166,12 @@ public sealed class RunWeeksEndpointTests(ApiFactory factory)
         Assert.Equal((32, 6, 5), (third.GetProperty("minutes").GetInt32(), third.GetProperty("reps").GetInt32(), third.GetProperty("warmUp").GetInt32()));
 
         var position = 0;
-        async Task Log(string status = "done", int effort = 5)
+        async Task<Guid> Log(string status = "done", int effort = 5)
         {
+            var workout = Guid.NewGuid();
             var day = Monday.AddDays(position);
             factory.Clock.UtcNow = new DateTimeOffset(day.ToDateTime(new TimeOnly(19, 0)), TimeSpan.Zero);
-            await Ok(await client.PutAsJsonAsync($"/api/workouts/{Guid.NewGuid()}", new
+            await Ok(await client.PutAsJsonAsync($"/api/workouts/{workout}", new
             {
                 date = day,
                 timeZone = "UTC",
@@ -179,13 +180,16 @@ public sealed class RunWeeksEndpointTests(ApiFactory factory)
                 planWorkoutId = ids[position % ids.Count],
                 sequencePosition = position++,
             }));
+            return workout;
         }
 
-        // A skipped one doesn't count: the week waits.
-        await Log();
+        // A skipped one doesn't count: the week waits. The plan says which ones it counted.
+        var first = await Log();
         await Log("skipped");
-        await Log();
-        Assert.Equal((1, 2, 3, false, (int?)null), Where(await Cardio(client)));
+        var second = await Log();
+        plan = await Cardio(client);
+        Assert.Equal((1, 2, 3, false, (int?)null), Where(plan));
+        Assert.Equal(new[] { first, second }.Order(), plan.GetProperty("weeks").GetProperty("counted").EnumerateArray().Select(item => item.GetGuid()).Order());
 
         // Done, the last one Hard: week 2, with week 1 offered again.
         await Log(effort: 10);

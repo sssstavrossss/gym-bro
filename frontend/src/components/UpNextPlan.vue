@@ -21,7 +21,7 @@ import { exercises } from "../state/exercises";
 import { library, loadLibrary } from "../state/library";
 import { answerReturn, endPlan, keepWeeks, plan as plans, repeatWeek, setLighter } from "../state/plan";
 import { liftAnswers, plateau, usePlateau } from "../state/plateau";
-import { pendingForPlans, skipPlanWorkout, startPlanWorkout, unskipPlanWorkout, workout } from "../state/workout";
+import { skipPlanWorkout, startPlanWorkout, unskipPlanWorkout, workout } from "../state/workout";
 import { openBlockReview, openPlanAfresh, openPlans, openPlanWorkout, openSessionLog, openStuckLift, openWorkout, toast, toastError } from "../ui";
 
 /**
@@ -83,7 +83,7 @@ const hiddenLine = computed(() => (offer.value ? AFTER_LIGHTER : undoable.value 
 
 // A written Cardio plan's weeks (docs/training.md → The plan library → Weeks): the session is this week's run, the
 // place is the week and the session in it, and a week that felt Hard is offered again (Undo until a session is done).
-const weeks = computed(() => weeksNow(props.plan, pendingForPlans.value));
+const weeks = computed(() => weeksNow(props.plan, workout.pending));
 const bike = computed(() => isBike(props.next.workout.name, props.next.life));
 const target = computed(() => targetOf(props.next.workout, weeks.value));
 /** On the bike as the plan was fitted, for a joint you go easy on; a life event's bike says so in its own tag. */

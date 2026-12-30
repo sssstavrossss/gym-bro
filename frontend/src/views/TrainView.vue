@@ -33,7 +33,7 @@ import { planNext, planSkip, races, sidePlans, weekOf } from "../state/sideBySid
 import { training } from "../state/training";
 import { deviceTimeZone } from "../state/profile";
 import { trainingDays } from "../state/trainingDays";
-import { loadHistory, newPast, openPast, pendingForPlans, quickStart, readyQuickAdd, repeatWorkout, savedRows, waitingWorkout, workout, workoutHistory } from "../state/workout";
+import { loadHistory, newPast, openPast, quickStart, readyQuickAdd, repeatWorkout, savedRows, waitingWorkout, workout, workoutHistory } from "../state/workout";
 import { openExercises, openFix, openImport, openLife, openPastPlans, openPlanAdd, openPlans, openPlanUpdate, openPlanView, openTraining, openWorkout, toastError } from "../ui";
 
 // Training (docs/training.md): start or resume a workout, the plan and the history. The exercise library is its own
@@ -131,7 +131,7 @@ const upNexts = computed(() => {
     const all = projectDays(current, next, today.value, doneToday, current.weekdays.length, planSkip(current, today.value, weekDone), weekOf(current.id, today.value), true);
     const coming = all.filter((day) => !day.out);
     // A plan that ends with its race keeps its own day before (docs/training.md → Weeks from an import).
-    const weeks = weeksNow(current, pendingForPlans.value);
+    const weeks = weeksNow(current, workout.pending);
     const keeps = (day: (typeof all)[number]) => ownTaper(current.workouts, comingWeek(weeks, coming.indexOf(day)), true);
     const note = raceNote(kindOfPlan(current), all, races.value, today.value, keeps);
     return [{ plan: current, next, coming, all, note, day: coming[0]?.date ?? null, weekDone, busyKeep: busyDays(life.events, current.id, today.value) }];
@@ -219,7 +219,7 @@ const weekSpan = computed(() => {
 /** "Block 1 · week 2 of 6 · Upper B next" on Your plans; "Week 3 · Run next" for a plan without blocks. */
 const whereOf = (id: string) => {
   const row = upNexts.value.find((item) => item.plan.id === id);
-  return row ? whereLine({ ...row.plan, weeks: weeksNow(row.plan, pendingForPlans.value) }, row.next, today.value) : "";
+  return row ? whereLine({ ...row.plan, weeks: weeksNow(row.plan, workout.pending) }, row.next, today.value) : "";
 };
 
 // History: the last year, five rows and the rest scrolling in the card. Finished workouts still waiting to send show first.
