@@ -23,6 +23,7 @@ import { NUMBERS } from "../lib/trainingNumbers";
 import { ownIds } from "../lib/turns";
 import { historyLine, shortDay, workoutStatus, workoutTotals } from "../lib/workout";
 import { asksLink, historyRowLine } from "../lib/workoutLog";
+import { connection } from "../state/connection";
 import { describe, loadDescribe } from "../state/describe";
 import { exercises, loadExercises } from "../state/exercises";
 import { life, loadLife } from "../state/life";
@@ -396,7 +397,7 @@ function logPast() {
         <button type="button" class="btn sm secondary t-label" @click="logPast"><Icon name="plus" :size="14" /> Log past</button>
       </div>
       <p v-if="workout.pending.length" class="t-capn c2 m0" role="status">
-        {{ workout.pending.length === 1 ? "1 workout is" : `${workout.pending.length} workouts are` }} waiting to send. They go when you're back online.
+        {{ workout.pending.length === 1 ? "1 workout is" : `${workout.pending.length} workouts are` }} waiting to send. {{ workout.pending.length === 1 ? "It goes" : "They go" }} {{ connection.offline ? "when you're back online" : "when you reopen the app" }}.
       </p>
       <CappedList v-if="waitingRows.length || rows.length" tag="ul" :max-rows="5" :watch-key="waitingRows.length + rows.length" class="list" data-history-list>
         <li v-for="row in waitingRows" :key="row.id" class="row hrow waiting">
