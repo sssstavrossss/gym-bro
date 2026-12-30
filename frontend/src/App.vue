@@ -48,6 +48,7 @@ import { isConfigured, loadPublicConfig } from "./auth/publicConfig";
 import { currentAccount, switchFailed } from "./auth/session";
 import { CONNECT_PATH } from "./lib/connect";
 import { bindFocusProxy } from "./lib/focusField";
+import { useReloadOnReturn } from "./lib/useReloadOnReturn";
 import { RESET_FLASH_KEY } from "./lib/reset";
 import { isTypingTarget, screenLayoutFromFlags, shortcutEffect } from "./lib/layout";
 import { vp } from "./lib/viewport";
@@ -74,6 +75,7 @@ const layoutName = computed(() => screenLayoutFromFlags({ tablet: vp.tablet, des
 const sheetOpen = computed(() => ui.sheet != null);
 // Select mode is a step of its own: Back ends it, after any sheet opened from it (Copy to…) has closed.
 useBack(() => ui.selecting, endSelect);
+useReloadOnReturn();
 
 onMounted(async () => {
   window.addEventListener("keydown", onKey);

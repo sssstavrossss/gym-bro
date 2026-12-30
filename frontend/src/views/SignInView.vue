@@ -2,7 +2,6 @@
 import { ref } from "vue";
 import { signIn } from "../auth/session";
 import Toast from "../components/Toast.vue";
-import { useReloadOnReturn } from "../lib/useReloadOnReturn";
 import { boot } from "../state/boot";
 import { keptLink, type KeptLink } from "../state/keptLink";
 import { toastError } from "../ui";
@@ -17,7 +16,6 @@ function waiting(link: KeptLink): string {
 
 /** On the way to Entra. A second trip there would undo the first. */
 const leaving = ref(false);
-useReloadOnReturn();
 
 async function onSignIn() {
   if (!boot.config) return;
