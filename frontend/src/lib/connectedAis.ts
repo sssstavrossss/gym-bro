@@ -147,6 +147,7 @@ const LOOKED: Record<string, { icon: string; what: string }> = {
 export function callLine(call: Pick<AiCall, "tool" | "from" | "to">): { icon: string; text: string } {
   if (call.tool === "get_week" && call.from) return { icon: "list", text: `Looked at the week of ${dayMonth(call.from)}` };
   if (call.tool === "get_plan") return { icon: "cal", text: "Looked at your plans" };
+  if (call.tool === "get_next_workout") return { icon: "dumbbell", text: "Looked at your next workout" };
   const { icon, what } = LOOKED[call.tool] ?? { icon: "list", what: "your data" };
   const days = call.from && call.to ? `, ${dateSpan(call.from, call.to)}` : "";
   return { icon, text: `Looked at ${what}${days}` };

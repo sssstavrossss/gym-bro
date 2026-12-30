@@ -51,4 +51,7 @@ public static class AiLimits
     public const int WorkoutDays = 92;
 
     public const int SetDays = 31;
+
+    /// <summary>How far back the next workout is worked out from, as far as the app itself looks.</summary>
+    public const int PastWorkoutDays = 365;
 }

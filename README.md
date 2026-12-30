@@ -934,11 +934,12 @@ An AI the person already uses, Claude Code first, can read their Gym Bro through
 | `get_weight` | food | Weigh-ins, the trend with its plus or minus and pace, the goal, and the burn, as they stood on the last day asked about. The goal is the one set now. Up to 366 days |
 | `get_workouts` | training | Workouts done and skipped, each exercise with its sets and top set. Up to 92 days, or 31 with every set listed |
 | `get_plan` | training | The plans running now: their days, the block, what comes next, and each workout's exercises with this week's sets |
+| `get_next_workout` | training | Each plan's next workout as Train shows it: today's sets, the weight and reps to try set by set, last time's sets, and why it differs from the plan |
 
 - **The numbers are the app's own.** The tools read through the same rules as the screens (`TrendWeight`, `PlanWeeks`, `TrainingCard`, `LifeCalendar`), so an AI never works out a trend or a set count itself. Averages leave today out and say how many days they are over, so in the current week they differ from Progress and Home, which count today so far. A day with nothing logged isn't listed, because it is unknown and not empty. Fibre, saturated fat and sodium are left out when none of the foods say them.
-- **What Train takes off on the day isn't in `get_plan`.** A lighter workout while Not 100% or in the first one back, a busy week's or Away's shorter one, swapped exercises coming back lighter after Sore or hurt (`lib/life.ts`), what a race changes before and after it (`lib/race.ts`), the fix for a clash (`lib/sideBySide.ts`) and the sets a second plan gives up (`lib/across.ts`) are worked out in the app. The AI gets the plan's own sets and is told so.
+- **What to train next is the app's answer.** `get_plan` gives the plan's own sets. What the app changes on the day (`lib/life.ts`, `lib/race.ts`, `lib/sideBySide.ts`, `lib/across.ts`) and the weight to try (`lib/progression.ts`) come from `get_next_workout` (`Ai/AiNextWorkouts.cs`), which runs the app's own rules on the server (`Training/AppRules.cs`; docs/training.md → *The app's rules on the server*). `why` says what happened, never by which formula. It knows what the account has, so a workout still waiting on the phone isn't counted yet.
 - **Units.** Weights are always kg and food always grams or ml, with `showWeightsIn` and `showFoodIn` when the person uses other units, so the AI can convert when it talks.
-- **Notes** on a workout, and life events with theirs, are in an answer only when that right is on. With it off, what an event changed still shows without a reason: a swapped exercise in a plan, fewer planned sets in a week.
+- **Notes** on a workout, and life events with theirs, are in an answer only when that right is on. With it off, what an event changed still shows without a reason: a swapped exercise in a plan, fewer planned sets in a week, or a shorter next workout, which says that the reason is switched off.
 - **Limits.** 120 calls a minute for each connection (429 after that). An address may try 60 keys a minute that haven't worked in the last hour (`Ai/AiKeyTries.cs`). Past that nothing is looked up, and the answer is 429 with `Retry-After: 60`. A key that worked in that hour isn't a try, and neither is a token made in it, because many people's AIs call from the same few addresses and one with a wrong key must not shut out the rest. A question over too many days is refused in words, with the most it can cover.
 - **`/.well-known/`** answers 404 at the app's own address. An AI looks there for a way to sign in, and that is only at the door.
 - **Reset data** and **Export** leave connections alone. Their tables cascade from the user row.
@@ -989,6 +990,8 @@ Take a database backup before deploying this release. The migration merges same-
 dotnet test
 cd frontend && npm run typecheck && npm test && npm run build && npm run e2e
 ```
+
+After changing a training rule in `frontend/src/lib` or `frontend/src/rules`, run `npm run rules` in `frontend/` and commit the file it writes: the server runs the same rules (docs/training.md → *The app's rules on the server*), and `npm test` fails while that file is old.
 
 Backend tests use Testcontainers Postgres 17 and `TestAuthHandler`. They do not call Entra. The end-to-end smoke test starts the API with `ASPNETCORE_ENVIRONMENT=E2e` and `E2E_AUTH=true` (both are required; that handler is not registered otherwise) and a browser session flag. It needs Postgres on `127.0.0.1:5432` with user, password, and database `gymbro`.
 

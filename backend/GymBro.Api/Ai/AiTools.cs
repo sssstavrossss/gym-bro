@@ -83,9 +83,15 @@ public sealed class AiTools(AppDbContext db, AiCaller caller, TimeProvider clock
 
     [McpServerTool(Name = "get_plan", Title = "Training plans", ReadOnly = true, Idempotent = true, OpenWorld = false)]
     [Sees(AiRights.Training)]
-    [Description("The training plans running now: their days, where they are in the block, what comes next, and each workout's exercises with the sets for the week the next workout is in. A plan's workouts come in turn, not on fixed days. These are the plan's own sets. The app can give fewer on the day, and Train shows that: during a life event or right after one, in the weeks before a race and the days after it, in the first workout back after a rest, when two plans clash, or when another plan already trains the same muscles. A life event called Not 100% means ill or run down.")]
+    [Description("The training plans running now: their days, where they are in the block, what comes next, and each workout's exercises with the sets for the week the next workout is in. A plan's workouts come in turn, not on fixed days. These are the plan's own sets. For what to do today or next, with everything the app changes on the day, call get_next_workout. A life event called Not 100% means ill or run down.")]
     public async Task<AiPlansAnswer> GetPlan(CancellationToken cancellationToken = default) =>
         await AiPlans.ReadAsync(db, await PersonAsync(cancellationToken), clock, caller.MaySee(AiRights.Notes), cancellationToken);
+
+    [McpServerTool(Name = "get_next_workout", Title = "Next workout", ReadOnly = true, Idempotent = true, OpenWorld = false)]
+    [Sees(AiRights.Training)]
+    [Description("What to train today or next, as Train shows it: each running plan's next workout, the soonest first. Each exercise has today's sets, the weight and reps to try, set by set, and what was done last time. `why` says what the app changed on the day. A number that starts with `planned` is the plan's own, and is only there when today's differs. `notToday` lists what the plan has in this workout and today leaves out. `doneToday` means today's is already done and this is the one after it. Warm-up and cool-down moves aren't listed, and a workout logged offline counts once the phone is online again. Not 100% means ill or run down.")]
+    public async Task<AiNextWorkoutsAnswer> GetNextWorkout(CancellationToken cancellationToken = default) =>
+        await AiNextWorkouts.ReadAsync(db, await PersonAsync(cancellationToken), clock, caller.MaySee(AiRights.Notes), cancellationToken);
 
     private Task<AiPerson> PersonAsync(CancellationToken cancellationToken) => AiPerson.ReadAsync(db, caller.UserId, clock, cancellationToken);
 
