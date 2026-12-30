@@ -40,6 +40,20 @@ public sealed class PlanWeeksTests
     }
 
     [Fact]
+    public void An_emom_plans_a_set_each_minute_also_in_the_lighter_week()
+    {
+        IReadOnlyList<PlanWorkout> days = [Workout("Bells", 40, Lift("a", 4), Lift("b", 10) with { Format = BlockFormats.Emom, Minutes = 12 }, Lift("c", 10) with { Superset = true })];
+        var plan = GymPlan() with { Current = Content([0], days) };
+
+        var line = PlanWeeks.Line(plan, Monday, [Done(plan, Monday, 0, 28)], Friday, Numbers)!;
+        Assert.Equal((28, 28m), (line.Planned, line.Amount));
+
+        // Week 6: the lift's sets halve and the EMOM's don't.
+        var lighter = PlanWeeks.Line(plan, Monday, [Done(plan, Monday, 5, 26)], Friday, Numbers)!;
+        Assert.Equal((26, 26m), (lighter.Planned, lighter.Amount));
+    }
+
+    [Fact]
     public void A_gym_week_plans_each_days_sets_and_counts_the_hard_sets_done()
     {
         var plan = GymPlan();

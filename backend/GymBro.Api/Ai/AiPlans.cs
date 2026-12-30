@@ -99,11 +99,12 @@ public static class AiPlans
                 .. view.Workouts.Select(workout =>
                 {
                     var changed = now?.GetValueOrDefault(workout.Id);
+                    var exercises = changed?.Exercises ?? workout.Exercises;
                     return new AiPlanWorkout(
                         workout.Name,
                         changed?.Minutes ?? workout.Minutes,
                         null,
-                        [.. (changed?.Exercises ?? workout.Exercises).Select(exercise => Of(exercise, Growth.SetsFor(exercise, at.Week, view.StepWeeks ?? [], lighter)))]);
+                        [.. exercises.Zip(Growth.WorkoutSets(exercises, at.Week, view.StepWeeks ?? [], lighter), Of)]);
                 }),
             ]);
     }

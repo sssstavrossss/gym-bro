@@ -1,0 +1,12 @@
+{
+  "about": "A workout's working sets in a week of the block, exercise by exercise (docs/training.md → Plans that grow; README → EMOM). The server's Growth.WorkoutSets (Training/Priorities.cs) and the app's workoutSets (lib/plan.ts) both check these.",
+  "cases": [
+    { "about": "A plain exercise keeps its sets", "exercises": [{ "sets": 4 }, { "sets": 3 }], "week": 3, "sets": [4, 3] },
+    { "about": "A lighter week halves them, rounded up and never to none", "exercises": [{ "sets": 4 }, { "sets": 3 }, { "sets": 1 }], "week": 6, "lighter": true, "sets": [2, 2, 1] },
+    { "about": "A growing one adds a set at each step week, the others don't", "exercises": [{ "sets": 4, "grow": 1 }, { "sets": 4 }], "week": 5, "stepWeeks": [3, 5], "sets": [6, 4] },
+    { "about": "An EMOM has a set each minute, and so does what's in it", "exercises": [{ "sets": 4 }, { "sets": 10, "format": "emom", "minutes": 12 }, { "sets": 10, "superset": true }, { "sets": 4 }], "week": 1, "sets": [4, 12, 12, 4] },
+    { "about": "Also in a lighter week", "exercises": [{ "sets": 4 }, { "sets": 10, "format": "emom", "minutes": 12 }, { "sets": 10, "superset": true }, { "sets": 4 }], "week": 6, "lighter": true, "sets": [2, 12, 12, 2] },
+    { "about": "An EMOM with no minutes runs for ten", "exercises": [{ "sets": 3, "format": "emom" }], "week": 1, "sets": [10] },
+    { "about": "An AMRAP and a circuit for time go by the plan's own count", "exercises": [{ "sets": 4, "format": "amrap", "minutes": 12 }, { "sets": 3, "format": "for_time" }, { "sets": 3, "superset": true }], "week": 6, "lighter": true, "sets": [2, 2, 2] }
+  ]
+}

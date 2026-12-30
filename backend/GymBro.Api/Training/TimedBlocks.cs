@@ -14,6 +14,9 @@ public static class BlockFormats
     /// <summary>The rounds as fast as possible. The score is the time.</summary>
     public const string ForTime = "for_time";
 
+    /// <summary>An EMOM's minutes when the plan has none for it, as in the app (`EMOM_MINUTES` in lib/plan.ts).</summary>
+    public const int EmomMinutes = 10;
+
     public static readonly IReadOnlySet<string> All = new HashSet<string>([Emom, Amrap, ForTime]);
 }
 
