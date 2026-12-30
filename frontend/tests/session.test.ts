@@ -11,6 +11,8 @@ const device = vi.hoisted(() => ({
   /** This load goes on to the page that asked, before it has an answer. */
   leaving: false,
   login: [] as (string | undefined)[],
+  /** The sign-in page can't be opened. */
+  stuck: false,
   loggedOut: [] as (string | undefined)[],
   /** Settles when signing out does, without leaving the page. */
   signedOut: Promise.resolve(),
@@ -53,6 +55,7 @@ vi.mock("@azure/msal-browser", () => {
       return { accessToken: `token of ${account.username}` };
     }
     async loginRedirect({ prompt }: { prompt?: string }) {
+      if (device.stuck) throw new AuthError("network_error");
       device.login.push(prompt);
     }
     async logoutRedirect({ account }: { account?: Account }) {
@@ -97,7 +100,7 @@ async function entraSays(code: string) {
 }
 
 beforeEach(() => {
-  Object.assign(device, { accounts: [], active: null, back: null, leaving: false, login: [], loggedOut: [], signedOut: Promise.resolve() });
+  Object.assign(device, { accounts: [], active: null, back: null, leaving: false, login: [], stuck: false, loggedOut: [], signedOut: Promise.resolve() });
   forgetAnswers.mockClear();
   reload.mockClear();
   vi.stubGlobal("localStorage", memory());
@@ -192,7 +195,34 @@ describe("switching account", () => {
     await entraSays("access_denied");
     const back = await openTab();
     expect(await back.currentAccount(config)).toEqual(ann);
+    expect(await back.switchFailed(config)).toBe(false);
     expect(await (await openTab()).currentAccount(config)).toEqual(ann);
+  });
+
+  it("keeps you signed in when it goes wrong at Entra, and says so once", async () => {
+    await (await openTab()).signIn(config, "select_account");
+    await entraSays("server_error");
+    const back = await openTab();
+    expect(await back.currentAccount(config)).toEqual(ann);
+    expect(await back.switchFailed(config)).toBe(true);
+    expect(await (await openTab()).switchFailed(config)).toBe(false);
+  });
+
+  it("has nothing to say once another account is picked", async () => {
+    await (await openTab()).signIn(config, "select_account");
+    device.back = ben;
+    const back = await openTab();
+    expect(await back.currentAccount(config)).toEqual(ben);
+    expect(await back.switchFailed(config)).toBe(false);
+  });
+
+  it("is over when the picker never opened, so a later refusal shows Sign in", async () => {
+    device.stuck = true;
+    const tab = await openTab();
+    await expect(tab.signIn(config, "select_account")).rejects.toThrow("network_error");
+
+    await entraSays("login_required");
+    expect(await (await openTab()).currentAccount(config)).toBeNull();
   });
 
   it("knows it was cancelled on the second of the two page loads that coming back takes", async () => {

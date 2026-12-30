@@ -45,7 +45,7 @@ import WeightSheet from "./components/WeightSheet.vue";
 import { useBack } from "./back";
 import { e2eSession } from "./auth/e2e";
 import { isConfigured, loadPublicConfig } from "./auth/publicConfig";
-import { currentAccount } from "./auth/session";
+import { currentAccount, switchFailed } from "./auth/session";
 import { CONNECT_PATH } from "./lib/connect";
 import { bindFocusProxy } from "./lib/focusField";
 import { RESET_FLASH_KEY } from "./lib/reset";
@@ -61,7 +61,7 @@ import { sendRests } from "./state/exerciseRests";
 import { sendFoodPicker } from "./state/foodPicker";
 import { sendSetPicker } from "./state/setPicker";
 import { startSync } from "./state/sync";
-import { closeCardPages, closeCopy, closeExercise, closeFanPages, closeFoodLayer, closeGroupSheet, closeImport, closeLife, closeRecipeSheet, closeReview, closeSheet, closeStuckLift, closeTraining, endSelect, openFood, openWeight, toast, ui } from "./ui";
+import { closeCardPages, closeCopy, closeExercise, closeFanPages, closeFoodLayer, closeGroupSheet, closeImport, closeLife, closeRecipeSheet, closeReview, closeSheet, closeStuckLift, closeTraining, endSelect, openFood, openWeight, toast, toastError, ui } from "./ui";
 import SignInView from "./views/SignInView.vue";
 
 const route = useRoute();
@@ -120,6 +120,7 @@ onMounted(async () => {
   }
   boot.ready = true;
   showResetFlash();
+  if (boot.config && (await switchFailed(boot.config))) toastError("Couldn't switch account. Try again.");
 });
 
 /** Settings → Reset data reloads the app; its toast waits in sessionStorage until it's back. */
