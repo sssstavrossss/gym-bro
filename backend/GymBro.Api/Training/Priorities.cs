@@ -211,6 +211,24 @@ public static class Growth
         return exercise.Grow > 0 ? Math.Min(Math.Max(exercise.Base, settings.PeakMax), exercise.Base + exercise.Grow * steps) : exercise.Base;
     }
 
+    /// <summary>
+    /// A workout's working sets in a week of the block, exercise by exercise, as the app's `workoutSets` counts them
+    /// (lib/plan.ts; both follow shared/plan-sets.cases.json). An EMOM has a round each minute, so its exercises get a
+    /// set for each, whatever the plan's count or the week.
+    /// </summary>
+    public static IReadOnlyList<int> WorkoutSets(IReadOnlyList<PlanExercise> exercises, int week, IReadOnlyList<int> stepWeeks, bool lighter, PrioritySettings? settings = null)
+    {
+        PlanExercise? lead = null;
+        var sets = new List<int>(exercises.Count);
+        foreach (var exercise in exercises)
+        {
+            lead = exercise.Superset ? lead : exercise;
+            sets.Add(lead?.Format == BlockFormats.Emom ? Math.Max(1, lead.Minutes ?? BlockFormats.EmomMinutes) : SetsFor(exercise, week, stepWeeks, lighter, settings));
+        }
+
+        return sets;
+    }
+
     /// <summary>The priority muscles a plan's picks grow, step by step (groups and muscles), and the area's.</summary>
     public static (HashSet<string> Steps, HashSet<string> Area) MusclesOf(IReadOnlyList<string>? picks, PrioritySettings? settings = null)
     {

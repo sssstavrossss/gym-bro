@@ -193,6 +193,22 @@ public sealed class BlockReviewRulesTests
     }
 
     [Fact]
+    public void An_emoms_missed_minutes_show_in_the_share_of_sets_done()
+    {
+        // The plan says 3 bench sets as a 6-minute EMOM: six sets a day, so three of them is half.
+        var emom = UpperWorkout with { Exercises = [UpperWorkout.Exercises[0] with { Format = BlockFormats.Emom, Minutes = 6 }] };
+        var sessions = Block(1, 6);
+        decimal? Share(int benchSets) => Review(Input(sessions, Sets(sessions, (_, _) => 80, benchSets: benchSets)) with
+        {
+            Workouts = new Dictionary<Guid, PlanWorkout> { [Upper] = emom, [Lower] = LowerWorkout },
+        }).SetShare;
+
+        Assert.Equal(1m, Share(6));
+        // 3 + 5 of the 6 + 5 planned.
+        Assert.Equal(0.73m, Share(3));
+    }
+
+    [Fact]
     public void Holding_on_a_cut_counts_as_up_and_further_from_failure_is_a_tip_when_nothing_moved()
     {
         var sessions = Block(1, 6);

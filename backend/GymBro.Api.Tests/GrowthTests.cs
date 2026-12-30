@@ -120,6 +120,30 @@ public sealed class GrowthRulesTests
         });
     }
 
+    /// <summary>shared/plan-sets.cases.json, which the app's workoutSets (lib/plan.ts) is checked against too.</summary>
+    private sealed record SetCases(IReadOnlyList<SetCase> Cases)
+    {
+        public static IReadOnlyList<SetCase> Read() => JsonSerializer.Deserialize<SetCases>(
+            File.ReadAllText(Path.Combine(WorkoutNumbersTests.RepoRoot(), "shared", "plan-sets.cases.json")), JsonSerializerOptions.Web)!.Cases;
+    }
+
+    private sealed record SetCase(string About, SetCaseExercise[] Exercises, int Week, int[] Sets, int[]? StepWeeks = null, bool Lighter = false);
+
+    private sealed record SetCaseExercise(int Sets, int Grow = 0, string? Format = null, int? Minutes = null, bool Superset = false);
+
+    public static TheoryData<string> SetCaseNames() => [.. SetCases.Read().Select(row => row.About)];
+
+    [Theory]
+    [MemberData(nameof(SetCaseNames))]
+    public void A_workouts_sets_follow_the_shared_cases(string about)
+    {
+        var row = SetCases.Read().Single(item => item.About == about);
+        var exercises = row.Exercises
+            .Select((item, index) => new PlanExercise($"lift-{index}", item.Sets, 6, 10, null, 60, Superset: item.Superset, Format: item.Format, Minutes: item.Minutes, Grow: item.Grow))
+            .ToList();
+        Assert.Equal(row.Sets, Growth.WorkoutSets(exercises, row.Week, row.StepWeeks ?? [], row.Lighter));
+    }
+
     [Fact]
     public void Sets_by_week_follow_the_steps_and_the_lighter_week_halves_them()
     {

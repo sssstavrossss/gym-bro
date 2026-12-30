@@ -186,7 +186,7 @@ public static class PlanWeeks
             var at = PlaceOf(plan, position, block, week, shape);
             var lighter = Lighter(plan, position, at, shape);
             IReadOnlyList<int> steps = workout.Exercises.Any(exercise => exercise.Grow > 0) ? StepsOf(plan, mine, at.Block, shape.BlocksBefore, seen, phases, numbers) : [];
-            return workout.Exercises.Sum(exercise => Growth.SetsFor(exercise, at.Week, steps, lighter, numbers.Priorities))
+            return Growth.WorkoutSets(workout.Exercises, at.Week, steps, lighter, numbers.Priorities).Sum()
                 + (workout.WarmUp?.Sum(move => move.Sets) ?? 0)
                 + (workout.CoolDown?.Sum(move => move.Sets) ?? 0);
         }

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import blockCases from "../../shared/plan-blocks.cases.json";
+import setCases from "../../shared/plan-sets.cases.json";
 import turnCases from "../../shared/plan-turns.cases.json";
 import {
   blockAt,
@@ -342,11 +343,9 @@ describe("up next", () => {
     expect(weekSets(workouts[0].exercises[0], true)).toBe(2);
   });
 
-  it("gives an EMOM a set each round, whatever the plan's count or the week", () => {
-    const lift = (exerciseId: string, over: Partial<PlanExercise> = {}): PlanExercise => ({ exerciseId, sets: 4, repMin: 6, repMax: 10, seconds: null, restSeconds: 60, ...over });
-    const exercises = [lift("a"), lift("b", { format: "emom", minutes: 12, sets: 10 }), lift("c", { superset: true, sets: 10 }), lift("d"), lift("e", { format: "amrap", minutes: 12 })];
-    expect(workoutSets(exercises, { week: 1, lighter: false })).toEqual([4, 12, 12, 4, 4]);
-    expect(workoutSets(exercises, { week: 6, lighter: true })).toEqual([2, 12, 12, 2, 2]);
+  it.each(setCases.cases)("counts a workout's sets as the shared cases do: $about", ({ exercises, week, sets, lighter = false, stepWeeks = [] }) => {
+    const items = exercises.map((item, index): PlanExercise => ({ exerciseId: `lift-${index}`, repMin: 6, repMax: 10, seconds: null, restSeconds: 60, ...item } as PlanExercise));
+    expect(workoutSets(items, { week, lighter, stepWeeks })).toEqual(sets);
   });
 
   it("lists a day's exercises in the order they're done, the warm-up and the cool-down with their own sets", () => {
