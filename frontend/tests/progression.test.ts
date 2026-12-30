@@ -238,17 +238,17 @@ describe("body-weight moves and holds", () => {
 
   it("asks for a rep more on each set under the top, unless it was all-out", () => {
     const more = suggestMore([reps(5, null, "warmup"), reps(12), reps(11), reps(10, 0)], null, "reps", "compound");
-    expect(more).toEqual({ kind: "more", reps: [13, 12, 10], top: 15 });
+    expect(more).toEqual({ kind: "more", reps: [13, 12, 10], last: [12, 11, 10], top: 15 });
     expect(moreLine(more!)).toBe("Aim for 13, 12, 10 reps, a rep more than last time");
     expect(moreLine(suggestMore([reps(9), reps(9)], null, "reps", "compound")!)).toBe("Aim for 10 reps a set, a rep more than last time");
     const allOut = suggestMore([reps(10, 0)], null, "reps", "compound");
-    expect(allOut).toEqual({ kind: "hold", reps: [10], top: 15 });
+    expect(allOut).toEqual({ kind: "hold", reps: [10], last: [10], top: 15 });
     expect(moreLine(allOut!)).toBe("Same reps until every set reaches 15");
   });
 
   it("says to add weight or a harder version once every set reaches the top", () => {
     const top = suggestMore([reps(15), reps(16)], null, "reps", "compound");
-    expect(top).toEqual({ kind: "top", reps: [15, 16], top: 15 });
+    expect(top).toEqual({ kind: "top", reps: [15, 16], last: [15, 16], top: 15 });
     expect(moreLine(top!)).toBe("Every set reached 15: add weight or try a harder version");
   });
 
@@ -264,7 +264,7 @@ describe("body-weight moves and holds", () => {
 
   it("takes 3 reps off in a lighter week", () => {
     const lighter = suggestMore([reps(12), reps(3)], { repMin: 8, repMax: 15, seconds: null, lighter: true }, "reps", "compound");
-    expect(lighter).toEqual({ kind: "lighter", reps: [9, 1], top: 15 });
+    expect(lighter).toEqual({ kind: "lighter", reps: [9, 1], last: [12, 3], top: 15 });
     expect(moreLine(lighter!)).toBe("Lighter today: 9, 1 reps");
   });
 
@@ -277,9 +277,21 @@ describe("body-weight moves and holds", () => {
     expect(moreLine(held, 3)).toBe("Hold 50, 45, 45 s, 5 s more than last time");
   });
 
+  it("asks for no more than last time when the sets with room to grow aren't there today", () => {
+    const more = suggestMore([reps(15), reps(15), reps(10)], null, "reps", "compound")!;
+    expect(moreLine(more, 3)).toBe("Aim for 15, 15, 11 reps, a rep more than last time");
+    expect(moreLine(more, 2)).toBe("Aim for 15 reps a set, as last time");
+    const allOut = suggestMore([reps(9, 0), reps(9, 0), reps(8)], null, "reps", "compound")!;
+    expect(moreLine(allOut, 2)).toBe("Aim for 9 reps a set, as last time");
+    const held = suggestMore([hold(90), hold(60)], null, "time", null)!;
+    expect(moreLine(held, 1)).toBe("Hold 90 s a set, as last time");
+    // Two seconds short of the top is two seconds more.
+    expect(moreLine(suggestMore([hold(88)], null, "time", null)!)).toBe("Hold 90 s a set, 2 s more than last time");
+  });
+
   it("adds 5 s to each hold up to 90 s, then says to try a harder version", () => {
     const more = suggestMore([hold(45), hold(40), hold(90)], null, "time", "isolation");
-    expect(more).toEqual({ kind: "more", seconds: [50, 45, 90], top: 90 });
+    expect(more).toEqual({ kind: "more", seconds: [50, 45, 90], last: [45, 40, 90], top: 90 });
     expect(moreLine(more!)).toBe("Hold 50, 45, 90 s, 5 s more than last time");
     expect(moreLine(suggestMore([hold(30), hold(30)], null, "time", "isolation")!)).toBe("Hold 35 s a set, 5 s more than last time");
     expect(suggestMore([hold(88)], null, "time", null)).toMatchObject({ seconds: [90] });

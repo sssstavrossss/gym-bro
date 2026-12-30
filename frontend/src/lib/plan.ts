@@ -540,7 +540,7 @@ export interface PlanTarget {
   restSeconds: number;
   /** Ease in's first weeks: load suggestions take half steps. Missing on drafts from before it was added. */
   easing?: boolean;
-  /** The block's lighter week: load suggestions keep the weight and take fewer reps. */
+  /** Lighter today, whatever made it so: load suggestions keep the weight and take fewer reps. */
   lighter?: boolean;
 }
 

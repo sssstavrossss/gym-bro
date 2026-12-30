@@ -115,9 +115,9 @@ describe("workout done: each exercise against its own last time", () => {
   it("says next time's aim from the suggestion", () => {
     expect(nextLine({ kind: "up", kg: 67.5, change: 2.5, reps: [10, 10, 10], more: false, lastKg: 65 }, null)).toBe("Next: 67.5 kg × 10");
     expect(nextLine({ kind: "hold", kg: 65, change: 0, reps: [10, 9], more: true, lastKg: 65 }, null)).toBe("Next: 65 kg × 10, 9");
-    expect(nextLine(null, { kind: "more", reps: [9, 9], top: 15 })).toBe("Next: 9 reps");
-    expect(nextLine(null, { kind: "more", seconds: [35, 35], top: 90 })).toBe("Next: 35 s");
-    expect(nextLine(null, { kind: "top", reps: [15, 15], top: 15 })).toBe("Next: a harder version");
+    expect(nextLine(null, { kind: "more", reps: [9, 9], last: [8, 8], top: 15 })).toBe("Next: 9 reps");
+    expect(nextLine(null, { kind: "more", seconds: [35, 35], last: [30, 30], top: 90 })).toBe("Next: 35 s");
+    expect(nextLine(null, { kind: "top", reps: [15, 15], last: [15, 15], top: 15 })).toBe("Next: a harder version");
     expect(nextLine(null, null)).toBe("");
   });
 });

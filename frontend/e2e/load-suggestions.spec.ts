@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "./base";
 import { pick, setRow } from "./dial";
-import { closeMenu, dragMode, exerciseMenu } from "./timeline";
+import { closeMenu, dragMode, exerciseMenu, menu } from "./timeline";
 
 function headers(oid: string) {
   return { "X-Test-Oid": oid, "X-Test-Name": "Test User", "Content-Type": "application/json" };
@@ -16,7 +16,7 @@ async function setup(page: Page) {
     const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
     const format = (date: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit" }).format(date);
     const day = 86_400_000;
-    return { zone, today: format(new Date()), days: [format(new Date(Date.now() - 4 * day)), format(new Date(Date.now() - 2 * day))] };
+    return { zone, today: format(new Date()), tomorrow: format(new Date(Date.now() + day)), days: [format(new Date(Date.now() - 4 * day)), format(new Date(Date.now() - 2 * day))] };
   });
   expect((await page.request.put(`/api/weigh-ins/${when.today}`, { headers: headers(oid), data: { kg: 83.6, timeZone: when.zone } })).ok()).toBeTruthy();
   const profile = await page.request.put("/api/profile", {
@@ -96,7 +96,7 @@ test("a plan workout suggests each lift's weight from the last two times, and ti
 
 test("on a Not 100% day the line says it's lighter today, with the reps for the sets there are", async ({ page }) => {
   await page.goto("/");
-  const { oid, zone, today, days } = await setup(page);
+  const { oid, zone, today, tomorrow, days } = await setup(page);
   const weekday = await page.evaluate(() => (new Date().getDay() + 6) % 7);
   const made = await page.request.put("/api/plan", {
     headers: headers(oid),
@@ -110,7 +110,7 @@ test("on a Not 100% day the line says it's lighter today, with the reps for the 
     data: { date: days[1], timeZone: zone, kind: "strength", status: "done", sets: [set(bench, 70, 9, 2), set(bench, 70, 8, 2), set(bench, 70, 8, 1), set(bench, 70, 7, 1)] },
   });
   expect(saved.ok(), await saved.text()).toBeTruthy();
-  const life = await page.request.post("/api/life", { headers: headers(oid), data: { kind: "sick", mode: "lighter", from: today, to: today, note: null } });
+  const life = await page.request.post("/api/life", { headers: headers(oid), data: { kind: "sick", mode: "lighter", from: today, to: tomorrow, note: null } });
   expect(life.ok(), await life.text()).toBeTruthy();
 
   await page.goto("/train");
@@ -167,6 +167,12 @@ test("a body-weight move asks for a rep more, and a hold for 5 s more", async ({
   await closeMenu(page);
   await expect(setRow(workout, "pullups", 0).getByLabel("Set 1, Reps")).toContainText("9");
   await expect(setRow(workout, "pullups", 2).getByLabel("Set 3, Reps")).toContainText("8");
+  // A set fewer today: the line lists the ones there are.
+  await setRow(workout, "pullups", 2).click({ button: "right" });
+  await menu(page).locator('[data-menu-item="delete"]').click();
+  await expect(setRow(workout, "pullups", 2)).toHaveCount(0);
+  await expect((await exerciseMenu(page, "pullups")).locator('[data-load-suggestion="more"]')).toHaveText("Aim for 9 reps a set, a rep more than last time");
+  await closeMenu(page);
 
   await workout.locator('[data-workout-exercise="plank"]').getByRole("button").first().click();
   await expect(workout.locator('[data-workout-exercise="plank"][data-open]')).toBeVisible();

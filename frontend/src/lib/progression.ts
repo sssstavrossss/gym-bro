@@ -391,6 +391,8 @@ export interface MoreSuggestion {
   reps?: number[];
   /** Seconds to hold on each working set, in order (a plank). */
   seconds?: number[];
+  /** What each of those sets had last time. */
+  last: number[];
   /** The top of the range, or the longest hold worth timing. */
   top: number;
 }
@@ -425,8 +427,8 @@ export function suggestMore(
     const held = sets.flatMap((set) => (set.seconds != null && set.seconds > 0 ? [set.seconds] : []));
     if (!held.length || target?.lighter) return null;
     const top = Math.max(HOLD_TOP, target?.seconds ?? 0);
-    if (held.every((value) => value >= top)) return { kind: "top", seconds: held, top };
-    return { kind: "more", seconds: held.map((value) => (value >= top ? value : Math.min(top, value + HOLD_STEP))), top };
+    if (held.every((value) => value >= top)) return { kind: "top", seconds: held, last: held, top };
+    return { kind: "more", seconds: held.map((value) => (value >= top ? value : Math.min(top, value + HOLD_STEP))), last: held, top };
   }
   if (measure !== "reps" && measure !== "weight_reps") return null;
   const rows = sets.flatMap((set) => (set.reps != null && set.reps > 0 ? [{ reps: set.reps, rir: set.rir }] : []));
@@ -438,10 +440,11 @@ export function suggestMore(
       ? { repMin: planned.repMin, repMax: planned.repMax }
       : rangeFor([...rows].map((row) => row.reps).sort((a, b) => a - b)[Math.floor((rows.length - 1) / 2)], bodyRange(mechanic));
   const top = range.repMax;
-  if (target?.lighter) return { kind: "lighter", reps: rows.map((row) => Math.max(1, row.reps - 3)), top };
-  if (rows.every((row) => row.reps >= top)) return { kind: "top", reps: rows.map((row) => row.reps), top };
+  const did = rows.map((row) => row.reps);
+  if (target?.lighter) return { kind: "lighter", reps: did.map((value) => Math.max(1, value - 3)), last: did, top };
+  if (did.every((value) => value >= top)) return { kind: "top", reps: did, last: did, top };
   const reps = rows.map((row) => (row.reps >= top || row.rir === 0 ? row.reps : row.reps + 1));
-  return { kind: reps.some((value, index) => value > rows[index].reps) ? "more" : "hold", reps, top };
+  return { kind: reps.some((value, index) => value > did[index]) ? "more" : "hold", reps, last: did, top };
 }
 
 /** "50 s a set" when they're all the same, else "50, 45, 45 s". */
@@ -451,19 +454,22 @@ function secondsText(seconds: readonly number[]): string {
 
 /** The line in an exercise's menu for a body-weight move or a hold, for its `sets` working sets today. */
 export function moreLine(suggestion: MoreSuggestion, sets = 0): string {
+  const aims = forSets(suggestion.seconds ?? suggestion.reps ?? [], sets);
+  // With fewer sets today, the ones left can be the ones that had nothing to add.
+  const added = Math.max(...aims.map((value, index) => value - perSet(suggestion.last, index)!));
   if (suggestion.seconds) {
     return suggestion.kind === "top"
       ? `Every set held ${suggestion.top} s: try a harder version`
-      : `Hold ${secondsText(forSets(suggestion.seconds, sets))}, ${HOLD_STEP} s more than last time`;
+      : `Hold ${secondsText(aims)}, ${added > 0 ? `${added} s more than` : "as"} last time`;
   }
-  const reps = repsText(forSets(suggestion.reps ?? [], sets));
+  const reps = repsText(aims);
   switch (suggestion.kind) {
     case "top":
       return `Every set reached ${suggestion.top}: add weight or try a harder version`;
     case "lighter":
       return `Lighter today: ${reps}`;
     case "more":
-      return `Aim for ${reps}, a rep more than last time`;
+      return `Aim for ${reps}, ${added > 0 ? "a rep more than" : "as"} last time`;
     case "hold":
       return `Same reps until every set reaches ${suggestion.top}`;
   }
