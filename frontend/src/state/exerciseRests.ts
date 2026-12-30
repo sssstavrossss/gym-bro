@@ -1,18 +1,23 @@
 import { putSettings, refused } from "../api";
+import { waitingHere } from "../lib/waitingHere";
 import { profile } from "./profile";
 
 // The rest set by hand for each exercise (README → Rest timer), kept on the account so it follows the person to any
 // phone. A change shows at once; one the server hasn't taken yet (offline) waits on this device and goes with the
-// next change, or when the app next starts. A private window or blocked storage just means it waits in memory.
+// next change, or when the app next starts.
 
-const PENDING = "gymbro-rest-pending";
-let pending: Record<string, number | null> = readPending();
+const waiting = waitingHere("gymbro-rest-pending");
+let pending: Record<string, number | null> = {};
 let sending: Promise<void> | null = null;
 
-function readPending(): Record<string, number | null> {
+/** Loads the rests this account changed that haven't reached the server. */
+export function useRestsAccount(id: string): void {
+  pending = readRests(waiting.open(id));
+}
+
+function readRests(kept: string | null): Record<string, number | null> {
   try {
-    const raw = localStorage.getItem(PENDING);
-    const parsed: unknown = raw ? JSON.parse(raw) : null;
+    const parsed: unknown = kept ? JSON.parse(kept) : null;
     return parsed && typeof parsed === "object" ? (parsed as Record<string, number | null>) : {};
   } catch {
     return {};
@@ -20,12 +25,7 @@ function readPending(): Record<string, number | null> {
 }
 
 function writePending(): void {
-  try {
-    if (Object.keys(pending).length) localStorage.setItem(PENDING, JSON.stringify(pending));
-    else localStorage.removeItem(PENDING);
-  } catch {
-    /* it waits in memory */
-  }
+  waiting.keep(Object.keys(pending).length ? JSON.stringify(pending) : null);
 }
 
 /** The rest this person set for the exercise, in seconds, or null when they haven't (or went back to the usual). */

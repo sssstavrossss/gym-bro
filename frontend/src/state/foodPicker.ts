@@ -2,6 +2,7 @@ import { computed, ref } from "vue";
 import { putSettings } from "../api";
 import { FOOD_PICKERS, type FoodPicker } from "../lib/foodKeypad";
 import { pickedFrom, pickers } from "../lib/pickers";
+import { waitingHere } from "../lib/waitingHere";
 import { profile } from "./profile";
 
 // How a food's amount is picked on a touch screen (README, *The amount screen*). Where the app offers more than one
@@ -9,26 +10,14 @@ import { profile } from "./profile";
 // is the one lib/pickers.ts starts on. A switch shows at once; one the server hasn't taken yet (offline) is kept on this
 // device and sent with the next switch or when the app next starts.
 
-const PENDING = "gymbro-food-picker-pending";
+const waiting = waitingHere("gymbro-food-picker-pending");
+const pending = ref<FoodPicker | null>(null);
 
-function readPending(): FoodPicker | null {
-  try {
-    const raw = localStorage.getItem(PENDING);
-    return FOOD_PICKERS.find((picker) => picker === raw) ?? null;
-  } catch {
-    return null;
-  }
+/** Loads this account's switch that hasn't reached the server. */
+export function useFoodPickerAccount(id: string): void {
+  const kept = waiting.open(id);
+  pending.value = FOOD_PICKERS.find((picker) => picker === kept) ?? null;
 }
-function writePending(value: FoodPicker | null): void {
-  try {
-    if (value) localStorage.setItem(PENDING, value);
-    else localStorage.removeItem(PENDING);
-  } catch {
-    /* it waits in memory */
-  }
-}
-
-const pending = ref<FoodPicker | null>(readPending());
 
 /** The picker in use: a switch not sent yet, else the account's, else the one it starts on. */
 export const foodPicker = computed<FoodPicker>(() => pickedFrom(pickers().food, pending.value ?? profile.saved?.foodPicker));
@@ -36,7 +25,7 @@ export const foodPicker = computed<FoodPicker>(() => pickedFrom(pickers().food, 
 /** Switches the picker for this person, everywhere. */
 export async function chooseFoodPicker(value: FoodPicker): Promise<void> {
   pending.value = value;
-  writePending(value);
+  waiting.keep(value);
   if (profile.saved) profile.saved = { ...profile.saved, foodPicker: value };
   await sendFoodPicker();
 }
@@ -49,7 +38,7 @@ export async function sendFoodPicker(): Promise<void> {
     const answer = await putSettings({ foodPicker: value });
     if (pending.value === value) {
       pending.value = null;
-      writePending(null);
+      waiting.keep(null);
     }
     if (profile.saved) profile.saved = { ...profile.saved, foodPicker: answer.foodPicker ?? value };
   } catch {
