@@ -227,7 +227,8 @@ function info(exercise: DraftExercise) {
   const load = exerciseLoadTarget(exercise);
   const known = exercise.exerciseId in workout.previous;
   const more = suggestion ? null : exerciseMore(exercise);
-  const advice = more ? moreLine(more) : !load || !item ? "" : suggestion ? suggestionLine(suggestion, load) : known && !last && item.equipment !== "body only" ? FIRST_TIME_LINE : "";
+  const sets = exercise.sets.filter((set) => set.type === "working").length;
+  const advice = more ? moreLine(more, sets) : !load || !item ? "" : suggestion ? suggestionLine(suggestion, load, sets) : known && !last && item.equipment !== "body only" ? FIRST_TIME_LINE : "";
   let lastLine = "";
   if (last) {
     const line = exerciseSummary(last.sets.map((set) => ({ ...set, doneAt: last.date })), item?.measure ?? "weight_reps", exercise.exerciseId);

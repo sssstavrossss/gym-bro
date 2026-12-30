@@ -17,7 +17,7 @@ export interface LoadTarget {
   rir: number | null;
   /** The plan's first weeks of Ease in: half steps. */
   easing: boolean;
-  /** The plan's lighter week: the same weight, stopping further from failure. */
+  /** A lighter workout, whatever makes it one: the same weight, stopping further from failure. */
   lighter?: boolean;
 }
 
@@ -182,7 +182,7 @@ const SPARE = 2;
  *   left 2 more in reserve than the target (2 in a free workout) and two steps stay within 10%.
  * - More than half the sets missed the bottom of the range for the second time running, at this weight or more,
  *   and the best set's estimated max didn't go up: about 10% down. One tired last set isn't falling short.
- * - A plan's lighter week: the same weight, with the reps that leave its reps in reserve.
+ * - A lighter workout: the same weight, with the reps that leave its reps in reserve.
  * - Otherwise the same weight, and a rep more on each set below the top, unless it was all-out (RIR 0).
  * Reps come from each set's estimated max at the new weight and effort, inside the range, so a step up from 80 × 12
  * suggests about 10, not the bottom of the range. The step is the kit's smallest; on a bar or a stack it's halved
@@ -308,6 +308,11 @@ export function perSet(values: readonly number[] | undefined, index: number): nu
   return values?.length ? values[Math.min(index, values.length - 1)] : null;
 }
 
+/** A per-set list for today's working sets: cut short, or its last value again. All of it when there are none. */
+function forSets(values: readonly number[], sets: number): readonly number[] {
+  return sets > 0 ? Array.from({ length: sets }, (_, index) => perSet(values, index)!) : values;
+}
+
 const kgText = (kg: number) => `${Number(kg.toFixed(2))} kg`;
 
 /** "9 reps a set" when they're all the same, else "10, 9, 9 reps". */
@@ -325,7 +330,7 @@ export function awayText(days: number): string {
 
 /**
  * The small icon before a load suggestion's line: a sprout easing back in after a break, a climb for a step up, and
- * a feather for lighter (easing off, or a lighter week). None when it holds.
+ * a feather for lighter (easing off, or a lighter workout). None when it holds.
  */
 export function adviceIcon(kind: string, eased: boolean, change = 0): string | null {
   if (eased) return "sprout";
@@ -334,29 +339,37 @@ export function adviceIcon(kind: string, eased: boolean, change = 0): string | n
   return null;
 }
 
-/** The line under an exercise's target: "Try 62.5 kg, up 2.5: every set reached 10 last time". */
-export function suggestionLine(suggestion: LoadSuggestion, target: Pick<LoadTarget, "repMax"> & Partial<Pick<LoadTarget, "repMin">>): string {
+/**
+ * The line under an exercise's target, for its `sets` working sets today: "Try 62.5 kg for 8 reps a set, up 2.5: every
+ * set reached 10 last time".
+ */
+export function suggestionLine(
+  suggestion: LoadSuggestion,
+  target: Pick<LoadTarget, "repMax"> & Partial<Pick<LoadTarget, "repMin">>,
+  sets = 0,
+): string {
+  const reps = repsText(forSets(suggestion.reps, sets));
   switch (suggestion.kind) {
     case "start": {
-      const at = `${kgText(suggestion.kg)} for ${repsText(suggestion.reps)}`;
+      const at = `${kgText(suggestion.kg)} for ${reps}`;
       if (suggestion.start === "easier") return `Starting lighter to climb again: ${at}`;
       const range = target.repMin == null ? "other reps" : `${target.repMin}–${target.repMax} reps`;
       if (suggestion.start === "reps" && suggestion.change) return `${suggestion.change > 0 ? "More" : "Less"} weight for ${range}: ${at}`;
       return `Starting where you were with this one: ${at}`;
     }
     case "up":
-      return `Try ${kgText(suggestion.kg)} for ${repsText(suggestion.reps)}, up ${Number(suggestion.change.toFixed(2))}: every set reached ${target.repMax} last time`;
+      return `Try ${kgText(suggestion.kg)} for ${reps}, up ${Number(suggestion.change.toFixed(2))}: every set reached ${target.repMax} last time`;
     case "ease":
       return `Try ${kgText(suggestion.kg)}, down ${Number((-suggestion.change).toFixed(2))}: short of the range twice`;
     case "lighter":
-      return `Lighter week: stay at ${kgText(suggestion.kg)} for ${repsText(suggestion.reps)}`;
+      return `Lighter today: stay at ${kgText(suggestion.kg)} for ${reps}`;
     case "back":
       return suggestion.back?.first
-        ? `Easing in after ${awayText(suggestion.back.days)}: ${kgText(suggestion.kg)} for ${repsText(suggestion.reps)}, back to ${kgText(suggestion.back.usualKg)} over a few workouts`
-        : `Easing in: ${kgText(suggestion.kg)} for ${repsText(suggestion.reps)}, on the way back to ${kgText(suggestion.back?.usualKg ?? suggestion.kg)}`;
+        ? `Easing in after ${awayText(suggestion.back.days)}: ${kgText(suggestion.kg)} for ${reps}, back to ${kgText(suggestion.back.usualKg)} over a few workouts`
+        : `Easing in: ${kgText(suggestion.kg)} for ${reps}, on the way back to ${kgText(suggestion.back?.usualKg ?? suggestion.kg)}`;
     case "hold":
       return suggestion.more
-        ? `Stay at ${kgText(suggestion.kg)} and aim for ${repsText(suggestion.reps)}`
+        ? `Stay at ${kgText(suggestion.kg)} and aim for ${reps}`
         : `Stay at ${kgText(suggestion.kg)} until every set reaches ${target.repMax}`;
   }
 }
@@ -395,9 +408,9 @@ export const HOLD_TOP = 90;
  * Next time's reps or seconds for a move with no load to step: a body-weight move (reps), or a hold (time).
  * - Reps: the plan's range, else as for a free workout's weights (`loadTargetOf`) with 8–15 or 10–20 as the usual.
  *   A rep more on each set under the top, unless it was all-out (RIR 0). Every set at the top: "top", time to add
- *   weight or a harder version. A plan's lighter week takes 3 off, at least 1.
+ *   weight or a harder version. A lighter workout takes 3 off, at least 1.
  * - Seconds: 5 s more on each set, up to 90 s (or the plan's hold, if longer). Every set there: "top".
- * Null with nothing to go on, a set number of reps (a circuit's 20 wall balls), a circuit, or a lighter week's hold.
+ * Null with nothing to go on, a set number of reps (a circuit's 20 wall balls), a circuit, or a lighter workout's hold.
  */
 export function suggestMore(
   last: readonly CountedSet[],
@@ -436,21 +449,21 @@ function secondsText(seconds: readonly number[]): string {
   return seconds.every((value) => value === seconds[0]) ? `${seconds[0]} s a set` : `${seconds.join(", ")} s`;
 }
 
-/** The line in an exercise's menu for a body-weight move or a hold. */
-export function moreLine(suggestion: MoreSuggestion): string {
+/** The line in an exercise's menu for a body-weight move or a hold, for its `sets` working sets today. */
+export function moreLine(suggestion: MoreSuggestion, sets = 0): string {
   if (suggestion.seconds) {
     return suggestion.kind === "top"
       ? `Every set held ${suggestion.top} s: try a harder version`
-      : `Hold ${secondsText(suggestion.seconds)}, ${HOLD_STEP} s more than last time`;
+      : `Hold ${secondsText(forSets(suggestion.seconds, sets))}, ${HOLD_STEP} s more than last time`;
   }
-  const reps = suggestion.reps ?? [];
+  const reps = repsText(forSets(suggestion.reps ?? [], sets));
   switch (suggestion.kind) {
     case "top":
       return `Every set reached ${suggestion.top}: add weight or try a harder version`;
     case "lighter":
-      return `Lighter week: ${repsText(reps)}`;
+      return `Lighter today: ${reps}`;
     case "more":
-      return `Aim for ${repsText(reps)}, a rep more than last time`;
+      return `Aim for ${reps}, a rep more than last time`;
     case "hold":
       return `Same reps until every set reaches ${suggestion.top}`;
   }
