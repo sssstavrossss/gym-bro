@@ -277,5 +277,5 @@ const stepsLine = computed(() => {
 .fhead:disabled .chev { opacity: .4; }
 .steps { margin: 0; padding: var(--space-m) var(--space-m) var(--space-m) calc(var(--space-m) + 1.3em); display: flex; flex-direction: column; gap: var(--space-s); border-top: 1px solid var(--color-border); }
 .foot { gap: var(--space-m); }
-.foot .btn { flex: none; text-decoration: none; }
+.foot .btn { flex: none; }
 </style>

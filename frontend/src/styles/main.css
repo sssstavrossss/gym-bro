@@ -415,6 +415,7 @@ html.dt-xl .preview .panel-title {
   padding: var(--space-s) var(--space-l); border-radius: var(--radius-pill);
   background: transparent; color: var(--text-primary); flex: none; text-align: center;
   transition: opacity .12s;
+  text-decoration: none;
 }
 .btn::before {
   content: ""; position: absolute; z-index: -1; left: 0; right: 0; top: var(--inset); bottom: var(--inset);
