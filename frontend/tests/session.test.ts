@@ -8,8 +8,12 @@ const device = vi.hoisted(() => ({
   active: null as string | null,
   /** What coming back from Entra gives this page load. */
   back: null as Account | Error | null,
+  /** This load goes on to the page that asked, before it has an answer. */
+  leaving: false,
   login: [] as (string | undefined)[],
   loggedOut: [] as (string | undefined)[],
+  /** Settles when signing out does, without leaving the page. */
+  signedOut: Promise.resolve(),
 }));
 
 vi.mock("@azure/msal-browser", () => {
@@ -22,6 +26,7 @@ vi.mock("@azure/msal-browser", () => {
   class PublicClientApplication {
     async initialize() {}
     async handleRedirectPromise() {
+      if (device.leaving) await new Promise(() => {});
       const back = device.back;
       device.back = null;
       if (back instanceof Error) throw back;
@@ -53,6 +58,7 @@ vi.mock("@azure/msal-browser", () => {
     async logoutRedirect({ account }: { account?: Account }) {
       device.loggedOut.push(account?.username);
       if (account) await this.clearCache({ account });
+      await device.signedOut;
     }
   }
   return { AuthError, InteractionRequiredAuthError, PublicClientApplication };
@@ -60,6 +66,7 @@ vi.mock("@azure/msal-browser", () => {
 
 const forgetAnswers = vi.hoisted(() => vi.fn(async (_account: string) => {}));
 vi.mock("../src/offline/cache", () => ({ forgetAnswers }));
+vi.mock("../src/state/connection", () => ({ noteAnswer() {}, noteNoAnswer() {} }));
 
 const config = { tenantSubdomain: "gym", tenantId: "t", spaClientId: "spa", apiClientId: "api", apiScope: "api://api/access" };
 const ann: Account = { homeAccountId: "ann.home", localAccountId: "ann", username: "ann@example.com" };
@@ -90,7 +97,7 @@ async function entraSays(code: string) {
 }
 
 beforeEach(() => {
-  Object.assign(device, { accounts: [], active: null, back: null, login: [], loggedOut: [] });
+  Object.assign(device, { accounts: [], active: null, back: null, leaving: false, login: [], loggedOut: [], signedOut: Promise.resolve() });
   forgetAnswers.mockClear();
   reload.mockClear();
   vi.stubGlobal("localStorage", memory());
@@ -117,9 +124,45 @@ describe("one account on a device at a time", () => {
 
     device.back = ben;
     await (await openTab()).currentAccount(config);
-    expect(await old.accessToken(config)).toBe("");
+    await expect(old.accessToken(config)).rejects.toThrow("Not signed in.");
     expect(reload).toHaveBeenCalledOnce();
     expect(await (await openTab()).currentAccount(config)).toEqual(ben);
+  });
+
+  it("keeps what the first one still has to send, as when offline", async () => {
+    device.accounts = [ann];
+    device.active = ann.homeAccountId;
+    const asked: string[] = [];
+    vi.stubGlobal("fetch", async (path: string) => {
+      asked.push(path);
+      return Response.json(path === "/config.json" ? config : {});
+    });
+    await openTab();
+    const api = await import("../src/api");
+    await api.putSettings({});
+    expect(asked).toEqual(["/config.json", "/api/profile/settings"]);
+
+    device.accounts = [ben];
+    await expect(api.putSettings({})).rejects.toBeInstanceOf(api.ServerUnreachable);
+    expect(asked).toHaveLength(2);
+  });
+
+  it("doesn't reload a tab that is signing out", async () => {
+    device.accounts = [ann];
+    device.active = ann.homeAccountId;
+    let failed = (_: Error) => {};
+    device.signedOut = new Promise((_, reject) => (failed = reject));
+    const tab = await openTab();
+    await tab.currentAccount(config);
+    const leaving = tab.signOut(config);
+    await vi.waitFor(() => expect(device.accounts).toEqual([]));
+    await expect(tab.accessToken(config)).rejects.toThrow("Not signed in.");
+    expect(reload).not.toHaveBeenCalled();
+
+    failed(new Error("offline"));
+    await expect(leaving).rejects.toThrow("offline");
+    await expect(tab.accessToken(config)).rejects.toThrow("Not signed in.");
+    expect(reload).toHaveBeenCalledOnce();
   });
 
   it("leaves nobody signed in after signing out, from whichever tab", async () => {
@@ -149,6 +192,17 @@ describe("switching account", () => {
     await entraSays("access_denied");
     const back = await openTab();
     expect(await back.currentAccount(config)).toEqual(ann);
+    expect(await (await openTab()).currentAccount(config)).toEqual(ann);
+  });
+
+  it("knows it was cancelled on the second of the two page loads that coming back takes", async () => {
+    await (await openTab()).signIn(config, "select_account");
+    device.leaving = true;
+    void (await openTab()).currentAccount(config);
+    await new Promise((resolve) => setTimeout(resolve));
+    device.leaving = false;
+
+    await entraSays("access_denied");
     expect(await (await openTab()).currentAccount(config)).toEqual(ann);
   });
 
