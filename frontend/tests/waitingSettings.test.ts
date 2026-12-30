@@ -1,4 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { MACRO_PAGES } from "../src/lib/cardPages";
+import { defaultFan } from "../src/lib/fanPages";
+import { PROGRESS_PAGES } from "../src/lib/progressCard";
 
 // Settings changed offline wait on the device for the account that changed them, whoever signs in there next.
 const kept = new Map<string, string>();
@@ -30,15 +33,17 @@ vi.mock("../src/api", async (importOriginal) => {
 /** The app opened as `account`: the modules start over, and what the device keeps stays. */
 async function open(account: string) {
   vi.resetModules();
-  const [{ startSync }, { profile }, rests, sets, foods] = await Promise.all([
+  const [{ startSync }, { profile }, rests, sets, foods, lists, home, cards, fan] = await Promise.all([
     import("../src/state/sync"), import("../src/state/profile"), import("../src/state/exerciseRests"), import("../src/state/setPicker"), import("../src/state/foodPicker"),
+    import("../src/state/accountLists"), import("../src/state/homeSections"), import("../src/state/cardPages"), import("../src/state/fanPages"),
   ]);
   startSync(account);
   profile.saved = { setPicker: "pad", foodPicker: "keypad", exerciseRests: {} } as typeof profile.saved;
   return {
-    ...rests, ...sets, ...foods,
-    sendAll: () => Promise.all([rests.sendRests(), sets.sendSetPicker(), foods.sendFoodPicker()]),
+    ...rests, ...sets, ...foods, ...home, ...cards, ...fan,
+    sendAll: () => Promise.all([rests.sendRests(), sets.sendSetPicker(), foods.sendFoodPicker(), lists.sendLists()]),
     seen: () => [rests.rememberedRest("pullups"), sets.setPicker.value, foods.foodPicker.value],
+    layout: () => ({ off: home.homeSections.hidden, pagesOff: cards.cardPages.progress, order: cards.pageOrder.macros, fan: fan.fanLayout.value }),
   };
 }
 
@@ -51,6 +56,10 @@ describe("settings changed offline", () => {
     ann.rememberRest("pullups", 90);
     await ann.chooseSetPicker("strips");
     await ann.chooseFoodPicker("tape");
+    ann.setSectionShown("foods", false);
+    ann.setPageShown("progress", PROGRESS_PAGES, "sodium", false);
+    ann.setPagePlace("macros", MACRO_PAGES, "vitamins", 0);
+    ann.saveFanLayout([["scan"]]);
     await ann.sendAll();
   });
 
@@ -58,6 +67,7 @@ describe("settings changed offline", () => {
     server.reachable = true;
     const ben = await open("ben");
     expect(ben.seen()).toEqual([null, "pad", "keypad"]);
+    expect(ben.layout()).toEqual({ off: [], pagesOff: [], order: [], fan: defaultFan() });
     await ben.sendAll();
     expect(server.got).toEqual([]);
   });
@@ -67,10 +77,16 @@ describe("settings changed offline", () => {
     server.reachable = true;
     const ann = await open("ann");
     expect(ann.seen()).toEqual([90, "strips", "tape"]);
+    const order = ["vitamins", ...MACRO_PAGES.filter((page) => page !== "vitamins")];
+    expect(ann.layout()).toEqual({ off: ["foods"], pagesOff: ["sodium"], order, fan: [["scan"]] });
     await ann.sendAll();
-    expect(server.got).toEqual([{ exerciseRests: { pullups: 90 } }, { setPicker: "strips" }, { foodPicker: "tape" }]);
+    expect(server.got).toHaveLength(7);
+    expect(Object.assign({}, ...server.got)).toEqual({
+      exerciseRests: { pullups: 90 }, setPicker: "strips", foodPicker: "tape",
+      homeHidden: ["foods"], progressHidden: ["sodium"], macrosOrder: order, fanPages: ["scan"],
+    });
 
     await (await open("ann")).sendAll();
-    expect(server.got).toHaveLength(3);
+    expect(server.got).toHaveLength(7);
   });
 });

@@ -1,20 +1,6 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { followPage, HIDDEN_KEYS, isDefaultOrder, MACRO_PAGES, movePage, orderPages, pageGroups, pageIds, pageRows, parseHidden, readHidden, toggleHidden, visiblePages, writeHidden } from "../src/lib/cardPages";
-import { DEFAULT_HIDDEN } from "../src/lib/trainingCard";
+import { describe, expect, it } from "vitest";
+import { DEFAULT_HIDDEN_PAGES, followPage, isDefaultOrder, MACRO_PAGES, movePage, orderPages, pageGroups, pageIds, pageRows, toggleHidden, visiblePages } from "../src/lib/cardPages";
 import { PROGRESS_PAGES } from "../src/lib/progressCard";
-
-function stubStorage(values: Record<string, string> = {}, broken = false) {
-  const store = new Map(Object.entries(values));
-  const guard = () => { if (broken) throw new Error("denied"); };
-  vi.stubGlobal("localStorage", {
-    getItem: (key: string) => { guard(); return store.get(key) ?? null; },
-    setItem: (key: string, value: string) => { guard(); store.set(key, value); },
-    removeItem: (key: string) => { guard(); store.delete(key); },
-  });
-  return store;
-}
-
-afterEach(() => vi.unstubAllGlobals());
 
 describe("card pages", () => {
   it("shows every page but the hidden ones, and never hides the first", () => {
@@ -63,35 +49,13 @@ describe("card pages", () => {
     expect(followPage(undefined, ["weight"])).toBe(0);
   });
 
-  it("reads and saves the hidden list on this device", () => {
-    const store = stubStorage({ [HIDDEN_KEYS.progress]: '["fat",3,"sodium"]' });
-    expect(readHidden("progress")).toEqual(["fat", "sodium"]);
-    expect(readHidden("macros")).toEqual([]);
-    writeHidden("macros", ["vitamins"]);
-    expect(store.get(HIDDEN_KEYS.macros)).toBe('["vitamins"]');
-    writeHidden("macros", []);
-    expect(store.has(HIDDEN_KEYS.macros)).toBe(false);
-    expect(parseHidden("{bad")).toEqual([]);
-    expect(parseHidden('{"fat":true}')).toEqual([]);
-  });
-
   it("starts Training numbers with every page on, Strength first and always shown", () => {
-    const store = stubStorage({});
-    expect(DEFAULT_HIDDEN).toEqual([]);
-    expect(readHidden("training")).toEqual([]);
-    writeHidden("training", ["week"]);
-    expect(store.get(HIDDEN_KEYS.training)).toBe('["week"]');
+    expect(DEFAULT_HIDDEN_PAGES.training).toEqual([]);
     // A list saved before the pages changed keeps only the ids it still has.
     expect(visiblePages(pageIds("training"), ["relative", "cardio", "vo2", "bigThree"])).toEqual(["strength", "week"]);
     expect(pageGroups("training").flatMap((group) => group.pages)).toEqual([...pageIds("training")]);
     expect(pageGroups("progress")).toEqual([{ title: "", pages: pageIds("progress") }]);
     expect(pageRows("training")[0]).toEqual({ id: "strength", title: "Strength", caption: "Always shown" });
-  });
-
-  it("shows every page when storage is blocked", () => {
-    stubStorage({}, true);
-    expect(readHidden("progress")).toEqual([]);
-    expect(() => writeHidden("progress", ["fat"])).not.toThrow();
   });
 
   it("names each page in the sheet, with the first always shown", () => {

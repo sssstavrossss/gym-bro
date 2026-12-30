@@ -1,4 +1,5 @@
 import { ping } from "../api";
+import { sendLists, useListsAccount } from "./accountLists";
 import { useAccount, whenBack, whenChance } from "./connection";
 import { useRestsAccount } from "./exerciseRests";
 import { useFoodPickerAccount } from "./foodPicker";
@@ -18,6 +19,7 @@ export function startSync(accountId: string): void {
   useAccount(accountId);
   useOutboxAccount(accountId);
   useWorkoutAccount(accountId);
+  useListsAccount(accountId);
   useRestsAccount(accountId);
   useSetPickerAccount(accountId);
   useFoodPickerAccount(accountId);
@@ -27,7 +29,7 @@ export function startSync(accountId: string): void {
   started = true;
   whenBack(() => {
     // Opened offline with no profile kept: load it now that the server answers.
-    if (profile.offline) void retryLoad();
+    void (profile.offline ? retryLoad() : Promise.resolve()).then(sendLists);
     void catchUp();
     void sendPendingWorkouts();
   });

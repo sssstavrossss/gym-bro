@@ -52,6 +52,7 @@ import { useReloadOnReturn } from "./lib/useReloadOnReturn";
 import { RESET_FLASH_KEY } from "./lib/reset";
 import { isTypingTarget, screenLayoutFromFlags, shortcutEffect } from "./lib/layout";
 import { vp } from "./lib/viewport";
+import { sendLists } from "./state/accountLists";
 import { boot } from "./state/boot";
 import { followDeviceZone, loadProfile, profile, retryLoad } from "./state/profile";
 import { refreshInbox } from "./state/inbox";
@@ -114,6 +115,7 @@ onMounted(async () => {
       await loadToday();
       // Anything logged offline last time goes now.
       void sendQueue();
+      void sendLists();
       void sendRests();
       void sendSetPicker();
       void sendFoodPicker();
