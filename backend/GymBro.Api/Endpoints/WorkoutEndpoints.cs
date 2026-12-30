@@ -439,7 +439,13 @@ public static class WorkoutEndpoints
             return ApiResults.Error($"Ask about up to {MaxPreviousExercises} exercises at a time.");
         }
 
-        var userId = Caller.Id(principal);
+        return Results.Ok(new { exercises = await PreviousAsync(db, Caller.Id(principal), ids, except, clock, cancellationToken) });
+    }
+
+    /// <summary>The last time each of these exercises was done, by its id; one never done isn't in it.</summary>
+    internal static async Task<Dictionary<string, PreviousSets>> PreviousAsync(
+        AppDbContext db, string userId, IReadOnlyList<string> ids, Guid? except, TimeProvider clock, CancellationToken cancellationToken)
+    {
         var found = new Dictionary<string, PreviousSets>();
         var breaks = new EaseBackContext(db, userId, except, clock);
         var starts = await LiftTryEndpoints.StartsAsync(db, userId, ids, except, clock, cancellationToken);
@@ -488,11 +494,11 @@ public static class WorkoutEndpoints
             found[id] = new PreviousSets(latest[0].Id, latest[0].LocalDate, On(latest[0].Id), earlier, bestSet, records, back, start);
         }
 
-        return Results.Ok(new { exercises = found });
+        return found;
     }
 
     /// <summary>
-    /// The breaks lifts ease back from, for one request to <see cref="Previous"/>: the trained days and today are read
+    /// The breaks lifts ease back from, for one read of <see cref="PreviousAsync"/>: the trained days and today are read
     /// once, on first use, then each lift finds its own (<see cref="EaseBack"/>).
     /// </summary>
     private sealed class EaseBackContext(AppDbContext db, string userId, Guid? except, TimeProvider clock)

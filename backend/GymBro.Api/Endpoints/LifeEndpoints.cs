@@ -278,7 +278,7 @@ public static class LifeEndpoints
         return Results.Ok(await ListAsync(db, userId, cancellationToken));
     }
 
-    private static async Task<LifeList> ListAsync(AppDbContext db, string userId, CancellationToken cancellationToken) =>
+    internal static async Task<LifeList> ListAsync(AppDbContext db, string userId, CancellationToken cancellationToken) =>
         new([.. (await LifeCalendar.ReadAsync(db, userId, cancellationToken)).Events.OrderBy(entry => entry.From).ThenBy(entry => entry.Kind, StringComparer.Ordinal)]);
 }
 
