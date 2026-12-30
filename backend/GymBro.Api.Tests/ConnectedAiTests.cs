@@ -55,7 +55,7 @@ public sealed class ConnectedAiTests(ApiFactory factory)
         Assert.StartsWith(AiKeys.Prefix, key);
         Assert.DoesNotContain(key, await person.GetStringAsync("/api/ai/connections"));
         await using var scope = factory.Services.CreateAsyncScope();
-        var hashes = await scope.ServiceProvider.GetRequiredService<AppDbContext>().AiConnections.Select(row => row.KeyHash).ToListAsync();
+        var hashes = await scope.ServiceProvider.GetRequiredService<AppDbContext>().AiTokens.Select(row => row.Hash).ToListAsync();
         Assert.Contains(AiKeys.Hash(key), hashes);
         Assert.DoesNotContain(hashes, hash => hash.Contains(key));
     }

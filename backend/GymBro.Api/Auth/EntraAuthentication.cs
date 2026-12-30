@@ -1,3 +1,4 @@
+using GymBro.Api.Ai;
 using GymBro.Api.Configuration;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.Identity.Web;
@@ -18,6 +19,9 @@ public static class EntraAuthentication
                     // Leave claim types as they appear in the token (oid, scp, name).
                     jwt.MapInboundClaims = false;
                     jwt.TokenValidationParameters.NameClaimType = "name";
+
+                    // An AI's key isn't a token of ours. Reading it as one fails and fills the log, call after call.
+                    jwt.ForwardDefaultSelector = SchemeFor;
 
                     // v2 access tokens put the API client id in `aud`. v1 tokens put
                     // api://{client-id}. Accept both so the app registration's
@@ -46,4 +50,8 @@ public static class EntraAuthentication
                     identity.ClientId = entra.ApiClientId;
                 });
     }
+
+    /// <summary>Who reads the bearer header of this request, when it isn't this scheme.</summary>
+    public static string? SchemeFor(HttpContext http) =>
+        http.Request.Path.StartsWithSegments(AiServer.Path) ? AiKeyHandler.SchemeName : null;
 }

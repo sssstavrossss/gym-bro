@@ -29,6 +29,9 @@ public static class AiRights
 
     public static string[] AtStart() => [.. All.Where(right => right.AtStart).Select(right => right.Key)];
 
+    /// <summary>The ones in <paramref name="chosen"/>, once each and in the order they're shown.</summary>
+    public static string[] InOrder(IReadOnlyCollection<string> chosen) => [.. All.Select(right => right.Key).Where(chosen.Contains)];
+
     public static AiRight? Find(string key) => All.FirstOrDefault(right => right.Key == key);
 
     /// <summary>What the AI is told when it asks for something and every one of <paramref name="needs"/> is off.</summary>

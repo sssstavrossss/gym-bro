@@ -102,6 +102,9 @@ public static class EnvFile
         Copy("ANTHROPIC_API_KEY", "Describe__ApiKey");
         Copy("DESCRIBE_MODEL", "Describe__Model");
         Copy("YOUTUBE_API_KEY", "YouTube__ApiKey");
+        Copy("AI_PUBLIC_URL", "AiSignIn__PublicUrl");
+        Copy("AI_APP_URL", "AiSignIn__AppUrl");
+        Copy("AI_ACCOUNTS", "AiSignIn__Accounts");
     }
 
     private static void Copy(string from, string to)

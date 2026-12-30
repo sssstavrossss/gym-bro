@@ -1,5 +1,6 @@
 using GymBro.Api.Foods;
 using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
@@ -11,6 +12,16 @@ namespace GymBro.Api.Tests;
 
 public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 {
+    /// <summary>Where AIs reach the app from the internet. A request to this host arrives on the port behind it.</summary>
+    public const string AiUrl = "https://ai.gymbro.example";
+
+    public const string AppUrl = "https://app.gymbro.example";
+
+    /// <summary>Who may connect an AI by signing in.</summary>
+    public const string AiTester = "tester@example.com";
+
+    private const int AiPort = 8101;
+
     private PostgreSqlContainer? _postgres;
     private int _disposed;
 
@@ -49,6 +60,10 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Testing");
+        builder.UseSetting("AiSignIn:PublicUrl", AiUrl);
+        builder.UseSetting("AiSignIn:AppUrl", AppUrl);
+        builder.UseSetting("AiSignIn:Accounts", AiTester);
+        builder.UseSetting("AiSignIn:Port", AiPort.ToString());
         if (_postgres is not null)
         {
             builder.UseSetting("Database:Provider", "postgres");
@@ -66,6 +81,7 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
             services.AddSingleton<TimeProvider>(Clock);
             services.RemoveAll<IOpenFoodFactsClient>();
             services.AddSingleton<IOpenFoodFactsClient>(Off);
+            services.AddSingleton<IStartupFilter, Ports>();
 
             services.AddAuthentication(options =>
             {
@@ -73,6 +89,20 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
                 options.DefaultChallengeScheme = TestAuthHandler.SchemeName;
             }).AddScheme<AuthenticationSchemeOptions, TestAuthHandler>(TestAuthHandler.SchemeName, _ => { });
         });
+    }
+
+    /// <summary>The test server has no ports, so the host stands in for the one a request would have come in on.</summary>
+    private sealed class Ports : IStartupFilter
+    {
+        public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app =>
+        {
+            app.Use((http, rest) =>
+            {
+                http.Connection.LocalPort = http.Request.Host.Host == new Uri(AiUrl).Host ? AiPort : 8100;
+                return rest(http);
+            });
+            next(app);
+        };
     }
 
     async Task IAsyncLifetime.DisposeAsync()

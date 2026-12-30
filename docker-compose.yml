@@ -59,6 +59,11 @@ services:
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       DESCRIBE_MODEL: ${DESCRIBE_MODEL:-}
       YOUTUBE_API_KEY: ${YOUTUBE_API_KEY:-}
+      # Connecting an AI by signing in. Empty is off. The app then also listens on 8101 inside this network, for
+      # whatever carries AI_PUBLIC_URL here; that port is not published on the host.
+      AiSignIn__PublicUrl: ${AI_PUBLIC_URL:-}
+      AiSignIn__AppUrl: ${AI_APP_URL:-}
+      AiSignIn__Accounts: ${AI_ACCOUNTS:-}
       DataProtection__KeysPath: /var/lib/gymbro/keys
     ports:
       - "${BIND_ADDRESS:-127.0.0.1}:${BIND_PORT:-8100}:${BIND_PORT:-8100}"

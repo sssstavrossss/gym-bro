@@ -74,6 +74,10 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
 
     public DbSet<AiConnection> AiConnections => Set<AiConnection>();
 
+    public DbSet<AiToken> AiTokens => Set<AiToken>();
+
+    public DbSet<AiCode> AiCodes => Set<AiCode>();
+
     public DbSet<AiCall> AiCalls => Set<AiCall>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
@@ -972,14 +976,38 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
         connection.Property(e => e.Id).HasColumnName("id").ValueGeneratedNever();
         connection.Property(e => e.UserId).HasColumnName("user_id").HasMaxLength(64);
         connection.Property(e => e.Name).HasColumnName("name").HasMaxLength(40);
-        connection.Property(e => e.KeyHash).HasColumnName("key_hash").HasMaxLength(64);
+        connection.Property(e => e.ClientId).HasColumnName("client_id").HasMaxLength(Ai.AiClient.IdMax);
         connection.Property(e => e.Rights).HasColumnName("rights").HasColumnType("text[]");
         connection.Property(e => e.CreatedAt).HasColumnName("created_at");
         connection.Property(e => e.ExpiresAt).HasColumnName("expires_at");
         connection.Property(e => e.LastUsedAt).HasColumnName("last_used_at");
-        connection.HasIndex(e => e.KeyHash).IsUnique();
         connection.HasIndex(e => e.UserId);
         connection.HasOne<AppUser>().WithMany().HasForeignKey(e => e.UserId).OnDelete(DeleteBehavior.Cascade);
+
+        var token = modelBuilder.Entity<AiToken>();
+        token.ToTable("ai_tokens");
+        token.HasKey(e => e.Hash);
+        token.Property(e => e.Hash).HasColumnName("hash").HasMaxLength(64);
+        token.Property(e => e.ConnectionId).HasColumnName("connection_id");
+        token.Property(e => e.ExpiresAt).HasColumnName("expires_at");
+        token.Property(e => e.ReplacedAt).HasColumnName("replaced_at");
+        token.HasIndex(e => e.ConnectionId);
+        token.HasOne<AiConnection>().WithMany().HasForeignKey(e => e.ConnectionId).OnDelete(DeleteBehavior.Cascade);
+
+        var code = modelBuilder.Entity<AiCode>();
+        code.ToTable("ai_codes");
+        code.HasKey(e => e.Hash);
+        code.Property(e => e.Hash).HasColumnName("hash").HasMaxLength(64);
+        code.Property(e => e.UserId).HasColumnName("user_id").HasMaxLength(64);
+        code.Property(e => e.ClientId).HasColumnName("client_id").HasMaxLength(Ai.AiClient.IdMax);
+        code.Property(e => e.Name).HasColumnName("name").HasMaxLength(40);
+        code.Property(e => e.RedirectUri).HasColumnName("redirect_uri").HasMaxLength(Ai.AiClient.RedirectMax);
+        code.Property(e => e.Challenge).HasColumnName("challenge").HasMaxLength(43);
+        code.Property(e => e.Rights).HasColumnName("rights").HasColumnType("text[]");
+        code.Property(e => e.ExpiresAt).HasColumnName("expires_at");
+        code.Property(e => e.UsedFor).HasColumnName("used_for");
+        code.HasIndex(e => e.UserId);
+        code.HasOne<AppUser>().WithMany().HasForeignKey(e => e.UserId).OnDelete(DeleteBehavior.Cascade);
 
         var call = modelBuilder.Entity<AiCall>();
         call.ToTable("ai_calls");
