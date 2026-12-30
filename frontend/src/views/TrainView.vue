@@ -397,7 +397,8 @@ function logPast() {
         <button type="button" class="btn sm secondary t-label" @click="logPast"><Icon name="plus" :size="14" /> Log past</button>
       </div>
       <p v-if="workout.pending.length" class="t-capn c2 m0" role="status">
-        {{ workout.pending.length === 1 ? "1 workout is" : `${workout.pending.length} workouts are` }} waiting to send. {{ workout.pending.length === 1 ? "It goes" : "They go" }} {{ connection.offline ? "when you're back online" : "when you reopen the app" }}.
+        {{ workout.pending.length === 1 ? "1 workout is" : `${workout.pending.length} workouts are` }} waiting to send.<br />
+        {{ workout.pending.length === 1 ? "It goes" : "They go" }} {{ connection.offline ? "when you're back online" : "when the app restarts" }}.
       </p>
       <CappedList v-if="waitingRows.length || rows.length" tag="ul" :max-rows="5" :watch-key="waitingRows.length + rows.length" class="list" data-history-list>
         <li v-for="row in waitingRows" :key="row.id" class="row hrow waiting">
