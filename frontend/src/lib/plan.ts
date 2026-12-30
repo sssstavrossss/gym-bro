@@ -582,7 +582,7 @@ export interface UpNext {
   /** The block's step weeks, when the plan grows (`weekSets`). */
   stepWeeks?: number[];
   /**
-   * What a life event made of it (lib/life.ts `lifeNext`): lighter, weights kept, while Not 100% ("sick") or on the
+   * What a life event made of it (lib/life.ts `lifeNext`): lighter while Not 100% ("sick", weights kept) or on the
    * first workout back after resting ("rested"); shorter on a busy week, with the exercises it dropped.
    */
   life?: {

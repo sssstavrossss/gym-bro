@@ -230,8 +230,15 @@ describe("easing back in after a break", () => {
     const back = { ...range, rir: 4, lighter: true, usualRir: 2, firstBack: true };
     expect(suggestLoad(usual, null, back, "barbell", away(true))).toEqual(suggestLoad(usual, null, range, "barbell", away(true)));
     expect(suggestLoad(usual, null, back, "barbell")).toMatchObject({ kind: "lighter", kg: 100 });
-    // Something tried for a stuck lift waits until the lighter workout is over.
-    expect(suggestLoad([set(70, 8, 2)], null, back, "barbell", null, undefined, { kg: 60, kind: "easier" })!.kind).toBe("lighter");
+  });
+
+  it("takes a try's weight on the first workout back, but never a heavier one", () => {
+    const back = { ...range, rir: 4, lighter: true, usualRir: 2, firstBack: true };
+    const start = (kg: number, target: typeof range) => suggestLoad([set(100, 8, 2)], null, target, "barbell", null, undefined, { kg, kind: "easier" });
+    expect(start(80, back)).toMatchObject({ kind: "start", kg: 80 });
+    expect(start(105, back)).toMatchObject({ kind: "lighter", kg: 100 });
+    // It waits until a lighter week or a Not 100% day is over.
+    expect(start(80, { ...back, firstBack: false })).toMatchObject({ kind: "lighter", kg: 100 });
   });
 
   it("says how long the break was", () => {
