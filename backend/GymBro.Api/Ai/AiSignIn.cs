@@ -254,7 +254,8 @@ public sealed class AiSignIn(
         }
 
         var used = await db.AiTokens.SingleAsync(row => row.Hash == hash, cancellationToken);
-        if (used.ReplacedAt < now.AddSeconds(-AiLimits.RefreshAgainSeconds))
+        var tooLate = now.AddSeconds(-AiLimits.RefreshAgainSeconds);
+        if (used.ReplacedAt < tooLate)
         {
             await db.AiConnections.Where(row => row.Id == owner.Id).ExecuteDeleteAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
@@ -273,6 +274,9 @@ public sealed class AiSignIn(
 
         await db.SaveChangesAsync(cancellationToken);
         await db.AiTokens.Where(row => row.ConnectionId == owner.Id && row.ExpiresAt <= now).ExecuteDeleteAsync(cancellationToken);
+        // With its salt, an old token and this table would give every token after it.
+        await db.AiTokens.Where(row => row.ConnectionId == owner.Id && row.ReplacedAt < tooLate && row.NextSalt != null)
+            .ExecuteUpdateAsync(set => set.SetProperty(row => row.NextSalt, (byte[]?)null), cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return (tokens, null);
     }
