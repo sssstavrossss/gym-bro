@@ -71,7 +71,7 @@ const { ApiError, ServerUnreachable } = await import("../src/api");
 const { connection } = await import("../src/state/connection");
 const { weeksNow } = await import("../src/lib/runWeeks");
 const { loadPlan, plan } = await import("../src/state/plan");
-const { changeDone, deletePast, doneWorkouts, loadHistory, openPast, PAST_OFFLINE, restorePast, savePast, sendPendingWorkouts, sendWaitingNow, unlogSession, useWorkoutAccount, waitingWorkout, workout, workoutHistory } = await import("../src/state/workout");
+const { changeDone, deletePast, doneWorkouts, finishWorkout, loadHistory, openPast, PAST_OFFLINE, restorePast, savePast, sendPendingWorkouts, sendWaitingNow, unlogSession, useWorkoutAccount, waitingWorkout, workout, workoutHistory } = await import("../src/state/workout");
 
 const set = (reps: number) => ({ type: "working", kg: 100, reps, rir: null, seconds: null, metres: null, doneAt: "2026-12-29T10:00:00.000Z" });
 const finished = (id: string) => ({
@@ -79,10 +79,10 @@ const finished = (id: string) => ({
   exercises: [{ key: "e1", exerciseId: "squat", sets: [set(5)] }],
 });
 /** The history as the server has it. */
-type Saved = { date: string; planWorkoutId: string | null; sequencePosition?: number; status?: string };
+type Saved = { date: string; name?: string | null; planWorkoutId: string | null; sequencePosition?: number; status?: string };
 server.rows = () => [...server.saved].map(([id, body]) => {
-  const { date, planWorkoutId, status } = body as Saved;
-  return { id, date, planWorkoutId, name: null, status: status ?? "done", exercises: ["squat"] };
+  const { date, name, planWorkoutId, status } = body as Saved;
+  return { id, date, planWorkoutId, name: name ?? null, status: status ?? "done", exercises: ["squat"] };
 });
 /** A Cardio plan in week 3, with the runs done of it. */
 server.plans = () => {
@@ -546,7 +546,8 @@ describe("a waiting run, in its plan's week", () => {
     useWorkoutAccount("ann");
   };
   const down = () => { server.answers = { push: new ServerUnreachable() }; };
-  const change = async () => expect(await changeDone(run("push", 2) as Parameters<typeof changeDone>[0], { effort: 5 })).toBeNull();
+  type Draft = Parameters<typeof changeDone>[0];
+  const change = async () => expect(await changeDone(run("push", 2) as Draft, { effort: 5 })).toBeNull();
   /** Two runs are done before: places 0 and 1. */
   beforeEach(async () => {
     for (const position of [0, 1]) server.saved.set(`before ${position}`, { date: "2026-12-28", planWorkoutId: "run", sequencePosition: position, status: "done" });
@@ -716,14 +717,74 @@ describe("a waiting run, in its plan's week", () => {
     expect(weekDone()).toBe(3);
   });
 
-  it("isn't taken for one the server has shown when the copies kept for offline come", async () => {
-    server.keptRows = [];
+  it.each([
+    ["the copies kept for offline come", true, ["push"]],
+    ["only the plans are the copy kept for offline", false, ["push", "before 0", "before 1"]],
+  ])("isn't taken for one the server has shown when %s", async (_what, keptHistory, list) => {
+    server.keptRows = keptHistory ? [] : null;
     server.keptPlans = [plan.plans[0]];
     await sendPendingWorkouts();
     await minutes(0);
     expect(weekDone()).toBe(3);
     expect(workout.pending.map((item) => item.id)).toEqual(["push"]);
-    expect(listed()).toEqual(["push"]);
+    expect(listed()).toEqual(list);
+  });
+
+  it.each([
+    ["on Workout done", (draft: Draft) => changeDone(draft, { name: "Outside", plan: null })],
+    ["in Edit", (draft: Draft) => {
+      workout.past = { draft: { ...draft, name: "Outside", plan: null }, isNew: false };
+      return savePast();
+    }],
+  ])("shows a change saved %s while it's still listed as sent", async (_where, save) => {
+    server.noPlans = true;
+    await sendPendingWorkouts();
+    await minutes(0);
+    expect(weekDone()).toBe(3);
+    expect(await save(run("push", 2) as Draft)).toBeNull();
+    await minutes(0);
+    expect(doneWorkouts.value.find((each) => each.id === "push")?.name).toBe("Outside");
+    expect(weekDone()).toBe(2);
+
+    server.noPlans = false;
+    await loadPlan();
+    expect(workout.pending).toEqual([]);
+    expect(weekDone()).toBe(2);
+  });
+
+  it("shows a change saved to one listed as sent when an answer from before it comes after", async () => {
+    const [older, newer] = [holdHistory(), holdHistory()];
+    await sendPendingWorkouts();
+    expect(await changeDone(run("push", 2) as Draft, { name: "Outside" })).toBeNull();
+    await minutes(0);
+    const name = () => doneWorkouts.value.find((each) => each.id === "push")?.name;
+    older();
+    await minutes(0);
+    expect(name()).toBe("Outside");
+    newer();
+    await minutes(0);
+    expect(name()).toBe("Outside");
+    expect(workout.pending).toEqual([]);
+  });
+
+  it("counts once back online when it was saved at once and the plan couldn't be loaded then", async () => {
+    waits();
+    workout.active = run("push", 2) as Draft;
+    server.noHistory = server.noPlans = true;
+    expect(await finishWorkout()).toBe("saved");
+    await minutes(0);
+    server.noHistory = server.noPlans = false;
+    await sendWaitingNow();
+    await minutes(0);
+    expect(weekDone()).toBe(3);
+    expect(listed()).toContain("push");
+
+    // Loaded now: the next time the app comes to the front asks for nothing.
+    const asked = vi.spyOn(server, "rows");
+    await sendPendingWorkouts();
+    await minutes(0);
+    expect(asked).not.toHaveBeenCalled();
+    asked.mockRestore();
   });
 });
 

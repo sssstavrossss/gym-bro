@@ -126,6 +126,7 @@ export function useWorkoutAccount(id: string): void {
   account = id;
   workout.active = readJson<DraftWorkout | null>(activeKey(), null);
   workout.tries = {};
+  savedAt = null;
   setPending(readJson<DraftWorkout[]>(pendingKey(), []));
   sendAhead.clear();
   seeKeys(workout.active);
@@ -367,6 +368,7 @@ export async function changeDone(draft: DraftWorkout, change: Partial<Pick<Draft
     keepWaiting({ ...dropUndone(draft), onAccount: true });
     return null;
   }
+  changeSent(dropUndone(draft));
   refresh();
   return null;
 }
@@ -1364,6 +1366,13 @@ function keepWaiting(draft: DraftWorkout): void {
   setPending(workout.pending.some((item) => item.id === draft.id) ? workout.pending.map((item) => (item.id === draft.id ? copy : item)) : [...workout.pending, copy]);
 }
 
+/** A change saved to one just sent: the copy still listed has it too. */
+function changeSent(draft: DraftWorkout): void {
+  if (workout.tries[draft.id]?.kind !== "sent") return;
+  workout.pending = workout.pending.map((item) => (item.id === draft.id ? copyOf(draft) : item));
+  workout.tries[draft.id] = { kind: "sent", ...lastAsked() };
+}
+
 function forgetWaiting(id: string): void {
   setPending(workout.pending.filter((item) => item.id !== id));
   delete workout.tries[id];
@@ -1451,7 +1460,7 @@ async function sendDue(): Promise<void> {
         }
       } else if (error) workout.tries[item.id] = refused(error) ? { kind: "refused", reason: error.message } : failedTry(workout.tries[item.id], Date.now());
       else {
-        workout.tries[item.id] = { kind: "sent", history: historyAsked, plans: plansAsked() };
+        workout.tries[item.id] = { kind: "sent", ...lastAsked() };
         keepPending();
       }
     }
@@ -1460,8 +1469,8 @@ async function sendDue(): Promise<void> {
     sendAhead.clear();
     timeNextSend();
   }
-  // One sent before is still listed when the history or the plans couldn't be loaded then.
-  if (sent || workout.pending.some((item) => !waitingWorkout(item.id))) void refreshSent();
+  // One sent or saved before isn't in the history or the plans here when they couldn't be loaded then.
+  if (sent || workout.pending.some((item) => !waitingWorkout(item.id)) || (savedAt && !cameSince(savedAt))) void refreshSent();
 }
 
 /** The history and the plan once workouts were sent, shown in one step, so none goes from the screen and comes back. */
@@ -1527,6 +1536,7 @@ export async function editDone(): Promise<boolean> {
 
 /** After a workout is saved, changed or deleted: the history, and the plan's place in its sequence. */
 function refresh(): void {
+  savedAt = lastAsked();
   reloadHistory();
   void loadPlan();
 }
@@ -1552,11 +1562,17 @@ let historyShown = 0;
 /** The last time the server was asked for it and answered, not the copy kept for offline. */
 let historyAnswered = 0;
 
+/** The last time the history and the plans were each asked for: only the answers to later ones have what the server took by now. */
+const lastAsked = () => ({ history: historyAsked, plans: plansAsked() });
+const cameSince = (asked: ReturnType<typeof lastAsked>) => historyAnswered > asked.history && plan.answered > asked.plans;
+/** The same, when a workout was last saved or deleted at once. */
+let savedAt: ReturnType<typeof lastAsked> | null = null;
+
 /** The workouts sent leave the waiting ones once the history and the plans came since. One in neither was deleted elsewhere. */
 function forgetSent(): void {
   for (const item of workout.pending) {
     const tried = workout.tries[item.id];
-    if (tried?.kind === "sent" && historyAnswered > tried.history && plan.answered > tried.plans) forgetWaiting(item.id);
+    if (tried?.kind === "sent" && cameSince(tried)) forgetWaiting(item.id);
   }
 }
 watch(() => plan.answered, forgetSent);
@@ -1678,6 +1694,7 @@ export async function savePast(): Promise<string | null> {
       if (tried?.kind === "refused") return tried.reason;
     } else {
       await putWorkout(done.id, toRequest(done, deviceTimeZone()));
+      changeSent(done);
     }
   } catch (error) {
     return error instanceof ApiError ? error.message : PAST_OFFLINE;
