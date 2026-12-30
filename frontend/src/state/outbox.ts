@@ -5,6 +5,7 @@ import {
   copyLogEntries,
   deleteLogEntry,
   patchLogEntry,
+  refused,
   restoreLogEntry,
   type LogEntryResponse,
 } from "../api";
@@ -96,11 +97,6 @@ export function settleOps(rows: readonly (QueuedRow & Shown)[]): void {
 
 export function hasSendable(): boolean {
   return nextToSend(outbox.ops) !== null;
-}
-
-/** 4xx the server means, as opposed to "not now" (sign-in, timeout, rate limit). */
-function refused(error: unknown): error is ApiError {
-  return error instanceof ApiError && error.status >= 400 && error.status < 500 && ![401, 408, 429].includes(error.status);
 }
 
 export interface SendResult {

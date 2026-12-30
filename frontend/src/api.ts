@@ -50,6 +50,11 @@ export class ApiError extends Error {
   }
 }
 
+/** 4xx the server means, as opposed to "not now" (sign-in, timeout, rate limit). */
+export function refused(error: unknown): error is ApiError {
+  return error instanceof ApiError && error.status >= 400 && error.status < 500 && ![401, 408, 429].includes(error.status);
+}
+
 export class AuthRedirect extends Error {
   constructor() {
     super("Redirecting to sign-in.");

@@ -1,4 +1,4 @@
-import { putSettings, ServerUnreachable } from "../api";
+import { putSettings, refused } from "../api";
 import { profile } from "./profile";
 
 // The rest set by hand for each exercise (README → Rest timer), kept on the account so it follows the person to any
@@ -55,8 +55,9 @@ export function sendRests(): Promise<void> {
       writePending();
       if (profile.saved) profile.saved = { ...profile.saved, exerciseRests: answer.exerciseRests ?? null };
     } catch (failure) {
-      // Offline: it waits. Turned away (an exercise the server doesn't know): it's dropped, so it can't block the rest.
-      if (!(failure instanceof ServerUnreachable)) {
+      // Offline, or the server is in trouble: it waits. Turned away (an exercise the server doesn't know): it's dropped, so
+      // it can't block the rest.
+      if (refused(failure)) {
         pending = Object.fromEntries(Object.entries(pending).filter(([id, value]) => batch[id] !== value));
         writePending();
       }

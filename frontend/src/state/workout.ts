@@ -1,5 +1,5 @@
 import { computed, markRaw, reactive, toRaw } from "vue";
-import { ApiError, deleteWorkout, getExerciseNumbers, getPreviousSets, getWorkout, listWorkouts, putSettings, putWorkout, ServerUnreachable, type DescribedWorkoutExercise, type PreviousSets, type WorkoutSummary } from "../api";
+import { ApiError, deleteWorkout, getExerciseNumbers, getPreviousSets, getWorkout, listWorkouts, putSettings, putWorkout, refused, ServerUnreachable, type DescribedWorkoutExercise, type PreviousSets, type WorkoutSummary } from "../api";
 import { describedExercises } from "../lib/describeWorkout";
 import { recentExercises } from "../lib/exercises";
 import { addDays, todayInZone } from "../lib/dates";
@@ -1317,7 +1317,7 @@ export async function finishWorkout(now = new Date()): Promise<"saved" | "waitin
   return outcome;
 }
 
-/** Sends finished workouts that were waiting, oldest first. */
+/** Sends finished workouts that were waiting, oldest first. One the server can't take now goes on waiting. */
 export async function sendPendingWorkouts(): Promise<number> {
   let sent = 0;
   for (const item of [...workout.pending]) {
@@ -1325,6 +1325,7 @@ export async function sendPendingWorkouts(): Promise<number> {
       await putWorkout(item.id, toRequest(item, deviceTimeZone()));
     } catch (error) {
       if (error instanceof ServerUnreachable) break;
+      if (!refused(error)) continue;
       // Refused (the server's rules changed, or a bad value): drop it rather than retry forever.
     }
     workout.pending = workout.pending.filter((other) => other.id !== item.id);
