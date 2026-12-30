@@ -632,6 +632,23 @@ public sealed class AiSignInTests(ApiFactory factory)
     }
 
     [Fact]
+    public async Task Somebody_guessing_at_keys_doesnt_stop_the_signed_in_AIs_at_the_same_address()
+    {
+        using var person = await SignIn("sign-in-shared-address");
+        var address = ApiFactory.NewAddress();
+        for (var i = 0; i < AiLimits.KeysPerMinute; i++)
+        {
+            Assert.Equal(HttpStatusCode.Unauthorized, (await Knock(Door(AiKeys.New(), address))).StatusCode);
+        }
+
+        Assert.Equal(HttpStatusCode.TooManyRequests, (await Knock(Door(AiKeys.New(), address))).StatusCode);
+        var (access, refresh) = await Connect(person, new Link(), "food");
+        Assert.Equal(HttpStatusCode.OK, (await Knock(Door(access, address))).StatusCode);
+        var (next, _) = await Tokens(await Renew(refresh));
+        Assert.Equal(HttpStatusCode.OK, (await Knock(Door(next, address))).StatusCode);
+    }
+
+    [Fact]
     public async Task With_no_public_address_there_is_nothing_to_sign_in_to()
     {
         using var closed = factory.WithWebHostBuilder(builder => builder.UseSetting("AiSignIn:PublicUrl", ""));
@@ -686,10 +703,10 @@ public sealed class AiSignInTests(ApiFactory factory)
     }
 
     /// <summary>An AI app out on the internet. Each has its own address there, so one can't use up another's tries.</summary>
-    private HttpClient Door(string? token = null)
+    private HttpClient Door(string? token = null, string? address = null)
     {
         var client = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri(ApiFactory.AiUrl) });
-        client.DefaultRequestHeaders.Add("X-Forwarded-For", ApiFactory.NewAddress());
+        client.DefaultRequestHeaders.Add("X-Forwarded-For", address ?? ApiFactory.NewAddress());
         client.DefaultRequestHeaders.Authorization = token is null ? null : new AuthenticationHeaderValue("Bearer", token);
         return client;
     }

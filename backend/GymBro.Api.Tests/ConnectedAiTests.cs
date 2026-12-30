@@ -86,17 +86,17 @@ public sealed class ConnectedAiTests(ApiFactory factory)
         var (_, unused) = await Connect(person);
         const string address = "2001:db8:1:2::3";
         Assert.Equal(HttpStatusCode.OK, await Knock(WithKey(key, address)));
-        for (var tried = 1; tried < AiLimits.NewKeysPerMinute; tried++)
+        for (var tried = 1; tried < AiLimits.KeysPerMinute; tried++)
         {
             Assert.Equal(HttpStatusCode.Unauthorized, await Knock(WithKey(AiKeys.New(), address)));
         }
 
         var slowed = await Send(WithKey(AiKeys.New(), address));
         Assert.Equal(HttpStatusCode.TooManyRequests, slowed.StatusCode);
-        Assert.InRange(slowed.Headers.RetryAfter!.Delta!.Value.TotalSeconds, 1, 60);
+        Assert.Equal(TimeSpan.FromMinutes(1), slowed.Headers.RetryAfter!.Delta);
         Assert.Equal("Too many wrong keys. Try again in a minute.", (await slowed.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("error").GetString());
 
-        // A right guess is refused as well, so nobody can tell it from a wrong one.
+        // A right guess is refused as well.
         Assert.Equal(HttpStatusCode.TooManyRequests, await Knock(WithKey(unused, address)));
         Assert.Equal(HttpStatusCode.OK, await Knock(WithKey(unused)));
 
@@ -115,7 +115,7 @@ public sealed class ConnectedAiTests(ApiFactory factory)
         Assert.Equal(HttpStatusCode.OK, await Knock(ai));
         await person.DeleteAsync($"/api/ai/connections/{id}");
 
-        for (var tried = 0; tried < AiLimits.NewKeysPerMinute; tried++)
+        for (var tried = 0; tried < AiLimits.KeysPerMinute; tried++)
         {
             Assert.Equal(HttpStatusCode.Unauthorized, await Knock(ai));
         }

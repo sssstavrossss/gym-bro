@@ -9,25 +9,26 @@ namespace GymBro.Api.Ai;
 /// </summary>
 public sealed class AiKeyTries : IDisposable
 {
-    private readonly PartitionedRateLimiter<HttpContext> tries = PartitionedRateLimiter.Create(AiDoor.PerCaller(AiLimits.NewKeysPerMinute));
+    private readonly PartitionedRateLimiter<HttpContext> tries = PartitionedRateLimiter.Create(AiDoor.PerCaller(AiLimits.KeysPerMinute));
 
     private readonly MemoryCache worked = new(new MemoryCacheOptions());
 
-    /// <summary>How long this address has to wait before it may try this key, or null when it can be looked up now.</summary>
-    public TimeSpan? Wait(HttpContext http, string key)
+    /// <summary>Whether this key may be looked up now. It counts as one of the address's tries unless it has just worked.</summary>
+    public bool May(HttpContext http, string key)
     {
         if (worked.TryGetValue(AiKeys.Hash(key), out _))
         {
-            return null;
+            return true;
         }
 
         using var lease = tries.AttemptAcquire(http);
-        return lease.IsAcquired ? null
-            : lease.TryGetMetadata(MetadataName.RetryAfter, out var left) ? left
-            : TimeSpan.FromMinutes(1);
+        return lease.IsAcquired;
     }
 
-    /// <summary>What the look-up said. A key that has ended counts as a try again from its next use.</summary>
+    /// <summary>
+    /// What the look-up said, or that the key was made just now. A key that has ended counts as a try again from its
+    /// next use.
+    /// </summary>
     public void Tell(string key, bool works)
     {
         if (works)

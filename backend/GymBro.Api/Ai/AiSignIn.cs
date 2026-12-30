@@ -63,6 +63,7 @@ public sealed class AiSignIn(
     IAiClientReader reader,
     IDataProtectionProvider protection,
     IOptions<AiSignInOptions> options,
+    AiKeyTries tries,
     TimeProvider clock)
 {
     private const int StateMax = 2000;
@@ -214,6 +215,7 @@ public sealed class AiSignIn(
         db.AiTokens.AddRange(Access(tokens.Access, connection.Id, now), Refresh(tokens.Refresh, connection.Id, now));
         await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
+        tries.Tell(tokens.Access, works: true);
         return (tokens, null);
     }
 
@@ -278,6 +280,7 @@ public sealed class AiSignIn(
         await db.AiTokens.Where(row => row.ConnectionId == owner.Id && row.ReplacedAt < tooLate && row.NextSalt != null)
             .ExecuteUpdateAsync(set => set.SetProperty(row => row.NextSalt, (byte[]?)null), cancellationToken);
         await transaction.CommitAsync(cancellationToken);
+        tries.Tell(tokens.Access, works: true);
         return (tokens, null);
     }
 
