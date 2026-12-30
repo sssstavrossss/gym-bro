@@ -36,7 +36,7 @@ import {
   type SetType,
   type WorkoutPart,
 } from "../lib/workout";
-import { dayExercises, placeOf, type PlanExercise, type UpNext } from "../lib/plan";
+import { dayExercises, placeOf, targetAfter, type PlanExercise, type UpNext } from "../lib/plan";
 import { sessionTimes, type PlanLink } from "../lib/workoutLog";
 import type { RepeatSource } from "../lib/train";
 import { easeFrom, loadNext, moreNext } from "../lib/nextTime";
@@ -1495,11 +1495,12 @@ export function doneNext(exercise: Pick<DraftExercise, "exerciseId" | "target" |
   const item = exerciseItem(exercise.exerciseId);
   if (!item || exercise.part) return "";
   const planned = exercise.target ? null : plannedRange(exercise.exerciseId);
-  const target = loadTargetOf(exercise.target, item.measure, item.mechanic, sets, planned);
+  const next = exercise.target && targetAfter(exercise.target);
+  const target = loadTargetOf(next, item.measure, item.mechanic, sets, planned);
   // After a break, a good first session back closes part of the gap (the first session is behind it now).
   const back = easeFrom(workout.before[exercise.exerciseId]);
   const load = target ? suggestLoad(sets, workout.before[exercise.exerciseId]?.sets ?? null, target, item.equipment, back && { ...back, first: false }) : null;
-  return nextLine(load, load ? null : moreNext(sets, item, exercise.target, planned));
+  return nextLine(load, load ? null : moreNext(sets, item, next, planned));
 }
 
 /** Workout done's Edit: the workout just finished opens to edit, as from the history. False when it can't be loaded (offline). */

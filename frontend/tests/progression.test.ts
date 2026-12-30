@@ -226,6 +226,14 @@ describe("easing back in after a break", () => {
     expect(suggestLoad(usual, null, { ...range, lighter: true, rir: 4 }, "barbell", away(true))!.kind).toBe("lighter");
   });
 
+  it("eases in on the first workout back after a race or resting, and keeps the weight there without a break", () => {
+    const back = { ...range, rir: 4, lighter: true, usualRir: 2, firstBack: true };
+    expect(suggestLoad(usual, null, back, "barbell", away(true))).toEqual(suggestLoad(usual, null, range, "barbell", away(true)));
+    expect(suggestLoad(usual, null, back, "barbell")).toMatchObject({ kind: "lighter", kg: 100 });
+    // Something tried for a stuck lift waits until the lighter workout is over.
+    expect(suggestLoad([set(70, 8, 2)], null, back, "barbell", null, undefined, { kg: 60, kind: "easier" })!.kind).toBe("lighter");
+  });
+
   it("says how long the break was", () => {
     expect(awayText(21)).toBe("3 weeks");
     expect(awayText(59)).toBe("8 weeks");

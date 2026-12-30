@@ -362,6 +362,20 @@ public sealed class ConnectedAiTests(ApiFactory factory)
     }
 
     [Fact]
+    public async Task An_emom_has_a_set_each_minute_in_the_plan_also_in_a_lighter_week()
+    {
+        using var person = await SignIn("ai-emom");
+        await MakePlan(person, "fitness", "kettlebells");
+        Assert.True((await person.PutAsJsonAsync("/api/plan/lighter", new { position = 0 })).IsSuccessStatusCode);
+        await using var ai = await Open((await Connect(person)).Key);
+
+        var plan = (await Ask(ai, "get_plan")).GetProperty("plans")[0];
+        Assert.True(plan.GetProperty("lighterWeek").GetBoolean());
+        var emom = plan.GetProperty("workouts")[0].GetProperty("exercises").EnumerateArray().Single(exercise => exercise.TryGetProperty("format", out var format) && format.GetString() == "emom");
+        Assert.Equal((10, 10), (emom.GetProperty("minutes").GetInt32(), emom.GetProperty("sets").GetInt32()));
+    }
+
+    [Fact]
     public async Task The_next_workout_is_the_one_train_shows_with_what_to_try()
     {
         using var person = await SignIn("ai-next");
@@ -619,11 +633,11 @@ public sealed class ConnectedAiTests(ApiFactory factory)
     };
 
     /// <summary>A plan for Monday, Tuesday, Thursday and Friday.</summary>
-    private static async Task<JsonElement> MakePlan(HttpClient client)
+    private static async Task<JsonElement> MakePlan(HttpClient client, string goal = "muscle", string equipment = "gym")
     {
         var made = await client.PutAsJsonAsync("/api/plan", new
         {
-            goal = "muscle", weekdays = new[] { 0, 1, 3, 4 }, minutes = 60, experience = "some", equipment = new[] { "gym" }, goEasy = Array.Empty<string>(), timeZone = "UTC",
+            goal, weekdays = new[] { 0, 1, 3, 4 }, minutes = 60, experience = "some", equipment = new[] { equipment }, goEasy = Array.Empty<string>(), timeZone = "UTC",
         });
         Assert.True(made.IsSuccessStatusCode, await made.Content.ReadAsStringAsync());
         return await made.Content.ReadFromJsonAsync<JsonElement>();

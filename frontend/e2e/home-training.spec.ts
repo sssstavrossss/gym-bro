@@ -124,7 +124,12 @@ test("Today's training card says what Up next on Train says, in a lighter week a
     await expect(page.locator("[data-today-line]")).toHaveCount(count);
     expect(await texts("[data-today-line]")).toEqual(lines);
     // Train adds what the plans give up for each other after the place.
-    for (const [at, place] of (await texts("[data-today-place]")).entries()) expect(places[at].startsWith(place), `${place} | ${places[at]}`).toBe(true);
+    const today = await texts("[data-today-place]");
+    expect(today).toHaveLength(count);
+    for (const [at, place] of today.entries()) {
+      expect(place.trim()).not.toBe("");
+      expect(places[at].startsWith(place), `${place} | ${places[at]}`).toBe(true);
+    }
     return { lines, places };
   };
 

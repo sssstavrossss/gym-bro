@@ -552,6 +552,8 @@ export interface PlanTarget {
   lighter?: boolean;
   /** With `lighter`: the reps in reserve before it was (`UpNext.usualRir`). Missing on drafts from before it was added. */
   usualRir?: number;
+  /** With `lighter`: only this once, the first workout back after a race or resting. */
+  firstBack?: boolean;
 }
 
 /** The plan's next workout and where it sits in the block. */
@@ -853,13 +855,20 @@ export function nextLine(next: UpNext): string {
 export function targetOf(exercise: PlanExercise, next: Pick<UpNext, "rir" | "usualRir"> & Partial<Pick<UpNext, "easing" | "lighter" | "life" | "race">>): PlanTarget {
   // Lighter legs (Fix on a clash with another plan) are lighter the same way.
   const eased = !!next.life?.eased?.includes(exercise.exerciseId) || !!next.life?.legs?.includes(exercise.exerciseId);
+  const firstBack = next.life?.lighter === "rested" || next.race?.role === "back";
   return {
     repMin: exercise.repMin, repMax: exercise.repMax, seconds: exercise.seconds, metres: exercise.metres ?? null,
     // Back in after a Sore or hurt, the exercises it swapped are lighter, as Not 100% is.
     rir: next.rir + (eased ? NUMBERS.life.lighterRir : 0), restSeconds: exercise.restSeconds, easing: next.easing ?? false,
-    ...(next.lighter || next.life?.lighter || next.race?.role === "back" || eased ? { lighter: true, usualRir: next.usualRir } : {}),
+    ...(next.lighter || next.life?.lighter || firstBack || eased ? { lighter: true, usualRir: next.usualRir } : {}),
+    ...(firstBack ? { firstBack } : {}),
     ...(exercise.superset || exercise.format ? { circuit: true } : {}),
   };
+}
+
+/** The target to word next time by, once this one is done: after the first workout back, the usual one again. */
+export function targetAfter(target: PlanTarget): PlanTarget {
+  return target.firstBack ? { ...target, rir: target.usualRir ?? target.rir, lighter: false, firstBack: false } : target;
 }
 
 /** An exercise of a plan's next workout as the day has it. */

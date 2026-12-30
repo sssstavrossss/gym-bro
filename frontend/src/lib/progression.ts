@@ -21,6 +21,8 @@ export interface LoadTarget {
   lighter?: boolean;
   /** With `lighter`: the reps in reserve the plan has without it, for last time's sets that don't say. */
   usualRir?: number;
+  /** With `lighter`: the first workout back after a race or resting, so a break still eases in. */
+  firstBack?: boolean;
 }
 
 /** "ease" is easing off after falling short; "back" is easing back in after a break; "start" is a try's first weight. */
@@ -114,7 +116,7 @@ export function rangeFor(reps: number, usual: Range): Range {
  *   time's reps were in (the middle set of the ones judged), else the default for the kind of lift. No effort target.
  */
 export function loadTargetOf(
-  target: { repMin: number | null; repMax: number | null; seconds: number | null; rir: number; easing?: boolean; lighter?: boolean; usualRir?: number } | null | undefined,
+  target: { repMin: number | null; repMax: number | null; seconds: number | null; rir: number; easing?: boolean; lighter?: boolean; usualRir?: number; firstBack?: boolean } | null | undefined,
   measure: string,
   mechanic: string | null | undefined,
   last?: readonly LoggedSet[] | null,
@@ -122,7 +124,7 @@ export function loadTargetOf(
 ): LoadTarget | null {
   if (measure !== "weight_reps" || target?.seconds != null) return null;
   if (target?.repMin != null && target.repMax != null) {
-    return { repMin: target.repMin, repMax: target.repMax, rir: target.rir, easing: !!target.easing, ...(target.lighter ? { lighter: true, usualRir: target.usualRir } : {}) };
+    return { repMin: target.repMin, repMax: target.repMax, rir: target.rir, easing: !!target.easing, ...(target.lighter ? { lighter: true, usualRir: target.usualRir } : {}), ...(target.firstBack ? { firstBack: true } : {}) };
   }
   const free = { rir: null, easing: false };
   if (planned?.repMin != null && planned.repMax != null && planned.repMin < planned.repMax) return { repMin: planned.repMin, repMax: planned.repMax, ...free };
@@ -191,7 +193,8 @@ const SPARE = 2;
  * when easing in, or when it would be more than 10%. Null when there's nothing to go on: no weighted working sets
  * last time, or kit that doesn't step.
  *
- * After a break (`back`, docs/training.md → Long breaks) the lift eases back in: see `easeBack`.
+ * After a break (`back`, docs/training.md → Long breaks) the lift eases back in: see `easeBack`. A lighter workout keeps
+ * its weights, but the first one back after a race or resting (`firstBack`) eases in too.
  * The first time after a try for a stuck lift (`start`), the weight is the try's: see `tryStart`. A break wins.
  */
 export function suggestLoad(
@@ -204,9 +207,9 @@ export function suggestLoad(
   start?: TryStart | null,
 ): LoadSuggestion | null {
   const normal = progress(last, earlier, target, equipment);
-  if (!normal || target.lighter) return normal;
+  if (!normal || (target.lighter && !target.firstBack)) return normal;
   if (back) return easeBack(normal, last, back, target, equipment, numbers) ?? normal;
-  return start ? tryStart(normal, last, start, target) : normal;
+  return start && !target.lighter ? tryStart(normal, last, start, target) : normal;
 }
 
 /** The try's weight, with the reps that leave the target's effort at it, from last time's best sets. */
