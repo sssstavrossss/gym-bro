@@ -80,6 +80,32 @@ it("keeps the profile as it was saved for offline", async () => {
   expect(kept.get("/api/profile")).toEqual({ profile: { goal: "gain" } });
 });
 
+it("asks for the profile again when a setting was saved while the profile was being saved", async () => {
+  const saving = putProfile({ goal: "gain" } as ProfileBody);
+  const setting = putSettings({ homeHidden: ["foods"] });
+  await vi.waitFor(() => expect(sent).toHaveLength(2));
+  sent[1].reply({ homeHidden: ["foods"] });
+  await setting;
+  sent[0].reply({ profile: { goal: "gain", homeHidden: null } });
+  await vi.waitFor(() => expect(sent).toHaveLength(3));
+  sent[2].reply({ profile: { goal: "gain", homeHidden: ["foods"] } });
+  expect(await saving).toEqual({ profile: { goal: "gain", homeHidden: ["foods"] } });
+  expect(kept.get("/api/profile")).toEqual({ profile: { goal: "gain", homeHidden: ["foods"] } });
+});
+
+it("counts the profile as saved when asking for it again fails", async () => {
+  const saving = putProfile({ goal: "gain" } as ProfileBody);
+  const setting = putSettings({ homeHidden: ["foods"] });
+  await vi.waitFor(() => expect(sent).toHaveLength(2));
+  sent[1].reply({ homeHidden: ["foods"] });
+  await setting;
+  sent[0].reply({ profile: { goal: "gain", homeHidden: null } });
+  await vi.waitFor(() => expect(sent).toHaveLength(3));
+  kept.clear();
+  sent[2].fail();
+  expect(await saving).toMatchObject({ profile: { goal: "gain" } });
+});
+
 it("asks for the profile again when a setting was saved while it was on its way", async () => {
   kept.set("/api/profile", { profile: { homeHidden: null } });
   const loading = getProfile();

@@ -61,6 +61,9 @@ it("starts over once the server stayed for a while", async () => {
   await vi.advanceTimersByTimeAsync(61_000);
   goneAndBack();
   expect(backs).toBe(3);
+  await vi.advanceTimersByTimeAsync(1_000);
+  goneAndBack();
+  expect(backs).toBe(4);
 });
 
 it("doesn't wait when the phone itself was offline", () => {

@@ -576,13 +576,16 @@ function profileSaved(change: (old: ProfileStateResponse | null) => ProfileState
 }
 
 export async function putProfile(body: ProfileBody): Promise<ProfileStateResponse> {
+  const saves = profileSaves;
   const state = await jsonOrThrow<ProfileStateResponse>(await request(PROFILE, {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   }));
+  const alone = saves === profileSaves;
   profileSaved(() => state);
-  return state;
+  // A setting saved meanwhile may not be in this answer. The profile is saved either way, so a failed look isn't an error.
+  return alone ? state : getProfile().catch(() => state);
 }
 
 export interface SettingsBody {
