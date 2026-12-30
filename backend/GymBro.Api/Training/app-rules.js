@@ -527,11 +527,19 @@ var Rules = (function(exports) {
     const steps = stepWeeks.filter((step) => week >= step).length;
     return Math.min(Math.max(exercise.sets, numbers.priorities.peakMax), exercise.sets + grow * steps);
   }
+  const EMOM_MINUTES = 10;
+  function workoutSets(exercises, { lighter, week, stepWeeks = [] }) {
+    let lead;
+    return exercises.map((item) => {
+      if (!item.superset) lead = item;
+      return lead?.format === "emom" ? Math.max(1, lead.minutes ?? EMOM_MINUTES) : weekSets(item, lighter, week, stepWeeks);
+    });
+  }
   function conditioning(workout) {
     return workout.exercises.length > 0 && (workout.exercises.some((item) => item.format === "for_time") || workout.exercises.every((item) => item.metres != null));
   }
   function clockLabel(exercise) {
-    if (exercise.format === "emom") return `EMOM ${exercise.minutes ?? 10} min`;
+    if (exercise.format === "emom") return `EMOM ${exercise.minutes ?? EMOM_MINUTES} min`;
     if (exercise.format === "amrap") return `AMRAP ${exercise.minutes ?? 12} min`;
     return exercise.format === "for_time" ? "For time" : "";
   }
@@ -557,9 +565,10 @@ var Rules = (function(exports) {
   function dayExercises(next) {
     const { warmUp, coolDown, exercises } = next.workout;
     const mobility = (list, part) => (list ?? []).map((exercise) => ({ exercise, sets: exercise.sets, target: targetOf(exercise, next), part, joined: false }));
+    const sets = workoutSets(exercises, next);
     const main = exercises.map((exercise, index) => ({
       exercise,
-      sets: weekSets(exercise, next.lighter, next.week, next.stepWeeks ?? []),
+      sets: sets[index],
       target: targetOf(exercise, next),
       joined: index > 0 && !!exercise.superset
     }));

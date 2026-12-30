@@ -358,23 +358,31 @@ export function toggled<T>(list: readonly T[], item: T, order: readonly T[]): T[
   return order.filter((value) => next.includes(value));
 }
 
+/** All one circuit on the clock: it goes by rounds, not sets. */
+export const oneCircuit = ({ exercises }: Pick<PlanWorkout, "exercises">): boolean =>
+  !!exercises[0]?.format && exercises.every((item, index) => index === 0 || !!item.superset);
+
 export function setCount(workout: PlanWorkout): number {
   return workout.exercises.reduce((sum, exercise) => sum + exercise.sets, 0);
 }
 
-/** "6 exercises · 16 sets · ~55 min", "5 exercises · 2 rounds · ~45 min" for a circuit; "No exercises yet" for one of your own not filled in. */
-export function workoutLine(workout: PlanWorkout): string {
+/**
+ * "6 exercises · 16 sets · ~55 min", "5 exercises · 2 rounds · ~45 min" for a circuit; "No exercises yet" for one of
+ * your own not filled in. Not `timed`, it has no minutes.
+ */
+export function workoutLine(workout: PlanWorkout, timed = true): string {
   const count = workout.exercises.length;
   if (!count) return EMPTY_WORKOUT;
   const [first] = workout.exercises;
-  if (first.format && workout.exercises.every((item, index) => index === 0 || item.superset)) {
-    return `${count} ${count === 1 ? "exercise" : "exercises"} · ${first.sets} ${first.sets === 1 ? "round" : "rounds"} · ~${workout.minutes} min`;
+  const time = timed ? ` · ~${workout.minutes} min` : "";
+  if (oneCircuit(workout)) {
+    return `${count} ${count === 1 ? "exercise" : "exercises"} · ${first.sets} ${first.sets === 1 ? "round" : "rounds"}${time}`;
   }
   // A finisher on the clock is its minutes, not its sets: "6 exercises · 12 sets + EMOM 10 min · ~45 min".
   const finisher = finisherOf(workout);
   const sets = setCount(finisher ? { ...workout, exercises: workout.exercises.slice(0, finisher.at) } : workout);
   const tail = finisher ? ` + ${finisher.label}` : "";
-  return `${count} ${count === 1 ? "exercise" : "exercises"} · ${sets} ${sets === 1 ? "set" : "sets"}${tail} · ~${workout.minutes} min`;
+  return `${count} ${count === 1 ? "exercise" : "exercises"} · ${sets} ${sets === 1 ? "set" : "sets"}${tail}${time}`;
 }
 
 /** Where a plan that wasn't built from answers came from, as its line says it (server `PlanSources`). */
@@ -784,6 +792,21 @@ export function weekSets(exercise: Pick<PlanExercise, "sets" | "grow">, lighter:
   return Math.min(Math.max(exercise.sets, numbers.priorities.peakMax), exercise.sets + grow * steps);
 }
 
+/** An EMOM's minutes when the plan has none for it. */
+const EMOM_MINUTES = 10;
+
+/**
+ * A workout's sets in a week of the block, exercise by exercise (`weekSets`). An EMOM has a round each minute, so its
+ * exercises get a set for each, whatever the plan's count or the week.
+ */
+export function workoutSets(exercises: readonly PlanExercise[], { lighter, week, stepWeeks = [] }: Pick<UpNext, "lighter" | "week" | "stepWeeks">): number[] {
+  let lead: PlanExercise | undefined;
+  return exercises.map((item) => {
+    if (!item.superset) lead = item;
+    return lead?.format === "emom" ? Math.max(1, lead.minutes ?? EMOM_MINUTES) : weekSets(item, lighter, week, stepWeeks);
+  });
+}
+
 /** "Week 2 of 6 · 3 reps in reserve", "Week 6 of 6 · lighter week". */
 export function weekLine(next: Pick<UpNext, "week" | "rir" | "lighter"> & Partial<Pick<UpNext, "early">> & { workout?: PlanWorkout }, blockWeeks: number): string {
   if (next.early) return `Week ${next.week} of ${blockWeeks} · lighter week, early`;
@@ -801,7 +824,7 @@ export function conditioning(workout: PlanWorkout): boolean {
 
 /** "EMOM 10 min", "AMRAP 8 min", "For time": a plan circuit's clock. */
 export function clockLabel(exercise: Pick<PlanExercise, "format" | "minutes">): string {
-  if (exercise.format === "emom") return `EMOM ${exercise.minutes ?? 10} min`;
+  if (exercise.format === "emom") return `EMOM ${exercise.minutes ?? EMOM_MINUTES} min`;
   if (exercise.format === "amrap") return `AMRAP ${exercise.minutes ?? 12} min`;
   return exercise.format === "for_time" ? "For time" : "";
 }
@@ -817,14 +840,8 @@ export function finisherOf(workout: Pick<PlanWorkout, "exercises">): { at: numbe
  * a step counts the sets it grew to.
  */
 export function nextLine(next: UpNext): string {
-  const steps = next.stepWeeks ?? [];
-  if (!next.lighter && next.workout.exercises.some((item) => (item.grow ?? 0) > 0) && steps.some((step) => next.week >= step)) {
-    return workoutLine({ ...next.workout, exercises: next.workout.exercises.map((item) => ({ ...item, sets: weekSets(item, false, next.week, steps) })) });
-  }
-  if (!next.lighter || !next.workout.exercises.length) return workoutLine(next.workout);
-  const count = next.workout.exercises.length;
-  const sets = next.workout.exercises.reduce((sum, exercise) => sum + weekSets(exercise, true), 0);
-  return `${count} ${count === 1 ? "exercise" : "exercises"} · ${sets} ${sets === 1 ? "set" : "sets"}`;
+  const sets = workoutSets(next.workout.exercises, next);
+  return workoutLine({ ...next.workout, exercises: next.workout.exercises.map((item, index) => ({ ...item, sets: sets[index] })) }, !next.lighter);
 }
 
 /** An exercise's target for this session. */
@@ -851,15 +868,16 @@ export interface DayExercise {
 }
 
 /**
- * The exercises of a plan's next workout in the order they're done, with this week's sets (half in a lighter week).
+ * The exercises of a plan's next workout in the order they're done, with this week's sets (`workoutSets`).
  * The warm-up's moves and the cool-down's stretches keep their sets, whatever the week.
  */
 export function dayExercises(next: UpNext): DayExercise[] {
   const { warmUp, coolDown, exercises } = next.workout;
   const mobility = (list: PlanExercise[] | null | undefined, part: "warmup" | "cooldown"): DayExercise[] =>
     (list ?? []).map((exercise) => ({ exercise, sets: exercise.sets, target: targetOf(exercise, next), part, joined: false }));
+  const sets = workoutSets(exercises, next);
   const main = exercises.map((exercise, index): DayExercise => ({
-    exercise, sets: weekSets(exercise, next.lighter, next.week, next.stepWeeks ?? []), target: targetOf(exercise, next), joined: index > 0 && !!exercise.superset,
+    exercise, sets: sets[index], target: targetOf(exercise, next), joined: index > 0 && !!exercise.superset,
   }));
   return [...mobility(warmUp, "warmup"), ...main, ...mobility(coolDown, "cooldown")];
 }
