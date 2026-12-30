@@ -18,6 +18,7 @@ import PastTimes from "./PastTimes.vue";
 import TimelineGhosts, { type GhostsDone } from "./TimelineGhosts.vue";
 import { clock, clockTime, exerciseGroups, pastLines, shortDay, timesLabel, undoneSets, workoutStatus, type WorkoutPart } from "../lib/workout";
 import { todayInZone } from "../lib/dates";
+import { keptToast } from "../lib/waitingWorkouts";
 import { loadExercises } from "../state/exercises";
 import { deviceTimeZone } from "../state/profile";
 import {
@@ -42,6 +43,7 @@ import {
   resumeWorkout,
   savePast,
   toggleSuperset,
+  waitingWorkout,
   workout,
 } from "../state/workout";
 import { canDescribe, DESCRIBE_WORKOUT_MAX, describeWorkoutPlaceholder } from "../lib/describeWorkout";
@@ -156,7 +158,6 @@ const swapping = ref<{ key: string; exerciseId: string } | null>(null);
 const confirming = ref<null | "undone" | "empty">(null);
 /** The time card, opened from the header's time chip. */
 const timesOpen = ref(false);
-const waiting = ref(false);
 
 const now = ref(Date.now());
 /** The clock the workout is drawn by: paused, it holds at the pause (the rest, the time, the timeline). */
@@ -343,9 +344,7 @@ async function finish(anyway = false) {
     return;
   }
   confirming.value = null;
-  const outcome = await finishWorkout();
-  if (outcome === "failed") toastError("Couldn't save the workout. Try again.");
-  waiting.value = outcome === "waiting";
+  if ((await finishWorkout()) === "failed") toastError("Couldn't save the workout. Try again.");
 }
 
 function discard() {
@@ -445,13 +444,13 @@ const doneDraft = computed(() => (showSummary.value ? workout.summary : reviewin
 const doneName = computed(() => doneDraft.value?.name ?? "Workout");
 // History's workout: its timeline under the summary scrolls in its own box, at most about half the screen.
 const timelineCap = Math.round(Math.min(480, (typeof window === "undefined" ? 800 : window.innerHeight) * 0.55));
-/** Edit: the saved workout's editor. Just finished, it opens as from the history, once it's been sent. */
+/** Edit: the saved workout's editor. Just finished, it opens as from the history. */
 async function editNow() {
   if (reviewing.value && past.value) {
     past.value.review = false;
     return;
   }
-  if (!(await editDone())) toastError(waiting.value ? "The workout isn't sent yet. Edit it once you're back online." : "Couldn't open the workout. Try again.");
+  if (!(await editDone())) toastError("Couldn't open the workout. Try again.");
 }
 /**
  * Repeat, on a workout opened from the history: starts it again now, its exercises and sets' kinds copied empty
@@ -493,11 +492,12 @@ function logAsPast() {
 }
 
 async function savePastNow() {
+  const id = past.value?.draft.id ?? "";
   const error = await savePast();
   pastError.value = error ?? "";
   if (error) return;
   closeSheet();
-  toast("Workout saved");
+  toast(waitingWorkout(id) ? keptToast(connection.offline) : "Workout saved");
 }
 
 async function deletePastNow() {
@@ -509,7 +509,7 @@ async function deletePastNow() {
   }
   closeSheet();
   if (wasNew) return;
-  toast(`Workout on ${shortDay(result.date)} deleted`, {
+  toast(`Workout on ${shortDay(result.draft.date)} deleted`, {
     label: "Undo",
     run: () => void restorePast(result).then((ok) => { if (!ok) toastError("Couldn't bring the workout back."); }),
   });
@@ -670,7 +670,7 @@ watch(() => showTools.value, (on) => { if (!on) carrying.value = false; });
       </div>
     </template>
 
-    <WorkoutDone v-if="doneDraft" :key="doneDraft.id" :draft="doneDraft" :live="showSummary" :waiting="showSummary && waiting" @log-food="logFood">
+    <WorkoutDone v-if="doneDraft" :key="doneDraft.id" :draft="doneDraft" :live="showSummary" @log-food="logFood">
       <!-- From History, the workout as it went, only to look at; Edit changes it. -->
       <section v-if="reviewing && past && past.draft.exercises.length" class="col" aria-labelledby="done-timeline" data-done-timeline>
         <h3 id="done-timeline" class="t-label c2 m0 sect">Timeline</h3>

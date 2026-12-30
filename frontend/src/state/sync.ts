@@ -7,7 +7,7 @@ import { catchUp, sendQueue } from "./log";
 import { hasSendable, useOutboxAccount } from "./outbox";
 import { profile, retryLoad } from "./profile";
 import { useSetPickerAccount } from "./setPicker";
-import { sendPendingWorkouts, useWorkoutAccount, workout } from "./workout";
+import { sendPendingWorkouts, sendWaitingNow, useWorkoutAccount } from "./workout";
 
 let started = false;
 
@@ -24,16 +24,16 @@ export function startSync(accountId: string): void {
   useSetPickerAccount(accountId);
   useFoodPickerAccount(accountId);
   // Workouts finished offline last time go now; offline, the first chance or reconnect sends them.
-  if (workout.pending.length) void sendPendingWorkouts();
+  void sendPendingWorkouts();
   if (started) return;
   started = true;
   whenBack(() => {
     // Opened offline with no profile kept: load it now that the server answers.
     void (profile.offline ? retryLoad() : Promise.resolve()).then(sendLists);
     void catchUp();
-    void sendPendingWorkouts();
+    void sendWaitingNow();
   });
   whenChance(() => {
-    void (hasSendable() ? sendQueue() : workout.pending.length ? sendPendingWorkouts() : ping());
+    void (hasSendable() ? sendQueue() : ping());
   });
 }

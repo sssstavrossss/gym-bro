@@ -604,6 +604,15 @@ A cut can be too big to build muscle on, however good the training and the prote
 - **Profile → Rate** says what the picked rate comes to before it's saved, held to the same rule with the burn's spread now. Its tag stays on a kept cut, as that's where the rate is picked.
 - **Recalculate** adds the share to the target's line, and says when the new target would be steep.
 
+## Workouts waiting to send (#569, agreed 2026-12-30)
+
+How it works is in the README, *Logging a workout*, "Waiting to send".
+
+- **A growing wait.** A workout the server fails on is tried again after 1, 5, 15 and 60 minutes, then every hour. Once was too few: with the app open all day it never went. Every 30 seconds was too many. Send now, a change or coming back online start the same wait again, so they never make it longer.
+- **A refused workout is kept.** It used to be dropped without a word, with the only copy of what you lifted. Now it stays, says why, and you fix it or delete it.
+- **No comparison with last time while it waits.** The server works that out, and it doesn't know the workout yet.
+- **Deleting offline takes only the phone's copy.** When an earlier try reached the server but its answer was lost, the workout shows in History once you're back, and is deleted there.
+
 ## Phases
 
 1. Tabs, data model, exercise library (browse, search, how-to).
