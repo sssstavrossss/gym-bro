@@ -111,7 +111,7 @@ var Rules = (function(exports) {
   function loadTargetOf(target, measure, mechanic, last, planned) {
     if (measure !== "weight_reps" || target?.seconds != null) return null;
     if (target?.repMin != null && target.repMax != null) {
-      return { repMin: target.repMin, repMax: target.repMax, rir: target.rir, easing: !!target.easing, ...target.lighter ? { lighter: true } : {} };
+      return { repMin: target.repMin, repMax: target.repMax, rir: target.rir, easing: !!target.easing, ...target.lighter ? { lighter: true, usualRir: target.usualRir } : {} };
     }
     const free = { rir: null, easing: false };
     const usual = defaultRange(mechanic);
@@ -183,7 +183,7 @@ var Rules = (function(exports) {
     const top = judgedSets(last);
     if (step == null || !top) return null;
     const kg = top.kg;
-    const assumed = target.lighter ? 1 : target.rir ?? 2;
+    const assumed = target.lighter ? target.usualRir ?? 1 : target.rir ?? 2;
     const aim = (row) => target.rir ?? row.rir ?? assumed;
     const at = (to, low) => top.sets.map((row) => clamp(repsAt(row, assumed, to, aim(row)), low, target.repMax));
     if (target.lighter) {
@@ -515,6 +515,7 @@ var Rules = (function(exports) {
       block,
       week,
       rir: lighter ? 4 : weekRir(week, blockWeeks, easing, lighterWeek),
+      usualRir: weekRir(lighterWeek && week === blockWeeks ? Math.max(1, week - 1) : week, blockWeeks, easing, lighterWeek),
       lighter,
       early,
       easing: !lighter && easing && week <= 2 && week < blockWeeks,
@@ -559,7 +560,7 @@ var Rules = (function(exports) {
       rir: next.rir + (eased ? NUMBERS.life.lighterRir : 0),
       restSeconds: exercise.restSeconds,
       easing: next.easing ?? false,
-      ...next.lighter || next.life?.lighter || eased ? { lighter: true } : {},
+      ...next.lighter || next.life?.lighter || next.race?.role === "back" || eased ? { lighter: true, usualRir: next.usualRir } : {},
       ...exercise.superset || exercise.format ? { circuit: true } : {}
     };
   }
@@ -1197,7 +1198,7 @@ var Rules = (function(exports) {
     say(keeps != null && `A busy week: ${keeps} ${keeps === 1 ? "day" : "days"} of this plan`, true);
     say(!!life2?.legs?.length && "Lighter legs, so it doesn't clash with another plan");
     if (race2?.role === "week") say(`Race week (${race2.title}): a lighter week`, true);
-    else if (race2?.role === "back") say(`First legs workout back after a race (${race2.title}): lighter`, true);
+    else if (race2?.role === "back") say(`First legs workout back after a race (${race2.title}): lighter, with the same weights`, true);
     else if (race2) say(`${race2.title}: ${race2.line}`, true);
     if (back) return why;
     const coming = days.filter((day) => !day.out);

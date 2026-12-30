@@ -216,13 +216,15 @@ describe("up next", () => {
     // Four a week; Go lighter at the 13th workout (week 4).
     const early = { ...plan, lighterPlaces: [12] };
     expect(upNext({ ...early, lastPosition: 10 })).toMatchObject({ position: 11, block: 1, week: 3, lighter: false, early: false });
-    expect(upNext({ ...early, lastPosition: 11 })).toMatchObject({ position: 12, block: 1, week: 4, lighter: true, early: true, rir: 4 });
+    expect(upNext({ ...early, lastPosition: 11 })).toMatchObject({ position: 12, block: 1, week: 4, lighter: true, early: true, rir: 4, usualRir: 2 });
     expect(upNext({ ...early, lastPosition: 15 })).toMatchObject({ position: 16, block: 2, week: 1, lighter: false, early: false, rir: 3 });
     // The new block's own lighter week comes 6 weeks on, and so does the block after.
     expect(upNext({ ...early, lastPosition: 35 })).toMatchObject({ block: 2, week: 6, lighter: true, early: false });
     expect(upNext({ ...early, lastPosition: 39 })).toMatchObject({ block: 3, week: 1 });
     // Easing in is for the first block's first weeks: not again after an early lighter week.
     expect(upNext({ ...early, easeIn: true, lastPosition: 15 })).toMatchObject({ block: 2, easing: false, rir: 3 });
+    // Before the block's own lighter week comes its hardest.
+    expect(upNext({ ...early, lastPosition: 35 })).toMatchObject({ rir: 4, usualRir: 1 });
     // With the lighter week off, Go lighter still gives one.
     expect(upNext({ ...early, lighterWeek: false, lastPosition: 11 })).toMatchObject({ lighter: true, early: true });
     expect(weekLine(upNext({ ...early, lastPosition: 11 })!, 6)).toBe("Week 4 of 6 · lighter week, early");
@@ -372,13 +374,13 @@ describe("up next", () => {
   });
 
   it("gives each exercise its target", () => {
-    const target = targetOf({ exerciseId: "a", sets: 3, repMin: 6, repMax: 10, seconds: null, restSeconds: 120 }, { rir: 2 });
+    const target = targetOf({ exerciseId: "a", sets: 3, repMin: 6, repMax: 10, seconds: null, restSeconds: 120 }, { rir: 2, usualRir: 2 });
     expect(target).toEqual({ repMin: 6, repMax: 10, seconds: null, metres: null, rir: 2, restSeconds: 120, easing: false });
     expect(targetLine(target)).toBe("6–10 reps · 2 in reserve");
     expect(targetLine({ ...target, repMin: null, repMax: null, seconds: 45 })).toBe("45 s hold");
     expect(targetLine({ ...target, repMin: null, repMax: null, metres: 1000 })).toBe("1 km");
     expect(targetLine({ ...target, repMin: 20, repMax: 20 })).toBe("20 reps · 2 in reserve");
-    expect(targetLine(targetOf({ exerciseId: "wall-ball", sets: 3, repMin: 20, repMax: 20, seconds: null, restSeconds: 0, superset: true }, { rir: 2 })))
+    expect(targetLine(targetOf({ exerciseId: "wall-ball", sets: 3, repMin: 20, repMax: 20, seconds: null, restSeconds: 0, superset: true }, { rir: 2, usualRir: 2 })))
       .toBe("20 reps");
   });
 });

@@ -550,6 +550,8 @@ export interface PlanTarget {
   easing?: boolean;
   /** Lighter today, whatever made it so: load suggestions keep the weight and take fewer reps. */
   lighter?: boolean;
+  /** With `lighter`: the reps in reserve before it was (`UpNext.usualRir`). Missing on drafts from before it was added. */
+  usualRir?: number;
 }
 
 /** The plan's next workout and where it sits in the block. */
@@ -567,6 +569,8 @@ export interface UpNext {
   week: number;
   /** The reps to leave in reserve on working sets. */
   rir: number;
+  /** The same before anything made it lighter: this week's own, or in the block's lighter week the week before's. */
+  usualRir: number;
   /** The block's last week: half the sets, further from failure. */
   lighter: boolean;
   /** A lighter week taken early (Go lighter): a new block starts after it. */
@@ -746,6 +750,7 @@ export function upNext(
     block,
     week,
     rir: lighter ? 4 : weekRir(week, blockWeeks, easing, lighterWeek),
+    usualRir: weekRir(lighterWeek && week === blockWeeks ? Math.max(1, week - 1) : week, blockWeeks, easing, lighterWeek),
     lighter,
     early,
     easing: !lighter && easing && week <= 2 && week < blockWeeks,
@@ -845,14 +850,14 @@ export function nextLine(next: UpNext): string {
 }
 
 /** An exercise's target for this session. */
-export function targetOf(exercise: PlanExercise, next: Pick<UpNext, "rir"> & Partial<Pick<UpNext, "easing" | "lighter" | "life">>): PlanTarget {
+export function targetOf(exercise: PlanExercise, next: Pick<UpNext, "rir" | "usualRir"> & Partial<Pick<UpNext, "easing" | "lighter" | "life" | "race">>): PlanTarget {
   // Lighter legs (Fix on a clash with another plan) are lighter the same way.
   const eased = !!next.life?.eased?.includes(exercise.exerciseId) || !!next.life?.legs?.includes(exercise.exerciseId);
   return {
     repMin: exercise.repMin, repMax: exercise.repMax, seconds: exercise.seconds, metres: exercise.metres ?? null,
     // Back in after a Sore or hurt, the exercises it swapped are lighter, as Not 100% is.
     rir: next.rir + (eased ? NUMBERS.life.lighterRir : 0), restSeconds: exercise.restSeconds, easing: next.easing ?? false,
-    ...(next.lighter || next.life?.lighter || eased ? { lighter: true } : {}),
+    ...(next.lighter || next.life?.lighter || next.race?.role === "back" || eased ? { lighter: true, usualRir: next.usualRir } : {}),
     ...(exercise.superset || exercise.format ? { circuit: true } : {}),
   };
 }
