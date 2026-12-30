@@ -1,10 +1,15 @@
 <script setup lang="ts">
 import { signIn } from "../auth/session";
 import { boot } from "../state/boot";
-import { keptLink } from "../state/share";
+import { keptLink, type KeptLink } from "../state/keptLink";
 
-// Opened from a link (docs/training.md → Sharing a plan): it waits for the sign-in, and setup for someone new.
+// Opened from a link (state/keptLink.ts): it waits for the sign-in, and setup for someone new.
 const link = keptLink();
+
+function waiting(link: KeptLink): string {
+  if (link.kind === "connect") return `Sign in to connect ${link.app}.`;
+  return link.kind === "share" ? "Sign in to see the plan shared with you." : "Sign in to see the plan.";
+}
 
 function onSignIn() {
   if (boot.config) void signIn(boot.config);
@@ -18,8 +23,8 @@ function onSignIn() {
         <h1 class="t-title">Gym Bro</h1>
       </header>
       <div v-if="link" class="linkwords">
-        <p class="t-body c2" data-signin-link>{{ link.kind === "share" ? "Sign in to see the plan shared with you." : "Sign in to see the plan." }}</p>
-        <p class="t-capn c3">New here? You'll set up first, then it opens.</p>
+        <p class="t-body c2" data-signin-link>{{ waiting(link) }}</p>
+        <p class="t-capn c3">New here? You'll set up first, then it {{ link.kind === "connect" ? "asks" : "opens" }}.</p>
       </div>
       <p v-else class="t-body c2">Sign in to set up your profile and targets.</p>
       <p v-if="boot.configError" class="alert" role="alert">{{ boot.configError }}</p>

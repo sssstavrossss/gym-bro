@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
-import { useRouter } from "vue-router";
 import Icon from "../components/Icon.vue";
 import NumberField from "../components/NumberField.vue";
 import Segmented from "../components/Segmented.vue";
@@ -9,7 +8,6 @@ import { weightDial } from "../lib/dial";
 import { rateText, type HeightUnit, type WeightUnit } from "../lib/units";
 import { profile, saveSetup, setUnits } from "../state/profile";
 
-const router = useRouter();
 const actOpen = ref(false);
 const year = new Date().getFullYear();
 const age = computed(() => {
@@ -33,10 +31,6 @@ function setRate(rate: number) {
 function setWeightUnit(value: string) { void setUnits(value as WeightUnit, profile.form.heightUnit); }
 function setHeightUnit(value: string) { void setUnits(profile.form.weightUnit, value as HeightUnit); }
 const weightWord = computed(() => (profile.form.weightUnit === "lb" ? "pounds" : "kilograms"));
-
-async function onContinue() {
-  if (await saveSetup()) await router.push("/profile");
-}
 </script>
 
 <template>
@@ -125,7 +119,7 @@ async function onContinue() {
     </section>
 
     <p v-if="profile.error" class="alert" role="alert">{{ profile.error }}</p>
-    <button type="button" class="btn primary block t-bodys" :disabled="profile.saving" @click="onContinue">
+    <button type="button" class="btn primary block t-bodys" :disabled="profile.saving" @click="saveSetup()">
       {{ profile.saving ? "Saving…" : "Save and see targets" }}
     </button>
   </main>

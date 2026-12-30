@@ -21,7 +21,7 @@ export type LifeView = "away" | "sick" | "sore" | "busy" | "race";
 /** Add food tabs. Describe shows only when the server can describe meals. */
 export type FoodTab = "search" | "describe" | "quick";
 
-export type SettingsView = "main" | "home" | "country" | "reset";
+export type SettingsView = "main" | "home" | "country" | "ai" | "reset";
 
 export const ui = reactive({
   sheet: null as SheetName | null,
@@ -167,7 +167,7 @@ export const ui = reactive({
   importOver: false,
   /** Life happens' Race opened over an import's check page (Add the race to Life happens): closing it goes back there. */
   lifeOver: false,
-  /** The page Settings opens on: its list, Home sections (from Home when every card is off), or the food country (from its toast). */
+  /** The page Settings opens on: its list, Home sections (from Home when every card is off), the food country (from its toast), or Connected AIs (from the Allow page). */
   settingsView: "main" as SettingsView,
 });
 

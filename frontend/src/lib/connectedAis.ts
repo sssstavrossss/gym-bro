@@ -8,6 +8,8 @@ export type AiRight = "food" | "training" | "notes";
 export interface AiConnection {
   id: string;
   name: string;
+  /** Connected by signing in, so it renews itself while it's used. False for a key. */
+  signedIn: boolean;
   rights: AiRight[];
   createdAt: string;
   expiresAt: string;
@@ -96,9 +98,9 @@ export function rightsSaver(server: {
   return { tap, recheck, settled: () => queue };
 }
 
-/** Under a connection's name: "Sees food, weight, training · changes nothing", or that its key has ended. */
-export function connectionLine(connection: Pick<AiConnection, "rights" | "expiresAt">, now: Date): string {
-  if (hasEnded(connection, now)) return "Its key has ended";
+/** Under a connection's name: "Sees food, weight, training · changes nothing", or that it has ended. */
+export function connectionLine(connection: Pick<AiConnection, "signedIn" | "rights" | "expiresAt">, now: Date): string {
+  if (hasEnded(connection, now)) return connection.signedIn ? "Ended after 90 days without use" : "Its key has ended";
   const seen = RIGHTS.filter((right) => connection.rights.includes(right.key)).map((right) => right.short);
   return `Sees ${seen.join(", ") || "nothing"} · changes nothing`;
 }
@@ -107,10 +109,24 @@ export function hasEnded(connection: Pick<AiConnection, "expiresAt">, now: Date)
   return new Date(connection.expiresAt) <= now;
 }
 
-/** "This key ends on 29 Mar." */
-export function endsLine(connection: Pick<AiConnection, "expiresAt">, now: Date, timeZone: string): string {
-  const day = dayMonth(todayInZone(timeZone, new Date(connection.expiresAt)));
-  return hasEnded(connection, now) ? `This key ended on ${day}. Make a new one.` : `This key ends on ${day}.`;
+/** "This key ends on 29 Mar.", or "Connected 29 Dec. Ends after 90 days without use." for one that signed in. */
+export function endsLine(connection: Pick<AiConnection, "signedIn" | "createdAt" | "expiresAt">, now: Date, timeZone: string): string {
+  const day = (at: string) => dayMonth(todayInZone(timeZone, new Date(at)));
+  const ended = hasEnded(connection, now);
+  if (connection.signedIn) {
+    return `Connected ${day(connection.createdAt)}. ${ended ? `Ended on ${day(connection.expiresAt)}. Connect it again.` : "Ends after 90 days without use."}`;
+  }
+  return ended ? `This key ended on ${day(connection.expiresAt)}. Make a new one.` : `This key ends on ${day(connection.expiresAt)}.`;
+}
+
+/** What Disconnect does, said before it does it. */
+export function disconnectWords(connection: Pick<AiConnection, "signedIn">): string {
+  return `It stops seeing Gym Bro now, and this list of what it did goes. To connect it again you ${connection.signedIn ? "allow it again" : "make a new key"}.`;
+}
+
+/** The list as the server has it now. A row that was there already stays the same object: its switches may be saving. */
+export function freshRows<Row extends { id: string }>(shown: readonly Row[], fresh: readonly Row[]): Row[] {
+  return fresh.map((row) => shown.find((old) => old.id === row.id) ?? row);
 }
 
 /**

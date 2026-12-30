@@ -83,12 +83,13 @@ export async function currentAccount(config: PublicConfig): Promise<AccountInfo 
   return null;
 }
 
-export async function signIn(config: PublicConfig): Promise<void> {
+/** `select_account` asks which account, for someone already signed in who wants another one. */
+export async function signIn(config: PublicConfig, prompt?: "select_account"): Promise<void> {
   clearExplicitLogout(localStorage);
   clearSilentSignInBlock(sessionStorage);
   const redirectUri = window.location.origin;
   const { app } = await clientFor(config, redirectUri);
-  await app.loginRedirect({ scopes: msalSettings(config, redirectUri).scopes });
+  await app.loginRedirect({ scopes: msalSettings(config, redirectUri).scopes, prompt });
 }
 
 export async function signOut(config: PublicConfig): Promise<void> {
