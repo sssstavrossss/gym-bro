@@ -79,6 +79,51 @@ public sealed class ConnectedAiTests(ApiFactory factory)
     }
 
     [Fact]
+    public async Task Trying_keys_gets_slowed_down_for_that_address_but_not_for_a_key_that_works()
+    {
+        using var person = await SignIn("ai-guess");
+        var (_, key) = await Connect(person);
+        var (_, unused) = await Connect(person);
+        const string address = "2001:db8:1:2::3";
+        Assert.Equal(HttpStatusCode.OK, await Knock(WithKey(key, address)));
+        for (var tried = 1; tried < AiLimits.NewKeysPerMinute; tried++)
+        {
+            Assert.Equal(HttpStatusCode.Unauthorized, await Knock(WithKey(AiKeys.New(), address)));
+        }
+
+        var slowed = await Send(WithKey(AiKeys.New(), address));
+        Assert.Equal(HttpStatusCode.TooManyRequests, slowed.StatusCode);
+        Assert.InRange(slowed.Headers.RetryAfter!.Delta!.Value.TotalSeconds, 1, 60);
+        Assert.Equal("Too many wrong keys. Try again in a minute.", (await slowed.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("error").GetString());
+
+        // A right guess is refused as well, so nobody can tell it from a wrong one.
+        Assert.Equal(HttpStatusCode.TooManyRequests, await Knock(WithKey(unused, address)));
+        Assert.Equal(HttpStatusCode.OK, await Knock(WithKey(unused)));
+
+        // The same network has more addresses than anyone could count. Another network is someone else.
+        Assert.Equal(HttpStatusCode.TooManyRequests, await Knock(WithKey(AiKeys.New(), "2001:db8:1:2:ffff::9")));
+        Assert.Equal(HttpStatusCode.Unauthorized, await Knock(WithKey(AiKeys.New(), "2001:db8:1:3::3")));
+        Assert.Equal(HttpStatusCode.OK, await Knock(WithKey(key, address)));
+    }
+
+    [Fact]
+    public async Task An_AI_that_goes_on_with_an_ended_key_gets_slowed_down_too()
+    {
+        using var person = await SignIn("ai-ended-again");
+        var (id, key) = await Connect(person);
+        using var ai = WithKey(key, "203.0.113.7");
+        Assert.Equal(HttpStatusCode.OK, await Knock(ai));
+        await person.DeleteAsync($"/api/ai/connections/{id}");
+
+        for (var tried = 0; tried < AiLimits.NewKeysPerMinute; tried++)
+        {
+            Assert.Equal(HttpStatusCode.Unauthorized, await Knock(ai));
+        }
+
+        Assert.Equal(HttpStatusCode.TooManyRequests, await Knock(ai));
+    }
+
+    [Fact]
     public async Task A_person_has_five_connections_at_most_each_with_its_own_name()
     {
         using var person = await SignIn("ai-five");
@@ -394,15 +439,18 @@ public sealed class ConnectedAiTests(ApiFactory factory)
 
     private static IEnumerable<string?> Rights(List<JsonElement> rows) => rows.Single().GetProperty("rights").EnumerateArray().Select(right => right.GetString());
 
-    private HttpClient WithKey(string key)
+    private HttpClient WithKey(string key, string? address = null)
     {
         var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Add("X-Forwarded-For", address ?? ApiFactory.NewAddress());
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", key);
         return client;
     }
 
+    private static async Task<HttpStatusCode> Knock(HttpClient client) => (await Send(client)).StatusCode;
+
     /// <summary>How the AI's address answers a first message.</summary>
-    private static async Task<HttpStatusCode> Knock(HttpClient client)
+    private static async Task<HttpResponseMessage> Send(HttpClient client)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, AiServer.Path)
         {
@@ -410,7 +458,7 @@ public sealed class ConnectedAiTests(ApiFactory factory)
         };
         request.Headers.Accept.ParseAdd("application/json");
         request.Headers.Accept.ParseAdd("text/event-stream");
-        return (await client.SendAsync(request)).StatusCode;
+        return await client.SendAsync(request);
     }
 
     private async Task<McpClient> Open(string key) => await McpClient.CreateAsync(new HttpClientTransport(

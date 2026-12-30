@@ -689,7 +689,7 @@ public sealed class AiSignInTests(ApiFactory factory)
     private HttpClient Door(string? token = null)
     {
         var client = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri(ApiFactory.AiUrl) });
-        client.DefaultRequestHeaders.Add("X-Forwarded-For", new IPAddress(RandomNumberGenerator.GetBytes(16)).ToString());
+        client.DefaultRequestHeaders.Add("X-Forwarded-For", ApiFactory.NewAddress());
         client.DefaultRequestHeaders.Authorization = token is null ? null : new AuthenticationHeaderValue("Bearer", token);
         return client;
     }

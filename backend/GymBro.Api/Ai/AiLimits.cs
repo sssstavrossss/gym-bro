@@ -27,6 +27,12 @@ public static class AiLimits
     /// <summary>How many times a minute one address may ask for tokens.</summary>
     public const int TokensPerMinute = 60;
 
+    /// <summary>
+    /// How many keys that haven't just worked one address may try a minute. As many as it may get new tokens, since each
+    /// of those is a new key once.
+    /// </summary>
+    public const int NewKeysPerMinute = TokensPerMinute;
+
     /// <summary>How many AIs a person can have at once, ended keys included.</summary>
     public const int Connections = 5;
 

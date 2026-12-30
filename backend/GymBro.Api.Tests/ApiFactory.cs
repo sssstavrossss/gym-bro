@@ -1,3 +1,5 @@
+using System.Net;
+using System.Security.Cryptography;
 using GymBro.Api.Foods;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Builder;
@@ -26,6 +28,9 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     private int _disposed;
 
     public ManualTimeProvider Clock { get; } = new();
+
+    /// <summary>An address on the internet for one caller, so it can't use up another's tries.</summary>
+    public static string NewAddress() => new IPAddress(RandomNumberGenerator.GetBytes(16)).ToString();
 
     public StubOpenFoodFacts Off { get; } = new();
 
