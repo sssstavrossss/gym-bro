@@ -6,6 +6,7 @@
     "dev": "vite",
     "build": "vue-tsc --noEmit && vite build",
     "typecheck": "vue-tsc --noEmit",
+    "rules": "node scripts/rules.mjs",
     "test": "vitest run",
     "e2e": "playwright test",
     "preview": "vite preview"

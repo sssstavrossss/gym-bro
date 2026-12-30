@@ -807,7 +807,7 @@ export function clockLabel(exercise: Pick<PlanExercise, "format" | "minutes">): 
 }
 
 /** A finisher: the EMOM or AMRAP block at the end of a kettlebell plan's workout (README → Kettlebell plans). */
-export function finisherOf(workout: PlanWorkout): { at: number; label: string } | null {
+export function finisherOf(workout: Pick<PlanWorkout, "exercises">): { at: number; label: string } | null {
   const at = workout.exercises.findIndex((item) => item.format === "emom" || item.format === "amrap");
   return at > 0 ? { at, label: clockLabel(workout.exercises[at]) } : null;
 }
