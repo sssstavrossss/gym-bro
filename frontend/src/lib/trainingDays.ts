@@ -3,6 +3,7 @@
 import { distanceText } from "./cardio";
 import { addDays, parse } from "./dates";
 import { setsLabel } from "./format";
+import { waitingLine, type SendTry } from "./waitingWorkouts";
 
 export type WorkoutKind = "strength" | "cardio" | "hybrid" | "mobility" | "sport";
 export type TrainState = "done" | "skipped" | "planned";
@@ -49,6 +50,8 @@ export interface WaitingWorkout {
   name: string | null;
   skipped?: boolean;
   plan?: { workoutId: string } | null;
+  /** How the last try to send it went. */
+  tried?: SendTry;
 }
 export interface ComingWorkout {
   date: string;
@@ -107,7 +110,7 @@ export function trainingByDay(
   for (const draft of waiting) {
     if (ids.has(draft.id)) continue;
     const kind = kindOf(draft.plan ? kinds?.[draft.plan.workoutId] : null);
-    add(draft.date, { state: draft.skipped ? "skipped" : "done", kind, name: draft.name ?? "Workout", line: draft.skipped ? "Skipped" : "Waiting to send" }, draft.plan?.workoutId);
+    add(draft.date, { state: draft.skipped ? "skipped" : "done", kind, name: draft.name ?? "Workout", line: draft.skipped ? "Skipped" : waitingLine(draft.tried) }, draft.plan?.workoutId);
   }
   const had = (date: string) => days[date]?.some((item) => item.state !== "planned") ?? false;
   for (const day of coming) {

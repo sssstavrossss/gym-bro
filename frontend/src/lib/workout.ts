@@ -85,6 +85,8 @@ export interface DraftWorkout {
   pausedAt?: string | null;
   /** The pauses before, in seconds: left out of the clock. Kept on this device only (the saved length counts them). */
   pausedSeconds?: number;
+  /** Of one waiting to send: the account has it as it was before this change, and whether that counts for its plan. Kept on this device only. */
+  onAccount?: { counted: boolean };
 }
 
 /** A set as the API sends it back (`GET /api/workouts/previous`). */

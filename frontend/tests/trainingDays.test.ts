@@ -46,7 +46,7 @@ describe("trainingByDay with several plans", () => {
     expect(days["2026-12-12"].map((item) => [item.name, item.state])).toEqual([["Upper A", "done"], ["Stations A", "planned"]]);
     // Waiting to send counts the same.
     const waiting = trainingByDay([], [{ id: "d1", date: "2026-12-12", name: "Stations A", plan: { workoutId: "sa" } }], coming, kinds, owners);
-    expect(waiting["2026-12-12"].map((item) => [item.kind, item.state])).toEqual([["hybrid", "done"], ["strength", "planned"]]);
+    expect(waiting["2026-12-12"].map((item) => [item.kind, item.state, item.line])).toEqual([["hybrid", "done", "Waiting to send"], ["strength", "planned", "Planned · about 55 min"]]);
   });
 
   it("a workout from no plan takes the place of one planned day, the first plan's first", () => {
