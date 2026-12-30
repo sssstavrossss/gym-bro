@@ -3,6 +3,7 @@ import { computed, onMounted, ref } from "vue";
 import Bar from "./Bar.vue";
 import Icon from "./Icon.vue";
 import PlanOffer from "./PlanOffer.vue";
+import WaitingNote from "./WaitingNote.vue";
 import WorkoutFeel from "./WorkoutFeel.vue";
 import { getMuscles, getTrainingWeeks, type MusclesResponse, type TrainingWeeksResponse } from "../api";
 import { todayInZone } from "../lib/dates";
@@ -21,17 +22,19 @@ import { log, totalsOf, viewed } from "../state/log";
 import { plan } from "../state/plan";
 import { planNext, planSkip, weekOf } from "../state/sideBySide";
 import { deviceTimeZone, shownTargets } from "../state/profile";
-import { doneNext, exerciseItem, workout, workoutHistory } from "../state/workout";
+import { doneNext, exerciseItem, waitingWorkout, workout, workoutHistory } from "../state/workout";
 import { openBlockReview, openExercise } from "../ui";
 
 // Workout done (README → Logging a workout → Workout done): the tiles against the last time of the same plan day,
 // the record the workout set, each exercise against its own last time, and, just finished, the week and the day's
 // protein. The same view opens for a saved workout from the history (`live` false), without the week and food, and
 // with the workout's timeline under it (the default slot, filled by WorkoutSheet).
-const props = defineProps<{ draft: DraftWorkout; live: boolean; waiting?: boolean }>();
+const props = defineProps<{ draft: DraftWorkout; live: boolean }>();
 const emit = defineEmits<{ logFood: [] }>();
 
 const today = todayInZone(deviceTimeZone());
+/** Opened while it waited to send. Its note stays once it has gone, and says so, so nothing moves. */
+const waited = !!waitingWorkout(props.draft.id);
 
 // ---- The tiles, against the same plan day last time ----
 const planWorkoutId = computed(() => props.draft.plan?.workoutId ?? workoutHistory.rows.find((row) => row.id === props.draft.id)?.planWorkoutId ?? null);
@@ -70,7 +73,7 @@ const card = computed(() => recordCard(rows.value));
 const weeks = ref<TrainingWeeksResponse | null>(null);
 const muscles = ref<MusclesResponse | null>(null);
 const weekFailed = ref(false);
-const showWeek = computed(() => props.live && !props.waiting);
+const showWeek = computed(() => props.live && !waited);
 onMounted(async () => {
   if (!showWeek.value) return;
   const [got, sets] = await Promise.allSettled([getTrainingWeeks("7d"), getMuscles()]);
@@ -148,7 +151,7 @@ const food = computed(() => {
       <span v-if="against" class="t-capn c2" data-against>{{ against }}</span>
     </div>
     <p v-for="item in scores" :key="item.key" class="t-label m0" data-summary-score>{{ item.line }}</p>
-    <p v-if="waiting" class="t-label c2 m0" role="status">Saved on this phone. It goes to your account when you're back online.</p>
+    <WaitingNote v-if="waited" :id="draft.id" />
 
     <!-- The block's last workout: its review, under the tiles. -->
     <button v-if="blockDone" type="button" class="col reccard" :data-done-review="blockDone.block" @click="openBlockReview(blockDone.planId, blockDone.block, 'done')">

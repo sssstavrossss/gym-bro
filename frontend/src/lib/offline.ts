@@ -88,7 +88,11 @@ export function sentToast(result: SentCounts): string {
 
 /** The note on a refused add: "Couldn't send: food not found. Save keeps it as a quick add." */
 export function failedNote(reason: string | undefined): string {
+  return `${couldntSend(reason)} Save keeps it as a quick add.`;
+}
+
+/** Why the server refused something, from its own sentence: "Couldn't send: a set has too many reps." */
+export function couldntSend(reason: string | undefined): string {
   const why = (reason ?? "").trim().replace(/\.$/, "");
-  const lead = why ? `Couldn't send: ${why.charAt(0).toLowerCase()}${why.slice(1)}.` : "Couldn't send.";
-  return `${lead} Save keeps it as a quick add.`;
+  return why ? `Couldn't send: ${why.charAt(0).toLowerCase()}${why.slice(1)}.` : "Couldn't send.";
 }

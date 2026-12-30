@@ -22,6 +22,7 @@ import { DONE_ALREADY, lastWorkout, repeatName, startText, trainCards, weekDiscs
 import { NUMBERS } from "../lib/trainingNumbers";
 import { ownIds } from "../lib/turns";
 import { historyLine, shortDay, workoutStatus, workoutTotals } from "../lib/workout";
+import { waitingLines } from "../lib/waitingWorkouts";
 import { asksLink, historyRowLine } from "../lib/workoutLog";
 import { connection } from "../state/connection";
 import { describe, loadDescribe } from "../state/describe";
@@ -32,7 +33,7 @@ import { planNext, planSkip, races, sidePlans, weekOf } from "../state/sideBySid
 import { training } from "../state/training";
 import { deviceTimeZone } from "../state/profile";
 import { trainingDays } from "../state/trainingDays";
-import { loadHistory, newPast, openPast, quickStart, readyQuickAdd, repeatWorkout, workout, workoutHistory } from "../state/workout";
+import { loadHistory, newPast, openPast, quickStart, readyQuickAdd, repeatWorkout, waitingWorkout, workout, workoutHistory } from "../state/workout";
 import { openExercises, openFix, openImport, openLife, openPastPlans, openPlanAdd, openPlans, openPlanUpdate, openPlanView, openTraining, openWorkout, toastError } from "../ui";
 
 // Training (docs/training.md): start or resume a workout, the plan and the history. The exercise library is its own
@@ -226,13 +227,20 @@ const nameOf = (id: string) => exercises.items.find((item) => item.id === id)?.n
 const waitingRows = computed(() => workout.pending.map((draft) => ({
   id: draft.id,
   date: draft.date,
-  line: historyLine({ exercises: draft.exercises.map((exercise) => exercise.exerciseId), ...totalsOf(draft) }, nameOf),
+  refused: workout.tries[draft.id]?.kind === "refused",
+  line: waitingLine(draft),
 })));
+function waitingLine(draft: (typeof workout.pending)[number]) {
+  const totals = totalsOf(draft);
+  return historyRowLine({ ...draft, sets: totals.sets }, historyLine({ exercises: draft.exercises.map((exercise) => exercise.exerciseId), ...totals }, nameOf));
+}
 function totalsOf(draft: (typeof workout.pending)[number]) {
   const totals = workoutTotals(draft);
   return { sets: totals.sets, volumeKg: totals.volumeKg, metres: totals.metres };
 }
-const rows = computed(() => workoutHistory.rows);
+const waitingSays = computed(() => waitingLines(workout.pending.map((draft) => workout.tries[draft.id]), connection.offline));
+/** One saved before, with a change waiting to send, is among the waiting ones. */
+const rows = computed(() => workoutHistory.rows.filter((row) => !waitingWorkout(row.id)));
 /** How it felt joins the line; a workout off the plans that a plan could count, not answered yet, says Link?. */
 const rowLine = (row: (typeof workoutHistory.rows)[number]) => historyRowLine(row, historyLine(row, nameOf));
 /** A race's session (docs/training.md → Race day): saved with the race's id, it has a flag and the race's line. */
@@ -396,16 +404,16 @@ function logPast() {
         <h2 id="history-title" class="section-title c2 grow">History</h2>
         <button type="button" class="btn sm secondary t-label" @click="logPast"><Icon name="plus" :size="14" /> Log past</button>
       </div>
-      <p v-if="workout.pending.length" class="t-capn c2 m0" role="status">
-        {{ workout.pending.length === 1 ? "1 workout is" : `${workout.pending.length} workouts are` }} waiting to send.<br />
-        {{ workout.pending.length === 1 ? "It goes" : "They go" }} {{ connection.offline ? "when you're back online" : "when the app restarts" }}.
-      </p>
+      <p v-if="workout.pending.length" class="t-capn c2 m0 tnum" role="status" data-waiting-status>{{ waitingSays[0] }}<br />{{ waitingSays[1] }}</p>
       <CappedList v-if="waitingRows.length || rows.length" tag="ul" :max-rows="5" :watch-key="waitingRows.length + rows.length" class="list" data-history-list>
-        <li v-for="row in waitingRows" :key="row.id" class="row hrow waiting">
-          <span class="col grow text">
-            <span class="t-body">{{ shortDay(row.date) }} <span class="t-label c2">· waiting</span></span>
-            <span class="t-label c2 line">{{ row.line }}</span>
-          </span>
+        <li v-for="row in waitingRows" :key="row.id">
+          <button type="button" class="row hrow" :data-waiting-row="row.id" @click="openRow(row.id)">
+            <span class="col grow text">
+              <span class="t-body">{{ shortDay(row.date) }} <span class="t-label c2">· <span v-if="row.refused" class="qmark"><Icon name="alert" :size="13" />couldn't send</span><template v-else>waiting</template></span></span>
+              <span class="t-label c2 line">{{ row.line }}</span>
+            </span>
+            <Icon name="right" :size="16" class="c3" />
+          </button>
         </li>
         <li v-for="row in rows" :key="row.id">
           <button type="button" class="row hrow" :data-workout-row="row.id" :data-race-row="raceOf(row) ? true : undefined" @click="openRow(row.id)">
@@ -502,7 +510,8 @@ function logPast() {
   width: 100%; min-height: 56px; gap: var(--space-m); padding: var(--space-s) 0; flex-wrap: nowrap;
   background: none; border: 0; border-bottom: 1px solid var(--color-border); color: inherit; text-align: left;
 }
-.list > li:last-child > .hrow, .list > li.hrow:last-child { border-bottom: 0; }
+.list > li:last-child > .hrow { border-bottom: 0; }
+.qmark { display: inline-flex; align-items: center; gap: 3px; vertical-align: -2px; white-space: nowrap; }
 .text { gap: var(--space-2xs); min-width: 0; }
 .line { overflow-wrap: anywhere; }
 .note { padding-block: var(--space-m); gap: var(--space-s); }
