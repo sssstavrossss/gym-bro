@@ -137,6 +137,8 @@ describe("Race day: the next workout", () => {
     const hard = raceNext(next(intervals), cardio, "2027-03-02", windows, "easy", null);
     expect(hard.race?.line).toBe("4 × 3 min, was 6 · taper, same pace");
     expect(hard.workout.exercises[0]).toMatchObject({ sets: 4, seconds: 180 });
+    const repeat = (seconds: number) => raceNext(next({ ...intervals, exercises: [{ ...intervals.exercises[0], seconds }] }), cardio, "2027-03-02", windows, "easy", null).race?.line?.split(",")[0];
+    expect([30, 90, 20, 75].map(repeat)).toEqual(["4 × ½ min", "4 × 1½ min", "4 × 20 s", "4 × 75 s"]);
   });
 
   it("makes the day before 15 minutes easy, and the easy days about half", () => {

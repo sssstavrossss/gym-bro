@@ -823,9 +823,10 @@ var Rules = (function(exports) {
       })
     };
   }
+  const repeatLength = (minutes) => Number.isInteger(minutes * 2) ? `${frac(minutes)} min` : `${Math.round(minutes * 60)} s`;
   function taperLine(was, now) {
     if (was.reps && now.reps) {
-      const each = now.on != null ? `${now.reps} × ${frac(now.on)} min` : `${now.reps} repeats`;
+      const each = now.on != null ? `${now.reps} × ${repeatLength(now.on)}` : `${now.reps} repeats`;
       return `${each}, was ${was.reps} · taper, same pace`;
     }
     if (was.km && now.km) return `${now.km} km, was ${was.km} · taper`;
