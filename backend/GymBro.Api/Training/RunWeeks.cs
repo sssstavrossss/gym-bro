@@ -64,9 +64,11 @@ public sealed record RunWeekDone(int Week, DateOnly On, int Sessions, int Hard, 
 /// Where a plan with weeks is: <paramref name="Week"/> of <paramref name="Of"/>, sessions <paramref name="Done"/> of
 /// <paramref name="Per"/> in it, <paramref name="Again"/> when it's a repeat (or the last week once they're all done),
 /// <paramref name="Hard"/> the week just done when a session of it felt Hard (Repeat it is offered), the day the last
-/// week was first done, whether Keep it up was picked since, and the library plan to go on to.
+/// week was first done, whether Keep it up was picked since, the library plan to go on to, and the workouts
+/// <paramref name="Counted"/> (the app adds the ones done on the phone that aren't among them).
 /// </summary>
-public sealed record RunWeeksView(int Week, int Of, int Done, int Per, bool Again, int? Hard, DateOnly? Finished, bool Kept, string? Next);
+public sealed record RunWeeksView(
+    int Week, int Of, int Done, int Per, bool Again, int? Hard, DateOnly? Finished, bool Kept, string? Next, IReadOnlyList<Guid> Counted);
 
 /// <summary>The plan events a plan with weeks keeps (<see cref="TrainingPlanEvent"/>).</summary>
 public static class RunWeekEvents
@@ -226,7 +228,7 @@ public static class RunWeeks
             Complete(day);
         }
 
-        return (new RunWeeksView(week, of, done, per, again, done == 0 ? offer : null, finished, false, null), log);
+        return (new RunWeeksView(week, of, done, per, again, done == 0 ? offer : null, finished, false, null, []), log);
     }
 
     /// <summary>
@@ -250,7 +252,7 @@ public static class RunWeeks
         var days = versions.ToDictionary(row => row.Number, row => PlanRecord.Parse(row.Content)?.Weekdays.Count ?? per);
         var rows = await db.WorkoutSessions.AsNoTracking()
             .Where(row => row.UserId == plan.UserId && row.PlanId == plan.Id && row.SequencePosition != null)
-            .Select(row => new { Position = row.SequencePosition!.Value, row.LocalDate, row.Status, row.Effort, row.PlanVersion })
+            .Select(row => new { row.Id, Position = row.SequencePosition!.Value, row.LocalDate, row.Status, row.Effort, row.PlanVersion })
             .ToListAsync(cancellationToken);
         var sessions = rows.Select(row => new RunSession(
             row.Position, row.LocalDate, row.Status == WorkoutStatuses.Done, row.Effort,
@@ -266,7 +268,8 @@ public static class RunWeeks
         var (state, log) = Walk(of, per, sessions, agains, TrainingNumbers.Current.RunWeeks.HardEffort);
         var kept = state.Finished is { } finished && events.Any(row => row.Kind == RunWeekEvents.Kept && row.On >= finished);
         var next = plan.LibraryId is { } id ? PlanLibrary.Find(id)?.Next : null;
-        return (state with { Kept = kept, Next = next }, log);
+        var counted = rows.Where(row => row.Status == WorkoutStatuses.Done).Select(row => row.Id).ToList();
+        return (state with { Kept = kept, Next = next, Counted = counted }, log);
     }
 
     /// <summary>

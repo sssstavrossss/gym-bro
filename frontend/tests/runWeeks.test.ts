@@ -121,25 +121,21 @@ describe("workouts done on the phone, not sent yet", () => {
   });
 
   it("count only the plan's own workouts done", () => {
-    const plan = { weeks: weeks(), workouts: [{ id: "run" }], lastPosition: 6 };
+    const plan = { weeks: weeks(), workouts: [{ id: "run" }] };
     const pending = [
-      { plan: { workoutId: "run", position: 7 } },
-      { plan: { workoutId: "run", position: 8 }, skipped: true },
-      { plan: { workoutId: "other", position: 7 } },
-      { plan: null },
+      { id: "done", plan: { workoutId: "run" } },
+      { id: "skipped", plan: { workoutId: "run" }, skipped: true },
+      { id: "another plan's", plan: { workoutId: "other" } },
+      { id: "free", plan: null },
     ];
     expect(weeksNow(plan, pending)).toMatchObject({ week: 3, done: 2 });
-    expect(weeksNow({ weeks: null, workouts: [], lastPosition: null }, pending)).toBeNull();
+    expect(weeksNow({ weeks: null, workouts: [] }, pending)).toBeNull();
   });
 
-  it.each([
-    ["one the plan here has", 6, 6, true, 1],
-    ["one counted since the plan was loaded", 7, 6, true, 2],
-    ["the first one, counted since", 0, null, true, 2],
-    ["one never sent, with a later one counted", 5, 6, false, 2],
-  ])("count %s right", (_what, position, lastPosition, counted, done) => {
-    const plan = { weeks: weeks(), workouts: [{ id: "run" }], lastPosition };
-    expect(weeksNow(plan, [{ plan: { workoutId: "run", position }, counted }])?.done).toBe(done);
+  it("leave out the ones the account has counted", () => {
+    const plan = { weeks: weeks({ counted: ["sent"] }), workouts: [{ id: "run" }] };
+    const pending = ["sent", "waiting"].map((id) => ({ id, plan: { workoutId: "run" } }));
+    expect(weeksNow(plan, pending)?.done).toBe(2);
   });
 });
 

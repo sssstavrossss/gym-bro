@@ -71,7 +71,7 @@ const { ApiError, ServerUnreachable } = await import("../src/api");
 const { connection } = await import("../src/state/connection");
 const { weeksNow } = await import("../src/lib/runWeeks");
 const { loadPlan, plan } = await import("../src/state/plan");
-const { changeDone, deletePast, doneWorkouts, loadHistory, openPast, PAST_OFFLINE, pendingForPlans, restorePast, savePast, sendPendingWorkouts, sendWaitingNow, unlogSession, useWorkoutAccount, waitingWorkout, workout, workoutHistory } = await import("../src/state/workout");
+const { changeDone, deletePast, doneWorkouts, loadHistory, openPast, PAST_OFFLINE, restorePast, savePast, sendPendingWorkouts, sendWaitingNow, unlogSession, useWorkoutAccount, waitingWorkout, workout, workoutHistory } = await import("../src/state/workout");
 
 const set = (reps: number) => ({ type: "working", kg: 100, reps, rir: null, seconds: null, metres: null, doneAt: "2026-12-29T10:00:00.000Z" });
 const finished = (id: string) => ({
@@ -86,15 +86,16 @@ server.rows = () => [...server.saved].map(([id, body]) => {
 });
 /** A Cardio plan in week 3, with the runs done of it. */
 server.plans = () => {
-  const runs = [...server.saved.values()].filter((body) => (body as Saved).planWorkoutId === "run") as Saved[];
+  const runs = ([...server.saved] as [string, Saved][]).filter(([, body]) => body.planWorkoutId === "run");
+  const done = runs.filter(([, run]) => run.status === "done").map(([id]) => id);
   return [{
     id: "plan", kind: "cardio", workouts: [{ id: "run" }], weekdays: [0, 2, 4],
-    lastPosition: runs.length ? Math.max(...runs.map((run) => run.sequencePosition!)) : null,
-    weeks: { week: 3, of: 9, done: runs.filter((run) => run.status === "done").length, per: 9, again: false, hard: null, finished: null, kept: false, next: null },
+    lastPosition: runs.length ? Math.max(...runs.map(([, run]) => run.sequencePosition!)) : null,
+    weeks: { week: 3, of: 9, done: done.length, per: 9, again: false, hard: null, finished: null, kept: false, next: null, counted: done },
   }];
 };
 /** The runs done of the plan's week, as the app counts them. */
-const weekDone = () => weeksNow(plan.plans[0], pendingForPlans.value)?.done;
+const weekDone = () => weeksNow(plan.plans[0], workout.pending)?.done;
 const waiting = () => (JSON.parse(kept.get("gymbro-workouts-pending:ann") ?? "[]") as { id: string }[]).map((each) => each.id);
 const reps = (id: string) => (server.saved.get(id) as Body | undefined)?.sets.map((each) => each.reps);
 const minutes = (count: number) => vi.advanceTimersByTimeAsync(count * 60_000);
@@ -411,15 +412,6 @@ describe("a waiting workout, opened from the phone", () => {
     expect(waiting()).not.toContain("legs");
   });
 
-  it.each([
-    ["how it felt", { plan: { workoutId: "upper", position: 4 } }, { effort: 5 as const }, []],
-    ["its plan", {}, { plan: { workoutId: "upper", position: 4 } }, ["legs"]],
-  ])("counts for its plan's week once, with no history and a change to %s waiting", async (_what, before, change, counted) => {
-    await changedOffline(before, change);
-    startAgain();
-    expect(pendingForPlans.value.filter((each) => each.plan && !each.counted).map((each) => each.id)).toEqual(counted);
-  });
-
   it("goes on waiting as it did when it couldn't be deleted, and is sent at its time", async () => {
     await savedBefore("push");
     server.answers = { push: broken };
@@ -607,7 +599,7 @@ describe("a waiting run, in its plan's week", () => {
     release();
     const releaseChanged = holdAnswers();
     await minutes(0);
-    expect(workout.pending[0].onAccount?.counted).toBe(true);
+    expect(workout.pending[0].onAccount).toBe(true);
     server.noHistory = server.noPlans = true;
     down();
     releaseChanged();
@@ -655,9 +647,35 @@ describe("a waiting run, in its plan's week", () => {
     expect(weekDone()).toBe(4);
   });
 
+  it("counts when it's sent after a later one, until the account's plan has it", async () => {
+    waits(run("push", 2), run("pull", 3));
+    server.answers = { push: tooMany };
+    await sendPendingWorkouts();
+    await minutes(0);
+    server.answers = {};
+    server.noHistory = server.noPlans = true;
+    await sendWaitingNow("push");
+    await minutes(0);
+    expect(waiting()).toEqual([]);
+    expect(weekDone()).toBe(4);
+
+    server.noHistory = server.noPlans = false;
+    await loadPlan();
+    expect(plan.plans[0].weeks?.done).toBe(4);
+    expect(weekDone()).toBe(4);
+  });
+
+  it("counts once when a change to one the account has waits, before the history is loaded", async () => {
+    server.saved.set("push", { date: "2026-12-29", planWorkoutId: "run", sequencePosition: 2, status: "done" });
+    waits({ ...run("push", 2), onAccount: true });
+    workoutHistory.rows = [];
+    await loadPlan();
+    expect(weekDone()).toBe(3);
+  });
+
   it("counts once it's done, when it was skipped on the account", async () => {
     server.saved.set("push", { date: "2026-12-29", planWorkoutId: "run", sequencePosition: 2, status: "skipped" });
-    waits({ ...run("push", 2), onAccount: { counted: false } });
+    waits({ ...run("push", 2), onAccount: true });
     await loadHistory();
     await loadPlan();
     expect(plan.plans[0]).toMatchObject({ lastPosition: 2, weeks: { done: 2 } });
@@ -676,8 +694,8 @@ describe("a waiting run, in its plan's week", () => {
   it("counts once when the account has it but the answer was lost", async () => {
     server.saved.set("push", { date: "2026-12-29", planWorkoutId: "run", sequencePosition: 2, status: "done" });
     down();
+    server.noHistory = true;
     await sendPendingWorkouts();
-    await loadHistory();
     await loadPlan();
     expect(waiting()).toEqual(["push"]);
     expect(plan.plans[0].weeks?.done).toBe(3);
