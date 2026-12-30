@@ -57,6 +57,7 @@ public static class GymBroEndpoints
         api.MapPlanSides();
         api.MapLiftTries();
         api.MapAiConnections();
+        api.MapAiSignIn();
         api.MapFallback(() => Results.Json(new { error = "Not found" }, statusCode: StatusCodes.Status404NotFound));
 
         app.MapConnectedAis();

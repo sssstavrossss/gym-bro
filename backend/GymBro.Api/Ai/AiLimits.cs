@@ -6,6 +6,27 @@ public static class AiLimits
     /// <summary>How long a key works.</summary>
     public const int KeyDays = 90;
 
+    /// <summary>How long a connection made by signing in lasts without being used.</summary>
+    public const int SignedInDays = 90;
+
+    /// <summary>How long the Allow page can stay open.</summary>
+    public const int AllowMinutes = 10;
+
+    /// <summary>How long the app has to pick up what was allowed. It does so within the second.</summary>
+    public const int CodeSeconds = 60;
+
+    /// <summary>How long an app that signed in can ask before it has to renew.</summary>
+    public const int AccessMinutes = 60;
+
+    /// <summary>
+    /// How long a refresh token still works after it was swapped, for an answer that got lost or two renewals at
+    /// once. Later than that, someone else may have it, and the connection ends.
+    /// </summary>
+    public const int RefreshAgainSeconds = 60;
+
+    /// <summary>How many times a minute one address may ask for tokens.</summary>
+    public const int TokensPerMinute = 60;
+
     /// <summary>How many AIs a person can have at once, ended keys included.</summary>
     public const int Connections = 5;
 

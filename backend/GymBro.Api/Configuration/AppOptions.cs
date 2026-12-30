@@ -97,6 +97,74 @@ public sealed class FoodOptions
 }
 
 /// <summary>
+/// Letting an AI in by signing in (README → Connected AIs → Signing in). It needs an address on the internet, so it
+/// is off until <see cref="PublicUrl"/> is set.
+/// </summary>
+public sealed class AiSignInOptions
+{
+    public const string SectionName = "AiSignIn";
+
+    /// <summary>The address AI apps reach from the internet, without a path. Only what <see cref="Ai.AiDoor"/> lists answers there.</summary>
+    public string PublicUrl { get; set; } = "";
+
+    /// <summary>The app's own address, where the browser opens the Allow page. It can stay on a private network.</summary>
+    public string AppUrl { get; set; } = "";
+
+    /// <summary>Who may connect this way: emails or object ids with a comma or space between, or <c>*</c> for everyone.</summary>
+    public string Accounts { get; set; } = "";
+
+    /// <summary>The port behind <see cref="PublicUrl"/>. The app listens on it as well as on its own, once sign-in is on.</summary>
+    public int Port { get; set; } = 8101;
+
+    public bool On => !string.IsNullOrWhiteSpace(PublicUrl);
+
+    /// <summary>Who hands out the tokens, exactly as every document and answer names it.</summary>
+    public string Issuer => PublicUrl.Trim().TrimEnd('/');
+
+    /// <summary>What the tokens open, which is also the address a person pastes into an AI.</summary>
+    public string Resource => Issuer + Ai.AiServer.Path;
+
+    /// <summary>Where an AI sends the browser.</summary>
+    public string AllowPage => AppUrl.Trim().TrimEnd('/') + "/connect";
+
+    /// <summary>Whether this account may connect an AI by signing in. Nobody may while it is off.</summary>
+    public bool Allows(string userId, string? email)
+    {
+        var listed = Accounts.Split([',', ';', ' ', '\n', '\r', '\t'], StringSplitOptions.RemoveEmptyEntries);
+        return On && listed.Any(entry => entry == "*"
+            || entry.Equals(userId, StringComparison.OrdinalIgnoreCase)
+            || entry.Equals(email, StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>Stops the start when it is on and can't work, instead of failing in the AI's app later.</summary>
+    public void EnsureUsable()
+    {
+        if (!On)
+        {
+            return;
+        }
+
+        if (!IsAddress(PublicUrl))
+        {
+            throw new InvalidOperationException("AI_PUBLIC_URL must be an https address without a path, like https://ai.example.com.");
+        }
+
+        if (!IsAddress(AppUrl))
+        {
+            throw new InvalidOperationException("Set AI_APP_URL to the address you open Gym Bro at, https and without a path, or leave AI_PUBLIC_URL empty.");
+        }
+    }
+
+    /// <summary>https and nothing after the host. http is only for this computer, which is how the browser tests run.</summary>
+    private static bool IsAddress(string value) =>
+        Uri.TryCreate(value.Trim(), UriKind.Absolute, out var url)
+        && (url.Scheme == Uri.UriSchemeHttps || (url.Scheme == Uri.UriSchemeHttp && url.IsLoopback))
+        && url.PathAndQuery == "/"
+        && url.Fragment.Length == 0
+        && url.UserInfo.Length == 0;
+}
+
+/// <summary>
 /// <see cref="Provider"/> is <c>postgres</c> for the app and the test host.
 /// </summary>
 public sealed class DatabaseOptions

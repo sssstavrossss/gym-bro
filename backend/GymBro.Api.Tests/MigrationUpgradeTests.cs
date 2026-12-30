@@ -11,35 +11,7 @@ public sealed class MigrationUpgradeTests(ApiFactory factory)
     [Fact]
     public async Task Phase1_rows_merge_onto_one_history_row_and_foreign_keys_are_backfilled()
     {
-        await using var scope = factory.Services.CreateAsyncScope();
-        var live = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var adminCs = new NpgsqlConnectionStringBuilder(live.Database.GetConnectionString())
-        {
-            Database = "postgres",
-        }.ConnectionString;
-        var upgradeCs = new NpgsqlConnectionStringBuilder(live.Database.GetConnectionString())
-        {
-            Database = "gymbro_pr1_upgrade",
-        }.ConnectionString;
-
-        await using (var admin = new NpgsqlConnection(adminCs))
-        {
-            await admin.OpenAsync();
-            await using var command = admin.CreateCommand();
-            command.CommandText = """
-                SELECT pg_terminate_backend(pid)
-                FROM pg_stat_activity
-                WHERE datname = 'gymbro_pr1_upgrade' AND pid <> pg_backend_pid()
-                """;
-            await command.ExecuteNonQueryAsync();
-            command.CommandText = "DROP DATABASE IF EXISTS gymbro_pr1_upgrade";
-            await command.ExecuteNonQueryAsync();
-            command.CommandText = "CREATE DATABASE gymbro_pr1_upgrade";
-            await command.ExecuteNonQueryAsync();
-        }
-
-        var options = new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(upgradeCs).Options;
-        await using var db = new AppDbContext(options);
+        await using var db = await FreshAsync("gymbro_pr1_upgrade");
         await db.Database.MigrateAsync("20261024104918_Phase1Tables");
         await db.Database.ExecuteSqlRawAsync(SeedSql);
         await db.Database.MigrateAsync();
@@ -97,6 +69,56 @@ public sealed class MigrationUpgradeTests(ApiFactory factory)
             SELECT COUNT(*) FROM log_entries WHERE deleted_at IS NOT NULL
             """;
         Assert.Equal(0, Convert.ToInt32(await deleted.ExecuteScalarAsync()));
+    }
+
+    [Fact]
+    public async Task Keys_made_before_an_AI_could_sign_in_keep_working_and_survive_going_back()
+    {
+        await using var db = await FreshAsync("gymbro_ai_upgrade");
+        await db.Database.MigrateAsync("20261231150000_AddAiConnections");
+        await db.Database.ExecuteSqlRawAsync("""
+            INSERT INTO users (object_id, first_seen_at, last_seen_at) VALUES ('mig-ai', now(), now());
+            INSERT INTO ai_connections (id, user_id, name, key_hash, rights, created_at, expires_at)
+            VALUES ('55555555-5555-5555-5555-555555555555', 'mig-ai', 'Claude Code', 'THE-HASH', ARRAY['food'], '2026-12-29', '2027-03-29');
+            """);
+
+        await db.Database.MigrateAsync();
+        var token = await db.AiTokens.SingleAsync();
+        Assert.Equal("THE-HASH", token.Hash);
+        Assert.Equal(new DateTimeOffset(2027, 3, 29, 0, 0, 0, TimeSpan.Zero), token.ExpiresAt);
+        Assert.Null(token.ReplacedAt);
+        var connection = await db.AiConnections.SingleAsync();
+        Assert.Equal(connection.Id, token.ConnectionId);
+        Assert.Null(connection.ClientId);
+
+        await db.Database.MigrateAsync("20261231150000_AddAiConnections");
+        Assert.Equal(["THE-HASH"], await db.Database.SqlQueryRaw<string>("SELECT key_hash AS \"Value\" FROM ai_connections").ToListAsync());
+    }
+
+    [Fact]
+    public async Task The_migrations_make_the_tables_the_code_expects()
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        Assert.False(scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.HasPendingModelChanges());
+    }
+
+    /// <summary>A new, empty database next to the one the tests share.</summary>
+    private async Task<AppDbContext> FreshAsync(string name)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var live = scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.GetConnectionString();
+        await using (var admin = new NpgsqlConnection(new NpgsqlConnectionStringBuilder(live) { Database = "postgres" }.ConnectionString))
+        {
+            await admin.OpenAsync();
+            await using var command = admin.CreateCommand();
+            command.CommandText = $"DROP DATABASE IF EXISTS {name} WITH (FORCE)";
+            await command.ExecuteNonQueryAsync();
+            command.CommandText = $"CREATE DATABASE {name}";
+            await command.ExecuteNonQueryAsync();
+        }
+
+        var fresh = new NpgsqlConnectionStringBuilder(live) { Database = name }.ConnectionString;
+        return new AppDbContext(new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(fresh).Options);
     }
 
     private static async Task<LogRow> ReadLogAsync(AppDbContext db, string key)

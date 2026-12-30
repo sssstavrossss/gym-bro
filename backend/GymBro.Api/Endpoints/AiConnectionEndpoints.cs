@@ -92,14 +92,16 @@ public static class AiConnectionEndpoints
             : Results.NotFound();
     }
 
-    private static AiConnectionView ToView(AiConnection row) => new(row.Id, row.Name, row.Rights, row.CreatedAt, row.ExpiresAt, row.LastUsedAt);
+    private static AiConnectionView ToView(AiConnection row) => new(row.Id, row.Name, row.ClientId is not null, row.Rights, row.CreatedAt, row.ExpiresAt, row.LastUsedAt);
 }
 
 public sealed record AiRightsRequest(IReadOnlyList<string>? Rights);
 
+/// <param name="SignedIn">It signed in, so it has no key and lasts as long as it's used.</param>
 public sealed record AiConnectionView(
     Guid Id,
     string Name,
+    bool SignedIn,
     IReadOnlyList<string> Rights,
     DateTimeOffset CreatedAt,
     DateTimeOffset ExpiresAt,

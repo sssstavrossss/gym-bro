@@ -157,11 +157,16 @@ Sign-in settings are not baked into the JavaScript bundle. The API reads them fr
 | `GET` | `/api/reset` | bearer | What each reset would delete: `{ training: { workouts, plan: { goal, split } \| null }, nutrition: { entries, days, foods, recipes, groups } }`. See *Reset data* under Screens. |
 | `POST` | `/api/reset/training` | bearer | Deletes the caller's workouts, their sets, the plan, life events and the answers about stuck lifts. Answers `{ workouts, plan }`. |
 | `POST` | `/api/reset/nutrition` | bearer | Body `{ foods }`. Deletes the caller's log entries and closed or fasting days, and empties Describe's recent list; with `foods: true` also their own foods, recipes and groups. Answers `{ entries, foods, recipes, groups }`. |
-| `GET` | `/api/ai/connections` | bearer | The caller's connected AIs, oldest first: `[{ id, name, rights, createdAt, expiresAt, lastUsedAt }]`. See *Connected AIs*. |
+| `GET` | `/api/ai/connections` | bearer | The caller's connected AIs, oldest first: `[{ id, name, signedIn, rights, createdAt, expiresAt, lastUsedAt }]`. See *Connected AIs*. |
 | `POST` | `/api/ai/connections` | bearer | Makes a connection. Answers `{ connection, key }`, the only time the key is ever sent. 409 when there are five already. |
 | `PUT` `/DELETE` | `/api/ai/connections/{id}` | bearer | `{ rights }` replaces what the connection may see (`food`, `training`, `notes`; 400 for any other). Delete ends it and its key at once. Both answer 204, or 404 when it isn't the caller's. |
 | `GET` | `/api/ai/connections/{id}/calls` | bearer | What the connection looked at, newest first: `[{ at, tool, from, to }]`, the latest 200. |
-| `POST` | `/mcp` | a connection's key | The address a connected AI talks to (MCP, streamable HTTP, stateless). The app's own sign-in doesn't open it, and a key opens nothing under `/api`. |
+| `GET` | `/api/ai/sign-in` | bearer | `{ address }`: the address to paste into an AI that signs in, or null when this account may not connect one that way. |
+| `POST` | `/api/ai/sign-in` | bearer | Who is asking, for the Allow page. Takes the link's `{ responseType, clientId, redirectUri, state, codeChallenge, codeChallengeMethod, resource }`, answers `{ name, callsItself, backHost, doubt, account, rights, open, room, back, ticket }`. 400 for a link no app would make, 424 when the app's document can't be read now, 404 while signing in is off. |
+| `POST` | `/api/ai/sign-in/allow` | bearer | `{ ticket, rights }` lets the app in and answers `{ back }`, the address that takes the browser back to it. 410 after ten minutes, 409 with five connections, 403 when the account isn't on the list, 400 with nothing on. |
+| `POST` | `/mcp` | a connection's key or token | The address a connected AI talks to (MCP, streamable HTTP, stateless). The app's own sign-in doesn't open it, and a key opens nothing under `/api`. |
+| `POST` | `/oauth/token` | none, at the door only | A code or a refresh token for new tokens (OAuth 2.1, public clients with PKCE). See *Connected AIs*. |
+| `GET` | `/.well-known/oauth-protected-resource`, `/.well-known/oauth-authorization-server` | none, at the door only | What an AI reads to find out how to sign in. |
 | `GET` | `/api/exercises` | bearer | `{ version, photos, exercises }`: the whole exercise library without steps, by name, each `{ id, name, category, equipment, level, mechanic, force, measure, primaryMuscles, secondaryMuscles, images }`. The same for everyone. It sends `ETag: "<version>"` and `Cache-Control: private, no-cache`, and a matching `If-None-Match` gets 304. See *Exercise library*. |
 | `GET` | `/api/exercises/{id}` | bearer | One exercise in full: the list fields plus `instructions`, `photos` (the photo folder, or null when it has none), `source` and `licence`. An unknown id is 404 "That exercise is not known." |
 | `GET` | `/api/exercises/{id}/swaps` | bearer | What an exercise can be swapped for in a workout: `{ exerciseId, planKit, options: [{ id, why }] }`. `why` is `movement` (the core exercises for the same movement, in the generator's order) or `muscle` (up to 10 others with the same first main muscle, closest first: the same main muscles, compound or isolation, push or pull, what it records; expert moves lower; lifts for lifts, never cardio or stretches for a lift). With a plan (`planKit` true), only what its equipment allows and nothing that loads its go-easy areas. 404 for an unknown id (`Training/Swaps.cs`). |
@@ -278,6 +283,9 @@ Fill in:
 | `ANTHROPIC_API_KEY` | Optional. Turns on Describe a meal. Blank hides it. Never committed. |
 | `DESCRIBE_MODEL` | Optional. The Claude model Describe uses. Default `claude-haiku-5-5`. |
 | `YOUTUBE_API_KEY` | Optional. How-to videos on an exercise's card (YouTube Data API v3). Blank shows the search link alone. Never committed. |
+| `AI_PUBLIC_URL` | Optional. The https address AIs that sign in reach from the internet, without a path. It has to lead to port 8101 of the app and nowhere else. Blank: Settings only makes keys. See *Connected AIs*. |
+| `AI_APP_URL` | Needed with `AI_PUBLIC_URL`. The https address you open Gym Bro at, without a path. It can stay on a private network. |
+| `AI_ACCOUNTS` | Who may connect an AI by signing in: emails with a comma between, or `*` for everyone. Blank is nobody. |
 
 `POSTGRES_HOST=localhost` is for `dotnet run` on the host. Compose overrides the app container's host to `postgres` so the container does not try to talk to itself.
 
@@ -910,9 +918,9 @@ A plan is made from the setup's answers by fixed rules, not AI (`training_plans`
 
 ## Connected AIs
 
-An AI the person already uses, Claude Code first, can read their Gym Bro through `/mcp` and talk about it. It only reads. The code is in `Ai/`, every limit in `Ai/AiLimits.cs`, and it is a plain MCP server, so any AI that speaks MCP with a header works.
+An AI the person already uses, Claude Code first, can read their Gym Bro through `/mcp` and talk about it. It only reads. The code is in `Ai/`, every limit in `Ai/AiLimits.cs`, and it is a plain MCP server, so any AI that speaks MCP with a header works. An AI can also sign in instead, when that is switched on.
 
-- **A key is a connection.** Settings → Your data → Connected AIs → Make a key (`Ai/AiConnections.cs`). A key is `gb_` and 256 random bits, works for 90 days, and is shown once: only its SHA-256 is stored (`ai_connections`). A person can have five. Disconnect deletes the row and its calls, and the key opens nothing from then on. A key that has run out stays in the list, saying so, until it is disconnected.
+- **A key is a connection.** Settings → Your data → Connected AIs → Make a key (`Ai/AiConnections.cs`). A key is `gb_` and 256 random bits, works for 90 days, and is shown once: only its SHA-256 is stored (`ai_tokens`). A person can have five. Disconnect deletes the row and its calls, and the key opens nothing from then on. A key that has run out stays in the list, saying so, until it is disconnected.
 - **What it may see.** Each connection has its own rights (`Ai/AiRights.cs`): food and weight, training, and notes and life events. The first two are on in a new connection, the third is off. A right is read on every call, so a switch counts from the next question. A right added in a later version is off for every connection made before.
 - **The gate.** Every tool names the rights it needs with `[Sees(…)]`, and `Ai/AiGate.cs` is the one place that checks them, for every tool. A tool that names none can't be called. When every right a tool needs is off, the AI is told what is switched off and where to turn it on. When only some are, it gets the rest, and `leftOut` names what is missing.
 - **What it did.** Every answered call is kept with its tool and the days it covered (`ai_calls`), never with what was asked or answered. The latest 200 of a connection are kept.
@@ -930,8 +938,22 @@ An AI the person already uses, Claude Code first, can read their Gym Bro through
 - **Units.** Weights are always kg and food always grams or ml, with `showWeightsIn` and `showFoodIn` when the person uses other units, so the AI can convert when it talks.
 - **Notes** on a workout, and life events with theirs, are in an answer only when that right is on. With it off, what an event changed still shows without a reason: a swapped exercise in a plan, fewer planned sets in a week.
 - **Limits.** 120 calls a minute for each connection (429 after that). A question over too many days is refused in words, with the most it can cover.
-- **`/.well-known/`** answers 404. An AI looks there for a sign-in page, and there is none yet.
-- **Reset data** and **Export** leave connections alone. Both tables cascade from the user row.
+- **`/.well-known/`** answers 404 at the app's own address. An AI looks there for a way to sign in, and that is only at the door.
+- **Reset data** and **Export** leave connections alone. Their tables cascade from the user row.
+
+### Signing in instead of a key
+
+For AIs that run on somebody else's servers, like Claude on the web and phone, or ChatGPT. Off until `AI_PUBLIC_URL` is set (`AiSignInOptions`).
+
+- **The door.** AIs reach Gym Bro at `AI_PUBLIC_URL`, which has to lead to port 8101 of the app and nowhere else. The app listens there only while this is on. On that port only what is marked `AtDoor` answers: `/mcp`, the two documents and `/oauth/token` (`Ai/AiDoor.cs`). The app, its API and everything added later get 404. The port decides, not the `Host` or a forwarded header, because a caller can write those. The app itself can stay on a private network: the page that asks is opened by the person's own browser, at `AI_APP_URL`.
+- **How an app gets in** (`Ai/AiSignIn.cs`). It asks `/mcp` without a token, gets a 401 that points to the documents, and sends the browser to `AI_APP_URL/connect`. The person signs in to Gym Bro as always, sees who is asking and allows it. The browser takes a code back, and the app swaps it at `/oauth/token` for tokens. That makes a connection like one with a key: the same list, rights, gate and limits.
+- **Who is asking** (`Ai/AiClient.cs`). An app's id is a web address, and the document there says its name and where it may go back to (OAuth client ID metadata documents), so no app has to register. We read it from the public internet only, with no redirects, in 5 seconds and 64 KB. Claude, Claude Code and ChatGPT are known by their address. Any other app is named by the site it comes from, and gets a warning. So does Claude Code, because it goes back to a program on the computer and any program there can use its name. With a warning, every right starts off.
+- **What is checked.** The code goes back only to an address in that document, letter for letter (a program on this computer may pick its port). PKCE with S256 is required. The page works for 10 minutes and only for the person who opened it. A code works once, within a minute. Using it again ends the connection it opened.
+- **Tokens.** An access token (`gb_`) works for an hour and only on `/mcp`. A refresh token (`gbr_`) gives a new pair and stops working. Using an old one within a minute still works, because an answer can get lost. After that it means two hold the same token, and the connection ends for both. Only hashes are stored (`ai_tokens`, `ai_codes`).
+- **How long.** A connection ends after 90 days without use. Disconnect stops both tokens at once. When the same app connects again, its ended connections go, and they don't count towards the five.
+- **Who may.** `AI_ACCOUNTS` lists the accounts, by email, while this is being tried. `*` is everyone, empty is nobody. Keys work for everyone either way.
+- **Limits.** 60 requests a minute to `/oauth/token` from one address.
+- **Tests** use `RuleClientReader`, which has the known apps' documents as they are and two made-up apps. Nothing leaves the machine.
 
 ## Offline
 

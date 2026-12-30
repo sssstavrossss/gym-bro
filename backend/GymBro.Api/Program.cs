@@ -23,6 +23,9 @@ var e2e = builder.Environment.IsEnvironment("E2e");
 builder.Services.Configure<EntraOptions>(builder.Configuration.GetSection(EntraOptions.SectionName));
 builder.Services.Configure<PostgresOptions>(builder.Configuration.GetSection(PostgresOptions.SectionName));
 builder.Services.Configure<FoodOptions>(builder.Configuration.GetSection(FoodOptions.SectionName));
+builder.Services.Configure<AiSignInOptions>(builder.Configuration.GetSection(AiSignInOptions.SectionName));
+var aiSignIn = builder.Configuration.GetSection(AiSignInOptions.SectionName).Get<AiSignInOptions>() ?? new AiSignInOptions();
+aiSignIn.EnsureUsable();
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddGymBroCompression();
 builder.Services.AddScoped<UserDirectory>();
@@ -45,6 +48,7 @@ if (testing || e2e)
     builder.Services.AddSingleton<IWorkoutModel, RuleWorkoutModel>();
     builder.Services.AddSingleton<IPlanReader, RulePlanReader>();
     builder.Services.AddSingleton<IRecipePageFetcher, RulePageFetcher>();
+    builder.Services.AddSingleton<IAiClientReader, RuleClientReader>();
     builder.Services.AddSingleton(new DescribeSwitch(true));
     // Nor YouTube: the same few videos for every exercise.
     builder.Services.AddSingleton<RuleVideoSource>();
@@ -58,6 +62,7 @@ else
     builder.Services.AddSingleton<IWorkoutModel, ClaudeWorkoutModel>();
     builder.Services.AddSingleton<IPlanReader, ClaudePlanReader>();
     builder.Services.AddSingleton<IRecipePageFetcher, PublicPageFetcher>();
+    builder.Services.AddSingleton<IAiClientReader, PublicClientReader>();
     builder.Services.AddSingleton(new DescribeSwitch(describe.IsConfigured));
     builder.Services.AddHttpClient<IVideoSource, YouTubeVideoSource>(client =>
     {
@@ -209,10 +214,19 @@ if (!testing && string.IsNullOrEmpty(Environment.GetEnvironmentVariable("ASPNETC
     builder.WebHost.UseUrls($"http://{address}:{port}");
 }
 
+if (aiSignIn.On && builder.WebHost.GetSetting(WebHostDefaults.ServerUrlsKey) is { Length: > 0 } listening)
+{
+    // The same addresses again, on the port that may be opened to the internet (AiDoor).
+    var addresses = listening.Split(';', StringSplitOptions.RemoveEmptyEntries);
+    var door = addresses.Select(BindingAddress.Parse).Select(at => $"{at.Scheme}://{at.Host}:{aiSignIn.Port}");
+    builder.WebHost.UseUrls([.. addresses, .. door]);
+}
+
 var app = builder.Build();
 
 app.UseForwardedHeaders();
 app.UseSecurityHeaders();
+app.UseAiDoor();
 // Before the static files and endpoints, so both are compressed.
 app.UseResponseCompression();
 

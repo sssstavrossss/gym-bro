@@ -40,6 +40,7 @@ public static class AiServer
     public static IServiceCollection AddConnectedAis(this IServiceCollection services)
     {
         services.AddScoped<AiCaller>();
+        services.AddScoped<AiSignIn>();
         services.AddAuthentication().AddScheme<AuthenticationSchemeOptions, AiKeyHandler>(AiKeyHandler.SchemeName, _ => { });
         services.AddAuthorizationBuilder().AddPolicy(AiKeyHandler.PolicyName, policy => policy
             .AddAuthenticationSchemes(AiKeyHandler.SchemeName)
@@ -50,6 +51,7 @@ public static class AiServer
             options.AddPolicy(RateLimit, http => RateLimitPartition.GetFixedWindowLimiter(
                 http.User.FindFirst(AiCaller.ConnectionClaim)?.Value ?? "",
                 _ => new FixedWindowRateLimiterOptions { PermitLimit = AiLimits.CallsPerMinute, Window = TimeSpan.FromMinutes(1) }));
+            AiDoor.AddLimit(options);
         });
         services
             .AddMcpServer(options =>
@@ -66,8 +68,13 @@ public static class AiServer
 
     public static WebApplication MapConnectedAis(this WebApplication app)
     {
-        app.MapMcp(Path).RequireAuthorization(AiKeyHandler.PolicyName).RequireRateLimiting(RateLimit);
-        // An AI looks here for a sign-in page of ours. There is none yet, and the app's own page would confuse it.
+        app.MapMcp(Path).RequireAuthorization(AiKeyHandler.PolicyName).RequireRateLimiting(RateLimit).WithMetadata(new AtDoor());
+        // An AI may ask for a stream to listen on. Without this it would get the app's page as the answer.
+        app.MapMethods(Path, [HttpMethods.Get, HttpMethods.Delete], () => Results.StatusCode(StatusCodes.Status405MethodNotAllowed))
+            .RequireAuthorization(AiKeyHandler.PolicyName)
+            .WithMetadata(new AtDoor());
+        app.MapAiDoor();
+        // Whatever else an AI looks for here isn't there, and the app's own page would confuse it.
         app.MapGet("/.well-known/{**path}", () => Results.NotFound());
         return app;
     }

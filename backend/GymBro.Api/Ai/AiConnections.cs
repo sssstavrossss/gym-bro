@@ -26,27 +26,50 @@ public static class AiConnections
         DateTimeOffset now,
         CancellationToken cancellationToken)
     {
-        var names = await db.AiConnections.Where(row => row.UserId == userId).Select(row => row.Name).ToListAsync(cancellationToken);
-        if (names.Count >= AiLimits.Connections)
+        var row = new AiConnection
+        {
+            Id = Guid.NewGuid(),
+            UserId = userId,
+            Name = DefaultName,
+            Rights = AiRights.AtStart(),
+            CreatedAt = now,
+            ExpiresAt = now.AddDays(AiLimits.KeyDays),
+        };
+        if (!await AddAsync(db, row, now, cancellationToken))
         {
             return null;
         }
 
         var key = AiKeys.New();
-        var row = new AiConnection
-        {
-            Id = Guid.NewGuid(),
-            UserId = userId,
-            Name = FreeName(names),
-            KeyHash = AiKeys.Hash(key),
-            Rights = AiRights.AtStart(),
-            CreatedAt = now,
-            ExpiresAt = now.AddDays(AiLimits.KeyDays),
-        };
-        db.AiConnections.Add(row);
+        db.AiTokens.Add(new AiToken { Hash = AiKeys.Hash(key), ConnectionId = row.Id, ExpiresAt = row.ExpiresAt });
         await db.SaveChangesAsync(cancellationToken);
         return (row, key);
     }
+
+    /// <summary>
+    /// Adds <paramref name="row"/> under a name the person doesn't have yet, for the caller to save. False when they
+    /// have as many as they can. The same app signing in again takes the place of its ended connections.
+    /// </summary>
+    public static async Task<bool> AddAsync(AppDbContext db, AiConnection row, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        if (!await HasRoomAsync(db, row.UserId, row.ClientId, now, cancellationToken))
+        {
+            return false;
+        }
+
+        await db.AiConnections.Where(item => item.UserId == row.UserId && item.ClientId == row.ClientId && item.ClientId != null && item.ExpiresAt <= now)
+            .ExecuteDeleteAsync(cancellationToken);
+        var names = await db.AiConnections.Where(item => item.UserId == row.UserId).Select(item => item.Name).ToListAsync(cancellationToken);
+        row.Name = FreeName(row.Name, names);
+        db.AiConnections.Add(row);
+        return true;
+    }
+
+    /// <summary>Whether one more fits. An app's own ended connections don't count, since it takes their place.</summary>
+    public static async Task<bool> HasRoomAsync(AppDbContext db, string userId, string? clientId, DateTimeOffset now, CancellationToken cancellationToken) =>
+        await db.AiConnections
+            .CountAsync(row => row.UserId == userId && !(clientId != null && row.ClientId == clientId && row.ExpiresAt <= now), cancellationToken)
+        < AiLimits.Connections;
 
     /// <summary>
     /// Changes what a connection may see. False when it isn't theirs. The list replaces the one before, and is kept
@@ -60,12 +83,12 @@ public static class AiConnections
             return false;
         }
 
-        row.Rights = [.. AiRights.All.Select(right => right.Key).Where(rights.Contains)];
+        row.Rights = AiRights.InOrder(rights);
         await db.SaveChangesAsync(cancellationToken);
         return true;
     }
 
-    /// <summary>Ends a connection: its key opens nothing from here, and what it did goes with it. False when it isn't theirs.</summary>
+    /// <summary>Ends a connection: its secrets open nothing from here, and what it did goes with it. False when it isn't theirs.</summary>
     public static async Task<bool> EndAsync(AppDbContext db, string userId, Guid id, CancellationToken cancellationToken) =>
         await db.AiConnections.Where(row => row.Id == id && row.UserId == userId).ExecuteDeleteAsync(cancellationToken) > 0;
 
@@ -88,7 +111,8 @@ public static class AiConnections
     {
         var hash = AiKeys.Hash(key);
         return db.AiConnections.AsNoTracking()
-            .FirstOrDefaultAsync(row => row.KeyHash == hash && row.ExpiresAt > now, cancellationToken);
+            .Where(row => row.ExpiresAt > now && db.AiTokens.Any(token => token.Hash == hash && token.ConnectionId == row.Id && token.ExpiresAt > now))
+            .FirstOrDefaultAsync(cancellationToken);
     }
 
     /// <summary>Remembers one call and drops the oldest past <see cref="AiLimits.CallsKept"/>.</summary>
@@ -104,12 +128,12 @@ public static class AiConnections
             .ExecuteDeleteAsync(cancellationToken);
     }
 
-    private static string FreeName(IReadOnlyCollection<string> taken)
+    private static string FreeName(string wanted, IReadOnlyCollection<string> taken)
     {
-        var name = DefaultName;
+        var name = wanted;
         for (var number = 2; taken.Contains(name); number++)
         {
-            name = $"{DefaultName} {number}";
+            name = $"{wanted} {number}";
         }
 
         return name;
