@@ -494,6 +494,29 @@ public static class LiftTries
     }
 
     /// <summary>
+    /// The workouts <paramref name="make"/> gives for other answers from the plan without its running swaps, and those
+    /// swaps in it again. Made around a stand-in, they would lose what it makes needless for good, and keep for good
+    /// what only it needs.
+    /// </summary>
+    public static IReadOnlyList<PlanWorkout> WithoutSwaps(
+        IReadOnlyList<PlanWorkout> workouts,
+        IReadOnlyList<TryChanges> running,
+        PlanAnswers was,
+        PlanAnswers next,
+        ExerciseLibrary library,
+        Func<IReadOnlyList<PlanWorkout>, IReadOnlyList<PlanWorkout>> make)
+    {
+        var taken = new Stack<TryChanges>();
+        foreach (var swap in running.Where(changes => changes.Workouts.Any(change => change.IsSwap)).Reverse())
+        {
+            (workouts, var changes) = TakeOut(workouts, swap, was, library);
+            taken.Push(changes);
+        }
+
+        return taken.Aggregate(make(workouts), (made, changes) => PutIn(made, changes, next, library));
+    }
+
+    /// <summary>
     /// The workout with its exercise as <paramref name="now"/> turned to <paramref name="to"/>, or null when it doesn't
     /// have it so, or already has the one it would become.
     /// </summary>
