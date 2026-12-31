@@ -1,0 +1,372 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using GymBro.Api.Data;
+using GymBro.Api.Endpoints;
+using GymBro.Api.Training;
+using Microsoft.EntityFrameworkCore;
+using ModelContextProtocol;
+
+namespace GymBro.Api.Ai;
+
+/// <summary>
+/// Swaps prepared for the plan that runs now. <paramref name="State"/> is one of <see cref="AiDraftStates"/>, and
+/// <paramref name="Workouts"/> has only those that change, in the plan's order.
+/// </summary>
+public sealed record AiChangeAnswer(
+    Guid Change,
+    string State,
+    string Plan,
+    IReadOnlyList<AiChangedWorkout> Workouts,
+    string OnceSaved,
+    IReadOnlyList<string>? WorthKnowing,
+    string ToUseIt,
+    string? OpenAt) : AiAnswer;
+
+/// <summary>A workout with what's swapped in it, and the next day it comes up.</summary>
+public sealed record AiChangedWorkout(string Name, DateOnly? FirstOn, IReadOnlyList<AiPlanExercise> Swapped);
+
+/// <summary>
+/// Swapping exercises in the plan that runs now, by talking (README → Connected AIs): prepare, save, and take back.
+/// A change is kept as what was said, with a mark of the plan it was made for, and is only saved while the plan is
+/// still that one. Every step can be asked for twice: the second time changes nothing.
+/// </summary>
+public static class AiPlanSwaps
+{
+    private const string SaveOnCard = "Nothing is saved yet. The person saves it with Save change on the card. You can't save it, so don't say you did. If they see no card, they swap it in Gym Bro: in Train, open the workout from the plan and tap Swap on the exercise.";
+
+    private const string SaveWhenAsked = "Nothing is saved yet, so say so. Ask whether to save it, and call save_swap with this `change` only after they say yes.";
+
+    /// <summary>The swaps worked out on a plan's workouts.</summary>
+    private sealed record Made(Guid PlanId, IReadOnlyList<PlanWorkout> Before, AiSwaps.Swapping Swaps)
+    {
+        public string Mark => MarkOf(PlanId, Before, Swaps.Workouts);
+
+        /// <summary>The workouts that change, in the plan's order.</summary>
+        public IReadOnlyList<Changed> Workouts { get; } =
+        [
+            .. from workout in Swaps.Workouts
+               let before = Rows(Before.First(item => item.Id == workout.Id))
+               let swapped = (List<Swapped>)
+               [
+                   .. from row in Rows(workout)
+                      let was = Swaps.InsteadOf.GetValueOrDefault((workout.Id, row.Key))
+                      where was is not null
+                      select new Swapped(before.GetValueOrDefault(was), row.Value with { InsteadOf = AiWorkouts.ExerciseName(was) }),
+               ]
+               where swapped.Count > 0
+               select new Changed(workout, swapped),
+        ];
+    }
+
+    private sealed record Changed(PlanWorkout Workout, IReadOnlyList<Swapped> Swapped);
+
+    /// <summary>
+    /// An exercise swapped in, and the one it stands in for, as the plan has them in an ordinary week.
+    /// <paramref name="Was"/> is null for one that only came in with an earlier swap of the same change.
+    /// </summary>
+    private sealed record Swapped(AiPlanExercise? Was, AiPlanExercise Is);
+
+    /// <summary>A change that can be saved or taken back, with its plan.</summary>
+    private sealed record Kept(AiPlanSwap Row, TrainingPlan Plan, Made Made);
+
+    public static async Task<AiChangeAnswer> PrepareAsync(
+        AppDbContext db, AiPerson person, AiCaller caller, IReadOnlyList<AiSwapAsk> asks, IReadOnlyList<string> goEasyOn, TimeProvider clock, string? openAt, CancellationToken cancellationToken)
+    {
+        AiSwaps.Check(asks);
+        if (asks.Count == 0)
+        {
+            throw new McpException("Say what to swap for what in `swaps`. When they don't know what they want instead, get_swaps has what fits.");
+        }
+
+        var said = AiPlanDrafts.Easy("goEasyOn", goEasyOn);
+        IReadOnlyList<AiSwaps.InPlan> plans;
+        IReadOnlyDictionary<Guid, DateOnly> days;
+        // Never committed: preparing changes no plan, and what Train would put back first is put back when it's saved.
+        await using (await PlanHold.BeginAsync(db, person.UserId, cancellationToken))
+        {
+            days = await DaysAsync(db, person, clock, cancellationToken);
+            plans = await AiSwaps.RunningAsync(db, person, cancellationToken);
+        }
+
+        db.ChangeTracker.Clear();
+        var plan = PlanFor(asks, plans);
+        var made = new Made(plan.Id!.Value, plan.Workouts, AiSwaps.Apply(plan.Workouts, asks, plan.Answers));
+        if (made.Workouts.Count == 0)
+        {
+            var why = made.Swaps.Says is { Count: > 0 } says ? string.Join(" ", says) : "Those swaps cancel each other out, so the plan stays as it is.";
+            throw new McpException($"{why} {plan.Name} has {AiPlanDrafts.And([.. plan.Workouts.SelectMany(workout => workout.Exercises).Select(item => AiWorkouts.ExerciseName(item.ExerciseId)).Distinct()])}.");
+        }
+
+        var withNotes = caller.MaySee(AiRights.Notes);
+        return person.Sign(new AiChangeAnswer(
+            await KeepAsync(db, caller, made, asks, cancellationToken),
+            AiDraftStates.Draft,
+            plan.Name,
+            [.. made.Workouts.Select(item => new AiChangedWorkout(item.Workout.Name, On(days, item.Workout), [.. item.Swapped.Select(swap => swap.Is)]))],
+            OnceSaved(made),
+            WorthKnowing(made, plan, plans, [.. (withNotes ? plan.Answers.GoEasy : []).Union(said)]) is { Count: > 0 } lines ? lines : null,
+            caller.ShowsCards ? SaveOnCard : SaveWhenAsked,
+            openAt)
+        {
+            LeftOut = withNotes ? null : [AiPlanDrafts.EasyLeftOut],
+        });
+    }
+
+    public static async Task<AiDraftNow> LookAsync(
+        AppDbContext db, AiPerson person, AiCaller caller, string change, TimeProvider clock, CancellationToken cancellationToken)
+    {
+        caller.ChangedNothing();
+        await using var hold = await PlanHold.BeginAsync(db, person.UserId, cancellationToken);
+        return person.Sign((await FindAsync(db, person, caller, change, clock, cancellationToken)).Now);
+    }
+
+    public static async Task<AiDraftNow> SaveAsync(
+        AppDbContext db, AiPerson person, AiCaller caller, string change, TimeProvider clock, CancellationToken cancellationToken)
+    {
+        await using var hold = await PlanHold.BeginAsync(db, person.UserId, cancellationToken);
+        var (now, kept) = await FindAsync(db, person, caller, change, clock, cancellationToken);
+        if (kept is null || now.State != AiDraftStates.Draft)
+        {
+            caller.ChangedNothing();
+            return person.Sign(now);
+        }
+
+        var at = clock.GetUtcNow();
+        kept.Row.Before = PlanWorkouts.Serialize(kept.Made.Before);
+        kept.Row.SavedAt = at;
+        await WriteAsync(db, person, kept, kept.Made.Swaps.Workouts, PlanVersionReasons.Workout, at, cancellationToken);
+        (now, _) = await FindAsync(db, person, caller, change, clock, cancellationToken);
+        await hold.CommitAsync(cancellationToken);
+        return person.Sign(now);
+    }
+
+    public static async Task<AiDraftNow> UndoAsync(
+        AppDbContext db, AiPerson person, AiCaller caller, string change, TimeProvider clock, CancellationToken cancellationToken)
+    {
+        await using var hold = await PlanHold.BeginAsync(db, person.UserId, cancellationToken);
+        var (now, kept) = await FindAsync(db, person, caller, change, clock, cancellationToken);
+        if (kept is null || !now.CanUndo)
+        {
+            caller.ChangedNothing();
+            return person.Sign(now);
+        }
+
+        kept.Row.Before = null;
+        kept.Row.SavedAt = null;
+        await WriteAsync(db, person, kept, kept.Made.Before, PlanVersionReasons.Undo, clock.GetUtcNow(), cancellationToken);
+        (now, _) = await FindAsync(db, person, caller, change, clock, cancellationToken);
+        await hold.CommitAsync(cancellationToken);
+        return person.Sign(now);
+    }
+
+    private static async Task WriteAsync(
+        AppDbContext db, AiPerson person, Kept kept, IReadOnlyList<PlanWorkout> workouts, string reason, DateTimeOffset at, CancellationToken cancellationToken)
+    {
+        var plan = kept.Plan;
+        plan.Workouts = PlanWorkouts.Serialize(workouts);
+        plan.UpdatedAt = at;
+        // The plan's history names the workout when only one changed.
+        Guid? only = kept.Made.Workouts is [var one] ? one.Workout.Id : null;
+        await PlanRecord.SnapshotAsync(db, plan, reason, person.Today, await PlanRecord.NextPositionAsync(db, plan, cancellationToken), at, cancellationToken, only);
+        await db.SaveChangesAsync(cancellationToken);
+    }
+
+    /// <summary>The plan the swaps are for: the first that has every exercise any of them names.</summary>
+    private static AiSwaps.InPlan PlanFor(IReadOnlyList<AiSwapAsk> asks, IReadOnlyList<AiSwaps.InPlan> plans)
+    {
+        if (plans.Count == 0)
+        {
+            throw new McpException("No Gym or Hybrid plan is running, so there's nothing to swap an exercise in.");
+        }
+
+        // One that no plan has may be what an earlier swap brings in, or isn't there at all, which is said later.
+        var found = asks.Where(ask => plans.Any(plan => AiSwaps.HasIt(plan, ask))).ToList();
+        if (found.Count == 0)
+        {
+            return plans.FirstOrDefault(plan => asks.Any(ask => ask.Workout is not null && AiSwaps.PlaceIn(plan, ask.Workout) is not null)) ?? plans[0];
+        }
+
+        return plans.FirstOrDefault(plan => found.All(ask => AiSwaps.HasIt(plan, ask)))
+            ?? throw new McpException($"These swaps are in more than one plan: {AiPlanDrafts.And([.. plans.Where(plan => found.Any(ask => AiSwaps.HasIt(plan, ask))).Select(plan => plan.Name)])}. Prepare the swaps of one plan, and those of the next once these are saved.");
+    }
+
+    private static async Task<Guid> KeepAsync(AppDbContext db, AiCaller caller, Made made, IReadOnlyList<AiSwapAsk> asks, CancellationToken cancellationToken)
+    {
+        var row = new AiPlanSwap
+        {
+            Id = Guid.NewGuid(),
+            ConnectionId = caller.ConnectionId,
+            UserId = caller.UserId,
+            PlanId = made.PlanId,
+            Asks = JsonSerializer.Serialize(asks, AiServer.Json),
+            Mark = made.Mark,
+        };
+        db.AiPlanSwaps.Add(row);
+        await db.SaveChangesAsync(cancellationToken);
+        await Of(db, caller).Where(item => item.SavedAt == null)
+            .OrderByDescending(item => item.Number)
+            .Skip(AiLimits.DraftsKept)
+            .ExecuteDeleteAsync(cancellationToken);
+        return row.Id;
+    }
+
+    /// <summary>A connection's own changes. One AI can't see or save what another prepared.</summary>
+    private static IQueryable<AiPlanSwap> Of(AppDbContext db, AiCaller caller) =>
+        db.AiPlanSwaps.Where(row => row.UserId == caller.UserId && row.ConnectionId == caller.ConnectionId);
+
+    /// <summary>How a change stands, and what to save or take back while that can be done. It runs in a hold on the plans.</summary>
+    private static async Task<(AiDraftNow Now, Kept? Kept)> FindAsync(
+        AppDbContext db, AiPerson person, AiCaller caller, string change, TimeProvider clock, CancellationToken cancellationToken)
+    {
+        var row = Guid.TryParse(change, out var id) ? await Of(db, caller).FirstOrDefaultAsync(item => item.Id == id, cancellationToken) : null;
+        var number = row?.Number ?? 0;
+        var newer = await Of(db, caller).AnyAsync(item => item.Number > number, cancellationToken);
+        if (row is null)
+        {
+            // It may have been saved, by a connection the person has replaced since.
+            return (new AiDraftNow(newer ? AiDraftStates.Older : AiDraftStates.Changed, ["This change isn't kept any more. If you saved it, it's in your plan in Gym Bro."]), null);
+        }
+
+        if (newer && row.SavedAt is null)
+        {
+            return (new AiDraftNow(AiDraftStates.Older, ["There's a newer change, so this one can't be saved."]), null);
+        }
+
+        var days = await DaysAsync(db, person, clock, cancellationToken);
+        var plan = await db.TrainingPlans.FirstAsync(item => item.Id == row.PlanId && item.UserId == person.UserId, cancellationToken);
+        var made = Again(row, plan);
+        if (row.SavedAt is not null)
+        {
+            return await SavedAsync(db, row, plan, made, days, cancellationToken);
+        }
+
+        return plan.Status == PlanStatuses.Active && made is not null
+            ? (new AiDraftNow(AiDraftStates.Draft, [OnceSaved(made)], FirstOn(made, days)), new Kept(row, plan, made))
+            : (new AiDraftNow(AiDraftStates.Changed, ["Your plan changed in Gym Bro after this, so it can't be saved."]), null);
+    }
+
+    private static async Task<(AiDraftNow Now, Kept? Kept)> SavedAsync(
+        AppDbContext db, AiPlanSwap row, TrainingPlan plan, Made? made, IReadOnlyDictionary<Guid, DateOnly> days, CancellationToken cancellationToken)
+    {
+        if (plan.Status != PlanStatuses.Active)
+        {
+            return (new AiDraftNow(AiDraftStates.Saved, ["It was saved, and that plan has ended since."]), null);
+        }
+
+        if (MarkOf(plan.Id, PlanWorkouts.Parse(row.Before!), PlanWorkouts.Parse(plan.Workouts)) != row.Mark)
+        {
+            return (new AiDraftNow(AiDraftStates.Saved, ["It was saved, and your plan changed again after it."]), null);
+        }
+
+        var ids = made?.Workouts.Select(item => (Guid?)item.Workout.Id).ToList() ?? [];
+        if (made is null
+            || await db.WorkoutSessions.AnyAsync(
+                item => item.UserId == row.UserId && ids.Contains(item.PlanWorkoutId) && item.Status != WorkoutStatuses.Skipped && item.CreatedAt >= row.SavedAt,
+                cancellationToken))
+        {
+            return (new AiDraftNow(AiDraftStates.Saved, ["It's in your plan."]), null);
+        }
+
+        return (
+            new AiDraftNow(
+                AiDraftStates.Saved,
+                [$"In your plan. You can undo it until you do {AiPlanDrafts.Or([.. made.Workouts.Select(item => item.Workout.Name)])}."],
+                FirstOn(made, days),
+                CanUndo: true),
+            new Kept(row, plan, made));
+    }
+
+    /// <summary>The swaps made again on the plan as it was before them, or null when they'd come out as something else now.</summary>
+    private static Made? Again(AiPlanSwap row, TrainingPlan plan)
+    {
+        var before = PlanWorkouts.Parse(row.Before ?? plan.Workouts);
+        try
+        {
+            var made = new Made(plan.Id, before, AiSwaps.Apply(before, JsonSerializer.Deserialize<AiSwapAsk[]>(row.Asks, AiServer.Json)!, PlanRules.AnswersOf(plan)));
+            return made.Mark == row.Mark ? made : null;
+        }
+        // The plan had the exercise then, and doesn't now.
+        catch (McpException)
+        {
+            return null;
+        }
+    }
+
+    private static string MarkOf(Guid planId, IReadOnlyList<PlanWorkout> before, IReadOnlyList<PlanWorkout> after) =>
+        Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes($"{planId}\n{PlanWorkouts.Serialize(before)}\n{PlanWorkouts.Serialize(after)}")));
+
+    /// <summary>The next day of each workout. A swap for a stuck lift whose weeks are over is put back first, as when Train opens.</summary>
+    private static async Task<IReadOnlyDictionary<Guid, DateOnly>> DaysAsync(AppDbContext db, AiPerson person, TimeProvider clock, CancellationToken cancellationToken)
+    {
+        var running = await PlanEndpoints.AllAsync(db, person.UserId, clock, cancellationToken);
+        return AppRules.NextDays(await AiNextWorkouts.FactsAsync(db, person, running, cancellationToken)).ToDictionary(day => day.WorkoutId, day => day.On);
+    }
+
+    private static DateOnly? On(IReadOnlyDictionary<Guid, DateOnly> days, PlanWorkout workout) => days.TryGetValue(workout.Id, out var on) ? on : null;
+
+    private static IReadOnlyList<DateOnly?> FirstOn(Made made, IReadOnlyDictionary<Guid, DateOnly> days) => [.. made.Workouts.Select(item => On(days, item.Workout))];
+
+    /// <summary>What saving it changes and keeps.</summary>
+    private static string OnceSaved(Made made)
+    {
+        var swaps = made.Workouts.SelectMany(item => item.Swapped).ToList();
+        var own = swaps.Where(swap => swap.Was is null || Target(swap.Was) != Target(swap.Is)).Select(swap => swap.Is.Name).Distinct().ToList();
+        var sameSets = swaps.All(swap => swap.Was?.Sets == swap.Is.Sets);
+        List<string> lines = (sameSets, own.Count == 0) switch
+        {
+            (true, true) => [swaps.All(swap => swap.Is.Seconds is not null) ? "Same sets, time and rest." : "Same sets, reps and rest."],
+            (true, false) => ["Same sets."],
+            (false, true) => ["Same reps and rest."],
+            _ => [],
+        };
+        if (own.Count > 0)
+        {
+            lines.Add($"{AiPlanDrafts.And(own)} {(own.Count == 1 ? "takes a target and rest of its" : "take a target and rest of their")} own.");
+        }
+
+        if (!sameSets)
+        {
+            lines.Add("The sets are worked out again for what should grow first.");
+        }
+
+        return string.Join(" ", [.. lines, "What you've logged stays."]);
+    }
+
+    private static (string?, int?, int?, int?, int?) Target(AiPlanExercise exercise) =>
+        (exercise.Reps, exercise.Seconds, exercise.Metres, exercise.Minutes, exercise.RestSeconds);
+
+    private static IReadOnlyList<string> WorthKnowing(Made made, AiSwaps.InPlan plan, IReadOnlyList<AiSwaps.InPlan> plans, IReadOnlyCollection<string> easyOn)
+    {
+        List<string> lines = [.. made.Swaps.Says, .. AiSwaps.Notes(made.Swaps, plan.Answers, easyOn), .. AiPlanDrafts.Lost(made.Before, made.Swaps.Workouts, plan.Answers)];
+        if (Besides(made) is { Count: > 0 } besides)
+        {
+            lines.Add($"For what should grow first, Gym Bro also changes {AiPlanDrafts.And(besides)}.");
+        }
+
+        lines.AddRange(
+            from was in made.Swaps.InsteadOf.Values.Distinct()
+            from other in plans
+            where other != plan && other.Workouts.Any(workout => PlanSwaps.Has(workout, was))
+            select $"{other.Name} has {AiWorkouts.ExerciseName(was)} too, and this doesn't change it there.");
+        return lines;
+    }
+
+    /// <summary>What else comes out different: the priorities are worked out again over the whole plan.</summary>
+    private static IReadOnlyList<string> Besides(Made made) =>
+    [
+        .. made.Swaps.Workouts
+            .SelectMany(workout =>
+            {
+                var (was, now) = (Rows(made.Before.First(item => item.Id == workout.Id)), Rows(workout));
+                var swapped = made.Swaps.InsteadOf.Where(swap => swap.Key.Workout == workout.Id).SelectMany(swap => new[] { swap.Key.Exercise, swap.Value }).ToHashSet();
+                return was.Keys.Union(now.Keys).Where(id => !swapped.Contains(id) && was.GetValueOrDefault(id) != now.GetValueOrDefault(id));
+            })
+            .Distinct()
+            .Select(AiWorkouts.ExerciseName),
+    ];
+
+    /// <summary>A workout's exercises by their ids, with the sets of an ordinary week.</summary>
+    private static Dictionary<string, AiPlanExercise> Rows(PlanWorkout workout) =>
+        workout.Exercises.Zip(AiPlans.ExercisesOf(workout.Exercises, week: 1, stepWeeks: [], lighter: false)).ToDictionary(item => item.First.ExerciseId, item => item.Second);
+}

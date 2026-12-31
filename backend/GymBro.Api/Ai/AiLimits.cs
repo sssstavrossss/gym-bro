@@ -36,11 +36,11 @@ public static class AiLimits
     /// <summary>How many of a connection's latest calls are kept.</summary>
     public const int CallsKept = 200;
 
-    /// <summary>How many of a connection's latest plan drafts are kept. Saved ones stay, for Undo.</summary>
+    /// <summary>How many of a connection's latest plan drafts are kept, and of its swaps for a running plan. Saved ones stay, for Undo.</summary>
     public const int DraftsKept = 20;
 
-    /// <summary>How many exercises can be swapped in one draft.</summary>
-    public const int SwapsInDraft = 20;
+    /// <summary>How many exercises can be swapped in one draft, or in one change to a running plan.</summary>
+    public const int SwapsAtOnce = 20;
 
     public const int CallsPerMinute = 120;
 

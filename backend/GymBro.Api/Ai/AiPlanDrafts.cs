@@ -486,12 +486,8 @@ public static class AiPlanDrafts
     {
         var (said, answers) = (made.Said, made.Answers);
         List<string> lines = [.. made.Swaps.Says, .. AiSwaps.Notes(made.Swaps, answers, withNotes ? answers.GoEasy : said.GoEasyOn)];
+        lines.AddRange(Lost(made.Picked, made.Workouts, answers));
         var unmet = Unmet(made.Picked, answers);
-        if (Unmet(made.Workouts, answers).Except(unmet).ToList() is { Count: > 0 } lost)
-        {
-            lines.Add($"With what's swapped, nothing in it trains {And([.. lost.Select(Words)])} as a main muscle.");
-        }
-
         if (unmet.Count > 0)
         {
             // Without the notes right, a muscle that only an area Gym Bro has leaves out would give the area away.
@@ -518,6 +514,15 @@ public static class AiPlanDrafts
         return lines;
     }
 
+    /// <summary>What was to grow first and lost its last exercise to a swap.</summary>
+    internal static IEnumerable<string> Lost(IReadOnlyList<PlanWorkout> before, IReadOnlyList<PlanWorkout> after, PlanAnswers answers)
+    {
+        if (Unmet(after, answers).Except(Unmet(before, answers)).ToList() is { Count: > 0 } lost)
+        {
+            yield return $"With what's swapped, nothing in it trains {And([.. lost.Select(Words)])} as a main muscle.";
+        }
+    }
+
     /// <summary>What grows first in it. A Hyrox plan has no such picks.</summary>
     private static IReadOnlyList<string> Growing(PlanAnswers answers) => Growth.Applies(answers.Split) ? answers.Priorities ?? [] : [];
 
@@ -535,7 +540,12 @@ public static class AiPlanDrafts
 
     private static string EasyLine(IEnumerable<string> joints) => $"easy on {And(EasyWords(joints))}";
 
-    internal static string And(IReadOnlyList<string> items) => items.Count < 2 ? string.Concat(items) : $"{string.Join(", ", items.SkipLast(1))} and {items[^1]}";
+    internal static string And(IReadOnlyList<string> items) => Joined(items, "and");
+
+    internal static string Or(IReadOnlyList<string> items) => Joined(items, "or");
+
+    private static string Joined(IReadOnlyList<string> items, string word) =>
+        items.Count < 2 ? string.Concat(items) : $"{string.Join(", ", items.SkipLast(1))} {word} {items[^1]}";
 
     /// <summary>"lower-back" as "lower back".</summary>
     private static string Words(string id) => id.Replace('-', ' ');

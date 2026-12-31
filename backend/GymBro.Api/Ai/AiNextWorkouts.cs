@@ -68,9 +68,21 @@ public static class AiNextWorkouts
     private static async Task<(IReadOnlyList<NextWorkout> Workouts, IReadOnlyDictionary<string, PreviousSets> Previous)> WorkoutsAsync(
         AppDbContext db, AiPerson person, TimeProvider clock, CancellationToken cancellationToken)
     {
-        var running = await PlansAsync(db, person, clock, cancellationToken);
+        var facts = await FactsAsync(db, person, await PlansAsync(db, person, clock, cancellationToken), cancellationToken);
+
+        // Which exercises come up is the rules' answer, so they run once for that and again with the last time of each.
+        var ids = AppRules.NextWorkouts(facts).SelectMany(workout => workout.Exercises).Select(exercise => exercise.Id).Distinct().ToList();
+        var previous = await WorkoutEndpoints.PreviousAsync(db, person.UserId, ids, null, clock, cancellationToken);
+        var items = ids.Select(ExerciseCatalog.Current.Find).OfType<Exercise>()
+            .ToDictionary(item => item.Id, item => new ExerciseKind(item.Measure, item.Mechanic, item.Equipment, item.Category));
+        return (AppRules.NextWorkouts(facts with { Previous = previous, Items = items }), previous);
+    }
+
+    /// <summary>What Train works out what comes next from.</summary>
+    internal static async Task<NextWorkoutFacts> FactsAsync(AppDbContext db, AiPerson person, RunningPlans running, CancellationToken cancellationToken)
+    {
         var since = person.Today.AddDays(-AiLimits.PastWorkoutDays);
-        var facts = new NextWorkoutFacts(
+        return new NextWorkoutFacts(
             person.Today,
             running.Plans,
             running.Week,
@@ -81,13 +93,6 @@ public static class AiNextWorkouts
                 .Select(row => new PastWorkout(row.LocalDate, row.Status, row.PlanWorkoutId, row.SequencePosition))
                 .ToListAsync(cancellationToken),
             ExerciseRests.Read(await db.Profiles.AsNoTracking().Where(row => row.UserId == person.UserId).Select(row => row.ExerciseRests).FirstOrDefaultAsync(cancellationToken)));
-
-        // Which exercises come up is the rules' answer, so they run once for that and again with the last time of each.
-        var ids = AppRules.NextWorkouts(facts).SelectMany(workout => workout.Exercises).Select(exercise => exercise.Id).Distinct().ToList();
-        var previous = await WorkoutEndpoints.PreviousAsync(db, person.UserId, ids, null, clock, cancellationToken);
-        var items = ids.Select(ExerciseCatalog.Current.Find).OfType<Exercise>()
-            .ToDictionary(item => item.Id, item => new ExerciseKind(item.Measure, item.Mechanic, item.Equipment, item.Category));
-        return (AppRules.NextWorkouts(facts with { Previous = previous, Items = items }), previous);
     }
 
     /// <summary>
