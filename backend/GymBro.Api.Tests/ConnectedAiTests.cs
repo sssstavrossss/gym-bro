@@ -408,6 +408,21 @@ public sealed class ConnectedAiTests(ApiFactory factory)
         Assert.False(next.GetProperty("exercises")[1].TryGetProperty("last", out _), "never done");
     }
 
+    [Fact]
+    public async Task Two_lighter_workouts_leave_the_weight_to_try_where_it_was()
+    {
+        using var person = await SignIn("ai-next-lighter");
+        await MakePlan(person);
+        await Train(person, 20, 60, exercise: "barbell-bench-press-medium-grip", reps: 10, rir: 3);
+        await Train(person, 24, 60, exercise: "barbell-bench-press-medium-grip", reps: 5, rir: 5, lighter: true);
+        await Train(person, 28, 60, exercise: "barbell-bench-press-medium-grip", reps: 5, rir: 5, lighter: true);
+        await using var ai = await Open((await Connect(person)).Key);
+
+        var bench = (await Ask(ai, "get_next_workout")).GetProperty("workouts")[0].GetProperty("exercises")[0];
+        Assert.Equal(62.5m, bench.GetProperty("tryKg").GetDecimal());
+        Assert.Equal(("2026-12-28", 5), (Date(bench.GetProperty("last"), "on"), bench.GetProperty("last").GetProperty("sets")[0].GetProperty("reps").GetInt32()));
+    }
+
     [Theory]
     [InlineData("done")]
     [InlineData("skipped")]
@@ -991,13 +1006,13 @@ public sealed class ConnectedAiTests(ApiFactory factory)
         return await made.Content.ReadFromJsonAsync<JsonElement>();
     }
 
-    private static async Task Train(HttpClient client, int day, decimal kg, string? notes = null, string exercise = "barbell-squat", int reps = 5, int rir = 2)
+    private static async Task Train(HttpClient client, int day, decimal kg, string? notes = null, string exercise = "barbell-squat", int reps = 5, int rir = 2, bool lighter = false)
     {
         object Set(string type, decimal load, bool ticked = true) =>
             new { exerciseId = exercise, block = 0, type, kg = load, reps, rir, doneAt = ticked ? DateTimeOffset.UtcNow : (DateTimeOffset?)null };
         var saved = await client.PutAsJsonAsync($"/api/workouts/{Guid.NewGuid()}", new
         {
-            date = Dec(day), timeZone = "UTC", status = "done", notes, sets = new[] { Set("warmup", 40), Set("working", kg), Set("working", kg), Set("working", kg, ticked: false) },
+            date = Dec(day), timeZone = "UTC", status = "done", notes, lighter = lighter ? new[] { exercise } : [], sets = new[] { Set("warmup", 40), Set("working", kg), Set("working", kg), Set("working", kg, ticked: false) },
         });
         Assert.True(saved.IsSuccessStatusCode, await saved.Content.ReadAsStringAsync());
     }

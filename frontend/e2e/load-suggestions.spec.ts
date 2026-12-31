@@ -16,7 +16,7 @@ async function setup(page: Page) {
     const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
     const format = (date: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit" }).format(date);
     const day = 86_400_000;
-    return { zone, today: format(new Date()), tomorrow: format(new Date(Date.now() + day)), days: [format(new Date(Date.now() - 4 * day)), format(new Date(Date.now() - 2 * day))] };
+    return { zone, today: format(new Date()), tomorrow: format(new Date(Date.now() + day)), earlier: format(new Date(Date.now() - 6 * day)), days: [format(new Date(Date.now() - 4 * day)), format(new Date(Date.now() - 2 * day))] };
   });
   expect((await page.request.put(`/api/weigh-ins/${when.today}`, { headers: headers(oid), data: { kg: 83.6, timeZone: when.zone } })).ok()).toBeTruthy();
   const profile = await page.request.put("/api/profile", {
@@ -211,4 +211,27 @@ test("after a break a lift eases back in, with a sprout, and Use my usual weight
   await (await exerciseMenu(page, squat)).locator('[data-menu-item="ease-on"]').click();
   await expect(workout.locator(`[data-workout-exercise="${squat}"] [data-ease-mark]`)).toBeVisible();
   await expect(setRow(workout, squat, 0).getByLabel("Set 1, kg")).toContainText("80");
+});
+
+test("lighter workouts in a row don't take the weight down, and the line says which workout it goes by", async ({ page }) => {
+  await page.goto("/");
+  const { oid, zone, days, earlier } = await setup(page);
+  const bench = "barbell-bench-press-medium-grip";
+  const done = async (date: string, reps: number, rir: number, lighter: string[]) => {
+    const saved = await page.request.put(`/api/workouts/${crypto.randomUUID()}`, {
+      headers: headers(oid),
+      data: { date, timeZone: zone, kind: "strength", status: "done", name: "Bench", lighter, sets: [1, 2].map(() => set(bench, 80, reps, rir)) },
+    });
+    expect(saved.ok(), await saved.text()).toBeTruthy();
+  };
+  await done(earlier, 10, 2, []);
+  for (const date of days) await done(date, 4, 4, [bench]);
+
+  await page.goto("/train");
+  await page.locator("[data-start-workout]").getByRole("button", { name: "Repeat Bench", exact: true }).click();
+  const workout = page.getByRole("dialog", { name: "Bench" });
+  const line = (await exerciseMenu(page, bench)).locator('[data-load-suggestion="up"]');
+  await expect(line).toHaveText("Try 82.5 kg for 8 reps a set, up 2.5: every set reached 10 in your last normal workout");
+  await closeMenu(page);
+  await expect(setRow(workout, bench, 0).getByLabel("Set 1, kg")).toContainText("82.5");
 });
