@@ -69,15 +69,50 @@ public static class AiGate
         tool.Metadata.OfType<SeesAttribute>().SingleOrDefault()
         ?? throw new InvalidOperationException($"{tool.ProtocolTool.Name} doesn't say what it sees.");
 
-    /// <summary>What a tool has to be told and wasn't, with how to say it. The SDK's own answer names nothing, so the AI couldn't ask.</summary>
+    /// <summary>
+    /// What a tool has to be told and wasn't, or was told in another form, with how to say it. The SDK's own answer
+    /// names nothing, so the AI couldn't put it right.
+    /// </summary>
     private static string NotSaid(McpServerTool tool, CallToolRequestParams? asked)
     {
         var schema = tool.ProtocolTool.InputSchema;
-        return !schema.TryGetProperty("required", out var required) ? "" : string.Join(" ", required.EnumerateArray()
-            .Select(item => item.GetString()!)
-            .Where(name => asked?.Arguments?.TryGetValue(name, out var said) != true || said.ValueKind == JsonValueKind.Null)
-            .Select(name => $"`{name}` is missing. {schema.GetProperty("properties").GetProperty(name).GetProperty("description").GetString()}"));
+        if (!schema.TryGetProperty("properties", out var asks))
+        {
+            return "";
+        }
+
+        var needed = schema.TryGetProperty("required", out var required) ? required.EnumerateArray().Select(item => item.GetString()).ToHashSet() : [];
+        return string.Join(" ", asks.EnumerateObject().Select(ask =>
+        {
+            var wrong = asked?.Arguments?.TryGetValue(ask.Name, out var said) != true || said.ValueKind == JsonValueKind.Null
+                ? needed.Contains(ask.Name) ? "is missing" : null
+                : Fits(ask.Value, said) ? null : $"has to be {FormOf(ask.Value)}";
+            return wrong is null ? null : $"`{ask.Name}` {wrong}. {ask.Value.GetProperty("description").GetString()}";
+        }).OfType<string>());
     }
+
+    private static bool Fits(JsonElement schema, JsonElement said) => TypeOf(schema) switch
+    {
+        "array" => said.ValueKind == JsonValueKind.Array && said.EnumerateArray().All(item => Fits(schema.GetProperty("items"), item)),
+        "string" => said.ValueKind == JsonValueKind.String,
+        "integer" => said.ValueKind == JsonValueKind.Number && said.TryGetInt32(out _),
+        "boolean" => said.ValueKind is JsonValueKind.True or JsonValueKind.False,
+        _ => true,
+    };
+
+    private static string FormOf(JsonElement schema) => TypeOf(schema) switch
+    {
+        "array" => "a list of words",
+        "string" => "text",
+        "integer" => "a whole number",
+        _ => "true or false",
+    };
+
+    /// <summary>A schema's type without the null an optional one also takes.</summary>
+    private static string? TypeOf(JsonElement schema) =>
+        !schema.TryGetProperty("type", out var type) ? null
+        : type.ValueKind == JsonValueKind.Array ? type.EnumerateArray().Select(item => item.GetString()).FirstOrDefault(item => item != "null")
+        : type.GetString();
 
     private static CallToolResult Refuse(string message) => new() { IsError = true, Content = [new TextContentBlock { Text = message }] };
 }
