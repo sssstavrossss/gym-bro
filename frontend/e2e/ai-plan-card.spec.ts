@@ -32,11 +32,12 @@ async function setup(page: Page) {
   const { connection, key } = await send("post", "/api/ai/connections", {});
   await send("put", `/api/ai/connections/${connection.id}`, { rights: ["food", "training", "plans"] });
   const answers: Answers = (name, args) => ask<ToolResult>(page, key, "tools/call", { name, arguments: args });
-  const running = async () => {
-    const { plans } = await (await page.request.get("/api/plan", { headers })).json() as { plans: { weekdays: number[]; workouts: { name: string }[] }[] };
-    return plans.map((plan) => plan.weekdays.join());
+  const plans = async () => {
+    const { plans } = await (await page.request.get("/api/plan", { headers })).json() as { plans: { weekdays: number[]; workouts: { name: string; exercises: { exerciseId: string }[] }[] }[] };
+    return plans;
   };
-  return { card: await cardOf(page, key, "draft_plan"), draft: (change: object = {}) => answers("draft_plan", { ...TALKED, ...change }) as Promise<ToolResult>, answers, make, running };
+  const running = async () => (await plans()).map((plan) => plan.weekdays.join());
+  return { card: await cardOf(page, key, "draft_plan"), draft: (change: object = {}) => answers("draft_plan", { ...TALKED, ...change }) as Promise<ToolResult>, answers, make, plans, running };
 }
 
 const tag = (card: Frame) => card.locator(".tag[role=status]");
@@ -82,6 +83,24 @@ test("a drafted plan is saved with a tap, and taken back with another", async ({
   const told = (await heard(page, "ui/update-model-context")).map(({ params }) => (params.content as { text: string }[])[0].text);
   expect(told[0]).toMatch(/^The person tapped Save plan on the card\. The draft is saved as their plan\. It starts /);
   expect(told[1]).toBe("The person tapped Undo on the card. The draft isn't saved.");
+});
+
+test("a swap in a draft is on the card, and in the plan once it's saved", async ({ page }) => {
+  const { card, draft, answers, plans } = await setup(page);
+  const swapped = await draft({ swaps: [{ from: "Barbell Squat", to: "leg press" }] });
+  const shown = await chat(page, { card, results: [swapped], answers });
+  await expect(tag(shown)).toHaveText("Draft");
+  await expect(shown.getByRole("definition").last()).toHaveText("Barbell Squat → Leg PressLeg Press instead of Barbell Squat");
+  await shown.getByRole("button", { name: /^Lower A/ }).click();
+  await expect(shown.getByRole("listitem").filter({ hasText: /^Leg Press instead of Barbell Squat ?\d × \d+/ })).toBeVisible();
+  expect(await wide(shown)).toBe(0);
+  await flawless(page);
+
+  await button(shown, "Save plan").click();
+  await expect(tag(shown)).toHaveText("Saved");
+  const exercises = (await plans()).flatMap((plan) => plan.workouts).flatMap((workout) => workout.exercises).map((item) => item.exerciseId);
+  expect(exercises).toContain("leg-press");
+  expect(exercises).not.toContain("barbell-squat");
 });
 
 test("a newer draft leaves the older card behind, and a saved plan stays saved when the chat is opened again", async ({ page }) => {

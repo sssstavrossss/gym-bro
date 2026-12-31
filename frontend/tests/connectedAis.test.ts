@@ -30,7 +30,7 @@ describe("connected AIs", () => {
   });
 
   it("says that preparing plans needs training, and that it sees nothing by itself", () => {
-    expect(rightCaption("plans", ["training"])).toBe("You save each one yourself");
+    expect(rightCaption("plans", ["training"])).toBe("And swaps. You save each one yourself");
     expect(rightCaption("plans", ["plans"])).toBe("Needs training on too");
     expect(rightCaption("food", [])).toBe("What you logged, your targets, your trend");
     expect(seesSomething(["plans"])).toBe(false);
@@ -73,6 +73,7 @@ describe("connected AIs", () => {
     expect(callLine({ tool: "get_plan", from: null, to: null }).text).toBe("Looked at your plans");
     expect(callLine({ tool: "draft_plan", from: null, to: null }).text).toBe("Drafted a plan");
     expect(callLine({ tool: "save_plan", from: null, to: null }).text).toBe("Saved a plan");
+    expect(callLine({ tool: "get_swaps", from: null, to: null }).text).toBe("Looked at what fits instead of an exercise");
     expect(callLine({ tool: "undo_plan", from: null, to: null }).text).toBe("Took a saved plan back");
     expect(callLine({ tool: "get_next_workout", from: null, to: null }).text).toBe("Looked at your next workout");
     expect(callLine({ tool: "get_strength", from: null, to: null }).text).toBe("Looked at your strength");

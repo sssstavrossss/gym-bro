@@ -29,7 +29,7 @@ export const RIGHTS: readonly { key: AiRight; title: string; caption: string; sh
   { key: "food", title: "See food and weight", caption: "What you logged, your targets, your trend", short: "food, weight" },
   { key: "training", title: "See training", caption: "Workouts, plans, strength", short: "training" },
   { key: "notes", title: "See notes and life events", caption: "Illness, injuries, what you wrote", short: "notes" },
-  { key: "plans", title: "Prepare plans", caption: "You save each one yourself" },
+  { key: "plans", title: "Prepare plans", caption: "And swaps. You save each one yourself" },
 ];
 
 /** The line under a switch. A plan starts from your training, so preparing one says when that's off. */
@@ -169,6 +169,7 @@ export function callLine(call: Pick<AiCall, "tool" | "from" | "to">): { icon: st
   if (call.tool === "show_week" && call.from) return { icon: "list", text: `Showed the week of ${dayMonth(addDays(call.from, 7))} and the one before` };
   if (call.tool === "get_plan") return { icon: "cal", text: "Looked at your plans" };
   if (call.tool === "draft_plan") return { icon: "cal", text: "Drafted a plan" };
+  if (call.tool === "get_swaps") return { icon: "dumbbell", text: "Looked at what fits instead of an exercise" };
   if (call.tool === "save_plan") return { icon: "cal", text: "Saved a plan" };
   if (call.tool === "undo_plan") return { icon: "cal", text: "Took a saved plan back" };
   if (call.tool === "get_next_workout") return { icon: "dumbbell", text: "Looked at your next workout" };

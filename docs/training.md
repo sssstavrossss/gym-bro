@@ -627,6 +627,17 @@ A connected AI is asked "what do I train today?" and has to give the answer Trai
 - **Asked twice.** Which exercises come up in the next workout is itself the rules' answer, so they run once for that and again with the last time of each.
 - **It knows what the account has.** A workout that waits on the phone isn't counted until it's sent.
 
+## Swapping an exercise by talking (#516, agreed 2026-12-31)
+
+How it works is in the README, *Connected AIs*.
+
+- **The choices are Gym Bro's.** A connected AI asks what fits and passes on what the person picks. It never thinks of an exercise itself.
+- **A swap keeps the sets, reps and rest**, as Swap in Edit plan does. When the two are measured differently, a hold for a press, the new one gets the target its kind starts with.
+- **Everywhere, unless a workout is named.** Somebody whose knee hurts on lunges means every lunge in the plan.
+- **What they ask for goes in.** A press with a sore shoulder is their choice, and the draft says so. Gym Bro knows what loads a joint for the exercises it picks itself. For the rest of the library it goes by the ones that train the same muscle in the same way, and says "may be hard on".
+- **An exercise a priority brought in stays.** Priorities add their own exercises again at each save, so a swap of one would be undone (#604).
+- **A swap for one day** is made in the workout itself, and the plan stays as it is.
+
 ## Phases
 
 1. Tabs, data model, exercise library (browse, search, how-to).

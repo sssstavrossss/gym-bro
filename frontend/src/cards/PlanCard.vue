@@ -81,6 +81,7 @@ function tap({ is, off }: Act) {
       <dl class="small from">
         <dt class="quiet">You said</dt><dd>{{ plan.said }}</dd>
         <template v-if="plan.had"><dt class="quiet">Gym Bro had</dt><dd>{{ plan.had }}</dd></template>
+        <template v-if="plan.swapped.length"><dt class="quiet">Swapped</dt><dd><p v-for="one in plan.swapped" :key="one.text"><span aria-hidden="true">{{ one.text }}</span><span class="unseen">{{ one.said }}</span></p></dd></template>
       </dl>
       <ul class="parts">
         <li v-for="(workout, at) in plan.workouts" :key="at">
@@ -91,7 +92,7 @@ function tap({ is, off }: Act) {
           </button>
           <ul v-if="unfolded === at" class="in">
             <li v-for="(exercise, nth) in workout.exercises" :key="nth">
-              <span class="what">{{ exercise.name }} <span v-if="exercise.joined" class="small quiet">with the one above</span></span>
+              <span class="what">{{ exercise.name }} <span v-if="exercise.insteadOf" class="small quiet">instead of {{ exercise.insteadOf }}</span> <span v-if="exercise.joined" class="small quiet">with the one above</span></span>
               <span class="sum">{{ exercise.what }}</span>
             </li>
           </ul>

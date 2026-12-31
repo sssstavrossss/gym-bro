@@ -76,6 +76,18 @@ describe("a drafted plan in the card's words", () => {
     expect(caption({ growFirst: [], setsAWeek: [{ name: "back", draft: 10 }] })).toBe("In week 1.");
   });
 
+  it("lists what's swapped, and says it where the exercise is", () => {
+    const swapped = [{ from: "Barbell Squat", to: "Hack Squat" }, { from: "Pushups", to: "Incline Push-Up", in: ["Upper A", "Upper B"] }];
+    const workouts = [{ name: "Lower A", minutes: 40, sets: 4, exercises: [{ name: "Hack Squat", insteadOf: "Barbell Squat", sets: 4, reps: "6–10" }] }];
+    const view = planCardView(draft({ swapped, workouts }));
+    expect(view.swapped).toEqual([
+      { text: "Barbell Squat → Hack Squat", said: "Hack Squat instead of Barbell Squat" },
+      { text: "Pushups → Incline Push-Up, in Upper A and Upper B", said: "Incline Push-Up instead of Pushups, in Upper A and Upper B" },
+    ]);
+    expect(view.workouts[0].exercises[0]).toMatchObject({ name: "Hack Squat", insteadOf: "Barbell Squat" });
+    expect(view.again).toMatch(/; back first; Hack Squat instead of Barbell Squat; Incline Push-Up instead of Pushups, in Upper A and Upper B\.$/);
+  });
+
   it("adds what's switched off to what's worth knowing", () => {
     expect(planCardView(draft({ worthKnowing: ["It starts easy."], leftOut: ["life events", "areas to go easy on"] })).worth)
       .toEqual(["It starts easy.", "Life events and areas to go easy on are off here. You can turn them on in Gym Bro: Settings, Connected AIs."]);
