@@ -261,6 +261,8 @@ public sealed partial class ConnectedAiTests
     [InlineData("Monday, Wednesday, Friday")]
     [InlineData("Mon Wed")]
     [InlineData("Monthly")]
+    [InlineData("sus")]
+    [InlineData("sss")]
     public async Task One_day_is_one_word(string said)
     {
         using var person = await SignIn("ai-draft-day");
