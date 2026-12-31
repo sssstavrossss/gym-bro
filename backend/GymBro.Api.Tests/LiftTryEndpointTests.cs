@@ -311,6 +311,55 @@ public sealed class LiftTryEndpointTests(ApiFactory factory)
         Assert.Equal(versions + 1, (await Reasons(client, plan)).Length);
     }
 
+    /// <summary>
+    /// Another priority picked while a swap runs. Once the swap is over the plan has what picking it with no swap gives:
+    /// no exercise the stand-in made needless is missing, and none it needed is left.
+    /// </summary>
+    [Theory]
+    [InlineData("muscle", 2, 60, "muscle:lower-back", "romanian-deadlift")]
+    [InlineData("strength", 3, 60, "group:legs", "barbell-deadlift")]
+    [InlineData("strength", 4, 45, "muscle:lower-back", "barbell-deadlift")]
+    [InlineData("strength", 2, 75, "muscle:hamstrings", "barbell-deadlift")]
+    public async Task Priorities_changed_while_a_swap_runs_come_out_as_they_would_without_it(string goal, int days, int minutes, string first, string lift)
+    {
+        async Task<(HttpClient Client, Guid Plan)> Planned(string name)
+        {
+            factory.Clock.UtcNow = Start;
+            var client = factory.AsUser(TestData.NewUser(name));
+            await Json(await client.PutAsJsonAsync("/api/plan", With(null, first)), HttpStatusCode.Created);
+            await Log(client, Today.AddDays(-1), (lift, 100));
+            return (client, (await Plan(client)).GetProperty("id").GetGuid());
+        }
+
+        object With(Guid? planId, params string[] priorities) => new
+        {
+            planId, goal, weekdays = Enumerable.Range(0, days).ToArray(), minutes, experience = "some",
+            equipment = new[] { "gym" }, goEasy = Array.Empty<string>(), timeZone = "UTC", priorities,
+        };
+
+        static string[][] Sets(JsonElement plan) =>
+        [
+            .. Workouts(plan).Select(workout => workout.GetProperty("exercises").EnumerateArray()
+                .Select(item => $"{item.GetProperty("exerciseId").GetString()} {item.GetProperty("sets").GetInt32()}").Order(StringComparer.Ordinal).ToArray()),
+        ];
+
+        var (plain, plainPlan) = await Planned("try-priorities-plain");
+        var expected = Sets(await Json(await plain.PutAsJsonAsync("/api/plan", With(plainPlan, first, "muscle:biceps"))));
+
+        var (back, backPlan) = await Planned("try-priorities-back");
+        await Answer(back, "swap", lift);
+        var preview = Sets(await Json(await back.PostAsJsonAsync("/api/plan/preview", With(backPlan, first, "muscle:biceps"))));
+        Assert.Equal(preview, Sets(await Json(await back.PutAsJsonAsync("/api/plan", With(backPlan, first, "muscle:biceps")))));
+        Assert.DoesNotContain(preview, workout => workout.Any(item => item.StartsWith($"{lift} ", StringComparison.Ordinal)));
+        Assert.Equal(expected, Sets((await Undo(back, "swap", lift)).GetProperty("plan")));
+
+        var (over, overPlan) = await Planned("try-priorities-over");
+        await Answer(over, "swap", lift);
+        await Json(await over.PutAsJsonAsync("/api/plan", With(overPlan, first, "muscle:biceps")));
+        factory.Clock.UtcNow = Start.AddDays(28);
+        Assert.Equal(expected, Sets(await Plan(over)));
+    }
+
     [Fact]
     public async Task Leave_it_be_is_quiet_and_can_be_undone()
     {
