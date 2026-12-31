@@ -944,7 +944,8 @@ public static class Growth
 
         /// <summary>
         /// Last, each changed workout back within the time at its peak: others give up sets, then, past the little
-        /// over a priority may take, a priority's added sets go, the area's first.
+        /// over a priority may take, a priority's added sets go, the area's first, and then its steps. What's still over
+        /// is the person's own.
         /// </summary>
         public void Fit()
         {
@@ -969,21 +970,29 @@ public static class Growth
                         break;
                     }
 
-                    var raised = Enumerable.Range(0, exercises[workout].Count)
-                        .Where(index => exercises[workout][index].Lean > 0)
-                        .OrderBy(index => Mains(exercises[workout][index]).Any(steps.Contains))
-                        .ThenByDescending(index => index)
-                        .Select(index => (int?)index)
-                        .FirstOrDefault();
-                    if (raised is not { } index)
+                    if (LastWith(workout, item => item.Lean > 0 || (item.Added && item.Base > settings.MinSets)) is { } raised)
+                    {
+                        Set(workout, raised, exercises[workout][raised] with { Lean = exercises[workout][raised].Lean - 1 });
+                    }
+                    else if (LastWith(workout, item => item.Grow > 0) is { } growing)
+                    {
+                        Set(workout, growing, exercises[workout][growing] with { Grow = exercises[workout][growing].Grow - 1 });
+                    }
+                    else
                     {
                         break;
                     }
-
-                    Set(workout, index, exercises[workout][index] with { Lean = exercises[workout][index].Lean - 1 });
                 }
             }
         }
+
+        /// <summary>The workout's last exercise that <paramref name="gives"/>, one for a muscle that grows only when no other does.</summary>
+        private int? LastWith(int workout, Func<PlanExercise, bool> gives) => Enumerable.Range(0, exercises[workout].Count)
+            .Where(index => gives(exercises[workout][index]))
+            .OrderBy(index => Mains(exercises[workout][index]).Any(steps.Contains))
+            .ThenByDescending(index => index)
+            .Select(index => (int?)index)
+            .FirstOrDefault();
 
         /// <summary>
         /// Time a workout still has at its peak goes back: the rests first, when the whole workout then fits its time,
