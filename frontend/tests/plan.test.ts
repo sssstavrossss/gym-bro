@@ -231,6 +231,15 @@ describe("up next", () => {
     expect(weekLine(upNext({ ...early, lastPosition: 11 })!, 6)).toBe("Week 4 of 6 · lighter week, early");
   });
 
+  it("knows what the same workout's next turn asks for", () => {
+    // Four a week, six-week blocks: the last of week 5 comes back in the lighter week, that one in block 2's week 1.
+    expect(upNext({ ...plan, lastPosition: 18 })!.after).toEqual({ rir: 4, usualRir: 1, lighter: true, easing: false });
+    expect(upNext({ ...plan, lastPosition: 19 })!.after).toEqual({ rir: 3, usualRir: 3, lighter: false, easing: false });
+    // After a lighter week taken early too.
+    expect(upNext({ ...plan, lighterPlaces: [12], lastPosition: 11 })!.after).toEqual({ rir: 3, usualRir: 3, lighter: false, easing: false });
+    expect(upNext({ ...plan, easeIn: true })!.after).toMatchObject({ rir: 3, easing: true });
+  });
+
   it("counts a second early lighter week on from the first", () => {
     // Four a week; Go lighter at 8 (block 1's week 3), then again at 20 (block 2's week 3).
     const twice = { ...plan, lighterPlaces: [8, 20] };

@@ -552,12 +552,24 @@ export interface PlanTarget {
   lighter?: boolean;
   /** With `lighter`: the reps in reserve before it was (`UpNext.usualRir`). Missing on drafts from before it was added. */
   usualRir?: number;
-  /** With `lighter`: only this once, the first workout back after a race or resting. */
-  firstBack?: boolean;
+  /** With `lighter`: the workout's next time in the plan (`UpNext.after`). Missing on drafts from before it was added. */
+  after?: WeekEffort;
+}
+
+/** The effort a place in the plan asks for, from its week of the block alone. */
+export interface WeekEffort {
+  /** The reps to leave in reserve on working sets. */
+  rir: number;
+  /** The same before anything made it lighter: this week's own, or in the block's lighter week the week before's. */
+  usualRir: number;
+  /** The block's lighter week: half the sets, further from failure. */
+  lighter: boolean;
+  /** Ease in's first two weeks of the first block: further from failure, half load steps. */
+  easing: boolean;
 }
 
 /** The plan's next workout and where it sits in the block. */
-export interface UpNext {
+export interface UpNext extends WeekEffort {
   workout: PlanWorkout;
   /** Its place in the sequence, from 0, as the session will store it. */
   position: number;
@@ -569,16 +581,10 @@ export interface UpNext {
   block: number;
   /** The week in the block, from 1 to blockWeeks. */
   week: number;
-  /** The reps to leave in reserve on working sets. */
-  rir: number;
-  /** The same before anything made it lighter: this week's own, or in the block's lighter week the week before's. */
-  usualRir: number;
-  /** The block's last week: half the sets, further from failure. */
-  lighter: boolean;
   /** A lighter week taken early (Go lighter): a new block starts after it. */
   early: boolean;
-  /** Ease in's first two weeks of the first block: further from failure, half load steps. */
-  easing: boolean;
+  /** The same workout's next turn, as the plan has it: what comes of it on the day isn't known yet. */
+  after: WeekEffort;
   /** The block's step weeks, when the plan grows (`weekSets`). */
   stepWeeks?: number[];
   /**
@@ -740,23 +746,31 @@ export function upNext(
   if (!plan.workouts.length) return null;
   const turns = turnsOf(plan, waiting);
   const position = place ?? (turns.lastPosition ?? -1) + 1;
-  const blockWeeks = Math.max(1, plan.blockWeeks);
-  const lighterWeek = plan.lighterWeek ?? true;
   const { block, week, early } = blockAt(position, plan);
-  const lighter = early || (lighterWeek && week === blockWeeks);
-  const easing = easesIn(plan, block);
   return {
     ...workoutsFrom(plan.workouts, turns)(position),
     position,
     turns,
     block,
     week,
+    early,
+    ...effortAt(plan, position),
+    after: effortAt(plan, position + plan.workouts.length),
+    ...(plan.stepWeeks ? { stepWeeks: [...plan.stepWeeks] } : {}),
+  };
+}
+
+function effortAt(plan: Parameters<typeof upNext>[0], position: number): WeekEffort {
+  const blockWeeks = Math.max(1, plan.blockWeeks);
+  const lighterWeek = plan.lighterWeek ?? true;
+  const { block, week, early } = blockAt(position, plan);
+  const lighter = early || (lighterWeek && week === blockWeeks);
+  const easing = easesIn(plan, block);
+  return {
     rir: lighter ? 4 : weekRir(week, blockWeeks, easing, lighterWeek),
     usualRir: weekRir(lighterWeek && week === blockWeeks ? Math.max(1, week - 1) : week, blockWeeks, easing, lighterWeek),
     lighter,
-    early,
     easing: !lighter && easing && week <= 2 && week < blockWeeks,
-    ...(plan.stepWeeks ? { stepWeeks: [...plan.stepWeeks] } : {}),
   };
 }
 
@@ -851,24 +865,31 @@ export function nextLine(next: UpNext): string {
   return workoutLine({ ...next.workout, exercises: next.workout.exercises.map((item, index) => ({ ...item, sets: sets[index] })) }, !next.lighter);
 }
 
+/** Whether the whole workout is lighter already, whatever made it so: it never gets lighter twice. */
+export const madeLighter = (next: Partial<Pick<UpNext, "lighter" | "life" | "race">>): boolean =>
+  !!next.lighter || !!next.life?.lighter || next.race?.role === "back";
+
 /** An exercise's target for this session. */
-export function targetOf(exercise: PlanExercise, next: Pick<UpNext, "rir" | "usualRir"> & Partial<Pick<UpNext, "easing" | "lighter" | "life" | "race">>): PlanTarget {
+export function targetOf(exercise: PlanExercise, next: Pick<UpNext, "rir" | "usualRir"> & Partial<Pick<UpNext, "easing" | "lighter" | "life" | "race" | "after">>): PlanTarget {
   // Lighter legs (Fix on a clash with another plan) are lighter the same way.
   const eased = !!next.life?.eased?.includes(exercise.exerciseId) || !!next.life?.legs?.includes(exercise.exerciseId);
-  const firstBack = next.life?.lighter === "rested" || next.race?.role === "back";
   return {
     repMin: exercise.repMin, repMax: exercise.repMax, seconds: exercise.seconds, metres: exercise.metres ?? null,
     // Back in after a Sore or hurt, the exercises it swapped are lighter, as Not 100% is.
     rir: next.rir + (eased ? NUMBERS.life.lighterRir : 0), restSeconds: exercise.restSeconds, easing: next.easing ?? false,
-    ...(next.lighter || next.life?.lighter || firstBack || eased ? { lighter: true, usualRir: next.usualRir } : {}),
-    ...(firstBack ? { firstBack } : {}),
+    ...(madeLighter(next) || eased ? { lighter: true, usualRir: next.usualRir, ...(next.after ? { after: next.after } : {}) } : {}),
     ...(exercise.superset || exercise.format ? { circuit: true } : {}),
   };
 }
 
-/** The target to word next time by, once this one is done: after the first workout back, the usual one again. */
+/**
+ * The target to word next time by, once this one is done. After a lighter workout it's the plan's own for the
+ * workout's next turn: a new block after its lighter week, and lighter again only when that turn is in one too. Nobody
+ * knows yet what life or a race makes of that day.
+ */
 export function targetAfter(target: PlanTarget): PlanTarget {
-  return target.firstBack ? { ...target, rir: target.usualRir ?? target.rir, lighter: false, firstBack: false } : target;
+  if (!target.lighter) return target;
+  return { ...target, ...(target.after ?? { rir: target.usualRir ?? target.rir, lighter: false }), after: undefined };
 }
 
 /** An exercise of a plan's next workout as the day has it. */

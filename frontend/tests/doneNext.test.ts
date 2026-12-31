@@ -26,6 +26,28 @@ beforeAll(() => {
 });
 beforeEach(() => { workout.before = {}; });
 
+describe("the next time after a lighter workout", () => {
+  const after = (rir: number, lighter = false) => ({ after: { rir, usualRir: rir, lighter, easing: false } });
+  const sick = { rir: 4, life: { lighter: "sick", busy: false, dropped: [] } } as Partial<UpNext>;
+  const done = () => sets({ kg: 100, reps: 6, rir: 4 });
+
+  it("aims at the new block's first week after a lighter week", () => {
+    const next3 = doneNext({ exerciseId: "squat", target: targetOf(lift("squat"), { rir: 3, usualRir: 3 }) }, done());
+    expect(next("squat", done(), { rir: 4, usualRir: 1, lighter: true, ...after(3) })).toBe(next3);
+    // The week it stands in for asks for less in reserve, which reads as another next time.
+    expect(next("squat", done(), { rir: 4, usualRir: 1, lighter: true, ...after(1) })).not.toBe(next3);
+  });
+
+  it("aims at the week after, not this one, when Not 100%", () => {
+    expect(next("squat", done(), { ...sick, ...after(1) })).toBe(doneNext({ exerciseId: "squat", target: targetOf(lift("squat"), { rir: 1, usualRir: 1 }) }, done()));
+  });
+
+  it("stays lighter when the plan's next one is in its lighter week", () => {
+    expect(next("squat", done(), { ...sick, ...after(4, true) })).toBe(next("squat", done(), { rir: 4, usualRir: 2, lighter: true, ...after(4, true) }));
+    expect(next("squat", done(), { ...sick, ...after(4, true) })).toMatch(/^Next: 100 kg × /);
+  });
+});
+
 describe("the next time after the first workout back", () => {
   it.each([["a race", race], ["resting", rested]])("is a usual one again after %s", (_name, day) => {
     expect(next("squat", sets({ kg: 100, reps: 6 }), day)).toBe("Next: 100 kg × 7");

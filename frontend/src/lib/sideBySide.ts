@@ -2,7 +2,7 @@
 // plans (heavy legs, a key run, easy or neither) and keeps the main plan and this week's fixes; here the app finds the
 // clashes between plans across this week, words them, and works out what Fix offers. Nothing changes by itself.
 import { addDays, diffDays } from "./dates";
-import { WEEKDAYS, projectDays, weekdayOf, weekSets, workoutsFrom, type Plan, type PlannedDay, type PlanWorkout, type UpNext } from "./plan";
+import { WEEKDAYS, madeLighter, projectDays, weekdayOf, weekSets, workoutsFrom, type Plan, type PlannedDay, type PlanWorkout, type UpNext } from "./plan";
 import { estimateMinutes } from "./planEdit";
 import { listed } from "./priorities";
 import { NUMBERS, weekStart, type TrainingNumbers } from "./trainingNumbers";
@@ -122,7 +122,7 @@ export function swapNext(next: UpNext, plan: Pick<Plan, "workouts">, shape: Plan
 
 /**
  * Lighter legs (Fix): the squats, hinges and lunges a third fewer sets and 2 more reps in reserve, weights kept, as Not
- * 100% does to every exercise. Not again in a lighter week or a workout life made lighter already. Unchanged, the
+ * 100% does to every exercise. Not again in a workout that's lighter already (`madeLighter`). Unchanged, the
  * same object comes back.
  */
 export function legsNext(
@@ -134,7 +134,7 @@ export function legsNext(
 ): UpNext {
   const week = weekStart(today, numbers);
   const asked = changes.some((change) => change.planId === plan.id && change.kind === "lighter" && change.position === next.position && inWeek(change, week));
-  if (!asked || next.lighter || next.life?.lighter) return next;
+  if (!asked || madeLighter(next)) return next;
   const eased = new Set(next.life?.eased ?? []);
   const legs = (plan.loads?.[next.workout.id]?.legs ?? [])
     .filter((id) => !eased.has(id) && next.workout.exercises.some((item) => item.exerciseId === id));

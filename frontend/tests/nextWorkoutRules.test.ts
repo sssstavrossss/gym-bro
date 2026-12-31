@@ -90,7 +90,7 @@ describe("why it differs from the plan", () => {
     const events = [event("sick", "2026-12-14", "2026-12-20", { mode: "lighter" })];
     expect(next({ events })).toMatchObject({ sets: 6, plannedSets: 8, exercises: [{ sets: 3, plannedSets: 4 }, { sets: 3, plannedSets: 4 }] });
     expect(next({ events }).plannedMinutes).toBe(60);
-    expect(said({ events }, true)).toEqual(["Not 100% until Sun 20 Dec: a lighter workout with the same weights"]);
+    expect(said({ events }, true)).toEqual(["Not 100% until Sun 20 Dec: fewer sets, and more reps left in reserve"]);
     expect(said({ events }, false)).toEqual([]);
   });
 

@@ -147,7 +147,7 @@ function whyOf({ plan, next, days }: PlanDay, facts: Facts): Why[] {
 
   if (life?.lighter === "sick") {
     const until = liveOf(events, today, "sick", "lighter")?.to;
-    say(`Not 100%${until ? ` until ${raceDate(until)}` : ""}: a lighter workout with the same weights`, true);
+    say(`Not 100%${until ? ` until ${raceDate(until)}` : ""}: fewer sets, and more reps left in reserve`, true);
   }
   say(life?.lighter === "rested" && "First workout back after resting: fewer sets, and more reps left in reserve", true);
   say(!!life?.eased?.length && "Back in after being sore or hurt: some exercises are lighter for now", true);
