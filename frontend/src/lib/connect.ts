@@ -1,5 +1,5 @@
 /** An AI asking to connect by signing in (README → Connected AIs): its link, Claude's own, and the Allow page's words. */
-import type { AiRight } from "./connectedAis";
+import { seesSomething, type AiRight } from "./connectedAis";
 
 /** The page an AI sends the browser to. */
 export const CONNECT_PATH = "/connect";
@@ -84,6 +84,6 @@ export function doubtWords(asking: Pick<AiAsking, "doubt" | "callsItself" | "bac
 
 /** The line above the buttons: where Allow takes you, or what's missing. */
 export function nextLine(asking: Pick<AiAsking, "doubt" | "backHost">, rights: readonly AiRight[]): string {
-  if (!rights.length) return "Switch on what it may see first.";
+  if (!seesSomething(rights)) return "Switch on what it may see first.";
   return `You go back to ${asking.doubt === "computer" ? "the program on this computer" : asking.backHost}.`;
 }
