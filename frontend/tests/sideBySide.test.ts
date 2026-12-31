@@ -117,8 +117,11 @@ describe("this week's fixes", () => {
     const light = legsNext(next, plan, [change({ kind: "lighter" })], MON);
     expect(light.workout.exercises.map((item) => item.sets)).toEqual([3, 2, 3]);
     expect(light.life?.legs).toEqual(["squat", "rdl"]);
-    // Not again in a lighter week.
-    expect(legsNext({ ...next, lighter: true }, plan, [change({ kind: "lighter" })], MON)).toEqual({ ...next, lighter: true });
+    // Not again in a workout that's lighter already: a lighter week, Not 100%, or the first legs back after a race.
+    for (const over of [{ lighter: true }, { life: { lighter: "sick" } }, { race: { role: "back" } }] as Partial<UpNext>[]) {
+      const already = { ...next, ...over };
+      expect(legsNext(already, plan, [change({ kind: "lighter" })], MON)).toBe(already);
+    }
   });
 
   it("replaces a change on the same place, as the server does", () => {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { LifeEntry } from "../src/lib/life";
-import { projectDays, targetOf, weekRir, type PlannedDay, type PlanExercise, type PlanWorkout, type UpNext } from "../src/lib/plan";
+import { lifeNext, type LifeEntry } from "../src/lib/life";
+import { projectDays, targetOf, weekRir, type Plan, type PlannedDay, type PlanExercise, type PlanWorkout, type UpNext } from "../src/lib/plan";
 import {
   bestBefore, clockText, comingWeek, legsOut, ownTaper, loggedToast, paceText, passedOut, raceCard, raceHistoryLine, raceLighter, raceMinutes, raceNext,
   raceNote, racePlace, raceSkip, raceSteps, raceTag, raceTitle, raceWaits, raceWindows, resultLine, runsFor, taperShare, whenTo, wouldNest,
@@ -29,6 +29,7 @@ const intervals = work("int", "Intervals", [{ exerciseId: "running", sets: 6, re
 const loadOf = (id: string) => (id === "lower" ? "legs" : id === "upper" ? "none" : "easy") as Load;
 const next = (workout: PlanWorkout, position = 0): UpNext => ({
   workout, position, turnId: workout.id, turns: { order: [workout.id], lastPosition: null, last: null, instead: {} }, block: 1, week: 1, rir: 3, usualRir: 3, lighter: false, early: false, easing: false,
+  after: { rir: 3, usualRir: 3, lighter: false, easing: false },
 });
 
 describe("Race day: a race's days", () => {
@@ -179,6 +180,20 @@ describe("Race day: the next workout", () => {
     // Legs done since: back to normal. After a 10K, none.
     expect(raceNext(next(lower, 9), gym, "2027-03-15", half, "legs", "2027-03-13").race).toBeUndefined();
     expect(raceNext(next(lower, 9), gym, "2027-03-12", windows, "legs", null).race).toBeUndefined();
+  });
+
+  it("makes the first legs workout back lighter once, whatever else would", () => {
+    const back = raceNext(next(lower, 9), gym, "2027-03-15", raceWindows([race(DAY, "half")]), "legs", null);
+    const calm = { lighter: false, rested: false, busyMinutes: null, date: "2027-03-15" };
+    expect(lifeNext(back, gym, { ...calm, lighter: true })).toBe(back);
+    expect(lifeNext(back, gym, { ...calm, rested: true })).toBe(back);
+    const span = { from: "2027-03-15", to: "2027-03-20" };
+    expect(lifeNext(back, { ...gym, lifeEase: [{ ...span, exercises: ["squat"] }] } as Plan, calm)).toBe(back);
+    // Away with other kit: the server's own exercises, still a third fewer sets.
+    const kit = work("lower", "Lower A", [lift("goblet", 4), lift("rdl", 3)]);
+    const away = lifeNext(back, { ...gym, life: [{ ...span, equipment: ["dumbbells"], minutes: 60, joints: [], workouts: [{ ...kit, bike: false }] }] } as unknown as Plan, calm);
+    expect(away.workout.exercises.map((item) => [item.exerciseId, item.sets])).toEqual([["goblet", 3], ["rdl", 2]]);
+    expect(away.rir).toBe(back.rir);
   });
 
   it("says what's coming under Up next", () => {

@@ -467,7 +467,7 @@ public sealed class ConnectedAiTests(ApiFactory factory)
 
         await Allow(person, id, "training", "notes");
         answer = await Ask(ai, "get_next_workout");
-        Assert.Equal(["Not 100% until Wed 30 Dec: a lighter workout with the same weights"], Why(answer.GetProperty("workouts")[0]));
+        Assert.Equal(["Not 100% until Wed 30 Dec: fewer sets, and more reps left in reserve"], Why(answer.GetProperty("workouts")[0]));
         Assert.False(answer.TryGetProperty("leftOut", out _));
 
         static IEnumerable<string?> Why(JsonElement workout) => workout.GetProperty("why").EnumerateArray().Select(line => line.GetString());

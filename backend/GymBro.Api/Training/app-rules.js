@@ -111,7 +111,7 @@ var Rules = (function(exports) {
   function loadTargetOf(target, measure, mechanic, last, planned) {
     if (measure !== "weight_reps" || target?.seconds != null) return null;
     if (target?.repMin != null && target.repMax != null) {
-      return { repMin: target.repMin, repMax: target.repMax, rir: target.rir, easing: !!target.easing, ...target.lighter ? { lighter: true, usualRir: target.usualRir } : {}, ...target.firstBack ? { firstBack: true } : {} };
+      return { repMin: target.repMin, repMax: target.repMax, rir: target.rir, easing: !!target.easing, ...target.lighter ? { lighter: true, usualRir: target.usualRir } : {} };
     }
     const free = { rir: null, easing: false };
     const usual = defaultRange(mechanic);
@@ -146,9 +146,9 @@ var Rules = (function(exports) {
   const SPARE = 2;
   function suggestLoad(last, earlier, target, equipment, back, numbers = NUMBERS, start) {
     const normal = progress(last, earlier, target, equipment);
-    if (!normal || target.lighter && !target.firstBack) return normal;
+    if (!normal || target.lighter && !back?.first) return normal;
     if (back) return easeBack(normal, last, back, target, equipment, numbers) ?? normal;
-    return start && !(target.lighter && start.kg > normal.lastKg) ? tryStart(normal, last, start, target) : normal;
+    return start ? tryStart(normal, last, start, target) : normal;
   }
   function tryStart(normal, last, start, target) {
     const top = judgedSets(last);
@@ -508,23 +508,30 @@ var Rules = (function(exports) {
     if (!plan.workouts.length) return null;
     const turns = turnsOf(plan, waiting);
     const position = place ?? (turns.lastPosition ?? -1) + 1;
-    const blockWeeks = Math.max(1, plan.blockWeeks);
-    const lighterWeek = plan.lighterWeek ?? true;
     const { block, week, early } = blockAt(position, plan);
-    const lighter = early || lighterWeek && week === blockWeeks;
-    const easing = easesIn(plan, block);
     return {
       ...workoutsFrom(plan.workouts, turns)(position),
       position,
       turns,
       block,
       week,
+      early,
+      ...effortAt(plan, position),
+      after: effortAt(plan, position + plan.workouts.length),
+      ...plan.stepWeeks ? { stepWeeks: [...plan.stepWeeks] } : {}
+    };
+  }
+  function effortAt(plan, position) {
+    const blockWeeks = Math.max(1, plan.blockWeeks);
+    const lighterWeek = plan.lighterWeek ?? true;
+    const { block, week, early } = blockAt(position, plan);
+    const lighter = early || lighterWeek && week === blockWeeks;
+    const easing = easesIn(plan, block);
+    return {
       rir: lighter ? 4 : weekRir(week, blockWeeks, easing, lighterWeek),
       usualRir: weekRir(lighterWeek && week === blockWeeks ? Math.max(1, week - 1) : week, blockWeeks, easing, lighterWeek),
       lighter,
-      early,
-      easing: !lighter && easing && week <= 2 && week < blockWeeks,
-      ...plan.stepWeeks ? { stepWeeks: [...plan.stepWeeks] } : {}
+      easing: !lighter && easing && week <= 2 && week < blockWeeks
     };
   }
   function weekSets(exercise, lighter, week = 1, stepWeeks = [], numbers = NUMBERS) {
@@ -554,9 +561,9 @@ var Rules = (function(exports) {
     const at = workout.exercises.findIndex((item) => item.format === "emom" || item.format === "amrap");
     return at > 0 ? { at, label: clockLabel(workout.exercises[at]) } : null;
   }
+  const madeLighter = (next) => !!next.lighter || !!next.life?.lighter || next.race?.role === "back";
   function targetOf(exercise, next) {
     const eased = !!next.life?.eased?.includes(exercise.exerciseId) || !!next.life?.legs?.includes(exercise.exerciseId);
-    const firstBack = next.life?.lighter === "rested" || next.race?.role === "back";
     return {
       repMin: exercise.repMin,
       repMax: exercise.repMax,
@@ -566,8 +573,7 @@ var Rules = (function(exports) {
       rir: next.rir + (eased ? NUMBERS.life.lighterRir : 0),
       restSeconds: exercise.restSeconds,
       easing: next.easing ?? false,
-      ...next.lighter || next.life?.lighter || firstBack || eased ? { lighter: true, usualRir: next.usualRir } : {},
-      ...firstBack ? { firstBack } : {},
+      ...madeLighter(next) || eased ? { lighter: true, usualRir: next.usualRir, ...next.after ? { after: next.after } : {} } : {},
       ...exercise.superset || exercise.format ? { circuit: true } : {}
     };
   }
@@ -960,18 +966,19 @@ var Rules = (function(exports) {
     const span = on ? plan.life?.find((item) => item.from <= on && on <= item.to) ?? null : null;
     const remade = span?.workouts.find((item) => item.id === next.workout.id) ?? null;
     const scratch = scratchKind(plan.kind);
-    const ease = !next.lighter && (today.lighter || today.rested);
+    const already = madeLighter(next);
+    const ease = !already && (today.lighter || today.rested);
     const busy = today.busyMinutes != null && !scratch;
     const kit = !!span?.equipment.length && !scratch;
     const fits = [busy ? today.busyMinutes : null, kit ? span.minutes : null].filter((value) => value != null);
     const base = remade && !remade.bike ? remade.exercises : next.workout.exercises;
-    const backIn = on && !ease && !next.lighter ? (plan.lifeEase ?? []).filter((item) => item.from <= on && on <= item.to).flatMap((item) => item.exercises) : [];
+    const backIn = on && !ease && !already ? (plan.lifeEase ?? []).filter((item) => item.from <= on && on <= item.to).flatMap((item) => item.exercises) : [];
     const eased = [...new Set(backIn)].filter((id) => base.some((item) => item.exerciseId === id));
     if (!ease && !fits.length && !remade && !kit && !eased.length) return next;
     const steps = (next.stepWeeks ?? []).filter((week) => !busy || week !== next.week);
     let exercises = next.lighter ? base : base.map((item) => ({ ...item, sets: weekSets(item, false, next.week, steps, numbers), grow: 0 }));
     const fewer = (item) => ({ ...item, sets: Math.max(1, Math.round(item.sets * numbers.life.lighterSets)) });
-    if (ease) exercises = exercises.map(fewer);
+    if (ease || already && !next.lighter && base !== next.workout.exercises) exercises = exercises.map(fewer);
     else if (eased.length) exercises = exercises.map((item) => eased.includes(item.exerciseId) ? fewer(item) : item);
     const setsOf = (item) => next.lighter ? weekSets(item, true) : item.sets;
     const minutes = fits.length ? Math.min(...fits) : null;
@@ -1043,7 +1050,7 @@ var Rules = (function(exports) {
   function legsNext(next, plan, changes, today, numbers = NUMBERS) {
     const week = weekStart(today, numbers);
     const asked = changes.some((change) => change.planId === plan.id && change.kind === "lighter" && change.position === next.position && inWeek(change, week));
-    if (!asked || next.lighter || next.life?.lighter) return next;
+    if (!asked || madeLighter(next)) return next;
     const eased = new Set(next.life?.eased ?? []);
     const legs = (plan.loads?.[next.workout.id]?.legs ?? []).filter((id) => !eased.has(id) && next.workout.exercises.some((item) => item.exerciseId === id));
     if (!legs.length) return next;
@@ -1192,7 +1199,7 @@ var Rules = (function(exports) {
     say(fewerLine(next));
     if (life2?.lighter === "sick") {
       const until = liveOf(events, today, "sick", "lighter")?.to;
-      say(`Not 100%${until ? ` until ${raceDate(until)}` : ""}: a lighter workout with the same weights`, true);
+      say(`Not 100%${until ? ` until ${raceDate(until)}` : ""}: fewer sets, and more reps left in reserve`, true);
     }
     say(life2?.lighter === "rested" && "First workout back after resting: fewer sets, and more reps left in reserve", true);
     say(!!life2?.eased?.length && "Back in after being sore or hurt: some exercises are lighter for now", true);

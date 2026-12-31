@@ -25,6 +25,7 @@ const next: UpNext = {
   workout: { id: "w1", name: "Upper A", minutes: 55, exercises },
   turnId: "w1", turns: { order: ["w1"], lastPosition: null, last: null, instead: {} },
   position: 0, block: 1, week: 2, rir: 3, usualRir: 3, lighter: false, early: false, easing: false,
+  after: { rir: 2, usualRir: 2, lighter: false, easing: false },
 };
 const plan = { minutes: 60, kind: "gym" };
 const calm = { lighter: false, rested: false, busyMinutes: null };

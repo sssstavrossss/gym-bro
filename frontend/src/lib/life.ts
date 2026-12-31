@@ -2,7 +2,7 @@
 // above the plans, and every running plan follows them. The server keeps them and does the counting (Training/LifeEvents.cs);
 // this file says what they do to Up next, This week and History, and how they read.
 import { addDays, dayMonth, diffDays, shortDate, spanLabel, weekStart } from "./dates";
-import { EQUIPMENT, JOINTS, scratchKind, weekSets, type LifeSwap, type LifeWorkout, type Plan, type PlannedDay, type PlanExercise, type PlanWorkout, type UpNext } from "./plan";
+import { EQUIPMENT, JOINTS, madeLighter, scratchKind, weekSets, type LifeSwap, type LifeWorkout, type Plan, type PlannedDay, type PlanExercise, type PlanWorkout, type UpNext } from "./plan";
 import { estimateMinutes } from "./planEdit";
 import { raceDate, raceHistoryLine, raceTitle, raceWindows } from "./race";
 import { NUMBERS, type TrainingNumbers } from "./trainingNumbers";
@@ -164,8 +164,8 @@ export function trimmed(
 /**
  * The plan's next workout as life makes it today (docs/training.md → Life events). Away with what's there and Sore or
  * hurt: the workout as the server remade it (the plan's `life`), a run logged as a session on the bike. Not 100%
- * lighter, and the first workout back after resting: a third fewer sets and 2 more reps in reserve (not
- * in a lighter week, which is lighter already); back in after a Sore or hurt, just what it swapped (the plan's
+ * lighter, and the first workout back after resting: a third fewer sets and 2 more reps in reserve (not when it's
+ * lighter already: a lighter week, or the first legs back after a race); back in after a Sore or hurt, just what it swapped (the plan's
  * `lifeEase`). Busy with shorter workouts, and Away's minutes: accessories dropped to fit; a busy week's priority step
  * waits. A Cardio or Mobility plan keeps its workouts' length. Unchanged, the same object comes back.
  */
@@ -179,19 +179,21 @@ export function lifeNext(
   const span = on ? plan.life?.find((item) => item.from <= on && on <= item.to) ?? null : null;
   const remade = span?.workouts.find((item) => item.id === next.workout.id) ?? null;
   const scratch = scratchKind(plan.kind);
-  const ease = !next.lighter && (today.lighter || today.rested);
+  const already = madeLighter(next);
+  const ease = !already && (today.lighter || today.rested);
   const busy = today.busyMinutes != null && !scratch;
   const kit = !!span?.equipment.length && !scratch;
   const fits = [busy ? today.busyMinutes : null, kit ? span!.minutes : null].filter((value): value is number => value != null);
   const base = remade && !remade.bike ? remade.exercises : next.workout.exercises;
-  const backIn = on && !ease && !next.lighter ? (plan.lifeEase ?? []).filter((item) => item.from <= on && on <= item.to).flatMap((item) => item.exercises) : [];
+  const backIn = on && !ease && !already ? (plan.lifeEase ?? []).filter((item) => item.from <= on && on <= item.to).flatMap((item) => item.exercises) : [];
   const eased = [...new Set(backIn)].filter((id) => base.some((item) => item.exerciseId === id));
   if (!ease && !fits.length && !remade && !kit && !eased.length) return next;
   // The week's sets made plain (a lighter week's are halved when it starts, so those stay as made).
   const steps = (next.stepWeeks ?? []).filter((week) => !busy || week !== next.week);
   let exercises = next.lighter ? base : base.map((item) => ({ ...item, sets: weekSets(item, false, next.week, steps, numbers), grow: 0 }));
   const fewer = (item: PlanExercise) => ({ ...item, sets: Math.max(1, Math.round(item.sets * numbers.life.lighterSets)) });
-  if (ease) exercises = exercises.map(fewer);
+  // What a race made lighter keeps that when the server remade its exercises.
+  if (ease || (already && !next.lighter && base !== next.workout.exercises)) exercises = exercises.map(fewer);
   else if (eased.length) exercises = exercises.map((item) => (eased.includes(item.exerciseId) ? fewer(item) : item));
   const setsOf = (item: PlanExercise) => (next.lighter ? weekSets(item, true) : item.sets);
   const minutes = fits.length ? Math.min(...fits) : null;

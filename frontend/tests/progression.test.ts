@@ -222,23 +222,14 @@ describe("easing back in after a break", () => {
     expect(suggestLoad([set(80, 8, 2)], null, range, "barbell", away(false))!.back).toBeUndefined();
     expect(suggestLoad([set(100, 10, 2)], null, range, "barbell", away(false))).toMatchObject({ kind: "up", kg: 102.5 });
     expect(suggestLoad([set(100, 10, 2)], null, range, "barbell", away(false))!.back).toBeUndefined();
-    // A lighter week stays a lighter week.
-    expect(suggestLoad(usual, null, { ...range, lighter: true, rir: 4 }, "barbell", away(true))!.kind).toBe("lighter");
+    // A lighter workout keeps the weight, once the lift is back.
+    expect(suggestLoad([set(80, 10, 2)], null, { ...range, lighter: true, rir: 4 }, "barbell", away(false))).toMatchObject({ kind: "lighter", kg: 80 });
   });
 
-  it("eases in on the first workout back after a race or resting, and keeps the weight there without a break", () => {
-    const back = { ...range, rir: 4, lighter: true, usualRir: 2, firstBack: true };
-    expect(suggestLoad(usual, null, back, "barbell", away(true))).toEqual(suggestLoad(usual, null, range, "barbell", away(true)));
-    expect(suggestLoad(usual, null, back, "barbell")).toMatchObject({ kind: "lighter", kg: 100 });
-  });
-
-  it("takes a try's weight on the first workout back, but never a heavier one", () => {
-    const back = { ...range, rir: 4, lighter: true, usualRir: 2, firstBack: true };
-    const start = (kg: number, target: typeof range) => suggestLoad([set(100, 8, 2)], null, target, "barbell", null, undefined, { kg, kind: "easier" });
-    expect(start(80, back)).toMatchObject({ kind: "start", kg: 80 });
-    expect(start(105, back)).toMatchObject({ kind: "lighter", kg: 100 });
-    // It waits until a lighter week or a Not 100% day is over.
-    expect(start(80, { ...back, firstBack: false })).toMatchObject({ kind: "lighter", kg: 100 });
+  it("starts the first session back just as light when the workout is a lighter one", () => {
+    const lighter = { ...range, rir: 4, lighter: true, usualRir: 2 };
+    expect(suggestLoad(usual, null, lighter, "barbell", away(true))).toEqual(suggestLoad(usual, null, range, "barbell", away(true)));
+    expect(suggestLoad(usual, null, lighter, "barbell")).toMatchObject({ kind: "lighter", kg: 100 });
   });
 
   it("says how long the break was", () => {

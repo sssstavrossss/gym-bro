@@ -45,7 +45,8 @@ const across = (over: Partial<PlanAcross> = {}): PlanAcross => ({
 
 const next = (over: Partial<UpNext> = {}): UpNext => ({
   workout: lowerA, position: 1, turnId: lowerA.id, turns: { order: [lowerA.id], lastPosition: 0, last: lowerA.id, instead: {} },
-  block: 1, week: 2, rir: 2, usualRir: 2, lighter: false, early: false, easing: false, ...over,
+  block: 1, week: 2, rir: 2, usualRir: 2, lighter: false, early: false, easing: false,
+  after: { rir: 2, usualRir: 2, lighter: false, easing: false }, ...over,
 });
 const names3 = { plan: "Upper / Lower", others: "Hyrox", stationsMain: true };
 
