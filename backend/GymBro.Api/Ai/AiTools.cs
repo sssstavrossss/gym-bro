@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using GymBro.Api.Configuration;
 using GymBro.Api.Data;
+using GymBro.Api.Endpoints;
 using GymBro.Api.Training;
 using Microsoft.Extensions.Options;
 using ModelContextProtocol;
@@ -91,7 +92,7 @@ public sealed class AiTools(AppDbContext db, AiCaller caller, TimeProvider clock
     [Sees(AiRights.Training)]
     [Description("The training plans running now: their days, where they are in the block, what comes next, and each workout's exercises with the sets for the week the next workout is in. A plan's workouts come in turn, not on fixed days. These are the plan's own sets. For what to do today or next, with everything the app changes on the day, call get_next_workout. `newPlansStartFrom` is what the app already knows for a new plan. A life event called Not 100% means ill or run down.")]
     public async Task<AiPlansAnswer> GetPlan(CancellationToken cancellationToken = default) =>
-        await AiPlans.ReadAsync(db, await PersonAsync(cancellationToken), clock, caller.MaySee(AiRights.Notes), cancellationToken);
+        await AiPlans.ReadAsync(db, await WithPlansAsync(cancellationToken), clock, caller.MaySee(AiRights.Notes), cancellationToken);
 
     [McpServerTool(Name = "draft_plan", Title = "Draft a plan", ReadOnly = true, Idempotent = true, OpenWorld = false)]
     [McpMeta("ui", JsonValue = $$"""{"resourceUri":"{{AiCards.Plan}}"}""")]
@@ -110,7 +111,7 @@ public sealed class AiTools(AppDbContext db, AiCaller caller, TimeProvider clock
         CancellationToken cancellationToken = default) =>
         AiCards.Show(await AiPlanDrafts.MakeAsync(
             db,
-            await PersonAsync(cancellationToken),
+            await WithPlansAsync(cancellationToken),
             new AiDraftAsk(days, goEasyOn, fineAgain, minutes, goal, experience, equipment, growFirst, swaps),
             caller,
             signIn.Value.TrainPage,
@@ -124,28 +125,28 @@ public sealed class AiTools(AppDbContext db, AiCaller caller, TimeProvider clock
         [Description("What hurts or needs care right now, from: shoulders, elbows, wrists, lower back, hips, knees, ankles. It adds to what the plan has.")] string[]? goEasyOn = null,
         [Description("A draft's id from draft_plan, for a swap in that draft. Leave it out for the plan running now.")] string? draft = null,
         CancellationToken cancellationToken = default) =>
-        await AiSwaps.ReadAsync(db, await PersonAsync(cancellationToken), caller, exercise, goEasyOn ?? [], draft, cancellationToken);
+        await AiSwaps.ReadAsync(db, await WithPlansAsync(cancellationToken), caller, exercise, goEasyOn ?? [], draft, cancellationToken);
 
     [McpServerTool(Name = "save_plan", Title = "Save a plan", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false)]
     [McpMeta("ui", JsonValue = """{"visibility":["model","app"]}""")]
     [Sees(AiRights.Training, AndDoes = AiRights.Plans)]
     [Description("Saves a draft from draft_plan as the person's plan in Gym Bro. Call it only after they saw the draft and said yes to saving it. It takes over from the running plan of its kind, which moves to Past plans. Only the newest draft can be saved, and only while nothing it was made from has changed in Gym Bro. `state` says how it stands after this: `saved`, or why it isn't, in `says`. undo_plan takes it back while `canUndo` is true.")]
     public async Task<CallToolResult> SavePlan([Description(DraftText)] string draft, CancellationToken cancellationToken = default) =>
-        AiCards.Show(await AiPlanSaves.SaveAsync(db, await PersonAsync(cancellationToken), caller, draft, clock.GetUtcNow(), cancellationToken));
+        AiCards.Show(await AiPlanSaves.SaveAsync(db, await WithPlansAsync(cancellationToken), caller, draft, clock.GetUtcNow(), cancellationToken));
 
     [McpServerTool(Name = "undo_plan", Title = "Undo a saved plan", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false)]
     [McpMeta("ui", JsonValue = """{"visibility":["model","app"]}""")]
     [Sees(AiRights.Training, AndDoes = AiRights.Plans)]
     [Description("Takes back a plan that save_plan saved, when the person asks for that. The plan it took over from runs again, and Your training is as it was. It works until a workout of the plan is done or the plan is changed in Gym Bro. After it the draft can be saved again.")]
     public async Task<CallToolResult> UndoPlan([Description(DraftText)] string draft, CancellationToken cancellationToken = default) =>
-        AiCards.Show(await AiPlanSaves.UndoAsync(db, await PersonAsync(cancellationToken), caller, draft, cancellationToken));
+        AiCards.Show(await AiPlanSaves.UndoAsync(db, await WithPlansAsync(cancellationToken), caller, draft, cancellationToken));
 
     [McpServerTool(Name = "check_plan", Title = "Check a draft", ReadOnly = true, Idempotent = true, OpenWorld = false)]
     [McpMeta("ui", JsonValue = """{"visibility":["app"]}""")]
     [Sees(AiRights.Training, AndDoes = AiRights.Plans)]
     [Description("How a draft stands now, for its card: whether it can still be saved, or was.")]
     public async Task<CallToolResult> CheckPlan([Description(DraftText)] string draft, CancellationToken cancellationToken = default) =>
-        AiCards.Show(await AiPlanSaves.LookAsync(db, await PersonAsync(cancellationToken), caller, draft, cancellationToken));
+        AiCards.Show(await AiPlanSaves.LookAsync(db, await WithPlansAsync(cancellationToken), caller, draft, cancellationToken));
 
     [McpServerTool(Name = "prepare_swap", Title = "Prepare a swap", ReadOnly = true, Idempotent = true, OpenWorld = false)]
     [McpMeta("ui", JsonValue = $$"""{"resourceUri":"{{AiCards.Swap}}"}""")]
@@ -205,6 +206,13 @@ public sealed class AiTools(AppDbContext db, AiCaller caller, TimeProvider clock
     public object HowItWorks([Description("One of the topics. Leave it out for the list.")] string? topic = null) => AiHow.Read(topic);
 
     private Task<AiPerson> PersonAsync(CancellationToken cancellationToken) => AiPerson.ReadAsync(db, caller.UserId, clock, cancellationToken);
+
+    /// <summary>The person, for a tool that reads the running plans itself: as when Train opens, a stuck lift whose stand-in's weeks are over is back in them first.</summary>
+    private async Task<AiPerson> WithPlansAsync(CancellationToken cancellationToken)
+    {
+        await LiftTryEndpoints.ReturnSwapsAsync(db, caller.UserId, clock, cancellationToken);
+        return await PersonAsync(cancellationToken);
+    }
 
     /// <summary>The first day of the week a question is about, once it's one the tools can show.</summary>
     private DateOnly WeekOf(AiPerson person, string? weekOf, bool withTheOneBefore = false)
