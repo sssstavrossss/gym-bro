@@ -427,17 +427,10 @@ public static class LiftTries
         var answers = PlanRules.AnswersOf(plan.Plan);
         return PlanGenerator.Grown(
             [.. plan.Workouts.Select(workout => edits.TryGetValue(workout.Id, out var edit)
-                ? Edit(workout, At(workout, exerciseId), edit, answers, library)
+                ? PlanEdits.Change(workout, At(workout, exerciseId), edit, answers, library)
                 : workout)],
             answers,
             library);
-    }
-
-    private static PlanWorkout Edit(PlanWorkout workout, int at, PlanExercise edit, PlanAnswers answers, ExerciseLibrary library)
-    {
-        var exercises = workout.Exercises.ToList();
-        exercises[at] = edit;
-        return Mobility.Attach(workout with { Exercises = exercises, Minutes = PlanGenerator.Minutes(exercises, answers.Minutes), Edited = true }, answers, library);
     }
 
     /// <summary>
@@ -515,7 +508,7 @@ public static class LiftTries
             }
         }
 
-        return Edit(workout, at, turned, answers, library);
+        return PlanEdits.Change(workout, at, turned, answers, library);
     }
 
     /// <summary>
