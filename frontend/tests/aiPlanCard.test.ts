@@ -130,6 +130,8 @@ describe("where a draft stands", () => {
   it("tells the AI what a tap did", () => {
     expect(tapNote("save", now({ state: "saved", says: ["It starts Monday."] }))).toBe("The person tapped Save plan on the card. The draft is saved as their plan. It starts Monday.");
     expect(tapNote("undo", now())).toBe("The person tapped Undo on the card. The draft isn't saved.");
-    expect(tapNote("save", now({ state: "older", says: ["There's a newer draft."] }))).toBe("The person tapped Save plan on the card. The draft isn't saved. There's a newer draft.");
+    expect(tapNote("save", now({ state: "older", says: ["There's a newer draft, so this one can't be saved."] }))).toBe("The person tapped Save plan on the card. There's a newer draft, so this one can't be saved.");
+    // A draft Gym Bro no longer keeps may still be the running plan.
+    expect(tapNote("undo", now({ state: "changed", says: ["This draft isn't kept any more."] }))).toBe("The person tapped Undo on the card. This draft isn't kept any more.");
   });
 });
