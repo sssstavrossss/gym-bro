@@ -1,6 +1,6 @@
-import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Frame, type Page } from "./base";
-import { ask, below, cardOf, chat, FAILED, heard, heights, moved, wide, type Answers, type ToolResult } from "./chat";
+import { below, cardOf, chat, FAILED, heard, heights, moved, wide, type ToolResult } from "./chat";
+import { button, flawless, tag, talking } from "./talking";
 
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
@@ -8,41 +8,11 @@ const TALKED = { days: ["Monday", "Tuesday", "Thursday", "Friday"], goEasyOn: ["
 
 /** Somebody with a plan of their own, and an AI that may prepare another. */
 async function setup(page: Page) {
-  const headers = { "X-Test-Oid": `e2e-ai-plan-card-${Date.now()}-${test.info().project.name}`, "X-Test-Name": "Test User", "Content-Type": "application/json" };
-  await page.goto("/");
-  const { zone, today } = await page.evaluate(() => {
-    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
-    return { zone, today: new Intl.DateTimeFormat("en-CA", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date()) };
-  });
-  const send = async (method: "post" | "put", url: string, data: object) => {
-    const answer = await page.request[method](url, { headers, data });
-    expect(answer.ok(), `${url}: ${answer.status()} ${await answer.text()}`).toBeTruthy();
-    return answer.json().catch(() => null);
-  };
-  await send("put", `/api/weigh-ins/${today}`, { kg: 81, timeZone: zone });
-  await send("put", "/api/profile", {
-    sex: "male", birthYear: 1990, heightCm: 180, activity: "moderate", goal: "lose", rateKgPerWeek: 0.5, goalWeightKg: 78,
-    proteinSetting: "normal", proteinGramsPerKg: 2, fatSetting: "normal", fatPercent: 25, timeZone: zone,
-  });
-  /** A plan made in the app. */
-  const make = (weekdays: number[]) => send("put", "/api/plan", {
-    goal: "muscle", weekdays, minutes: 60, experience: "some", equipment: ["gym"], goEasy: [], priorities: [], warmUp: true, coolDown: true, timeZone: zone,
-  });
+  const { key, answers, make, plans } = await talking(page, "ai-plan-card");
   await make([0, 2, 4]);
-  const { connection, key } = await send("post", "/api/ai/connections", {});
-  await send("put", `/api/ai/connections/${connection.id}`, { rights: ["food", "training", "plans"] });
-  const answers: Answers = (name, args) => ask<ToolResult>(page, key, "tools/call", { name, arguments: args });
-  const plans = async () => {
-    const { plans } = await (await page.request.get("/api/plan", { headers })).json() as { plans: { weekdays: number[]; workouts: { name: string; exercises: { exerciseId: string }[] }[] }[] };
-    return plans;
-  };
   const running = async () => (await plans()).map((plan) => plan.weekdays.join());
   return { card: await cardOf(page, key, "draft_plan"), draft: (change: object = {}) => answers("draft_plan", { ...TALKED, ...change }) as Promise<ToolResult>, answers, make, plans, running };
 }
-
-const tag = (card: Frame) => card.locator(".tag[role=status]");
-const button = (card: Frame, name: string) => card.getByRole("button", { name, exact: true });
-const flawless = async (page: Page) => expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
 
 test("a drafted plan is saved with a tap, and taken back with another", async ({ page }) => {
   const { card, draft, answers, running } = await setup(page);

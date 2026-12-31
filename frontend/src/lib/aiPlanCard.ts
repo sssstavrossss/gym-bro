@@ -1,7 +1,6 @@
-// The plan card a chat shows (README → Connected AIs → Cards): what draft_plan answers, put into the card's words, and
-// what the card says and offers while the draft is saved, taken back or outdated. The sentences about what saving
-// changes come from the server, which decides whether a draft can be saved.
-import { offLine } from "./aiWeekCard";
+// The plan card a chat shows (README → Connected AIs → Cards): what draft_plan answers, put into the card's words.
+// aiSaving.ts has what the card says and offers while the draft is saved, taken back or outdated.
+import { worthOf, type Savable, type SavingNow, type SavingWords } from "./aiSaving";
 import { distanceText } from "./cardio";
 import { weekdayShort } from "./dates";
 
@@ -30,7 +29,7 @@ export interface ShownDraft {
 /** `in` is missing when it's swapped wherever the plan had it. */
 interface ShownSwap { from: string; to: string; in?: string[] }
 
-interface ShownExercise {
+export interface ShownExercise {
   name: string;
   insteadOf?: string;
   sets: number;
@@ -45,22 +44,10 @@ interface ShownExercise {
 /** `now` is the plan it takes over from, missing without one. */
 interface ShownMuscle { name: string; now?: number; draft: number; first?: boolean }
 
-/** How the draft stands (server `AiDraftNow`), as saving, taking back and checking it answer. */
-export interface DraftNow {
-  state: "draft" | "saved" | "older" | "changed";
-  says: string[];
-  /** The first day of each workout, null with none in sight. */
-  firstOn?: (string | null)[];
-  canUndo: boolean;
-}
-
 /** For the eye, "10 → 14", and for a screen reader, "from 10 to 14". */
 interface Change { text: string; said: string }
 
-export interface PlanCardView {
-  draft: string;
-  name: string;
-  when: string;
+export interface PlanCardView extends Savable {
   said: string;
   had: string;
   swapped: Change[];
@@ -68,20 +55,14 @@ export interface PlanCardView {
   /** Each workout has a day of its own, so its name can carry it. */
   oneADay: boolean;
   sets: { top: { name: string; change: Change } | null; muscles: { name: string; change: Change }[]; caption: string };
-  worth: string[];
-  onceMade: string[];
-  /** Asks the AI for the same plan again, in the person's words. */
-  again: string;
-  openAt?: string;
 }
 
 export function planCardView(draft: ShownDraft): PlanCardView {
-  const off = offLine(draft.leftOut ?? []);
   const swapped = (draft.swapped ?? []).map(swap);
   return {
-    draft: draft.draft,
+    key: { draft: draft.draft },
     name: draft.name,
-    when: `${draft.days.length === 7 ? "Every day" : draft.days.map((day) => day.slice(0, 3)).join(", ")} · ${draft.weeksInBlock}-week blocks`,
+    sub: `${draft.days.length === 7 ? "Every day" : draft.days.map((day) => day.slice(0, 3)).join(", ")} · ${draft.weeksInBlock}-week blocks`,
     said: draft.said.join(" · "),
     had: capital(draft.fromGymBro.join(" · ")),
     swapped,
@@ -97,8 +78,8 @@ export function planCardView(draft: ShownDraft): PlanCardView {
       muscles: draft.setsAWeek.map((muscle) => ({ name: capital(muscle.name), change: change(muscle) })),
       caption: caption(draft),
     },
-    worth: [...(draft.worthKnowing ?? []), ...(off ? [off] : [])],
-    onceMade: draft.onceMade,
+    worth: worthOf(draft),
+    onceSaved: draft.onceMade,
     again: `Draft that plan again with the same answers: ${[listed(draft.days), ...draft.said.filter((one) => !/^\d days? a week$/.test(one)), ...swapped.map((one) => one.said)].join("; ")}.`,
     openAt: draft.openAt,
   };
@@ -110,93 +91,41 @@ function swap({ from, to, in: places }: ShownSwap): Change {
   return { text: `${from} → ${to}${where}`, said: `${to} instead of ${from}${where}` };
 }
 
-/** What the card is busy with for the person. */
-export type Doing = "save" | "undo";
-
-export interface Act {
-  is: "save" | "undo" | "open" | "ask";
-  /** The end of it goes when there's no room for all. */
-  words: [string, string?];
-  main?: boolean;
-  /** It's shown and can't be tapped. */
-  off?: boolean;
-}
-
-export interface Standing {
-  tag: string;
-  notes: string[];
-  acts: Act[];
-  /** It's no longer a plan to be saved, so it steps back. */
-  past: boolean;
-  /** "Mon" for each workout. */
-  days: string[];
-}
-
-export const TAGS: Record<DraftNow["state"], string> = { draft: "Draft", saved: "Saved", older: "Older draft", changed: "Out of date" };
-
-const BY_HAND = "Save it in Gym Bro: Train, Add a plan, with these answers.";
-
-/** What a tap that didn't work says. After silence nobody knows whether it did, and both can be asked for twice. */
-export const TROUBLE: Record<Doing, { refused: string; silent: string }> = {
-  save: {
-    refused: "That didn't save, and nothing changed. Try again in a moment. If it keeps happening, see that Prepare plans is on in Gym Bro: Settings, Connected AIs.",
-    silent: "Gym Bro didn't answer, so it may not be saved. Try again in a moment. It never saves twice.",
+export const PLAN: SavingWords = {
+  tools: "plan",
+  tags: { draft: "Draft", saved: "Saved", older: "Older draft", changed: "Out of date" },
+  save: "Save plan",
+  ask: ["Ask", " for a new draft"],
+  byHand: "Save it in Gym Bro: Train, Add a plan, with these answers.",
+  trouble: {
+    save: {
+      refused: "That didn't save, and nothing changed. Try again in a moment. If it keeps happening, see that Prepare plans is on in Gym Bro: Settings, Connected AIs.",
+      silent: "Gym Bro didn't answer, so it may not be saved. Try again in a moment. It never saves twice.",
+    },
+    undo: {
+      refused: "That didn't work, and the plan is still saved. Try again in a moment, or end the plan in Gym Bro.",
+      silent: "Gym Bro didn't answer, so the plan may still be saved. Try again in a moment.",
+    },
   },
-  undo: {
-    refused: "That didn't work, and the plan is still saved. Try again in a moment, or end the plan in Gym Bro.",
-    silent: "Gym Bro didn't answer, so the plan may still be saved. Try again in a moment.",
-  },
+  asked: { sent: "Asked. Go on in the chat.", refused: "The chat didn't take that. Ask there for a new draft." },
+  told: { saved: "The draft is saved as their plan.", not: "The draft isn't saved." },
 };
 
-export const ASKED = { sent: "Asked. Go on in the chat.", refused: "The chat didn't take that. Ask there for a new draft." };
-
-interface Now {
-  /** What Gym Bro last said about the draft; null before it said anything. */
-  now: DraftNow | null;
-  doing: Doing | null;
-  /** What came of the last tap, when Gym Bro's own words don't say it. */
-  word: string;
-}
-
-/** What the card says and offers. A chat that can't pass a tap on gets a plan to read, and where to save it. */
-export function standing(view: PlanCardView, { now, doing, word }: Now, can: { canCall: boolean; canOpen: boolean }): Standing {
-  const state = now?.state ?? "draft";
-  const says = now?.says ?? [...view.onceMade, ...(can.canCall ? [] : [BY_HAND])];
-  const open: Act[] = view.openAt && can.canOpen ? [{ is: "open", words: ["Open", " in Gym Bro"] }] : [];
-  const save = (words: string, off = false): Act => ({ is: "save", words: [words], main: true, off });
-  const acts: Record<DraftNow["state"], () => Act[]> = {
-    draft: () => (can.canCall ? [save(doing ? "Saving…" : word ? "Try again" : "Save plan", !!doing)] : open),
-    saved: () => [...(now?.canUndo ? [{ is: "undo", words: [doing ? "Undoing…" : "Undo"], off: !!doing } satisfies Act] : []), ...open],
-    older: () => [save("Save plan", true)],
-    changed: () => [{ is: "ask", words: ["Ask", " for a new draft"] }],
-  };
-  return {
-    tag: TAGS[state],
-    notes: word ? [word] : says,
-    acts: acts[state](),
-    past: state === "older" || state === "changed",
-    days: view.workouts.map((workout, at) => {
-      const on = now?.firstOn ? now.firstOn[at] : workout.firstOn;
-      return view.oneADay && on ? weekdayShort(on) : "";
-    }),
-  };
-}
-
-/** What the AI is told about a tap it can't see. For a draft that's past, Gym Bro's own words say all that's known. */
-export function tapNote(tapped: Doing, { state, says }: DraftNow): string {
-  const came = { draft: ["The draft isn't saved."], saved: ["The draft is saved as their plan.", ...says], older: says, changed: says }[state];
-  return [`The person tapped ${tapped === "save" ? "Save plan" : "Undo"} on the card.`, ...came].join(" ");
-}
+/** "Mon" for each workout, when each has a day of its own. */
+export const workoutDays = (view: PlanCardView, now: SavingNow | null) => view.workouts.map((workout, at) => {
+  const on = now?.firstOn ? now.firstOn[at] : workout.firstOn;
+  return view.oneADay && on ? weekdayShort(on) : "";
+});
 
 const capital = (words: string) => `${words.charAt(0).toUpperCase()}${words.slice(1)}`;
 
 /** "back, arms and calves" */
-const listed = (items: readonly string[]) => new Intl.ListFormat("en-GB").format(items);
+export const listed = (items: readonly string[]) => new Intl.ListFormat("en-GB").format(items);
 
 const FORMATS: Record<string, string> = { emom: "EMOM", amrap: "AMRAP", for_time: "for time" };
 
 /** "3 × 6–10", "3 × 45 s", "4 × 1 km · EMOM 8 min", as the app writes it (lib/plan.ts, prescription). */
-function asked({ sets, reps, seconds, metres, minutes, format }: ShownExercise): string {
+export function asked({ sets, reps, seconds, metres, minutes, format }: ShownExercise): string {
   const each = seconds != null ? `${seconds} s` : metres != null ? distanceText(metres) : reps;
   const clock = format ? ` · ${FORMATS[format] ?? format}${minutes ? ` ${minutes} min` : ""}` : "";
   return `${each ? `${sets} × ${each}` : `${sets} ${sets === 1 ? "set" : "sets"}`}${clock}`;

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { planCardView, standing, tapNote, TROUBLE, type DraftNow, type ShownDraft } from "../src/lib/aiPlanCard";
+import { PLAN, planCardView, workoutDays, type ShownDraft } from "../src/lib/aiPlanCard";
+import { standing, tapNote, type SavingNow } from "../src/lib/aiSaving";
 
 const draft = (change: Partial<ShownDraft> = {}): ShownDraft => ({
   draft: "one",
@@ -22,21 +23,21 @@ const draft = (change: Partial<ShownDraft> = {}): ShownDraft => ({
   ...change,
 });
 
-const now = (change: Partial<DraftNow> = {}): DraftNow => ({ state: "draft", says: ["It starts Monday 4 January with Upper A."], canUndo: false, ...change });
+const now = (change: Partial<SavingNow> = {}): SavingNow => ({ state: "draft", says: ["It starts Monday 4 January with Upper A."], canUndo: false, ...change });
 const ALL = { canCall: true, canOpen: true };
-const at = (standingNow: Partial<Parameters<typeof standing>[1]>, can = ALL, change: Partial<ShownDraft> = {}) =>
-  standing(planCardView(draft(change)), { now: null, doing: null, word: "", ...standingNow }, can);
+const at = (standingNow: Partial<Parameters<typeof standing>[2]>, can = ALL, change: Partial<ShownDraft> = {}) =>
+  standing(PLAN, planCardView(draft(change)), { now: null, doing: null, word: "", ...standingNow }, can);
 const words = (acts: { words: [string, string?] }[]) => acts.map((act) => act.words.join(""));
 
 describe("a drafted plan in the card's words", () => {
   it("says when it's for, what was said and what Gym Bro had", () => {
     expect(planCardView(draft())).toMatchObject({
-      when: "Mon, Tue, Thu, Fri · 6-week blocks",
+      sub: "Mon, Tue, Thu, Fri · 6-week blocks",
       said: "4 days a week · 60 min at most · back first",
       had: "Muscle · full gym",
     });
     expect(planCardView(draft({ days: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"], fromGymBro: [] })))
-      .toMatchObject({ when: "Every day · 6-week blocks", had: "" });
+      .toMatchObject({ sub: "Every day · 6-week blocks", had: "" });
   });
 
   it.each([
@@ -97,7 +98,7 @@ describe("a drafted plan in the card's words", () => {
 
 describe("where a draft stands", () => {
   it("can be saved before Gym Bro has said anything more about it", () => {
-    expect(at({})).toEqual({ tag: "Draft", notes: draft().onceMade, acts: [{ is: "save", words: ["Save plan"], main: true, off: false }], past: false, days: ["Mon", "Tue", "Thu", "Fri"] });
+    expect(at({})).toEqual({ tag: "Draft", notes: draft().onceMade, acts: [{ is: "save", words: ["Save plan"], main: true, off: false }], past: false });
   });
 
   it("is saved, and can be taken back while Gym Bro says so", () => {
@@ -112,8 +113,8 @@ describe("where a draft stands", () => {
   });
 
   it("offers another try after one that failed, and says what that one left behind", () => {
-    const failed = at({ now: now(), word: TROUBLE.save.silent });
-    expect([failed.notes, words(failed.acts), failed.tag]).toEqual([[TROUBLE.save.silent], ["Try again"], "Draft"]);
+    const failed = at({ now: now(), word: PLAN.trouble.save.silent });
+    expect([failed.notes, words(failed.acts), failed.tag]).toEqual([[PLAN.trouble.save.silent], ["Try again"], "Draft"]);
   });
 
   it("steps back for a newer draft", () => {
@@ -135,15 +136,16 @@ describe("where a draft stands", () => {
   });
 
   it("puts a day on each workout only when each has its own", () => {
-    expect(at({ now: now({ firstOn: ["2027-01-11", null, "2027-01-07", "2027-01-08"] }) }).days).toEqual(["Mon", "", "Thu", "Fri"]);
-    expect(at({}, ALL, { days: ["Monday", "Tuesday", "Friday"] }).days).toEqual(["", "", "", ""]);
+    expect(workoutDays(planCardView(draft()), null)).toEqual(["Mon", "Tue", "Thu", "Fri"]);
+    expect(workoutDays(planCardView(draft()), now({ firstOn: ["2027-01-11", null, "2027-01-07", "2027-01-08"] }))).toEqual(["Mon", "", "Thu", "Fri"]);
+    expect(workoutDays(planCardView(draft({ days: ["Monday", "Tuesday", "Friday"] })), null)).toEqual(["", "", "", ""]);
   });
 
   it("tells the AI what a tap did", () => {
-    expect(tapNote("save", now({ state: "saved", says: ["It starts Monday."] }))).toBe("The person tapped Save plan on the card. The draft is saved as their plan. It starts Monday.");
-    expect(tapNote("undo", now())).toBe("The person tapped Undo on the card. The draft isn't saved.");
-    expect(tapNote("save", now({ state: "older", says: ["There's a newer draft, so this one can't be saved."] }))).toBe("The person tapped Save plan on the card. There's a newer draft, so this one can't be saved.");
+    expect(tapNote(PLAN, "save", now({ state: "saved", says: ["It starts Monday."] }))).toBe("The person tapped Save plan on the card. The draft is saved as their plan. It starts Monday.");
+    expect(tapNote(PLAN, "undo", now())).toBe("The person tapped Undo on the card. The draft isn't saved.");
+    expect(tapNote(PLAN, "save", now({ state: "older", says: ["There's a newer draft, so this one can't be saved."] }))).toBe("The person tapped Save plan on the card. There's a newer draft, so this one can't be saved.");
     // A draft Gym Bro no longer keeps may still be the running plan.
-    expect(tapNote("undo", now({ state: "changed", says: ["This draft isn't kept any more."] }))).toBe("The person tapped Undo on the card. This draft isn't kept any more.");
+    expect(tapNote(PLAN, "undo", now({ state: "changed", says: ["This draft isn't kept any more."] }))).toBe("The person tapped Undo on the card. This draft isn't kept any more.");
   });
 });
