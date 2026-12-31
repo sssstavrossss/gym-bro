@@ -169,8 +169,8 @@ public static class AiPlanDrafts
     private static int Day(string? said)
     {
         var word = Plain(said);
-        var day = word.Length < 3 ? -1 : Array.FindIndex(AiPlans.DayNames, name =>
-            name.StartsWith(word, StringComparison.OrdinalIgnoreCase) || name.StartsWith(word.TrimEnd('s'), StringComparison.OrdinalIgnoreCase));
+        string[] starts = [.. new[] { word, word.TrimEnd('s') }.Where(start => start.Length >= 3)];
+        var day = Array.FindIndex(AiPlans.DayNames, name => starts.Any(start => name.StartsWith(start, StringComparison.OrdinalIgnoreCase)));
         return day >= 0 ? day : throw NotOne("days", said, AiPlans.DayNames);
     }
 
