@@ -637,6 +637,9 @@ How it works is in the README, *Connected AIs*.
 - **What they ask for goes in.** A press with a sore shoulder is their choice, and the draft says so. Gym Bro knows what loads a joint for the exercises it picks itself. For the rest of the library it goes by the ones that train the same muscle in the same way, and says "may be hard on".
 - **An exercise a priority brought in stays.** Priorities add their own exercises again at each save, so a swap of one would be undone (#604).
 - **A swap for one day** is made in the workout itself, and the plan stays as it is.
+- **In the running plan it counts from the next time.** The card gives each workout's next day, because that's the first question after "swap it". A workout already done keeps what was lifted.
+- **Several swaps are one change.** Two exercises asked for in one sentence are one card and one tap, and one Undo.
+- **A change is for the plan it was shown with.** When the plan has changed since, the change isn't fitted to the new one. It's asked for again, so what's saved is always what was seen.
 
 ## Phases
 
