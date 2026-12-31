@@ -23,9 +23,9 @@ namespace GymBro.Api.Training;
 /// replaced, while the swap can still be changed or undone.
 /// </para>
 /// <para>
-/// <paramref name="GoesWith"/> is on one a priority only brought in because of a change that can still be undone
-/// (<see cref="Growth.Tied"/>), and it leaves with that change: the lift something is tried for (<see cref="LiftTries"/>),
-/// or <see cref="AccessorySwaps.Event"/> for a block's swaps.
+/// <paramref name="GoesWith"/> is on one a priority only brought in because of a change (<see cref="Growth.Tied"/>), and
+/// it leaves when that change is undone: the lift something is tried for (<see cref="LiftTries"/>), until that lift's
+/// next try, or <see cref="AccessorySwaps.Event"/> for a block's swaps, until the next block.
 /// </para>
 public sealed record PlanExercise(
     string ExerciseId,
