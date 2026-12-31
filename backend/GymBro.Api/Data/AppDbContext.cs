@@ -80,6 +80,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
 
     public DbSet<AiCall> AiCalls => Set<AiCall>();
 
+    public DbSet<AiPlanDraft> AiPlanDrafts => Set<AiPlanDraft>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         var user = modelBuilder.Entity<AppUser>();
@@ -1022,5 +1024,23 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
         call.Property(e => e.ToDate).HasColumnName("to_date");
         call.HasIndex(e => new { e.ConnectionId, e.At });
         call.HasOne<AiConnection>().WithMany().HasForeignKey(e => e.ConnectionId).OnDelete(DeleteBehavior.Cascade);
+
+        var draft = modelBuilder.Entity<AiPlanDraft>();
+        draft.ToTable("ai_plan_drafts");
+        draft.HasKey(e => e.Id);
+        draft.Property(e => e.Id).HasColumnName("id").ValueGeneratedNever();
+        draft.Property(e => e.Number).HasColumnName("number").UseIdentityAlwaysColumn();
+        draft.Property(e => e.ConnectionId).HasColumnName("connection_id");
+        draft.Property(e => e.UserId).HasColumnName("user_id").HasMaxLength(64);
+        draft.Property(e => e.Ask).HasColumnName("ask").HasColumnType("jsonb");
+        draft.Property(e => e.Mark).HasColumnName("mark").HasMaxLength(64);
+        draft.Property(e => e.PlanId).HasColumnName("plan_id");
+        draft.Property(e => e.TrainingBefore).HasColumnName("training_before").HasColumnType("jsonb");
+        draft.HasIndex(e => new { e.ConnectionId, e.Number });
+        draft.HasIndex(e => e.UserId);
+        draft.HasIndex(e => e.PlanId);
+        draft.HasOne<AiConnection>().WithMany().HasForeignKey(e => e.ConnectionId).OnDelete(DeleteBehavior.Cascade);
+        draft.HasOne<AppUser>().WithMany().HasForeignKey(e => e.UserId).OnDelete(DeleteBehavior.Cascade);
+        draft.HasOne<TrainingPlan>().WithMany().HasForeignKey(e => e.PlanId).OnDelete(DeleteBehavior.SetNull);
     }
 }
