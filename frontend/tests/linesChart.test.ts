@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   LINE_COLORS, LINE_GAP_DAYS, bandPath, bandPaths, bridgesPath, carriedForward, clearest, edgeValues, foldRuns, joinedRuns, likelyRange, nextFocus, runsPath,
-  spreadLabels, valueAt, withEdges,
+  overlap, pillPlace, spreadLabels, valueAt, withEdges,
 } from "../src/lib/linesChart";
 import { FRESH_START_GAP_DAYS } from "../src/lib/progressWindow";
 import { NUMBERS } from "../src/lib/trainingNumbers";
@@ -80,6 +80,30 @@ describe("linesChart", () => {
     // Right against a line counts as on it.
     expect(clearest([box(37), box(30)], [flat])).toEqual(box(30));
     expect(clearest([], [flat])).toBeNull();
+  });
+
+  it("puts the last value's pill over its dot, or under it when the line comes down to it", () => {
+    const size = { width: 50, height: 19 };
+    const at = (y: number, line: (x: number) => number, floor = 140) => pillPlace({ x: 300, y }, size, floor, [line]);
+    // A climb ends over everything before it.
+    expect(at(40, (x) => 40 + (300 - x) / 4)).toEqual({ left: 244, top: 13, ...size });
+    // Level at 27, then down to 80 on the last day: under the dot, not up over the level part.
+    const drop = (x: number) => (x < 280 ? 27 : 27 + ((x - 280) / 20) * 53);
+    expect(at(80, drop)).toEqual({ left: 244, top: 88, ...size });
+    // With no room under the dot it goes over the line there, while that's near enough to read as the dot's.
+    const slope = (x: number) => 130 - (300 - x) / 2;
+    expect(at(130, slope).top).toBeCloseTo(102 - 24, 5);
+    expect(at(130, (x) => (x < 280 ? 20 : 130)).top).toBe(103);
+    // Room kept free under it counts as no room.
+    const short = (x: number) => 60 - (300 - x) / 2;
+    expect([140, 80].map((floor) => at(60, short, floor).top)).toEqual([68, 8]);
+  });
+
+  it("says when two labels would touch", () => {
+    const box = { left: 10, top: 10, width: 20, height: 10 };
+    expect(overlap(box, { left: 25, top: 15, width: 20, height: 10 })).toBe(true);
+    expect(overlap(box, { left: 30, top: 10, width: 20, height: 10 })).toBe(false);
+    expect(overlap(box, { left: 10, top: 20, width: 20, height: 10 })).toBe(false);
   });
 
   it("picks a line from the key, and puts them all back on a second tap", () => {

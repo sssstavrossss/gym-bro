@@ -2,7 +2,7 @@
 import { computed, ref } from "vue";
 import ChartFrame from "./ChartFrame.vue";
 import { axisBounds, changeBounds } from "../lib/chartScale";
-import { bandPaths, bridgesPath, clearest, edgeValues, foldRuns, joinedRuns, runsPath, valueAt, withEdges, type Edges, type OtherLine } from "../lib/linesChart";
+import { bandPaths, bridgesPath, clearest, edgeValues, foldRuns, joinedRuns, overlap, pillPlace, runsPath, valueAt, withEdges, type Box, type Edges, type OtherLine } from "../lib/linesChart";
 import { evenAxisLabels, valueY } from "../lib/progressChart";
 
 /**
@@ -104,29 +104,20 @@ const passes = computed(() => !!props.folds && !!props.edges?.before && !!props.
 /** This chart's line and the other one, by x in the plot. */
 const lines = [
   (at: number) => {
-    const own = valueAt(through.value, at / slot.value - 0.5);
+    const own = (props.folds ? [through.value] : runs.value).map((run) => valueAt(run, at / slot.value - 0.5)).find((value) => value != null);
     return own == null ? null : y(own);
   },
   (at: number) => props.other?.at(at / slot.value - 0.5) ?? null,
 ];
 const PILL_H = 19;
-/**
- * The last value's pill sits left of its dot and above it, or where that covers less of the lines: above the line's
- * highest point there (a falling line), or below the dot if the marked stretch still fits under it.
- */
+/** The last value's pill, with room left under it for the marked stretch. */
 const last = computed(() => {
   const p = points.value[points.value.length - 1];
   if (!p) return null;
   const text = props.format(p.value);
   const width = Math.round(text.length * 6.2 + 14);
   const x = xAt(p.index);
-  const left = Math.max(0, x - width - 6);
-  const above = { left, top: Math.max(0, y(p.value) - 27), width, height: PILL_H };
-  const highest = Math.min(...[left, left + width / 2, left + width].map((at) => lines[0](at) ?? H));
-  const higher = { ...above, top: Math.max(0, highest - 24) };
-  const below = { ...above, top: y(p.value) + 8 };
-  const fits = below.top + PILL_H + (stretch.value ? MARK_GAP + MARK_H : 0) <= H;
-  const { top } = clearest([above, higher, ...(fits ? [below] : [])], lines) ?? above;
+  const { left, top } = pillPlace({ x, y: y(p.value) }, { width, height: PILL_H }, H - (stretch.value ? MARK_GAP + MARK_H : 0), lines);
   return { x, y: y(p.value), text, width, left, top, record: !!p.record };
 });
 /**
@@ -157,11 +148,14 @@ const low = computed(() => {
   const beside = point.y - LOW_H / 2;
   const pill = last.value;
   const mark = marked.value;
+  const taken: Box[] = [
+    ...(pill ? [{ left: pill.left, top: pill.top, width: pill.x + 6 - pill.left, height: PILL_H }, { left: pill.x - 6, top: pill.y - 6, width: 12, height: 12 }] : []),
+    ...(mark ? [{ left: mark.x1, top: mark.y - 5, width: mark.x2 - mark.x1, height: 6 }, { left: mark.tx, top: mark.y, width: mark.width, height: MARK_H }] : []),
+  ];
   const spots = [[middle, point.y + 5], [x + 6, beside], [x - 6 - width, beside], [middle, point.y - 5 - LOW_H]]
     .map(([left, top]) => ({ left, top, width, height: LOW_H }))
     .filter(({ left, top }) => left >= 0 && left + width <= W.value && top >= 0 && top + LOW_H <= H)
-    .filter(({ left, top }) => !pill || left + width < pill.left || left > pill.x + 6 || top + LOW_H < pill.top || top > pill.top + PILL_H)
-    .filter(({ left, top }) => !mark || top + LOW_H < mark.y - 5 || left > Math.max(mark.x2, mark.tx + mark.width) || left + width < mark.x1);
+    .filter((spot) => !taken.some((box) => overlap(spot, box)));
   const spot = clearest(spots, lines);
   return spot && { x: spot.left + width / 2, y: spot.top + 9.5, text: point.text };
 });
