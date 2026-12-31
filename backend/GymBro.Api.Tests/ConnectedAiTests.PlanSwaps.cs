@@ -305,6 +305,38 @@ public sealed partial class ConnectedAiTests
         Assert.Equal(["This change isn't kept any more. If you saved it, it's in your plan in Gym Bro."], Strings(await Ask(ai, "save_swap", saved), "says"));
     }
 
+    /// <summary>A plan the person brought in can have heavy sets of an exercise and lighter ones after, and two workouts called the same.</summary>
+    [Fact]
+    public async Task An_imported_plan_with_an_exercise_or_a_name_twice_can_be_swapped_in_too()
+    {
+        var user = TestData.NewUser("ai-change-imported");
+        using var person = await SignInAs(user);
+        static object Row(string exerciseId, int sets, int reps) => new { written = exerciseId, exerciseId, sets, repMin = reps, repMax = reps };
+        var workouts = new[]
+        {
+            new { name = "Push", exercises = new[] { Row("barbell-bench-press-medium-grip", 1, 5), Row("barbell-bench-press-medium-grip", 3, 8), Row("side-lateral-raise", 3, 12) } },
+            new { name = "Legs", exercises = new[] { Row("barbell-squat", 3, 8), Row("lying-leg-curls", 3, 12) } },
+            new { name = "Legs", exercises = new[] { Row("barbell-squat", 5, 5), Row("leg-extensions", 3, 12) } },
+        };
+        var imported = await person.PostAsJsonAsync("/api/plans/imported", new { draft = new { kind = "gym", name = "Mine", weekdays = new[] { 0, 2, 4 }, workouts }, source = "text" });
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync());
+        var id = (await imported.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        var started = await person.PostAsJsonAsync($"/api/plans/imported/{id}/start", new { weekdays = new[] { 0, 2, 4 } });
+        Assert.True(started.IsSuccessStatusCode, await started.Content.ReadAsStringAsync());
+        await using var ai = await Drafting(person);
+        var plan = await PlanNow(ai);
+
+        Assert.StartsWith("Push has Barbell Bench Press - Medium Grip more than once, so they pick which one in Gym Bro. Mine has ", await Refused(ai, "prepare_swap", Swaps(("Bench Press", "Dumbbell Bench Press", null))));
+
+        var change = await Ask(ai, "prepare_swap", Swaps(("Side Lateral Raise", "Reverse Flyes", null), ("Barbell Squat", "Leg Press", "Legs")));
+        Assert.Equal([("Push", "Reverse Flyes"), ("Legs", "Leg Press"), ("Legs", "Leg Press")], Swapped(change).Select(item => (item.Workout, item.Name)));
+        Assert.False(change.TryGetProperty("worthKnowing", out _));
+        Assert.Equal("saved", Date(await Ask(ai, "save_swap", ("change", Date(change, "change"))), "state"));
+        Assert.Equal(
+            Exercises(plan).Select(workout => workout.Replace("\"Side Lateral Raise\"", "\"Reverse Flyes\"", StringComparison.Ordinal).Replace("\"Barbell Squat\"", "\"Leg Press\"", StringComparison.Ordinal)),
+            Exercises(await PlanNow(ai)));
+    }
+
     /// <summary>Swap in the app's workout page, which saves the workout whole.</summary>
     private static async Task SwapInTheApp(HttpClient person, string workout, string from, string to)
     {

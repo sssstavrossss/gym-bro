@@ -38,16 +38,16 @@ export function swapCardView(change: ShownChange): SwapCardView {
   };
 }
 
-/** "Hack Squat instead of Barbell Squat" once, with every workout it's in. */
+/** "Hack Squat instead of Barbell Squat" once, with the name of every workout it's in. */
 function distinct({ workouts }: ShownChange): { what: string; places: string[] }[] {
-  const found = new Map<string, string[]>();
+  const found = new Map<string, Set<string>>();
   for (const workout of workouts) {
     for (const { name, insteadOf } of workout.swapped) {
       const what = `${name} instead of ${insteadOf}`;
-      found.set(what, [...(found.get(what) ?? []), workout.name]);
+      found.set(what, (found.get(what) ?? new Set()).add(workout.name));
     }
   }
-  return [...found].map(([what, places]) => ({ what, places }));
+  return [...found].map(([what, places]) => ({ what, places: [...places] }));
 }
 
 /** The workouts as they come up next, soonest first: "Lower B, from Fri 15 Jan". One with no day in sight comes last. */

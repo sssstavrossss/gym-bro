@@ -60,6 +60,8 @@ describe("where a change stands", () => {
     expect(swapCardView(change()).again).toBe("Prepare that swap again: Reverse Lunge instead of Split Squat, in Lower B.");
     expect(swapCardView(change({ workouts: TWICE })).again)
       .toBe("Prepare those swaps again: Dead Bug instead of Plank, in Strength A and Strength B; Leg Press instead of Barbell Squat, in Strength B.");
+    expect(swapCardView(change({ workouts: TWICE.map((workout) => ({ ...workout, name: "Legs", swapped: workout.swapped.slice(0, 1) })) })).again)
+      .toBe("Prepare that swap again: Dead Bug instead of Plank, in Legs.");
   });
 
   it("says where to swap it in a chat that passes no taps on", () => {

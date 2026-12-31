@@ -184,7 +184,7 @@ public static class AiPlanSwaps
         var found = asks.Where(ask => plans.Any(plan => AiSwaps.HasIt(plan, ask))).ToList();
         if (found.Count == 0)
         {
-            return plans.FirstOrDefault(plan => asks.Any(ask => ask.Workout is not null && AiSwaps.PlaceIn(plan, ask.Workout) is not null)) ?? plans[0];
+            return plans.FirstOrDefault(plan => asks.Any(ask => ask.Workout is not null && AiSwaps.Called(ask.Workout, plan.Workouts).Count > 0)) ?? plans[0];
         }
 
         return plans.FirstOrDefault(plan => found.All(ask => AiSwaps.HasIt(plan, ask)))
@@ -271,7 +271,7 @@ public static class AiPlanSwaps
         return (
             new AiDraftNow(
                 AiDraftStates.Saved,
-                [$"In your plan. You can undo it until you do {AiPlanDrafts.Or([.. made.Workouts.Select(item => item.Workout.Name)])}."],
+                [$"In your plan. You can undo it until you do {AiPlanDrafts.Or(AiSwaps.Names(made.Workouts.Select(item => item.Workout)))}."],
                 FirstOn(made, days),
                 CanUndo: true),
             new Kept(row, plan, made));
@@ -366,7 +366,9 @@ public static class AiPlanSwaps
             .Select(AiWorkouts.ExerciseName),
     ];
 
-    /// <summary>A workout's exercises by their ids, with the sets of an ordinary week.</summary>
+    /// <summary>A workout's exercises by their ids, with the sets of an ordinary week. One it has twice is there as it comes first.</summary>
     private static Dictionary<string, AiPlanExercise> Rows(PlanWorkout workout) =>
-        workout.Exercises.Zip(AiPlans.ExercisesOf(workout.Exercises, week: 1, stepWeeks: [], lighter: false)).ToDictionary(item => item.First.ExerciseId, item => item.Second);
+        workout.Exercises.Zip(AiPlans.ExercisesOf(workout.Exercises, week: 1, stepWeeks: [], lighter: false))
+            .DistinctBy(item => item.First.ExerciseId)
+            .ToDictionary(item => item.First.ExerciseId, item => item.Second);
 }
