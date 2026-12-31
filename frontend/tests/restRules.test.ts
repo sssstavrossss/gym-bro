@@ -80,3 +80,54 @@ describe("the rest while the workout is paused", () => {
     expect(shown(T0 + 600_000)).toBe(105);
   });
 });
+
+describe("the rest running set to another length", () => {
+  const change = (seconds: number, now: number) => {
+    setRunningRest(seconds, at(now));
+    return { restFor: active().restFor, left: shown(T0 + now * 1000) };
+  };
+
+  it("ends that long after it started", () => {
+    expect(change(150, 60)).toEqual({ restFor: 150, left: 90 });
+    expect(change(90, 70)).toEqual({ restFor: 90, left: 20 });
+  });
+
+  it("goes on from where the ✓ ended it", () => {
+    shiftRest(null, at(40));
+    expect(change(135, 50)).toEqual({ restFor: 135, left: 95 });
+  });
+
+  it("goes on from where a shorter length ended it", () => {
+    expect(change(60, 90)).toEqual({ restFor: 60, left: 0 });
+    expect(change(75, 95)).toEqual({ restFor: 75, left: 15 });
+  });
+
+  it("runs again for the time added, however long ago it ran out", () => {
+    expect(change(135, 300)).toEqual({ restFor: 135, left: 15 });
+    expect(change(150, 305)).toEqual({ restFor: 150, left: 25 });
+  });
+
+  it("stays over once the ✓ ended it, set shorter for next time", () => {
+    shiftRest(null, at(40));
+    expect(change(90, 50)).toEqual({ restFor: 90, left: 0 });
+    // Longer again, it goes on from the ✓ at 0:40.
+    expect(change(105, 60)).toEqual({ restFor: 105, left: 65 });
+  });
+
+  it("stays over when it isn't longer", () => {
+    expect(change(105, 300)).toEqual({ restFor: 105, left: 0 });
+    expect(change(105, 310)).toEqual({ restFor: 105, left: 0 });
+  });
+
+  it("leaves a pause out", () => {
+    pauseWorkout(at(30));
+    resumeWorkout(at(90));
+    expect(shown(T0 + 90_000)).toBe(90);
+    expect(change(150, 90)).toEqual({ restFor: 150, left: 120 });
+  });
+
+  it("works for a rest started before the app kept when", () => {
+    delete active().restStartedAt;
+    expect(change(150, 60)).toEqual({ restFor: 150, left: 90 });
+  });
+});

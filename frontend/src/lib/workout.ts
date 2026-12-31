@@ -67,6 +67,8 @@ export interface DraftWorkout {
   /** When the rest timer runs out (ISO), and how long it was set for, in seconds. */
   restEndsAt: string | null;
   restFor: number;
+  /** When that rest started. Missing in a draft kept from before it was: `restFor` before its end. */
+  restStartedAt?: string | null;
   /** The plan workout it's done from, and its place in the sequence. Missing for a free workout. */
   plan?: PlanPlace | null;
   /** Saved as skipped. Adding sets to it and saving makes it done. */
@@ -465,15 +467,17 @@ export function pausedFor(workout: Pick<DraftWorkout, "pausedAt" | "pausedSecond
  * Resumed at `now`: what changes so the pause is as if it never ran. A rest that was running ends that much later,
  * and a block's clock that was running starts that much later; the pause's length is kept to leave out of the clock.
  */
-export function resumeAt(workout: DraftWorkout, now: number): { took: number; restEndsAt: string | null; exercises: DraftExercise[]; pausedSeconds: number } {
+export function resumeAt(workout: DraftWorkout, now: number): Pick<DraftWorkout, "restEndsAt" | "restStartedAt" | "exercises"> & { took: number; pausedSeconds: number } {
   const since = workout.pausedAt ? Date.parse(workout.pausedAt) : now;
   const took = Math.max(0, now - since);
   const later = (stamp: string) => new Date(Date.parse(stamp) + took).toISOString();
-  const restEndsAt = workout.restEndsAt && Date.parse(workout.restEndsAt) > since ? later(workout.restEndsAt) : workout.restEndsAt;
+  const resting = !!workout.restEndsAt && Date.parse(workout.restEndsAt) > since;
+  const restEndsAt = resting ? later(workout.restEndsAt!) : workout.restEndsAt;
+  const restStartedAt = resting && workout.restStartedAt ? later(workout.restStartedAt) : workout.restStartedAt;
   const exercises = workout.exercises.map((exercise) => (exercise.timed?.startedAt && !exercise.timed.endedAt
     ? { ...exercise, timed: { ...exercise.timed, startedAt: later(exercise.timed.startedAt) } }
     : exercise));
-  return { took: took / 1000, restEndsAt, exercises, pausedSeconds: (workout.pausedSeconds ?? 0) + took / 1000 };
+  return { took: took / 1000, restEndsAt, restStartedAt, exercises, pausedSeconds: (workout.pausedSeconds ?? 0) + took / 1000 };
 }
 
 /** "18:05" on the device's clock. */
