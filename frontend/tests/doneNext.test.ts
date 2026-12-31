@@ -81,6 +81,11 @@ describe("the next time after more than one lighter workout", () => {
     before("squat", { ...usual, back: { ...usual, lastBefore: "2026-11-02", back: "2026-12-20", days: 48, share: 0.8, off: false } });
     expect(next("squat", sets({ kg: 80, reps: 8, rir: 4 }), lighterDay)).toMatch(/^Next: 90 kg × /);
   });
+
+  it("goes by its own sets when only lighter ones eased it back in", () => {
+    before("squat", { ...time("2026-12-20", sets({ kg: 80, reps: 6, rir: 4 })), normal: [] });
+    expect(next("squat", sets({ kg: 80, reps: 6, rir: 4 }), lighterDay)).toBe("Next: 80 kg × 8");
+  });
 });
 
 describe("the next time after the first workout back", () => {

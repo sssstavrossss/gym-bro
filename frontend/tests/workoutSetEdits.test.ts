@@ -3,6 +3,9 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 // Changes to a live workout's sets on the real store (state/workout.ts), as the timeline's ghosts make them.
 vi.mock("../src/device/restCue", () => ({ prepareRestCue: () => {}, restEndCue: () => {}, scheduleRestEnd: () => {}, cancelRestEnd: () => {} }));
 
+import type { PreviousSets } from "../src/api";
+import type { ExerciseItem } from "../src/lib/exercises";
+import { exercises } from "../src/state/exercises";
 import { onDockFlush } from "../src/state/setDock";
 import { addSet, discardWorkout, duplicateSet, hintsFor, insertSet, pickValue, removeSet, setExercises, setSetType, setValue, startWorkout, toggleDone, unpickValue, workout, type PickLog } from "../src/state/workout";
 import { emptySet, type DraftSet } from "../src/lib/workout";
@@ -17,6 +20,19 @@ beforeAll(() => {
 beforeEach(() => {
   discardWorkout();
   startWorkout(new Date("2026-12-20T18:00:00Z"));
+});
+
+describe("the grey numbers after a lighter workout (#594)", () => {
+  it("are all from the workout the next weight is judged from, reps in reserve too", () => {
+    exercises.items = [{ id: "bench", name: "Bench", category: "strength", equipment: "barbell", measure: "weight_reps", mechanic: "compound" }] as unknown as ExerciseItem[];
+    const saved = (reps: number, rir: number) => [{ ...set(80, reps), rir }];
+    workout.previous = { bench: { workoutId: "w2", date: "2026-12-18", sets: saved(4, 4), normal: [{ workoutId: "w1", date: "2026-12-14", sets: saved(10, 2) }] } as unknown as PreviousSets };
+    workout.active!.exercises = [{ key: "bench", exerciseId: "bench", sets: [set(null, null)] }];
+    expect(hintsFor(row(), 0)).toMatchObject({ kg: 82.5, reps: 8, rir: 2 });
+    // Another lighter one since is the same.
+    workout.previous = { bench: { ...workout.previous.bench!, sets: saved(5, 3) as PreviousSets["sets"] } };
+    expect(hintsFor(row(), 0)).toMatchObject({ kg: 82.5, reps: 8, rir: 2 });
+  });
 });
 
 describe("a set made a drop set (#413)", () => {
