@@ -204,6 +204,46 @@ test("a lift flat for two months is said so on Home, its page, Progress and Up n
   await largestText(page, row);
 });
 
+/** What a connected AI is told by get_strength. */
+async function askStrength<T>(page: Page, key: string, exercise?: string) {
+  const answer = await page.request.post("/mcp", {
+    headers: { Authorization: `Bearer ${key}`, Accept: "application/json, text/event-stream", "Content-Type": "application/json" },
+    data: { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "get_strength", arguments: { exercise } } },
+  });
+  expect(answer.ok(), await answer.text()).toBeTruthy();
+  const body = await answer.text();
+  return JSON.parse(JSON.parse(body.slice(body.indexOf("{"))).result.content[0].text) as T;
+}
+
+test("a connected AI is told what the app says of a stuck lift", async ({ page }) => {
+  const oid = await setup(page, { kg: flat });
+  const { key } = await (await page.request.post("/api/ai/connections", { headers: headers(oid), data: {} })).json();
+  const all = await askStrength<{ lifts: { name: string; read: string; says: string }[] }>(page, key);
+  const bench = await askStrength<{
+    read: string; says: string; workoutsSince: number;
+    estimatedMax: { nowKg: number; plusMinusKg: number }; couldTry: string[];
+  }>(page, key, BENCH_NAME);
+  expect(bench.read).toBe("flat");
+  expect(all.lifts.find((lift) => lift.name === BENCH_NAME)).toMatchObject({ read: "flat", says: bench.says });
+
+  const list = await strengthList(page);
+  const squat = all.lifts.find((lift) => lift.name === "Barbell Squat")!;
+  await expect(list.locator(`[data-lift-group="Moving up"] [data-lift="barbell-squat"]`)).toContainText(squat.says);
+
+  const sheet = await whatToTry(page);
+  const options = await sheet.locator('[data-try]:not([data-try="leave"])').allInnerTexts();
+  expect(bench.couldTry).toHaveLength(options.length);
+  for (const [index, option] of bench.couldTry.entries()) expect(options[index]).toContain(option.split(":")[0]);
+
+  const numbers = page.locator("[data-exercise-numbers]");
+  await expect(numbers.locator("[data-flat-line]")).toContainText(bench.says);
+  await expect(numbers.locator("[data-flat-line]")).toContainText(`${bench.workoutsSince} workouts, no new best`);
+  // The page shows a max to half a kilo, and its range to a whole one.
+  const { nowKg, plusMinusKg } = bench.estimatedMax;
+  await expect(numbers).toContainText(`${Math.round(nowKg * 2) / 2} kg`);
+  await expect(numbers).toContainText(`${Math.round(nowKg - plusMinusKg)}–${Math.round(nowKg + plusMinusKg)}`);
+});
+
 test("a lift that stands still on a cut is holding, not flagged", async ({ page }) => {
   await setup(page, { kg: flat, cut: true });
 
