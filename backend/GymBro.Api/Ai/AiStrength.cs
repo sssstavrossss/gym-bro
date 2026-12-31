@@ -47,8 +47,21 @@ public static class AiStrength
 {
     private const string BodyWeightUnsaid = "How it's going counts body weight, so it isn't told. get_workouts has its reps and the weight added.";
 
-    public static async Task<AiAnswer> ReadAsync(AppDbContext db, AiPerson person, string? exercise, TimeProvider clock, bool withFood, CancellationToken cancellationToken) =>
-        person.Sign(await AnswerAsync(db, person, exercise, clock, withFood, cancellationToken) with { LeftOut = withFood ? null : ["food", "weight"] });
+    private static readonly SemaphoreSlim Turns = new(AiLimits.StrengthAtOnce);
+
+    public static async Task<AiAnswer> ReadAsync(AppDbContext db, AiPerson person, string? exercise, TimeProvider clock, bool withFood, CancellationToken cancellationToken)
+    {
+        // Waits here, before it holds the plans or a database connection.
+        await Turns.WaitAsync(cancellationToken);
+        try
+        {
+            return person.Sign(await AnswerAsync(db, person, exercise, clock, withFood, cancellationToken) with { LeftOut = withFood ? null : ["food", "weight"] });
+        }
+        finally
+        {
+            Turns.Release();
+        }
+    }
 
     private static async Task<AiAnswer> AnswerAsync(AppDbContext db, AiPerson person, string? exercise, TimeProvider clock, bool withFood, CancellationToken cancellationToken)
     {

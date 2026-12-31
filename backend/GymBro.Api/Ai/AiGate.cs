@@ -28,6 +28,12 @@ public static class AiGate
                 return Refuse(AiRights.TurnedOff(needs));
             }
 
+            using var turn = await services.GetRequiredService<AiTurns>().TakeAsync(caller.UserId, cancellationToken);
+            if (!turn.IsAcquired)
+            {
+                return Refuse(AiTurns.TooMany);
+            }
+
             CallToolResult result;
             try
             {

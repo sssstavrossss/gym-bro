@@ -42,6 +42,7 @@ public static class AiServer
         services.AddScoped<AiCaller>();
         services.AddScoped<AiSignIn>();
         services.AddSingleton<AiKeyTries>();
+        services.AddSingleton<AiTurns>();
         services.AddAuthentication().AddScheme<AuthenticationSchemeOptions, AiKeyHandler>(AiKeyHandler.SchemeName, _ => { });
         services.AddAuthorizationBuilder().AddPolicy(AiKeyHandler.PolicyName, policy => policy
             .AddAuthenticationSchemes(AiKeyHandler.SchemeName)

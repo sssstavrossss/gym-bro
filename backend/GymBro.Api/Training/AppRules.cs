@@ -135,25 +135,28 @@ public sealed record WeeklyMuscle(string Name, decimal Sets, bool LeftBehind, bo
 public static class AppRules
 {
     /// <summary>
-    /// Everything a rule makes on its way to an answer, not what it holds at once. Five years of 30 lifts a week take
-    /// about a quarter of it, and a second.
+    /// How far a rule may go. <paramref name="Memory"/> is everything it makes on its way to an answer, not what it
+    /// holds at once.
     /// </summary>
-    private const long MemoryLimit = 2_000_000_000;
+    private sealed record Limits(long Memory, TimeSpan Time);
 
-    private static readonly TimeSpan TimeLimit = TimeSpan.FromSeconds(10);
+    private static readonly Limits ForNextWorkouts = new(64_000_000, TimeSpan.FromSeconds(2));
+
+    /// <summary>Five years of 30 lifts a week take about a quarter of the memory, and a second.</summary>
+    private static readonly Limits ForStrength = new(2_000_000_000, TimeSpan.FromSeconds(10));
 
     private static readonly Prepared<Script> Rules = Engine.PrepareScript(Read());
 
     /// <summary>Every running plan's next workout, the soonest first.</summary>
-    public static IReadOnlyList<NextWorkout> NextWorkouts(NextWorkoutFacts facts) => Run<IReadOnlyList<NextWorkout>>("nextWorkouts", facts);
+    public static IReadOnlyList<NextWorkout> NextWorkouts(NextWorkoutFacts facts) => Run<IReadOnlyList<NextWorkout>>("nextWorkouts", facts, ForNextWorkouts);
 
     /// <summary>How each lift is doing, and the sets a week per muscle.</summary>
-    public static Strength Strength(StrengthFacts facts) => Run<Strength>("strength", facts);
+    public static Strength Strength(StrengthFacts facts) => Run<Strength>("strength", facts, ForStrength);
 
     /// <summary>One rule: its facts go in and its answer comes out as the JSON the app would have.</summary>
-    private static T Run<T>(string rule, object facts)
+    private static T Run<T>(string rule, object facts, Limits limits)
     {
-        using var engine = new Engine(options => options.LimitMemory(MemoryLimit).TimeoutInterval(TimeLimit));
+        using var engine = new Engine(options => options.LimitMemory(limits.Memory).TimeoutInterval(limits.Time));
         engine.Execute(Rules);
         engine.SetValue("facts", JsonSerializer.Serialize(facts, JsonSerializerOptions.Web));
         var answer = engine.Evaluate($"JSON.stringify(Rules.{rule}(JSON.parse(facts)))").AsString();

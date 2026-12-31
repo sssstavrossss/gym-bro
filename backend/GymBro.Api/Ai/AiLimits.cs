@@ -38,6 +38,14 @@ public static class AiLimits
 
     public const int CallsPerMinute = 120;
 
+    /// <summary>How many of one person's calls are answered at once, and how many more may wait. An AI asks a few together.</summary>
+    public const int CallsAtOnce = 2;
+
+    public const int CallsWaiting = 10;
+
+    /// <summary>How many people's strength is worked out at once. It's the one answer that keeps a processor busy.</summary>
+    public const int StrengthAtOnce = 2;
+
     /// <summary>The most days one question can cover, by how much each day says.</summary>
     public const int FoodDays = 92;
 
