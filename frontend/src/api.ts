@@ -2140,6 +2140,11 @@ export interface PreviousSets {
   back?: EaseBackInfo | null;
   /** The weight a try for a stuck lift starts it at, until it's done again; never with `back`. */
   start?: { kg: number; kind: LiftTryKind } | null;
+  /**
+   * The last two workouts the app didn't make lighter for it, newest first, which the next weight is judged from. Null
+   * when they're this one and `earlier`; missing from copies kept before it was added.
+   */
+  normal?: { workoutId: string; date: string; sets: SavedSet[] }[] | null;
 }
 
 /**

@@ -60,6 +60,8 @@ export interface LoadSuggestion {
   back?: { usualKg: number; days: number; first: boolean };
   /** Set on a try's first time: which try. */
   start?: string;
+  /** Last time was a lighter workout, so it's worked out from the last one that wasn't (lib/nextTime.ts). */
+  beforeLighter?: true;
 }
 
 /** Equipment with a load that steps, and its smallest step in kg (a pair of 1.25 plates, the next dumbbell, the next bell). */
@@ -343,6 +345,9 @@ export function adviceIcon(kind: string, eased: boolean, change = 0): string | n
   return null;
 }
 
+/** When the sets it's worked out from were done. */
+const doneWhen = ({ beforeLighter }: { beforeLighter?: true }) => (beforeLighter ? "in your last normal workout" : "last time");
+
 /**
  * The line under an exercise's target, for its `sets` working sets today: "Try 62.5 kg for 8 reps a set, up 2.5: every
  * set reached 10 last time".
@@ -362,7 +367,7 @@ export function suggestionLine(
       return `Starting where you were with this one: ${at}`;
     }
     case "up":
-      return `Try ${kgText(suggestion.kg)} for ${reps}, up ${Number(suggestion.change.toFixed(2))}: every set reached ${target.repMax} last time`;
+      return `Try ${kgText(suggestion.kg)} for ${reps}, up ${Number(suggestion.change.toFixed(2))}: every set reached ${target.repMax} ${doneWhen(suggestion)}`;
     case "ease":
       return `Try ${kgText(suggestion.kg)}, down ${Number((-suggestion.change).toFixed(2))}: short of the range twice`;
     case "lighter":
@@ -399,6 +404,8 @@ export interface MoreSuggestion {
   last: number[];
   /** The top of the range, or the longest hold worth timing. */
   top: number;
+  /** As a load suggestion's. */
+  beforeLighter?: true;
 }
 
 /** Body-weight moves aim for 8–15 reps (a compound) or 10–20 (isolation), as a plan's do. */
@@ -464,7 +471,7 @@ export function moreLine(suggestion: MoreSuggestion, sets = 0): string {
   if (suggestion.seconds) {
     return suggestion.kind === "top"
       ? `Every set held ${suggestion.top} s: try a harder version`
-      : `Hold ${secondsText(aims)}, ${added > 0 ? `${added} s more than` : "as"} last time`;
+      : `Hold ${secondsText(aims)}, ${added > 0 ? `${added} s more than` : "as"} ${doneWhen(suggestion)}`;
   }
   const reps = repsText(aims);
   switch (suggestion.kind) {
@@ -473,7 +480,7 @@ export function moreLine(suggestion: MoreSuggestion, sets = 0): string {
     case "lighter":
       return `Lighter today: ${reps}`;
     case "more":
-      return `Aim for ${reps}, ${added > 0 ? "a rep more than" : "as"} last time`;
+      return `Aim for ${reps}, ${added > 0 ? "a rep more than" : "as"} ${doneWhen(suggestion)}`;
     case "hold":
       return `Same reps until every set reaches ${suggestion.top}`;
   }

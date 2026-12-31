@@ -151,9 +151,9 @@ var Rules = (function(exports) {
     }
     const free = { rir: null, easing: false };
     const usual = defaultRange(mechanic);
-    const judged = last ? judgedSets(last) : null;
-    if (!judged) return { ...usual, ...free };
-    const reps = judged.sets.map((set) => set.reps).sort((a, b) => a - b);
+    const judged2 = last ? judgedSets(last) : null;
+    if (!judged2) return { ...usual, ...free };
+    const reps = judged2.sets.map((set) => set.reps).sort((a, b) => a - b);
     return { ...rangeFor(reps[Math.floor((reps.length - 1) / 2)], usual), ...free };
   }
   function working(sets) {
@@ -1111,12 +1111,25 @@ var Rules = (function(exports) {
     if (!last || !back || back.off && !evenOff) return null;
     return { usual: back.sets, share: back.share, days: back.days, first: last.date < back.back };
   }
-  function loadNext(last, item, target, evenOff = false) {
-    return suggestLoad(last.sets, last.earlier?.sets ?? null, target, item.equipment, easeFrom(last, evenOff), NUMBERS, last.start);
+  function normalTimes(last, doneSince, evenOff = false) {
+    const times = last.normal ?? (last.earlier ? [last, last.earlier] : [last]);
+    const easing = doneSince && easeFrom(last, evenOff) != null;
+    return times.length && easing && times[0].date < last.back.back ? [] : times;
   }
-  function moreNext(sets, item, target, planned = null) {
+  function judged(last, evenOff = false) {
+    const [latest, before] = normalTimes(last, !easeFrom(last, evenOff)?.first, evenOff);
+    if (!latest) return { sets: last.sets, earlier: null };
+    return { sets: latest.sets, earlier: before?.sets ?? null, ...latest.workoutId === last.workoutId ? {} : { beforeLighter: true } };
+  }
+  function loadNext(last, item, target, evenOff = false) {
+    const { sets, earlier, beforeLighter } = judged(last, evenOff);
+    const next = suggestLoad(sets, earlier, target, item.equipment, easeFrom(last, evenOff), NUMBERS, last.start);
+    return next && beforeLighter ? { ...next, beforeLighter } : next;
+  }
+  function moreNext({ sets, beforeLighter }, item, target, planned = null) {
     if (item.category !== "strength" || item.measure === "weight_reps" && loadStep(item.equipment) != null) return null;
-    return suggestMore(sets, target, item.measure, item.mechanic, target ? null : planned);
+    const next = suggestMore(sets, target, item.measure, item.mechanic, target ? null : planned);
+    return next && beforeLighter ? { ...next, beforeLighter } : next;
   }
   const dayShort = (date) => WEEKDAYS[weekdayOf(date)].slice(0, 3);
   const inWeek = (change, week) => (change.week ?? week) === week;
@@ -1257,7 +1270,8 @@ var Rules = (function(exports) {
     const item = facts.items?.[exercise.exerciseId];
     if (!last || !item) return none;
     const eachSet = (values) => values?.length ? Array.from({ length: sets }, (_, index) => perSet(values, index)) : null;
-    const load = loadTargetOf(target, item.measure, item.mechanic, last.sets);
+    const counts = judged(last);
+    const load = loadTargetOf(target, item.measure, item.mechanic, counts.sets);
     const weight = load && loadNext(last, item, load);
     if (weight) {
       return {
@@ -1267,7 +1281,7 @@ var Rules = (function(exports) {
         tryWhy: weight.back ? `Easing back in after ${awayText(weight.back.days)} without it; the usual weight is ${weight.back.usualKg} kg` : weight.start ? "The first weight of something being tried because this lift was stuck" : null
       };
     }
-    const more = moreNext(last.sets, item, target);
+    const more = moreNext(counts, item, target);
     return more ? { ...none, tryReps: eachSet(more.reps), trySeconds: eachSet(more.seconds) } : none;
   }
   function whyOf({ plan, next, days }, facts) {
