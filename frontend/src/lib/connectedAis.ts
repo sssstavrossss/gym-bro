@@ -136,6 +136,9 @@ export function endsLine(connection: Pick<AiConnection, "signedIn" | "createdAt"
   return ended ? `This key ended on ${day(connection.expiresAt)}. Make a new one.` : `This key ends on ${day(connection.expiresAt)}.`;
 }
 
+/** What letting an AI in comes to, said before its key is copied or it's allowed. */
+export const LET_IN = "What it reads becomes part of your chat with it. It can't delete anything or see what's switched off here. The only thing it can change is your plan, when you save one it prepared.";
+
 /** What Disconnect does, said before it does it. */
 export function disconnectWords(connection: Pick<AiConnection, "signedIn">): string {
   return `It stops seeing Gym Bro now, and this list of what it did goes. To connect it again you ${connection.signedIn ? "allow it again" : "make a new key"}.`;
@@ -166,6 +169,8 @@ export function callLine(call: Pick<AiCall, "tool" | "from" | "to">): { icon: st
   if (call.tool === "show_week" && call.from) return { icon: "list", text: `Showed the week of ${dayMonth(addDays(call.from, 7))} and the one before` };
   if (call.tool === "get_plan") return { icon: "cal", text: "Looked at your plans" };
   if (call.tool === "draft_plan") return { icon: "cal", text: "Drafted a plan" };
+  if (call.tool === "save_plan") return { icon: "cal", text: "Saved a plan" };
+  if (call.tool === "undo_plan") return { icon: "cal", text: "Took a saved plan back" };
   if (call.tool === "get_next_workout") return { icon: "dumbbell", text: "Looked at your next workout" };
   if (call.tool === "get_strength") return { icon: "dumbbell", text: "Looked at your strength" };
   if (call.tool === "get_log_overview") return { icon: "list", text: "Looked at what's in your log" };

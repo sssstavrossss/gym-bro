@@ -6,7 +6,7 @@ import { signIn } from "../auth/session";
 import Icon from "../components/Icon.vue";
 import RightSwitches from "../components/RightSwitches.vue";
 import { askFrom, doubtWords, nextLine, type AiAsking } from "../lib/connect";
-import { seesSomething, toggleRight, type AiRight } from "../lib/connectedAis";
+import { LET_IN, seesSomething, toggleRight, type AiRight } from "../lib/connectedAis";
 import { boot } from "../state/boot";
 import { keepLink, takeLink } from "../state/keptLink";
 import { openSettings, toastError } from "../ui";
@@ -133,7 +133,7 @@ function openConnected() {
         <div class="card rights">
           <RightSwitches :rights="rights" :disabled="busy" @tap="rights = toggleRight(rights, $event)" />
         </div>
-        <p class="t-capn c2 m0"><template v-if="!doubt">Allow this only if you just started it in {{ asking.name }}. </template>What it reads becomes part of your chat with it. It can't change or delete anything, or see what's switched off here. Change this any time in Settings.</p>
+        <p class="t-capn c2 m0"><template v-if="!doubt">Allow this only if you just started it in {{ asking.name }}. </template>{{ LET_IN }} Change this any time in Settings.</p>
       </template>
       <div class="col end">
         <p class="t-capn c2 m0" data-next>{{ refused ? "Nothing was connected." : nextLine(asking, rights) }}</p>
