@@ -7,11 +7,11 @@ let leftSaving: Promise<void> = Promise.resolve();
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import CappedList from "./CappedList.vue";
 import Icon from "./Icon.vue";
-import SwitchRow from "./SwitchRow.vue";
+import RightSwitches from "./RightSwitches.vue";
 import WaysIn from "./WaysIn.vue";
 import { ApiError, endAiConnection, getAiAddress, getAiCalls, getAiConnections, makeAiConnection, putAiRights } from "../api";
 import { copyText } from "../device/share";
-import { callLine, connectCommand, connectionLine, disconnectWords, endsLine, freshRows, RIGHTS, rightsSaver, whenLabel, type AiCall, type AiConnection } from "../lib/connectedAis";
+import { callLine, connectCommand, connectionLine, disconnectWords, endsLine, freshRows, rightsSaver, whenLabel, type AiCall, type AiConnection } from "../lib/connectedAis";
 import { connection } from "../state/connection";
 import { deviceTimeZone } from "../state/profile";
 import { toast, toastError } from "../ui";
@@ -123,7 +123,7 @@ async function unfold(row: AiConnection) {
 const saver = rightsSaver({
   put: putAiRights,
   read: async (id) => (await getAiConnections()).find((row) => row.id === id)?.rights,
-  failed: (failure) => failed(failure, "Couldn't change what it sees."),
+  failed: (failure) => failed(failure, "Couldn't change what it may do."),
 });
 watch(() => connection.offline, (offline) => {
   if (!offline) rows.value.forEach(saver.recheck);
@@ -145,7 +145,7 @@ onBeforeUnmount(() => { leftSaving = leftSaving.then(saver.settled); });
           <code class="well t-label cmd" data-ai-command>{{ command }}</code>
           <p v-if="copyFailed" class="t-body m0" role="alert">Couldn't copy it. Select the text and copy it yourself.</p>
         </div>
-        <SwitchRow v-for="right in RIGHTS" :key="right.key" :title="right.title" :caption="right.caption" :on="made.row.rights.includes(right.key)" :disabled="off" :data-right="right.key" @toggle="saver.tap(made.row, right.key)" />
+        <RightSwitches :rights="made.row.rights" :disabled="off" @tap="saver.tap(made.row, $event)" />
         <p class="t-capn c2 gnote">What it reads becomes part of your chat with it. It can't change or delete anything, or see what's switched off here.</p>
         <div class="row pair">
           <button type="button" class="btn secondary t-bodys" :disabled="off" @click="end(made.row)">Cancel</button>
@@ -175,7 +175,7 @@ onBeforeUnmount(() => { leftSaving = leftSaving.then(saver.settled); });
             </button>
             <div v-if="openId === row.id" class="col detail">
               <div class="col">
-                <SwitchRow v-for="right in RIGHTS" :key="right.key" :title="right.title" :caption="right.caption" :on="row.rights.includes(right.key)" :disabled="off" :data-right="right.key" @toggle="saver.tap(row, right.key)" />
+                <RightSwitches :rights="row.rights" :disabled="off" @tap="saver.tap(row, $event)" />
               </div>
               <div class="col" data-ai-calls>
                 <h3 class="t-label c2 m0">What it did</h3>

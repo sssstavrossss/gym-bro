@@ -9,10 +9,10 @@ function headers(oid: string) {
 }
 
 /** One MCP call the way an AI makes it: the key in a header, one question, one answer. */
-function ask(key: string, name: string) {
+function ask(key: string, name: string, args: object = {}) {
   return {
     headers: { Authorization: `Bearer ${key}`, Accept: "application/json, text/event-stream", "Content-Type": "application/json" },
-    data: { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: {} } },
+    data: { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } },
   };
 }
 
@@ -126,6 +126,46 @@ test("Settings connects an AI, shows what it did, and ends its key", async ({ pa
   await sure.getByRole("button", { name: "Disconnect" }).click();
   await expect(sheet.getByRole("button", { name: "Make a key" })).toBeVisible();
   expect((await page.request.post("/mcp", ask(key, "get_plan"))).status()).toBe(401);
+});
+
+test("An AI prepares a plan once that's switched on, and only next to training", async ({ page }) => {
+  const { oid } = await setup(page, "ai-draft");
+  const made = await page.request.post("/api/ai/connections", { headers: headers(oid), data: {} });
+  expect(made.ok(), await made.text()).toBeTruthy();
+  const { key } = await made.json();
+  const draft = async () => (await page.request.post("/mcp", ask(key, "draft_plan", {
+    days: ["Monday", "Tuesday", "Thursday", "Friday"], goEasyOn: ["shoulders"], minutes: 60, goal: "muscle", experience: "some", equipment: ["full gym"], growFirst: ["back"],
+  }))).text();
+  expect(await draft()).toContain("has not let this connection prepare plans");
+
+  await page.goto("/profile");
+  await page.getByRole("button", { name: "Settings" }).click();
+  await page.getByRole("dialog", { name: "Settings" }).getByRole("button", { name: "Connected AIs" }).click();
+  const row = page.getByRole("dialog", { name: "Connected AIs" }).locator("[data-ai-row]");
+  await row.getByRole("button", { name: "Claude Code" }).click();
+  const plans = row.getByRole("switch", { name: "Prepare plans" });
+  await expect(plans).toHaveAttribute("aria-checked", "false");
+  const tap = async (name: string) => {
+    const saved = page.waitForResponse((response) => response.request().method() === "PUT" && response.url().includes("/api/ai/connections/"));
+    await row.getByRole("switch", { name }).click();
+    expect((await saved).status()).toBe(204);
+  };
+  await tap("Prepare plans");
+  await expect(row.locator("[data-ai-line]")).toHaveText("Sees food, weight, training · prepares plans");
+  expect(await draft()).toContain("It starts ");
+
+  // Nothing is saved, and the person can see that it drafted one.
+  expect(await (await page.request.get("/api/plan", { headers: headers(oid) })).text()).not.toContain("Upper A");
+  await row.getByRole("button", { name: "Claude Code" }).click();
+  await row.getByRole("button", { name: "Claude Code" }).click();
+  await expect(row.locator("[data-ai-calls]")).toContainText("Drafted a plan");
+
+  const tall = (await plans.boundingBox())!.height;
+  await expect(plans).toContainText("You save each one yourself");
+  await tap("See training");
+  await expect(plans).toContainText("Needs training on too");
+  expect((await plans.boundingBox())!.height).toBe(tall);
+  await expect(row.locator("[data-ai-line]")).toHaveText("Sees food, weight · changes nothing");
 });
 
 test("An AI is told the workout Train shows, on a lighter day too", async ({ page }) => {

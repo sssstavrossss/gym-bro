@@ -2,8 +2,8 @@
 import { addDays, dayMonth, diffDays, timeInZone, todayInZone, weekdayShort } from "./dates";
 import { dateSpan } from "./planHistory";
 
-/** What an AI may see, as the server names it (`AiRights`). */
-export type AiRight = "food" | "training" | "notes";
+/** What an AI may do, as the server names it (`AiRights`). */
+export type AiRight = "food" | "training" | "notes" | "plans";
 
 export interface AiConnection {
   id: string;
@@ -24,11 +24,28 @@ export interface AiCall {
   to: string | null;
 }
 
-export const RIGHTS: readonly { key: AiRight; title: string; caption: string; short: string }[] = [
+/** `short` is what it sees, for one line. Preparing plans is something it does, so it has none. */
+export const RIGHTS: readonly { key: AiRight; title: string; caption: string; short?: string }[] = [
   { key: "food", title: "See food and weight", caption: "What you logged, your targets, your trend", short: "food, weight" },
   { key: "training", title: "See training", caption: "Workouts, plans, strength", short: "training" },
   { key: "notes", title: "See notes and life events", caption: "Illness, injuries, what you wrote", short: "notes" },
+  { key: "plans", title: "Prepare plans", caption: "You save each one yourself" },
 ];
+
+/** The line under a switch. A plan starts from your training, so preparing one says when that's off. */
+export function rightCaption(key: AiRight, rights: readonly AiRight[]): string {
+  if (key === "plans" && !rights.includes("training")) return "Needs training on too";
+  return RIGHTS.find((right) => right.key === key)!.caption;
+}
+
+/** Whether it may see anything at all: without that, connecting it has no use. */
+export function seesSomething(rights: readonly AiRight[]): boolean {
+  return seen(rights).length > 0;
+}
+
+function seen(rights: readonly AiRight[]): string[] {
+  return RIGHTS.flatMap((right) => (right.short && rights.includes(right.key) ? [right.short] : []));
+}
 
 export function toggleRight(rights: readonly AiRight[], key: AiRight): AiRight[] {
   return RIGHTS.map((right) => right.key).filter((right) => rights.includes(right) !== (right === key));
@@ -98,11 +115,11 @@ export function rightsSaver(server: {
   return { tap, recheck, settled: () => queue };
 }
 
-/** Under a connection's name: "Sees food, weight, training · changes nothing", or that it has ended. */
+/** Under a connection's name: "Sees food, weight, training · changes nothing", "… · prepares plans", or that it has ended. */
 export function connectionLine(connection: Pick<AiConnection, "signedIn" | "rights" | "expiresAt">, now: Date): string {
   if (hasEnded(connection, now)) return connection.signedIn ? "Ended after 90 days without use" : "Its key has ended";
-  const seen = RIGHTS.filter((right) => connection.rights.includes(right.key)).map((right) => right.short);
-  return `Sees ${seen.join(", ") || "nothing"} · changes nothing`;
+  const prepares = connection.rights.includes("plans") && connection.rights.includes("training");
+  return `Sees ${seen(connection.rights).join(", ") || "nothing"} · ${prepares ? "prepares plans" : "changes nothing"}`;
 }
 
 export function hasEnded(connection: Pick<AiConnection, "expiresAt">, now: Date): boolean {
@@ -148,6 +165,7 @@ export function callLine(call: Pick<AiCall, "tool" | "from" | "to">): { icon: st
   if (call.tool === "get_week" && call.from) return { icon: "list", text: `Looked at the week of ${dayMonth(call.from)}` };
   if (call.tool === "show_week" && call.from) return { icon: "list", text: `Showed the week of ${dayMonth(addDays(call.from, 7))} and the one before` };
   if (call.tool === "get_plan") return { icon: "cal", text: "Looked at your plans" };
+  if (call.tool === "draft_plan") return { icon: "cal", text: "Drafted a plan" };
   if (call.tool === "get_next_workout") return { icon: "dumbbell", text: "Looked at your next workout" };
   if (call.tool === "get_strength") return { icon: "dumbbell", text: "Looked at your strength" };
   if (call.tool === "get_log_overview") return { icon: "list", text: "Looked at what's in your log" };

@@ -56,5 +56,6 @@ describe("the Allow page's words", () => {
     expect(nextLine({ doubt: null, backHost: "claude.ai" }, ["food"])).toBe("You go back to claude.ai.");
     expect(nextLine({ doubt: "computer", backHost: "localhost" }, ["food"])).toBe("You go back to the program on this computer.");
     expect(nextLine({ doubt: null, backHost: "claude.ai" }, [])).toBe("Switch on what it may see first.");
+    expect(nextLine({ doubt: null, backHost: "claude.ai" }, ["plans"])).toBe("Switch on what it may see first.");
   });
 });

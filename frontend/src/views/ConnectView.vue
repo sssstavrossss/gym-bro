@@ -4,14 +4,14 @@ import { useRoute, useRouter } from "vue-router";
 import { allowAi, ApiError, askForAi } from "../api";
 import { signIn } from "../auth/session";
 import Icon from "../components/Icon.vue";
-import SwitchRow from "../components/SwitchRow.vue";
+import RightSwitches from "../components/RightSwitches.vue";
 import { askFrom, doubtWords, nextLine, type AiAsking } from "../lib/connect";
-import { RIGHTS, toggleRight, type AiRight } from "../lib/connectedAis";
+import { seesSomething, toggleRight, type AiRight } from "../lib/connectedAis";
 import { boot } from "../state/boot";
 import { keepLink, takeLink } from "../state/keptLink";
 import { openSettings, toastError } from "../ui";
 
-/** An AI asks to connect (README → Connected AIs): who it is, what it may see, and yes or no. */
+/** An AI asks to connect (README → Connected AIs): who it is, what it may do, and yes or no. */
 const route = useRoute();
 const router = useRouter();
 /** `broken`: the link names nothing we can answer. `unsure`: it may be fine, but couldn't be checked now. */
@@ -131,7 +131,7 @@ function openConnected() {
           </span>
         </div>
         <div class="card rights">
-          <SwitchRow v-for="right in RIGHTS" :key="right.key" :title="right.title" :caption="right.caption" :on="rights.includes(right.key)" :disabled="busy" :data-right="right.key" @toggle="rights = toggleRight(rights, right.key)" />
+          <RightSwitches :rights="rights" :disabled="busy" @tap="rights = toggleRight(rights, $event)" />
         </div>
         <p class="t-capn c2 m0"><template v-if="!doubt">Allow this only if you just started it in {{ asking.name }}. </template>What it reads becomes part of your chat with it. It can't change or delete anything, or see what's switched off here. Change this any time in Settings.</p>
       </template>
@@ -141,7 +141,7 @@ function openConnected() {
           <button type="button" class="btn secondary t-bodys" :disabled="busy" @click="leave(asking.back)">{{ refused ? `Back to ${asking.name}` : "Not now" }}</button>
           <button v-if="!asking.open" type="button" class="btn primary t-bodys" :disabled="busy" @click="switchAccount">Switch account</button>
           <button v-else-if="!asking.room" type="button" class="btn primary t-bodys" @click="openConnected">See connected AIs</button>
-          <button v-else type="button" class="btn primary t-bodys" :disabled="busy || !rights.length" @click="allow(asking.ticket)">Allow</button>
+          <button v-else type="button" class="btn primary t-bodys" :disabled="busy || !seesSomething(rights)" @click="allow(asking.ticket)">Allow</button>
         </div>
       </div>
     </template>

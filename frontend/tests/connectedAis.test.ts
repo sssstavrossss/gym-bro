@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { callLine, connectCommand, connectionLine, disconnectWords, endsLine, freshRows, rightsSaver, toggleRight, whenLabel, type AiRight } from "../src/lib/connectedAis";
+import { callLine, connectCommand, connectionLine, disconnectWords, endsLine, freshRows, rightCaption, rightsSaver, seesSomething, toggleRight, whenLabel, type AiRight } from "../src/lib/connectedAis";
 
 const zone = "Europe/Oslo";
 const now = new Date("2026-12-29T11:30:00Z");
@@ -11,6 +11,9 @@ describe("connected AIs", () => {
     expect(connectionLine({ ...key, rights: ["food", "training"] }, now)).toBe("Sees food, weight, training · changes nothing");
     expect(connectionLine({ ...key, rights: [] }, now)).toBe("Sees nothing · changes nothing");
     expect(connectionLine({ signedIn: true, expiresAt: later, rights: ["food"] }, now)).toBe("Sees food, weight · changes nothing");
+    expect(connectionLine({ ...key, rights: ["training", "plans"] }, now)).toBe("Sees training · prepares plans");
+    // It can't draft one without your training.
+    expect(connectionLine({ ...key, rights: ["food", "plans"] }, now)).toBe("Sees food, weight · changes nothing");
   });
 
   it("says that a connection has ended, and why", () => {
@@ -23,6 +26,15 @@ describe("connected AIs", () => {
     expect(toggleRight(["training"], "food")).toEqual(["food", "training"]);
     expect(toggleRight(["food", "training"], "food")).toEqual(["training"]);
     expect(toggleRight(["food", "training"], "notes")).toEqual(["food", "training", "notes"]);
+    expect(toggleRight(["training", "plans"], "notes")).toEqual(["training", "notes", "plans"]);
+  });
+
+  it("says that preparing plans needs training, and that it sees nothing by itself", () => {
+    expect(rightCaption("plans", ["training"])).toBe("You save each one yourself");
+    expect(rightCaption("plans", ["plans"])).toBe("Needs training on too");
+    expect(rightCaption("food", [])).toBe("What you logged, your targets, your trend");
+    expect(seesSomething(["plans"])).toBe(false);
+    expect(seesSomething(["notes", "plans"])).toBe(true);
   });
 
   it("says when a connection ends, by the person's own day", () => {
@@ -59,6 +71,7 @@ describe("connected AIs", () => {
     expect(callLine({ tool: "get_weight", from: "2026-11-30", to: "2026-12-28" }).text).toBe("Looked at weight, 30 Nov – 28 Dec");
     expect(callLine({ tool: "get_workouts", from: "2026-12-28", to: "2026-12-28" }).text).toBe("Looked at workouts, 28 Dec");
     expect(callLine({ tool: "get_plan", from: null, to: null }).text).toBe("Looked at your plans");
+    expect(callLine({ tool: "draft_plan", from: null, to: null }).text).toBe("Drafted a plan");
     expect(callLine({ tool: "get_next_workout", from: null, to: null }).text).toBe("Looked at your next workout");
     expect(callLine({ tool: "get_strength", from: null, to: null }).text).toBe("Looked at your strength");
     expect(callLine({ tool: "get_log_overview", from: null, to: null }).text).toBe("Looked at what's in your log");
