@@ -344,6 +344,31 @@ public sealed class GrowthRulesTests
         Assert.Equal((shown.Base, true, false), (own.Base, own.Superset, own.Added));
     }
 
+    /// <summary>
+    /// A set added by hand stays, even when it takes a workout past its time and what it may run over. The priorities
+    /// then add nothing to it: no sets, no steps, and one they brought in has its fewest sets.
+    /// </summary>
+    [Theory]
+    [InlineData("group:legs", 60)]
+    [InlineData("muscle:chest", 60)]
+    [InlineData("group:legs", 75)]
+    public void Only_a_set_added_by_hand_takes_a_workout_past_its_time(string priority, int minutes)
+    {
+        var answers = Answers([priority], [0, 3], minutes);
+        var plan = PlanGenerator.Generate(answers, Library);
+        foreach (var (workout, item) in plan.SelectMany(each => each.Exercises.Where(item => !item.Added).Select(item => (each, item))))
+        {
+            List<PlanExercise> sent = [.. workout.Exercises.Select(each => each with { Lean = 0, Grow = 0, RestSeconds = each.RestSeconds + each.RestCut, RestCut = 0, Sets = each == item ? each.Sets + 1 : each.Sets })];
+            var saved = PlanGenerator.Grown([.. plan.Select(each => each == workout ? each with { Exercises = sent, Edited = true } : each)], answers, Library, before: plan)
+                .Single(each => each.Id == workout.Id);
+
+            Assert.Equal(item.Sets + 1, saved.Exercises.Single(each => each.ExerciseId == item.ExerciseId).Sets);
+            Assert.True(
+                Peak(saved, minutes) <= Stretch(minutes) || saved.Exercises.All(each => each is { Grow: 0, Lean: <= 0 } && (!each.Added || each.Base <= Settings.MinSets)),
+                $"{workout.Name}, {item.ExerciseId}: {Peak(saved, minutes)} s, {string.Join(", ", saved.Exercises.Select(each => $"{each.ExerciseId} {each.Base} +{each.Grow}"))}");
+        }
+    }
+
     private static List<string> Ids(PlanWorkout workout) => [.. workout.Exercises.Select(item => item.ExerciseId)];
 
     /// <summary>The plan with one of its exercises changed: each one swapped for another like it, given a set more, and taken out.</summary>
