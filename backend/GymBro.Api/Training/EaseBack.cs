@@ -9,7 +9,7 @@ public sealed record MuscleBreak(DateOnly LastBefore, DateOnly Back, int Days, d
 
 /// <summary>
 /// What a lift's load suggestion eases back from (docs/training.md → Long breaks): the break, the lift's sets the last
-/// time before it (its usual weight), and whether the user said to use their usual weights since the break began.
+/// time before it (its usual weight), and whether the user said to use their usual weights while easing back from it.
 /// </summary>
 public sealed record EaseBackInfo(DateOnly LastBefore, DateOnly Back, int Days, decimal Share, Guid WorkoutId, DateOnly Date, IReadOnlyList<Endpoints.WorkoutSetView> Sets, bool Off);
 

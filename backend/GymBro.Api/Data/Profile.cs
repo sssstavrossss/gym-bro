@@ -73,7 +73,7 @@ public sealed class Profile
 
     /// <summary>
     /// The day the user said "Use my usual weights" while easing back in after a break (docs/training.md → Long
-    /// breaks): a break that began before it eases nothing. Null to ease in.
+    /// breaks): the breaks lifts eased back from that day ease nothing. Null to ease in.
     /// </summary>
     public DateOnly? EaseOffOn { get; set; }
 

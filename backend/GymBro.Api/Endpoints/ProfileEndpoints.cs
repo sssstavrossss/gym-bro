@@ -508,7 +508,7 @@ public static class ProfileEndpoints
 
         if (request.EaseOff is { } easeOff)
         {
-            // "Use my usual weights" while easing back in after a break: breaks that began before today ease nothing.
+            // "Use my usual weights" while easing back in after a break: the breaks lifts ease back from today ease nothing.
             profile.EaseOffOn = easeOff ? await ProgressEndpoints.TodayAsync(profile.UserId, db, clock, cancellationToken) : null;
         }
 
