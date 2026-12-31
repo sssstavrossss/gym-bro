@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { axisBounds, axisMarks, axisStepKg } from "../src/lib/chartScale";
+import { axisBounds, axisMarks, axisStepKg, changeBounds } from "../src/lib/chartScale";
+import { evenAxisLabels } from "../src/lib/progressChart";
 
 describe("chart axis", () => {
   it("uses 0.5 kg steps until the visible range is more than 3 kg", () => {
@@ -30,5 +31,32 @@ describe("chart axis", () => {
     for (let index = 1; index < marks.length; index += 1) {
       expect(marks[index - 1] - marks[index]).toBe(1);
     }
+  });
+});
+
+describe("the axis of a change from 0", () => {
+  const labels = ({ lo, hi, flat }: ReturnType<typeof changeBounds>) => evenAxisLabels(lo, hi, flat).map((mark) => mark + 0);
+
+  it("has 0 at the bottom, with all the spare room over it", () => {
+    for (const values of [[0], [0, 0.4, 0.2], [0, 3, 8]]) expect(labels(changeBounds(values, 10))).toEqual([10, 5, 0]);
+    expect(labels(changeBounds([0, 12, 24], 10))).toEqual([20, 10, 0]);
+  });
+
+  it("opens room under 0 only for a line that went there", () => {
+    const { lo, hi } = changeBounds([0, -3, -1], 10);
+    expect([lo, hi]).toEqual([-3.5, 7.5]);
+    expect(labels(changeBounds([0, -12, -20], 10))).toEqual([0, -10, -20]);
+  });
+
+  it("makes room for the words under a stretch, and names nothing under 0 for it", () => {
+    const share = 0.2;
+    const height = (value: number, { lo, hi }: ReturnType<typeof changeBounds>) => (hi - value) / (hi - lo);
+    for (const top of [0, 8, 24, 60]) {
+      const low = changeBounds([0, top], 10, { at: 0, share });
+      expect(height(0, low)).toBeCloseTo(1 - share, 5);
+      expect(Math.min(...labels(low))).toBe(0);
+    }
+    // A stretch high up has the room already.
+    expect(changeBounds([0, 16], 10, { at: 15, share })).toEqual(changeBounds([0, 16], 10));
   });
 });
