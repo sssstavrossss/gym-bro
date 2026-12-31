@@ -235,6 +235,29 @@ public sealed class EaseBackEndpointTests(ApiFactory factory)
         Assert.Equal(off, (await BackOfAsync(client)).GetProperty("off").GetBoolean());
     }
 
+    [Fact]
+    public async Task Previous_says_when_todays_workout_is_the_last_one_of_easing_in()
+    {
+        using var client = await BackAsync("ease-back-ends");
+        await Done(client, 80, "barbell-squat", 100, lighter: false);
+        foreach (var ago in new[] { 14, 11, 8, 5 })
+        {
+            await Done(client, ago, "barbell-squat", 80, lighter: false);
+        }
+
+        Assert.False((await BackOfAsync(client)).GetProperty("ends").GetBoolean());
+
+        // Any lift for the same muscles counts.
+        await Done(client, 2, "leg-press", 150, lighter: false);
+        Assert.True((await BackOfAsync(client)).GetProperty("ends").GetBoolean());
+
+        // Today's is the one being planned; tomorrow it's over.
+        await Done(client, 0, "barbell-squat", 90, lighter: false);
+        Assert.True((await BackOfAsync(client)).GetProperty("ends").GetBoolean());
+        factory.Clock.UtcNow = factory.Clock.UtcNow.AddDays(1);
+        Assert.Equal(JsonValueKind.Null, (await BackOfAsync(client)).ValueKind);
+    }
+
     private async Task<HttpClient> BackAsync(string user)
     {
         factory.Clock.UtcNow = new DateTimeOffset(2026, 12, 4, 12, 0, 0, TimeSpan.Zero);

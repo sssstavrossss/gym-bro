@@ -101,3 +101,35 @@ describe("the next time after the first workout back", () => {
     expect(next("squat", sets({ kg: 90, reps: 8, rir: 4 }), race)).toMatch(/^Next: 95 kg × /);
   });
 });
+
+describe("the next time while easing in, and after the last workout of it", () => {
+  const usual = { workoutId: "w0", date: "2026-11-02", sets: sets({ kg: 100, reps: 3, rir: 0 }) };
+  const last = { workoutId: "w1", date: "2026-12-20", sets: sets({ kg: 80, reps: 8, rir: 4 }) };
+  const easing = (ends: boolean | undefined, over: object = {}) => {
+    const back = { ...usual, lastBefore: usual.date, back: "2026-12-01", days: 29, share: 0.9, off: false, ends };
+    workout.before = { squat: { ...last, back, ...over } as unknown as PreviousSets };
+  };
+
+  it("closes part of the gap only while there's more of it to come", () => {
+    const good = sets({ kg: 90, reps: 8, rir: 2 });
+    easing(false);
+    expect(next("squat", good, {})).toMatch(/^Next: 95 kg × /);
+    easing(undefined);
+    expect(next("squat", good, {})).toMatch(/^Next: 95 kg × /);
+    easing(true);
+    expect(next("squat", good, {})).toBe("Next: 92.5 kg × 6");
+  });
+
+  it("leaves out the ones from before the break once lighter ones eased it back in", () => {
+    const short = sets({ kg: 80, reps: 3, rir: 0 });
+    easing(false, { normal: [usual] });
+    expect(next("squat", short, {})).toMatch(/^Next: 72.5 kg × /);
+    easing(true, { normal: [usual] });
+    expect(next("squat", short, {})).toMatch(/^Next: 80 kg × /);
+  });
+
+  it("counts them when the lift hadn't been done since the break", () => {
+    easing(true, { ...usual });
+    expect(next("squat", sets({ kg: 80, reps: 3, rir: 0 }), {})).toMatch(/^Next: 72.5 kg × /);
+  });
+});
