@@ -2,7 +2,7 @@
 // plans (heavy legs, a key run, easy or neither) and keeps the main plan and this week's fixes; here the app finds the
 // clashes between plans across this week, words them, and works out what Fix offers. Nothing changes by itself.
 import { addDays, diffDays } from "./dates";
-import { WEEKDAYS, madeLighter, projectDays, weekdayOf, weekSets, workoutsFrom, type Plan, type PlannedDay, type PlanWorkout, type UpNext } from "./plan";
+import { WEEKDAYS, effortAt, madeLighter, projectDays, weekdayOf, weekSets, workoutsFrom, type EffortShape, type Plan, type PlannedDay, type PlanWorkout, type UpNext } from "./plan";
 import { estimateMinutes } from "./planEdit";
 import { listed } from "./priorities";
 import { NUMBERS, weekStart, type TrainingNumbers } from "./trainingNumbers";
@@ -115,9 +115,10 @@ export function weekShape(
 }
 
 /** The next workout with this week's swap: at a swapped place, the partner's workout. */
-export function swapNext(next: UpNext, plan: Pick<Plan, "workouts">, shape: PlanWeekShape): UpNext {
-  if (shape.swaps[next.position] == null) return next;
-  return { ...next, ...workoutsFrom(plan.workouts, next.turns, shape.swaps)(next.position) };
+export function swapNext(next: UpNext, plan: Pick<Plan, "workouts"> & EffortShape, shape: PlanWeekShape): UpNext {
+  const partner = shape.swaps[next.position];
+  if (partner == null) return next;
+  return { ...next, ...workoutsFrom(plan.workouts, next.turns, shape.swaps)(next.position), ownPosition: partner, after: effortAt(plan, partner + plan.workouts.length) };
 }
 
 /**

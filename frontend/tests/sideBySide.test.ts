@@ -105,6 +105,9 @@ describe("this week's fixes", () => {
     // Upper A comes in Lower A's turn.
     expect(swapNext(next, plan, week)).toMatchObject({ workout: { name: "Upper A" }, turnId: "lower" });
     expect(swapNext(next, plan, { moves: [], swaps: {} })).toBe(next);
+    // The last of week 5 with the first of week 6, the lighter one: Lower A, done early, comes round next in the new block.
+    const early = swapNext(upNext({ ...plan, lastPosition: 8 })!, plan, { moves: [], swaps: { 9: 10, 10: 9 } });
+    expect(early).toMatchObject({ position: 9, workout: { name: "Lower A" }, after: { rir: 3, lighter: false } });
     // Upper A done in it, then Lower A in Upper A's, though this week's swap is still there.
     const second = upNext({ ...plan, lastPosition: 0, turns: { order: ["lower", "upper"], last: "lower", instead: { upper: "lower" } } })!;
     expect(swapNext(second, plan, week)).toMatchObject({ position: 1, workout: { name: "Lower A" }, turnId: "upper" });

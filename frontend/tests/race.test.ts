@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { lifeNext, type LifeEntry } from "../src/lib/life";
-import { projectDays, targetOf, weekRir, type Plan, type PlannedDay, type PlanExercise, type PlanWorkout, type UpNext } from "../src/lib/plan";
+import { projectDays, targetOf, upNext, weekRir, type Plan, type PlannedDay, type PlanExercise, type PlanWorkout, type UpNext } from "../src/lib/plan";
 import {
   bestBefore, clockText, comingWeek, legsOut, ownTaper, loggedToast, paceText, passedOut, raceCard, raceHistoryLine, raceLighter, raceMinutes, raceNext,
   raceNote, racePlace, raceSkip, raceSteps, raceTag, raceTitle, raceWaits, raceWindows, resultLine, runsFor, taperShare, whenTo, wouldNest,
   type RacePlan,
 } from "../src/lib/race";
 import { weekDiscs } from "../src/lib/train";
-import type { Load } from "../src/lib/sideBySide";
+import { swapNext, type Load } from "../src/lib/sideBySide";
 import { NUMBERS } from "../src/lib/trainingNumbers";
 
 // The race: a 10K on Sunday 7 Mar 2027. Its taper starts Thu 25 Feb (10 days), race week Mon 1 Mar, no heavy legs from
@@ -120,8 +120,8 @@ describe("Race day: a race's days", () => {
 });
 
 describe("Race day: the next workout", () => {
-  const cardio = { kind: "cardio", weekdays: [1, 3, 5], blockWeeks: 0, minutes: 60 };
-  const gym = { kind: "gym", weekdays: [0, 2, 4], blockWeeks: 4, minutes: 60 };
+  const cardio = { kind: "cardio", weekdays: [1, 3, 5], blockWeeks: 0, minutes: 60, workouts: [easyRun, intervals] };
+  const gym = { kind: "gym", weekdays: [0, 2, 4], blockWeeks: 4, minutes: 60, workouts: [upper, lower, upper] };
 
   it("tapers runs from about 80% to half", () => {
     expect(taperShare(10, 10)).toBeCloseTo(0.8);
@@ -156,9 +156,19 @@ describe("Race day: the next workout", () => {
   it("lifts at half the sets in race week: the block's lighter week when it's due soon, else an extra one", () => {
     // Position 6 of 3 a week is week 3 of 4: the lighter week, a week early, with a new block after.
     expect(raceLighter(gym, 6, "2027-03-03", windows)).toBe(true);
-    const early = raceNext({ ...next(upper, 6), week: 3 }, gym, "2027-03-03", windows, "none", null);
+    // As the plan has it before the race, its next turn is in week 4, the lighter one.
+    const due = { ...next(upper, 6), week: 3, after: { rir: 4, usualRir: 1, lighter: true, easing: false } };
+    const early = raceNext(due, gym, "2027-03-03", windows, "none", null);
     expect(early).toMatchObject({ lighter: true, early: true, block: 1, week: 3, rir: weekRir(4, 4, false), race: { role: "week", title: "City 10K" } });
     expect(racePlace(early)).toBe(", for the race");
+    // Taken now, its next turn is in that new block.
+    expect(early.after).toEqual({ rir: weekRir(1, 4, false), usualRir: weekRir(1, 4, false), lighter: false, easing: false });
+    // With two workouts on three days, it comes round once more in the lighter week.
+    const two = { ...gym, easeIn: false, workouts: [upper, lower] };
+    expect(raceNext(due, two, "2027-03-03", windows, "none", null).after.lighter).toBe(true);
+    // Swapped with the next place, Lower A's next turn counts from its own place: in the new block.
+    const swapped = swapNext(upNext({ ...two, lastPosition: 5 })!, two, { moves: [], swaps: { 6: 7, 7: 6 } });
+    expect(raceNext(swapped, two, "2027-03-03", windows, "none", null)).toMatchObject({ workout: { name: "Lower A" }, early: true, after: { rir: weekRir(1, 4, false), lighter: false } });
     // Week 1: an extra lighter week, the block goes on after.
     expect(raceLighter(gym, 0, "2027-03-03", windows)).toBe(false);
     const extra = raceNext(next(upper, 0), gym, "2027-03-03", windows, "none", null);
@@ -194,6 +204,18 @@ describe("Race day: the next workout", () => {
     const away = lifeNext(back, { ...gym, life: [{ ...span, equipment: ["dumbbells"], minutes: 60, joints: [], workouts: [{ ...kit, bike: false }] }] } as unknown as Plan, calm);
     expect(away.workout.exercises.map((item) => [item.exerciseId, item.sets])).toEqual([["goblet", 3], ["rdl", 2]]);
     expect(away.rir).toBe(back.rir);
+  });
+
+  it("keeps the repeats a taper left when Not 100%", () => {
+    const sick = { lighter: true, rested: false, busyMinutes: null };
+    const setsOf = (made: UpNext) => made.workout.exercises.map((item) => item.sets);
+    const taper = raceNext(next({ ...intervals, exercises: [...intervals.exercises, lift("lunge", 3)] }), cardio, "2027-03-02", windows, "easy", null);
+    expect(taper.race?.line).toContain("4 × 3 min, was 6");
+    expect(setsOf(taper)).toEqual([4, 3]);
+    // The taper took nothing from the lunges, so those are a third fewer.
+    expect(setsOf(lifeNext(taper, cardio, { ...sick, date: "2027-03-02" }))).toEqual([4, 2]);
+    // With no race near, both are.
+    expect(setsOf(lifeNext(next(intervals), cardio, { ...sick, date: "2027-01-05" }))).toEqual([4]);
   });
 
   it("says what's coming under Up next", () => {
