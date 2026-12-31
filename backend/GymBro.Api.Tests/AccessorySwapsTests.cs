@@ -120,15 +120,28 @@ public sealed class AccessorySwapsRulesTests
     }
 
     /// <summary>
-    /// Core first in too little time for the lower back: another row leaves the time for it. It comes in with the block's
-    /// swaps and leaves with them, until the next block's answer makes them the plan's own.
+    /// A plan edited by hand, with the chest first and one exercise for it: another for its movement trains the back
+    /// instead. One for the chest comes in with the block's swaps and leaves with them, until the next block's answer
+    /// makes them the plan's own.
     /// </summary>
     [Fact]
     public void What_came_in_because_of_the_swaps_leaves_with_them()
     {
-        const string brought = "hyperextensions-back-extensions";
-        var answers = Answers(["group:core"], weekdays: [0, 3], minutes: 45);
-        var workouts = PlanGenerator.Generate(answers, Library);
+        const string brought = "cable-crossover";
+        var answers = Answers(["muscle:chest", "muscle:back"], weekdays: [0, 3]);
+        var made = PlanGenerator.Generate(answers, Library);
+        PlanWorkout Edited(int day, params string[] ids)
+        {
+            List<PlanExercise> exercises = [.. ids.Select((id, place) => PlanGenerator.Prescribe(Library.Find(id)!, true, place == 0, answers))];
+            return made[day] with { Edited = true, Exercises = exercises, Minutes = PlanGenerator.Minutes(exercises, answers.Minutes) };
+        }
+
+        IReadOnlyList<PlanWorkout> plan =
+        [
+            Edited(0, "bent-over-barbell-row", "pullups", "straight-arm-dumbbell-pullover", "barbell-squat"),
+            Edited(1, "romanian-deadlift", "plank", "stiff-legged-dumbbell-deadlift"),
+        ];
+        var workouts = PlanGenerator.Grown(plan, answers, Library, before: plan);
         var swapped = AccessorySwaps.Apply(workouts, AccessorySwaps.Offer(workouts, answers, Library, 2, []), answers, Library);
         bool Has(IReadOnlyList<PlanWorkout> plan) => plan.Any(workout => workout.Exercises.Any(item => item.ExerciseId == brought));
 
@@ -139,7 +152,22 @@ public sealed class AccessorySwapsRulesTests
         var settled = AccessorySwaps.Settle(swapped);
         var next = AccessorySwaps.Apply(settled, AccessorySwaps.Offer(settled, answers, Library, 3, []), answers, Library);
         Assert.NotEqual(Shape(settled), Shape(next));
-        Assert.Equal(Shape(settled), Shape(AccessorySwaps.Revert(next, answers, Library, [])));
+        Assert.True(Has(AccessorySwaps.Revert(next, answers, Library, [])));
+    }
+
+    /// <summary>A priority muscle that had nothing before the block's swaps gets nothing because of them.</summary>
+    [Fact]
+    public void Swaps_bring_nothing_in_for_a_muscle_that_had_nothing()
+    {
+        var answers = Answers(["group:core"], weekdays: [0, 3], minutes: 45);
+        var workouts = PlanGenerator.Generate(answers, Library);
+        var offer = AccessorySwaps.Offer(workouts, answers, Library, 2, []);
+        var swapped = AccessorySwaps.Apply(workouts, offer, answers, Library);
+
+        Assert.NotEmpty(offer);
+        Assert.Equal(
+            workouts.SelectMany(workout => workout.Exercises).Select(item => offer.FirstOrDefault(swap => swap.From == item.ExerciseId)?.To ?? item.ExerciseId).Order(),
+            swapped.SelectMany(workout => workout.Exercises).Select(item => item.ExerciseId).Order());
     }
 }
 

@@ -421,18 +421,22 @@ public static class LiftTries
 
     private static TryExercise View(PlanExercise item) => new(item.ExerciseId, item.Base, item.RepMin, item.RepMax, item.RestSeconds, item.Grow);
 
-    /// <summary>The lift changed in each workout as a hand edit would be, and the priorities worked out again.</summary>
+    /// <summary>
+    /// The lift changed in each workout as a hand edit would be, and the priorities worked out again. What came in with an
+    /// earlier try of it, one that was kept, is the plan's own by now.
+    /// </summary>
     private static IReadOnlyList<PlanWorkout> Apply(TryPlan plan, string exerciseId, IReadOnlyDictionary<Guid, PlanExercise> edits, ExerciseLibrary library)
     {
         var answers = PlanRules.AnswersOf(plan.Plan);
+        var before = Growth.Untied(plan.Workouts, exerciseId);
         var grown = PlanGenerator.Grown(
-            [.. plan.Workouts.Select(workout => edits.TryGetValue(workout.Id, out var edit)
+            [.. before.Select(workout => edits.TryGetValue(workout.Id, out var edit)
                 ? PlanEdits.Change(workout, At(workout, exerciseId), edit, answers, library)
                 : workout)],
             answers,
             library,
-            before: plan.Workouts);
-        return Growth.Tied(grown, plan.Workouts, exerciseId);
+            before: before);
+        return Growth.Tied(grown, before, exerciseId);
     }
 
     /// <summary>
@@ -450,7 +454,7 @@ public static class LiftTries
         }
 
         var taken = new List<TryChange>();
-        var without = Growth.Without(workouts, lift, answers.Minutes);
+        var without = Growth.Without(workouts, lift, answers, library);
         var result = without.Select(workout =>
         {
             if (changes.Workouts.FirstOrDefault(item => item.WorkoutId == workout.Id) is not { } change
@@ -462,7 +466,8 @@ public static class LiftTries
             taken.Add(change);
             return ByHand(restored) == change.Before ? restored with { Edited = change.Edited, Minutes = change.Minutes } : restored;
         }).ToList();
-        return (taken.Count == 0 ? workouts : PlanGenerator.Grown(result, answers, library, before: without), changes with { Workouts = taken });
+        // The lift is back, so nothing new comes in.
+        return (taken.Count == 0 ? workouts : PlanGenerator.Grown(result, answers, library, before: result), changes with { Workouts = taken });
     }
 
     /// <summary>Changes taken out made again, where the plan still has what going back left.</summary>

@@ -171,7 +171,8 @@ public static class AccessorySwaps
 
     /// <summary>
     /// The block's swaps undone: each swapped exercise back to the one it replaced, without what a priority only brought
-    /// in because of them. One stands when either of the two is <paramref name="held"/>.
+    /// in because of them. One stands when either of the two is <paramref name="held"/>, with what the plan needs because
+    /// of it.
     /// </summary>
     public static IReadOnlyList<PlanWorkout> Revert(IReadOnlyList<PlanWorkout> workouts, PlanAnswers answers, ExerciseLibrary library, IReadOnlyCollection<string> held)
     {
@@ -181,8 +182,7 @@ public static class AccessorySwaps
             return workouts;
         }
 
-        var without = Growth.Without(workouts, Event, answers.Minutes);
-        var result = without.Select(workout =>
+        var result = workouts.Select(workout =>
         {
             if (!workout.Exercises.Any(Back))
             {
@@ -195,15 +195,16 @@ public static class AccessorySwaps
                 .ToList();
             return Mobility.Attach(workout with { Exercises = exercises, Minutes = PlanGenerator.Minutes(exercises, answers.Minutes) }, answers, library);
         }).ToList();
-        return Growth.Tied(PlanGenerator.Grown(result, answers, library, before: without), without, Event);
+        var without = Growth.Without(result, Event, answers, library);
+        return PlanGenerator.Grown(without, answers, library, before: Made(without).Count > 0 ? result : without);
     }
 
     /// <summary>The last block's swaps settled: they're the plan's own now, so this block's answer can't undo them.</summary>
     public static IReadOnlyList<PlanWorkout> Settle(IReadOnlyList<PlanWorkout> workouts) =>
     [
-        .. workouts.Select(workout => workout with
+        .. Growth.Untied(workouts, Event).Select(workout => workout with
         {
-            Exercises = [.. workout.Exercises.Select(item => item with { SwappedFrom = null, GoesWith = item.GoesWith == Event ? null : item.GoesWith })],
+            Exercises = [.. workout.Exercises.Select(item => item with { SwappedFrom = null })],
         }),
     ];
 
