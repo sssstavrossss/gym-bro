@@ -9,15 +9,24 @@ interface ToolResult { structuredContent?: unknown; isError?: boolean }
 
 export type CardState<T> = { is: "loading" } | { is: "ready"; answer: T } | { is: "failed" };
 
-interface State<T> { now: CardState<T>; canOpen: boolean; canRetry: boolean }
+interface State<T> { now: CardState<T>; canOpen: boolean; canCall: boolean }
+
+/** What a tool said to a card that called it: its answer, that it wouldn't, or nothing in time, and then nobody knows what it did. */
+export type Reply = { is: "answer"; answer: unknown } | { is: "refused" } | { is: "silent" };
 
 export interface Card<T> {
   state: Readonly<State<T>>;
   open(url: string): void;
+  /** Asks again for the answer this card was made for. */
   retry(): void;
+  call(tool: string, args: object): Promise<Reply>;
+  /** Says something in the chat for the person. False when the chat, or the person, won't have it. */
+  say(text: string): Promise<boolean>;
+  /** Leaves the AI a note for its next turn, in place of the last one. */
+  note(text: string): void;
 }
 
-/** How long a try may take. A chat may ask its person first, and an answer that comes later still counts. */
+/** How long a tool may take. A chat may ask its person first, and an answer to a retry that comes later still counts. */
 const TRY_MS = 30_000;
 
 /**
@@ -25,7 +34,7 @@ const TRY_MS = 30_000;
  * that answer into what the card draws, and throws or gives null when it can't.
  */
 export function useCard<T>(tool: string, read: (answer: unknown) => T | null): Card<T> {
-  const state = shallowReactive<State<T>>({ now: { is: "loading" }, canOpen: false, canRetry: false });
+  const state = shallowReactive<State<T>>({ now: { is: "loading" }, canOpen: false, canCall: false });
   const waiting = new Map<Id, { done: (result: unknown) => void; failed: () => void }>();
   let asked: unknown = {};
   let last = 0;
@@ -92,7 +101,7 @@ export function useCard<T>(tool: string, read: (answer: unknown) => T | null): C
   }).then((result) => {
     const { hostCapabilities, hostContext } = result as Hello;
     state.canOpen = !!hostCapabilities?.openLinks;
-    state.canRetry = !!hostCapabilities?.serverTools;
+    state.canCall = !!hostCapabilities?.serverTools;
     dress(hostContext);
     send({ method: "ui/notifications/initialized" });
     keepTold(({ width, height }) => send({ method: "ui/notifications/size-changed", params: { width, height } }));
@@ -108,6 +117,15 @@ export function useCard<T>(tool: string, read: (answer: unknown) => T | null): C
       patience = window.setTimeout(() => failed(mine), TRY_MS);
       void request("tools/call", { name: tool, arguments: asked }).then((result) => show(result as ToolResult, mine), () => failed(mine));
     },
+    call: (name, args) => new Promise((done) => {
+      window.setTimeout(() => done({ is: "silent" }), TRY_MS);
+      request("tools/call", { name, arguments: args }).then((result) => {
+        const { isError, structuredContent } = result as ToolResult;
+        done(isError || !structuredContent ? { is: "refused" } : { is: "answer", answer: structuredContent });
+      }, () => done({ is: "silent" }));
+    }),
+    say: (text) => request("ui/message", { role: "user", content: [{ type: "text", text }] }).then((result) => !(result as { isError?: boolean }).isError, () => false),
+    note: (text) => void request("ui/update-model-context", { content: [{ type: "text", text }] }).catch(() => undefined),
   };
 }
 

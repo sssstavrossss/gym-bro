@@ -200,7 +200,8 @@ function doneText(training: Training): string {
   return of ? `${done} of ${of}` : String(training.workoutsDone);
 }
 
-function offLine(leftOut: string[]): string | null {
+/** What is switched off for the AI, and where to switch it on; null when nothing is. */
+export function offLine(leftOut: string[]): string | null {
   if (!leftOut.length) return null;
   const names = leftOut.join(" and ");
   return `${names[0].toUpperCase()}${names.slice(1)} ${leftOut.length > 1 ? "are" : "is"} off here. You can turn ${leftOut.length > 1 ? "them" : "it"} on in Gym Bro: Settings, Connected AIs.`;
