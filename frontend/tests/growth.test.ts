@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ExerciseItem } from "../src/lib/exercises";
 import {
+  asOwn,
   asSent,
   asShown,
   growLine,
@@ -45,6 +46,16 @@ describe("sets the app shows", () => {
     const cut = asSent({ ...ex("row", 3), restSeconds: 135, restCut: 15 });
     expect(cut.restSeconds).toBe(150);
     expect(cut).not.toHaveProperty("restCut");
+  });
+
+  it("an exercise a priority brought in is the person's own once swapped, with the sets it shows", () => {
+    const [few, more, own] = asShown({ workouts: [workout("A", [
+      ex("curl", 3, { lean: -1, added: true }), ex("pushdown", 3, { lean: 1, added: true }), ex("bench", 3, { lean: -1 }),
+    ])] }).workouts[0].exercises;
+    expect(asSent(asOwn(few))).toEqual(ex("curl", 2));
+    // The set the priority added on top is worked out again on save.
+    expect(asSent(asOwn(more))).toEqual(ex("pushdown", 3));
+    expect(asOwn(own)).toBe(own);
   });
 
   it("a workout without priorities is the same object", () => {

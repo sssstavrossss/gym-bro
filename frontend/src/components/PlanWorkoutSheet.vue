@@ -8,6 +8,7 @@ import NumberTray from "./NumberTray.vue";
 import Segmented from "./Segmented.vue";
 import SwapList from "./SwapList.vue";
 import { editorNote, exerciseAcrossLine, offsOf } from "../lib/across";
+import { asOwn } from "../lib/growth";
 import type { PlanExercise } from "../lib/plan";
 import { clockLabel, kindOfPlan, planName, prescription, scratchKind } from "../lib/plan";
 import { loadCaption, loadOptions, readLine, type Load } from "../lib/sideBySide";
@@ -204,7 +205,7 @@ function swapTo(id: string) {
   const sameKind = measureOf(before.exerciseId) === prescribedBy(item.measure);
   // A swap stays in its circuit, with the circuit's rest.
   const circuit = { superset: before.superset, format: before.format, minutes: before.minutes, ...(inCircuit(index) ? { restSeconds: before.restSeconds } : {}) };
-  update(index, sameKind ? { ...before, exerciseId: id } : { ...fresh, sets: before.sets, ...circuit });
+  update(index, sameKind ? { ...asOwn(before), exerciseId: id } : { ...fresh, sets: before.sets, ...circuit });
   toast(`Swapped ${nameOf(before.exerciseId)} for ${item.name}`);
   view.value = "edit";
   swapIndex.value = null;
