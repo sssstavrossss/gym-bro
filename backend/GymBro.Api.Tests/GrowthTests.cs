@@ -298,16 +298,17 @@ public sealed class GrowthRulesTests
 
     /// <summary>
     /// Every exercise of many plans swapped, changed and taken out, as the editor sends it: the workouts then have the
-    /// exercises the edit left. Only for a muscle that should grow and has nothing left does one come in (#604).
+    /// exercises the edit left. Only for a muscle that should grow and lost its last one does one come in (#604).
     /// </summary>
     [Theory]
     [InlineData("muscle:traps", "muscle:biceps")]
     [InlineData("muscle:forearms", "muscle:lower-back")]
     [InlineData("group:shoulders", "muscle:abs")]
     [InlineData("area:upper", "muscle:calves")]
+    [InlineData("group:legs", "muscle:traps")]
     public void An_edit_leaves_the_workouts_with_the_exercises_the_person_left(string first, string second)
     {
-        foreach (var (days, minutes) in new[] { 2, 4, 5 }.SelectMany(days => new[] { 30, 60 }.Select(minutes => (days, minutes))))
+        foreach (var (days, minutes) in new[] { 2, 4, 5 }.SelectMany(days => new[] { 30, 45, 60 }.Select(minutes => (days, minutes))))
         {
             var answers = Answers([first, second], [.. Enumerable.Range(0, days)], minutes);
             var plan = PlanGenerator.Generate(answers, Library);
@@ -316,11 +317,12 @@ public sealed class GrowthRulesTests
             foreach (var edited in Edits(plan))
             {
                 var after = PlanGenerator.Grown(edited, answers, Library, before: plan);
-                var left = Growth.Unmet(edited, answers.Priorities, Library).SelectMany(muscle => Priorities.LibraryMuscles(muscle)).ToList();
+                var lost = Growth.Unmet(edited, answers.Priorities, Library).Except(Growth.Unmet(plan, answers.Priorities, Library))
+                    .SelectMany(muscle => Priorities.LibraryMuscles(muscle)).ToList();
                 foreach (var (sent, saved) in edited.Zip(after, (sent, saved) => (Ids(sent), Ids(saved))))
                 {
                     Assert.Empty(sent.Except(saved));
-                    Assert.All(saved.Except(sent), id => Assert.NotEmpty(Library.Find(id)!.PrimaryMuscles.Intersect(left)));
+                    Assert.All(saved.Except(sent), id => Assert.NotEmpty(Library.Find(id)!.PrimaryMuscles.Intersect(lost)));
                 }
 
                 Assert.Equal(Shape(after), Shape(PlanGenerator.Grown(after, answers, Library, before: after)));
@@ -349,6 +351,7 @@ public sealed class GrowthRulesTests
     /// then add nothing to it: no sets, no steps, and one they brought in has its fewest sets.
     /// </summary>
     [Theory]
+    [InlineData("group:legs", 45)]
     [InlineData("group:legs", 60)]
     [InlineData("muscle:chest", 60)]
     [InlineData("group:legs", 75)]
@@ -366,6 +369,38 @@ public sealed class GrowthRulesTests
             Assert.True(
                 Peak(saved, minutes) <= Stretch(minutes) || saved.Exercises.All(each => each is { Grow: 0, Lean: <= 0 } && (!each.Added || each.Base <= Settings.MinSets)),
                 $"{workout.Name}, {item.ExerciseId}: {Peak(saved, minutes)} s, {string.Join(", ", saved.Exercises.Select(each => $"{each.ExerciseId} {each.Base} +{each.Grow}"))}");
+        }
+    }
+
+    /// <summary>
+    /// A set more frees other exercises' time, and a set less the workout's own: neither brings in an exercise for a
+    /// muscle the plan had none for, and taking it back gives the plan back.
+    /// </summary>
+    [Theory]
+    [InlineData("muscle", 1)]
+    [InlineData("strength", -1)]
+    public void A_set_more_or_less_brings_nothing_in_and_can_be_taken_back(string goal, int change)
+    {
+        var answers = Answers(["group:legs"], [0, 3], 45, goal: goal);
+        var plan = PlanGenerator.Generate(answers, Library);
+        Assert.NotEmpty(Growth.Unmet(plan, answers.Priorities, Library));
+        foreach (var (workout, item) in plan.SelectMany(each => each.Exercises.Where(item => !item.Added).Select(item => (each, item))))
+        {
+            IReadOnlyList<PlanWorkout> Save(IReadOnlyList<PlanWorkout> before, int sets)
+            {
+                List<PlanExercise> sent =
+                [
+                    .. before.Single(each => each.Id == workout.Id).Exercises.Select(each => each with
+                    {
+                        Lean = 0, Grow = 0, RestSeconds = each.RestSeconds + each.RestCut, RestCut = 0, Sets = each.ExerciseId == item.ExerciseId ? sets : each.Sets,
+                    }),
+                ];
+                return PlanGenerator.Grown([.. before.Select(each => each.Id == workout.Id ? each with { Exercises = sent } : each)], answers, Library, before: before);
+            }
+
+            var saved = Save(plan, item.Sets + change);
+            Assert.Equal(plan.Select(each => Ids(each).Order()), saved.Select(each => Ids(each).Order()));
+            Assert.Equal(Shape(plan), Shape(Save(saved, item.Sets)));
         }
     }
 
