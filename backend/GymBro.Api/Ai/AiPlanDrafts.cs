@@ -1,5 +1,6 @@
 using System.Globalization;
 using GymBro.Api.Data;
+using GymBro.Api.Endpoints;
 using GymBro.Api.Training;
 using Microsoft.EntityFrameworkCore;
 using ModelContextProtocol;
@@ -32,8 +33,8 @@ public sealed record AiDraftAnswer(
     string ToUseIt,
     string Advice) : AiAnswer;
 
-/// <summary>A workout as it is in the first week of the block.</summary>
-public sealed record AiDraftWorkout(string Name, DateOnly FirstOn, int Minutes, int Sets, IReadOnlyList<AiPlanExercise> Exercises);
+/// <summary>A workout as it is in the first week of the block. <paramref name="FirstOn"/> is null with no day for it in sight.</summary>
+public sealed record AiDraftWorkout(string Name, DateOnly? FirstOn, int Minutes, int Sets, IReadOnlyList<AiPlanExercise> Exercises);
 
 /// <summary>A muscle's sets a week in the draft. <see cref="Now"/> is the plan it takes over from, null without one.</summary>
 public sealed record AiDraftMuscle(string Name, int? Now, int Draft);
@@ -50,6 +51,8 @@ public static class AiPlanDrafts
     public const string EasyLeftOut = "areas to go easy on";
 
     private const string ToUseIt = "Nothing is saved, so say so. To use it, the person makes the same plan in Gym Bro: Train, Add a plan, with these answers.";
+
+    private const string StartOff = "Some of its first days aren't the usual ones. The reason is under notes and life events, which is switched off.";
 
     private const string Advice = "These are training suggestions, not medical advice. Anyone with a heart condition, or who gets chest pain or feels faint when they train, should check with a doctor first.";
 
@@ -113,7 +116,7 @@ public static class AiPlanDrafts
         var workouts = PlanGenerator.Generate(answers, ExerciseCatalog.Current);
         var kind = PlanKinds.Of(answers.Split);
         var before = active.FirstOrDefault(row => row.Kind == kind);
-        var dates = FirstDays(answers.Weekdays, person.Today).Take(workouts.Count).ToList();
+        var start = await StartAsync(db, person, kind, answers, workouts, cancellationToken);
         return person.Sign(new AiDraftAnswer(
             AiPlans.NameOf(null, kind, answers.Split),
             kind,
@@ -121,19 +124,23 @@ public static class AiPlanDrafts
             PlanRules.BlockWeeks,
             SaidWords(said, answers),
             KnownWords(said, answers, withNotes),
-            [.. workouts.Zip(dates, (workout, first) =>
+            [.. workouts.Select(workout =>
             {
                 var exercises = AiPlans.ExercisesOf(workout.Exercises, week: 1, stepWeeks: [], lighter: false);
-                return new AiDraftWorkout(workout.Name, first, workout.Minutes, exercises.Sum(exercise => exercise.Sets), exercises);
+                return new AiDraftWorkout(
+                    workout.Name, start.Firsts.FirstOrDefault(day => day.WorkoutId == workout.Id)?.On, workout.Minutes, exercises.Sum(exercise => exercise.Sets), exercises);
             })],
             Muscles(workouts, answers, before),
-            OnceMade(answers, said, known, workouts[0].Name, dates[0], person.Today, before, [.. PlanKinds.Ordered(active).Where(row => row != before)], withNotes),
+            [
+                .. StartLines(start, workouts, person.Today, withNotes),
+                .. OnceMade(answers, said, known, before, [.. PlanKinds.Ordered(active).Where(row => row != before)], withNotes),
+            ],
             WorthKnowing(workouts, answers, said, withNotes) is { Count: > 0 } lines ? lines : null,
             Saved: false,
             ToUseIt,
             Advice)
         {
-            LeftOut = withNotes ? null : [EasyLeftOut],
+            LeftOut = withNotes ? null : ["life events", EasyLeftOut],
         });
     }
 
@@ -158,13 +165,16 @@ public static class AiPlanDrafts
         ask.Equipment is null ? null : Find(Gear, "equipment", ask.Equipment),
         ask.GrowFirst is null ? null : Find(Picks, "growFirst", ask.GrowFirst));
 
+    /// <summary>A day by its name or the start of it, one or many: "Tuesday", "tues", "Weds", "thursdays".</summary>
     private static int Day(string? said)
     {
-        var day = Array.FindIndex(AiPlans.DayNames, name => said?.Trim() is { Length: >= 3 } word && name.StartsWith(word[..3], StringComparison.OrdinalIgnoreCase));
+        var word = Plain(said);
+        var day = word.Length < 3 ? -1 : Array.FindIndex(AiPlans.DayNames, name =>
+            name.StartsWith(word, StringComparison.OrdinalIgnoreCase) || name.StartsWith(word.TrimEnd('s'), StringComparison.OrdinalIgnoreCase));
         return day >= 0 ? day : throw NotOne("days", said, AiPlans.DayNames);
     }
 
-    private static IReadOnlyList<string> Find(IReadOnlyList<Choice> choices, string name, IEnumerable<string> said) => [.. said.Select(word => Find(choices, name, word))];
+    private static IReadOnlyList<string> Find(IReadOnlyList<Choice> choices, string name, IEnumerable<string> said) => [.. said.Select(word => Find(choices, name, word)).Distinct()];
 
     private static string Find(IReadOnlyList<Choice> choices, string name, string? said)
     {
@@ -226,7 +236,10 @@ public static class AiPlanDrafts
             CoolDown = training?.CoolDown,
             Priorities = [.. said.GrowFirst ?? training?.Priorities ?? []],
         });
-        return answers ?? throw new McpException(error!);
+        return answers ?? throw new McpException(
+            error == Priorities.Everything ? "Those are all the muscles there are, so nothing would come first. Name fewer in `growFirst`, or leave it empty."
+            : error == Priorities.TooMany(TrainingNumbers.Current.Priorities) ? "That's more than `growFirst` takes. Name fewer: the ones that matter most to them."
+            : error!);
     }
 
     private static IReadOnlyList<string> SaidWords(Heard said, PlanAnswers answers)
@@ -316,15 +329,31 @@ public static class AiPlanDrafts
         return words;
     }
 
-    /// <summary>The days the plan's workouts fall on from <paramref name="from"/>, that day included, as Train dates a new plan.</summary>
-    private static IEnumerable<DateOnly> FirstDays(IReadOnlyList<int> weekdays, DateOnly from)
+    /// <summary>The days Train would have the workouts on if the plan started today, life events and races included.</summary>
+    private static async Task<NewPlanStart> StartAsync(
+        AppDbContext db, AiPerson person, string kind, PlanAnswers answers, IReadOnlyList<PlanWorkout> workouts, CancellationToken cancellationToken)
     {
-        for (var day = from; ; day = day.AddDays(1))
+        var loads = SideBySide.Loads(kind, workouts, ExerciseCatalog.Current, TrainingNumbers.Current.SideBySide);
+        return AppRules.NewPlanStart(new NewPlanFacts(
+            person.Today,
+            kind,
+            answers.Weekdays,
+            [.. workouts.Select(workout => workout with { Load = loads[workout.Id].Load })],
+            (await LifeEndpoints.ListAsync(db, person.UserId, cancellationToken)).Events));
+    }
+
+    /// <summary>When it starts, and why that isn't sooner. Without the notes right a life event or a race isn't named; that there is one shows anyway.</summary>
+    private static IEnumerable<string> StartLines(NewPlanStart start, IReadOnlyList<PlanWorkout> workouts, DateOnly today, bool withNotes)
+    {
+        if (start.Firsts is [var first, ..])
         {
-            if (weekdays.Contains(SideBySide.Weekday(day)))
-            {
-                yield return day;
-            }
+            var date = first.On.ToString("dddd d MMMM", CultureInfo.InvariantCulture);
+            yield return $"It starts {(first.On == today ? $"today, {date}," : date)} with {workouts.Single(workout => workout.Id == first.WorkoutId).Name}.";
+        }
+
+        if (start.Why.Count > 0)
+        {
+            yield return withNotes ? string.Join(" ", start.Why) : StartOff;
         }
     }
 
@@ -342,10 +371,9 @@ public static class AiPlanDrafts
 
     /// <summary>What making this plan changes, a sentence each.</summary>
     private static IReadOnlyList<string> OnceMade(
-        PlanAnswers answers, Heard said, AiKnown known, string firstWorkout, DateOnly first, DateOnly today, TrainingPlan? before, IReadOnlyList<TrainingPlan> beside, bool withNotes)
+        PlanAnswers answers, Heard said, AiKnown known, TrainingPlan? before, IReadOnlyList<TrainingPlan> beside, bool withNotes)
     {
-        var date = first.ToString("dddd d MMMM", CultureInfo.InvariantCulture);
-        var lines = new List<string> { $"It starts {(first == today ? $"today, {date}," : date)} with {firstWorkout}." };
+        var lines = new List<string>();
         if (before is not null)
         {
             lines.Add($"It takes over from {AiPlans.NameOf(before.Name, before.Kind, before.Split)}, which moves to Past plans with its history.");
@@ -377,19 +405,19 @@ public static class AiPlanDrafts
             changes.Add(WordsOf(Levels, answers.Experience));
         }
 
-        if (training is null || !answers.Equipment.ToHashSet().SetEquals(training.Equipment))
+        if (!Same(answers.Equipment, training?.Equipment))
         {
             changes.Add(KitWords(answers.Equipment));
         }
 
-        if (!(answers.Priorities ?? []).SequenceEqual(training?.Priorities ?? []))
+        if (!Same(answers.Priorities, training?.Priorities))
         {
             changes.Add(GrowLine(answers.Priorities));
         }
 
         // Without the notes right it names only what was said here: whether an area was there before is what's switched off.
         var easy = withNotes ? answers.GoEasy : said.GoEasyOn;
-        if (withNotes ? !easy.SequenceEqual(training?.GoEasy ?? []) : easy.Count > 0)
+        if (withNotes ? !Same(easy, training?.GoEasy) : easy.Count > 0)
         {
             changes.Add(easy.Count > 0 ? EasyLine(easy) : "nothing to go easy on");
         }
@@ -400,9 +428,21 @@ public static class AiPlanDrafts
     private static List<string> WorthKnowing(IReadOnlyList<PlanWorkout> workouts, PlanAnswers answers, Heard said, bool withNotes)
     {
         var lines = new List<string>();
-        if (Growth.Applies(answers.Split) && Growth.Unmet(workouts, answers.Priorities, ExerciseCatalog.Current) is { Count: > 0 } unmet)
+        if (Unmet(workouts, answers) is { Count: > 0 } unmet)
         {
-            lines.Add($"Nothing in it trains {And([.. unmet.Select(Words)])} as a main muscle: no exercise fits what they have, what they go easy on and the time.");
+            // Without the notes right, a muscle that only an area Gym Bro has leaves out would give the area away.
+            var hidden = withNotes ? [] : answers.GoEasy.Except(said.GoEasyOn).ToList();
+            if (hidden.Count > 0)
+            {
+                var open = answers with { GoEasy = said.GoEasyOn };
+                unmet = [.. unmet.Intersect(Unmet(PlanGenerator.Generate(open, ExerciseCatalog.Current), open))];
+            }
+
+            if (unmet.Count > 0)
+            {
+                var limits = withNotes || said.GoEasyOn.Count > 0 ? "what they have, what they go easy on and the time" : "what they have and the time";
+                lines.Add($"Nothing in it trains {And([.. unmet.Select(Words)])} as a main muscle: no exercise fits {limits}.");
+            }
         }
 
         // An area only Gym Bro has makes it start easy too. Without the notes right, that would give the area away.
@@ -413,6 +453,12 @@ public static class AiPlanDrafts
 
         return lines;
     }
+
+    /// <summary>What was to grow first and has no exercise of its own in the plan.</summary>
+    private static IReadOnlyList<string> Unmet(IReadOnlyList<PlanWorkout> workouts, PlanAnswers answers) =>
+        Growth.Applies(answers.Split) ? Growth.Unmet(workouts, answers.Priorities, ExerciseCatalog.Current) : [];
+
+    private static bool Same(IReadOnlyList<string>? one, IReadOnlyList<string>? other) => (one ?? []).ToHashSet().SetEquals(other ?? []);
 
     private static string AtMost(int minutes) => $"{minutes} min at most";
 
