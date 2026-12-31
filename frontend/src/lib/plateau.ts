@@ -170,25 +170,34 @@ export function changeSince(answer: TrainingNumbersResponse, id: string, from: s
   return then && now && now.date >= from ? (now.value / then.value - 1) * 100 : null;
 }
 
+const historyOf = (answer: TrainingNumbersResponse, numbers: TrainingNumbers): History => ({
+  days: cardDays(answer),
+  today: answer.to,
+  phases: answer.phases ?? [],
+  light: lightStarts(answer, numbers),
+});
+
+/** Every lift Strength counts. One in `quiet` isn't called stuck. */
+export function readLifts(
+  answer: TrainingNumbersResponse, numbers: TrainingNumbers = NUMBERS, quiet: ReadonlySet<string> = new Set(), history = historyOf(answer, numbers),
+): Record<string, Read> {
+  return Object.fromEntries(countedLifts(answer, numbers).map((id): [string, Read] => {
+    const read = readLine(history, { [id]: 1 }, [id], numbers);
+    // A muscle only flagged because of a quiet lift then isn't either: nothing of its lifts is flat any more.
+    return [id, quiet.has(id) && flagged(read) ? { ...read, kind: "quiet" } : read];
+  }));
+}
+
 /**
  * Every lift Strength counts, and every muscle with something to say: one is only flat or slipping when a lift mainly
  * for it is stuck too, so a muscle's line can't say what none of its lifts does. Muscles whose own lifts are all moving
  * aren't read at all.
  */
 export function readAll(answer: TrainingNumbersResponse, numbers: TrainingNumbers = NUMBERS, quiet: ReadonlySet<string> = new Set()): Reads {
-  const counted = countedLifts(answer, numbers);
+  const history = historyOf(answer, numbers);
+  const lifts = readLifts(answer, numbers, quiet, history);
+  const counted = Object.keys(lifts);
   const muscles = answer.muscles ?? {};
-  const history: History = {
-    days: cardDays(answer),
-    today: answer.to,
-    phases: answer.phases ?? [],
-    light: lightStarts(answer, numbers),
-  };
-  const lifts = Object.fromEntries(counted.map((id): [string, Read] => {
-    const read = readLine(history, { [id]: 1 }, [id], numbers);
-    // A muscle only flagged because of a quiet lift then isn't either: nothing of its lifts is flat any more.
-    return [id, quiet.has(id) && flagged(read) ? { ...read, kind: "quiet" } : read];
-  }));
   const ids = [...new Set(counted.flatMap((id) => muscles[id]?.main ?? []))];
   return {
     lifts,

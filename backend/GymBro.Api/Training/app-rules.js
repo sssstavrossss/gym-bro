@@ -1669,15 +1669,6 @@ var Rules = (function(exports) {
     const { fromTime } = numbers.card.strength.fit;
     return answer.lifts.filter((lift) => lift.points.slice(fromTime - 1).some((point) => !point.light)).map((lift) => lift.exerciseId);
   }
-  function liftWeights(muscle, lifts, muscles, numbers = NUMBERS) {
-    const weights = {};
-    for (const id of lifts) {
-      if (muscle == null) weights[id] = muscles[id]?.isolation ? numbers.card.strength.isolation : 1;
-      else if (muscles[id]?.main.includes(muscle)) weights[id] = 1;
-      else if (muscles[id]?.helping.includes(muscle)) weights[id] = numbers.card.strength.helping;
-    }
-    return weights;
-  }
   function strengthSeries(days, weights, numbers = NUMBERS) {
     const line = fitStrength(days, weights, numbers.card.strength.fit);
     const top = Math.max(...line.map((value) => value ?? 0));
@@ -1909,30 +1900,17 @@ var Rules = (function(exports) {
     const now = line.at(-1);
     return then && now && now.date >= from ? (now.value / then.value - 1) * 100 : null;
   }
-  function readAll(answer, numbers = NUMBERS, quiet = /* @__PURE__ */ new Set()) {
-    const counted = countedLifts(answer, numbers);
-    const muscles = answer.muscles ?? {};
-    const history = {
-      days: cardDays(answer),
-      today: answer.to,
-      phases: answer.phases ?? [],
-      light: lightStarts(answer, numbers)
-    };
-    const lifts = Object.fromEntries(counted.map((id) => {
+  const historyOf = (answer, numbers) => ({
+    days: cardDays(answer),
+    today: answer.to,
+    phases: answer.phases ?? [],
+    light: lightStarts(answer, numbers)
+  });
+  function readLifts(answer, numbers = NUMBERS, quiet = /* @__PURE__ */ new Set(), history = historyOf(answer, numbers)) {
+    return Object.fromEntries(countedLifts(answer, numbers).map((id) => {
       const read = readLine(history, { [id]: 1 }, [id], numbers);
       return [id, quiet.has(id) && flagged(read) ? { ...read, kind: "quiet" } : read];
     }));
-    const ids = [...new Set(counted.flatMap((id) => muscles[id]?.main ?? []))];
-    return {
-      lifts,
-      muscles: Object.fromEntries(ids.flatMap((muscle) => {
-        const main = counted.filter((id) => muscles[id]?.main.includes(muscle));
-        if (!main.some((id) => flagged(lifts[id]) || lifts[id].kind === "holding")) return [];
-        const own = readLine(history, liftWeights(muscle, counted, muscles, numbers), main, numbers);
-        const unbacked = flagged(own) && !main.some((id) => flagged(lifts[id]));
-        return [[muscle, unbacked ? { ...own, kind: "up" } : own]];
-      }))
-    };
   }
   const percent = (change) => Math.abs(Math.round(change));
   const weeksText = (weeks) => `${weeks} ${weeks === 1 ? "week" : "weeks"}`;
@@ -1953,7 +1931,7 @@ var Rules = (function(exports) {
   }
   function liftsOf({ numbers, tries }) {
     const quiet = new Map(tries.filter((item) => item.state === "quiet").map((item) => [item.exerciseId, item.quietUntil]));
-    const reads = readAll(numbers, NUMBERS, new Set(quiet.keys())).lifts;
+    const reads = readLifts(numbers, NUMBERS, new Set(quiet.keys()));
     const { breakDays } = NUMBERS.card.strength.fit;
     return numbers.lifts.map(({ exerciseId: id, points }) => {
       const read = reads[id];
