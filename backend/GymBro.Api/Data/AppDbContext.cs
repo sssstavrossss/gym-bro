@@ -82,6 +82,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
 
     public DbSet<AiPlanDraft> AiPlanDrafts => Set<AiPlanDraft>();
 
+    public DbSet<AiPlanSwap> AiPlanSwaps => Set<AiPlanSwap>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         var user = modelBuilder.Entity<AppUser>();
@@ -1042,5 +1044,24 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
         draft.HasOne<AiConnection>().WithMany().HasForeignKey(e => e.ConnectionId).OnDelete(DeleteBehavior.Cascade);
         draft.HasOne<AppUser>().WithMany().HasForeignKey(e => e.UserId).OnDelete(DeleteBehavior.Cascade);
         draft.HasOne<TrainingPlan>().WithMany().HasForeignKey(e => e.PlanId).OnDelete(DeleteBehavior.SetNull);
+
+        var swap = modelBuilder.Entity<AiPlanSwap>();
+        swap.ToTable("ai_plan_swaps");
+        swap.HasKey(e => e.Id);
+        swap.Property(e => e.Id).HasColumnName("id").ValueGeneratedNever();
+        swap.Property(e => e.Number).HasColumnName("number").UseIdentityAlwaysColumn();
+        swap.Property(e => e.ConnectionId).HasColumnName("connection_id");
+        swap.Property(e => e.UserId).HasColumnName("user_id").HasMaxLength(64);
+        swap.Property(e => e.PlanId).HasColumnName("plan_id");
+        swap.Property(e => e.Asks).HasColumnName("asks").HasColumnType("jsonb");
+        swap.Property(e => e.Mark).HasColumnName("mark").HasMaxLength(64);
+        swap.Property(e => e.Before).HasColumnName("before").HasColumnType("jsonb");
+        swap.Property(e => e.SavedAt).HasColumnName("saved_at");
+        swap.HasIndex(e => new { e.ConnectionId, e.Number });
+        swap.HasIndex(e => e.UserId);
+        swap.HasIndex(e => e.PlanId);
+        swap.HasOne<AiConnection>().WithMany().HasForeignKey(e => e.ConnectionId).OnDelete(DeleteBehavior.Cascade);
+        swap.HasOne<AppUser>().WithMany().HasForeignKey(e => e.UserId).OnDelete(DeleteBehavior.Cascade);
+        swap.HasOne<TrainingPlan>().WithMany().HasForeignKey(e => e.PlanId).OnDelete(DeleteBehavior.Cascade);
     }
 }

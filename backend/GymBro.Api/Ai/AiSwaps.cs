@@ -36,7 +36,9 @@ public static class AiSwaps
 {
     private const string InTheDraft = "Nothing changed. Once they pick one, call draft_plan again with everything said so far and this swap in `swaps`.";
 
-    private const string InThePlan = "Nothing changed. Once they pick one, they swap it in Gym Bro: in Train, open the workout from the plan and tap Swap on the exercise.";
+    private const string InThePlan = "Nothing changed. Once they pick one, call prepare_swap with it.";
+
+    private const string InGymBro = "Nothing changed. Once they pick one, they swap it in Gym Bro: in Train, open the workout from the plan and tap Swap on the exercise.";
 
     /// <summary>
     /// A plan with the swaps in it. <paramref name="InsteadOf"/> has the exercise each new one stands in for, and
@@ -49,26 +51,31 @@ public static class AiSwaps
         public string? InsteadOfIn(Guid workout, string exercise) => InsteadOf.GetValueOrDefault((workout, exercise)) is { } was ? AiWorkouts.ExerciseName(was) : null;
     }
 
-    /// <summary>The swaps one after the other, so that a later one can swap what an earlier one brought in.</summary>
-    internal static Swapping Apply(IReadOnlyList<PlanWorkout> workouts, IReadOnlyList<AiSwapAsk> asks, PlanAnswers answers)
+    /// <summary>Whether the swaps can be read at all. What they name is looked up later.</summary>
+    internal static void Check(IReadOnlyList<AiSwapAsk?> asks)
     {
-        if (asks.Count > AiLimits.SwapsInDraft)
+        if (asks.Count > AiLimits.SwapsAtOnce)
         {
-            throw new McpException($"A draft takes up to {AiLimits.SwapsInDraft} swaps. They can change the rest in Gym Bro once it's saved.");
+            throw new McpException($"Up to {AiLimits.SwapsAtOnce} swaps fit at once. They can change the rest in Gym Bro once these are saved.");
         }
 
-        if (asks.Any(ask => new[] { ask.From, ask.To, ask.Workout ?? "-" }.Any(name => string.IsNullOrWhiteSpace(name) || name.Length > ExerciseMatcher.MaxNameLength)))
+        if (asks.Any(ask => new[] { ask?.From, ask?.To, ask?.Workout ?? "-" }.Any(name => string.IsNullOrWhiteSpace(name) || name.Length > ExerciseMatcher.MaxNameLength)))
         {
             throw new McpException("Each swap needs the name of the exercise to take out in `from`, and of the one to put in in `to`.");
         }
+    }
 
+    /// <summary>The swaps one after the other, so that a later one can swap what an earlier one brought in.</summary>
+    internal static Swapping Apply(IReadOnlyList<PlanWorkout> workouts, IReadOnlyList<AiSwapAsk> asks, PlanAnswers answers)
+    {
+        Check(asks);
         var library = ExerciseCatalog.Current;
         var insteadOf = new Dictionary<(Guid Workout, string Exercise), string>();
         var says = new List<string>();
         foreach (var ask in asks)
         {
             var places = ask.Workout is null ? workouts : [Place(ask.Workout, workouts)];
-            var meant = AiExercises.Meant(ask.From, [.. places.SelectMany(workout => workout.Exercises).Select(item => item.ExerciseId).Distinct()]);
+            var meant = Meant(ask.From, places);
             if (meant.Count == 0)
             {
                 says.Add($"{(ask.Workout is null ? "It" : places[0].Name)} has no {AiExercises.Called(ask.From)}, so there was nothing to swap.");
@@ -156,8 +163,11 @@ public static class AiSwaps
     };
 
     private static PlanWorkout Place(string name, IReadOnlyList<PlanWorkout> workouts) =>
-        workouts.FirstOrDefault(workout => string.Equals(workout.Name, name.Trim(), StringComparison.OrdinalIgnoreCase))
+        Called(name, workouts)
             ?? throw new McpException($"There's no workout called \"{name.Trim()}\" in it. It has {AiPlanDrafts.And([.. workouts.Select(workout => workout.Name)])}.");
+
+    private static PlanWorkout? Called(string name, IReadOnlyList<PlanWorkout> workouts) =>
+        workouts.FirstOrDefault(workout => string.Equals(workout.Name, name.Trim(), StringComparison.OrdinalIgnoreCase));
 
     /// <summary>What an exercise can be swapped for, in a draft or in the plan running now. It doesn't have to be in either.</summary>
     public static async Task<AiSwapsAnswer> ReadAsync(
@@ -184,30 +194,41 @@ public static class AiSwaps
             AiPlanDrafts.EasyWords(withNotes ? easy : said) is { Count: > 0 } areas ? areas : null,
             Of(Swaps.SameMovement),
             Of(Swaps.SameMuscle),
-            draft is null ? InThePlan : InTheDraft)
+            draft is not null ? InTheDraft : caller.MaySee(AiRights.Plans) ? InThePlan : InGymBro)
         {
             LeftOut = withNotes ? null : [AiPlanDrafts.EasyLeftOut],
         });
     }
 
-    /// <summary>A plan to look in: one that runs, or a draft.</summary>
-    internal sealed record InPlan(string Name, IReadOnlyList<PlanWorkout> Workouts, PlanAnswers Answers);
+    /// <summary>A plan to look in: one that runs, or a draft, which has no <paramref name="Id"/>.</summary>
+    internal sealed record InPlan(Guid? Id, string Name, IReadOnlyList<PlanWorkout> Workouts, PlanAnswers Answers);
 
-    private static InPlan Drafted(AiPlanDrafts.Made made) => new(AiPlans.NameOf(null, made.Kind, made.Answers.Split), made.Workouts, made.Answers);
+    private static InPlan Drafted(AiPlanDrafts.Made made) => new(null, AiPlans.NameOf(null, made.Kind, made.Answers.Split), made.Workouts, made.Answers);
 
-    private static async Task<IReadOnlyList<InPlan>> RunningAsync(AppDbContext db, AiPerson person, CancellationToken cancellationToken) =>
+    /// <summary>The plans running now that have exercises to swap.</summary>
+    internal static async Task<IReadOnlyList<InPlan>> RunningAsync(AppDbContext db, AiPerson person, CancellationToken cancellationToken) =>
     [
         .. PlanKinds.Ordered(await db.TrainingPlans.AsNoTracking().Active().Where(row => row.UserId == person.UserId).ToListAsync(cancellationToken))
             .Where(row => !PlanKinds.Scratch(row.Kind))
-            .Select(row => new InPlan(AiPlans.NameOf(row.Name, row.Kind, row.Split), PlanWorkouts.Parse(row.Workouts), PlanRules.AnswersOf(row))),
+            .Select(row => new InPlan(row.Id, AiPlans.NameOf(row.Name, row.Kind, row.Split), PlanWorkouts.Parse(row.Workouts), PlanRules.AnswersOf(row))),
     ];
+
+    /// <summary>Whether a plan has what a swap takes out, in the workout it names.</summary>
+    internal static bool HasIt(InPlan plan, AiSwapAsk ask) =>
+        (ask.Workout is null ? plan.Workouts : Called(ask.Workout, plan.Workouts) is { } place ? [place] : []) is { Count: > 0 } places && Meant(ask.From, places).Count > 0;
+
+    /// <summary>A plan's workout by its name.</summary>
+    internal static PlanWorkout? PlaceIn(InPlan plan, string name) => Called(name, plan.Workouts);
+
+    private static IReadOnlyList<string> Meant(string name, IReadOnlyList<PlanWorkout> workouts) =>
+        AiExercises.Meant(name, [.. workouts.SelectMany(workout => workout.Exercises).Select(item => item.ExerciseId).Distinct()]);
 
     /// <summary>The exercise a name means, in the first plan that has it. One no plan has is looked up in the library, for the first plan.</summary>
     private static (InPlan? Plan, string Id) Find(string name, IReadOnlyList<InPlan> plans)
     {
         foreach (var plan in plans)
         {
-            var meant = AiExercises.Meant(name, [.. plan.Workouts.SelectMany(workout => workout.Exercises).Select(item => item.ExerciseId).Distinct()]);
+            var meant = Meant(name, plan.Workouts);
             if (meant.Count > 0)
             {
                 return (plan, meant is [var one] ? one : throw AiExercises.Which(name, meant));

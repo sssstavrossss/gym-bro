@@ -7,7 +7,7 @@ using ModelContextProtocol;
 
 namespace GymBro.Api.Ai;
 
-/// <summary>What can still be done with a draft.</summary>
+/// <summary>What can still be done with a draft, or with a change to the running plan.</summary>
 public static class AiDraftStates
 {
     /// <summary>It can be saved.</summary>
@@ -15,15 +15,15 @@ public static class AiDraftStates
 
     public const string Saved = "saved";
 
-    /// <summary>There is a newer draft, and only the newest can be saved.</summary>
+    /// <summary>There is a newer one, and only the newest can be saved.</summary>
     public const string Older = "older";
 
-    /// <summary>Saving it now would make another plan than it shows.</summary>
+    /// <summary>Saving it now would make something else than it shows.</summary>
     public const string Changed = "changed";
 }
 
 /// <summary>
-/// A draft as it stands now. <paramref name="Says"/> is what saving it changes, or what became of it.
+/// A draft, or a change to the running plan, as it stands now. <paramref name="Says"/> is what saving it changes, or what became of it.
 /// <paramref name="FirstOn"/> has the first day of each of its workouts, while that is still ahead.
 /// </summary>
 public sealed record AiDraftNow(string State, IReadOnlyList<string> Says, IReadOnlyList<DateOnly?>? FirstOn = null, bool CanUndo = false) : AiAnswer;

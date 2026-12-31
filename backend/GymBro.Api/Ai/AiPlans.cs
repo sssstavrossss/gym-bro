@@ -35,7 +35,7 @@ public sealed record AiPlan(
 /// <summary>A workout of the plan as it is in <see cref="AiPlan.Week"/>.</summary>
 public sealed record AiPlanWorkout(string Name, int Minutes, AiRun? Run, IReadOnlyList<AiPlanExercise>? Exercises);
 
-/// <summary><paramref name="InsteadOf"/> is the exercise it was swapped in for, in a draft.</summary>
+/// <summary><paramref name="InsteadOf"/> is the exercise it was swapped in for, in a draft or a change.</summary>
 public sealed record AiPlanExercise(
     string Name, int Sets, string? Reps, int? Seconds, int? Metres, int? Minutes, int? RestSeconds, string? Format, bool? SupersetWithPrevious, string? InsteadOf = null);
 

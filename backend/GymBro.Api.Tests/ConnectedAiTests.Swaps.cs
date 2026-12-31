@@ -60,7 +60,7 @@ public sealed partial class ConnectedAiTests
         using var person = await SignIn("ai-swap-many");
         await using var ai = await Drafting(person);
         var why = await Refused(ai, "draft_plan", Swapping(EverythingAsked, [.. Enumerable.Repeat(("squats", "leg press", (string?)null), 21)]));
-        Assert.Equal("A draft takes up to 20 swaps. They can change the rest in Gym Bro once it's saved.", why);
+        Assert.Equal("Up to 20 swaps fit at once. They can change the rest in Gym Bro once these are saved.", why);
     }
 
     [Fact]
@@ -183,7 +183,7 @@ public sealed partial class ConnectedAiTests
         var fits = await Ask(ai, "get_swaps", ("exercise", "Barbell Squat"));
         Assert.Equal("Upper / Lower", fits.GetProperty("plan").GetString());
         Assert.Equal(["Lower A"], Strings(fits, "in"));
-        Assert.Contains("swap it in Gym Bro", fits.GetProperty("toSwap").GetString());
+        Assert.Contains("call prepare_swap", fits.GetProperty("toSwap").GetString());
 
         var app = (await person.GetFromJsonAsync<JsonElement>("/api/exercises/barbell-squat/swaps")).GetProperty("options").EnumerateArray().ToList();
         foreach (var (list, why) in new[] { ("sameMovement", "movement"), ("sameMuscle", "muscle") })

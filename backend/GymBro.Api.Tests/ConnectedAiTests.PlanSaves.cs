@@ -13,7 +13,7 @@ namespace GymBro.Api.Tests;
 /// <summary>Saving a plan drafted by talking, and taking it back (README → Connected AIs).</summary>
 public sealed partial class ConnectedAiTests
 {
-    private static readonly string[] SavingTools = ["check_plan", "save_plan", "undo_plan"];
+    private static readonly string[] SavingTools = ["check_plan", "check_swap", "save_plan", "save_swap", "undo_plan", "undo_swap"];
 
     /// <summary>A change to the plan <see cref="MakePlan"/> makes: shorter workouts, the back first and easy on the shoulders.</summary>
     private static readonly (string Name, object? Value)[] ShorterWithMoreBack =
@@ -197,7 +197,7 @@ public sealed partial class ConnectedAiTests
         var id = await Draft(ai, EverythingAsked);
         foreach (var other in new[] { second, theirs })
         {
-            foreach (var tool in SavingTools)
+            foreach (var tool in new[] { "check_plan", "save_plan", "undo_plan" })
             {
                 var answer = await Ask(other, tool, id);
                 Assert.Equal("changed", Date(answer, "state"));
@@ -219,11 +219,13 @@ public sealed partial class ConnectedAiTests
         var (connection, key) = await Connect(person);
         await Allow(person, connection, "training", "plans");
         await using var ai = await Open(key);
-        var id = await Draft(ai, EverythingAsked);
+        var draft = await Draft(ai, EverythingAsked);
+        await Text(ai, "save_plan", draft);
+        var change = await Change(ai, ("squats", "leg press", null));
         await Allow(person, connection, "training");
         foreach (var tool in SavingTools)
         {
-            Assert.StartsWith("The person has not let this connection prepare plans.", await Refused(ai, tool, id));
+            Assert.StartsWith("The person has not let this connection prepare plans.", await Refused(ai, tool, tool.EndsWith("_swap", StringComparison.Ordinal) ? change : draft));
         }
     }
 
@@ -244,11 +246,16 @@ public sealed partial class ConnectedAiTests
         await using var ai = await Open(key);
         var seenBy = (await ai.ListToolsAsync()).Where(tool => SavingTools.Contains(tool.Name))
             .ToDictionary(tool => tool.Name, tool => tool.ProtocolTool.Meta!["ui"]!["visibility"]!.ToJsonString());
-        var saving = cards ? """["app"]""" : """["model","app"]""";
-        Assert.Equal(new() { ["check_plan"] = """["app"]""", ["save_plan"] = saving, ["undo_plan"] = saving }, seenBy);
+        const string card = """["app"]""";
+        var saving = cards ? card : """["model","app"]""";
+        Assert.Equal(new() { ["check_plan"] = card, ["check_swap"] = card, ["save_plan"] = saving, ["save_swap"] = saving, ["undo_plan"] = saving, ["undo_swap"] = saving }, seenBy);
 
         var next = Date(await Ask(ai, "draft_plan", EverythingAsked), "toUseIt");
         Assert.StartsWith(cards ? "Nothing is saved yet. The person saves it with Save plan on the card." : "Nothing is saved yet, so say so. Ask whether to save it", next);
+
+        await MakePlan(person);
+        next = Date(await Ask(ai, "prepare_swap", Swaps(("Barbell Squat", "leg press", "Lower A"))), "toUseIt");
+        Assert.StartsWith(cards ? "Nothing is saved yet. The person saves it with Save change on the card." : "Nothing is saved yet, so say so. Ask whether to save it", next);
     }
 
     [Fact]

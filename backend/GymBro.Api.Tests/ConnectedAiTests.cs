@@ -22,7 +22,7 @@ public sealed partial class ConnectedAiTests(ApiFactory factory)
     // Tuesday 29 December 2026; its week starts on Monday the 28th.
     private static readonly DateTimeOffset Now = new(2026, 12, 29, 12, 0, 0, TimeSpan.Zero);
 
-    private static readonly string[] ToolNames = ["check_plan", "draft_plan", "get_food", "get_log_overview", "get_next_workout", "get_plan", "get_strength", "get_swaps", "get_week", "get_weight", "get_workouts", "how_it_works", "save_plan", "show_week", "undo_plan"];
+    private static readonly string[] ToolNames = ["check_plan", "check_swap", "draft_plan", "get_food", "get_log_overview", "get_next_workout", "get_plan", "get_strength", "get_swaps", "get_week", "get_weight", "get_workouts", "how_it_works", "prepare_swap", "save_plan", "save_swap", "show_week", "undo_plan", "undo_swap"];
 
     [Fact]
     public async Task A_key_opens_the_tools_and_nothing_else()
@@ -174,7 +174,7 @@ public sealed partial class ConnectedAiTests(ApiFactory factory)
         await Allow(person, id, "food", "training", "notes", "plans");
         await using var ai = await Open(key);
 
-        foreach (var tool in ToolNames.Except(SavingTools))
+        foreach (var tool in ToolNames.Except([.. SavingTools, "prepare_swap"]))
         {
             var text = await Text(ai, tool, tool == "draft_plan" ? EverythingAsked : Needed(tool));
             Assert.DoesNotContain("3333", text);
@@ -182,6 +182,7 @@ public sealed partial class ConnectedAiTests(ApiFactory factory)
             Assert.DoesNotContain("222", text);
         }
 
+        Assert.StartsWith("No Gym or Hybrid plan is running", await Refused(ai, "prepare_swap", Swaps(("squats", "leg press", null))));
         Assert.Equal(1800, (await Ask(ai, "get_food")).GetProperty("averages").GetProperty("eaten").GetProperty("kcal").GetDecimal());
         var log = await Ask(ai, "get_log_overview");
         Assert.All(["food", "weight", "workouts"], kind => Assert.Equal(1, log.GetProperty(kind).GetProperty("daysLogged").GetInt32()));
@@ -1015,7 +1016,7 @@ public sealed partial class ConnectedAiTests(ApiFactory factory)
     {
         using var person = await SignIn("ai-new");
         await using var ai = await Open((await Connect(person)).Key);
-        foreach (var tool in ToolNames.Except([.. SavingTools, "draft_plan", "how_it_works"]))
+        foreach (var tool in ToolNames.Except([.. SavingTools, "draft_plan", "how_it_works", "prepare_swap"]))
         {
             Assert.Equal("2026-12-29", Date(await Ask(ai, tool, Needed(tool)), "today"));
         }
@@ -1057,7 +1058,7 @@ public sealed partial class ConnectedAiTests(ApiFactory factory)
             Assert.NotEmpty(needs.AnyOf);
             Assert.All(needs.AnyOf.Append(needs.AndDoes ?? needs.AnyOf[0]), right => Assert.NotNull(AiRights.Find(right)));
         });
-        Assert.Equal(["save_plan", "undo_plan"], tools.Where(tool => tool.ProtocolTool.Annotations?.ReadOnlyHint != true).Select(tool => tool.ProtocolTool.Name).Order());
+        Assert.Equal(["save_plan", "save_swap", "undo_plan", "undo_swap"], tools.Where(tool => tool.ProtocolTool.Annotations?.ReadOnlyHint != true).Select(tool => tool.ProtocolTool.Name).Order());
         Assert.All(tools, tool => Assert.NotEqual(true, tool.ProtocolTool.Annotations?.DestructiveHint));
     }
 

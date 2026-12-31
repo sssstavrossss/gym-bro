@@ -22,6 +22,8 @@ public sealed class AiTools(AppDbContext db, AiCaller caller, TimeProvider clock
 
     private const string DraftText = "The draft's `draft`, from draft_plan.";
 
+    private const string ChangeText = "The change's `change`, from prepare_swap.";
+
     [McpServerTool(Name = "get_week", Title = "Your week", ReadOnly = true, Idempotent = true, OpenWorld = false)]
     [Sees(AiRights.Food, AiRights.Training)]
     [Description("One week, Monday to Sunday, in short: average food against the targets, the weight trend, and workouts done against the plans. This is for looking a week up; to show it to the person, use show_week. `records` counts every kind of best (heaviest, estimated max, most reps), so one set can be several. The goal is the one set now, for a past week too.")]
@@ -144,6 +146,37 @@ public sealed class AiTools(AppDbContext db, AiCaller caller, TimeProvider clock
     [Description("How a draft stands now, for its card: whether it can still be saved, or was.")]
     public async Task<CallToolResult> CheckPlan([Description(DraftText)] string draft, CancellationToken cancellationToken = default) =>
         AiCards.Show(await AiPlanSaves.LookAsync(db, await PersonAsync(cancellationToken), caller, draft, cancellationToken));
+
+    [McpServerTool(Name = "prepare_swap", Title = "Prepare a swap", ReadOnly = true, Idempotent = true, OpenWorld = false)]
+    [Sees(AiRights.Training, AndDoes = AiRights.Plans)]
+    [Description("Prepares swapping exercises in the plan the person trains by now, from the next time each workout comes up. It saves nothing. The person sees the change on a card. Where a chat can't show cards, tell them each workout, the day it's from, what comes in for what, and the sets. Use it only when they asked for the swap and said what they want instead; when they don't know, call get_swaps first. `sets` is an ordinary week's, so this week's can differ. `worthKnowing` has what couldn't be swapped and what to watch: say it. For one day only, don't call this: they start that workout in Gym Bro and swap it there, and the plan stays as it is. For a draft that isn't saved, call draft_plan again instead.")]
+    public async Task<CallToolResult> PrepareSwap(
+        [Description("The swaps, in the order they were asked for. A new change takes the place of one that isn't saved, so pass every swap they still want that isn't saved yet.")] AiSwapAsk[] swaps,
+        [Description("What hurts or needs care right now, from: shoulders, elbows, wrists, lower back, hips, knees, ankles. It adds to what the plan has.")] string[]? goEasyOn = null,
+        CancellationToken cancellationToken = default) =>
+        AiCards.Show(await AiPlanSwaps.PrepareAsync(
+            db, await PersonAsync(cancellationToken), caller, swaps, goEasyOn ?? [], clock, signIn.Value.TrainPage, cancellationToken));
+
+    [McpServerTool(Name = "save_swap", Title = "Save a swap", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false)]
+    [McpMeta("ui", JsonValue = """{"visibility":["model","app"]}""")]
+    [Sees(AiRights.Training, AndDoes = AiRights.Plans)]
+    [Description("Saves a change from prepare_swap in the person's plan in Gym Bro. Call it only after they saw what changes and said yes to saving it. What they logged stays. Only the newest change can be saved, and only while the plan is still as it was. `state` says how it stands after this: `saved`, or why it isn't, in `says`. undo_swap takes it back.")]
+    public async Task<CallToolResult> SaveSwap([Description(ChangeText)] string change, CancellationToken cancellationToken = default) =>
+        AiCards.Show(await AiPlanSwaps.SaveAsync(db, await PersonAsync(cancellationToken), caller, change, clock, cancellationToken));
+
+    [McpServerTool(Name = "undo_swap", Title = "Undo a saved swap", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false)]
+    [McpMeta("ui", JsonValue = """{"visibility":["model","app"]}""")]
+    [Sees(AiRights.Training, AndDoes = AiRights.Plans)]
+    [Description("Takes back a change that save_swap saved, when the person asks for that. The plan is as it was before it. It works until one of the changed workouts is done or the plan is changed again. After it the change can be saved again.")]
+    public async Task<CallToolResult> UndoSwap([Description(ChangeText)] string change, CancellationToken cancellationToken = default) =>
+        AiCards.Show(await AiPlanSwaps.UndoAsync(db, await PersonAsync(cancellationToken), caller, change, clock, cancellationToken));
+
+    [McpServerTool(Name = "check_swap", Title = "Check a swap", ReadOnly = true, Idempotent = true, OpenWorld = false)]
+    [McpMeta("ui", JsonValue = """{"visibility":["app"]}""")]
+    [Sees(AiRights.Training, AndDoes = AiRights.Plans)]
+    [Description("How a change to the plan stands now, for its card: whether it can still be saved, or was.")]
+    public async Task<CallToolResult> CheckSwap([Description(ChangeText)] string change, CancellationToken cancellationToken = default) =>
+        AiCards.Show(await AiPlanSwaps.LookAsync(db, await PersonAsync(cancellationToken), caller, change, clock, cancellationToken));
 
     [McpServerTool(Name = "get_next_workout", Title = "Next workout", ReadOnly = true, Idempotent = true, OpenWorld = false)]
     [Sees(AiRights.Training)]
