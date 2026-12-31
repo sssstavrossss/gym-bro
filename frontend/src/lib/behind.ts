@@ -5,7 +5,8 @@
 import type { CardWeek, TrainingNumbersResponse } from "../api";
 import { formatDecimal } from "./format";
 import { foldDays } from "./folds";
-import { muscleName } from "./priorities";
+import { kindOfPlan, type Plan } from "./plan";
+import { muscleName, musclesOf, picksOf } from "./priorities";
 import { cardDays, trainedDay } from "./trainingCard";
 import { NUMBERS, weekStart, type TrainingNumbers } from "./trainingNumbers";
 import { usualWeeks, type Break } from "./trainingPages";
@@ -53,6 +54,14 @@ export interface Behind {
   pairs: BehindPair[];
   pick: BehindPick | null;
 }
+
+/** The experience the aim is for: the first Gym or Hybrid plan's, as /workouts/muscles does; else the first plan's; null is Some experience. */
+export const aimExperience = (plans: readonly Pick<Plan, "kind" | "split" | "experience">[]) =>
+  (plans.find((plan) => ["gym", "hybrid"].includes(kindOfPlan(plan))) ?? plans[0])?.experience ?? null;
+
+/** The muscles grown first: any plan's priorities and Your training's (picked, not yet in a plan, still counts). */
+export const growingFirst = (plans: readonly Pick<Plan, "priorities">[], picked: readonly string[]): string[] =>
+  [...new Set(picksOf([...plans.flatMap((plan) => plan.priorities ?? []), ...picked]).flatMap((pick) => musclesOf(pick)))];
 
 /**
  * The weeks it's over: your usual's for this week (lib/trainingPages.ts `usualWeeks`), newest first. Breaks are runs

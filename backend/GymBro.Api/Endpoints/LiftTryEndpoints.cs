@@ -76,6 +76,16 @@ public static class LiftTryEndpoints
 
         var userId = Caller.Id(principal);
         await ReturnSwapsAsync(db, userId, clock, cancellationToken);
+        var today = await ProgressEndpoints.TodayAsync(userId, db, clock, cancellationToken);
+        var (plan, options) = await OfferedAsync(db, userId, exercise, reading, today, cancellationToken);
+        // The lighter weeks as the options read the plan: a running try's that Confirm would take back isn't in them.
+        return Results.Ok(new { exerciseId = exercise.Id, planId = plan?.Id, lighterPlaces = plan?.LighterPlaces ?? [], options });
+    }
+
+    /// <summary>The plan that has the lift, and what there is to try in it for <paramref name="reading"/>; no plan has it: nothing.</summary>
+    internal static async Task<(TrainingPlan? Plan, IReadOnlyList<TryOption> Options)> OfferedAsync(
+        AppDbContext db, string userId, Exercise exercise, string reading, DateOnly today, CancellationToken cancellationToken)
+    {
         var active = await db.TrainingPlans.AsNoTracking().Active().Where(row => row.UserId == userId).ToListAsync(cancellationToken);
         // Read as Confirm will find it: the lift's running try taken out of its plan first, in memory only.
         var open = await db.LiftTries.AsNoTracking()
@@ -94,11 +104,8 @@ public static class LiftTryEndpoints
             }
         }
 
-        var today = await ProgressEndpoints.TodayAsync(userId, db, clock, cancellationToken);
         var found = await ReadAsync(db, userId, exercise, active, today, cancellationToken);
-        var options = found is null ? [] : Options(reading, exercise, found.Value).Select(item => item.Option).ToList();
-        // The lighter weeks as the options read the plan: a running try's that Confirm would take back isn't in them.
-        return Results.Ok(new { exerciseId = exercise.Id, planId = found?.Plan.Plan.Id, lighterPlaces = found?.Plan.Plan.LighterPlaces ?? [], options });
+        return found is null ? (null, []) : (found.Value.Plan.Plan, Options(reading, exercise, found.Value).Select(item => item.Option).ToList());
     }
 
     private static async Task<IResult> Put(
