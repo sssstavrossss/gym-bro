@@ -30,8 +30,9 @@ function otherCards() {
   }
 }
 
+/** An older one stays older. One that's out of date isn't once what changed is taken back. */
 function check() {
-  if (state.canCall && !look.value?.past) void ask("check");
+  if (state.canCall && now.value?.state !== "older") void ask("check");
 }
 
 let turn = 0;

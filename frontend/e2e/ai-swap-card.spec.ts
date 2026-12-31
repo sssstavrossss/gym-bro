@@ -9,11 +9,11 @@ const LUNGES = { from: "Dumbbell Lunges", to: "barbell lunge", workout: "Lower B
 
 /** Somebody who trains by an Upper / Lower plan, and an AI that may prepare a swap in it. */
 async function setup(page: Page) {
-  const { key, answers, make, plans } = await talking(page, "ai-swap-card");
+  const { key, answers, make, plans, rename } = await talking(page, "ai-swap-card");
   await make([0, 1, 3, 4]);
   const has = async (workout: string) => (await plans())[0].workouts.find((one) => one.name === workout)!.exercises.map((item) => item.exerciseId);
   const swap = (swaps: object[], change: object = {}) => answers("prepare_swap", { swaps, ...change }) as Promise<ToolResult>;
-  return { key, card: await cardOf(page, key, "prepare_swap"), swap, answers, make, has };
+  return { key, card: await cardOf(page, key, "prepare_swap"), swap, answers, make, has, rename };
 }
 
 test("a swap in the plan is saved with a tap, and taken back with another", async ({ page }) => {
@@ -80,6 +80,10 @@ test("a new plan puts a swap in the old one out of date, and it can be asked for
   await button(shown, "Ask again").click();
   await expect(shown.getByText("Asked. Go on in the chat.")).toBeVisible();
   expect((await heard(page, "ui/message"))[0].params).toEqual({ role: "user", content: [{ type: "text", text: "Prepare those swaps again: Leg Press instead of Barbell Squat, in Lower A; Barbell Lunge instead of Dumbbell Lunges, in Lower B." }] });
+
+  await button(plan, "Undo").click();
+  await expect(tag(shown)).toHaveText("Not saved");
+  await expect(button(shown, "Save change")).toBeEnabled();
 });
 
 test("a chat that passes no taps on shows the swap and where to make it", async ({ page }) => {
@@ -96,8 +100,13 @@ test("a chat that passes no taps on shows the swap and where to make it", async 
 
 test("no tap moves the card, whatever comes of it", async ({ page }) => {
   test.slow();
-  const { card, swap, answers } = await setup(page);
-  const result = await swap([SQUAT, LUNGES]);
+  const { card, swap, answers, rename } = await setup(page);
+  // As long as a name can be.
+  const [upper, lower] = ["Chest and back with heavy work", "Glutes and hamstrings and more"];
+  await rename("Upper A", upper);
+  await rename("Lower A", "Quads and calves on heavy days");
+  await rename("Lower B", lower);
+  const result = await swap([SQUAT, { ...LUNGES, workout: lower }, { from: "Incline Dumbbell Press", to: "Dips - Chest Version", workout: upper }]);
   const { change } = result.structuredContent as { change: string };
   const real = async (tool: string) => (await answers(tool, { change }))!;
   const [isDraft, isSaved] = [await real("check_swap"), await real("save_swap")];
@@ -117,13 +126,15 @@ test("no tap moves the card, whatever comes of it", async ({ page }) => {
     expect.soft(await spills(shown), what).toEqual([]);
   };
   await same("saving", await after("Save change", null), "Saving…");
-  await same("saved", await after("Save change", isSaved), "In your plan. You can undo it until you do Lower A or Lower B.");
+  await same("saved", await after("Save change", isSaved), "In your plan. You can undo it until you do one of these workouts.");
   await same("undoing", await after("Undo", null, isSaved), "Undoing…");
   await same("refused", await after("Save change", FAILED), "That didn't save, and nothing changed.");
   const silent = await after("Save change", null);
   await page.clock.fastForward("00:30");
   await same("no answer", silent, "Gym Bro didn't answer, so it may not be saved.");
   await same("not taken back", await after("Undo", FAILED, isSaved), "That didn't work, and the change is still saved.");
+  await same("done since", await after("Undo", like("saved", `It's in your plan. You've done ${lower} since, so Undo is gone.`), isSaved), "so Undo is gone.");
+  await same("taken back for good", await after("Undo", like("changed", "It's taken back. Something it was made from has changed, so it can't be saved again."), isSaved), "It's taken back.");
   await same("older", await after(null, null, like("older", "There's a newer change, so this one can't be saved.")), "There's a newer change");
   const changed = await after(null, null, like("changed", "Your plan changed in Gym Bro after this, so it can't be saved."));
   await same("changed", changed, "Your plan changed in Gym Bro after this");
