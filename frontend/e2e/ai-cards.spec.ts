@@ -67,11 +67,11 @@ const height = (card: Frame) => card.evaluate(() => document.documentElement.get
 const wide = (card: Frame) => card.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 
 /**
- * How high the card is at every width and text size a chat may give it, with letters as wide as an iPhone's, which are
- * wider than this machine's.
+ * How high the card is at every width and text size a chat may give it, with letters as wide as an iPhone's in bold,
+ * which are wider than this machine's.
  */
 const heights = (card: Frame) => card.evaluate(() => {
-  document.head.append(Object.assign(document.createElement("style"), { textContent: "* { letter-spacing: .035em; }" }));
+  document.head.append(Object.assign(document.createElement("style"), { textContent: "* { letter-spacing: .06em; }" }));
   const found: Record<string, number> = {};
   for (const text of [16, 17, 19, 21, 23, 26, 30]) {
     document.documentElement.style.fontSize = `${text}px`;
@@ -153,7 +153,7 @@ test("nothing moves when the week comes, whichever week it is", async ({ page })
   const thursday = (week: Week) => { running(week); week.today = week.days[3].date; week.days.slice(3).forEach((day) => { delete day.kcal; delete day.proteinG; }); };
   const bare = (week: Week & { openAt?: string }) => { running(week); week.today = week.days[0].date; week.days = week.days.map(({ date }) => ({ date })); delete week.openAt; };
   // Each with the key it shows, which is on one line, two, or gone.
-  const weeks: [string, string, ToolResult][] = [
+  const weeks: [name: string, key: string, result: ToolResult, can?: object][] = [
     ["over, a day not logged", "A dash: not logged, not counted.", over],
     ["over, every day logged", "Dashed: target. Paler: off target.", like(logged)],
     ["running, a day not logged", "A dash: not logged, not counted.", like(running)],
@@ -161,10 +161,11 @@ test("nothing moves when the week comes, whichever week it is", async ({ page })
     ["running, on a Thursday", "Dashed: target. Paler: off target.", like(thursday)],
     ["running, nothing to say or open", "", like(bare)],
     ["failed", "", FAILED],
+    ["failed, where a card can't ask again", "", FAILED, {}],
   ];
   const loading = await heights(await chat(page, { card, results: [] }));
-  for (const [name, key, result] of weeks) {
-    const shown = await chat(page, { card, results: [result] });
+  for (const [name, key, result, can] of weeks) {
+    const shown = await chat(page, { card, results: [result], can });
     await expect(shown.locator("[aria-busy=false]")).toBeVisible();
     if (key) await expect(shown.getByText(key)).toBeVisible();
     const moved = Object.entries(await heights(shown)).filter(([at, height]) => Math.abs(height - loading[at]) >= 1);
@@ -192,23 +193,24 @@ test("a try nobody answers ends, and what it says too late only counts when it's
   const { card, today, show } = await setup(page);
   const answer = await show(today);
   const tryAgain = (shown: Frame) => shown.getByRole("button", { name: "Try again" });
-  const refused = async (at: number) => ({ id: (await heard(page, "tools/call"))[at].id, error: { code: -32001, message: "Request timed out" } });
+  const reply = async (at: number, said: object) => say(page, { id: (await heard(page, "tools/call"))[at].id, ...said });
+  const refused = { error: { code: -32001, message: "Request timed out" } };
   await page.clock.install();
   const shown = await chat(page, { card, results: [FAILED, null, null, null] });
   await tryAgain(shown).click();
   await expect(shown.locator("[aria-busy=true]")).toBeVisible();
   await page.clock.fastForward("00:30");
 
-  // The first try is refused while the second is still open, and again once the week is there.
+  // The first try is refused while the second is still open. The second brings the week while the third is.
   await tryAgain(shown).click();
-  await say(page, await refused(0));
+  await reply(0, refused);
   await say(page, { method: "ui/notifications/tool-result", params: FAILED });
   await expect(shown.locator("[aria-busy=true]")).toBeVisible();
-  await say(page, await refused(1));
+  await page.clock.fastForward("00:30");
   await tryAgain(shown).click();
-  await say(page, { method: "ui/notifications/tool-result", params: answer });
+  await reply(1, { result: answer });
   await expect(row(shown, "Weight trend")).toBeVisible();
-  await say(page, await refused(2));
+  await reply(2, refused);
   await page.clock.fastForward("00:30");
   await expect(row(shown, "Weight trend")).toBeVisible();
 });
