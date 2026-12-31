@@ -58,7 +58,7 @@ export function evenAxisLabels(low: number, high: number, flat = false): number[
     return marks.reverse();
   };
   const marks = marksBy(steps[size]);
-  // A scale with only one of them inside (0 on one from -9 to 7) takes the next smaller step, which always has 2 or 3.
+  // A scale with only one of them inside (0 on one from -9 to 7) takes the next smaller step, which has 3.
   return marks.length > 1 ? marks : marksBy(steps[size - 1]);
 }
 
