@@ -77,9 +77,9 @@ public static class AiWeek
     {
         var end = start.AddDays(6);
         var days = new AiDays(start, end < person.Today ? end : person.Today);
-        var food = withFood ? await AiFood.ReadAsync(db, person, days, withFoods: false, cancellationToken) : null;
+        var (food, targetOn) = withFood ? await AiFood.ReadWithTargetsAsync(db, person, days, withFoods: false, cancellationToken) : default;
         var (weight, line) = withFood ? await AiWeight.ReadWithLineAsync(db, person, days, cancellationToken) : default;
-        var (training, plans) = withTraining ? await TrainingAsync(db, person, days, cancellationToken) : default;
+        var (training, left) = withTraining ? await TrainingAsync(db, person, days, cancellationToken) : default;
         List<string> leftOut = [.. withFood ? [] : (string[])["food", "weight"], .. withTraining ? [] : (string[])["training"]];
         var answer = person.Sign(new AiWeekAnswer(
             start,
@@ -91,10 +91,11 @@ public static class AiWeek
         {
             LeftOut = leftOut.Count == 0 ? null : leftOut,
         });
-        return new Parts(answer, food?.Days, line, plans);
+        return new Parts(answer, food?.Days, targetOn, line, left);
     }
 
-    private static async Task<(AiWeekTraining Week, IReadOnlyList<PlanWeekLine> Plans)> TrainingAsync(
+    /// <summary>The week's training, and how many workouts are left on each of its days.</summary>
+    private static async Task<(AiWeekTraining Week, IReadOnlyDictionary<DateOnly, int> Left)> TrainingAsync(
         AppDbContext db, AiPerson person, AiDays days, CancellationToken cancellationToken)
     {
         var numbers = TrainingNumbers.Current;
@@ -112,12 +113,22 @@ public static class AiWeek
                     line.Unit == PlanWeekUnits.Sets ? "sets" : "minutes", line.Planned, line.Amount)),
             ],
             [.. workouts.Workouts.Select(row => new AiWeekWorkout(row.Date, row.Name, row.Kind, row.Skipped, row.Minutes, row.Sets, row.Effort))]);
-        return (week, plans);
+        var doneOn = history.Sessions
+            .Where(row => row.Status == WorkoutStatuses.Done && PlanWeeks.InSequence(row))
+            .ToLookup(row => row.PlanId, row => row.Date);
+        return (week, plans.SelectMany(plan => LeftOn(plan, doneOn[plan.PlanId])).CountBy(date => date).ToDictionary());
     }
+
+    /// <summary>
+    /// The planned days a plan still misses a workout on. A workout done on another day than planned counts for the
+    /// plan, so only as many as the week is short of, the latest ones.
+    /// </summary>
+    private static IEnumerable<DateOnly> LeftOn(PlanWeekLine plan, IEnumerable<DateOnly> done) =>
+        plan.Days.Except(done).TakeLast(Math.Max(0, plan.Days.Count - plan.Done));
 
     /// <summary>A week's answer and what it was made from, day by day. What isn't allowed is null.</summary>
     private sealed record Parts(
-        AiWeekAnswer Answer, IReadOnlyList<AiFoodDay>? Food, IReadOnlyDictionary<DateOnly, AiTrend>? Trend, IReadOnlyList<PlanWeekLine>? Plans)
+        AiWeekAnswer Answer, IReadOnlyList<AiFoodDay>? Food, Func<DateOnly, AiTarget?>? TargetOn, IReadOnlyDictionary<DateOnly, AiTrend>? Trend, IReadOnlyDictionary<DateOnly, int>? Left)
     {
         private readonly Dictionary<DateOnly, int> done = (Answer.Training?.Workouts ?? [])
             .Where(workout => workout.Skipped is not true)
@@ -127,20 +138,14 @@ public static class AiWeek
         public AiShownDay Day(DateOnly date)
         {
             var food = Food?.FirstOrDefault(day => day.Date == date);
+            var target = TargetOn?.Invoke(date);
             return new AiShownDay(
                 date,
-                food?.Eaten?.Kcal, food?.Target?.Kcal, food?.Eaten?.ProteinG, food?.Target?.ProteinG, food?.Fasting,
+                food?.Eaten?.Kcal, target?.Kcal, food?.Eaten?.ProteinG, target?.ProteinG, food?.Fasting,
                 Trend?.GetValueOrDefault(date)?.Kg,
                 Some(done.GetValueOrDefault(date)),
-                Some((Plans ?? []).Count(plan => LeftOn(plan).Contains(date))));
+                Some(Left?.GetValueOrDefault(date) ?? 0));
         }
-
-        /// <summary>
-        /// The planned days a plan still misses a workout on. A workout done on another day than planned counts for
-        /// the plan, so only as many as the week is short of, the latest ones.
-        /// </summary>
-        private IEnumerable<DateOnly> LeftOn(PlanWeekLine plan) =>
-            plan.Days.Where(day => !done.ContainsKey(day)).TakeLast(Math.Max(0, plan.Days.Count - plan.Done));
 
         private static int? Some(int count) => count == 0 ? null : count;
     }

@@ -223,7 +223,7 @@ public static class PlanWeeks
     }
 
     /// <summary>A workout done or skipped at a place of its plan's sequence, which an extra has none in.</summary>
-    private static bool InSequence(PlanWeekSession session) =>
+    public static bool InSequence(PlanWeekSession session) =>
         session.Link != PlanLinks.Extra && session.Position is not null && session.Status is WorkoutStatuses.Done or WorkoutStatuses.Skipped;
 
     /// <summary>
