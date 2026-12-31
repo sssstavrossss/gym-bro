@@ -4,11 +4,11 @@
 import { acrossNext } from "./across";
 import { addDays } from "./dates";
 import { lifeNext, lifeToday, skipDay, waitsOn, type LifeEntry } from "./life";
-import { doneThisWeek, kindOfPlan, planName, projectDays, upNext, type Plan, type PlannedDay, type PlanWorkout, type UpNext } from "./plan";
+import { doneThisWeek, kindOfPlan, planName, projectDays, upNext, type Plan, type PlanKindId, type PlannedDay, type PlanWorkout, type UpNext } from "./plan";
 import { listed } from "./priorities";
 import { passedOut, raceNext, raceSkip, type RaceWindow } from "./race";
 import { weeksNow } from "./runWeeks";
-import { legsNext, swapNext, weekShape, type WeekChangeBody } from "./sideBySide";
+import { legsNext, swapNext, weekShape, type Load, type WeekChangeBody } from "./sideBySide";
 import { NUMBERS } from "./trainingNumbers";
 import { ownIds, type PlanPlace } from "./turns";
 
@@ -71,6 +71,19 @@ export function planSkip(current: Pick<Plan, "id" | "split" | "kind" | "workouts
     const said = raceDay(date, workout);
     return said === "wait" ? true : said;
   };
+}
+
+/** A plan not started yet, as its setup has it. */
+export interface NewPlan { kind: PlanKindId; weekdays: readonly number[]; workouts: readonly (PlanWorkout & { load: Load })[] }
+
+/**
+ * A new plan's first training days if it started now, as many as it has a week: the days it gets once it has, from its
+ * first workout on the first of its days to come. A workout a race leaves out or stands in for is there too, marked `out`.
+ */
+export function startingDays(made: NewPlan, facts: PlanFacts, count = new Set(made.weekdays).size): PlannedDay[] {
+  const loads = Object.fromEntries(made.workouts.map(({ id, load }) => [id, { load, read: load }]));
+  const skip = planSkip({ id: "", split: "custom", kind: made.kind, workouts: [...made.workouts], loads }, facts);
+  return projectDays(made, { position: 0 }, facts.today, false, count, skip, undefined, true);
 }
 
 /**

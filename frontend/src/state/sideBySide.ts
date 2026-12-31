@@ -64,19 +64,8 @@ export function comingDays(current: Plan, today: string, count: number): Planned
   return projectDays(current, next, today, doneToday, count, planSkip(current, today), weekOf(current.id, today));
 }
 
-/** A plan not started yet, as its setup has it. */
-interface NewPlan { kind: PlanKindId; weekdays: readonly number[]; workouts: readonly EditedWorkout[] }
-
-/**
- * A new plan's first training days if it started now, as many as it has a week: the days `comingDays` gives once it
- * has, from its first workout on the first of its days to come. A workout a race leaves out or stands in for is there
- * too, marked `out`.
- */
-export function startingDays(made: NewPlan, today: string = todayHere()): PlannedDay[] {
-  const loads = Object.fromEntries(made.workouts.map(({ id, load }) => [id, { load, read: load }]));
-  const skip = planSkip({ id: "", split: "custom", kind: made.kind, workouts: [...made.workouts], loads }, today);
-  return projectDays(made, { position: 0 }, today, false, new Set(made.weekdays).size, skip, undefined, true);
-}
+/** A new plan's first training days if it started now (lib/planDays.ts). */
+export const startingDays = (made: rules.NewPlan, today: string = todayHere()): PlannedDay[] => rules.startingDays(made, facts(today));
 
 /**
  * A Cardio or Mobility plan from scratch if it started now, its `workouts` one on each of `days` (both from Monday on):
