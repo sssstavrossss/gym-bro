@@ -65,7 +65,7 @@ public static class AiHow
             WhatItIs = "The weight and reps the app suggests for each set. Fixed rules work it out, not an AI.",
             GoesIn = "What was done last time (the weight, the reps and the reps in reserve) next to what the plan asks for now.",
             MovesIt = "More reps first, then a little more weight once every set got there with enough left. It goes down when they keep falling well short, and after a long break, from which it climbs back. A move without weight goes up in reps, a hold in time.",
-            DoesntCount = "Warm-ups. A workout the app makes lighter keeps its weights, so by itself it doesn't lower the next ones.",
+            DoesntCount = "Warm-ups. A workout the app made lighter either: its fewer reps were asked for, so the next weight goes by the last normal ones, and can be above what was lifted last.",
             WhoDecides = "The person. What they really do is what the next suggestion starts from.",
             InTheApp = "On each exercise while they train. get_next_workout gives the same.",
             Exact = NotShared,
