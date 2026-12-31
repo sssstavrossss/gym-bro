@@ -173,4 +173,12 @@ public static class PlanEdits
 
         return (exercises, null);
     }
+
+    /// <summary>One exercise of a workout changed as a hand edit would: its minutes, warm-up and cool-down follow. <see cref="PlanGenerator.Grown"/> is still to do.</summary>
+    public static PlanWorkout Change(PlanWorkout workout, int at, PlanExercise to, PlanAnswers answers, ExerciseLibrary library)
+    {
+        var exercises = workout.Exercises.ToList();
+        exercises[at] = to;
+        return Mobility.Attach(workout with { Exercises = exercises, Minutes = PlanGenerator.Minutes(exercises, answers.Minutes), Edited = true }, answers, library);
+    }
 }
