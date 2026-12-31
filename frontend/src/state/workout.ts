@@ -39,8 +39,8 @@ import {
 import { dayExercises, placeOf, targetAfter, type PlanExercise, type UpNext } from "../lib/plan";
 import { sessionTimes, type PlanLink } from "../lib/workoutLog";
 import type { RepeatSource } from "../lib/train";
-import { easeFrom, judged, judgedAfter, loadNext, moreNext } from "../lib/nextTime";
-import { loadTargetOf, suggestLoad, type LoadSuggestion, type LoadTarget, type MoreSuggestion } from "../lib/progression";
+import { judged, lastAfter, loadNext, moreNext } from "../lib/nextTime";
+import { loadTargetOf, type LoadSuggestion, type LoadTarget, type MoreSuggestion } from "../lib/progression";
 import { newBests, type NewBest } from "../lib/records";
 import { beforeFromDays, nextLine, type Before } from "../lib/workoutDone";
 import { warmupRamp, workingKg } from "../lib/warmup";
@@ -1508,14 +1508,10 @@ export function doneNext(exercise: Pick<DraftExercise, "exerciseId" | "target" |
   if (!item || exercise.part) return "";
   const planned = exercise.target ? null : plannedRange(exercise.exerciseId);
   const next = exercise.target && targetAfter(exercise.target);
-  // After a break, a good first session back closes part of the gap (the first session is behind it now).
-  const before = workout.before[exercise.exerciseId];
-  const back = easeFrom(before);
-  const counts = judgedAfter(sets, !!exercise.target?.lighter, before);
+  const last = lastAfter(sets, !!exercise.target?.lighter, workout.before[exercise.exerciseId]);
+  const counts = judged(last);
   const target = loadTargetOf(next, item.measure, item.mechanic, counts.sets, planned);
-  // A try's weight still waits after a workout that was lighter for the lift.
-  const start = exercise.target?.lighter ? before?.start : null;
-  const load = target ? suggestLoad(counts.sets, counts.earlier, target, item.equipment, back && { ...back, first: false }, undefined, start) : null;
+  const load = target ? loadNext(last, item, target) : null;
   return nextLine(load, load ? null : moreNext(counts, item, next, planned));
 }
 

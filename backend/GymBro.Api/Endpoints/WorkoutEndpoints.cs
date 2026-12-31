@@ -618,7 +618,7 @@ public static class WorkoutEndpoints
                 .OrderBy(set => set.Position)
                 .ToListAsync(cancellationToken);
             return new EaseBackInfo(gap.LastBefore, gap.Back, gap.Days, gap.Share, usual.Id, usual.LocalDate,
-                usualSets.Select(ToView).ToList(), Off(gap, trained));
+                usualSets.Select(ToView).ToList(), Off(gap, trained), gap.SessionsSince + 1 >= TrainingNumbers.Current.EaseBack.RampSessions);
         }
     }
 
