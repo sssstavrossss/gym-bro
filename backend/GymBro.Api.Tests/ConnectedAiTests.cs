@@ -606,6 +606,29 @@ public sealed class ConnectedAiTests(ApiFactory factory)
         }
     }
 
+    [Fact]
+    public async Task One_persons_burst_of_questions_waits_and_the_rest_is_refused()
+    {
+        var user = $"ai-burst-{Guid.NewGuid():N}";
+        using var person = await SignInAs(user);
+        await using var ai = await Open((await Connect(person)).Key);
+        using var other = await SignIn("ai-calm");
+        await using var others = await Open((await Connect(other)).Key);
+
+        var turns = factory.Services.GetRequiredService<AiTurns>();
+        var taken = Enumerable.Range(0, AiLimits.CallsAtOnce + AiLimits.CallsWaiting).Select(_ => turns.TakeAsync(user, default).AsTask()).ToList();
+        Assert.Equal(AiLimits.CallsAtOnce, taken.Count(turn => turn.IsCompleted));
+        Assert.Equal(AiTurns.TooMany, await Refused(ai, "get_plan"));
+        await Ask(others, "get_plan");
+
+        foreach (var turn in taken)
+        {
+            (await turn).Dispose();
+        }
+
+        await Ask(ai, "get_plan");
+    }
+
     /// <summary>
     /// A bench that got stuck, a squat that goes up, curls and pull-ups with no weight added, a workout twice a week for
     /// twenty weeks, with what they weighed so many days ago.
