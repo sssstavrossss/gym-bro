@@ -29,8 +29,8 @@ const line = (points: Extract<Graph, { kind: "line" }>["points"]) =>
   <section class="card" :aria-label="week ? `Gym Bro, ${week.title.join('')}` : 'Gym Bro, your week'" :aria-busy="state.now.is === 'loading'">
     <template v-if="week">
       <header class="head">
-        <h1>{{ week.title[0] }}<span class="more">{{ week.title[1] }}</span></h1>
-        <p class="small quiet" :class="{ beside: week.sub[0] === BESIDE }">{{ week.sub[0] }}<span class="more">{{ week.sub[1] }}</span></p>
+        <h1>{{ week.title[0] }}<wbr><span class="more">{{ week.title[1] }}</span></h1>
+        <p class="small quiet" :class="{ beside: week.sub[0] === BESIDE }">{{ week.sub[0] }}<wbr><span class="more">{{ week.sub[1] }}</span></p>
       </header>
       <table>
         <thead>
@@ -69,17 +69,17 @@ const line = (points: Extract<Graph, { kind: "line" }>["points"]) =>
         </tbody>
       </table>
       <p v-if="week.off" class="note">{{ week.off }}</p>
-      <footer v-if="week.key || (week.openAt && state.canOpen)">
+      <footer>
         <p class="small quiet key">{{ week.key }}</p>
         <button v-if="week.openAt && state.canOpen" type="button" @click="open(week.openAt)">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" /></svg>
-          Open in Gym Bro
+          <span class="fit">Open<wbr><span class="more"> in Gym Bro</span></span>
         </button>
       </footer>
     </template>
     <template v-else>
       <div role="status" class="head">
-        <h1><template v-if="failed">Couldn't load<span class="more"> your week</span></template><i v-else class="bone" style="width: 40%" /></h1>
+        <h1><template v-if="failed">Couldn't load<wbr><span class="more"> your week</span></template><i v-else class="bone" style="width: 40%" /></h1>
         <p class="small quiet"><template v-if="failed">{{ state.canRetry ? "Nothing is lost." : "Ask for it again." }}</template><i v-else class="bone" style="width: 60%" /></p>
       </div>
       <div class="small heads" aria-hidden="true" />

@@ -29,6 +29,8 @@ export function useCard<T>(tool: string, read: (answer: unknown) => T | null): C
   const waiting = new Map<Id, { done: (result: unknown) => void; failed: () => void }>();
   let asked: unknown = {};
   let last = 0;
+  /** The chat's own answer is the first try, 0. */
+  let newest = 0;
   let patience = 0;
 
   const send = (message: Message) => window.parent.postMessage({ jsonrpc: "2.0", ...message }, "*");
@@ -38,16 +40,20 @@ export function useCard<T>(tool: string, read: (answer: unknown) => T | null): C
     send({ id, method, params });
   });
 
-  const show = (result: ToolResult | undefined) => {
-    clearTimeout(patience);
+  /** What an older try says too late is still good when it's an answer, and nothing when it's a failure. */
+  const show = (result: ToolResult | undefined, of: number) => {
+    let answer: T | null = null;
     try {
-      const answer = result && !result.isError ? read(result.structuredContent) : null;
-      state.now = answer === null ? { is: "failed" } : { is: "ready", answer };
+      if (result && !result.isError) answer = read(result.structuredContent);
     } catch {
-      state.now = { is: "failed" };
+      // Unreadable is as good as none.
     }
+    if (answer === null) return failed(of);
+    clearTimeout(patience);
+    state.now = { is: "ready", answer };
   };
-  const failed = () => {
+  const failed = (of: number) => {
+    if (of !== newest || state.now.is === "ready") return;
     clearTimeout(patience);
     state.now = { is: "failed" };
   };
@@ -59,8 +65,8 @@ export function useCard<T>(tool: string, read: (answer: unknown) => T | null): C
 
   const hear: Record<string, (params: never) => void> = {
     "ui/notifications/tool-input": (params: { arguments?: unknown }) => { asked = params.arguments ?? {}; },
-    "ui/notifications/tool-result": (params: ToolResult) => show(params),
-    "ui/notifications/tool-cancelled": failed,
+    "ui/notifications/tool-result": (params: ToolResult) => show(params, 0),
+    "ui/notifications/tool-cancelled": () => failed(0),
     "ui/notifications/host-context-changed": (params: HostContext) => dress(params),
   };
 
@@ -90,16 +96,17 @@ export function useCard<T>(tool: string, read: (answer: unknown) => T | null): C
     dress(hostContext);
     send({ method: "ui/notifications/initialized" });
     keepTold(({ width, height }) => send({ method: "ui/notifications/size-changed", params: { width, height } }));
-  }, failed);
+  }, () => failed(0));
 
   return {
     state,
     // The chat asks before it leaves for a link, and says no by itself.
     open: (url) => void request("ui/open-link", { url }).catch(() => undefined),
     retry() {
+      const mine = ++newest;
       state.now = { is: "loading" };
-      patience = window.setTimeout(failed, TRY_MS);
-      void request("tools/call", { name: tool, arguments: asked }).then((result) => show(result as ToolResult), failed);
+      patience = window.setTimeout(() => failed(mine), TRY_MS);
+      void request("tools/call", { name: tool, arguments: asked }).then((result) => show(result as ToolResult, mine), () => failed(mine));
     },
   };
 }

@@ -38,7 +38,7 @@ describe("the week card", () => {
         ["Protein a day", "target 160 g", "156", "129 g"],
         ["Workouts", "Full body", "4 of 4", "3 of 4"],
       ],
-      off: null, key: "Dashed: your target. Paler: off target.", openAt: "https://app.gymbro.example/progress",
+      off: null, key: "Dashed: target. Paler: off target.", openAt: "https://app.gymbro.example/progress",
     });
   });
 
@@ -87,6 +87,7 @@ describe("the week card", () => {
     const given = week({ food: averages(1500, 90, null), days: [{ kcal: 1000, proteinG: 80 }, { kcal: 2000, proteinG: 100 }, ...Array.from({ length: 5 }, () => ({ fasting: true }))] });
     expect(row(given, "Food a day")).toMatchObject({ hint: "no target", graph: { aim: null } });
     expect(bars(given, "Food a day").slice(0, 2)).toEqual([{ look: "on", level: 0.5 }, { look: "on", level: 1 }]);
+    expect(weekCardView(given).key).toBe("A dash: fasting, not counted.");
   });
 
   it("says weights in pounds when the app does, and a week without a weigh-in", () => {

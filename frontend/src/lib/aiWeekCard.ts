@@ -59,7 +59,7 @@ export interface WeekRow {
   said: string;
 }
 
-/** A line whose end goes when the text is too large for all of it. */
+/** A line whose end goes when there's no room for all of it. */
 export type Line = [text: string, more: string];
 
 export interface WeekCardView {
@@ -209,9 +209,10 @@ function offLine(leftOut: string[]): string | null {
 /** One line has room for one mark: the one most likely to be misread. */
 function keyOf(week: ShownWeek, graphs: Graph[]): string {
   const bars = graphs.flatMap((graph) => (graph.kind === "bars" ? graph.bars : []));
-  if (bars.some((bar) => bar?.look === "dash")) return "A dash: not logged, not counted.";
+  const dashes = week.days.filter((day) => day.date < week.today && day.kcal === undefined);
+  if (bars.some((bar) => bar?.look === "dash")) return `A dash: ${dashes.every((day) => day.fasting) ? "fasting" : "not logged"}, not counted.`;
   if (bars.some((bar) => bar?.look === "open")) return "Outlined: today, still open.";
-  if (graphs.some((graph) => graph.kind === "bars" && graph.aim !== null)) return "Dashed: your target. Paler: off target.";
+  if (graphs.some((graph) => graph.kind === "bars" && graph.aim !== null)) return "Dashed: target. Paler: off target.";
   if (graphs.some((graph) => graph.kind === "dots" && graph.dots.includes("left"))) return `Outlined: planned, not done${week.weekIsOver ? "" : " yet"}.`;
   return "";
 }
