@@ -8,6 +8,7 @@
   --line: #3a3f4a;
   --edge: #6e7482;
   --ink: #e6e8ec;
+  --on-ink: #16181d;
   --pale: #7c7c84;
 }
 
@@ -27,49 +28,17 @@ html { font: 100%/1.45 Inter, system-ui, sans-serif; -webkit-text-size-adjust: 1
 h1 { font-size: 1rem; font-weight: 600; }
 .head { padding-bottom: .75rem; }
 /* One line at any size: the end of it goes to a second line, out of sight, when there's no room for all. */
-.head > *, .fit { height: 1.45em; overflow: hidden; }
+.fit { height: 1.45em; overflow: hidden; }
 .more { white-space: nowrap; }
 
-table { width: 100%; border-collapse: collapse; }
-th, td { padding: 0 0 0 .5rem; text-align: right; font-weight: inherit; white-space: nowrap; }
-th:first-child { width: 100%; max-width: 0; padding-left: 0; text-align: left; }
-tbody th > span:not(.unseen) { display: block; overflow: hidden; text-overflow: ellipsis; line-height: 1.25; }
-thead th { padding-bottom: .25rem; }
-tbody tr, .row { height: 2.75rem; border-top: 1px solid var(--line); }
-.label { font-weight: 500; }
-.now { font-weight: 600; }
-td.before { color: var(--text-2); }
-
-/* A day is as wide as its letter needs, at any text size. */
-.graph svg { display: block; width: 5.25rem; height: auto; margin-left: auto; }
-.days { display: grid; grid-template-columns: repeat(7, .75rem); justify-content: end; }
-.days i { font-style: normal; text-align: center; }
-.line { fill: none; stroke: var(--ink); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-.on { fill: var(--ink); }
-.off { fill: var(--pale); }
-.open { fill: none; stroke: var(--ink); stroke-width: 1.5; }
-.dash { stroke: var(--pale); stroke-width: 2; }
-.aim { stroke: var(--text-3); stroke-dasharray: 2 3; }
-
 .note { border-top: 1px solid var(--line); padding-block: .75rem; color: var(--text-2); }
-/* As high as its button or two lines of the key. */
-footer { display: flex; align-items: center; gap: .5rem; min-height: calc(max(44px, 2.2rem) + .75rem + 1px); border-top: 1px solid var(--line); padding-top: .75rem; }
-.key { flex: 1 1 0; max-height: 2.9em; overflow: hidden; }
-button { display: inline-flex; align-items: center; justify-content: center; gap: .375rem; min-height: 44px; margin-left: auto; padding: .25rem .875rem; border: 1px solid var(--edge); border-radius: 10px; background: none; color: var(--text); font: inherit; font-weight: 500; }
-button svg { width: 1.15em; height: 1.15em; }
-button:active { background: var(--line); }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: .375rem; min-height: 44px; padding: .25rem .875rem; border: 1px solid var(--edge); border-radius: 10px; background: none; color: var(--text); font: inherit; font-weight: 500; }
+.btn svg { width: 1.15em; height: 1.15em; }
+.btn:active { background: var(--line); }
 button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 
-/* As high as the table's head, with its half of the line below it. */
-.heads { height: calc(1.45em + .25rem + .5px); }
-.row { display: flex; align-items: center; justify-content: space-between; }
 .bone { display: inline-block; height: .7em; border-radius: 4px; background: var(--edge); opacity: .6; animation: breathe 1.1s infinite alternate; }
 .bone.still { animation: none; opacity: .35; }
-.bone.button { width: 10rem; height: auto; min-height: 44px; margin-left: auto; padding-block: calc(.25rem + 1px); border-radius: 10px; }
+.bone.btn { height: auto; min-height: 44px; padding-block: calc(.25rem + 1px); border-radius: 10px; }
 @keyframes breathe { to { opacity: .3; } }
 @media (prefers-reduced-motion: reduce) { .bone { animation: none; } }
-
-/* A small phone or a bigger text size drops the week before and the key, then the graphs. The numbers stay. */
-@container (max-width: 18rem) { .before, .key { display: none; } .beside { visibility: hidden; } }
-@container (max-width: 15.5rem) { .graph { display: none; } button, .bone.button { width: 100%; } }
-@container (max-width: 9.75rem) { button svg { display: none; } }

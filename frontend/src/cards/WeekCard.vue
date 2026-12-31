@@ -2,6 +2,7 @@
 import { computed } from "vue";
 import { BESIDE, weekCardView, type Bar, type Graph, type ShownWeek } from "../lib/aiWeekCard";
 import { useCard } from "./host";
+import OpenIcon from "./OpenIcon.vue";
 
 const { state, open, retry } = useCard("show_week", (answer) => (answer ? weekCardView(answer as ShownWeek) : null));
 const week = computed(() => (state.now.is === "ready" ? state.now.answer : null));
@@ -71,8 +72,8 @@ const line = (points: Extract<Graph, { kind: "line" }>["points"]) =>
       <p v-if="week.off" class="note">{{ week.off }}</p>
       <footer>
         <p class="small quiet key">{{ week.key }}</p>
-        <button v-if="week.openAt && state.canOpen" type="button" @click="open(week.openAt)">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" /></svg>
+        <button v-if="week.openAt && state.canOpen" type="button" class="btn" @click="open(week.openAt)">
+          <OpenIcon />
           <span class="fit">Open<wbr><span class="more"> in Gym Bro</span></span>
         </button>
       </footer>
@@ -80,14 +81,54 @@ const line = (points: Extract<Graph, { kind: "line" }>["points"]) =>
     <template v-else>
       <div role="status" class="head">
         <h1><template v-if="failed">Couldn't load<wbr><span class="more"> your week</span></template><i v-else class="bone" style="width: 40%" /></h1>
-        <p class="small quiet"><template v-if="failed">{{ state.canRetry ? "Nothing is lost." : "Ask for it again." }}</template><i v-else class="bone" style="width: 60%" /></p>
+        <p class="small quiet"><template v-if="failed">{{ state.canCall ? "Nothing is lost." : "Ask for it again." }}</template><i v-else class="bone" style="width: 60%" /></p>
       </div>
       <div class="small heads" aria-hidden="true" />
       <div v-for="n in 4" :key="n" class="row" aria-hidden="true"><i class="bone" :class="{ still: failed }" style="width: 30%" /><i class="bone" :class="{ still: failed }" style="width: 40%" /></div>
       <footer>
-        <button v-if="failed && state.canRetry" type="button" @click="retry">Try again</button>
-        <i v-else-if="!failed" class="bone button">&nbsp;</i>
+        <button v-if="failed && state.canCall" type="button" class="btn" @click="retry">Try again</button>
+        <i v-else-if="!failed" class="bone btn">&nbsp;</i>
       </footer>
     </template>
   </section>
 </template>
+
+<style>
+.head > * { height: 1.45em; overflow: hidden; }
+
+table { width: 100%; border-collapse: collapse; }
+th, td { padding: 0 0 0 .5rem; text-align: right; font-weight: inherit; white-space: nowrap; }
+th:first-child { width: 100%; max-width: 0; padding-left: 0; text-align: left; }
+tbody th > span:not(.unseen) { display: block; overflow: hidden; text-overflow: ellipsis; line-height: 1.25; }
+thead th { padding-bottom: .25rem; }
+tbody tr, .row { height: 2.75rem; border-top: 1px solid var(--line); }
+.label { font-weight: 500; }
+.now { font-weight: 600; }
+td.before { color: var(--text-2); }
+
+/* A day is as wide as its letter needs, at any text size. */
+.graph svg { display: block; width: 5.25rem; height: auto; margin-left: auto; }
+.days { display: grid; grid-template-columns: repeat(7, .75rem); justify-content: end; }
+.days i { font-style: normal; text-align: center; }
+.line { fill: none; stroke: var(--ink); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.on { fill: var(--ink); }
+.off { fill: var(--pale); }
+.open { fill: none; stroke: var(--ink); stroke-width: 1.5; }
+.dash { stroke: var(--pale); stroke-width: 2; }
+.aim { stroke: var(--text-3); stroke-dasharray: 2 3; }
+
+/* As high as the table's head, with its half of the line below it. */
+.heads { height: calc(1.45em + .25rem + .5px); }
+.row { display: flex; align-items: center; justify-content: space-between; }
+
+/* As high as its button or two lines of the key. */
+footer { display: flex; align-items: center; gap: .5rem; min-height: calc(max(44px, 2.2rem) + .75rem + 1px); border-top: 1px solid var(--line); padding-top: .75rem; }
+.key { flex: 1 1 0; max-height: 2.9em; overflow: hidden; }
+footer .btn { margin-left: auto; }
+footer .bone { width: 10rem; }
+
+/* A small phone or a bigger text size drops the week before and the key, then the graphs. The numbers stay. */
+@container (max-width: 18rem) { .before, .key { display: none; } .beside { visibility: hidden; } }
+@container (max-width: 15.5rem) { .graph { display: none; } footer .btn { width: 100%; } }
+@container (max-width: 9.75rem) { .btn svg { display: none; } }
+</style>
