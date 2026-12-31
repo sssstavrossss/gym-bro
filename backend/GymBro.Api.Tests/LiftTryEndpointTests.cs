@@ -404,6 +404,68 @@ public sealed class LiftTryEndpointTests(ApiFactory factory)
         Assert.Equal(JsonValueKind.Null, await Starts());
     }
 
+    // Lighter legs, the first workout back and back in after a sore joint are lighter on days the calendar doesn't know.
+    [Fact]
+    public async Task A_trys_weight_waits_for_a_workout_that_wasnt_lighter_for_the_lift()
+    {
+        var (client, _, _) = await Someone("try-start-said");
+        async Task<JsonValueKind> Starts() =>
+            (await client.GetFromJsonAsync<JsonElement>($"/api/workouts/previous?exercise={Bench}")).GetProperty("exercises").GetProperty(Bench).GetProperty("start").ValueKind;
+        async Task<JsonElement> Save(Guid id, int day, string[]? lighter, HttpStatusCode code = HttpStatusCode.Created) =>
+            await Json(await client.PutAsJsonAsync($"/api/workouts/{id}", new
+            {
+                date = Today.AddDays(day),
+                timeZone = "UTC",
+                lighter,
+                sets = new[] { Bench, Row }.Select((lift, block) => new { exerciseId = lift, block, type = "working", kg = 60m, reps = 8, rir = 3, doneAt = Start }),
+            }), code);
+
+        factory.Clock.UtcNow = Start.AddHours(1);
+        await Answer(client, "easier");
+        factory.Clock.UtcNow = Start.AddDays(1);
+        var first = Guid.NewGuid();
+        // One that isn't in the workout is left out.
+        var saved = await Save(first, 1, [Bench, "barbell-squat"]);
+        Assert.Equal([Bench], saved.GetProperty("lighter").EnumerateArray().Select(item => item.GetString()));
+        Assert.Equal(JsonValueKind.Object, await Starts());
+
+        // An edit that doesn't say keeps it.
+        await Save(first, 1, null, HttpStatusCode.OK);
+        Assert.Equal(JsonValueKind.Object, await Starts());
+
+        // Another lift was the lighter one.
+        factory.Clock.UtcNow = Start.AddDays(2);
+        await Save(Guid.NewGuid(), 2, [Row]);
+        Assert.Equal(JsonValueKind.Null, await Starts());
+    }
+
+    [Fact]
+    public async Task A_workout_at_its_usual_weights_uses_up_a_trys_weight_on_a_lighter_day_too()
+    {
+        var (client, _, _) = await Someone("try-start-free");
+        async Task<JsonValueKind> Starts() =>
+            (await client.GetFromJsonAsync<JsonElement>($"/api/workouts/previous?exercise={Bench}")).GetProperty("exercises").GetProperty(Bench).GetProperty("start").ValueKind;
+        object Workout(string[]? lighter) => new
+        {
+            date = Today.AddDays(1),
+            timeZone = "UTC",
+            lighter,
+            sets = new[] { new { exerciseId = Bench, block = 0, type = "working", kg = 62.5m, reps = 8, rir = 3, doneAt = Start } },
+        };
+
+        factory.Clock.UtcNow = Start.AddHours(1);
+        await Answer(client, "easier");
+        await Json(await client.PostAsJsonAsync("/api/life", new { kind = "sick", from = Today, to = Today.AddDays(2), mode = "lighter" }));
+        factory.Clock.UtcNow = Start.AddDays(1);
+        var id = Guid.NewGuid();
+        // An app that doesn't say which: the day was a lighter one.
+        await Json(await client.PutAsJsonAsync($"/api/workouts/{id}", Workout(null)), HttpStatusCode.Created);
+        Assert.Equal(JsonValueKind.Object, await Starts());
+        // A free workout isn't made lighter, so it showed the try's weight.
+        await Json(await client.PutAsJsonAsync($"/api/workouts/{id}", Workout([])));
+        Assert.Equal(JsonValueKind.Null, await Starts());
+    }
+
     [Fact]
     public async Task Effort_is_held_against_the_week_the_last_day_was_in()
     {

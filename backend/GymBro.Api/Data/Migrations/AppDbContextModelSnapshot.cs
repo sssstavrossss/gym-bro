@@ -3270,6 +3270,10 @@ namespace GymBro.Api.Data.Migrations
                         .HasColumnType("character varying(16)")
                         .HasColumnName("kind");
 
+                    b.PrimitiveCollection<string[]>("LighterLifts")
+                        .HasColumnType("text[]")
+                        .HasColumnName("lighter_lifts");
+
                     b.Property<DateOnly>("LocalDate")
                         .HasColumnType("date")
                         .HasColumnName("local_date");

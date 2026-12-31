@@ -741,6 +741,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
         session.Property(w => w.PlanWorkoutId).HasColumnName("plan_workout_id");
         session.Property(w => w.SequencePosition).HasColumnName("sequence_position");
         session.Property(w => w.PlanTurnId).HasColumnName("plan_turn_id");
+        session.Property(w => w.LighterLifts).HasColumnName("lighter_lifts").HasColumnType("text[]");
         session.Property(w => w.PlanId).HasColumnName("plan_id");
         session.Property(w => w.PlanVersion).HasColumnName("plan_version");
         session.Property(w => w.PlanBlock).HasColumnName("plan_block");
