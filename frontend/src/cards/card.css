@@ -25,7 +25,7 @@ html { font: 100%/1.45 Inter, system-ui, sans-serif; -webkit-text-size-adjust: 1
 .quiet { color: var(--text-3); }
 .unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 h1 { font-size: 1rem; font-weight: 600; }
-header { padding-bottom: .75rem; }
+.head { padding-bottom: .75rem; }
 
 table { width: 100%; border-collapse: collapse; }
 th, td { padding: 0 0 0 .5rem; text-align: right; font-weight: inherit; white-space: nowrap; }
@@ -65,7 +65,8 @@ button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 @keyframes breathe { to { opacity: .3; } }
 @media (prefers-reduced-motion: reduce) { .bone { animation: none; } }
 
-/* A small phone or a bigger text size drops the week before, then the key, then the graphs. The numbers stay. */
+/* A small phone or a bigger text size drops the week before, then the key, then the graphs and the end of the head's
+   two lines. The numbers stay. */
 @container (max-width: 18rem) { .before { display: none; } .beside { visibility: hidden; } }
 @container (max-width: 16rem) { .key { display: none; } }
-@container (max-width: 14rem) { .graph { display: none; } button, .bone.button { width: 100%; } }
+@container (max-width: 14rem) { .graph, .more { display: none; } button, .bone.button { width: 100%; } }

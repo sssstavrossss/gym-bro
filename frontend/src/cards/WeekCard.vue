@@ -26,11 +26,11 @@ const line = (points: Extract<Graph, { kind: "line" }>["points"]) =>
 </script>
 
 <template>
-  <section class="card" :aria-label="week ? `Gym Bro, ${week.title}` : 'Gym Bro, your week'" :aria-busy="state.now.is === 'loading'">
+  <section class="card" :aria-label="week ? `Gym Bro, ${week.title.join('')}` : 'Gym Bro, your week'" :aria-busy="state.now.is === 'loading'">
     <template v-if="week">
-      <header>
-        <h1>{{ week.title }}</h1>
-        <p class="small quiet" :class="{ beside: week.sub === BESIDE }">{{ week.sub }}</p>
+      <header class="head">
+        <h1>{{ week.title[0] }}<span class="more">{{ week.title[1] }}</span></h1>
+        <p class="small quiet" :class="{ beside: week.sub[0] === BESIDE }">{{ week.sub[0] }}<span class="more">{{ week.sub[1] }}</span></p>
       </header>
       <table>
         <thead>
@@ -78,10 +78,10 @@ const line = (points: Extract<Graph, { kind: "line" }>["points"]) =>
       </footer>
     </template>
     <template v-else>
-      <header>
-        <h1>{{ failed ? "Your week" : "" }}<i v-if="!failed" class="bone" style="width: 40%" /></h1>
-        <p class="small quiet" role="status">{{ failed ? `Gym Bro couldn't show this week. ${state.canRetry ? "Nothing is lost." : "Ask for it again."}` : "" }}<i v-if="!failed" class="bone" style="width: 60%" /></p>
-      </header>
+      <div role="status" class="head">
+        <h1><template v-if="failed">Couldn't load<span class="more"> your week</span></template><i v-else class="bone" style="width: 40%" /></h1>
+        <p class="small quiet"><template v-if="failed">{{ state.canRetry ? "Nothing is lost." : "Ask for it again." }}</template><i v-else class="bone" style="width: 60%" /></p>
+      </div>
       <div class="small heads" aria-hidden="true" />
       <div v-for="n in 4" :key="n" class="row" aria-hidden="true"><i class="bone" :class="{ still: failed }" style="width: 30%" /><i class="bone" :class="{ still: failed }" style="width: 40%" /></div>
       <footer>
