@@ -21,7 +21,12 @@ public sealed record AiFoodItem(string Time, string Name, decimal Amount, string
 /// <summary>What was eaten and the targets it was eaten under, for a connected AI (README → Connected AIs).</summary>
 public static class AiFood
 {
-    public static async Task<AiFoodAnswer> ReadAsync(AppDbContext db, AiPerson person, AiDays days, bool withFoods, CancellationToken cancellationToken)
+    public static async Task<AiFoodAnswer> ReadAsync(AppDbContext db, AiPerson person, AiDays days, bool withFoods, CancellationToken cancellationToken) =>
+        (await ReadWithTargetsAsync(db, person, days, withFoods, cancellationToken)).Answer;
+
+    /// <summary>The answer, and the target of any day, logged or not. A day after the last one asked about has that one's.</summary>
+    public static async Task<(AiFoodAnswer Answer, Func<DateOnly, AiTarget?> TargetOn)> ReadWithTargetsAsync(
+        AppDbContext db, AiPerson person, AiDays days, bool withFoods, CancellationToken cancellationToken)
     {
         var entries = db.LogEntries.AsNoTracking()
             .Where(row => row.UserId == person.UserId && row.DeletedAt == null && row.LocalDate >= days.From && row.LocalDate <= days.To);
@@ -69,7 +74,7 @@ public static class AiFood
                 fasting.Contains(date) ? true : null,
                 foods?.GetValueOrDefault(date)))
             .ToList();
-        return person.Sign(new AiFoodAnswer(days.From, days.To, eaten.Count, Averages(eaten, targets, person.Today), shown));
+        return (person.Sign(new AiFoodAnswer(days.From, days.To, eaten.Count, Averages(eaten, targets, person.Today), shown)), date => TargetOn(targets, date));
     }
 
     private static AiFoodAverages? Averages(

@@ -394,7 +394,7 @@ public sealed class ConnectedAiTests(ApiFactory factory)
         var user = TestData.NewUser("ai-show");
         using var person = await SignInAs(user);
         await Save([
-            Target(user, 1),
+            Target(user, 1), Target(user, 24, 1800),
             Weight(user, 14, 82), Weight(user, 17, 81.8m), Weight(user, 21, 81.6m), Weight(user, 24, 81.2m), Weight(user, 27, 81.1m),
             Food(user, 15, 2100), Food(user, 21, 1900), Food(user, 22, 2600), Food(user, 24, 2000),
         ]);
@@ -417,7 +417,8 @@ public sealed class ConnectedAiTests(ApiFactory factory)
         var days = shown.GetProperty("days").EnumerateArray().ToList();
         Assert.Equal(Enumerable.Range(21, 7).Select(Dec), days.Select(day => day.GetProperty("date").Deserialize<DateOnly>()));
         Assert.Equal([1900, 2600, null, 2000, null, null, null], days.Select(day => Number(day, "kcal")));
-        Assert.Equal([2000, 2000, null, 2000, null, null, null], days.Select(day => Number(day, "kcalTarget")));
+        // A day has its target also with nothing logged.
+        Assert.Equal([2000, 2000, 2000, 1800, 1800, 1800, 1800], days.Select(day => Number(day, "kcalTarget")));
         Assert.Equal((100, 150), (Number(days[0], "proteinG"), Number(days[0], "proteinTargetG")));
         Assert.Equal([null, 1, null, null, null, null, null], days.Select(day => Number(day, "workoutsDone")));
         Assert.All(days, day => Assert.False(day.TryGetProperty("workoutsLeft", out _)));
@@ -448,6 +449,56 @@ public sealed class ConnectedAiTests(ApiFactory factory)
         var last = (await Ask(ai, "show_week", ("weekOf", "2026-12-27"))).GetProperty("days")[6];
         Assert.True(last.GetProperty("fasting").GetBoolean());
         Assert.False(last.TryGetProperty("kcal", out _));
+    }
+
+    [Fact]
+    public async Task A_week_nobody_has_logged_in_yet_already_has_its_target()
+    {
+        var user = TestData.NewUser("ai-show-monday");
+        using var person = await SignInAs(user);
+        await Save([Target(user, 1)]);
+        factory.Clock.UtcNow = Now.AddDays(-1);
+        await using var ai = await Open((await Connect(person)).Key);
+
+        var shown = await Ask(ai, "show_week");
+        Assert.False(shown.GetProperty("food").TryGetProperty("averages", out _));
+        Assert.All(shown.GetProperty("days").EnumerateArray(), day => Assert.Equal((2000, 150), (Number(day, "kcalTarget"), Number(day, "proteinTargetG"))));
+    }
+
+    [Fact]
+    public async Task A_planned_day_is_only_done_with_that_plans_workout()
+    {
+        using var person = await SignIn("ai-show-two");
+        factory.Clock.UtcNow = Now.AddDays(-1);
+        var gym = await MakePlan(person);
+        var runs = await person.PutAsJsonAsync("/api/plan", new
+        {
+            kind = "cardio", name = "Running", weekdays = new[] { 1, 5 }, log = "sets", workouts = new[] { new { name = "Easy run", minutes = 40 }, new { name = "Long run", minutes = 60 } }, add = true, timeZone = "UTC",
+        });
+        Assert.True(runs.IsSuccessStatusCode, await runs.Content.ReadAsStringAsync());
+        factory.Clock.UtcNow = Now;
+        await using var ai = await Open((await Connect(person)).Key);
+        Assert.Equal([1, 2, null, 1, 1, 1, null], Left(await Ask(ai, "show_week")));
+
+        // Monday's gym workout was skipped and something else was done; Tuesday's was done, and the run wasn't.
+        await DoFrom(gym, person, 0, 28, "skipped");
+        await Train(person, 28, 100);
+        await DoFrom(gym, person, 1, 29);
+        Assert.Equal([1, 1, null, 1, 1, 1, null], Left(await Ask(ai, "show_week")));
+    }
+
+    [Fact]
+    public async Task A_workout_done_late_takes_the_place_of_the_first_day_missed()
+    {
+        using var person = await SignIn("ai-show-late");
+        factory.Clock.UtcNow = Now.AddDays(-8);
+        var plan = await MakePlan(person);
+        factory.Clock.UtcNow = Now.AddDays(-6);
+        await DoFrom(plan, person, 0, 23);
+
+        factory.Clock.UtcNow = Now;
+        await using var ai = await Open((await Connect(person)).Key);
+        Assert.Equal([null, 1, null, 1, 1, null, null], Left(await Ask(ai, "show_week", ("weekOf", "2026-12-21"))));
     }
 
     [Fact]
@@ -1107,13 +1158,13 @@ public sealed class ConnectedAiTests(ApiFactory factory)
         DeletedAt = deleted,
     };
 
-    private static TargetHistory Target(string user, int day) => new()
+    private static TargetHistory Target(string user, int day, int kcal = 2000) => new()
     {
         UserId = user,
         EffectiveDate = Dec(day),
         Bmr = 1700,
         Tdee = 2550,
-        Kcal = 2000,
+        Kcal = kcal,
         ProteinGrams = 150,
         FormulaTdee = 2550,
         BurnSdKcal = 350,
@@ -1144,12 +1195,12 @@ public sealed class ConnectedAiTests(ApiFactory factory)
     }
 
     /// <summary>A plan's workout, the one at <paramref name="place"/> in its sequence.</summary>
-    private static async Task DoFrom(JsonElement plan, HttpClient client, int place, int day)
+    private static async Task DoFrom(JsonElement plan, HttpClient client, int place, int day, string status = "done")
     {
         var workouts = plan.GetProperty("workouts");
         var saved = await client.PutAsJsonAsync($"/api/workouts/{Guid.NewGuid()}", new
         {
-            date = Dec(day), timeZone = "UTC", status = "done", planWorkoutId = workouts[place % workouts.GetArrayLength()].GetProperty("id").GetGuid(), sequencePosition = place,
+            date = Dec(day), timeZone = "UTC", status, planWorkoutId = workouts[place % workouts.GetArrayLength()].GetProperty("id").GetGuid(), sequencePosition = place,
         });
         Assert.True(saved.IsSuccessStatusCode, await saved.Content.ReadAsStringAsync());
     }
