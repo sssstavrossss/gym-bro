@@ -30,7 +30,12 @@ public sealed record AiBurn(int Kcal, int PlusMinusKcal, bool Measured, DateOnly
 /// <summary>Weigh-ins, the trend through them, the goal and the burn, for a connected AI (README → Connected AIs).</summary>
 public static class AiWeight
 {
-    public static async Task<AiWeightAnswer> ReadAsync(AppDbContext db, AiPerson person, AiDays days, CancellationToken cancellationToken)
+    public static async Task<AiWeightAnswer> ReadAsync(AppDbContext db, AiPerson person, AiDays days, CancellationToken cancellationToken) =>
+        (await ReadWithLineAsync(db, person, days, cancellationToken)).Answer;
+
+    /// <summary>The answer, and the trend on each of its days. A day the trend can't tell is left out.</summary>
+    public static async Task<(AiWeightAnswer Answer, IReadOnlyDictionary<DateOnly, AiTrend> Line)> ReadWithLineAsync(
+        AppDbContext db, AiPerson person, AiDays days, CancellationToken cancellationToken)
     {
         // As it stood on the last day asked about: weigh-ins after it would move the line they ask about.
         var weighIns = (await db.WeighIns.AsNoTracking()
@@ -46,7 +51,7 @@ public static class AiWeight
             .ToDictionary(day => day.Date, day => new AiTrend(day.Date, day.TrendKg, day.BandKg));
         var ends = line.Values.OrderBy(day => day.Date).ToList();
         var profile = await db.Profiles.AsNoTracking().FirstOrDefaultAsync(row => row.UserId == person.UserId, cancellationToken);
-        return person.Sign(new AiWeightAnswer(
+        var answer = person.Sign(new AiWeightAnswer(
             days.From,
             days.To,
             ends.FirstOrDefault(),
@@ -59,6 +64,7 @@ public static class AiWeight
                 .. weighIns.Where(row => row.LocalDate >= days.From)
                     .Select(row => new AiWeighIn(row.LocalDate, row.Kg, line.GetValueOrDefault(row.LocalDate)?.Kg)),
             ]));
+        return (answer, line);
     }
 
     /// <summary>The burn in force on <paramref name="day"/>, or null before there was one.</summary>
