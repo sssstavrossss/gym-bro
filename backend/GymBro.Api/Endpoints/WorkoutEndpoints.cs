@@ -557,18 +557,18 @@ public static class WorkoutEndpoints
         }
 
         /// <summary>
-        /// Whether "Use my usual weights" was pressed for this break: during it, or while easing back in from it. Only for the
-        /// latest break, as the usual weights of a newer one are those from before that.
+        /// Whether "Use my usual weights" was pressed for this break: on a day the lift eased back in from it, so once it was
+        /// long enough. Only for the latest break, as the usual weights of a newer one are those from before that.
         /// </summary>
         private bool Off(MuscleBreak gap, IReadOnlyCollection<DateOnly> trained)
         {
-            if (offOn is not { } pressed || pressed <= gap.LastBefore)
+            if (offOn is not { } pressed)
             {
                 return false;
             }
 
             var settings = TrainingNumbers.Current.EaseBack;
-            var then = EaseBack.Gap(trained, pressed > gap.Back ? pressed : gap.Back, settings);
+            var then = EaseBack.Gap(trained, pressed, settings);
             var latest = EaseBack.Gap(trained, today, settings with { RampSessions = int.MaxValue });
             return then?.LastBefore == gap.LastBefore && latest?.LastBefore == gap.LastBefore;
         }
