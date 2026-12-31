@@ -545,7 +545,8 @@ public static class WorkoutEndpoints
 
         /// <summary>
         /// The last day trained before the latest break the lift was easing back in from on any of <paramref name="days"/>,
-        /// leaving out the one after <paramref name="current"/> and any "Use my usual weights" ended.
+        /// leaving out the one after <paramref name="current"/>, which it's easing back in from now, and one that "Use my
+        /// usual weights" ended.
         /// </summary>
         public async Task<DateOnly?> EasedFromAsync(string exerciseId, IEnumerable<DateOnly> days, DateOnly? current, CancellationToken cancellationToken)
         {
@@ -555,10 +556,22 @@ public static class WorkoutEndpoints
                 .Max(gap => gap?.LastBefore);
         }
 
-        /// <summary>Whether "Use my usual weights" was pressed for this break: during it, or while easing back in from it.</summary>
-        private bool Off(MuscleBreak gap, IEnumerable<DateOnly> trained) =>
-            offOn is { } pressed && pressed > gap.LastBefore
-            && EaseBack.Gap(trained, pressed > gap.Back ? pressed : gap.Back, TrainingNumbers.Current.EaseBack)?.LastBefore == gap.LastBefore;
+        /// <summary>
+        /// Whether "Use my usual weights" was pressed for this break: during it, or while easing back in from it. Only for the
+        /// latest break, as the usual weights of a newer one are those from before that.
+        /// </summary>
+        private bool Off(MuscleBreak gap, IReadOnlyCollection<DateOnly> trained)
+        {
+            if (offOn is not { } pressed || pressed <= gap.LastBefore)
+            {
+                return false;
+            }
+
+            var settings = TrainingNumbers.Current.EaseBack;
+            var then = EaseBack.Gap(trained, pressed > gap.Back ? pressed : gap.Back, settings);
+            var latest = EaseBack.Gap(trained, today, settings with { RampSessions = int.MaxValue });
+            return then?.LastBefore == gap.LastBefore && latest?.LastBefore == gap.LastBefore;
+        }
 
         /// <summary>The days the lift's muscles were trained.</summary>
         private async Task<List<DateOnly>> TrainedAsync(string exerciseId, CancellationToken cancellationToken)
