@@ -153,10 +153,18 @@ export interface OtherLine {
 
 export interface Box { left: number; top: number; width: number; height: number }
 
+/** A line's height in the plot at an x, null where it isn't drawn. */
+type LineAt = (x: number) => number | null;
+
+export const overlap = (a: Box, b: Box): boolean =>
+  a.left < b.left + b.width && b.left < a.left + a.width && a.top < b.top + b.height && b.top < a.top + a.height;
+
 const ALONG = 9;
+const across = (box: Box) => Array.from({ length: ALONG }, (_, i) => box.left + (box.width * i) / (ALONG - 1));
+
 /** Of the places a label could go, the first with the least of the plot's lines under it. */
-export function clearest(spots: readonly Box[], lines: readonly ((x: number) => number | null)[]): Box | null {
-  const under = (box: Box) => Array.from({ length: ALONG }, (_, i) => box.left + (box.width * i) / (ALONG - 1))
+export function clearest(spots: readonly Box[], lines: readonly LineAt[]): Box | null {
+  const under = (box: Box) => across(box)
     .flatMap((x) => lines.map((line) => line(x)))
     .filter((y) => y != null && y > box.top - 2 && y < box.top + box.height + 2).length;
   return spots.map((box) => ({ box, count: under(box) })).reduce<{ box: Box; count: number } | null>((best, spot) => (best && best.count <= spot.count ? best : spot), null)?.box ?? null;
@@ -169,4 +177,19 @@ export function bridgesPath(runs: readonly (readonly { x: number; y: number }[])
     const b = run[0];
     return `M${a.x.toFixed(1)} ${a.y.toFixed(1)}L${b.x.toFixed(1)} ${b.y.toFixed(1)}`;
   }).join("");
+}
+
+/** Farther than this over its dot, in px, a pill no longer reads as that dot's. */
+const PILL_REACH = 40;
+/**
+ * Where the last value's pill goes: left of its dot and above it, or where that covers less of `lines` (its own first):
+ * under the dot, if it ends by `floor`, or over the highest point its own line has there, while that's near the dot.
+ */
+export function pillPlace(dot: { x: number; y: number }, size: { width: number; height: number }, floor: number, lines: readonly LineAt[]): Box {
+  const above = { left: Math.max(0, dot.x - size.width - 6), top: Math.max(0, dot.y - size.height - 8), ...size };
+  const below = { ...above, top: dot.y + 8 };
+  const highest = Math.min(dot.y, ...across(above).flatMap((x) => lines[0]?.(x) ?? []));
+  const over = { ...above, top: Math.max(0, highest - size.height - 5) };
+  const spots = [above, ...(below.top + size.height <= floor ? [below] : []), ...(dot.y - over.top - size.height <= PILL_REACH ? [over] : [])];
+  return clearest(spots, lines) ?? above;
 }

@@ -56,6 +56,8 @@ describe("the axis of a change from 0", () => {
       expect(height(0, low)).toBeCloseTo(1 - share, 5);
       expect(Math.min(...labels(low))).toBe(0);
     }
+    // A fall whose scale has one round ten inside it still says where 0 is.
+    expect(labels(changeBounds([0, 7, -6], 10, { at: -6, share }))).toEqual([5, 0, -5]);
     // A stretch high up has the room already.
     expect(changeBounds([0, 16], 10, { at: 15, share })).toEqual(changeBounds([0, 16], 10));
   });

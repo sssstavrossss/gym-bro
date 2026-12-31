@@ -160,9 +160,10 @@ test("a lift flat for two months is said so on Home, its page, Progress and Up n
   // The chest picked: its stretch under the line, its own line and lift, and a number rather than "Steady".
   await strength.locator('[data-muscle="chest"]').first().click();
   await expect(strength.locator("[data-series-mark]")).toHaveText(/^flat \d+ weeks$/);
-  // Its words end above the dates.
-  const words = (await strength.locator("[data-series-mark] text").boundingBox())!;
-  expect(words.y + words.height).toBeLessThanOrEqual((await strength.locator("svg.fig").boundingBox())!.y + 140);
+  // The chart made room for them under the line, which is on its floor.
+  const dot = (await strength.locator('svg.fig circle[r="4"]').boundingBox())!;
+  const bracket = (await strength.locator("[data-series-mark] path").boundingBox())!;
+  expect(bracket.y + bracket.height).toBeGreaterThan(dot.y + dot.height);
   await expect(strength.locator("[data-strength-best]")).toHaveText(/^Flat for about \d+ weeks$/);
   await expect(strength.locator("[data-strength-summary] [data-num]")).toHaveText(/^([+−]\d+|0)%$/);
   await expect(strength.locator(`[data-lift-row="${BENCH}"]`)).toContainText(/est\. max · flat \d+ weeks/);

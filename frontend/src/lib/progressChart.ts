@@ -49,13 +49,17 @@ export function evenAxisLabels(low: number, high: number, flat = false): number[
   if (flat || Math.abs(high - low) < 1e-9) return [high, (low + high) / 2, low];
   const rough = (high - low) / 3;
   const magnitude = 10 ** Math.floor(Math.log10(rough));
-  const step = [1, 2, 2.5, 5, 10].map((multiple) => multiple * magnitude).find((candidate) => candidate >= rough - 1e-9) ?? rough;
-  const start = Math.ceil((low - 1e-9) / step) * step;
-  const marks: number[] = [];
-  for (let mark = start; mark <= high + 1e-9 && marks.length < 4; mark += step) {
-    marks.push(Math.round(mark * 10) / 10);
-  }
-  return marks.length > 1 ? marks.reverse() : [high, low];
+  const steps = [1, 2, 2.5, 5, 10].map((multiple) => multiple * magnitude);
+  const size = steps.findIndex((candidate) => candidate >= rough - 1e-9);
+  const marksBy = (step: number) => {
+    const start = Math.ceil((low - 1e-9) / step) * step;
+    const marks: number[] = [];
+    for (let mark = start; mark <= high + 1e-9 && marks.length < 4; mark += step) marks.push(Math.round(mark * 10) / 10);
+    return marks.reverse();
+  };
+  const marks = marksBy(steps[size]);
+  // A scale with only one of them inside (0 on one from -9 to 7) takes the next smaller step, which always has 2 or 3.
+  return marks.length > 1 ? marks : marksBy(steps[size - 1]);
 }
 
 /** At most four labels. A narrow kilogram scale keeps every half-kilogram tick. */
