@@ -10,7 +10,7 @@ const card = useCard("prepare_swap", (answer) => (answer ? swapCardView(answer a
   <SavingCard :card="card" :words="SWAP" label="Gym Bro change" failed="No swap this time" waiting="Gym Bro is working out the swap.">
     <template #default="{ view, now }">
       <ul>
-        <li v-for="workout in comingUp(view, now)" :key="workout.name" class="turn">
+        <li v-for="(workout, at) in comingUp(view, now)" :key="at" class="turn">
           <p class="small quiet">{{ workout.from }}</p>
           <p v-for="one in workout.swapped" :key="one.name" class="pair"><span class="what"><span class="in-it">{{ one.name }}</span> <span class="small quiet">instead of {{ one.insteadOf }}</span></span><span class="sum">{{ one.what }}</span></p>
         </li>

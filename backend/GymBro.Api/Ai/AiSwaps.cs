@@ -74,7 +74,7 @@ public static class AiSwaps
         var says = new List<string>();
         foreach (var ask in asks)
         {
-            var places = ask.Workout is null ? workouts : [Place(ask.Workout, workouts)];
+            var places = ask.Workout is null ? workouts : Places(ask.Workout, workouts);
             var meant = Meant(ask.From, places);
             if (meant.Count == 0)
             {
@@ -89,14 +89,21 @@ public static class AiSwaps
                 throw new McpException($"\"{ask.From.Trim()}\" and \"{ask.To.Trim()}\" are both {from.Name} in Gym Bro. Ask what they want instead.");
             }
 
-            var had = places.Where(workout => PlanSwaps.Has(workout, from.Id)).ToLookup(workout => PlanSwaps.Has(workout, to.Id));
-            if (had[true].Select(workout => workout.Name).ToList() is { Count: > 0 } both)
+            // A plan they brought in can have heavy sets of one and lighter ones after. Which of them is theirs to pick.
+            var once = places.Where(workout => PlanSwaps.Has(workout, from.Id)).ToLookup(workout => workout.Exercises.Count(item => item.ExerciseId == from.Id) == 1);
+            if (Names(once[false]) is { Count: > 0 } more)
+            {
+                says.Add($"{AiPlanDrafts.And(more)} {(more.Count == 1 ? "has" : "have")} {from.Name} more than once, so they pick which one in Gym Bro.");
+            }
+
+            var had = once[true].ToLookup(workout => PlanSwaps.Has(workout, to.Id));
+            if (Names(had[true]) is { Count: > 0 } both)
             {
                 says.Add(both is [var it] ? $"{it} already has {to.Name}, so it keeps {from.Name}." : $"{AiPlanDrafts.And(both)} already have {to.Name}, so they keep {from.Name}.");
             }
 
             (workouts, var swapped) = PlanSwaps.Swap(workouts, [.. had[false].Select(workout => workout.Id)], from, to, answers, library);
-            if (had[false].Where(workout => !swapped.Contains(workout.Id)).Select(workout => workout.Name).ToList() is { Count: > 0 } kept)
+            if (Names(had[false].Where(workout => !swapped.Contains(workout.Id))) is { Count: > 0 } kept)
             {
                 says.Add($"{AiPlanDrafts.And(kept)} {(kept.Count == 1 ? "keeps" : "keep")} {from.Name}: Gym Bro puts it there for what should grow first.");
             }
@@ -162,12 +169,16 @@ public static class AiSwaps
         _ => "a machine",
     };
 
-    private static PlanWorkout Place(string name, IReadOnlyList<PlanWorkout> workouts) =>
-        Called(name, workouts)
-            ?? throw new McpException($"There's no workout called \"{name.Trim()}\" in it. It has {AiPlanDrafts.And([.. workouts.Select(workout => workout.Name)])}.");
+    private static IReadOnlyList<PlanWorkout> Places(string name, IReadOnlyList<PlanWorkout> workouts) =>
+        Called(name, workouts) is { Count: > 0 } places
+            ? places
+            : throw new McpException($"There's no workout called \"{name.Trim()}\" in it. It has {AiPlanDrafts.And(Names(workouts))}.");
 
-    private static PlanWorkout? Called(string name, IReadOnlyList<PlanWorkout> workouts) =>
-        workouts.FirstOrDefault(workout => string.Equals(workout.Name, name.Trim(), StringComparison.OrdinalIgnoreCase));
+    /// <summary>The workouts with a name. A plan can have two called the same.</summary>
+    internal static IReadOnlyList<PlanWorkout> Called(string name, IReadOnlyList<PlanWorkout> workouts) =>
+        [.. workouts.Where(workout => string.Equals(workout.Name, name.Trim(), StringComparison.OrdinalIgnoreCase))];
+
+    internal static IReadOnlyList<string> Names(IEnumerable<PlanWorkout> workouts) => [.. workouts.Select(workout => workout.Name).Distinct()];
 
     /// <summary>What an exercise can be swapped for, in a draft or in the plan running now. It doesn't have to be in either.</summary>
     public static async Task<AiSwapsAnswer> ReadAsync(
@@ -185,7 +196,7 @@ public static class AiSwaps
         IReadOnlyList<string> easy = [.. (answers?.GoEasy ?? known?.GoEasy ?? []).Union(said)];
         var item = ExerciseCatalog.Current.Find(id)!;
         var options = Swaps.For(item, ExerciseCatalog.Current, equipment is null ? null : EquipmentPresets.KitOf(equipment), easy);
-        IReadOnlyList<string>? In(string of) => plan?.Workouts.Where(workout => PlanSwaps.Has(workout, of)).Select(workout => workout.Name).ToList() is { Count: > 0 } names ? names : null;
+        IReadOnlyList<string>? In(string of) => Names((plan?.Workouts ?? []).Where(workout => PlanSwaps.Has(workout, of))) is { Count: > 0 } names ? names : null;
         IReadOnlyList<AiSwapOption> Of(string why) => [.. options.Where(option => option.Why == why).Select(option => new AiSwapOption(AiWorkouts.ExerciseName(option.Id), In(option.Id)))];
         return person.Sign(new AiSwapsAnswer(
             item.Name,
@@ -215,10 +226,7 @@ public static class AiSwaps
 
     /// <summary>Whether a plan has what a swap takes out, in the workout it names.</summary>
     internal static bool HasIt(InPlan plan, AiSwapAsk ask) =>
-        (ask.Workout is null ? plan.Workouts : Called(ask.Workout, plan.Workouts) is { } place ? [place] : []) is { Count: > 0 } places && Meant(ask.From, places).Count > 0;
-
-    /// <summary>A plan's workout by its name.</summary>
-    internal static PlanWorkout? PlaceIn(InPlan plan, string name) => Called(name, plan.Workouts);
+        Meant(ask.From, ask.Workout is null ? plan.Workouts : Called(ask.Workout, plan.Workouts)).Count > 0;
 
     private static IReadOnlyList<string> Meant(string name, IReadOnlyList<PlanWorkout> workouts) =>
         AiExercises.Meant(name, [.. workouts.SelectMany(workout => workout.Exercises).Select(item => item.ExerciseId).Distinct()]);
