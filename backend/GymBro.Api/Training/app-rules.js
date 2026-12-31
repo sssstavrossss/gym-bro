@@ -326,6 +326,8 @@ var Rules = (function(exports) {
     if (value - whole === 0.5) return `${whole || ""}½`;
     return String(value);
   }
+  const wholeOrHalf = (minutes) => Number.isInteger(minutes * 2);
+  const repeatLength = (minutes) => wholeOrHalf(minutes) ? `${frac(minutes)} min` : `${Math.round(minutes * 60)} s`;
   function isBike(name, life2) {
     return !!life2?.bike || /bike/i.test(name);
   }
@@ -340,14 +342,17 @@ var Rules = (function(exports) {
   }
   function partsWords(parts, reps, bike) {
     const [on, off] = bike ? ["hard", "easy"] : ["run", "walk"];
-    const list = parts.flatMap((part) => [`${on} ${frac(part.run)}`, ...part.walk ? [`${off} ${frac(part.walk)}`] : []]).join(" · ");
-    return reps > 1 ? `${reps} × (${list} min)` : `${list} min`;
+    const inMinutes = parts.every((part) => wholeOrHalf(part.run) && wholeOrHalf(part.walk ?? 0));
+    const length = inMinutes ? frac : repeatLength;
+    const list = parts.flatMap((part) => [`${on} ${length(part.run)}`, ...part.walk ? [`${off} ${length(part.walk)}`] : []]).join(" · ");
+    const words = inMinutes ? `${list} min` : list;
+    return reps > 1 ? `${reps} × (${words})` : words;
   }
   function runWords(target, bike = false) {
     if (target.words) return target.words;
     if (target.parts?.length) return partsWords(target.parts, target.reps ?? 1, bike);
     if (target.reps && target.on != null && target.off != null) {
-      return bike ? `${target.reps} × (${frac(target.on)} min hard, ${frac(target.off)} min easy)` : `${target.reps} × (${frac(target.on)} min run, ${frac(target.off)} min walk)`;
+      return bike ? `${target.reps} × (${repeatLength(target.on)} hard, ${repeatLength(target.off)} easy)` : `${target.reps} × (${repeatLength(target.on)} run, ${repeatLength(target.off)} walk)`;
     }
     if (target.km && !bike) return `${target.km} km${target.race ? " race" : ""}`;
     return `${mainMinutes(target)} min ${bike ? "steady" : "run"}`;
@@ -825,7 +830,6 @@ var Rules = (function(exports) {
       })
     };
   }
-  const repeatLength = (minutes) => Number.isInteger(minutes * 2) ? `${frac(minutes)} min` : `${Math.round(minutes * 60)} s`;
   function taperLine(was, now) {
     if (was.reps && now.reps) {
       const each = now.on != null ? `${now.reps} × ${repeatLength(now.on)}` : `${now.reps} repeats`;

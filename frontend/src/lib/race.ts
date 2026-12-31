@@ -7,7 +7,7 @@ import { addDays, diffDays } from "./dates";
 import type { LifeEntry } from "./life";
 import { blockAt, conditioning, weekdayOf, weekRir, weekSets, WEEKDAYS, workoutsFrom, type BlockShape, type PlannedDay, type PlanExercise, type PlanWorkout, type UpNext } from "./plan";
 import { estimateMinutes } from "./planEdit";
-import { endsWithRace, frac, isRunName, runWords, type RunTarget, type RunWeeks } from "./runWeeks";
+import { endsWithRace, isRunName, repeatLength, runWords, type RunTarget, type RunWeeks } from "./runWeeks";
 import type { Load } from "./sideBySide";
 import { NUMBERS, type TrainingNumbers } from "./trainingNumbers";
 import type { PlanTurns } from "./turns";
@@ -281,9 +281,6 @@ function easyRun(workout: PlanWorkout, was: number, minutes: number): PlanWorkou
     }),
   };
 }
-
-/** A repeat's length in whole and half minutes, else in seconds: "3 min", "1½ min", "20 s". */
-const repeatLength = (minutes: number) => (Number.isInteger(minutes * 2) ? `${frac(minutes)} min` : `${Math.round(minutes * 60)} s`);
 
 /** "45 min, was 60 · taper", "4 × 3 min, was 6 · taper, same pace", "8 km, was 12 · taper". */
 function taperLine(was: RunSize, now: RunSize): string {
