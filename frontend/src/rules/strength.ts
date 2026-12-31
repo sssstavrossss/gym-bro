@@ -7,7 +7,7 @@ import { dayMonth, diffDays } from "../lib/dates";
 import { awaySpans, type LifeEntry } from "../lib/life";
 import { BY_HAND, overLine, overTitle, sentence, tryingDetail, tryingText } from "../lib/liftTries";
 import type { Plan } from "../lib/plan";
-import { changeSince, flagged, readAll, readText, rowText, type Kind } from "../lib/plateau";
+import { changeSince, flagged, readLifts, readText, rowText, type Kind } from "../lib/plateau";
 import { volumeAim } from "../lib/priorities";
 import { NUMBERS } from "../lib/trainingNumbers";
 
@@ -49,7 +49,7 @@ export interface Strength { lifts: LiftStrength[]; sets: WeeklySets }
 
 function liftsOf({ numbers, tries }: StrengthFacts): LiftStrength[] {
   const quiet = new Map(tries.filter((item) => item.state === "quiet").map((item) => [item.exerciseId, item.quietUntil]));
-  const reads = readAll(numbers, NUMBERS, new Set(quiet.keys())).lifts;
+  const reads = readLifts(numbers, NUMBERS, new Set(quiet.keys()));
   const { breakDays } = NUMBERS.card.strength.fit;
   return numbers.lifts.map(({ exerciseId: id, points }) => {
     const read = reads[id];
