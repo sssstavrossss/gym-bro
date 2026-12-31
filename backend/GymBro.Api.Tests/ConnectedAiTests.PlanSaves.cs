@@ -201,13 +201,13 @@ public sealed partial class ConnectedAiTests
             {
                 var answer = await Ask(other, tool, id);
                 Assert.Equal("changed", Date(answer, "state"));
-                Assert.Equal(["This draft isn't kept any more. If you saved it, the plan is in Gym Bro."], Strings(answer, "says"));
+                Assert.Equal(["This draft isn't kept any more. If you saved it, look for the plan in Gym Bro."], Strings(answer, "says"));
             }
         }
 
         var unknown = await Ask(ai, "check_plan", ("draft", "the last one"));
         Assert.Equal("older", Date(unknown, "state"));
-        Assert.Equal(["This draft isn't kept any more. If you saved it, the plan is in Gym Bro."], Strings(unknown, "says"));
+        Assert.Equal(["This draft isn't kept any more. If you saved it, look for the plan in Gym Bro."], Strings(unknown, "says"));
         Assert.Equal("draft", Date(await Ask(ai, "check_plan", id), "state"));
         Assert.Empty((await Ask(ai, "get_plan")).GetProperty("plans").EnumerateArray());
     }
@@ -274,7 +274,7 @@ public sealed partial class ConnectedAiTests
 
         Assert.Equal(HttpStatusCode.OK, (await person.PostAsync("/api/reset/training", null)).StatusCode);
         await Db(async db => Assert.False(await db.AiPlanDrafts.AnyAsync(draft => draft.UserId == user)));
-        Assert.Equal(["This draft isn't kept any more. If you saved it, the plan is in Gym Bro."], Strings(await Ask(ai, "save_plan", saved), "says"));
+        Assert.Equal(["This draft isn't kept any more. If you saved it, look for the plan in Gym Bro."], Strings(await Ask(ai, "save_plan", saved), "says"));
     }
 
     /// <summary>Somebody done with the setup, so Your training can be saved.</summary>

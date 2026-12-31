@@ -168,10 +168,10 @@ export function standing(view: PlanCardView, { now, doing, word }: Now, can: { c
   };
 }
 
-/** What the AI is told about a tap it can't see. */
+/** What the AI is told about a tap it can't see. For a draft that's past, Gym Bro's own words say all that's known. */
 export function tapNote(tapped: Doing, { state, says }: DraftNow): string {
-  const saved = state === "saved" ? "The draft is saved as their plan." : "The draft isn't saved.";
-  return [`The person tapped ${tapped === "save" ? "Save plan" : "Undo"} on the card.`, saved, ...(state === "draft" ? [] : says)].join(" ");
+  const came = { draft: ["The draft isn't saved."], saved: ["The draft is saved as their plan.", ...says], older: says, changed: says }[state];
+  return [`The person tapped ${tapped === "save" ? "Save plan" : "Undo"} on the card.`, ...came].join(" ");
 }
 
 const capital = (words: string) => `${words.charAt(0).toUpperCase()}${words.slice(1)}`;

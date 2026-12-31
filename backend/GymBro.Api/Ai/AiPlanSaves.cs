@@ -136,7 +136,7 @@ public static class AiPlanSaves
         if (row is null)
         {
             // It may have been saved, by a connection the person has replaced since.
-            return (new AiDraftNow(newer ? AiDraftStates.Older : AiDraftStates.Changed, ["This draft isn't kept any more. If you saved it, the plan is in Gym Bro."]), null, null);
+            return (new AiDraftNow(newer ? AiDraftStates.Older : AiDraftStates.Changed, ["This draft isn't kept any more. If you saved it, look for the plan in Gym Bro."]), null, null);
         }
 
         if (newer)
