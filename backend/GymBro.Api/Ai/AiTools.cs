@@ -1,7 +1,10 @@
 using System.ComponentModel;
+using GymBro.Api.Configuration;
 using GymBro.Api.Data;
 using GymBro.Api.Training;
+using Microsoft.Extensions.Options;
 using ModelContextProtocol;
+using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 
 namespace GymBro.Api.Ai;
@@ -11,7 +14,7 @@ namespace GymBro.Api.Ai;
 /// and which days it looked at; <see cref="AiGate"/> does the rest. The descriptions are what the AI chooses by.
 /// </summary>
 [McpServerToolType]
-public sealed class AiTools(AppDbContext db, AiCaller caller, TimeProvider clock)
+public sealed class AiTools(AppDbContext db, AiCaller caller, TimeProvider clock, IOptions<AiSignInOptions> signIn)
 {
     private const string FromText = "First day, YYYY-MM-DD.";
 
@@ -19,27 +22,26 @@ public sealed class AiTools(AppDbContext db, AiCaller caller, TimeProvider clock
 
     [McpServerTool(Name = "get_week", Title = "Your week", ReadOnly = true, Idempotent = true, OpenWorld = false)]
     [Sees(AiRights.Food, AiRights.Training)]
-    [Description("One week, Monday to Sunday, in short: average food against the targets, the weight trend, and workouts done against the plans. `records` counts every kind of best (heaviest, estimated max, most reps), so one set can be several. The goal is the one set now, for a past week too. Start here.")]
+    [Description("One week, Monday to Sunday, in short: average food against the targets, the weight trend, and workouts done against the plans. This is for looking a week up; to show it to the person, use show_week. `records` counts every kind of best (heaviest, estimated max, most reps), so one set can be several. The goal is the one set now, for a past week too.")]
     public async Task<AiWeekAnswer> GetWeek(
         [Description("Any day in the week, YYYY-MM-DD. This week when left out.")] string? weekOf = null,
         CancellationToken cancellationToken = default)
     {
         var person = await PersonAsync(cancellationToken);
-        var day = AiDays.Date(weekOf, "weekOf") ?? person.Today;
-        var start = TrainingNumbers.Current.WeekStart(day);
-        if (start > person.Today)
-        {
-            throw new McpException($"That week hasn't started. Today is {person.Today:yyyy-MM-dd}.");
-        }
+        return await AiWeek.ReadAsync(db, person, WeekOf(person, weekOf), caller.MaySee(AiRights.Food), caller.MaySee(AiRights.Training), cancellationToken);
+    }
 
-        var first = TrainingNumbers.Current.WeekStart(person.Today).AddDays(-7 * AiLimits.WeeksBack);
-        if (start < first)
-        {
-            throw new McpException($"The oldest week this can show starts on {first:yyyy-MM-dd}.");
-        }
-
-        caller.LookedAt(start, start.AddDays(6) < person.Today ? start.AddDays(6) : person.Today);
-        return await AiWeek.ReadAsync(db, person, start, caller.MaySee(AiRights.Food), caller.MaySee(AiRights.Training), cancellationToken);
+    [McpServerTool(Name = "show_week", Title = "Show your week", ReadOnly = true, Idempotent = true, OpenWorld = false)]
+    [McpMeta("ui", JsonValue = $$"""{"resourceUri":"{{AiCards.Week}}"}""")]
+    [Sees(AiRights.Food, AiRights.Training)]
+    [Description("Shows the person a card with one week, Monday to Sunday, day by day and next to the previous week. Use it when they ask how a week went or is going. The answer holds all that get_week gives and what's on the card, so don't call get_week as well. The card already shows the numbers: say what stands out and don't repeat them. Where a chat can't show cards, tell them the numbers yourself. `workoutsLeft` is a planned workout not done, or not done yet.")]
+    public async Task<CallToolResult> ShowWeek(
+        [Description("Any day in the week, YYYY-MM-DD. This week when left out.")] string? weekOf = null,
+        CancellationToken cancellationToken = default)
+    {
+        var person = await PersonAsync(cancellationToken);
+        return AiCards.Show(await AiWeek.ReadShownAsync(
+            db, person, WeekOf(person, weekOf), caller.MaySee(AiRights.Food), caller.MaySee(AiRights.Training), signIn.Value.ProgressPage, cancellationToken));
     }
 
     [McpServerTool(Name = "get_food", Title = "Food and targets", ReadOnly = true, Idempotent = true, OpenWorld = false)]
@@ -113,6 +115,26 @@ public sealed class AiTools(AppDbContext db, AiCaller caller, TimeProvider clock
     public object HowItWorks([Description("One of the topics. Leave it out for the list.")] string? topic = null) => AiHow.Read(topic);
 
     private Task<AiPerson> PersonAsync(CancellationToken cancellationToken) => AiPerson.ReadAsync(db, caller.UserId, clock, cancellationToken);
+
+    /// <summary>The first day of the week a question is about, once it's one the tools can show.</summary>
+    private DateOnly WeekOf(AiPerson person, string? weekOf)
+    {
+        var numbers = TrainingNumbers.Current;
+        var start = numbers.WeekStart(AiDays.Date(weekOf, "weekOf") ?? person.Today);
+        if (start > person.Today)
+        {
+            throw new McpException($"That week hasn't started. Today is {person.Today:yyyy-MM-dd}.");
+        }
+
+        var first = numbers.WeekStart(person.Today).AddDays(-7 * AiLimits.WeeksBack);
+        if (start < first)
+        {
+            throw new McpException($"The oldest week this can show starts on {first:yyyy-MM-dd}.");
+        }
+
+        caller.LookedAt(start, start.AddDays(6) < person.Today ? start.AddDays(6) : person.Today);
+        return start;
+    }
 
     private AiDays Days(AiPerson person, string? from, string? to, int usual, int most)
     {

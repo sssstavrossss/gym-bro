@@ -127,6 +127,9 @@ public sealed class AiSignInOptions
     /// <summary>Where an AI sends the browser.</summary>
     public string AllowPage => AppUrl.Trim().TrimEnd('/') + "/connect";
 
+    /// <summary>Where a card's Open in Gym Bro leads. Null while the app's address isn't set.</summary>
+    public string? ProgressPage => string.IsNullOrWhiteSpace(AppUrl) ? null : AppUrl.Trim().TrimEnd('/') + "/progress";
+
     /// <summary>Whether this account may connect an AI by signing in. Nobody may while it is off.</summary>
     public bool Allows(string userId, string? email)
     {

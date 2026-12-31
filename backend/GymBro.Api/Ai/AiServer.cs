@@ -21,7 +21,7 @@ public static class AiServer
     private const string Instructions = """
         Gym Bro is this person's own food, weight and training log. These tools only read; they never change anything.
 
-        - Call get_week first for "how is it going". Ask the others for more detail.
+        - For "how is it going" call show_week, which shows the person a card. get_week looks the same week up without showing it. Ask the others for more detail.
         - Weights are always kg. When an answer has `showWeightsIn` or `showFoodIn`, convert to that unit when you talk.
         - A barbell weight includes the bar. A dumbbell weight is one dumbbell.
         - Today isn't over, so don't judge it, and leave it out of averages. The averages here already do.
@@ -32,7 +32,8 @@ public static class AiServer
         - get_log_overview says how far back the log goes and where it has gaps. Look there before you judge months.
         """;
 
-    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
+    /// <summary>How every answer is written.</summary>
+    internal static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     {
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
@@ -66,6 +67,7 @@ public static class AiServer
             // Every call stands on its own: nothing about a chat is kept between calls.
             .WithHttpTransport(options => options.SessionMode = HttpServerSessionMode.Stateless)
             .WithTools<AiTools>(Json)
+            .WithResources<AiCards>()
             .WithRequestFilters(filters => filters.AddCallToolFilter(AiGate.Filter));
         return services;
     }

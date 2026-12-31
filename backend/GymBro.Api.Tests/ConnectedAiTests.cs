@@ -22,7 +22,7 @@ public sealed class ConnectedAiTests(ApiFactory factory)
     // Tuesday 29 December 2026; its week starts on Monday the 28th.
     private static readonly DateTimeOffset Now = new(2026, 12, 29, 12, 0, 0, TimeSpan.Zero);
 
-    private static readonly string[] ToolNames = ["get_food", "get_log_overview", "get_next_workout", "get_plan", "get_strength", "get_week", "get_weight", "get_workouts", "how_it_works"];
+    private static readonly string[] ToolNames = ["get_food", "get_log_overview", "get_next_workout", "get_plan", "get_strength", "get_week", "get_weight", "get_workouts", "how_it_works", "show_week"];
 
     [Fact]
     public async Task A_key_opens_the_tools_and_nothing_else()
@@ -369,6 +369,127 @@ public sealed class ConnectedAiTests(ApiFactory factory)
         var line = training.GetProperty("plans").EnumerateArray().Single();
         Assert.Equal(("sets", plan.GetProperty("name").GetString()), (line.GetProperty("unit").GetString(), line.GetProperty("name").GetString()));
         Assert.True(line.GetProperty("planned").GetInt32() > 0);
+    }
+
+    [Fact]
+    public async Task The_week_has_a_card_that_a_chat_can_read_and_holds_nobodys_data()
+    {
+        using var person = await SignIn("ai-card");
+        await using var ai = await Open((await Connect(person)).Key);
+
+        var tool = (await ai.ListToolsAsync()).Single(tool => tool.Name == "show_week");
+        var address = tool.ProtocolTool.Meta!["ui"]!["resourceUri"]!.GetValue<string>();
+        Assert.Equal("ui://gym-bro/week", address);
+        Assert.Equal(address, Assert.Single(await ai.ListResourcesAsync()).Uri);
+
+        var page = Assert.IsType<TextResourceContents>(Assert.Single((await ai.ReadResourceAsync(address)).Contents));
+        Assert.Equal((address, "text/html;profile=mcp-app"), (page.Uri, page.MimeType));
+        Assert.StartsWith("<!doctype html>", page.Text, StringComparison.OrdinalIgnoreCase);
+        Assert.False(page.Meta!["ui"]!["prefersBorder"]!.GetValue<bool>());
+    }
+
+    [Fact]
+    public async Task The_shown_week_is_the_week_the_AI_can_look_up_next_to_the_one_before()
+    {
+        var user = TestData.NewUser("ai-show");
+        using var person = await SignInAs(user);
+        await Save([
+            Target(user, 1),
+            Weight(user, 14, 82), Weight(user, 17, 81.8m), Weight(user, 21, 81.6m), Weight(user, 24, 81.2m), Weight(user, 27, 81.1m),
+            Food(user, 15, 2100), Food(user, 21, 1900), Food(user, 22, 2600), Food(user, 24, 2000),
+        ]);
+        await Train(person, 16, 90);
+        await Train(person, 22, 100);
+        var (id, key) = await Connect(person);
+        await using var ai = await Open(key);
+
+        var result = await Call(ai, "show_week", ("weekOf", "2026-12-25"));
+        var shown = result.StructuredContent!.Value;
+        Assert.Equal(Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text, shown.GetRawText());
+        Assert.Equal(ApiFactory.AppUrl + "/progress", shown.GetProperty("openAt").GetString());
+        Assert.Equal([("show_week", "2026-12-21", "2026-12-27")], (await Calls(person, id)).Select(call => (Date(call, "tool"), Date(call, "from"), Date(call, "to"))));
+
+        var week = await Ask(ai, "get_week", ("weekOf", "2026-12-25"));
+        Assert.All(week.EnumerateObject(), part => Assert.Equal(part.Value.GetRawText(), shown.GetProperty(part.Name).GetRawText()));
+        var before = await Ask(ai, "get_week", ("weekOf", "2026-12-18"));
+        Assert.All(["food", "weight", "training"], part => Assert.Equal(before.GetProperty(part).GetRawText(), shown.GetProperty("before").GetProperty(part).GetRawText()));
+
+        var days = shown.GetProperty("days").EnumerateArray().ToList();
+        Assert.Equal(Enumerable.Range(21, 7).Select(Dec), days.Select(day => day.GetProperty("date").Deserialize<DateOnly>()));
+        Assert.Equal([1900, 2600, null, 2000, null, null, null], days.Select(day => Number(day, "kcal")));
+        Assert.Equal([2000, 2000, null, 2000, null, null, null], days.Select(day => Number(day, "kcalTarget")));
+        Assert.Equal((100, 150), (Number(days[0], "proteinG"), Number(days[0], "proteinTargetG")));
+        Assert.Equal([null, 1, null, null, null, null, null], days.Select(day => Number(day, "workoutsDone")));
+        Assert.All(days, day => Assert.False(day.TryGetProperty("workoutsLeft", out _)));
+        Assert.Equal(shown.GetProperty("weight").GetProperty("trend").GetProperty("kg").GetDecimal(), Number(days[6], "trendKg"));
+    }
+
+    [Fact]
+    public async Task The_running_week_shows_whats_planned_and_still_to_do()
+    {
+        var user = TestData.NewUser("ai-show-now");
+        using var person = await SignInAs(user);
+        factory.Clock.UtcNow = Now.AddDays(-1);
+        var plan = await MakePlan(person);
+        factory.Clock.UtcNow = Now;
+        await Save([Target(user, 1), Food(user, 28, 1900), Food(user, 29, 700), new DayStatus { UserId = user, LocalDate = Dec(27), Fasting = true }]);
+        await using var ai = await Open((await Connect(person)).Key);
+
+        // Monday, Tuesday, Thursday and Friday are planned, and today is Tuesday.
+        var shown = await Ask(ai, "show_week");
+        Assert.False(shown.GetProperty("weekIsOver").GetBoolean());
+        Assert.Equal(1900, shown.GetProperty("food").GetProperty("averages").GetProperty("eaten").GetProperty("kcal").GetDecimal());
+        Assert.Equal([1, 1, null, 1, 1, null, null], Left(shown));
+
+        await DoFrom(plan, person, 0, 28);
+        Assert.Equal([null, 1, null, 1, 1, null, null], Left(await Ask(ai, "show_week")));
+
+        // A week with nothing but a fast has a day that is known to be empty.
+        var last = (await Ask(ai, "show_week", ("weekOf", "2026-12-27"))).GetProperty("days")[6];
+        Assert.True(last.GetProperty("fasting").GetBoolean());
+        Assert.False(last.TryGetProperty("kcal", out _));
+    }
+
+    [Fact]
+    public async Task A_workout_done_on_another_day_leaves_no_planned_day_open()
+    {
+        using var person = await SignIn("ai-show-moved");
+        factory.Clock.UtcNow = Now.AddDays(-8);
+        var plan = await MakePlan(person);
+        foreach (var (place, day) in new[] { 21, 23, 24, 26 }.Index())
+        {
+            factory.Clock.UtcNow = Now.AddDays(day - 29);
+            await DoFrom(plan, person, place, day);
+        }
+
+        factory.Clock.UtcNow = Now;
+        await using var ai = await Open((await Connect(person)).Key);
+        var shown = await Ask(ai, "show_week", ("weekOf", "2026-12-21"));
+        var line = shown.GetProperty("training").GetProperty("plans")[0];
+        Assert.Equal((4, 4), (line.GetProperty("workoutsPlanned").GetInt32(), line.GetProperty("workoutsDone").GetInt32()));
+        Assert.Equal([null, null, null, null, null, null, null], Left(shown));
+    }
+
+    [Fact]
+    public async Task The_shown_week_leaves_out_whats_switched_off_everywhere()
+    {
+        var user = TestData.NewUser("ai-show-off");
+        using var person = await SignInAs(user);
+        await Save([Target(user, 1), Food(user, 22, 1900), Weight(user, 21, 80), Weight(user, 24, 80)]);
+        await Train(person, 22, 100);
+        var (id, key) = await Connect(person);
+        await using var ai = await Open(key);
+
+        await Allow(person, id, "training");
+        var shown = await Text(ai, "show_week", ("weekOf", "2026-12-21"));
+        Assert.All(["kcal", "protein", "trend", "\"weight\":", "\"food\":"], word => Assert.DoesNotContain(word, shown));
+        Assert.Contains("\"leftOut\":[\"food\",\"weight\"]", shown);
+
+        await Allow(person, id, "food");
+        shown = await Text(ai, "show_week", ("weekOf", "2026-12-21"));
+        Assert.DoesNotContain("workouts", shown);
+        Assert.Contains("\"leftOut\":[\"training\"]", shown);
+        Assert.Contains("\"trendKg\":80", shown);
     }
 
     [Fact]
@@ -853,6 +974,7 @@ public sealed class ConnectedAiTests(ApiFactory factory)
     [InlineData("get_food", "from", "2027-01-02", "Nothing is logged after today, 2026-12-29.")]
     [InlineData("get_week", "weekOf", "2027-01-04", "That week hasn't started. Today is 2026-12-29.")]
     [InlineData("get_week", "weekOf", "0001-01-01", "The oldest week this can show starts on 2024-12-30.")]
+    [InlineData("show_week", "weekOf", "2027-01-04", "That week hasn't started. Today is 2026-12-29.")]
     public async Task A_question_it_cant_answer_says_why(string tool, string name, string value, string why)
     {
         using var person = await SignIn("ai-why");
@@ -958,6 +1080,10 @@ public sealed class ConnectedAiTests(ApiFactory factory)
         return Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text;
     }
 
+    private static decimal? Number(JsonElement item, string name) => item.TryGetProperty(name, out var number) ? number.GetDecimal() : null;
+
+    private static IEnumerable<decimal?> Left(JsonElement week) => week.GetProperty("days").EnumerateArray().Select(day => Number(day, "workoutsLeft"));
+
     private static string? Date(JsonElement item, string name) => item.GetProperty(name).GetString();
 
     private static DateOnly Dec(int day) => new(2026, 12, day);
@@ -1013,6 +1139,17 @@ public sealed class ConnectedAiTests(ApiFactory factory)
         var saved = await client.PutAsJsonAsync($"/api/workouts/{Guid.NewGuid()}", new
         {
             date = Dec(day), timeZone = "UTC", status = "done", notes, lighter = lighter ? new[] { exercise } : [], sets = new[] { Set("warmup", 40), Set("working", kg), Set("working", kg), Set("working", kg, ticked: false) },
+        });
+        Assert.True(saved.IsSuccessStatusCode, await saved.Content.ReadAsStringAsync());
+    }
+
+    /// <summary>A plan's workout, the one at <paramref name="place"/> in its sequence.</summary>
+    private static async Task DoFrom(JsonElement plan, HttpClient client, int place, int day)
+    {
+        var workouts = plan.GetProperty("workouts");
+        var saved = await client.PutAsJsonAsync($"/api/workouts/{Guid.NewGuid()}", new
+        {
+            date = Dec(day), timeZone = "UTC", status = "done", planWorkoutId = workouts[place % workouts.GetArrayLength()].GetProperty("id").GetGuid(), sequencePosition = place,
         });
         Assert.True(saved.IsSuccessStatusCode, await saved.Content.ReadAsStringAsync());
     }
