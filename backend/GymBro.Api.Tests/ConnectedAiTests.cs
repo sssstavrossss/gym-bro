@@ -22,7 +22,7 @@ public sealed partial class ConnectedAiTests(ApiFactory factory)
     // Tuesday 29 December 2026; its week starts on Monday the 28th.
     private static readonly DateTimeOffset Now = new(2026, 12, 29, 12, 0, 0, TimeSpan.Zero);
 
-    private static readonly string[] ToolNames = ["draft_plan", "get_food", "get_log_overview", "get_next_workout", "get_plan", "get_strength", "get_week", "get_weight", "get_workouts", "how_it_works", "show_week"];
+    private static readonly string[] ToolNames = ["check_plan", "draft_plan", "get_food", "get_log_overview", "get_next_workout", "get_plan", "get_strength", "get_week", "get_weight", "get_workouts", "how_it_works", "save_plan", "show_week", "undo_plan"];
 
     [Fact]
     public async Task A_key_opens_the_tools_and_nothing_else()
@@ -174,7 +174,7 @@ public sealed partial class ConnectedAiTests(ApiFactory factory)
         await Allow(person, id, "food", "training", "notes", "plans");
         await using var ai = await Open(key);
 
-        foreach (var tool in ToolNames)
+        foreach (var tool in ToolNames.Except(SavingTools))
         {
             var text = await Text(ai, tool, tool == "draft_plan" ? [.. EverythingAsked] : []);
             Assert.DoesNotContain("3333", text);
@@ -1013,7 +1013,7 @@ public sealed partial class ConnectedAiTests(ApiFactory factory)
     {
         using var person = await SignIn("ai-new");
         await using var ai = await Open((await Connect(person)).Key);
-        foreach (var tool in ToolNames.Except(["draft_plan", "how_it_works"]))
+        foreach (var tool in ToolNames.Except([.. SavingTools, "draft_plan", "how_it_works"]))
         {
             Assert.Equal("2026-12-29", Date(await Ask(ai, tool), "today"));
         }
@@ -1043,7 +1043,7 @@ public sealed partial class ConnectedAiTests(ApiFactory factory)
     }
 
     [Fact]
-    public void Every_tool_only_reads_and_says_what_it_sees()
+    public void Every_tool_says_what_it_sees_and_only_saving_a_plan_changes_anything()
     {
         var tools = factory.Services.GetServices<McpServerTool>().ToList();
         Assert.Equal(ToolNames, tools.Select(tool => tool.ProtocolTool.Name).Order());
@@ -1052,8 +1052,9 @@ public sealed partial class ConnectedAiTests(ApiFactory factory)
             var needs = AiGate.NeedsOf(tool);
             Assert.NotEmpty(needs.AnyOf);
             Assert.All(needs.AnyOf.Append(needs.AndDoes ?? needs.AnyOf[0]), right => Assert.NotNull(AiRights.Find(right)));
-            Assert.True(tool.ProtocolTool.Annotations?.ReadOnlyHint);
         });
+        Assert.Equal(["save_plan", "undo_plan"], tools.Where(tool => tool.ProtocolTool.Annotations?.ReadOnlyHint != true).Select(tool => tool.ProtocolTool.Name).Order());
+        Assert.All(tools, tool => Assert.NotEqual(true, tool.ProtocolTool.Annotations?.DestructiveHint));
     }
 
     private Task<HttpClient> SignIn(string label) => SignInAs(TestData.NewUser(label));

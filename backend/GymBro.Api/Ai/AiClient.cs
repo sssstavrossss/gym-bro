@@ -46,6 +46,9 @@ public sealed record AiClient(string Id, string CallsItself, IReadOnlyList<strin
     /// <summary>What we call it: its name when we know it, else the site it comes from, which it can't make up.</summary>
     public string Name => Known.TryGetValue(Id, out var name) ? name : Site(new Uri(Id).IdnHost);
 
+    /// <summary>Whether this app's chats show our cards. A key says nothing about its app, and Claude Code has no cards.</summary>
+    public static bool ShowsCards(string? id) => id is not (null or ClaudeCodeId);
+
     /// <summary>Where its document is, or null when the id can't be such an address.</summary>
     public static Uri? Address(string? id) =>
         id is { Length: <= IdMax }

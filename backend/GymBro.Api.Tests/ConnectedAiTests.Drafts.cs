@@ -70,7 +70,10 @@ public sealed partial class ConnectedAiTests
         var back = draft.GetProperty("setsAWeek").EnumerateArray().Single(muscle => muscle.GetProperty("name").GetString() == "back");
         Assert.True(back.GetProperty("now").GetInt32() > 0);
         Assert.True(back.GetProperty("draft").GetInt32() > 0);
-        Assert.False(draft.GetProperty("saved").GetBoolean());
+        Assert.Equal("draft", draft.GetProperty("state").GetString());
+        Assert.Equal(["back"], Strings(draft, "growFirst"));
+        Assert.True(back.GetProperty("first").GetBoolean());
+        Assert.DoesNotContain(draft.GetProperty("setsAWeek").EnumerateArray(), muscle => muscle.GetProperty("name").GetString() != "back" && muscle.TryGetProperty("first", out _));
         Assert.False(draft.TryGetProperty("leftOut", out _));
     }
 

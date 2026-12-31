@@ -36,6 +36,9 @@ public static class AiLimits
     /// <summary>How many of a connection's latest calls are kept.</summary>
     public const int CallsKept = 200;
 
+    /// <summary>How many of a connection's latest plan drafts are kept. Saved ones stay, for Undo.</summary>
+    public const int DraftsKept = 20;
+
     public const int CallsPerMinute = 120;
 
     /// <summary>How many of one person's calls are answered at once, and how many more may wait. An AI asks a few together.</summary>

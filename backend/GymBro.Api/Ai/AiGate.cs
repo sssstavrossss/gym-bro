@@ -49,6 +49,11 @@ public static class AiGate
                 return Refuse(refusal.Message);
             }
 
+            if (!caller.Counts)
+            {
+                return result;
+            }
+
             await AiConnections.RecordAsync(
                 services.GetRequiredService<AppDbContext>(),
                 new AiCall

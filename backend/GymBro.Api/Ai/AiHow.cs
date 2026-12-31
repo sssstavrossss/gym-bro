@@ -185,13 +185,13 @@ public static class AiHow
                 "settings and reminders",
             ],
             NotKept = [.. AiLog.NotInGymBro, "body measurements", "what they ask an AI connected here, or what it answers"],
-            AboutAis = "Which tool an AI used, when, and the days it looked at. The person sees that list in Settings.",
+            AboutAis = "Which tool an AI used, when, and the days it looked at. The person sees that list in Settings. The latest plans it drafted are kept too, so that they can be saved.",
             WhoDecides = "The person. They can export most of it: food, weigh-ins, targets, workouts and the plans in use now. They can delete their training or their food log. What they typed to describe a meal or a workout stays.",
             InTheApp = "Settings, under Your data.",
         },
         new("what an AI may do")
         {
-            WhatItIs = "Read, and draft a plan where the person switched that on. A draft isn't saved. An AI can't log, change or delete anything in Gym Bro. The person does that in the app.",
+            WhatItIs = "Read, and draft a plan where the person switched that on. A draft becomes their plan only when they say so, and they can take it back. An AI can't log or delete anything, or change anything else in Gym Bro. The person does that in the app.",
             AboutAis = "The person chooses what each AI may do: see food and weight, see training, see notes and life events, and prepare plans. The last ones, notes and plans, are off until they turn them on. `leftOut` in an answer names what's switched off.",
             UsedFor = "Talking about what's in the log, and thinking about what to do next, a new plan too.",
             WhoDecides = "The person. They can switch any of it off, or disconnect the AI, at any time.",
