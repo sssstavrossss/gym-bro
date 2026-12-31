@@ -2150,7 +2150,8 @@ export interface PreviousSets {
 /**
  * A break the lift's muscles had, that it eases back in from: the last day trained before it, the first day back
  * (today while still away), its length, the share of the usual weight it starts at, the lift's sets the last time
- * before it, and whether "Use my usual weights" was said since it began.
+ * before it, whether "Use my usual weights" was said while easing in from it, and whether today's workout is the last one
+ * it eases in for (missing from copies kept before it was added).
  */
 export interface EaseBackInfo {
   lastBefore: string;
@@ -2161,6 +2162,7 @@ export interface EaseBackInfo {
   date: string;
   sets: SavedSet[];
   off: boolean;
+  ends?: boolean;
 }
 
 /** Saves a whole workout under the app's own id. Sent again, it replaces the first copy. */

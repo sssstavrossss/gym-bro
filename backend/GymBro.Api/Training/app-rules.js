@@ -1111,14 +1111,11 @@ var Rules = (function(exports) {
     if (!last || !back || back.off && !evenOff) return null;
     return { usual: back.sets, share: back.share, days: back.days, first: last.date < back.back };
   }
-  function normalTimes(last, doneSince, evenOff = false) {
-    const times = last.normal ?? (last.earlier ? [last, last.earlier] : [last]);
-    const easing = doneSince && easeFrom(last, evenOff) != null;
-    return times.length && easing && times[0].date < last.back.back ? [] : times;
-  }
+  const normalTimes = (last) => last.normal ?? (last.earlier ? [last, last.earlier] : [last]);
   function judged(last, evenOff = false) {
-    const [latest, before] = normalTimes(last, !easeFrom(last, evenOff)?.first, evenOff);
-    if (!latest) return { sets: last.sets, earlier: null };
+    const [latest, before] = normalTimes(last);
+    const from = easeFrom(last, evenOff);
+    if (!latest || from && !from.first && latest.date < last.back.back) return { sets: last.sets, earlier: null };
     return { sets: latest.sets, earlier: before?.sets ?? null, ...latest.workoutId === last.workoutId ? {} : { beforeLighter: true } };
   }
   function loadNext(last, item, target, evenOff = false) {
