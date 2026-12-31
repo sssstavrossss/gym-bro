@@ -79,6 +79,8 @@ public sealed class EaseBackTests
 [Collection(ApiCollection.Name)]
 public sealed class EaseBackEndpointTests(ApiFactory factory)
 {
+    private static readonly DateOnly Today = new(2026, 12, 4);
+
     private static object Workout(DateOnly date, params object[] sets) => new { date, timeZone = "UTC", sets };
 
     private static object Set(string exercise, decimal kg, int reps) =>
@@ -127,5 +129,72 @@ public sealed class EaseBackEndpointTests(ApiFactory factory)
         // "Ease in again".
         await client.PutAsJsonAsync("/api/profile/settings", new { easeOff = false });
         Assert.False((await Previous()).GetProperty("barbell-squat").GetProperty("back").GetProperty("off").GetBoolean());
+    }
+
+    // With only lighter workouts since a break, the weight from before it isn't where the lift is any more.
+    [Fact]
+    public async Task Previous_has_no_usual_workout_to_judge_by_once_lighter_ones_eased_a_lift_back_in()
+    {
+        using var client = await BackAsync("ease-back-lighter");
+        await Done(client, 80, "barbell-squat", 100, lighter: false);
+        foreach (var ago in new[] { 20, 17, 14, 11, 8 })
+        {
+            await Done(client, ago, "barbell-squat", 80, lighter: true);
+        }
+
+        // Still easing in: the app works it out itself, as it can be turned off there.
+        Assert.Equal("80", await NormalAsync(client));
+
+        await Done(client, 5, "barbell-squat", 80, lighter: true);
+        Assert.Equal("", await NormalAsync(client));
+
+        // The person went back to their usual weights at once.
+        await client.PutAsJsonAsync("/api/profile/settings", new { easeOff = true });
+        Assert.Equal("80", await NormalAsync(client));
+        await client.PutAsJsonAsync("/api/profile/settings", new { easeOff = false });
+
+        // One that isn't lighter counts again.
+        await Done(client, 2, "barbell-squat", 85, lighter: false);
+        Assert.Equal("2, 80", await NormalAsync(client));
+    }
+
+    [Fact]
+    public async Task Previous_keeps_the_usual_workout_from_before_a_break_other_lifts_had_eased_back_from()
+    {
+        using var client = await BackAsync("ease-back-others");
+        await Done(client, 80, "barbell-squat", 100, lighter: false);
+        foreach (var ago in new[] { 20, 17, 14, 11, 8, 5 })
+        {
+            await Done(client, ago, "leg-press", 150, lighter: false);
+        }
+
+        // The first squats back, at the usual weight: the legs had been trained again for long enough.
+        await Done(client, 2, "barbell-squat", 100, lighter: true);
+        Assert.Equal("80", await NormalAsync(client));
+    }
+
+    private async Task<HttpClient> BackAsync(string user)
+    {
+        factory.Clock.UtcNow = new DateTimeOffset(2026, 12, 4, 12, 0, 0, TimeSpan.Zero);
+        var client = factory.AsUser(TestData.NewUser(user));
+        await TestData.PutWeighIn(client, "2026-12-04", """{"kg":80,"timeZone":"UTC"}""");
+        await TestData.PutProfile(client, TestData.Profile());
+        return client;
+    }
+
+    private static async Task Done(HttpClient client, int daysAgo, string exercise, decimal kg, bool lighter)
+    {
+        string[] lifts = lighter ? [exercise] : [];
+        var saved = await client.PutAsJsonAsync($"/api/workouts/{Guid.NewGuid()}",
+            new { date = Today.AddDays(-daysAgo), timeZone = "UTC", lighter = lifts, sets = new[] { Set(exercise, kg, 8) } });
+        Assert.True(saved.IsSuccessStatusCode, await saved.Content.ReadAsStringAsync());
+    }
+
+    /// <summary>How many days ago the squats the next weight is judged from were, newest first.</summary>
+    private static async Task<string> NormalAsync(HttpClient client)
+    {
+        var found = await client.GetFromJsonAsync<JsonElement>("/api/workouts/previous?exercise=barbell-squat");
+        return string.Join(", ", found.GetProperty("exercises").GetProperty("barbell-squat").GetProperty("normal").EnumerateArray()
+            .Select(time => Today.DayNumber - DateOnly.Parse(time.GetProperty("date").GetString()!).DayNumber));
     }
 }
