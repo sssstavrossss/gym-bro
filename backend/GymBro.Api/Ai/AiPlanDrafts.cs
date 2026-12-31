@@ -60,7 +60,7 @@ public sealed record AiKnown(string? Goal, TrainingSettings? Training);
 /// </summary>
 public static class AiPlanDrafts
 {
-    public const string EasyLeftOut = "areas to go easy on";
+    public const string EasyLeftOut = "what to go easy on";
 
     private const string SaveOnCard = "Nothing is saved yet. The person saves it with Save plan on the card. You can't save it, so don't say you did. If they see no card, they make the same plan in Gym Bro: Train, Add a plan, with these answers.";
 
