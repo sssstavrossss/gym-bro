@@ -119,7 +119,7 @@ public sealed class AiSignIn(
             return (null, AiRefusal.TooLate);
         }
 
-        if (rights is not { Count: > 0 } || rights.Any(right => AiRights.Find(right) is null))
+        if (rights is null || rights.Any(right => AiRights.Find(right) is null) || !AiRights.SeesSomething(rights))
         {
             return (null, AiRefusal.NoRights);
         }

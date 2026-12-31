@@ -17,12 +17,12 @@ namespace GymBro.Api.Tests;
 
 /// <summary>What an AI you connect can and can't do (README → Connected AIs), through the client an AI app uses.</summary>
 [Collection(ApiCollection.Name)]
-public sealed class ConnectedAiTests(ApiFactory factory)
+public sealed partial class ConnectedAiTests(ApiFactory factory)
 {
     // Tuesday 29 December 2026; its week starts on Monday the 28th.
     private static readonly DateTimeOffset Now = new(2026, 12, 29, 12, 0, 0, TimeSpan.Zero);
 
-    private static readonly string[] ToolNames = ["get_food", "get_log_overview", "get_next_workout", "get_plan", "get_strength", "get_week", "get_weight", "get_workouts", "how_it_works", "show_week"];
+    private static readonly string[] ToolNames = ["draft_plan", "get_food", "get_log_overview", "get_next_workout", "get_plan", "get_strength", "get_week", "get_weight", "get_workouts", "how_it_works", "show_week"];
 
     [Fact]
     public async Task A_key_opens_the_tools_and_nothing_else()
@@ -171,12 +171,12 @@ public sealed class ConnectedAiTests(ApiFactory factory)
         await MakePlan(other);
         await Sick(other, 27);
         var (id, key) = await Connect(person);
-        await Allow(person, id, "food", "training", "notes");
+        await Allow(person, id, "food", "training", "notes", "plans");
         await using var ai = await Open(key);
 
         foreach (var tool in ToolNames)
         {
-            var text = await Text(ai, tool);
+            var text = await Text(ai, tool, tool == "draft_plan" ? [.. EverythingAsked] : []);
             Assert.DoesNotContain("3333", text);
             Assert.DoesNotContain("111", text);
             Assert.DoesNotContain("222", text);
@@ -1013,7 +1013,7 @@ public sealed class ConnectedAiTests(ApiFactory factory)
     {
         using var person = await SignIn("ai-new");
         await using var ai = await Open((await Connect(person)).Key);
-        foreach (var tool in ToolNames.Except(["how_it_works"]))
+        foreach (var tool in ToolNames.Except(["draft_plan", "how_it_works"]))
         {
             Assert.Equal("2026-12-29", Date(await Ask(ai, tool), "today"));
         }
@@ -1049,8 +1049,9 @@ public sealed class ConnectedAiTests(ApiFactory factory)
         Assert.Equal(ToolNames, tools.Select(tool => tool.ProtocolTool.Name).Order());
         Assert.All(tools, tool =>
         {
-            Assert.NotEmpty(AiGate.RightsOf(tool));
-            Assert.All(AiGate.RightsOf(tool), right => Assert.NotNull(AiRights.Find(right)));
+            var needs = AiGate.NeedsOf(tool);
+            Assert.NotEmpty(needs.AnyOf);
+            Assert.All(needs.AnyOf.Append(needs.AndDoes ?? needs.AnyOf[0]), right => Assert.NotNull(AiRights.Find(right)));
             Assert.True(tool.ProtocolTool.Annotations?.ReadOnlyHint);
         });
     }

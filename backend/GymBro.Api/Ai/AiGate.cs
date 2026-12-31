@@ -1,3 +1,4 @@
+using System.Text.Json;
 using GymBro.Api.Data;
 using ModelContextProtocol;
 using ModelContextProtocol.Protocol;
@@ -22,10 +23,14 @@ public static class AiGate
             var services = context.Services ?? throw new InvalidOperationException("A tool call needs its request's services.");
             var caller = services.GetRequiredService<AiCaller>();
             caller.SignIn(context.User ?? throw new InvalidOperationException("A tool call needs a signed-in AI."));
-            var needs = RightsOf(tool);
-            if (!needs.Any(caller.MaySee))
+            if (AiRights.TurnedOff(NeedsOf(tool), caller.MaySee) is { } off)
             {
-                return Refuse(AiRights.TurnedOff(needs));
+                return Refuse(off);
+            }
+
+            if (NotSaid(tool, context.Params) is { Length: > 0 } missing)
+            {
+                return Refuse(missing);
             }
 
             using var turn = await services.GetRequiredService<AiTurns>().TakeAsync(caller.UserId, cancellationToken);
@@ -59,10 +64,20 @@ public static class AiGate
             return result;
         };
 
-    /// <summary>The rights a tool declares with <see cref="SeesAttribute"/>. One that declares none can't run.</summary>
-    public static IReadOnlyList<string> RightsOf(McpServerTool tool) =>
-        tool.Metadata.OfType<SeesAttribute>().SingleOrDefault()?.AnyOf
+    /// <summary>What a tool needs, as it declares it with <see cref="SeesAttribute"/>. One that declares nothing can't run.</summary>
+    public static SeesAttribute NeedsOf(McpServerTool tool) =>
+        tool.Metadata.OfType<SeesAttribute>().SingleOrDefault()
         ?? throw new InvalidOperationException($"{tool.ProtocolTool.Name} doesn't say what it sees.");
+
+    /// <summary>What a tool has to be told and wasn't, with how to say it. The SDK's own answer names nothing, so the AI couldn't ask.</summary>
+    private static string NotSaid(McpServerTool tool, CallToolRequestParams? asked)
+    {
+        var schema = tool.ProtocolTool.InputSchema;
+        return !schema.TryGetProperty("required", out var required) ? "" : string.Join(" ", required.EnumerateArray()
+            .Select(item => item.GetString()!)
+            .Where(name => asked?.Arguments?.TryGetValue(name, out var said) != true || said.ValueKind == JsonValueKind.Null)
+            .Select(name => $"`{name}` is missing. {schema.GetProperty("properties").GetProperty(name).GetProperty("description").GetString()}"));
+    }
 
     private static CallToolResult Refuse(string message) => new() { IsError = true, Content = [new TextContentBlock { Text = message }] };
 }

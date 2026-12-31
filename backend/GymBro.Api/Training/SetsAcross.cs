@@ -64,6 +64,13 @@ public static class SetsAcross
 {
     private const int Guard = 1000;
 
+    /// <summary>A plan's own sets a week for each of the app's muscles, in the list's order: all a set in full for a main muscle, half helping.</summary>
+    public static IReadOnlyList<(string Muscle, decimal Sets)> AWeek(IReadOnlyList<PlanWorkout> workouts, int days, ExerciseLibrary library, TrainingNumbers? numbers = null)
+    {
+        var counted = new Counting(new AcrossPlan(Guid.Empty, days, workouts, null, null), library, numbers ?? TrainingNumbers.Current);
+        return [.. counted.Muscles.Select(muscle => (muscle, counted.Volume(muscle, [])))];
+    }
+
     /// <summary>
     /// Every plan's sets across plans, <paramref name="plans"/> in order: the main plan first (it gives nothing), then
     /// the others as they give way. A plan with no counted sets, or with none from the plans before it, has none.

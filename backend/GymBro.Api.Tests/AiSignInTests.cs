@@ -278,6 +278,7 @@ public sealed class AiSignInTests(ApiFactory factory)
         var ticket = asking.GetProperty("ticket").GetString();
         Assert.Equal(HttpStatusCode.BadRequest, (await SayYes(person, ticket)).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await SayYes(person, ticket, "food", "everything")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await SayYes(person, ticket, "plans")).StatusCode);
 
         await Connect(person, new Link(), "training", "food", "food");
         var row = Assert.Single(await Listed(person));

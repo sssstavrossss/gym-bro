@@ -85,9 +85,29 @@ public sealed class AiTools(AppDbContext db, AiCaller caller, TimeProvider clock
 
     [McpServerTool(Name = "get_plan", Title = "Training plans", ReadOnly = true, Idempotent = true, OpenWorld = false)]
     [Sees(AiRights.Training)]
-    [Description("The training plans running now: their days, where they are in the block, what comes next, and each workout's exercises with the sets for the week the next workout is in. A plan's workouts come in turn, not on fixed days. These are the plan's own sets. For what to do today or next, with everything the app changes on the day, call get_next_workout. A life event called Not 100% means ill or run down.")]
+    [Description("The training plans running now: their days, where they are in the block, what comes next, and each workout's exercises with the sets for the week the next workout is in. A plan's workouts come in turn, not on fixed days. These are the plan's own sets. For what to do today or next, with everything the app changes on the day, call get_next_workout. `newPlansStartFrom` is what the app already knows for a new plan. A life event called Not 100% means ill or run down.")]
     public async Task<AiPlansAnswer> GetPlan(CancellationToken cancellationToken = default) =>
         await AiPlans.ReadAsync(db, await PersonAsync(cancellationToken), clock, caller.MaySee(AiRights.Notes), cancellationToken);
+
+    [McpServerTool(Name = "draft_plan", Title = "Draft a plan", ReadOnly = true, Idempotent = true, OpenWorld = false)]
+    [Sees(AiRights.Training, AndDoes = AiRights.Plans)]
+    [Description("Drafts a Gym or Hybrid plan with the app's own rules, for when the person wants a new plan or a different one. Nothing is saved. Before the first draft, call get_plan to see what the app already knows, then ask which days suit them and whether anything hurts right now, and say that someone with a heart condition should check with a doctor first. Don't fill those in yourself. Every call starts from nothing: to change a draft, call again with everything said so far and the change. The app picks the exercises, the sets and the split, so don't write a plan of your own and don't change the draft's numbers. `setsAWeek` compares with the plan it takes over from. It can't swap a single exercise, or make a Cardio or Mobility plan: the person does that in Gym Bro, in Train.")]
+    public async Task<AiDraftAnswer> DraftPlan(
+        [Description("The days they train, like Monday. Ask them.")] string[] days,
+        [Description("What hurts or needs care, from: shoulders, elbows, wrists, lower back, hips, knees, ankles. Ask them, and pass an empty list when nothing does. It adds to what the app has.")] string[] goEasyOn,
+        [Description("Areas the app has to go easy on that they say are fine again.")] string[]? fineAgain = null,
+        [Description("The longest a workout may take, in minutes, in steps of 5.")] int? minutes = null,
+        [Description("muscle, strength, fitness or Hyrox. The running plan's when left out.")] string? goal = null,
+        [Description("How much they have lifted before: new, some or experienced. What the app has when left out.")] string? experience = null,
+        [Description("What they train with, from: full gym, home gym, dumbbells, kettlebells, body weight. What the app has when left out.")] string[]? equipment = null,
+        [Description("What to bring up first, from the muscles: chest, back, traps, shoulders, biceps, triceps, forearms, abs, quads, hamstrings, glutes, calves, lower back; or from the bigger parts: arms, legs, core, upper body, lower body, front of body, back of body. An empty list treats every muscle alike. What the app has when left out.")] string[]? growFirst = null,
+        CancellationToken cancellationToken = default) =>
+        await AiPlanDrafts.MakeAsync(
+            db,
+            await PersonAsync(cancellationToken),
+            new AiDraftAsk(days, goEasyOn, fineAgain, minutes, goal, experience, equipment, growFirst),
+            caller.MaySee(AiRights.Notes),
+            cancellationToken);
 
     [McpServerTool(Name = "get_next_workout", Title = "Next workout", ReadOnly = true, Idempotent = true, OpenWorld = false)]
     [Sees(AiRights.Training)]
