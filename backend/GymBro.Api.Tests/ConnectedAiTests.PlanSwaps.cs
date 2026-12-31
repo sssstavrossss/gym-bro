@@ -145,7 +145,7 @@ public sealed partial class ConnectedAiTests
         var undone = await Ask(ai, "undo_swap", id);
         Assert.Equal("saved", Date(undone, "state"));
         Assert.False(undone.GetProperty("canUndo").GetBoolean());
-        Assert.Equal(["It's in your plan. You've done Lower A since, so Undo is gone."], Strings(undone, "says"));
+        Assert.Equal(["It's in your plan. You've done that workout since, so Undo is gone."], Strings(undone, "says"));
         Assert.Equal(standing, await Standing(user));
     }
 
@@ -173,6 +173,41 @@ public sealed partial class ConnectedAiTests
         Assert.False(undone.GetProperty("canUndo").GetBoolean());
         Assert.Equal(["It's in your plan. What it replaced was only in for a few weeks, so Undo is gone."], Strings(undone, "says"));
         Assert.DoesNotContain(standIn, string.Join(" ", Exercises(await PlanNow(ai))));
+    }
+
+    [Fact]
+    public async Task What_was_in_for_good_can_come_back_whatever_was_tried_with_it_later()
+    {
+        var user = TestData.NewUser("ai-change-for-good");
+        using var person = await SignInAs(user);
+        await MakePlan(person);
+        await using var ai = await Drafting(person);
+        var before = Exercises(await PlanNow(ai));
+        var id = await Change(ai, ("Barbell Squat", "leg press", "Lower A"));
+        await Text(ai, "save_swap", id);
+
+        factory.Clock.UtcNow = Now.AddMinutes(5);
+        await Db(async db =>
+        {
+            db.LiftTries.Add(new LiftTry
+            {
+                Id = Guid.NewGuid(),
+                UserId = user,
+                ExerciseId = Bench,
+                PlanId = (await db.TrainingPlans.SingleAsync(row => row.UserId == user)).Id,
+                Kind = TryKinds.Swap,
+                SwapTo = "barbell-squat",
+                Changes = TryChanges.None.Serialize(),
+                State = TryStates.Back,
+                CreatedAt = Now.AddMinutes(1),
+                UpdatedAt = Now.AddMinutes(2),
+            });
+            await db.SaveChangesAsync();
+        });
+
+        var undone = await Ask(ai, "undo_swap", id);
+        Assert.Equal("draft", Date(undone, "state"));
+        Assert.Equal(before, Exercises(await PlanNow(ai)));
     }
 
     [Fact]
@@ -212,7 +247,7 @@ public sealed partial class ConnectedAiTests
         await DoFrom((await person.GetFromJsonAsync<JsonElement>("/api/plan")).GetProperty("plans")[0], person, 3, 29);
         var stays = await Ask(ai, "check_swap", ("change", Date(both, "change")));
         Assert.False(stays.GetProperty("canUndo").GetBoolean());
-        Assert.Equal(["It's in your plan. You've done Lower B since, so Undo is gone."], Strings(stays, "says"));
+        Assert.Equal(["It's in your plan. You've done one of these workouts since, so Undo is gone."], Strings(stays, "says"));
     }
 
     [Fact]
@@ -238,6 +273,9 @@ public sealed partial class ConnectedAiTests
     [InlineData("muscle", "muscle:glutes", "Hack Squat", "Bodyweight Squat", "Same sets and reps. The rest is worked out again for what should grow first.", null)]
     [InlineData("muscle", "muscle:glutes", "Romanian Deadlift", "Kettlebell Swing", "Same reps. The sets and rest are worked out again for what should grow first.", null)]
     [InlineData("fitness", null, "Dead Bug", "Plank", "Same sets and rest. Plank takes a target of its own.", null)]
+    // A carry goes as far as it goes.
+    [InlineData("muscle", null, "Hack Squat", "Farmer's Walk", "Same sets and rest. Farmer's Walk has no target.", null)]
+    [InlineData("muscle", "muscle:glutes", "Hack Squat", "Farmer's Walk", "Farmer's Walk has no target, and takes a rest of its own. The sets are worked out again for what should grow first.", null)]
     public async Task What_a_swap_keeps_and_changes_is_said_as_it_is(string goal, string? first, string from, string to, string onceSaved, string? besides)
     {
         using var person = await SignIn("ai-change-keeps");
@@ -249,6 +287,16 @@ public sealed partial class ConnectedAiTests
         {
             Assert.Equal([$"For what should grow first, Gym Bro also changes {besides}."], Strings(change, "worthKnowing"));
         }
+    }
+
+    [Fact]
+    public async Task Swaps_of_two_kinds_say_the_targets_of_both()
+    {
+        using var person = await SignIn("ai-change-kinds");
+        await MakePlan(person, "fitness");
+        await using var ai = await Drafting(person);
+        var change = await Ask(ai, "prepare_swap", Swaps(("Barbell Squat", "leg press", "Lower A"), ("Plank", "Side Bridge", null)));
+        Assert.Equal("Same sets, reps, time and rest. What you've logged stays.", Date(change, "onceSaved"));
     }
 
     [Fact]

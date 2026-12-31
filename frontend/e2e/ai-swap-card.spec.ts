@@ -133,7 +133,7 @@ test("no tap moves the card, whatever comes of it", async ({ page }) => {
   await page.clock.fastForward("00:30");
   await same("no answer", silent, "Gym Bro didn't answer, so it may not be saved.");
   await same("not taken back", await after("Undo", FAILED, isSaved), "That didn't work, and the change is still saved.");
-  await same("done since", await after("Undo", like("saved", `It's in your plan. You've done ${lower} since, so Undo is gone.`), isSaved), "so Undo is gone.");
+  await same("done since", await after("Undo", like("saved", "It's in your plan. You've done one of these workouts since, so Undo is gone."), isSaved), "so Undo is gone.");
   await same("taken back for good", await after("Undo", like("changed", "It's taken back. Something it was made from has changed, so it can't be saved again."), isSaved), "It's taken back.");
   await same("older", await after(null, null, like("older", "There's a newer change, so this one can't be saved.")), "There's a newer change");
   const changed = await after(null, null, like("changed", "Your plan changed in Gym Bro after this, so it can't be saved."));
