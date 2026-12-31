@@ -72,7 +72,7 @@ public static class AiHow
         },
         new("life events")
         {
-            WhatItIs = "Times the person tells the app about: away, not 100%, sore or hurt, busy, or a race. They belong to the person, so every running plan follows them, and there can be several at once.",
+            WhatItIs = "Times the person tells the app about: away, not 100%, sore or hurt, busy, or a race. They belong to the person, so every plan in use follows them, and there can be several at once.",
             MovesIt = "Away: the plans wait, or go on with the equipment that's there. Not 100%: fewer and easier sets at the same weights, or rest. Sore or hurt: other exercises for a while. Busy: shorter workouts, or fewer days.",
             DoesntCount = "A day the plans wait isn't a missed one, and an easier workout still counts as done.",
             UsedFor = "The plan itself stays as it was, and comes back by itself when the event is over, unless they choose to go easy for good on what hurts.",
@@ -83,7 +83,7 @@ public static class AiHow
         new("races")
         {
             WhatItIs = "A race the person entered, with its date and what kind of race it is. The plans make room for it.",
-            MovesIt = "Runs get shorter step by step up to the race, at the same pace. Lifting is lighter in the run-up, at the same weights. Heavy legs are left out close to the race, before and after. Right before it runs are easy and lifting waits. Right after it every plan but Mobility waits, then runs stay easy for a while. A longer race gets a longer run-up and more easy days.",
+            MovesIt = "Runs get shorter step by step up to the race, at the same pace. Lifting is lighter shortly before the race, at the same weights. Heavy legs are left out close to the race, before and after. Right before it runs are easy and lifting waits. Right after it every plan but Mobility waits, then runs stay easy for a while. A longer race gets a longer spell of shorter runs, more days without heavy legs and more easy days.",
             DoesntCount = "A workout left out for the race isn't a missed one.",
             WhoDecides = "The person enters the race and its date. Its days are shown before they save.",
             InTheApp = "Train, under Life happens.",
@@ -175,9 +175,10 @@ public static class AiHow
         {
             Kept =
             [
+                "their name and email, from signing in",
                 "their profile, goal and targets",
                 "food, and the foods, recipes and usual amounts they made",
-                "what they typed to describe a meal, not the photo",
+                "what they typed or pasted to describe a meal or a workout, or to import a recipe, not the photos",
                 "weigh-ins",
                 "workouts and plans",
                 "life events and notes",
@@ -185,7 +186,7 @@ public static class AiHow
             ],
             NotKept = [.. AiLog.NotInGymBro, "body measurements", "what they ask an AI connected here, or what it answers"],
             AboutAis = "Which tool an AI used, when, and the days it looked at. The person sees that list in Settings.",
-            WhoDecides = "The person. They can export most of it: food, weigh-ins, targets, workouts and running plans. They can delete their training or their food log.",
+            WhoDecides = "The person. They can export most of it: food, weigh-ins, targets, workouts and the plans in use now. They can delete their training or their food log. What they typed to describe a meal or a workout stays.",
             InTheApp = "Settings, under Your data.",
         },
         new("what an AI may do")
