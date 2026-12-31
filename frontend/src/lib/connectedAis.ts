@@ -149,6 +149,8 @@ export function callLine(call: Pick<AiCall, "tool" | "from" | "to">): { icon: st
   if (call.tool === "get_plan") return { icon: "cal", text: "Looked at your plans" };
   if (call.tool === "get_next_workout") return { icon: "dumbbell", text: "Looked at your next workout" };
   if (call.tool === "get_strength") return { icon: "dumbbell", text: "Looked at your strength" };
+  if (call.tool === "get_log_overview") return { icon: "list", text: "Looked at what's in your log" };
+  if (call.tool === "how_it_works") return { icon: "info", text: "Looked up how Gym Bro works" };
   const { icon, what } = LOOKED[call.tool] ?? { icon: "list", what: "your data" };
   const days = call.from && call.to ? `, ${dateSpan(call.from, call.to)}` : "";
   return { icon, text: `Looked at ${what}${days}` };

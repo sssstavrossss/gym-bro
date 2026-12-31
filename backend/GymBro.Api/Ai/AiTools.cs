@@ -69,7 +69,7 @@ public sealed class AiTools(AppDbContext db, AiCaller caller, TimeProvider clock
 
     [McpServerTool(Name = "get_workouts", Title = "Workouts", ReadOnly = true, Idempotent = true, OpenWorld = false)]
     [Sees(AiRights.Training)]
-    [Description("Workouts done and skipped: each exercise with its sets and top set, time, volume, how hard it felt, and the plan it came from. Sets leave warm-ups out and count a drop set as half. The last 7 days when no dates are given, 92 at most.")]
+    [Description("Workouts done and skipped: each exercise with its sets and top set, time, volume, how hard it felt, and the plan it came from. Sets leave warm-ups out, and a drop set counts for less than a full one. The last 7 days when no dates are given, 92 at most.")]
     public async Task<AiWorkoutsAnswer> GetWorkouts(
         [Description(FromText)] string? from = null,
         [Description(ToText)] string? to = null,
@@ -100,6 +100,17 @@ public sealed class AiTools(AppDbContext db, AiCaller caller, TimeProvider clock
         [Description("An exercise's name, as this tool or get_workouts gives it. Leave it out for every lift.")] string? exercise = null,
         CancellationToken cancellationToken = default) =>
         await AiStrength.ReadAsync(db, await PersonAsync(cancellationToken), exercise, clock, caller.MaySee(AiRights.Food), cancellationToken);
+
+    [McpServerTool(Name = "get_log_overview", Title = "What's in your log", ReadOnly = true, Idempotent = true, OpenWorld = false)]
+    [Sees(AiRights.Food, AiRights.Training, AiRights.Notes)]
+    [Description("What there is to talk about: for food, weigh-ins and workouts the first and the last day, how many days have one, the last 28 days, and the longest gap. Also whether the burn is measured, and how many plans and life events there are. A fasting day counts as logged. Use it for \"what do you have on me\", and before judging a longer time, to see if enough is logged. `notInGymBro` is what the app never keeps.")]
+    public async Task<AiLogAnswer> GetLogOverview(CancellationToken cancellationToken = default) =>
+        await AiLog.ReadAsync(db, await PersonAsync(cancellationToken), caller, cancellationToken);
+
+    [McpServerTool(Name = "how_it_works", Title = "How Gym Bro works", ReadOnly = true, Idempotent = true, OpenWorld = false)]
+    [Sees(AiRights.Food, AiRights.Training, AiRights.Notes)]
+    [Description("How Gym Bro works something out, in hints: what goes in, what moves it, what doesn't count, and who decides. Use it for any \"how\" or \"why\" about the app's numbers and suggestions instead of guessing. It holds nothing about the person. Topics: " + AiHow.Topics + ".")]
+    public object HowItWorks([Description("One of the topics. Leave it out for the list.")] string? topic = null) => AiHow.Read(topic);
 
     private Task<AiPerson> PersonAsync(CancellationToken cancellationToken) => AiPerson.ReadAsync(db, caller.UserId, clock, cancellationToken);
 
