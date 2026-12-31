@@ -220,10 +220,10 @@ public sealed partial class ConnectedAiTests
 
         // What's missing for another reason is still told, and the reason isn't the hidden one.
         var bodyweight = await Ask(ai, "draft_plan", [.. asks[..2], ("growFirst", new[] { "forearms", "quads" }), ("equipment", new[] { "body weight" })]);
-        Assert.Equal(["Nothing in it trains forearms as a main muscle: no exercise fits what they have and the time."], Strings(bodyweight, "worthKnowing"));
+        Assert.Equal(["Nothing in it trains forearms as a main muscle: no exercise fits the equipment and the time."], Strings(bodyweight, "worthKnowing"));
 
         await Allow(person, id, "training", "plans", "notes");
-        Assert.StartsWith($"{NoQuads}: no exercise fits what they have, what they go easy on and the time.", Strings(await Ask(ai, "draft_plan", asks), "worthKnowing")[0]);
+        Assert.StartsWith($"{NoQuads}: no exercise fits the equipment, the areas to go easy on and the time.", Strings(await Ask(ai, "draft_plan", asks), "worthKnowing")[0]);
     }
 
     [Theory]

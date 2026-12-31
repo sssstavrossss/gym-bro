@@ -371,16 +371,18 @@ public sealed partial class ConnectedAiTests(ApiFactory factory)
         Assert.True(line.GetProperty("planned").GetInt32() > 0);
     }
 
-    [Fact]
-    public async Task The_week_has_a_card_that_a_chat_can_read_and_holds_nobodys_data()
+    [Theory]
+    [InlineData("show_week", "ui://gym-bro/week")]
+    [InlineData("draft_plan", "ui://gym-bro/plan")]
+    public async Task A_card_is_a_page_a_chat_can_read_with_nobodys_data_in_it(string named, string kept)
     {
         using var person = await SignIn("ai-card");
         await using var ai = await Open((await Connect(person)).Key);
 
-        var tool = (await ai.ListToolsAsync()).Single(tool => tool.Name == "show_week");
+        var tool = (await ai.ListToolsAsync()).Single(tool => tool.Name == named);
         var address = tool.ProtocolTool.Meta!["ui"]!["resourceUri"]!.GetValue<string>();
-        Assert.Equal("ui://gym-bro/week", address);
-        Assert.Equal(address, Assert.Single(await ai.ListResourcesAsync()).Uri);
+        Assert.Equal(kept, address);
+        Assert.Contains(address, (await ai.ListResourcesAsync()).Select(resource => resource.Uri));
 
         var page = Assert.IsType<TextResourceContents>(Assert.Single((await ai.ReadResourceAsync(address)).Contents));
         Assert.Equal((address, "text/html;profile=mcp-app"), (page.Uri, page.MimeType));
