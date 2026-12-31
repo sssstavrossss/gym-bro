@@ -28,11 +28,17 @@ const props = defineProps<{
 const emit = defineEmits<{ done: [] }>();
 
 const cells = ref<HTMLElement | null>(null);
-/** The active number has the focus, so a keyboard types onto it and a screen reader reads it. */
+/**
+ * The active number has the focus, so a keyboard types onto it and a screen reader reads it. Only the row scrolls to it:
+ * `scrollIntoView` would scroll the whole app to keys that are still on their way up.
+ */
 function focusActive() {
-  const cell = cells.value?.children[props.form === "one" ? 0 : props.tray.at] as HTMLElement | undefined;
-  cell?.focus({ preventScroll: true });
-  cell?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  const row = cells.value;
+  const cell = row?.children[props.form === "one" ? 0 : props.tray.at] as HTMLElement | undefined;
+  if (!row || !cell) return;
+  cell.focus({ preventScroll: true });
+  const [space, spot] = [row.getBoundingClientRect(), cell.getBoundingClientRect()];
+  row.scrollLeft += Math.min(0, spot.left - space.left) || Math.max(0, spot.right - space.right);
 }
 watch(() => props.tray.at, () => void nextTick(focusActive));
 onMounted(() => {

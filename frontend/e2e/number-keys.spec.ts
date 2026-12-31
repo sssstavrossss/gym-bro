@@ -51,10 +51,14 @@ test("A rest is typed on the keys, stepped, put back to its usual and cancelled,
   const rest = workout.locator("[data-rest-setting]").first();
   await expect(rest).toHaveText("3:00");
 
+  // The keys come up over the workout: what's behind them stays where it is.
+  await page.locator(".app").evaluate((app) => app.addEventListener("scroll", () => app.setAttribute("data-jumped", "")));
   await rest.click();
   const keys = page.getByRole("dialog", { name: "Rest · Barbell Squat" });
   const cell = keys.locator("[data-cell-num]");
   await expect(cell).toHaveText("3:00 min");
+  await expect(page.locator(".keys-enter-active")).toHaveCount(0);
+  await expect(page.locator(".app")).not.toHaveAttribute("data-jumped");
   await expect(keys.locator("[data-tray-tip]")).toHaveText("Usual 3:00");
   await expectAccessible(page, "[data-number-popup]");
   // The first digit starts over, and a clock reads from the right.
@@ -96,6 +100,15 @@ test("A rest is typed on the keys, stepped, put back to its usual and cancelled,
   await expect(workout.locator("[data-rest-length]")).toHaveText("of 4:00");
   const rests = async () => (await (await page.request.get("/api/profile", { headers: headers(oid) })).json()).profile.exerciseRests;
   await expect.poll(rests).toEqual({ "barbell-squat": 240 });
+  // Ended by its ✓, it goes on from there when it's made longer. A digit a full time has no room for starts it again.
+  await workout.locator("[data-rest-skip]").click();
+  await expect(workout.locator("[data-rest] [role=timer]")).toHaveText("0:00");
+  await workout.locator("[data-rest-length]").click();
+  await tapKeys(keys, ["1", "3", "0"]);
+  await expect(cell).toHaveText("1:30 min");
+  await tapKeys(keys, ["5", "00", "next"]);
+  await expect(workout.locator("[data-rest-length]")).toHaveText("of 5:00");
+  await expect(workout.locator("[data-rest] [role=timer]")).toHaveText(/^4:[3-5]\d$/);
 
   // The usual rest, picked and kept: the squat's own is forgotten.
   await rest.click();
@@ -104,6 +117,42 @@ test("A rest is typed on the keys, stepped, put back to its usual and cancelled,
   await tapKeys(keys, ["next"]);
   await expect(rest).toHaveText("3:00");
   await expect.poll(rests).toEqual({});
+});
+
+test("The page goes back to its top once the phone's keyboard has gone, so the keys are under the finger", async ({ page }) => {
+  await setup(page, "page-top");
+  await page.goto("/train");
+  await expect(page.locator(".app")).toBeVisible();
+  // What a Home Screen app on an iPhone does for a field at the bottom: the page scrolls up under a keyboard that takes
+  // part of the screen. The page has no room to scroll here, so it's given some.
+  await page.evaluate(() => {
+    document.documentElement.style.height = "auto";
+    document.body.style.height = "1300px";
+    const field = Object.assign(document.createElement("input"), { id: "field" });
+    field.style.cssText = "position: absolute; bottom: 0";
+    document.querySelector(".app")!.append(field);
+    field.focus({ preventScroll: true });
+    const view = window.visualViewport!;
+    Object.defineProperty(view, "height", { configurable: true, get: () => window.innerHeight - 380 });
+    view.dispatchEvent(new Event("resize"));
+    window.scrollTo(0, 300);
+  });
+  const top = () => page.evaluate(() => window.scrollY);
+  const frames = () => page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+  await frames();
+  expect(await top()).toBe(300);
+  await page.evaluate(() => {
+    const view = window.visualViewport!;
+    delete (view as unknown as Record<string, unknown>).height;
+    view.dispatchEvent(new Event("resize"));
+  });
+  await expect.poll(top).toBe(0);
+  // It can go before the viewport says so, with the focus.
+  await page.evaluate(() => {
+    window.scrollTo(0, 300);
+    document.querySelector<HTMLInputElement>("#field")!.blur();
+  });
+  await expect.poll(top).toBe(0);
 });
 
 test("Setup's numbers go in one after the other, and one left alone stays empty", async ({ page }) => {

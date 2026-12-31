@@ -102,8 +102,9 @@ function onKey(event: KeyboardEvent) {
 </template>
 
 <style scoped>
+/* In the app's own frame, as the sheets are: a page iOS left scrolled moves what is drawn and what a tap hits together (lib/pageTop.ts). */
 .popup {
-  position: fixed; left: 0; right: 0; bottom: 0; z-index: var(--z-dial); gap: var(--space-xs); padding: var(--space-s) var(--space-screen) max(var(--sab), var(--space-l));
+  position: absolute; left: 0; right: 0; bottom: 0; z-index: var(--z-dial); gap: var(--space-xs); padding: var(--space-s) var(--space-screen) max(var(--sab), var(--space-l));
   background: var(--color-surface); border-radius: var(--radius-xl) var(--radius-xl) 0 0; box-shadow: var(--d-edge), 0 -10px 30px rgb(0 0 0 / .45); outline: none;
 }
 .is-tablet .popup { left: max(16px, calc(50% - 300px)); right: max(16px, calc(50% - 300px)); bottom: 16px; border-radius: var(--radius-xl); }

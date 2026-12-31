@@ -3,6 +3,7 @@ import { createRouter, createWebHistory } from "vue-router";
 import App from "./App.vue";
 import { installBack } from "./back";
 import { vAutofocus } from "./lib/autofocus";
+import { keepPageAtTop } from "./lib/pageTop";
 import { routes } from "./router";
 import { applyAccent, applyTheme, readAccent, readTheme } from "./lib/theme";
 import { keepLink } from "./state/keptLink";
@@ -27,6 +28,7 @@ function dynamicType() {
 }
 dynamicType();
 window.addEventListener("resize", dynamicType);
+keepPageAtTop(window, document);
 
 if ("serviceWorker" in navigator) {
   void navigator.serviceWorker.register("/sw.js").catch(() => undefined);
