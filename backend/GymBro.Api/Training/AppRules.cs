@@ -72,6 +72,20 @@ public sealed record NextExercise(
 public sealed record ComingDay(DateOnly On, string Workout);
 
 /// <summary>
+/// What the app works a plan's first days out from while it isn't saved yet (frontend/src/rules/newPlan.ts). Each of
+/// <paramref name="Workouts"/> says what it is next to a race in <see cref="PlanWorkout.Load"/>.
+/// </summary>
+public sealed record NewPlanFacts(DateOnly Today, string Kind, IReadOnlyList<int> Weekdays, IReadOnlyList<PlanWorkout> Workouts, IReadOnlyList<LifeEntry> Events);
+
+/// <summary>
+/// The days Train would give a plan's workouts if it started today. <paramref name="Firsts"/>: the first day of each, in
+/// the order they come. <paramref name="Why"/>: the life events and races that make them other days than usual.
+/// </summary>
+public sealed record NewPlanStart(IReadOnlyList<NewPlanDay> Firsts, IReadOnlyList<string> Why);
+
+public sealed record NewPlanDay(DateOnly On, Guid WorkoutId);
+
+/// <summary>
 /// What the app works out how each lift and muscle is doing from (frontend/src/rules/strength.ts).
 /// <paramref name="Numbers"/> are over everything, and <paramref name="Priorities"/> are Your training's.
 /// </summary>
@@ -143,7 +157,7 @@ public static class AppRules
     /// </summary>
     private sealed record Limits(long Memory, TimeSpan Time);
 
-    private static readonly Limits ForNextWorkouts = new(64_000_000, TimeSpan.FromSeconds(2));
+    private static readonly Limits ForPlans = new(64_000_000, TimeSpan.FromSeconds(2));
 
     /// <summary>Five years of 30 lifts a week take about a quarter of the memory, and a second.</summary>
     private static readonly Limits ForStrength = new(2_000_000_000, TimeSpan.FromSeconds(10));
@@ -151,7 +165,10 @@ public static class AppRules
     private static readonly Prepared<Script> Rules = Engine.PrepareScript(Read());
 
     /// <summary>Every running plan's next workout, the soonest first.</summary>
-    public static IReadOnlyList<NextWorkout> NextWorkouts(NextWorkoutFacts facts) => Run<IReadOnlyList<NextWorkout>>("nextWorkouts", facts, ForNextWorkouts);
+    public static IReadOnlyList<NextWorkout> NextWorkouts(NextWorkoutFacts facts) => Run<IReadOnlyList<NextWorkout>>("nextWorkouts", facts, ForPlans);
+
+    /// <summary>When a plan that isn't saved yet would start.</summary>
+    public static NewPlanStart NewPlanStart(NewPlanFacts facts) => Run<NewPlanStart>("newPlanStart", facts, ForPlans);
 
     /// <summary>How each lift is doing, and the sets a week per muscle.</summary>
     public static Strength Strength(StrengthFacts facts) => Run<Strength>("strength", facts, ForStrength);

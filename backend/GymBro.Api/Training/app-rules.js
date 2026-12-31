@@ -285,25 +285,6 @@ var Rules = (function(exports) {
     const reps = rows.map((row) => row.reps >= top || row.rir === 0 ? row.reps : row.reps + 1);
     return { kind: reps.some((value, index) => value > did[index]) ? "more" : "hold", reps, last: did, top };
   }
-  function workSeconds(item) {
-    if (item.seconds != null) return item.seconds;
-    const metres = item.metres;
-    if (metres != null) return metres >= 300 ? Math.floor(metres * 3 / 10) : 45 + Math.floor(metres / 2);
-    return 40;
-  }
-  function estimateMinutes(exercises, planMinutes) {
-    let seconds = planMinutes <= 20 ? 120 : 300;
-    for (let index = 0; index < exercises.length; index++) {
-      const item = exercises[index];
-      if ((item.format === "emom" || item.format === "amrap") && item.minutes != null) {
-        seconds += item.minutes * 60 + 60;
-        while (exercises[index + 1]?.superset) index++;
-        continue;
-      }
-      seconds += item.sets * (workSeconds(item) + item.restSeconds) + 60;
-    }
-    return Math.max(5, Math.round(seconds / 300) * 5);
-  }
   const PRIORITY_KINDS = [
     { value: "area", label: "Areas" },
     { value: "group", label: "Groups" },
@@ -725,54 +706,24 @@ var Rules = (function(exports) {
   function emptyScratch(kind, workout) {
     return scratchKind(kind) && !workout.exercises.length;
   }
-  function offsOf(across, workoutId) {
-    const offs = /* @__PURE__ */ new Map();
-    for (const item of across?.off ?? []) if (item.workout === workoutId) offs.set(item.exerciseId, (offs.get(item.exerciseId) ?? 0) + item.sets);
-    return offs;
+  function workSeconds(item) {
+    if (item.seconds != null) return item.seconds;
+    const metres = item.metres;
+    if (metres != null) return metres >= 300 ? Math.floor(metres * 3 / 10) : 45 + Math.floor(metres / 2);
+    return 40;
   }
-  function trim(exercises, offs, setsOf2) {
-    const kept = [];
-    const dropped = [];
-    let sets = 0;
-    let lostHead = false;
-    for (const item of exercises) {
-      const cut = offs.get(item.exerciseId) ?? 0;
-      if (cut && item.sets - cut <= 0) {
-        sets += item.sets;
-        dropped.push(item.exerciseId);
-        lostHead = !item.superset || lostHead;
+  function estimateMinutes(exercises, planMinutes) {
+    let seconds = planMinutes <= 20 ? 120 : 300;
+    for (let index = 0; index < exercises.length; index++) {
+      const item = exercises[index];
+      if ((item.format === "emom" || item.format === "amrap") && item.minutes != null) {
+        seconds += item.minutes * 60 + 60;
+        while (exercises[index + 1]?.superset) index++;
         continue;
       }
-      const joined = item.superset && lostHead ? { ...item, superset: false } : item;
-      lostHead = false;
-      sets += cut;
-      kept.push(cut ? { ...joined, sets: Math.max(1, setsOf2(item) - cut), grow: 0 } : joined);
+      seconds += item.sets * (workSeconds(item) + item.restSeconds) + 60;
     }
-    return { exercises: kept, sets, dropped };
-  }
-  function acrossNext(next, across, planMinutes, withName, numbers = NUMBERS) {
-    if (!next || !across || next.lighter) return next;
-    const offs = offsOf(across, next.workout.id);
-    if (!offs.size) return next;
-    const steps = next.stepWeeks ?? [];
-    const { exercises, sets, dropped } = trim(next.workout.exercises, offs, (item) => weekSets(item, false, next.week, steps, numbers));
-    if (!sets || !exercises.length) return next;
-    return {
-      ...next,
-      workout: { ...next.workout, exercises, minutes: estimateMinutes(exercises, planMinutes) },
-      across: { sets, dropped, with: withName }
-    };
-  }
-  function fewerLine(next) {
-    const across = next.across;
-    return across?.sets ? `${across.sets} ${across.sets === 1 ? "set" : "sets"} fewer with ${across.with}` : "";
-  }
-  function asShown(plan) {
-    return { ...plan, workouts: plan.workouts.map(shownWorkout) };
-  }
-  function shownWorkout(workout) {
-    if (!workout.exercises.some((item) => item.lean)) return workout;
-    return { ...workout, exercises: workout.exercises.map((item) => item.lean ? { ...item, sets: Math.max(1, item.sets + item.lean) } : item) };
+    return Math.max(5, Math.round(seconds / 300) * 5);
   }
   const RACE_TYPES = [
     { id: "5k", label: "5K" },
@@ -1106,27 +1057,47 @@ var Rules = (function(exports) {
     const races = raceWindows(events).filter((race2) => !race2.skipped && (race2.weekFrom ?? race2.before) <= today).map((race2) => ({ start: race2.weekFrom ?? race2.before, end: race2.easyTo }));
     return [...events.filter((event) => waits(event) && event.from <= today).map((event) => ({ start: event.from, end: event.to })), ...races].map((span) => ({ ...span, days: diffDays(span.end, span.start) + 1 }));
   }
-  function easeFrom(last, evenOff = false) {
-    const back = last?.back;
-    if (!last || !back || back.off && !evenOff) return null;
-    return { usual: back.sets, share: back.share, days: back.days, first: last.date < back.back };
+  function offsOf(across, workoutId) {
+    const offs = /* @__PURE__ */ new Map();
+    for (const item of across?.off ?? []) if (item.workout === workoutId) offs.set(item.exerciseId, (offs.get(item.exerciseId) ?? 0) + item.sets);
+    return offs;
   }
-  const normalTimes = (last) => last.normal ?? (last.earlier ? [last, last.earlier] : [last]);
-  function judged(last, evenOff = false) {
-    const [latest, before] = normalTimes(last);
-    const from = easeFrom(last, evenOff);
-    if (!latest || from && !from.first && latest.date < last.back.back) return { sets: last.sets, earlier: null };
-    return { sets: latest.sets, earlier: before?.sets ?? null, ...latest.workoutId === last.workoutId ? {} : { beforeLighter: true } };
+  function trim(exercises, offs, setsOf2) {
+    const kept = [];
+    const dropped = [];
+    let sets = 0;
+    let lostHead = false;
+    for (const item of exercises) {
+      const cut = offs.get(item.exerciseId) ?? 0;
+      if (cut && item.sets - cut <= 0) {
+        sets += item.sets;
+        dropped.push(item.exerciseId);
+        lostHead = !item.superset || lostHead;
+        continue;
+      }
+      const joined = item.superset && lostHead ? { ...item, superset: false } : item;
+      lostHead = false;
+      sets += cut;
+      kept.push(cut ? { ...joined, sets: Math.max(1, setsOf2(item) - cut), grow: 0 } : joined);
+    }
+    return { exercises: kept, sets, dropped };
   }
-  function loadNext(last, item, target, evenOff = false) {
-    const { sets, earlier, beforeLighter } = judged(last, evenOff);
-    const next = suggestLoad(sets, earlier, target, item.equipment, easeFrom(last, evenOff), NUMBERS, last.start);
-    return next && beforeLighter ? { ...next, beforeLighter } : next;
+  function acrossNext(next, across, planMinutes, withName, numbers = NUMBERS) {
+    if (!next || !across || next.lighter) return next;
+    const offs = offsOf(across, next.workout.id);
+    if (!offs.size) return next;
+    const steps = next.stepWeeks ?? [];
+    const { exercises, sets, dropped } = trim(next.workout.exercises, offs, (item) => weekSets(item, false, next.week, steps, numbers));
+    if (!sets || !exercises.length) return next;
+    return {
+      ...next,
+      workout: { ...next.workout, exercises, minutes: estimateMinutes(exercises, planMinutes) },
+      across: { sets, dropped, with: withName }
+    };
   }
-  function moreNext({ sets, beforeLighter }, item, target, planned = null) {
-    if (item.category !== "strength" || item.measure === "weight_reps" && loadStep(item.equipment) != null) return null;
-    const next = suggestMore(sets, target, item.measure, item.mechanic, target ? null : planned);
-    return next && beforeLighter ? { ...next, beforeLighter } : next;
+  function fewerLine(next) {
+    const across = next.across;
+    return across?.sets ? `${across.sets} ${across.sets === 1 ? "set" : "sets"} fewer with ${across.with}` : "";
   }
   const dayShort = (date) => WEEKDAYS[weekdayOf(date)].slice(0, 3);
   const inWeek = (change, week) => (change.week ?? week) === week;
@@ -1188,6 +1159,11 @@ var Rules = (function(exports) {
       return said === "wait" ? true : said;
     };
   }
+  function startingDays(made, facts, count = new Set(made.weekdays).size) {
+    const loads = Object.fromEntries(made.workouts.map(({ id, load }) => [id, { load, read: load }]));
+    const skip = planSkip({ id: "", split: "custom", kind: made.kind, workouts: [...made.workouts], loads }, facts);
+    return projectDays(made, { position: 0 }, facts.today, false, count, skip, void 0, true);
+  }
   function racePlace(current, first, waiting, facts) {
     const { today } = facts;
     const rows = planRows(current, facts);
@@ -1228,6 +1204,53 @@ var Rules = (function(exports) {
       const days = projectDays(plan, next, today, doneToday, plan.weekdays.length, planSkip(plan, facts), weekOf(plan, facts), true);
       return [{ plan, next, days, doneToday }];
     });
+  }
+  const WEEKS_AHEAD = 6;
+  function newPlanStart({ today, events, ...made }) {
+    const daysWith = (known) => startingDays(made, { today, events: known, races: raceWindows(known), done: [] }, made.weekdays.length * WEEKS_AHEAD);
+    const firstsOf = (days2) => made.workouts.flatMap(({ id }) => days2.find((day2) => !day2.out && day2.workout.id === id) ?? []).sort((a, b) => a.position - b.position).map((day2) => ({ on: day2.date, workoutId: day2.workout.id }));
+    const days = daysWith(events);
+    const firsts = firstsOf(days);
+    const moved = firstsOf(daysWith([])).find((usual, at) => usual.on !== firsts[at]?.on || usual.workoutId !== firsts[at].workoutId)?.on;
+    if (!moved) return { firsts, why: [] };
+    const why = [];
+    const wait = waitsOn(events, moved);
+    if (wait) why.push(`Every plan waits ${wait.from > today ? `from ${raceDate(wait.from)} ` : ""}until ${raceDate(backOn(events, moved))}.`);
+    const windows = raceWindows(events);
+    const race2 = windows.find((item) => raceWaits([item], moved, made.kind));
+    if (race2) why.push(`It waits around the race on ${raceDate(race2.day)}.`);
+    const note = raceNote(made.kind, days.slice(0, made.weekdays.length), windows, today);
+    if (note) why.push(note);
+    return { firsts, why: why.length ? why : ["A race ahead moves some of its first days."] };
+  }
+  function asShown(plan) {
+    return { ...plan, workouts: plan.workouts.map(shownWorkout) };
+  }
+  function shownWorkout(workout) {
+    if (!workout.exercises.some((item) => item.lean)) return workout;
+    return { ...workout, exercises: workout.exercises.map((item) => item.lean ? { ...item, sets: Math.max(1, item.sets + item.lean) } : item) };
+  }
+  function easeFrom(last, evenOff = false) {
+    const back = last?.back;
+    if (!last || !back || back.off && !evenOff) return null;
+    return { usual: back.sets, share: back.share, days: back.days, first: last.date < back.back };
+  }
+  const normalTimes = (last) => last.normal ?? (last.earlier ? [last, last.earlier] : [last]);
+  function judged(last, evenOff = false) {
+    const [latest, before] = normalTimes(last);
+    const from = easeFrom(last, evenOff);
+    if (!latest || from && !from.first && latest.date < last.back.back) return { sets: last.sets, earlier: null };
+    return { sets: latest.sets, earlier: before?.sets ?? null, ...latest.workoutId === last.workoutId ? {} : { beforeLighter: true } };
+  }
+  function loadNext(last, item, target, evenOff = false) {
+    const { sets, earlier, beforeLighter } = judged(last, evenOff);
+    const next = suggestLoad(sets, earlier, target, item.equipment, easeFrom(last, evenOff), NUMBERS, last.start);
+    return next && beforeLighter ? { ...next, beforeLighter } : next;
+  }
+  function moreNext({ sets, beforeLighter }, item, target, planned = null) {
+    if (item.category !== "strength" || item.measure === "weight_reps" && loadStep(item.equipment) != null) return null;
+    const next = suggestMore(sets, target, item.measure, item.mechanic, target ? null : planned);
+    return next && beforeLighter ? { ...next, beforeLighter } : next;
   }
   const EFFORTS = [
     { value: 1, label: "Easy" },
@@ -1972,6 +1995,7 @@ var Rules = (function(exports) {
     };
   }
   const strength = (facts) => ({ lifts: liftsOf(facts), sets: setsOf(facts) });
+  exports.newPlanStart = newPlanStart;
   exports.nextWorkouts = nextWorkouts;
   exports.strength = strength;
   Object.defineProperty(exports, Symbol.toStringTag, { value: "Module" });
