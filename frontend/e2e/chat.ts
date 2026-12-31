@@ -49,10 +49,17 @@ export async function chat(page: Page, { card, results, theme = "dark", can = { 
   return (await (await page.waitForSelector("iframe")).contentFrame())!;
 }
 
-/** The chat hands the card its answer, as it may do again later. */
-export const tell = (page: Page, result: ToolResult) =>
-  page.evaluate((params) => document.querySelector("iframe")!.contentWindow!.postMessage({ jsonrpc: "2.0", method: "ui/notifications/tool-result", params }, "*"), result);
+/** The chat says something to the card on its own, and waits until the card has heard it. */
+export const say = (page: Page, message: object) =>
+  page.evaluate((data) => new Promise<void>((heard) => {
+    const card = document.querySelector("iframe")!.contentWindow!;
+    addEventListener("message", (event) => { if (event.source === card && event.data.id === "ping") heard(); });
+    card.postMessage({ jsonrpc: "2.0", ...data }, "*");
+    card.postMessage({ jsonrpc: "2.0", id: "ping", method: "ping" }, "*");
+  }), message);
+
+interface Asked { id: number; method?: string; params: Record<string, unknown> }
 
 /** What the card asked its chat for so far. */
-export const heard = (page: Page, method: string): Promise<{ params: Record<string, unknown> }[]> =>
-  page.evaluate((wanted) => (window as unknown as { heard: { method?: string; params: Record<string, unknown> }[] }).heard.filter((one) => one.method === wanted), method);
+export const heard = (page: Page, method: string): Promise<Asked[]> =>
+  page.evaluate((wanted) => (window as unknown as { heard: Asked[] }).heard.filter((one) => one.method === wanted), method);
