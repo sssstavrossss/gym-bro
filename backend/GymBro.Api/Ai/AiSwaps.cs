@@ -34,6 +34,8 @@ public sealed record AiSwapsAnswer(
 /// </summary>
 public static class AiSwaps
 {
+    internal const string NoPlan = "No Gym or Hybrid plan is running, so there's nothing to swap an exercise in.";
+
     private const string InTheDraft = "Nothing changed. Once they pick one, call draft_plan again with everything said so far and this swap in `swaps`.";
 
     private const string InThePlan = "Nothing changed. Once they pick one, call prepare_swap with it.";
@@ -205,7 +207,7 @@ public static class AiSwaps
             AiPlanDrafts.EasyWords(withNotes ? easy : said) is { Count: > 0 } areas ? areas : null,
             Of(Swaps.SameMovement),
             Of(Swaps.SameMuscle),
-            draft is not null ? InTheDraft : caller.MaySee(AiRights.Plans) ? InThePlan : InGymBro)
+            draft is not null ? InTheDraft : plan is null ? NoPlan : caller.MaySee(AiRights.Plans) ? InThePlan : InGymBro)
         {
             LeftOut = withNotes ? null : [AiPlanDrafts.EasyLeftOut],
         });

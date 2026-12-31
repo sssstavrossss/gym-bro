@@ -145,8 +145,52 @@ public sealed partial class ConnectedAiTests
         var undone = await Ask(ai, "undo_swap", id);
         Assert.Equal("saved", Date(undone, "state"));
         Assert.False(undone.GetProperty("canUndo").GetBoolean());
-        Assert.Equal(["It's in your plan."], Strings(undone, "says"));
+        Assert.Equal(["It's in your plan. You've done Lower A since, so Undo is gone."], Strings(undone, "says"));
         Assert.Equal(standing, await Standing(user));
+    }
+
+    /// <summary>What stood in for a stuck lift would be in the plan for good, with nothing left to put the lift back.</summary>
+    [Fact]
+    public async Task A_swap_stays_once_the_weeks_of_the_stand_in_it_replaced_are_over()
+    {
+        var user = TestData.NewUser("ai-change-stand-in");
+        using var person = await SignInAs(user);
+        await MakePlan(person);
+        await Save(Weeks(user, 20, ago => [(Bench, Stuck(ago))]));
+        await using var ai = await Drafting(person);
+        var tried = await person.PutAsJsonAsync($"/api/plan/tries/{Bench}", new { answer = "swap" });
+        Assert.True(tried.IsSuccessStatusCode, await tried.Content.ReadAsStringAsync());
+        var standIn = Date((await Ask(ai, "get_strength", ("exercise", "bench press"))), "swappedFor")!;
+        var until = default(DateOnly);
+        await Db(async db => until = (await db.LiftTries.SingleAsync(row => row.UserId == user)).Until);
+
+        factory.Clock.UtcNow = Now.AddDays(until.DayNumber - Dec(29).DayNumber - 1);
+        var id = await Change(ai, (standIn, "Dips - Chest Version", null));
+        Assert.True((await Ask(ai, "save_swap", id)).GetProperty("canUndo").GetBoolean());
+
+        factory.Clock.UtcNow = factory.Clock.UtcNow.AddDays(1);
+        var undone = await Ask(ai, "undo_swap", id);
+        Assert.False(undone.GetProperty("canUndo").GetBoolean());
+        Assert.Equal(["It's in your plan. What it replaced was only in for a few weeks, so Undo is gone."], Strings(undone, "says"));
+        Assert.DoesNotContain(standIn, string.Join(" ", Exercises(await PlanNow(ai))));
+    }
+
+    [Fact]
+    public async Task Taking_back_an_older_change_says_it_worked()
+    {
+        using var person = await SignIn("ai-change-older");
+        await MakePlan(person);
+        await using var ai = await Drafting(person);
+        factory.Clock.UtcNow = Now.AddMinutes(5);
+        var plan = await PlanNow(ai);
+        var older = await Change(ai, ("Barbell Squat", "leg press", "Lower A"));
+        await Text(ai, "save_swap", older);
+        await Change(ai, ("Romanian Deadlift", "Good Morning", null));
+
+        var undone = await Ask(ai, "undo_swap", older);
+        Assert.Equal("older", Date(undone, "state"));
+        Assert.Equal(["It's taken back. There's a newer one, so this one can't be saved again."], Strings(undone, "says"));
+        Assert.Equal(Exercises(plan), Exercises(await PlanNow(ai)));
     }
 
     [Fact]
@@ -162,11 +206,13 @@ public sealed partial class ConnectedAiTests
         var both = await Ask(ai, "prepare_swap", Swaps(("Barbell Squat", "leg press", null)));
         Assert.Equal([("Lower A", "2026-12-31", "Leg Press", "Barbell Squat"), ("Lower B", "2027-01-04", "Leg Press", "Barbell Squat")], Swapped(both));
         var saved = await Ask(ai, "save_swap", ("change", Date(both, "change")));
-        Assert.Equal(["In your plan. You can undo it until you do Lower A or Lower B."], Strings(saved, "says"));
+        Assert.Equal(["In your plan. You can undo it until you do one of these workouts."], Strings(saved, "says"));
         Assert.Equal(["2026-12-31", "2027-01-04"], Strings(saved, "firstOn"));
         // One done is enough: what was logged stays next to the plan it was done in.
         await DoFrom((await person.GetFromJsonAsync<JsonElement>("/api/plan")).GetProperty("plans")[0], person, 3, 29);
-        Assert.False((await Ask(ai, "check_swap", ("change", Date(both, "change")))).GetProperty("canUndo").GetBoolean());
+        var stays = await Ask(ai, "check_swap", ("change", Date(both, "change")));
+        Assert.False(stays.GetProperty("canUndo").GetBoolean());
+        Assert.Equal(["It's in your plan. You've done Lower B since, so Undo is gone."], Strings(stays, "says"));
     }
 
     [Fact]
@@ -177,12 +223,32 @@ public sealed partial class ConnectedAiTests
         await using var ai = await Drafting(person);
         var change = await Ask(ai, "prepare_swap", Swaps(("Pullups", "Hammer Curls", null)));
         Assert.Equal("Same reps and rest. The sets are worked out again for what should grow first. What you've logged stays.", Date(change, "onceSaved"));
-        Assert.Equal(["For what should grow first, Gym Bro also changes Wide-Grip Lat Pulldown."], Strings(change, "worthKnowing"));
+        Assert.Equal(["For what should grow first, Gym Bro also changes Seated Cable Rows and Wide-Grip Lat Pulldown."], Strings(change, "worthKnowing"));
 
         await Text(ai, "save_swap", ("change", Date(change, "change")));
         var upper = (await PlanNow(ai)).GetProperty("workouts").EnumerateArray().Single(workout => Date(workout, "name") == "Upper B");
         var swapped = change.GetProperty("workouts")[0].GetProperty("swapped")[0].GetRawText();
         Assert.Contains(swapped.Replace(""","insteadOf":"Pullups"}""", "}", StringComparison.Ordinal), upper.GetProperty("exercises").GetRawText());
+    }
+
+    [Theory]
+    // Only the sets of the block's later weeks change, of this one and of another.
+    [InlineData("muscle", "group:arms", "Triceps Pushdown", "Lying Triceps Press", "Same reps and rest. The sets are worked out again for what should grow first.", "Seated Dumbbell Palms-Up Wrist Curl")]
+    // The rest it gives up for what should grow is no rest of its own.
+    [InlineData("muscle", "muscle:glutes", "Hack Squat", "Bodyweight Squat", "Same sets and reps. The rest is worked out again for what should grow first.", null)]
+    [InlineData("muscle", "muscle:glutes", "Romanian Deadlift", "Kettlebell Swing", "Same reps. The sets and rest are worked out again for what should grow first.", null)]
+    [InlineData("fitness", null, "Dead Bug", "Plank", "Same sets and rest. Plank takes a target of its own.", null)]
+    public async Task What_a_swap_keeps_and_changes_is_said_as_it_is(string goal, string? first, string from, string to, string onceSaved, string? besides)
+    {
+        using var person = await SignIn("ai-change-keeps");
+        await MakePlan(person, goal, priorities: first is null ? [] : [first]);
+        await using var ai = await Drafting(person);
+        var change = await Ask(ai, "prepare_swap", Swaps((from, to, null)));
+        Assert.Equal($"{onceSaved} What you've logged stays.", Date(change, "onceSaved"));
+        if (besides is not null)
+        {
+            Assert.Equal([$"For what should grow first, Gym Bro also changes {besides}."], Strings(change, "worthKnowing"));
+        }
     }
 
     [Fact]
@@ -227,6 +293,7 @@ public sealed partial class ConnectedAiTests
         using var person = await SignIn("ai-change-none");
         await using var ai = await Drafting(person);
         Assert.StartsWith("No Gym or Hybrid plan is running", await Refused(ai, "prepare_swap", Swaps(("squats", "leg press", null))));
+        Assert.Equal("No Gym or Hybrid plan is running, so there's nothing to swap an exercise in.", Date(await Ask(ai, "get_swaps", ("exercise", "Barbell Squat")), "toSwap"));
         await MakePlan(person);
         Assert.StartsWith("Say what to swap for what in `swaps`.", await Refused(ai, "prepare_swap", Swaps()));
         Assert.StartsWith("Those swaps cancel each other out", await Refused(ai, "prepare_swap", Swaps(("Barbell Squat", "leg press", "Lower A"), ("leg press", "Barbell Squat", "Lower A"))));
@@ -253,6 +320,10 @@ public sealed partial class ConnectedAiTests
         Assert.StartsWith(
             "These swaps are in more than one plan: Upper / Lower and Hyrox. Prepare the swaps of one plan, and those of the next once these are saved.",
             await Refused(ai, "prepare_swap", Swaps(("Hack Squat", "leg press", null), ("Plank", "dead bug", null))));
+        // What the first swap brings in isn't what the other plan has.
+        var chain = await Ask(ai, "prepare_swap", Swaps(("Hack Squat", "Plank", null), ("plank", "Leg Press", null)));
+        Assert.Equal("Upper / Lower", Date(chain, "plan"));
+        Assert.Equal([("Leg Press", "Hack Squat")], Swapped(chain).Select(item => (item.Name, item.InsteadOf)));
     }
 
     [Fact]
@@ -267,7 +338,7 @@ public sealed partial class ConnectedAiTests
         {
             var unknown = await Ask(other, tool, id);
             Assert.Equal("changed", Date(unknown, "state"));
-            Assert.Equal(["This change isn't kept any more. If you saved it, it's in your plan in Gym Bro."], Strings(unknown, "says"));
+            Assert.Equal(["This change isn't kept any more. If you saved it, look for it in Gym Bro."], Strings(unknown, "says"));
         }
 
         var (connection, key) = await Connect(person);
@@ -302,7 +373,7 @@ public sealed partial class ConnectedAiTests
 
         Assert.Equal(HttpStatusCode.OK, (await person.PostAsync("/api/reset/training", null)).StatusCode);
         await Db(async db => Assert.False(await db.AiPlanSwaps.AnyAsync(change => change.UserId == user)));
-        Assert.Equal(["This change isn't kept any more. If you saved it, it's in your plan in Gym Bro."], Strings(await Ask(ai, "save_swap", saved), "says"));
+        Assert.Equal(["This change isn't kept any more. If you saved it, look for it in Gym Bro."], Strings(await Ask(ai, "save_swap", saved), "says"));
     }
 
     /// <summary>A plan the person brought in can have heavy sets of an exercise and lighter ones after, and two workouts called the same.</summary>

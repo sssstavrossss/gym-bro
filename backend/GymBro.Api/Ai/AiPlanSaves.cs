@@ -114,8 +114,16 @@ public static class AiPlanSaves
         await PlanSaves.UndoAsync(db, plan, cancellationToken);
         (now, _, _) = await FindAsync(db, person, caller, draft, cancellationToken);
         await hold.CommitAsync(cancellationToken);
-        return person.Sign(now);
+        return person.Sign(TakenBack(now));
     }
+
+    /// <summary>How something stands once it's taken back. One that can't be saved again says first that taking it back worked.</summary>
+    internal static AiDraftNow TakenBack(AiDraftNow now) => now.State switch
+    {
+        AiDraftStates.Older => now with { Says = ["It's taken back. There's a newer one, so this one can't be saved again."] },
+        AiDraftStates.Changed => now with { Says = ["It's taken back. Something it was made from has changed, so it can't be saved again."] },
+        _ => now,
+    };
 
     /// <summary>The plan of one of the connection's own drafts, for a question about it.</summary>
     internal static async Task<AiPlanDrafts.Made> DraftedAsync(AppDbContext db, AiPerson person, AiCaller caller, string draft, CancellationToken cancellationToken)

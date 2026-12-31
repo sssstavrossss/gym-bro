@@ -157,6 +157,21 @@ public sealed partial class ConnectedAiTests
     }
 
     [Fact]
+    public async Task Taking_back_an_older_draft_says_it_worked()
+    {
+        var user = TestData.NewUser("ai-save-older-undo");
+        using var person = await SignInAs(user);
+        await using var ai = await Drafting(person);
+        var older = await Draft(ai, EverythingAsked);
+        await Text(ai, "save_plan", older);
+        await Draft(ai, [("days", new[] { "Monday", "Thursday" }), .. EverythingAsked[1..]]);
+        var undone = await Ask(ai, "undo_plan", older);
+        Assert.Equal("older", Date(undone, "state"));
+        Assert.Equal(["It's taken back. There's a newer one, so this one can't be saved again."], Strings(undone, "says"));
+        await Db(async db => Assert.False(await db.TrainingPlans.AnyAsync(plan => plan.UserId == user)));
+    }
+
+    [Fact]
     public async Task A_draft_cant_be_saved_once_what_it_was_made_from_changed()
     {
         var user = TestData.NewUser("ai-save-changed");

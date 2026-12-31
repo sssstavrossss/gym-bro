@@ -52,7 +52,7 @@ public static class AiPlanSwaps
                    .. from row in Rows(workout)
                       let was = Swaps.InsteadOf.GetValueOrDefault((workout.Id, row.Key))
                       where was is not null
-                      select new Swapped(before.GetValueOrDefault(was), row.Value with { InsteadOf = AiWorkouts.ExerciseName(was) }),
+                      select new Swapped(before.GetValueOrDefault(was), row.Value with { Shown = row.Value.Shown with { InsteadOf = AiWorkouts.ExerciseName(was) } }),
                ]
                where swapped.Count > 0
                select new Changed(workout, swapped),
@@ -61,11 +61,23 @@ public static class AiPlanSwaps
 
     private sealed record Changed(PlanWorkout Workout, IReadOnlyList<Swapped> Swapped);
 
+    /// <summary>An exercise as the plan has it in an ordinary week, and the sets it gains over a block, which aren't shown.</summary>
+    private sealed record Row(AiPlanExercise Shown, int Grow);
+
     /// <summary>
-    /// An exercise swapped in, and the one it stands in for, as the plan has them in an ordinary week.
-    /// <paramref name="Was"/> is null for one that only came in with an earlier swap of the same change.
+    /// An exercise swapped in, and the one it stands in for. <paramref name="Was"/> is null for one that only came in
+    /// with an earlier swap of the same change.
     /// </summary>
-    private sealed record Swapped(AiPlanExercise? Was, AiPlanExercise Is);
+    private sealed record Swapped(Row? Was, Row Is)
+    {
+        public bool SameSets => Was?.Shown.Sets == Is.Shown.Sets && Was.Grow == Is.Grow;
+
+        public bool SameTarget => Was is not null && TargetOf(Was.Shown) == TargetOf(Is.Shown);
+
+        public bool SameRest => Was is not null && Was.Shown.RestSeconds == Is.Shown.RestSeconds;
+
+        private static (string?, int?, int?, int?) TargetOf(AiPlanExercise exercise) => (exercise.Reps, exercise.Seconds, exercise.Metres, exercise.Minutes);
+    }
 
     /// <summary>A change that can be saved or taken back, with its plan.</summary>
     private sealed record Kept(AiPlanSwap Row, TrainingPlan Plan, Made Made);
@@ -103,7 +115,7 @@ public static class AiPlanSwaps
             await KeepAsync(db, caller, made, asks, cancellationToken),
             AiDraftStates.Draft,
             plan.Name,
-            [.. made.Workouts.Select(item => new AiChangedWorkout(item.Workout.Name, On(days, item.Workout), [.. item.Swapped.Select(swap => swap.Is)]))],
+            [.. made.Workouts.Select(item => new AiChangedWorkout(item.Workout.Name, On(days, item.Workout), [.. item.Swapped.Select(swap => swap.Is.Shown)]))],
             OnceSaved(made),
             WorthKnowing(made, plan, plans, [.. (withNotes ? plan.Answers.GoEasy : []).Union(said)]) is { Count: > 0 } lines ? lines : null,
             caller.ShowsCards ? SaveOnCard : SaveWhenAsked,
@@ -157,7 +169,7 @@ public static class AiPlanSwaps
         await WriteAsync(db, person, kept, kept.Made.Before, PlanVersionReasons.Undo, clock.GetUtcNow(), cancellationToken);
         (now, _) = await FindAsync(db, person, caller, change, clock, cancellationToken);
         await hold.CommitAsync(cancellationToken);
-        return person.Sign(now);
+        return person.Sign(AiPlanSaves.TakenBack(now));
     }
 
     private static async Task WriteAsync(
@@ -177,11 +189,11 @@ public static class AiPlanSwaps
     {
         if (plans.Count == 0)
         {
-            throw new McpException("No Gym or Hybrid plan is running, so there's nothing to swap an exercise in.");
+            throw new McpException(AiSwaps.NoPlan);
         }
 
-        // One that no plan has may be what an earlier swap brings in, or isn't there at all, which is said later.
-        var found = asks.Where(ask => plans.Any(plan => AiSwaps.HasIt(plan, ask))).ToList();
+        // What an earlier swap brings in is in that one's plan. One that no plan has isn't there at all, which is said later.
+        var found = asks.Where((ask, at) => !asks.Take(at).Any(earlier => Same(earlier.To, ask.From)) && plans.Any(plan => AiSwaps.HasIt(plan, ask))).ToList();
         if (found.Count == 0)
         {
             return plans.FirstOrDefault(plan => asks.Any(ask => ask.Workout is not null && AiSwaps.Called(ask.Workout, plan.Workouts).Count > 0)) ?? plans[0];
@@ -189,6 +201,8 @@ public static class AiPlanSwaps
 
         return plans.FirstOrDefault(plan => found.All(ask => AiSwaps.HasIt(plan, ask)))
             ?? throw new McpException($"These swaps are in more than one plan: {AiPlanDrafts.And([.. plans.Where(plan => found.Any(ask => AiSwaps.HasIt(plan, ask))).Select(plan => plan.Name)])}. Prepare the swaps of one plan, and those of the next once these are saved.");
+
+        static bool Same(string one, string other) => string.Equals(one.Trim(), other.Trim(), StringComparison.OrdinalIgnoreCase);
     }
 
     private static async Task<Guid> KeepAsync(AppDbContext db, AiCaller caller, Made made, IReadOnlyList<AiSwapAsk> asks, CancellationToken cancellationToken)
@@ -225,7 +239,7 @@ public static class AiPlanSwaps
         if (row is null)
         {
             // It may have been saved, by a connection the person has replaced since.
-            return (new AiDraftNow(newer ? AiDraftStates.Older : AiDraftStates.Changed, ["This change isn't kept any more. If you saved it, it's in your plan in Gym Bro."]), null);
+            return (new AiDraftNow(newer ? AiDraftStates.Older : AiDraftStates.Changed, ["This change isn't kept any more. If you saved it, look for it in Gym Bro."]), null);
         }
 
         if (newer && row.SavedAt is null)
@@ -259,19 +273,38 @@ public static class AiPlanSwaps
             return (new AiDraftNow(AiDraftStates.Saved, ["It was saved, and your plan changed again after it."]), null);
         }
 
-        var ids = made?.Workouts.Select(item => (Guid?)item.Workout.Id).ToList() ?? [];
-        if (made is null
-            || await db.WorkoutSessions.AnyAsync(
-                item => item.UserId == row.UserId && ids.Contains(item.PlanWorkoutId) && item.Status != WorkoutStatuses.Skipped && item.CreatedAt >= row.SavedAt,
-                cancellationToken))
+        if (made is null)
         {
             return (new AiDraftNow(AiDraftStates.Saved, ["It's in your plan."]), null);
         }
 
+        var workouts = made.Workouts.Select(item => item.Workout).ToList();
+        var ids = workouts.Select(item => (Guid?)item.Id).ToList();
+        var done = await db.WorkoutSessions
+            .Where(item => item.UserId == row.UserId && ids.Contains(item.PlanWorkoutId) && item.Status != WorkoutStatuses.Skipped && item.CreatedAt >= row.SavedAt)
+            .OrderBy(item => item.CreatedAt)
+            .Select(item => item.PlanWorkoutId)
+            .FirstOrDefaultAsync(cancellationToken);
+        if (done is not null)
+        {
+            return (new AiDraftNow(AiDraftStates.Saved, [$"It's in your plan. You've done {workouts.First(item => item.Id == done).Name} since, so Undo is gone."]), null);
+        }
+
+        // It stood in for a stuck lift, and those weeks ended while it was out: back in the plan, nothing would take it out again.
+        var swappedOut = made.Swaps.InsteadOf.Values.ToList();
+        if (await db.LiftTries.AnyAsync(
+            item => item.UserId == row.UserId && item.PlanId == row.PlanId && item.SwapTo != null && swappedOut.Contains(item.SwapTo)
+                && (item.State == TryStates.Back || item.State == TryStates.Replaced) && item.UpdatedAt >= row.SavedAt,
+            cancellationToken))
+        {
+            return (new AiDraftNow(AiDraftStates.Saved, ["It's in your plan. What it replaced was only in for a few weeks, so Undo is gone."]), null);
+        }
+
+        // Named only when it's one: a card keeps room for this line, and names can be long.
         return (
             new AiDraftNow(
                 AiDraftStates.Saved,
-                [$"In your plan. You can undo it until you do {AiPlanDrafts.Or(AiSwaps.Names(made.Workouts.Select(item => item.Workout)))}."],
+                [$"In your plan. You can undo it until you do {(AiSwaps.Names(workouts) is [var one] ? one : "one of these workouts")}."],
                 FirstOn(made, days),
                 CanUndo: true),
             new Kept(row, plan, made));
@@ -307,34 +340,46 @@ public static class AiPlanSwaps
 
     private static IReadOnlyList<DateOnly?> FirstOn(Made made, IReadOnlyDictionary<Guid, DateOnly> days) => [.. made.Workouts.Select(item => On(days, item.Workout))];
 
-    /// <summary>What saving it changes and keeps.</summary>
+    /// <summary>What saving it changes and keeps. A swap only changes sets, or rest and not the target, to make room for what should grow.</summary>
     private static string OnceSaved(Made made)
     {
         var swaps = made.Workouts.SelectMany(item => item.Swapped).ToList();
-        var own = swaps.Where(swap => swap.Was is null || Target(swap.Was) != Target(swap.Is)).Select(swap => swap.Is.Name).Distinct().ToList();
-        var sameSets = swaps.All(swap => swap.Was?.Sets == swap.Is.Sets);
-        List<string> lines = (sameSets, own.Count == 0) switch
+        var own = swaps.Where(swap => !swap.SameTarget).ToList();
+        IReadOnlyList<string> ownRest = [.. own.Where(swap => !swap.SameRest).Select(swap => swap.Is.Shown.Name).Distinct()];
+        IReadOnlyList<string> ownTarget = [.. own.Select(swap => swap.Is.Shown.Name).Distinct().Except(ownRest)];
+        IReadOnlyList<string> same = Which(swaps.All(swap => swap.SameSets), own.Count == 0 ? TargetWord(swaps) : null, swaps.All(swap => swap.SameRest));
+        IReadOnlyList<string> again = Which(swaps.Any(swap => !swap.SameSets), null, swaps.Any(swap => swap.SameTarget && !swap.SameRest));
+        List<string> lines = [];
+        if (same.Count > 0)
         {
-            (true, true) => [swaps.All(swap => swap.Is.Seconds is not null) ? "Same sets, time and rest." : "Same sets, reps and rest."],
-            (true, false) => ["Same sets."],
-            (false, true) => ["Same reps and rest."],
-            _ => [],
-        };
-        if (own.Count > 0)
-        {
-            lines.Add($"{AiPlanDrafts.And(own)} {(own.Count == 1 ? "takes a target and rest of its" : "take a target and rest of their")} own.");
+            lines.Add($"Same {AiPlanDrafts.And(same)}.");
         }
 
-        if (!sameSets)
+        if (ownRest.Count > 0)
         {
-            lines.Add("The sets are worked out again for what should grow first.");
+            lines.Add($"{AiPlanDrafts.And(ownRest)} {(ownRest.Count == 1 ? "takes a target and rest of its" : "take a target and rest of their")} own.");
+        }
+
+        if (ownTarget.Count > 0)
+        {
+            lines.Add($"{AiPlanDrafts.And(ownTarget)} {(ownTarget.Count == 1 ? "takes a target of its" : "take a target of their")} own.");
+        }
+
+        if (again.Count > 0)
+        {
+            lines.Add($"The {AiPlanDrafts.And(again)} {(again is ["rest"] ? "is" : "are")} worked out again for what should grow first.");
         }
 
         return string.Join(" ", [.. lines, "What you've logged stays."]);
+
+        static IReadOnlyList<string> Which(bool sets, string? target, bool rest) =>
+            [.. new[] { sets ? "sets" : null, target, rest ? "rest" : null }.OfType<string>()];
     }
 
-    private static (string?, int?, int?, int?, int?) Target(AiPlanExercise exercise) =>
-        (exercise.Reps, exercise.Seconds, exercise.Metres, exercise.Minutes, exercise.RestSeconds);
+    private static string TargetWord(IReadOnlyList<Swapped> swaps) =>
+        swaps.All(swap => swap.Is.Shown.Seconds is not null) ? "time"
+        : swaps.All(swap => swap.Is.Shown.Metres is not null) ? "distance"
+        : "reps";
 
     private static IReadOnlyList<string> WorthKnowing(Made made, AiSwaps.InPlan plan, IReadOnlyList<AiSwaps.InPlan> plans, IReadOnlyCollection<string> easyOn)
     {
@@ -366,9 +411,9 @@ public static class AiPlanSwaps
             .Select(AiWorkouts.ExerciseName),
     ];
 
-    /// <summary>A workout's exercises by their ids, with the sets of an ordinary week. One it has twice is there as it comes first.</summary>
-    private static Dictionary<string, AiPlanExercise> Rows(PlanWorkout workout) =>
+    /// <summary>A workout's exercises by their ids. One it has twice is there as it comes first.</summary>
+    private static Dictionary<string, Row> Rows(PlanWorkout workout) =>
         workout.Exercises.Zip(AiPlans.ExercisesOf(workout.Exercises, week: 1, stepWeeks: [], lighter: false))
             .DistinctBy(item => item.First.ExerciseId)
-            .ToDictionary(item => item.First.ExerciseId, item => item.Second);
+            .ToDictionary(item => item.First.ExerciseId, item => new Row(item.Second, item.First.Grow));
 }

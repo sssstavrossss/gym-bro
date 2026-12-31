@@ -540,12 +540,8 @@ public static class AiPlanDrafts
 
     private static string EasyLine(IEnumerable<string> joints) => $"easy on {And(EasyWords(joints))}";
 
-    internal static string And(IReadOnlyList<string> items) => Joined(items, "and");
-
-    internal static string Or(IReadOnlyList<string> items) => Joined(items, "or");
-
-    private static string Joined(IReadOnlyList<string> items, string word) =>
-        items.Count < 2 ? string.Concat(items) : $"{string.Join(", ", items.SkipLast(1))} {word} {items[^1]}";
+    internal static string And(IReadOnlyList<string> items) =>
+        items.Count < 2 ? string.Concat(items) : $"{string.Join(", ", items.SkipLast(1))} and {items[^1]}";
 
     /// <summary>"lower-back" as "lower back".</summary>
     private static string Words(string id) => id.Replace('-', ' ');
