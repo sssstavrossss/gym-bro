@@ -11,7 +11,7 @@ import RightSwitches from "./RightSwitches.vue";
 import WaysIn from "./WaysIn.vue";
 import { ApiError, endAiConnection, getAiAddress, getAiCalls, getAiConnections, makeAiConnection, putAiRights } from "../api";
 import { copyText } from "../device/share";
-import { callLine, connectCommand, connectionLine, disconnectWords, endsLine, freshRows, rightsSaver, whenLabel, type AiCall, type AiConnection } from "../lib/connectedAis";
+import { callLine, connectCommand, connectionLine, disconnectWords, endsLine, freshRows, LET_IN, rightsSaver, whenLabel, type AiCall, type AiConnection } from "../lib/connectedAis";
 import { connection } from "../state/connection";
 import { deviceTimeZone } from "../state/profile";
 import { toast, toastError } from "../ui";
@@ -146,7 +146,7 @@ onBeforeUnmount(() => { leftSaving = leftSaving.then(saver.settled); });
           <p v-if="copyFailed" class="t-body m0" role="alert">Couldn't copy it. Select the text and copy it yourself.</p>
         </div>
         <RightSwitches :rights="made.row.rights" :disabled="off" @tap="saver.tap(made.row, $event)" />
-        <p class="t-capn c2 gnote">What it reads becomes part of your chat with it. It can't change or delete anything, or see what's switched off here.</p>
+        <p class="t-capn c2 gnote">{{ LET_IN }}</p>
         <div class="row pair">
           <button type="button" class="btn secondary t-bodys" :disabled="off" @click="end(made.row)">Cancel</button>
           <button type="button" class="btn primary t-bodys" :disabled="busy" data-ai-copy @click="copyAndFinish">Copy and finish</button>
