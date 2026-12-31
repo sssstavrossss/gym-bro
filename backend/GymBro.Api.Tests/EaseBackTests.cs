@@ -148,14 +148,42 @@ public sealed class EaseBackEndpointTests(ApiFactory factory)
         await Done(client, 5, "barbell-squat", 80, lighter: true);
         Assert.Equal("", await NormalAsync(client));
 
-        // The person went back to their usual weights at once.
-        await client.PutAsJsonAsync("/api/profile/settings", new { easeOff = true });
-        Assert.Equal("80", await NormalAsync(client));
-        await client.PutAsJsonAsync("/api/profile/settings", new { easeOff = false });
+        // Pressed once easing in is over, so for another muscle's break.
+        await UsualWeights(client, daysAgo: 0);
+        Assert.Equal("", await NormalAsync(client));
 
-        // One that isn't lighter counts again.
+        // One that isn't lighter counts again, without the one from before the break.
         await Done(client, 2, "barbell-squat", 85, lighter: false);
-        Assert.Equal("2, 80", await NormalAsync(client));
+        Assert.Equal("2", await NormalAsync(client));
+    }
+
+    [Theory]
+    [InlineData(30)] // before the first workout back
+    [InlineData(10)] // while easing in
+    public async Task Previous_keeps_the_usual_workout_when_the_person_went_back_to_their_usual_weights(int daysAgo)
+    {
+        using var client = await BackAsync($"ease-back-pressed-{daysAgo}");
+        await Done(client, 80, "barbell-squat", 100, lighter: false);
+        await UsualWeights(client, daysAgo);
+        foreach (var ago in new[] { 20, 17, 14, 11, 8, 5 })
+        {
+            await Done(client, ago, "barbell-squat", 100, lighter: true);
+        }
+
+        Assert.Equal("80", await NormalAsync(client));
+    }
+
+    // The usual weight to go back to after the second break is the one from before it, not from before the first.
+    [Fact]
+    public async Task Previous_has_no_usual_workout_from_before_an_earlier_break()
+    {
+        using var client = await BackAsync("ease-back-twice");
+        await Done(client, 100, "barbell-squat", 100, lighter: false);
+        await Done(client, 40, "barbell-squat", 80, lighter: true);
+        Assert.Equal("", await NormalAsync(client));
+
+        await UsualWeights(client, daysAgo: 0);
+        Assert.Equal("", await NormalAsync(client));
     }
 
     [Fact]
@@ -187,6 +215,15 @@ public sealed class EaseBackEndpointTests(ApiFactory factory)
         string[] lifts = lighter ? [exercise] : [];
         var saved = await client.PutAsJsonAsync($"/api/workouts/{Guid.NewGuid()}",
             new { date = Today.AddDays(-daysAgo), timeZone = "UTC", lighter = lifts, sets = new[] { Set(exercise, kg, 8) } });
+        Assert.True(saved.IsSuccessStatusCode, await saved.Content.ReadAsStringAsync());
+    }
+
+    private async Task UsualWeights(HttpClient client, int daysAgo)
+    {
+        var now = factory.Clock.UtcNow;
+        factory.Clock.UtcNow = now.AddDays(-daysAgo);
+        var saved = await client.PutAsJsonAsync("/api/profile/settings", new { easeOff = true });
+        factory.Clock.UtcNow = now;
         Assert.True(saved.IsSuccessStatusCode, await saved.Content.ReadAsStringAsync());
     }
 
