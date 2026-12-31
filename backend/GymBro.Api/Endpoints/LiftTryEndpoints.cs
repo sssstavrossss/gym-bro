@@ -556,23 +556,14 @@ public static class LiftTryEndpoints
                 .Select(session => new { session.LocalDate, session.LighterLifts })
                 .ToListAsync(cancellationToken);
             var unsaid = done.Where(session => session.LighterLifts is null).Select(session => session.LocalDate).ToList();
-            if (done.All(session => session.LighterLifts?.Contains(lift) ?? true)
-                && (unsaid.Count == 0 || await AllLighterAsync(db, userId, unsaid, today, cancellationToken)))
+            var lighter = await LighterWorkouts.ReadAsync(db, userId, unsaid, today, cancellationToken);
+            if (done.All(session => lighter.For(lift, session.LighterLifts, session.LocalDate)))
             {
                 starts[lift] = new TryStart(row.Kg!.Value, row.Kind);
             }
         }
 
         return starts;
-    }
-
-    /// <summary>Whether every one of the days was made lighter, by the plan's lighter week or by life.</summary>
-    private static async Task<bool> AllLighterAsync(AppDbContext db, string userId, IReadOnlyList<DateOnly> days, DateOnly today, CancellationToken cancellationToken)
-    {
-        var history = await PlanWeeks.LoadAsync(db, userId, days.Min(), today, TrainingNumbers.Current, cancellationToken);
-        var life = await LifeCalendar.ReadAsync(db, userId, cancellationToken);
-        var lighter = PlanWeeks.LighterDays(history);
-        return days.All(day => lighter.Contains(day) || life.Lighter(day));
     }
 
     private static bool Present(LiftTry row, TryChanges changes, IReadOnlyList<TrainingPlan> active) =>
