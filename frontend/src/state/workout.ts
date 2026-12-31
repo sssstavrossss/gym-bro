@@ -849,6 +849,7 @@ export function resumeWorkout(now = new Date()): number {
   if (!active?.pausedAt) return 0;
   const next = resumeAt(active, now.getTime());
   active.restEndsAt = next.restEndsAt;
+  active.restStartedAt = next.restStartedAt;
   active.exercises = next.exercises;
   active.pausedSeconds = next.pausedSeconds;
   active.pausedAt = null;
@@ -1104,6 +1105,7 @@ export function toggleDone(key: string, index: number, now = new Date()): void {
   const rest = next.doneAt && endsRound && !timed && left ? roundRest(group, roundOf(active.exercises, key, index)) : 0;
   if (rest) {
     active.restFor = rest;
+    active.restStartedAt = now.toISOString();
     active.restEndsAt = new Date(now.getTime() + rest * 1000).toISOString();
   } else if (!next.doneAt || !endsRound || group.length > 1 || timed || restOver(active, now)) {
     // Unticked, mid-round (a superset's, or a set before its drop set) or on the clock: no rest. One that
@@ -1178,16 +1180,25 @@ export function setExerciseRest(key: string, seconds: number): void {
   save();
 }
 
-/** The rest running set to another length on the number keys: it ends that long after it started. */
+/**
+ * The rest running set to another length on the number keys: it ends that long after it started. One that's over holds
+ * where it ended, so made longer it goes on from there (README *Logging a workout*); shorter than it has run, it's over
+ * now, in place, as if it had run just that long.
+ */
 export function setRunningRest(seconds: number, now = new Date()): void {
   const active = workout.active;
   if (!active?.restEndsAt) return;
-  const at = restClock(active, now);
+  const ends = Date.parse(active.restEndsAt);
+  const started = active.restStartedAt ? Date.parse(active.restStartedAt) : ends - active.restFor * 1000;
+  const at = restClock(active, now).getTime();
   const length = Math.max(0, Math.round(seconds));
-  const ends = Date.parse(active.restEndsAt) + (length - active.restFor) * 1000;
+  const held = Math.min(at, ends);
+  const goesOn = ends > at || length > active.restFor;
+  const left = goesOn ? started + length * 1000 - held : 0;
+  const until = left > 0 ? at + left : held;
   active.restFor = length;
-  // Shorter than it's run already: it's over now, in place (README *Logging a workout*). Longer: it runs again.
-  active.restEndsAt = new Date(Math.max(ends, Math.min(at.getTime(), Date.parse(active.restEndsAt)))).toISOString();
+  active.restEndsAt = new Date(until).toISOString();
+  active.restStartedAt = new Date(Math.max(started, until - length * 1000)).toISOString();
   save();
 }
 
@@ -1208,14 +1219,9 @@ function restClock(active: DraftWorkout, now: Date): Date {
 export function shiftRest(seconds: number | null, now = new Date()): void {
   const active = workout.active;
   if (!active?.restEndsAt) return;
+  if (seconds != null) return setRunningRest(Math.max(1, active.restFor + seconds), now);
   const at = restClock(active, now);
-  if (seconds == null) {
-    if (!restOver(active, at)) active.restEndsAt = at.toISOString();
-  } else {
-    const ends = Math.max(at.getTime(), Date.parse(active.restEndsAt) + seconds * 1000);
-    active.restEndsAt = new Date(ends).toISOString();
-    active.restFor = Math.max(1, active.restFor + seconds);
-  }
+  if (!restOver(active, at)) active.restEndsAt = at.toISOString();
   save();
 }
 
