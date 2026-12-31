@@ -45,13 +45,6 @@ public static class AiWeight
             .Where(day => day.Date >= days.From && day.Date <= days.To && !day.Gap)
             .ToDictionary(day => day.Date, day => new AiTrend(day.Date, day.TrendKg, day.BandKg));
         var ends = line.Values.OrderBy(day => day.Date).ToList();
-        var burns = (await db.TargetHistories.AsNoTracking()
-                .Where(row => row.UserId == person.UserId && row.EffectiveDate <= days.To)
-                .OrderBy(row => row.EffectiveDate).ThenBy(row => row.CreatedAt).ThenBy(row => row.Id)
-                .Select(row => new { row.EffectiveDate, row.Bmr, row.Tdee, row.FormulaTdee, row.BurnSdKcal, row.Reasons })
-                .ToListAsync(cancellationToken))
-            .Select(row => new BurnRow(row.EffectiveDate, row.Bmr, row.Tdee, row.FormulaTdee, row.BurnSdKcal, row.Reasons))
-            .ToList();
         var profile = await db.Profiles.AsNoTracking().FirstOrDefaultAsync(row => row.UserId == person.UserId, cancellationToken);
         return person.Sign(new AiWeightAnswer(
             days.From,
@@ -61,11 +54,24 @@ public static class AiWeight
             ProgressMath.TrendChange([.. ends.Select(day => (decimal?)day.Kg)]),
             trend.RateKgPerWeek,
             profile is null ? null : GoalOf(profile),
-            BurnSeries.At(burns, days.To) is { } burn ? new AiBurn(burn.Kcal, burn.SdKcal, burn.Measured, burn.SetOn) : null,
+            await BurnAsync(db, person, days.To, cancellationToken),
             [
                 .. weighIns.Where(row => row.LocalDate >= days.From)
                     .Select(row => new AiWeighIn(row.LocalDate, row.Kg, line.GetValueOrDefault(row.LocalDate)?.Kg)),
             ]));
+    }
+
+    /// <summary>The burn in force on <paramref name="day"/>, or null before there was one.</summary>
+    public static async Task<AiBurn?> BurnAsync(AppDbContext db, AiPerson person, DateOnly day, CancellationToken cancellationToken)
+    {
+        var burns = (await db.TargetHistories.AsNoTracking()
+                .Where(row => row.UserId == person.UserId && row.EffectiveDate <= day)
+                .OrderBy(row => row.EffectiveDate).ThenBy(row => row.CreatedAt).ThenBy(row => row.Id)
+                .Select(row => new { row.EffectiveDate, row.Bmr, row.Tdee, row.FormulaTdee, row.BurnSdKcal, row.Reasons })
+                .ToListAsync(cancellationToken))
+            .Select(row => new BurnRow(row.EffectiveDate, row.Bmr, row.Tdee, row.FormulaTdee, row.BurnSdKcal, row.Reasons))
+            .ToList();
+        return BurnSeries.At(burns, day) is { } burn ? new AiBurn(burn.Kcal, burn.SdKcal, burn.Measured, burn.SetOn) : null;
     }
 
     /// <summary>Holding a weight has no rate and nothing to reach.</summary>

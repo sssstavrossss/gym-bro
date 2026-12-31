@@ -60,6 +60,8 @@ describe("connected AIs", () => {
     expect(callLine({ tool: "get_plan", from: null, to: null }).text).toBe("Looked at your plans");
     expect(callLine({ tool: "get_next_workout", from: null, to: null }).text).toBe("Looked at your next workout");
     expect(callLine({ tool: "get_strength", from: null, to: null }).text).toBe("Looked at your strength");
+    expect(callLine({ tool: "get_log_overview", from: null, to: null }).text).toBe("Looked at what's in your log");
+    expect(callLine({ tool: "how_it_works", from: null, to: null }).text).toBe("Looked up how Gym Bro works");
     expect(callLine({ tool: "get_sleep", from: null, to: null })).toEqual({ icon: "list", text: "Looked at your data" });
   });
 

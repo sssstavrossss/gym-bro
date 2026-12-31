@@ -6,6 +6,7 @@ using System.Text;
 using System.Text.Json;
 using GymBro.Api.Ai;
 using GymBro.Api.Data;
+using GymBro.Api.Training;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using ModelContextProtocol.Client;
@@ -21,7 +22,7 @@ public sealed class ConnectedAiTests(ApiFactory factory)
     // Tuesday 29 December 2026; its week starts on Monday the 28th.
     private static readonly DateTimeOffset Now = new(2026, 12, 29, 12, 0, 0, TimeSpan.Zero);
 
-    private static readonly string[] ToolNames = ["get_food", "get_next_workout", "get_plan", "get_strength", "get_week", "get_weight", "get_workouts"];
+    private static readonly string[] ToolNames = ["get_food", "get_log_overview", "get_next_workout", "get_plan", "get_strength", "get_week", "get_weight", "get_workouts", "how_it_works"];
 
     [Fact]
     public async Task A_key_opens_the_tools_and_nothing_else()
@@ -163,10 +164,14 @@ public sealed class ConnectedAiTests(ApiFactory factory)
         var theirs = TestData.NewUser("ai-other");
         using var person = await SignInAs(mine);
         using var other = await SignInAs(theirs);
-        await Save([Food(mine, 27, 1800), Food(theirs, 27, 3333), Weight(mine, 27, 80), Weight(theirs, 27, 111)]);
+        await Save([Food(mine, 27, 1800), Food(theirs, 27, 3333), Food(theirs, 25, 3333), Weight(mine, 27, 80), Weight(theirs, 27, 111), Weight(theirs, 25, 111)]);
         await Train(person, 27, 100);
         await Train(other, 27, 222);
-        var (_, key) = await Connect(person);
+        await Train(other, 25, 222);
+        await MakePlan(other);
+        await Sick(other, 27);
+        var (id, key) = await Connect(person);
+        await Allow(person, id, "food", "training", "notes");
         await using var ai = await Open(key);
 
         foreach (var tool in ToolNames)
@@ -178,6 +183,10 @@ public sealed class ConnectedAiTests(ApiFactory factory)
         }
 
         Assert.Equal(1800, (await Ask(ai, "get_food")).GetProperty("averages").GetProperty("eaten").GetProperty("kcal").GetDecimal());
+        var log = await Ask(ai, "get_log_overview");
+        Assert.All(["food", "weight", "workouts"], kind => Assert.Equal(1, log.GetProperty(kind).GetProperty("daysLogged").GetInt32()));
+        Assert.Equal("""{"running":0,"past":0}""", log.GetProperty("plans").GetRawText());
+        Assert.Equal("""{"count":0}""", log.GetProperty("lifeEvents").GetRawText());
     }
 
     [Fact]
@@ -712,13 +721,13 @@ public sealed class ConnectedAiTests(ApiFactory factory)
         select Workout(user, Monday(ago).AddDays(day), [.. done.SelectMany(lift => Enumerable.Repeat((lift.Exercise, lift.Kg, 5), 3))]);
 
     /// <summary>A workout of these sets, each lift's one after the other and two reps short of failure.</summary>
-    private static WorkoutSession Workout(string user, DateOnly date, IReadOnlyList<(string Exercise, decimal? Kg, int Reps)> sets)
+    private static WorkoutSession Workout(string user, DateOnly date, IReadOnlyList<(string Exercise, decimal? Kg, int Reps)> sets, string status = WorkoutStatuses.Done)
     {
         var at = new DateTimeOffset(date, new TimeOnly(12, 0), TimeSpan.Zero);
         var blocks = sets.Select(set => set.Exercise).Distinct().ToList();
         return new WorkoutSession
         {
-            Id = Guid.NewGuid(), UserId = user, LocalDate = date, StartedAt = at, EndedAt = at.AddHours(1), CreatedAt = at, UpdatedAt = at,
+            Id = Guid.NewGuid(), UserId = user, LocalDate = date, Status = status, StartedAt = at, EndedAt = at.AddHours(1), CreatedAt = at, UpdatedAt = at,
             Sets = [.. sets.Select((set, index) => new WorkoutSet
             {
                 Id = Guid.NewGuid(), UserId = user, ExerciseId = set.Exercise, Block = blocks.IndexOf(set.Exercise), Position = index, Type = "working", Kg = set.Kg, Reps = set.Reps, Rir = 2, DoneAt = at,
@@ -727,11 +736,97 @@ public sealed class ConnectedAiTests(ApiFactory factory)
     }
 
     [Fact]
+    public async Task Whats_in_the_log_says_how_far_back_it_goes_and_where_it_has_gaps()
+    {
+        var user = TestData.NewUser("ai-log");
+        using var person = await SignInAs(user);
+        await MakePlan(person);
+        Assert.True((await person.DeleteAsync("/api/plan")).IsSuccessStatusCode);
+        await MakePlan(person);
+        await Save([
+            Food(user, 1, 1800), Food(user, 2, 900), Food(user, 2, 900), Food(user, 9, 1800), Food(user, 5, 1800, deleted: Now),
+            new DayStatus { UserId = user, LocalDate = Dec(3), Fasting = true },
+            Weight(user, 20, 80), Weight(user, 29, 79),
+            // A day ahead, logged before flying west.
+            Food(user, 30, 1800), Weight(user, 30, 79), Workout(user, Dec(30), []),
+            Workout(user, Dec(24), [], WorkoutStatuses.Skipped),
+        ]);
+        await Train(person, 26, 100);
+        await Train(person, 26, 100);
+        await Sick(person, 27);
+        var (id, key) = await Connect(person);
+        await Allow(person, id, "food", "training", "notes");
+        await using var ai = await Open(key);
+
+        var log = await Ask(ai, "get_log_overview");
+        // The fast isn't a gap, the food taken off again doesn't fill one, and today isn't over. A skipped workout isn't one.
+        Assert.Equal(
+            """{"first":"2026-12-01","last":"2026-12-09","daysLogged":4,"ofDays":28,"last28Days":4,"longestGap":{"from":"2026-12-10","to":"2026-12-28","days":19}}""",
+            log.GetProperty("food").GetRawText());
+        Assert.Equal(
+            """{"first":"2026-12-20","last":"2026-12-29","daysLogged":2,"ofDays":10,"last28Days":2,"longestGap":{"from":"2026-12-21","to":"2026-12-28","days":8}}""",
+            log.GetProperty("weight").GetRawText());
+        Assert.Equal(
+            """{"first":"2026-12-26","last":"2026-12-26","daysLogged":1,"ofDays":3,"last28Days":1,"longestGap":{"from":"2026-12-27","to":"2026-12-28","days":2},"workouts":2}""",
+            log.GetProperty("workouts").GetRawText());
+        Assert.Equal("""{"running":1,"past":1}""", log.GetProperty("plans").GetRawText());
+        Assert.Equal("""{"first":"2026-12-27","count":1}""", log.GetProperty("lifeEvents").GetRawText());
+        Assert.Contains("sleep", log.GetProperty("notInGymBro").EnumerateArray().Select(item => item.GetString()));
+        Assert.False(log.TryGetProperty("leftOut", out _));
+    }
+
+    [Theory]
+    [InlineData("food", new[] { "food", "weight", "burn" }, new[] { "training", "life events" })]
+    [InlineData("training", new[] { "workouts", "plans" }, new[] { "food", "weight", "life events" })]
+    [InlineData("notes", new[] { "lifeEvents" }, new[] { "food", "weight", "training" })]
+    public async Task Whats_in_the_log_keeps_to_what_is_switched_on(string right, string[] shown, string[] leftOut)
+    {
+        var user = TestData.NewUser("ai-log-rights");
+        using var person = await SignInAs(user);
+        await MakePlan(person);
+        await Save([Food(user, 27, 1800), Weight(user, 27, 80), Target(user, 1)]);
+        await Train(person, 27, 100);
+        var (id, key) = await Connect(person);
+        await Allow(person, id, right);
+        await using var ai = await Open(key);
+
+        var log = await Ask(ai, "get_log_overview");
+        Assert.Equal(shown, log.EnumerateObject().Select(item => item.Name).Except(["today", "notInGymBro", "leftOut"]));
+        Assert.Equal(leftOut, log.GetProperty("leftOut").EnumerateArray().Select(item => item.GetString()));
+    }
+
+    [Fact]
+    public async Task How_it_works_gives_hints_and_never_a_number()
+    {
+        const string inWords = @"\b(two|three|four|five|six|seven|eight|nine|ten|twice|double|half|third|quarter|percent)\b|\b(the|a) (day|week|month) (before|after)\b";
+        using var person = await SignIn("ai-how");
+        await using var ai = await Open((await Connect(person)).Key);
+        var topics = (await Ask(ai, "how_it_works")).GetProperty("topics").EnumerateArray().Select(topic => topic.GetString()!).ToList();
+        var offered = (await ai.ListToolsAsync()).Single(tool => tool.Name == "how_it_works").Description;
+        Assert.EndsWith($"Topics: {string.Join(", ", topics)}.", offered);
+        Assert.DoesNotMatch(inWords, ai.ServerInstructions!);
+        Assert.All(await ai.ListToolsAsync(), tool => Assert.DoesNotMatch(inWords, tool.Description));
+
+        foreach (var topic in topics)
+        {
+            var text = await Text(ai, "how_it_works", ("topic", topic));
+            Assert.Equal(topic, JsonDocument.Parse(text).RootElement.GetProperty("topic").GetString());
+            // "Not 100%" is what the app calls a life event.
+            Assert.DoesNotMatch("[0-9%]", text.Replace("ot 100%", ""));
+            Assert.DoesNotMatch(inWords, text);
+        }
+
+        Assert.Equal("weight trend", (await Ask(ai, "how_it_works", ("topic", "Trend"))).GetProperty("topic").GetString());
+        Assert.Contains("weight trend, targets and burn", await Refused(ai, "how_it_works", ("topic", "plans")));
+        Assert.Contains("weight trend, targets and burn", await Refused(ai, "how_it_works", ("topic", "sleep")));
+    }
+
+    [Fact]
     public async Task A_new_person_gets_empty_answers_not_errors()
     {
         using var person = await SignIn("ai-new");
         await using var ai = await Open((await Connect(person)).Key);
-        foreach (var tool in ToolNames)
+        foreach (var tool in ToolNames.Except(["how_it_works"]))
         {
             Assert.Equal("2026-12-29", Date(await Ask(ai, tool), "today"));
         }
@@ -905,6 +1000,12 @@ public sealed class ConnectedAiTests(ApiFactory factory)
             date = Dec(day), timeZone = "UTC", status = "done", notes, sets = new[] { Set("warmup", 40), Set("working", kg), Set("working", kg), Set("working", kg, ticked: false) },
         });
         Assert.True(saved.IsSuccessStatusCode, await saved.Content.ReadAsStringAsync());
+    }
+
+    private static async Task Sick(HttpClient client, int day)
+    {
+        var told = await client.PostAsJsonAsync("/api/life", new { kind = "sick", from = Dec(day), to = Dec(30), mode = "lighter" });
+        Assert.True(told.IsSuccessStatusCode, await told.Content.ReadAsStringAsync());
     }
 
     private async Task Save(IEnumerable<object> rows)

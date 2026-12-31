@@ -28,6 +28,8 @@ public static class AiServer
         - Say how sure a number is: the weight trend and the burn come with a plus or minus.
         - A day with nothing logged is unknown, not a day without food, unless it's marked as fasting.
         - `leftOut` names what the person has switched off for you. Say it's switched off and don't guess it.
+        - For how the app works something out, call how_it_works. It gives hints, not formulas, so never make up a formula or its numbers.
+        - get_log_overview says how far back the log goes and where it has gaps. Look there before you judge months.
         """;
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)

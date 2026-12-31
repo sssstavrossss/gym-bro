@@ -65,4 +65,7 @@ public static class AiLimits
 
     /// <summary>The weeks one lift's answer lists, of those it was done in.</summary>
     public const int LiftWeeks = 10;
+
+    /// <summary>The latest days counted on their own in what's in the log. Its `last28Days` is named after it.</summary>
+    public const int LatestDays = 28;
 }
