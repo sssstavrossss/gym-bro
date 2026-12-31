@@ -34,8 +34,16 @@ public sealed record CardNumbers(
     IReadOnlyList<DietPhase> Phases,
     DietNow? Diet)
 {
-    /// <summary><paramref name="range"/> is one <see cref="ProgressMath.TryRange"/> gave.</summary>
-    public static async Task<CardNumbers> ReadAsync(AppDbContext db, string userId, DateOnly today, string range, CancellationToken cancellationToken)
+    /// <summary>What everyone weighs in numbers worked out without food and weight. It stands for nobody's weight.</summary>
+    private static readonly BodyWeight StandIn = new(75, 0);
+
+    /// <summary>
+    /// <paramref name="range"/> is one <see cref="ProgressMath.TryRange"/> gave. Without <paramref name="foodAndWeight"/>,
+    /// for an AI that may not see them, no weigh-in, target or food is read, so nothing in the answer can give them away.
+    /// The body-weight lifts are then worked out from <see cref="StandIn"/>: their reps are real and their kg aren't. The
+    /// weeks come without what was planned, and there's no <see cref="Diet"/>.
+    /// </summary>
+    public static async Task<CardNumbers> ReadAsync(AppDbContext db, string userId, DateOnly today, string range, CancellationToken cancellationToken, bool foodAndWeight = true)
     {
         var numbers = TrainingNumbers.Current;
         var library = ExerciseCatalog.Current;
@@ -50,13 +58,13 @@ public sealed record CardNumbers(
         var sets = await CardSets.LoadAsync(db, userId, today, cancellationToken);
 
         var weighIns = await db.WeighIns.AsNoTracking()
-            .Where(row => row.UserId == userId && row.LocalDate <= today)
+            .Where(row => foodAndWeight && row.UserId == userId && row.LocalDate <= today)
             .OrderBy(row => row.LocalDate)
             .Select(row => new { row.LocalDate, row.Kg })
             .ToListAsync(cancellationToken);
         var trend = TrendWeight.Compute(weighIns.Select(row => (row.LocalDate, row.Kg)).ToList(), today)
             .Days.Where(day => !day.Gap).ToDictionary(day => day.Date, day => new BodyWeight(day.TrendKg, day.BandKg));
-        BodyWeight? WeightOn(DateOnly day) => trend.GetValueOrDefault(day);
+        BodyWeight? WeightOn(DateOnly day) => foodAndWeight ? trend.GetValueOrDefault(day) : StandIn;
 
         var profile = await db.Profiles.AsNoTracking()
             .Where(row => row.UserId == userId)
@@ -94,19 +102,20 @@ public sealed record CardNumbers(
             .ToList();
         var cardioByDay = TrainingCard.CardioByDay(sets, id => library.Find(id)?.Category == "cardio");
         var history = await PlanWeeks.LoadAsync(db, userId, weekFrom, today, numbers, cancellationToken, everyPlan: true);
-        var lines = await PlanWeeks.ReadAsync(db, userId, history, weekFrom, today, numbers, life, cancellationToken);
+        // What was planned can follow the diet, so it's read from the targets too.
+        var lines = foodAndWeight ? await PlanWeeks.ReadAsync(db, userId, history, weekFrom, today, numbers, life, cancellationToken) : null;
         var trainingWeeks = TrainingWeeks.Of(workouts, weekFrom, today, plans, numbers, life)
-            .Select(week => week with { Plans = lines.GetValueOrDefault(week.Start) })
+            .Select(week => week with { Plans = lines?.GetValueOrDefault(week.Start) })
             .ToList();
 
         // The targets' history, for each week's protein and the diet phases under the Strength chart.
         var targets = await db.TargetHistories.AsNoTracking()
-            .Where(row => row.UserId == userId && row.EffectiveDate <= today)
+            .Where(row => foodAndWeight && row.UserId == userId && row.EffectiveDate <= today)
             .OrderBy(row => row.EffectiveDate).ThenBy(row => row.CreatedAt).ThenBy(row => row.Id)
             .Select(row => new { row.EffectiveDate, row.Kcal, row.ProteinGrams, row.Tdee })
             .ToListAsync(cancellationToken);
         var food = await db.LogEntries.AsNoTracking()
-            .Where(row => row.UserId == userId && row.DeletedAt == null && row.LocalDate >= weekFrom && row.LocalDate <= today)
+            .Where(row => foodAndWeight && row.UserId == userId && row.DeletedAt == null && row.LocalDate >= weekFrom && row.LocalDate <= today)
             .GroupBy(row => row.LocalDate)
             .Select(group => new { Date = group.Key, Kcal = group.Sum(row => row.Kcal), Protein = group.Sum(row => row.Protein) })
             .ToListAsync(cancellationToken);
@@ -155,6 +164,6 @@ public sealed record CardNumbers(
             Vo2: TrainingCard.Vo2(sets, numbers).Where(point => point.Date >= from).ToList(),
             Muscles: TrainingCard.MusclesOf(lifts.Select(lift => lift.ExerciseId), library),
             Phases: phases.Where(phase => phase.To >= from).ToList(),
-            Diet: await SteepCut.ReadAsync(db, userId, today, phases.LastOrDefault(), sessions.Select(row => row.LocalDate).ToList(), life, numbers, cancellationToken));
+            Diet: foodAndWeight ? await SteepCut.ReadAsync(db, userId, today, phases.LastOrDefault(), sessions.Select(row => row.LocalDate).ToList(), life, numbers, cancellationToken) : null);
     }
 }
