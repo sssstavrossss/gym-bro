@@ -148,6 +148,7 @@ public sealed class AiTools(AppDbContext db, AiCaller caller, TimeProvider clock
         AiCards.Show(await AiPlanSaves.LookAsync(db, await PersonAsync(cancellationToken), caller, draft, cancellationToken));
 
     [McpServerTool(Name = "prepare_swap", Title = "Prepare a swap", ReadOnly = true, Idempotent = true, OpenWorld = false)]
+    [McpMeta("ui", JsonValue = $$"""{"resourceUri":"{{AiCards.Swap}}"}""")]
     [Sees(AiRights.Training, AndDoes = AiRights.Plans)]
     [Description("Prepares swapping exercises in the plan the person trains by now, from the next time each workout comes up. It saves nothing. The person sees the change on a card. Where a chat can't show cards, tell them each workout, the day it's from, what comes in for what, and the sets. Use it only when they asked for the swap and said what they want instead; when they don't know, call get_swaps first. `sets` is an ordinary week's, so this week's can differ. `worthKnowing` has what couldn't be swapped and what to watch: say it. For one day only, don't call this: they start that workout in Gym Bro and swap it there, and the plan stays as it is. For a draft that isn't saved, call draft_plan again instead.")]
     public async Task<CallToolResult> PrepareSwap(

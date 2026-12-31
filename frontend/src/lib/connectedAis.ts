@@ -172,6 +172,9 @@ export function callLine(call: Pick<AiCall, "tool" | "from" | "to">): { icon: st
   if (call.tool === "get_swaps") return { icon: "dumbbell", text: "Looked at what fits instead of an exercise" };
   if (call.tool === "save_plan") return { icon: "cal", text: "Saved a plan" };
   if (call.tool === "undo_plan") return { icon: "cal", text: "Took a saved plan back" };
+  if (call.tool === "prepare_swap") return { icon: "dumbbell", text: "Prepared a swap in your plan" };
+  if (call.tool === "save_swap") return { icon: "dumbbell", text: "Swapped an exercise in your plan" };
+  if (call.tool === "undo_swap") return { icon: "dumbbell", text: "Took a saved swap back" };
   if (call.tool === "get_next_workout") return { icon: "dumbbell", text: "Looked at your next workout" };
   if (call.tool === "get_strength") return { icon: "dumbbell", text: "Looked at your strength" };
   if (call.tool === "get_log_overview") return { icon: "list", text: "Looked at what's in your log" };
