@@ -160,10 +160,13 @@ test("a lift flat for two months is said so on Home, its page, Progress and Up n
   // The chest picked: its stretch under the line, its own line and lift, and a number rather than "Steady".
   await strength.locator('[data-muscle="chest"]').first().click();
   await expect(strength.locator("[data-series-mark]")).toHaveText(/^flat \d+ weeks$/);
-  // The chart made room for them under the line, which is on its floor.
+  // Over 7 workouts it's flat from the first day, so its line is on the chart's floor: there's room made under it.
+  await page.locator("[data-home-training] .ranges").getByText("7 workouts", { exact: true }).click();
+  await expect(strength.locator("[data-strength-summary] [data-num]")).toHaveText("0%");
   const dot = (await strength.locator('svg.fig circle[r="4"]').boundingBox())!;
   const bracket = (await strength.locator("[data-series-mark] path").boundingBox())!;
   expect(bracket.y + bracket.height).toBeGreaterThan(dot.y + dot.height);
+  await page.locator("[data-home-training] .ranges").getByText("30", { exact: true }).click();
   await expect(strength.locator("[data-strength-best]")).toHaveText(/^Flat for about \d+ weeks$/);
   await expect(strength.locator("[data-strength-summary] [data-num]")).toHaveText(/^([+−]\d+|0)%$/);
   await expect(strength.locator(`[data-lift-row="${BENCH}"]`)).toContainText(/est\. max · flat \d+ weeks/);
