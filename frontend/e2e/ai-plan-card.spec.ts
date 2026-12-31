@@ -107,6 +107,27 @@ test("a newer draft leaves the older card behind, and a saved plan stays saved w
   await flawless(page);
 });
 
+test("taking the plan back from an older card puts the newer one out of date", async ({ page }) => {
+  const { card, draft, answers, running } = await setup(page);
+  const older = await chat(page, { card, results: [await draft()], answers, together: true });
+  await button(older, "Save plan").click();
+  await expect(tag(older)).toHaveText("Saved");
+  const newer = await below(page, { card, results: [await draft({ minutes: 45 })] });
+  await expect(tag(newer)).toHaveText("Draft");
+  await button(older, "Undo").click();
+  await expect(tag(older)).toHaveText("Older draft");
+  await expect(tag(newer)).toHaveText("Out of date");
+  expect(await running()).toEqual(["0,2,4"]);
+});
+
+test("a browser that keeps the cards apart still shows the draft", async ({ page }) => {
+  const { card, draft, answers } = await setup(page);
+  const apart = card.replace("<head>", "<head><script>BroadcastChannel = class { constructor() { throw new DOMException('Not here', 'SecurityError'); } };</script>");
+  const shown = await chat(page, { card: apart, results: [await draft()], answers });
+  await button(shown, "Save plan").click();
+  await expect(tag(shown)).toHaveText("Saved");
+});
+
 test("a draft the plan has moved on from can be asked for again", async ({ page }) => {
   const { card, draft, answers, make } = await setup(page);
   const result = await draft();
