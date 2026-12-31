@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -20,7 +21,7 @@ public sealed class ConnectedAiTests(ApiFactory factory)
     // Tuesday 29 December 2026; its week starts on Monday the 28th.
     private static readonly DateTimeOffset Now = new(2026, 12, 29, 12, 0, 0, TimeSpan.Zero);
 
-    private static readonly string[] ToolNames = ["get_food", "get_next_workout", "get_plan", "get_week", "get_weight", "get_workouts"];
+    private static readonly string[] ToolNames = ["get_food", "get_next_workout", "get_plan", "get_strength", "get_week", "get_weight", "get_workouts"];
 
     [Fact]
     public async Task A_key_opens_the_tools_and_nothing_else()
@@ -472,6 +473,155 @@ public sealed class ConnectedAiTests(ApiFactory factory)
 
         static IEnumerable<string?> Why(JsonElement workout) => workout.GetProperty("why").EnumerateArray().Select(line => line.GetString());
     }
+
+    private const string Bench = "barbell-bench-press-medium-grip";
+
+    [Fact]
+    public async Task Strength_says_how_every_lift_is_going_and_which_muscles_are_left_behind()
+    {
+        var user = $"ai-strength-{Guid.NewGuid():N}";
+        using var person = await SignInAs(user);
+        await Save(Weeks(user, 20, ago => [(Bench, Stuck(ago)), ("barbell-squat", 140 - ago)]));
+        await Save(Weeks(user, 40, ago => ago > 20 ? [("barbell-curl", 40)] : []));
+        await using var ai = await Open((await Connect(person)).Key);
+
+        var answer = await Ask(ai, "get_strength");
+        var lifts = answer.GetProperty("lifts").EnumerateArray().ToDictionary(lift => lift.GetProperty("name").GetString()!);
+        Assert.Equal("flat", lifts["Barbell Bench Press - Medium Grip"].GetProperty("read").GetString());
+        Assert.StartsWith("Flat for about ", lifts["Barbell Bench Press - Medium Grip"].GetProperty("says").GetString());
+        Assert.Equal("going up", lifts["Barbell Squat"].GetProperty("read").GetString());
+        Assert.False(lifts["Barbell Squat"].TryGetProperty("lastDone", out _));
+        Assert.Equal("not done lately", lifts["Barbell Curl"].GetProperty("read").GetString());
+        Assert.Equal(Monday(21).AddDays(3), DateOnly.Parse(Date(lifts["Barbell Curl"], "lastDone")!, CultureInfo.InvariantCulture));
+
+        var sets = answer.GetProperty("setsAWeek");
+        Assert.Matches("^[0-9]+–[0-9]+$", sets.GetProperty("aim").GetString());
+        var muscles = sets.GetProperty("muscles").EnumerateArray().ToDictionary(muscle => muscle.GetProperty("name").GetString()!);
+        Assert.Equal(6, muscles["Chest"].GetProperty("sets").GetDecimal());
+        Assert.False(muscles["Chest"].TryGetProperty("leftBehind", out _));
+        Assert.True(muscles["Biceps"].GetProperty("leftBehind").GetBoolean());
+        Assert.False(answer.TryGetProperty("leftOut", out _));
+    }
+
+    [Theory]
+    [InlineData("Barbell Bench Press - Medium Grip")]
+    [InlineData("Bench Press (Barbell)")]
+    [InlineData("medium bench press")]
+    public async Task Strength_of_one_lift_has_its_max_its_weeks_and_what_to_try(string asked)
+    {
+        var user = $"ai-lift-{Guid.NewGuid():N}";
+        using var person = await SignInAs(user);
+        await Save(Weeks(user, 20, ago => [(Bench, Stuck(ago)), ("incline-dumbbell-press", 40 - ago), ("barbell-squat", 140 - ago)]));
+        await using var ai = await Open((await Connect(person)).Key);
+
+        var lift = await Ask(ai, "get_strength", ("exercise", asked));
+        Assert.Equal(("Barbell Bench Press - Medium Grip", "flat", "nothing now"), (lift.GetProperty("exercise").GetString(), lift.GetProperty("read").GetString(), lift.GetProperty("trying").GetString()));
+        Assert.True(lift.GetProperty("workoutsSince").GetInt32() > 5);
+        Assert.NotNull(Date(lift, "since"));
+
+        var max = lift.GetProperty("estimatedMax");
+        Assert.Equal(("100 kg × 5", max.GetProperty("nowKg").GetDecimal()), (max.GetProperty("bestSet").GetString(), max.GetProperty("bestKg").GetDecimal()));
+        Assert.True(max.GetProperty("nowKg").GetDecimal() > 100);
+        Assert.True(max.GetProperty("plusMinusKg").GetDecimal() > 0);
+        Assert.Equal(["Incline Dumbbell Press"], lift.GetProperty("sameMuscle").EnumerateArray().Select(other => other.GetProperty("name").GetString()));
+        Assert.Equal(["Add a set", "Change the reps", "Swap it for a while"], CouldTry(lift));
+
+        var weeks = lift.GetProperty("byWeek").EnumerateArray().ToList();
+        Assert.Equal(10, weeks.Count);
+        Assert.Equal((Monday(10), Monday(1)), (DateOnly.Parse(Date(weeks[0], "on")!, CultureInfo.InvariantCulture), DateOnly.Parse(Date(weeks[^1], "on")!, CultureInfo.InvariantCulture)));
+        Assert.Equal("100 kg × 5", weeks[^1].GetProperty("bestSet").GetString());
+    }
+
+    [Fact]
+    public async Task What_a_plans_lift_could_try_is_what_the_plan_has_room_for()
+    {
+        var user = $"ai-try-{Guid.NewGuid():N}";
+        using var person = await SignInAs(user);
+        await MakePlan(person);
+        await Save(Weeks(user, 20, ago => [(Bench, Stuck(ago))]));
+        await using var ai = await Open((await Connect(person)).Key);
+        var offered = (await person.GetFromJsonAsync<JsonElement>($"/api/plan/tries/{Bench}?reading=flat")).GetProperty("options").EnumerateArray().Select(option => option.GetProperty("kind").GetString()).ToList();
+        Assert.Contains("swap", offered);
+        Assert.Equal(offered.Count, CouldTry(await Ask(ai, "get_strength", ("exercise", "bench press"))).Count);
+
+        var swap = await person.PutAsJsonAsync($"/api/plan/tries/{Bench}", new { answer = "swap" });
+        Assert.True(swap.IsSuccessStatusCode, await swap.Content.ReadAsStringAsync());
+        var lift = await Ask(ai, "get_strength", ("exercise", "bench press"));
+        Assert.StartsWith("Trying a swap. From ", lift.GetProperty("trying").GetString());
+        Assert.NotEqual("Barbell Bench Press - Medium Grip", lift.GetProperty("swappedFor").GetString());
+        Assert.DoesNotContain("Swap it for a while", CouldTry(lift));
+    }
+
+    [Fact]
+    public async Task Body_weight_and_a_cut_stay_out_of_strength_without_food_and_weight()
+    {
+        var user = $"ai-pullup-{Guid.NewGuid():N}";
+        using var person = await SignInAs(user);
+        await Save(Weeks(user, 20, ago => [("pullups", null), (Bench, Stuck(ago))]));
+        await Save(Enumerable.Range(0, 30).Select(week => new WeighIn { Id = Guid.NewGuid(), UserId = user, LocalDate = Dec(28).AddDays(-5 * week), Kg = 77.7m }));
+        var cut = Target(user, 1);
+        cut.EffectiveDate = new DateOnly(2026, 8, 1);
+        await Save([cut]);
+        var (id, key) = await Connect(person);
+        await Allow(person, id, "training");
+        await using var ai = await Open(key);
+
+        var bench = await Ask(ai, "get_strength", ("exercise", "bench press"));
+        Assert.Equal("holding", bench.GetProperty("read").GetString());
+        Assert.Equal(["food", "weight"], bench.GetProperty("leftOut").EnumerateArray().Select(item => item.GetString()));
+        Assert.True(bench.TryGetProperty("estimatedMax", out _));
+        var pullups = await Ask(ai, "get_strength", ("exercise", "pullups"));
+        Assert.False(pullups.TryGetProperty("estimatedMax", out _));
+        Assert.Equal("5 reps", pullups.GetProperty("byWeek")[0].GetProperty("bestSet").GetString());
+        Assert.False(pullups.GetProperty("byWeek")[0].TryGetProperty("estimatedMaxKg", out _));
+        Assert.DoesNotContain("cut", (await Text(ai, "get_strength")) + bench + pullups);
+
+        await Allow(person, id, "training", "food");
+        Assert.Equal("holding on a cut", (await Ask(ai, "get_strength", ("exercise", "bench press"))).GetProperty("read").GetString());
+        pullups = await Ask(ai, "get_strength", ("exercise", "pullups"));
+        Assert.True(pullups.GetProperty("includesBodyWeight").GetBoolean());
+        Assert.True(pullups.GetProperty("estimatedMax").GetProperty("nowKg").GetDecimal() > 77);
+        Assert.False(pullups.TryGetProperty("leftOut", out _));
+    }
+
+    [Fact]
+    public async Task A_lift_it_cant_tell_from_the_name_is_asked_about()
+    {
+        var user = $"ai-which-{Guid.NewGuid():N}";
+        using var person = await SignInAs(user);
+        await Save(Weeks(user, 6, ago => [("incline-dumbbell-press", 30), ("barbell-incline-bench-press-medium-grip", 60)]));
+        await using var ai = await Open((await Connect(person)).Key);
+        var which = await Refused(ai, "get_strength", ("exercise", "incline presses"));
+        Assert.StartsWith("Which one is \"incline presses\"? ", which);
+        Assert.Contains("Incline Dumbbell Press", which);
+        Assert.StartsWith("There's no estimated max for \"Plank\"", await Refused(ai, "get_strength", ("exercise", "Plank")));
+    }
+
+    /// <summary>The Monday some weeks before this one, the 28th.</summary>
+    private static DateOnly Monday(int weeksAgo) => Dec(28).AddDays(-7 * weeksAgo);
+
+    /// <summary>Went up until twelve weeks ago, and the same since.</summary>
+    private static decimal Stuck(int weeksAgo) => 100 - Math.Max(0, weeksAgo - 12) * 1.5m;
+
+    private static List<string?> CouldTry(JsonElement lift) =>
+        lift.TryGetProperty("couldTry", out var ways) ? [.. ways.EnumerateArray().Select(way => way.GetString()!.Split(':')[0])] : [];
+
+    /// <summary>A Monday and a Thursday workout in each of the weeks before this one: 3 sets of 5 of each lift.</summary>
+    private static IEnumerable<WorkoutSession> Weeks(string user, int weeks, Func<int, (string Exercise, decimal? Kg)[]> lifts) =>
+        from ago in Enumerable.Range(1, weeks)
+        let done = lifts(ago)
+        where done.Length > 0
+        from day in new[] { 0, 3 }
+        let date = Monday(ago).AddDays(day)
+        let at = new DateTimeOffset(date, new TimeOnly(12, 0), TimeSpan.Zero)
+        select new WorkoutSession
+        {
+            Id = Guid.NewGuid(), UserId = user, LocalDate = date, StartedAt = at, EndedAt = at.AddHours(1), CreatedAt = at, UpdatedAt = at,
+            Sets = [.. done.SelectMany((lift, block) => Enumerable.Range(0, 3).Select(index => new WorkoutSet
+            {
+                Id = Guid.NewGuid(), UserId = user, ExerciseId = lift.Exercise, Block = block, Position = block * 3 + index, Type = "working", Kg = lift.Kg, Reps = 5, Rir = 2, DoneAt = at,
+            }))],
+        };
 
     [Fact]
     public async Task A_new_person_gets_empty_answers_not_errors()
