@@ -226,7 +226,7 @@ public static class PlanLibrary
         }
 
         var made = fit.Workouts.Select(item => Mobility.Attach(item with { Id = newId() }, answers, library)).ToList();
-        return PlanGenerator.Grown(made, answers, library);
+        return PlanGenerator.Grown(made, answers, library, before: null);
     }
 
     /// <summary>The answers a Gym or Hybrid plan from the library is made with: its goal and priorities, your days, kit and time.</summary>

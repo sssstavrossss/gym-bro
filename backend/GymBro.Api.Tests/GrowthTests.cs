@@ -279,7 +279,7 @@ public sealed class GrowthRulesTests
         Assert.Contains(grown, workout => Peak(workout, 45) > 45 * 60);
         // With no room even then, nothing grows: the plan stays as made.
         var none = Settings with { OverTime = 0m, MinSets = 4 };
-        var held = Growth.Apply(plain, Answers(["group:chest"], [0, 2, 4], 45), Library, none);
+        var held = Growth.Apply(plain, Answers(["group:chest"], [0, 2, 4], 45), Library, before: null, none);
         Assert.All(held, workout => Assert.True(Peak(workout, 45) <= 45 * 60, workout.Name));
     }
 
@@ -293,7 +293,64 @@ public sealed class GrowthRulesTests
             PlanGenerator.Generate(Answers(), Library).SelectMany(item => item.Exercises).Select(item => (item.ExerciseId, item.Sets, item.RestSeconds)).Order(),
             stripped.SelectMany(item => item.Exercises).Select(item => (item.ExerciseId, item.Sets, item.RestSeconds)).Order());
         // Applying the same priorities again gives the same plan.
-        Assert.Equal(Shape(grown), Shape(PlanGenerator.Grown(grown, Answers(["group:chest", "muscle:biceps"]), Library)));
+        Assert.Equal(Shape(grown), Shape(PlanGenerator.Grown(grown, Answers(["group:chest", "muscle:biceps"]), Library, before: null)));
+    }
+
+    /// <summary>
+    /// Every exercise of many plans swapped, changed and taken out, as the editor sends it: the workouts then have the
+    /// exercises the edit left. Only for a muscle that should grow and has nothing left does one come in (#604).
+    /// </summary>
+    [Theory]
+    [InlineData("muscle:traps", "muscle:biceps")]
+    [InlineData("muscle:forearms", "muscle:lower-back")]
+    [InlineData("group:shoulders", "muscle:abs")]
+    [InlineData("area:upper", "muscle:calves")]
+    public void An_edit_leaves_the_workouts_with_the_exercises_the_person_left(string first, string second)
+    {
+        foreach (var (days, minutes) in new[] { 2, 4, 5 }.SelectMany(days => new[] { 30, 60 }.Select(minutes => (days, minutes))))
+        {
+            var answers = Answers([first, second], [.. Enumerable.Range(0, days)], minutes);
+            var plan = PlanGenerator.Generate(answers, Library);
+            Assert.Equal(Shape(plan), Shape(PlanGenerator.Grown(plan, answers, Library, before: plan)));
+
+            foreach (var edited in Edits(plan))
+            {
+                var after = PlanGenerator.Grown(edited, answers, Library, before: plan);
+                var left = Growth.Unmet(edited, answers.Priorities, Library).SelectMany(muscle => Priorities.LibraryMuscles(muscle)).ToList();
+                foreach (var (sent, saved) in edited.Zip(after, (sent, saved) => (Ids(sent), Ids(saved))))
+                {
+                    Assert.Empty(sent.Except(saved));
+                    Assert.All(saved.Except(sent), id => Assert.NotEmpty(Library.Find(id)!.PrimaryMuscles.Intersect(left)));
+                }
+
+                Assert.Equal(Shape(after), Shape(PlanGenerator.Grown(after, answers, Library, before: after)));
+            }
+        }
+    }
+
+    private static List<string> Ids(PlanWorkout workout) => [.. workout.Exercises.Select(item => item.ExerciseId)];
+
+    /// <summary>The plan with one of its exercises changed: each one swapped for another like it, given a set more, and taken out.</summary>
+    private static IEnumerable<IReadOnlyList<PlanWorkout>> Edits(IReadOnlyList<PlanWorkout> plan)
+    {
+        var used = plan.SelectMany(Ids).ToHashSet();
+        foreach (var workout in plan)
+        {
+            // As the editor sends them: without what the priorities did to the sets and rests.
+            var sent = workout.Exercises.Select(item => item with { Lean = 0, Grow = 0, RestSeconds = item.RestSeconds + item.RestCut, RestCut = 0 }).ToList();
+            foreach (var item in sent)
+            {
+                var found = Library.Find(item.ExerciseId)!;
+                var other = CoreExercises.All.Select(core => Library.Find(core.Id)!)
+                    .FirstOrDefault(core => !used.Contains(core.Id) && core.Measure == found.Measure && core.PrimaryMuscles.Intersect(found.PrimaryMuscles).Any());
+                PlanExercise?[] changes = [null, item with { Sets = item.Sets + 1 }, other is null ? null : item with { ExerciseId = other.Id }];
+                foreach (var change in changes.Distinct())
+                {
+                    List<PlanExercise> exercises = [.. sent.Select(each => each == item ? change : each).OfType<PlanExercise>()];
+                    yield return [.. plan.Select(each => each.Id == workout.Id ? each with { Exercises = exercises, Edited = true } : each)];
+                }
+            }
+        }
     }
 
     [Fact]

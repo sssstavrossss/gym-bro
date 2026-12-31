@@ -221,7 +221,10 @@ public static class PlanRules
     /// plan keeps its workouts as they are.
     /// </summary>
     public static bool Unchanged(PlanAnswers current, PlanAnswers next) =>
-        current.WarmUp == next.WarmUp && current.CoolDown == next.CoolDown && SamePriorities(current, next) && SameWorkouts(current, next);
+        current.WarmUp == next.WarmUp && current.CoolDown == next.CoolDown && SameExercises(current, next);
+
+    /// <summary>At most the warm-up or the cool-down changed: the exercises stay as they are, what a priority brought in too.</summary>
+    public static bool SameExercises(PlanAnswers current, PlanAnswers next) => SamePriorities(current, next) && SameWorkouts(current, next);
 
     public static bool SamePriorities(PlanAnswers current, PlanAnswers next) =>
         (current.Priorities ?? []).SequenceEqual(next.Priorities ?? []);

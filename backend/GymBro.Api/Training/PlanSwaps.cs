@@ -11,14 +11,14 @@ public static class PlanSwaps
 
     /// <param name="ids">The workouts to swap it in. Each has <paramref name="from"/>, and not <paramref name="to"/> yet.</param>
     /// <returns>
-    /// The plan after it, and the workouts where it was really swapped. A priority can add the old exercise right back;
-    /// there it stays, so that a workout doesn't end up with both.
+    /// The plan after it, and the workouts where it was really swapped. A priority adds the old exercise right back when
+    /// the swap leaves its muscle with none; there it stays, so that a workout doesn't end up with both.
     /// </returns>
     public static (IReadOnlyList<PlanWorkout> Workouts, IReadOnlyList<Guid> Swapped) Swap(
         IReadOnlyList<PlanWorkout> workouts, IReadOnlyCollection<Guid> ids, Exercise from, Exercise to, PlanAnswers answers, ExerciseLibrary library)
     {
         var swapped = PlanGenerator.Grown(
-            [.. workouts.Select(workout => ids.Contains(workout.Id) ? With(workout, from, to, answers, library) : workout)], answers, library);
+            [.. workouts.Select(workout => ids.Contains(workout.Id) ? With(workout, from, to, answers, library) : workout)], answers, library, before: workouts);
         var back = swapped.Where(workout => ids.Contains(workout.Id) && Has(workout, from.Id)).Select(workout => workout.Id).ToHashSet();
         return back.Count == 0
             ? (swapped, [.. ids])
@@ -34,7 +34,8 @@ public static class PlanSwaps
     private static PlanExercise InPlaceOf(PlanWorkout workout, int at, Exercise from, Exercise to, PlanAnswers answers)
     {
         // An exercise a priority brought in is the person's own once they picked it. A block's swap on it ends too.
-        var was = workout.Exercises[at] with { Added = false, Origin = null, SwappedFrom = null };
+        var was = workout.Exercises[at] with { Origin = null, SwappedFrom = null };
+        was = was.Added ? Growth.Own(was, was.Lean) : was;
         if (TargetOf(from) == TargetOf(to))
         {
             return was with { ExerciseId = to.Id };
