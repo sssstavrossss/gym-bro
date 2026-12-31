@@ -93,6 +93,14 @@ public sealed class AiTools(AppDbContext db, AiCaller caller, TimeProvider clock
     public async Task<AiNextWorkoutsAnswer> GetNextWorkout(CancellationToken cancellationToken = default) =>
         await AiNextWorkouts.ReadAsync(db, await PersonAsync(cancellationToken), clock, caller.MaySee(AiRights.Notes), cancellationToken);
 
+    [McpServerTool(Name = "get_strength", Title = "Strength", ReadOnly = true, Idempotent = true, OpenWorld = false)]
+    [Sees(AiRights.Training)]
+    [Description("How strong the person is getting, as Progress shows it. Without `exercise`: how every lift is going, the most done first, and the sets a week each muscle gets next to the aim. With `exercise`: that lift's estimated max, its best, the last weeks, how it's going and since when, what's being tried and what else could be. A muscle marked `leftBehind` is the one to look at; the others are fine, even under the aim. An estimated max is worked out from sets, so it's an estimate, not a lift that was done. The person picks what to try in the app, on the lift's page.")]
+    public async Task<AiAnswer> GetStrength(
+        [Description("An exercise's name, as this tool or get_workouts gives it. Leave it out for every lift.")] string? exercise = null,
+        CancellationToken cancellationToken = default) =>
+        await AiStrength.ReadAsync(db, await PersonAsync(cancellationToken), exercise, clock, caller.MaySee(AiRights.Food), cancellationToken);
+
     private Task<AiPerson> PersonAsync(CancellationToken cancellationToken) => AiPerson.ReadAsync(db, caller.UserId, clock, cancellationToken);
 
     private AiDays Days(AiPerson person, string? from, string? to, int usual, int most)

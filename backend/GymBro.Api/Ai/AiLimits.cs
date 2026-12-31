@@ -54,4 +54,7 @@ public static class AiLimits
 
     /// <summary>How far back the next workout is worked out from, as far as the app itself looks.</summary>
     public const int PastWorkoutDays = 365;
+
+    /// <summary>The weeks one lift's answer lists, of those it was done in.</summary>
+    public const int LiftWeeks = 10;
 }

@@ -72,19 +72,81 @@ public sealed record NextExercise(
 public sealed record ComingDay(DateOnly On, string Workout);
 
 /// <summary>
+/// What the app works out how each lift and muscle is doing from (frontend/src/rules/strength.ts).
+/// <paramref name="Numbers"/> are over everything, and <paramref name="Priorities"/> are Your training's.
+/// </summary>
+public sealed record StrengthFacts(
+    CardNumbers Numbers,
+    IReadOnlyList<PlanView> Plans,
+    IReadOnlyList<LiftTryView> Tries,
+    IReadOnlyList<LifeEntry> Events,
+    IReadOnlyList<string> Priorities);
+
+/// <summary>Every lift with an estimated max, the most done first, and the sets a week per muscle, as Progress shows them.</summary>
+public sealed record Strength(IReadOnlyList<LiftStrength> Lifts, WeeklySets Sets);
+
+/// <summary>
+/// <paramref name="Kind"/> is the read (<see cref="LiftReads"/>) and <paramref name="Says"/> the app's words for it, null
+/// when there's nothing to say yet. <paramref name="Trying"/> is what's being tried or waits for an answer, and
+/// <paramref name="CouldTry"/> what else a stuck lift could, whether or not its plan has room for it.
+/// </summary>
+public sealed record LiftStrength(
+    string Id,
+    string Kind,
+    string? Says,
+    DateOnly? Since,
+    int? Workouts,
+    string? Trying,
+    IReadOnlyList<WayToTry> CouldTry);
+
+public sealed record WayToTry(string Kind, string Text);
+
+/// <summary>The kinds of read a lift can have.</summary>
+public static class LiftReads
+{
+    public const string Up = "up";
+    public const string Flat = "flat";
+    public const string Slip = "slip";
+    /// <summary>Level, or down a little, while losing weight.</summary>
+    public const string Holding = "holding";
+    /// <summary>Catching up after a break.</summary>
+    public const string Back = "back";
+    /// <summary>Not done often enough yet.</summary>
+    public const string Few = "few";
+    /// <summary>Not done in so long that there's nothing to say about it.</summary>
+    public const string Away = "away";
+    /// <summary>The person asked to leave it be.</summary>
+    public const string Quiet = "quiet";
+}
+
+/// <summary><paramref name="Weeks"/>: the weeks of training it's over. With too few there are no muscles yet.</summary>
+public sealed record WeeklySets(int Weeks, SetsAim Aim, IReadOnlyList<WeeklyMuscle> Muscles, string? Says);
+
+public sealed record SetsAim(int Low, int High);
+
+public sealed record WeeklyMuscle(string Name, decimal Sets, bool LeftBehind, bool GrowingFirst);
+
+/// <summary>
 /// The app's own training rules, run here for what the server has to answer the way Train does (docs/training.md →
 /// The app's rules on the server). They are the app's code, not a copy: `npm run rules` puts them in one file.
 /// </summary>
 public static class AppRules
 {
-    private const long MemoryLimit = 64_000_000;
+    /// <summary>
+    /// Everything a rule makes on its way to an answer, not what it holds at once. Five years of 30 lifts a week take
+    /// about a quarter of it, and a second.
+    /// </summary>
+    private const long MemoryLimit = 2_000_000_000;
 
-    private static readonly TimeSpan TimeLimit = TimeSpan.FromSeconds(2);
+    private static readonly TimeSpan TimeLimit = TimeSpan.FromSeconds(10);
 
     private static readonly Prepared<Script> Rules = Engine.PrepareScript(Read());
 
     /// <summary>Every running plan's next workout, the soonest first.</summary>
     public static IReadOnlyList<NextWorkout> NextWorkouts(NextWorkoutFacts facts) => Run<IReadOnlyList<NextWorkout>>("nextWorkouts", facts);
+
+    /// <summary>How each lift is doing, and the sets a week per muscle.</summary>
+    public static Strength Strength(StrengthFacts facts) => Run<Strength>("strength", facts);
 
     /// <summary>One rule: its facts go in and its answer comes out as the JSON the app would have.</summary>
     private static T Run<T>(string rule, object facts)
