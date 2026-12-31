@@ -87,8 +87,9 @@ public sealed record Strength(IReadOnlyList<LiftStrength> Lifts, WeeklySets Sets
 
 /// <summary>
 /// <paramref name="Kind"/> is the read (<see cref="LiftReads"/>) and <paramref name="Says"/> the app's words for it, null
-/// when there's nothing to say yet. <paramref name="Trying"/> is what's being tried or waits for an answer, and
-/// <paramref name="CouldTry"/> what else a stuck lift could, whether or not its plan has room for it.
+/// when there's nothing to say yet. <paramref name="Trying"/> is what's being tried or waits for an answer,
+/// <paramref name="Result"/> the lift's change since that began, once it waits, and <paramref name="CouldTry"/> what else
+/// a stuck lift could try, whether or not its plan has room for it.
 /// </summary>
 public sealed record LiftStrength(
     string Id,
@@ -97,6 +98,7 @@ public sealed record LiftStrength(
     DateOnly? Since,
     int? Workouts,
     string? Trying,
+    string? Result,
     IReadOnlyList<WayToTry> CouldTry);
 
 public sealed record WayToTry(string Kind, string Text);

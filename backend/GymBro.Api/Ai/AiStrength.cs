@@ -17,7 +17,7 @@ public sealed record AiMuscleSets(string Name, decimal Sets, bool? LeftBehind, b
 
 /// <summary>
 /// One lift over time. <paramref name="IncludesBodyWeight"/>: its kg are the part of the body weight it moves plus what
-/// was added, as for a pull-up.
+/// was added, as for a pull-up. <paramref name="Result"/>: the lift's change since what was tried began, once it's over.
 /// </summary>
 public sealed record AiLiftAnswer(
     string Exercise,
@@ -29,6 +29,7 @@ public sealed record AiLiftAnswer(
     AiEstimatedMax? EstimatedMax,
     IReadOnlyList<AiLift>? SameMuscle,
     string Trying,
+    string? Result,
     string? SwappedFor,
     IReadOnlyList<string>? CouldTry,
     IReadOnlyList<AiLiftWeek> ByWeek) : AiAnswer;
@@ -44,34 +45,39 @@ public sealed record AiLiftWeek(DateOnly On, string BestSet, decimal? EstimatedM
 /// </summary>
 public static class AiStrength
 {
-    private const string HoldingUnsaid = "Not going up, and the app doesn't call it stuck. The reason is under food and weight, which is switched off.";
+    private const string BodyWeightUnsaid = "How it's going counts body weight, so it isn't told. get_workouts has its reps and the weight added.";
 
-    public static async Task<AiAnswer> ReadAsync(AppDbContext db, AiPerson person, string? exercise, TimeProvider clock, bool withFood, CancellationToken cancellationToken)
+    public static async Task<AiAnswer> ReadAsync(AppDbContext db, AiPerson person, string? exercise, TimeProvider clock, bool withFood, CancellationToken cancellationToken) =>
+        person.Sign(await AnswerAsync(db, person, exercise, clock, withFood, cancellationToken) with { LeftOut = withFood ? null : ["food", "weight"] });
+
+    private static async Task<AiAnswer> AnswerAsync(AppDbContext db, AiPerson person, string? exercise, TimeProvider clock, bool withFood, CancellationToken cancellationToken)
     {
         // A swap whose weeks are over is put back while the plans are read. A tool only reads, so that's never
         // committed, and everything after it has to read what it left.
         await using var hold = await PlanHold.BeginAsync(db, person.UserId, cancellationToken);
-        var facts = await FactsAsync(db, person, clock, cancellationToken);
+        var facts = await FactsAsync(db, person, clock, withFood, cancellationToken);
         var strength = AppRules.Strength(facts);
         if (string.IsNullOrWhiteSpace(exercise))
         {
-            return Signed(person, Of(strength, facts.Numbers, withFood), hidden: !withFood && strength.Lifts.Any(lift => lift.Kind == LiftReads.Holding));
+            return Of(strength, facts.Numbers, withFood);
         }
 
         var asked = Asked(exercise, facts.Numbers.Lifts);
         var read = strength.Lifts.First(lift => lift.Id == asked.ExerciseId);
         var offered = await OfferedAsync(db, person, read, cancellationToken);
-        return Signed(person, Of(read, asked, offered, strength, facts, withFood), hidden: !withFood && (asked.BodyWeight || read.Kind == LiftReads.Holding));
+        return Of(read, asked, offered, strength, facts, withFood);
     }
 
-    private static T Signed<T>(AiPerson person, T answer, bool hidden) where T : AiAnswer =>
-        person.Sign(answer with { LeftOut = hidden ? ["food", "weight"] : null });
-
-    private static async Task<StrengthFacts> FactsAsync(AppDbContext db, AiPerson person, TimeProvider clock, CancellationToken cancellationToken)
+    /// <summary>
+    /// Without food and weight the rules aren't told of a cut either. Hiding only the word would leave its dates in when a
+    /// lift's read counts from, whichever way the lift is going.
+    /// </summary>
+    private static async Task<StrengthFacts> FactsAsync(AppDbContext db, AiPerson person, TimeProvider clock, bool withFood, CancellationToken cancellationToken)
     {
         var running = await PlanEndpoints.AllAsync(db, person.UserId, clock, cancellationToken);
+        var numbers = await CardNumbers.ReadAsync(db, person.UserId, person.Today, "all", cancellationToken);
         return new StrengthFacts(
-            await CardNumbers.ReadAsync(db, person.UserId, person.Today, "all", cancellationToken),
+            withFood ? numbers : numbers with { Phases = [] },
             running.Plans,
             running.Tries,
             (await LifeEndpoints.ListAsync(db, person.UserId, cancellationToken)).Events,
@@ -102,8 +108,10 @@ public static class AiStrength
             return same;
         }
 
+        // The library's own name means that exercise and no other, done or not.
+        var exact = known is not null && string.Equals(AiWorkouts.ExerciseName(known), name.Trim(), StringComparison.OrdinalIgnoreCase);
         var words = Words(name);
-        var close = known is null ? lifts.Where(lift => words.IsSubsetOf(Words(AiWorkouts.ExerciseName(lift.ExerciseId)))).ToList() : [];
+        var close = !exact ? lifts.Where(lift => words.IsSubsetOf(Words(AiWorkouts.ExerciseName(lift.ExerciseId)))).ToList() : [];
         return close switch
         {
             [var one] => one,
@@ -125,9 +133,9 @@ public static class AiStrength
 
     private static AiStrengthAnswer Of(Strength strength, CardNumbers numbers, bool withFood)
     {
-        var last = numbers.Lifts.ToDictionary(lift => lift.ExerciseId, lift => lift.Points[^1].Date);
+        var done = numbers.Lifts.ToDictionary(lift => lift.ExerciseId);
         return new(
-            Some([.. strength.Lifts.Select(lift => Of(lift, last, withFood))]),
+            Some([.. strength.Lifts.Select(lift => Of(lift, done[lift.Id], withFood))]),
             new AiWeeklySets(
                 strength.Sets.Weeks,
                 $"{strength.Sets.Aim.Low}–{strength.Sets.Aim.High}",
@@ -135,66 +143,77 @@ public static class AiStrength
                 strength.Sets.Muscles.Count > 0 ? strength.Sets.Says : "Too early to say: there aren't enough weeks of training to look back on yet."));
     }
 
-    private static AiLift Of(LiftStrength lift, IReadOnlyDictionary<string, DateOnly> last, bool withFood) => new(
-        AiWorkouts.ExerciseName(lift.Id),
-        ReadOf(lift.Kind, withFood),
-        SaysOf(lift, withFood),
-        lift.Kind is LiftReads.Few or LiftReads.Away ? last[lift.Id] : null);
+    private static AiLift Of(LiftStrength read, CardLift lift, bool withFood)
+    {
+        var (word, says) = Worded(read, lift, withFood);
+        return new(AiWorkouts.ExerciseName(lift.ExerciseId), word, says, read.Kind is LiftReads.Few or LiftReads.Away ? lift.Points[^1].Date : null);
+    }
 
     private static AiLiftAnswer Of(LiftStrength read, CardLift lift, IReadOnlyList<string>? offered, Strength strength, StrengthFacts facts, bool withFood)
     {
-        // What a pull-up weighs is mostly the person.
-        var withKg = withFood || !lift.BodyWeight;
+        // What a pull-up weighs is mostly the person, so without food and weight it has its reps and nothing worked out.
+        var told = withFood || !lift.BodyWeight;
+        var (word, says) = Worded(read, lift, withFood);
         var main = facts.Numbers.Muscles[lift.ExerciseId].Main;
-        var last = facts.Numbers.Lifts.ToDictionary(item => item.ExerciseId, item => item.Points[^1].Date);
+        var done = facts.Numbers.Lifts.ToDictionary(item => item.ExerciseId);
         var tried = facts.Tries.FirstOrDefault(item => item.ExerciseId == lift.ExerciseId && item.State != TryShown.Quiet);
         return new(
             AiWorkouts.ExerciseName(lift.ExerciseId),
-            ReadOf(read.Kind, withFood),
-            SaysOf(read, withFood),
-            read.Since,
-            read.Workouts,
-            True(lift.BodyWeight && withKg),
-            withKg ? MaxOf(lift) : null,
+            word,
+            says,
+            told ? read.Since : null,
+            told ? read.Workouts : null,
+            True(lift.BodyWeight),
+            told ? MaxOf(lift) : null,
             Some([.. strength.Lifts
                 .Where(other => other.Id != lift.ExerciseId && other.Kind != LiftReads.Away && facts.Numbers.Muscles[other.Id].Main.Intersect(main).Any())
-                .Select(other => Of(other, last, withFood))]),
+                .Select(other => Of(other, done[other.Id], withFood))]),
             read.Trying ?? "nothing now",
+            told ? read.Result : null,
             tried?.SwapTo is { } swap ? AiWorkouts.ExerciseName(swap) : null,
-            Some([.. read.CouldTry.Where(way => offered is null || offered.Contains(way.Kind)).Select(way => way.Text)]),
+            told ? Some([.. read.CouldTry.Where(way => offered is null || offered.Contains(way.Kind)).Select(way => way.Text)]) : null,
             [.. lift.Points
                 .GroupBy(point => TrainingNumbers.Current.WeekStart(point.Date))
                 .TakeLast(AiLimits.LiftWeeks)
-                .Select(week => week.MaxBy(point => point.Value)!)
-                .Select(point => new AiLiftWeek(point.Date, SetOf(point, withKg), withKg ? Tenth(point.Value) : null, True(point.Light)))]);
+                .Select(week => week.MaxBy(point => told ? point.Value : point.Reps)!)
+                .Select(point => new AiLiftWeek(point.Date, SetOf(point, told), told ? Tenth(point.Value) : null, True(point.Light)))]);
     }
 
-    /// <summary>Now is the latest day that wasn't meant to be light, as the app's own line reads it.</summary>
-    private static AiEstimatedMax MaxOf(CardLift lift)
+    /// <summary>Now is the latest day that wasn't meant to be light, and with only light days there is none, as on the lift's page.</summary>
+    private static AiEstimatedMax? MaxOf(CardLift lift)
     {
-        var now = lift.Points.LastOrDefault(point => !point.Light) ?? lift.Points[^1];
+        if (lift.Points.LastOrDefault(point => !point.Light) is not { } now)
+        {
+            return null;
+        }
+
         var best = lift.Points.MaxBy(point => point.Value)!;
-        // The app's possible range, which is twice the likely one.
-        return new(Tenth(now.Value), Tenth(now.Likely * 2), now.Date, Tenth(best.Value), SetOf(best, withKg: true), best.Date);
+        // The app's possible range, of which a day keeps the likely part.
+        var possible = now.Likely / TrainingNumbers.Current.Card.LikelyShare;
+        return new(Tenth(now.Value), Tenth(possible), now.Date, Tenth(best.Value), SetOf(best, withKg: true), best.Date);
     }
 
     private static string SetOf(LiftPoint point, bool withKg) => withKg
         ? FormattableString.Invariant($"{(point.BodyKg is null ? point.Kg : Tenth(point.Kg)):0.##} kg × {point.Reps}")
         : $"{point.Reps} reps";
 
-    private static string ReadOf(string kind, bool withFood) => kind switch
+    /// <summary>The read, and the app's words for it. Too early and not done lately only count days, so they're always told.</summary>
+    private static (string Read, string? Says) Worded(LiftStrength read, CardLift lift, bool withFood) =>
+        !withFood && lift.BodyWeight && read.Kind is not (LiftReads.Few or LiftReads.Away)
+            ? ("not told", BodyWeightUnsaid)
+            : (ReadOf(read.Kind), read.Says);
+
+    private static string ReadOf(string kind) => kind switch
     {
         LiftReads.Up => "going up",
         LiftReads.Flat => "flat",
         LiftReads.Slip => "going down",
-        LiftReads.Holding => withFood ? "holding on a cut" : "holding",
+        LiftReads.Holding => "holding on a cut",
         LiftReads.Back => "coming back",
         LiftReads.Away => "not done lately",
         LiftReads.Quiet => "left alone",
         _ => "too early to say",
     };
-
-    private static string? SaysOf(LiftStrength lift, bool withFood) => lift.Kind == LiftReads.Holding && !withFood ? HoldingUnsaid : lift.Says;
 
     private static decimal Tenth(decimal value) => Math.Round(value, 1, MidpointRounding.AwayFromZero);
 

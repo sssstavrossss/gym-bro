@@ -417,10 +417,13 @@ export function tryingDetail(tried: LiftTry): string {
   return `From ${day(tried.from)} · ${then}`;
 }
 export const overTitle = (tried: LiftTry) => `${weeksOf(tried)} with ${tryName(tried)}`;
-/** `change`: the lift's own line since the try began, in percent, or null when it has no reading since. */
+/** The lift's own line since the try began, in percent; null is no reading since. */
+export const changeText = (change: number | null) =>
+  (change == null ? null : `${Math.abs(change) < 1 ? "No change" : `${change > 0 ? "Up" : "Down"} ${Math.abs(Math.round(change))}%`} since`);
+export const OVER_ASKS = "Keep it, or go back to how it was?";
 export function overLine(change: number | null): string {
-  const since = change == null ? "" : `${Math.abs(change) < 1 ? "No change" : `${change > 0 ? "Up" : "Down"} ${Math.abs(Math.round(change))}%`} since. `;
-  return `${since}Keep it, or go back to how it was?`;
+  const since = changeText(change);
+  return since ? `${since}. ${OVER_ASKS}` : OVER_ASKS;
 }
 /** The toast after Keep it. `swapped`: the name of what a swap brought in. */
 export function keptText(tried: LiftTry, swapped: string): string {

@@ -1800,10 +1800,8 @@ var Rules = (function(exports) {
     return `From ${day(tried.from)} · ${then}`;
   }
   const overTitle = (tried) => `${weeksOf(tried)} with ${tryName(tried)}`;
-  function overLine(change) {
-    const since = change == null ? "" : `${Math.abs(change) < 1 ? "No change" : `${change > 0 ? "Up" : "Down"} ${Math.abs(Math.round(change))}%`} since. `;
-    return `${since}Keep it, or go back to how it was?`;
-  }
+  const changeText = (change) => change == null ? null : `${Math.abs(change) < 1 ? "No change" : `${change > 0 ? "Up" : "Down"} ${Math.abs(Math.round(change))}%`} since`;
+  const OVER_ASKS = "Keep it, or go back to how it was?";
   const flagged = (read) => read?.kind === "flat" || read?.kind === "slip";
   const valueOn = (line, date) => {
     for (let i = line.length - 1; i >= 0; i--) if (line[i].date <= date) return line[i];
@@ -1937,6 +1935,7 @@ var Rules = (function(exports) {
       const read = reads[id];
       const kind = read?.kind ?? "few";
       const tried = tries.find((item) => item.exerciseId === id && item.state !== "quiet");
+      const over = tried?.state === "over";
       const until = kind === "quiet" && quiet.get(id);
       return {
         id,
@@ -1944,8 +1943,9 @@ var Rules = (function(exports) {
         says: until ? `Left alone until ${dayMonth(until)}` : readText(read) || rowText(read) || null,
         since: read?.weeks ? read.since : null,
         workouts: read?.weeks ? read.workouts : null,
-        trying: !tried ? null : tried.state === "over" ? `${overTitle(tried)}. ${overLine(changeSince(numbers, id, tried.from))}` : `${sentence(tryingText(tried))}. ${tryingDetail(tried)}`,
-        couldTry: flagged(read) ? BY_HAND[read.kind].filter((way) => way.kind !== tried?.kind).map((way) => ({ kind: way.kind, text: `${way.title}: ${way.text.toLowerCase()}` })) : []
+        trying: tried ? over ? `${overTitle(tried)}. ${OVER_ASKS}` : `${sentence(tryingText(tried))}. ${tryingDetail(tried)}` : null,
+        result: over ? changeText(changeSince(numbers, id, tried.from)) : null,
+        couldTry: flagged(read) && !over ? BY_HAND[read.kind].filter((way) => way.kind !== tried?.kind).map((way) => ({ kind: way.kind, text: `${way.title}: ${way.text.toLowerCase()}` })) : []
       };
     });
   }

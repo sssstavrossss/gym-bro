@@ -72,8 +72,11 @@ describe("each lift", () => {
     const now = bench(flat, { tries: [tried()] });
     expect(now.trying).toBe("Trying 1 more set. From Mon 7 Dec · result on 4 Jan");
     expect(now.couldTry.map((way) => way.kind)).toEqual(["reps", "swap"]);
-    expect(bench(flat, { tries: [tried({ state: "over", from: "2026-11-16", until: "2026-12-14" })] }).trying)
-      .toBe("4 weeks with 1 more set. No change since. Keep it, or go back to how it was?");
+  });
+
+  it("asks about a try that's over before anything else, with what came of it", () => {
+    expect(bench(flat, { tries: [tried({ state: "over", from: "2026-11-16", until: "2026-12-14" })] }))
+      .toMatchObject({ kind: "flat", trying: "4 weeks with 1 more set. Keep it, or go back to how it was?", result: "No change since", couldTry: [] });
   });
 
   it("leaves one the person wants left alone, and says until when", () => {
