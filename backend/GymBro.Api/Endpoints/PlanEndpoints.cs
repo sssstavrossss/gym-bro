@@ -303,82 +303,22 @@ public static class PlanEndpoints
             return ApiResults.Error(NotScratch);
         }
 
-        var kind = PlanKinds.Of(answers.Split, body.Kind?.Trim(), active?.Kind);
-        // Make a new plan after a break starts over: the plan so far ends, kept under Past plans, and a new one
-        // starts from today with new workout ids.
         var startOver = active is not null && body.StartOver == true;
-        var ended = new List<TrainingPlan>();
-        if (startOver)
-        {
-            PlanRecord.End(db, active!, PlanEndReasons.Replaced, clientToday, now);
-            ended.Add(active!);
-        }
-
-        // One active plan per kind: another of the kind these answers make ends, replaced, kept under Past plans.
-        foreach (var other in actives.Where(row => row != active && row.Kind == kind))
-        {
-            PlanRecord.End(db, other, PlanEndReasons.Replaced, clientToday, now);
-            ended.Add(other);
-        }
-
-        await db.SaveChangesAsync(cancellationToken);
-
-        // The plan the answers change: the active one, or the one just ended when starting over.
-        var before = active;
-        var plan = startOver ? null : active;
-        var created = plan is null;
-        if (plan is null)
-        {
-            plan = new TrainingPlan
-            {
-                Id = Guid.NewGuid(),
-                UserId = userId,
-                StartDate = clientToday,
-                CreatedAt = now,
-                Source = PlanSources.Of(answers.Split),
-                SourcePlanId = before?.Id,
-                Name = before?.Name,
-                Log = before?.Log ?? PlanLogs.Sets,
-                LighterWeek = before?.LighterWeek ?? true,
-                Main = SideBySide.TakesMain(actives, ended),
-            };
-            db.TrainingPlans.Add(plan);
-        }
-
-        var workouts = WorkoutsFor(before, answers, body.LighterWeek, startOver);
-        var had = PlanWorkouts.Parse(plan.Workouts);
-        var daysWere = plan.Weekdays.Length;
-        plan.Kind = kind;
-        plan.Goal = answers.Goal;
-        plan.Weekdays = [.. answers.Weekdays];
-        plan.Minutes = answers.Minutes;
-        plan.Experience = answers.Experience;
-        plan.Equipment = [.. answers.Equipment];
-        plan.GoEasy = [.. answers.GoEasy];
-        plan.EaseIn = answers.EaseIn;
-        plan.Split = answers.Split;
-        plan.WarmUp = answers.WarmUp;
-        plan.CoolDown = answers.CoolDown;
-        plan.Priorities = [.. answers.Priorities ?? []];
-        plan.BlockWeeks = PlanRules.BlockWeeks;
-        plan.LighterWeek = body.LighterWeek ?? plan.LighterWeek;
-        if (startOver)
-        {
-            workouts = PlanReturns.Renewed(workouts);
-        }
-
-        plan.Workouts = PlanWorkouts.Serialize(workouts);
-        plan.UpdatedAt = now;
-        var next = await PlanRecord.CarryOnAsync(db, plan, had, daysWere, cancellationToken);
-        await PlanRecord.SnapshotAsync(db, plan, PlanVersionReasons.Answers, clientToday, next, now, cancellationToken);
-        // The next plan starts from these answers (Your training).
-        if (await db.Profiles.FirstOrDefaultAsync(row => row.UserId == userId, cancellationToken) is { } profile)
-        {
-            TrainingSettings.From(answers).SaveTo(profile);
-        }
-
-        await db.SaveChangesAsync(cancellationToken);
-        return Results.Json(await ViewAsync(db, plan, clock, cancellationToken), statusCode: created ? StatusCodes.Status201Created : StatusCodes.Status200OK);
+        var plan = await PlanSaves.SaveAsync(
+            db,
+            userId,
+            new PlanSave(
+                answers,
+                PlanKinds.Of(answers.Split, body.Kind?.Trim(), active?.Kind),
+                WorkoutsFor(active, answers, body.LighterWeek, startOver),
+                actives,
+                active,
+                startOver,
+                body.LighterWeek),
+            clientToday,
+            now,
+            cancellationToken);
+        return Results.Json(await ViewAsync(db, plan, clock, cancellationToken), statusCode: plan == active ? StatusCodes.Status200OK : StatusCodes.Status201Created);
     }
 
     /// <summary>

@@ -103,32 +103,13 @@ public static class PlanLibraryEndpoints
             return Results.NotFound();
         }
 
-        var changed = await db.TrainingPlanVersions.CountAsync(row => row.PlanId == plan.Id && row.UserId == userId, cancellationToken) > 1;
-        var used = await db.WorkoutSessions.AnyAsync(row => row.UserId == userId && row.PlanId == plan.Id, cancellationToken);
-        if (!PlanSources.Taken(plan.Source) || plan.Status != PlanStatuses.Active || changed || used)
+        if (!PlanSources.Taken(plan.Source) || !await PlanSaves.CanUndoAsync(db, plan, cancellationToken))
         {
             return Results.Json(new { error = NotUndoable }, statusCode: StatusCodes.Status409Conflict);
         }
 
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
-        // What it replaced ended at the same moment it was made.
-        var replaced = await db.TrainingPlans
-            .Where(row => row.UserId == userId && row.Kind == plan.Kind && row.Status == PlanStatuses.Ended
-                && row.EndReason == PlanEndReasons.Replaced && row.UpdatedAt == plan.CreatedAt)
-            .ToListAsync(cancellationToken);
-        foreach (var other in replaced)
-        {
-            other.Status = PlanStatuses.Active;
-            other.EndedOn = null;
-            other.EndReason = null;
-            var ended = await db.TrainingPlanEvents
-                .Where(row => row.UserId == userId && row.PlanId == other.Id && row.Kind == PlanEventKinds.Ended && row.CreatedAt == plan.CreatedAt)
-                .ToListAsync(cancellationToken);
-            db.TrainingPlanEvents.RemoveRange(ended);
-        }
-
-        db.TrainingPlans.Remove(plan);
-        await db.SaveChangesAsync(cancellationToken);
+        await PlanSaves.UndoAsync(db, plan, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return Results.NoContent();
     }
