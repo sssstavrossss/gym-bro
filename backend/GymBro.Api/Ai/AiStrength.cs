@@ -108,40 +108,15 @@ public static class AiStrength
         return plan is null ? null : [.. options.Select(option => option.Kind)];
     }
 
-    /// <summary>
-    /// The lift a name means: the library's name, or Strong's or Hevy's, and else the one lift done with all its words
-    /// ("incline press"). Several, or none, is refused with what to ask for instead.
-    /// </summary>
-    private static CardLift Asked(string name, IReadOnlyList<CardLift> lifts)
-    {
-        var known = ExerciseMatcher.Match(name);
-        if (lifts.FirstOrDefault(lift => lift.ExerciseId == known) is { } same)
+    /// <summary>The lift a name means. Several, or none, is refused with what to ask for instead.</summary>
+    private static CardLift Asked(string name, IReadOnlyList<CardLift> lifts) =>
+        AiExercises.Meant(name, [.. lifts.Select(lift => lift.ExerciseId)]) switch
         {
-            return same;
-        }
-
-        // The library's own name means that exercise and no other, done or not.
-        var exact = known is not null && string.Equals(AiWorkouts.ExerciseName(known), name.Trim(), StringComparison.OrdinalIgnoreCase);
-        var words = Words(name);
-        var close = !exact ? lifts.Where(lift => words.IsSubsetOf(Words(AiWorkouts.ExerciseName(lift.ExerciseId)))).ToList() : [];
-        return close switch
-        {
-            [var one] => one,
+            [var one] => lifts.First(lift => lift.ExerciseId == one),
             [] => throw new McpException(
                 $"There's no estimated max for \"{name.Trim()}\": it hasn't been done, or it isn't done with a weight and reps. Call this without `exercise` for the lifts that have one, and get_workouts for the sets of any other."),
-            _ => throw new McpException($"Which one is \"{name.Trim()}\"? {string.Join(", ", close.Select(lift => AiWorkouts.ExerciseName(lift.ExerciseId)))}."),
+            var close => throw AiExercises.Which(name, close),
         };
-    }
-
-    /// <summary>A name's words, "presses" as "press" and "squats" as "squat".</summary>
-    private static HashSet<string> Words(string name) => [.. ExerciseMatcher.Words(name).Split(' ').Select(One)];
-
-    private static string One(string word) => word switch
-    {
-        _ when word.EndsWith("sses", StringComparison.Ordinal) || word.EndsWith("ches", StringComparison.Ordinal) => word[..^2],
-        _ when word.EndsWith('s') && !word.EndsWith("ss", StringComparison.Ordinal) => word[..^1],
-        _ => word,
-    };
 
     private static AiStrengthAnswer Of(Strength strength, CardNumbers numbers, bool withFood)
     {
