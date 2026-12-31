@@ -56,6 +56,7 @@ describe("words for a week's session", () => {
     expect(runWords(W3, true)).toBe("6 × (3 min hard, 1½ min easy)");
     expect(runWords(W7)).toBe("20 min run");
     expect(runWords(W7, true)).toBe("20 min steady");
+    expect(runWords({ minutes: 16, reps: 8, on: 0.33, off: 1.5 })).toBe("8 × (20 s run, 1½ min walk)");
     expect(runWords({ minutes: 65, km: 10 })).toBe("10 km");
     expect(runWords({ minutes: 65, km: 10 }, true)).toBe("65 min steady");
   });
@@ -154,6 +155,7 @@ describe("after the last week", () => {
   it("says how far it came, and what Keep it up repeats", () => {
     expect(doneLine(W1, W9)).toBe("From 1-minute runs to 30 minutes without a stop. What next?");
     expect(doneLine(W1, W9, true)).toBe("From 1-minute efforts to 30 minutes without a stop. What next?");
+    expect(doneLine({ minutes: 25, reps: 8, on: 1 / 3, off: 1.5 }, W9)).toBe("From 20-second runs to 30 minutes without a stop. What next?");
     expect(doneLine({ minutes: 25 }, { minutes: 65, km: 10 })).toBe("Up to 10 km. What next?");
     expect(doneLine(null, null)).toBe("What next?");
     expect(keepLine({ of: 9, per: 3 }, [W9])).toBe("Week 9 repeats: a 30-minute run, 3 times a week");
@@ -255,6 +257,7 @@ describe("an imported plan's weeks", () => {
     expect(runWords(mixed)).toBe("run 3 · walk 1½ · run 5 · walk 2½ · run 3 · walk 1½ · run 5 min");
     expect(runWords(twice)).toBe("2 × (run 1½ · walk 1½ · run 3 · walk 3 min)");
     expect(runWords(twice, true)).toBe("2 × (hard 1½ · easy 1½ · hard 3 · easy 3 min)");
+    expect(runWords({ minutes: 20, reps: 5, parts: [{ run: 0.5, walk: 1 }, { run: 0.33, walk: 2 }] })).toBe("5 × (run ½ min · walk 1 min · run 20 s · walk 2 min)");
     expect(runWords(tempo)).toBe(tempo.words);
     expect(runWords(race)).toBe("21.1 km race");
     expect(timeWords(89)).toBe("89 min");

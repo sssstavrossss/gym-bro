@@ -70,6 +70,11 @@ export function frac(value: number): string {
   return String(value);
 }
 
+const wholeOrHalf = (minutes: number) => Number.isInteger(minutes * 2);
+
+/** A repeat's length in whole and half minutes, else in seconds: "3 min", "1½ min", "20 s". */
+export const repeatLength = (minutes: number): string => (wholeOrHalf(minutes) ? `${frac(minutes)} min` : `${Math.round(minutes * 60)} s`);
+
 /** "1st", "2nd", "3rd", "4th", "11th". */
 export function ordinal(value: number): string {
   const teen = value % 100 >= 11 && value % 100 <= 13;
@@ -102,11 +107,17 @@ export function timeWords(minutes: number): string {
   return `${Math.floor(minutes / 60)} h ${String(minutes % 60).padStart(2, "0")}`;
 }
 
-/** Pieces in turn: "run 3 · walk 1½ · run 5 min", "2 × (run 1½ · walk 1½ · run 3 · walk 3 min)"; hard and easy on the bike. */
+/**
+ * Pieces in turn: "run 3 · walk 1½ · run 5 min", "2 × (run 1½ · walk 1½ · run 3 · walk 3 min)", "run 20 s · walk 1½ min"
+ * with one in seconds; hard and easy on the bike.
+ */
 function partsWords(parts: readonly RunPart[], reps: number, bike: boolean): string {
   const [on, off] = bike ? ["hard", "easy"] : ["run", "walk"];
-  const list = parts.flatMap((part) => [`${on} ${frac(part.run)}`, ...(part.walk ? [`${off} ${frac(part.walk)}`] : [])]).join(" · ");
-  return reps > 1 ? `${reps} × (${list} min)` : `${list} min`;
+  const inMinutes = parts.every((part) => wholeOrHalf(part.run) && wholeOrHalf(part.walk ?? 0));
+  const length = inMinutes ? frac : repeatLength;
+  const list = parts.flatMap((part) => [`${on} ${length(part.run)}`, ...(part.walk ? [`${off} ${length(part.walk)}`] : [])]).join(" · ");
+  const words = inMinutes ? `${list} min` : list;
+  return reps > 1 ? `${reps} × (${words})` : words;
 }
 
 /**
@@ -118,8 +129,8 @@ export function runWords(target: RunTarget, bike = false): string {
   if (target.parts?.length) return partsWords(target.parts, target.reps ?? 1, bike);
   if (target.reps && target.on != null && target.off != null) {
     return bike
-      ? `${target.reps} × (${frac(target.on)} min hard, ${frac(target.off)} min easy)`
-      : `${target.reps} × (${frac(target.on)} min run, ${frac(target.off)} min walk)`;
+      ? `${target.reps} × (${repeatLength(target.on)} hard, ${repeatLength(target.off)} easy)`
+      : `${target.reps} × (${repeatLength(target.on)} run, ${repeatLength(target.off)} walk)`;
   }
   if (target.km && !bike) return `${target.km} km${target.race ? " race" : ""}`;
   return `${mainMinutes(target)} min ${bike ? "steady" : "run"}`;
@@ -194,7 +205,7 @@ export function doneLine(first: RunTarget | null, last: RunTarget | null, bike =
   if (last?.km && !bike) return `Up to ${last.km} km. What next?`;
   const from = first?.parts?.length ? first.parts[0].run : first?.reps ? first.on : null;
   if (from != null && last && steady(last)) {
-    return `From ${frac(from)}-minute ${bike ? "efforts" : "runs"} to ${mainMinutes(last)} minutes without a stop. What next?`;
+    return `From ${wholeOrHalf(from) ? `${frac(from)}-minute` : `${Math.round(from * 60)}-second`} ${bike ? "efforts" : "runs"} to ${mainMinutes(last)} minutes without a stop. What next?`;
   }
   return "What next?";
 }
