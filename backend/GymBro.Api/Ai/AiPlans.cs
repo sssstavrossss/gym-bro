@@ -5,7 +5,17 @@ using Microsoft.EntityFrameworkCore;
 
 namespace GymBro.Api.Ai;
 
-public sealed record AiPlansAnswer(IReadOnlyList<AiPlan> Plans, IReadOnlyList<AiLifeEvent>? LifeEvents) : AiAnswer;
+public sealed record AiPlansAnswer(IReadOnlyList<AiPlan> Plans, AiYourTraining? NewPlansStartFrom, IReadOnlyList<AiLifeEvent>? LifeEvents) : AiAnswer;
+
+/// <summary>Your training: what a new plan starts from. The same words <see cref="AiPlanDrafts"/> takes.</summary>
+public sealed record AiYourTraining(
+    int MinutesAtMost,
+    string Experience,
+    IReadOnlyList<string> Equipment,
+    IReadOnlyList<string> GrowFirst,
+    IReadOnlyList<string>? GoEasyOn,
+    bool? WarmUp,
+    bool? CoolDown);
 
 /// <summary>A running plan. The block fields are only there for a plan with blocks.</summary>
 public sealed record AiPlan(
@@ -38,7 +48,7 @@ public sealed record AiLifeEvent(string What, string? Name, DateOnly From, DateO
 /// </summary>
 public static class AiPlans
 {
-    private static readonly string[] DayNames = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+    internal static readonly string[] DayNames = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 
     public static async Task<AiPlansAnswer> ReadAsync(AppDbContext db, AiPerson person, TimeProvider clock, bool withLife, CancellationToken cancellationToken)
     {
@@ -49,12 +59,21 @@ public static class AiPlans
             plans.Add(Of(plan, await PlanEndpoints.ViewAsync(db, plan, clock, cancellationToken), person.Today, only: active.Count == 1));
         }
 
+        var training = (await AiPlanDrafts.KnownAsync(db, person.UserId, active, cancellationToken)).Training;
         var life = withLife ? (await LifeCalendar.ReadAsync(db, person.UserId, cancellationToken)).Events.Where(item => item.To >= person.Today).ToList() : null;
         return person.Sign(new AiPlansAnswer(
             plans,
+            training is null ? null : new AiYourTraining(
+                training.Minutes,
+                training.Experience,
+                AiPlanDrafts.GearWords(training.Equipment),
+                AiPlanDrafts.GrowWords(training.Priorities),
+                withLife ? AiPlanDrafts.EasyWords(training.GoEasy) : null,
+                training.WarmUp ? true : null,
+                training.CoolDown ? true : null),
             life is not { Count: > 0 } ? null : [.. life.Select(item => new AiLifeEvent(LifeKinds.Label(item.Kind), item.Name, item.From, item.To, item.Note))])
         {
-            LeftOut = withLife ? null : ["life events"],
+            LeftOut = withLife ? null : training is null ? ["life events"] : ["life events", AiPlanDrafts.EasyLeftOut],
         });
     }
 
@@ -69,6 +88,8 @@ public static class AiPlans
         _ => "Your own",
     });
 
+    internal static IReadOnlyList<string> DaysOf(IEnumerable<int> weekdays) => [.. weekdays.Order().Select(day => DayNames[day])];
+
     private static string KindName(string kind) => kind == PlanKinds.Cardio ? "Cardio" : "Mobility";
 
     private static AiPlan Of(TrainingPlan plan, PlanView view, DateOnly today, bool only)
@@ -76,7 +97,7 @@ public static class AiPlans
         var turns = new PlanTurns(view.Turns.Order, view.LastPosition, view.Turns.Last, view.Turns.Instead);
         var names = view.Workouts.ToDictionary(workout => workout.Id, workout => workout.Name);
         IReadOnlyList<string> coming = [.. turns.Coming(names.Keys).Take(view.Workouts.Count).Select(id => names[id])];
-        var days = view.Weekdays.Order().Select(day => DayNames[day]).ToList();
+        var days = DaysOf(view.Weekdays);
         // Away with what's there or sore: Train shows and starts these instead, so they are the plan for now, whatever the notes right says.
         var now = view.Life?.FirstOrDefault(span => span.From <= today && today <= span.To)?.Workouts.ToDictionary(workout => workout.Id);
         if (PlanKinds.Scratch(view.Kind))
@@ -104,10 +125,14 @@ public static class AiPlans
                         workout.Name,
                         changed?.Minutes ?? workout.Minutes,
                         null,
-                        [.. exercises.Zip(Growth.WorkoutSets(exercises, at.Week, view.StepWeeks ?? [], lighter), Of)]);
+                        ExercisesOf(exercises, at.Week, view.StepWeeks ?? [], lighter));
                 }),
             ]);
     }
+
+    /// <summary>A workout's exercises with their sets in a week of the block.</summary>
+    internal static IReadOnlyList<AiPlanExercise> ExercisesOf(IReadOnlyList<PlanExercise> exercises, int week, IReadOnlyList<int> stepWeeks, bool lighter) =>
+        [.. exercises.Zip(Growth.WorkoutSets(exercises, week, stepWeeks, lighter), Of)];
 
     private static AiPlanExercise Of(PlanExercise exercise, int sets) => new(
         AiWorkouts.ExerciseName(exercise.ExerciseId),

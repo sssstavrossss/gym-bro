@@ -17,7 +17,7 @@ public static class AiServer
 
     private const string RateLimit = "ConnectedAi";
 
-    /// <summary>What every connected AI is told about reading the numbers, whatever it's asked.</summary>
+    /// <summary>What every connected AI is told about reading the numbers and drafting a plan, whatever it's asked.</summary>
     private const string Instructions = """
         Gym Bro is this person's own food, weight and training log. These tools only read; they never change anything.
 
@@ -30,6 +30,7 @@ public static class AiServer
         - `leftOut` names what the person has switched off for you. Say it's switched off and don't guess it.
         - For how the app works something out, call how_it_works. It gives hints, not formulas, so never make up a formula or its numbers.
         - get_log_overview says how far back the log goes and where it has gaps. Look there before you judge months.
+        - For a new plan, let draft_plan make it and don't write one yourself. Ask what it says to ask first. A draft isn't saved, so say so.
         """;
 
     /// <summary>How every answer is written.</summary>

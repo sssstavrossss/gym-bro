@@ -191,9 +191,9 @@ public static class AiHow
         },
         new("what an AI may do")
         {
-            WhatItIs = "Read, and nothing else. An AI can't log, change or delete anything in Gym Bro. The person does that in the app.",
-            AboutAis = "The person chooses what each AI sees: food and weight, training, and notes and life events. The last is off until they turn it on. `leftOut` in an answer names what's switched off.",
-            UsedFor = "Talking about what's in the log, and thinking about what to do next.",
+            WhatItIs = "Read, and draft a plan where the person switched that on. A draft isn't saved. An AI can't log, change or delete anything in Gym Bro. The person does that in the app.",
+            AboutAis = "The person chooses what each AI may do: see food and weight, see training, see notes and life events, and prepare plans. The last ones, notes and plans, are off until they turn them on. `leftOut` in an answer names what's switched off.",
+            UsedFor = "Talking about what's in the log, and thinking about what to do next, a new plan too.",
             WhoDecides = "The person. They can switch any of it off, or disconnect the AI, at any time.",
             InTheApp = "Settings, Your data, Connected AIs.",
         },
