@@ -7,8 +7,8 @@ function headers(oid: string) {
 
 test.use({ viewport: { width: 390, height: 844 } });
 
-/** A user with a 4-day Upper / Lower plan, Balanced, at maintenance (on a cut the steps would hold). */
-async function setup(page: Page): Promise<string> {
+/** A user with a 4-day Upper / Lower plan, Balanced unless told otherwise, at maintenance (on a cut the steps would hold). */
+async function setup(page: Page, priorities: string[] = []): Promise<string> {
   const oid = `e2e-plan-growth-${Date.now()}-${test.info().project.name}`;
   const when = await page.evaluate(() => {
     const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
@@ -27,7 +27,7 @@ async function setup(page: Page): Promise<string> {
   expect(profile.ok(), await profile.text()).toBeTruthy();
   const plan = await page.request.put("/api/plan", {
     headers: headers(oid),
-    data: { goal: "muscle", weekdays: [0, 1, 3, 4], minutes: 60, experience: "some", equipment: ["gym"], goEasy: [], timeZone: when.zone },
+    data: { goal: "muscle", weekdays: [0, 1, 3, 4], minutes: 60, experience: "some", equipment: ["gym"], goEasy: [], priorities, timeZone: when.zone },
   });
   expect(plan.ok(), await plan.text()).toBeTruthy();
   await page.addInitScript((id) => {
@@ -115,4 +115,36 @@ test("Priorities: leaving Pick priorities with nothing picked keeps what was sav
   await screen.locator("[data-priorities-back]").click();
   await expect(sheet.locator("[data-priorities-summary]")).toHaveText("Balanced");
   expect((await (await page.request.get("/api/profile", { headers: headers(oid) })).json()).profile.training?.priorities ?? []).toEqual([]);
+});
+
+test("Priorities: an exercise they brought in stays swapped, and stays out once removed", async ({ page }) => {
+  await page.goto("/");
+  const oid = await setup(page, ["muscle:traps", "muscle:biceps"]);
+  const planned = async (name: string): Promise<string[]> => {
+    const { plan } = await (await page.request.get("/api/plan", { headers: headers(oid) })).json();
+    return plan.workouts.find((item: { name: string }) => item.name === name).exercises.map((item: { exerciseId: string }) => item.exerciseId).sort();
+  };
+  const [upperA, upperB] = [await planned("Upper A"), await planned("Upper B")];
+  expect(upperA).toEqual(expect.arrayContaining(["dumbbell-shrug", "dumbbell-bicep-curl"]));
+  await page.goto("/train");
+
+  await openPlanView(page);
+  await page.getByRole("button", { name: "Edit Upper A" }).click();
+  const sheet = page.getByRole("dialog", { name: "Edit Upper A" });
+  const shrug = sheet.locator('[data-plan-exercise="dumbbell-shrug"]');
+  const line = await shrug.locator("[data-plan-exercise-line]").innerText();
+  await shrug.getByRole("button", { name: /Dumbbell Shrug/ }).first().click();
+  await shrug.locator("[data-plan-swap]").click();
+  await page.getByRole("dialog", { name: "Swap Dumbbell Shrug" }).getByRole("button", { name: "Swap to Barbell Shrug", exact: true }).click();
+  await expect(sheet.locator('[data-plan-exercise="barbell-shrug"] [data-plan-exercise-line]')).toHaveText(line);
+  const curl = sheet.locator('[data-plan-exercise="dumbbell-bicep-curl"]');
+  await curl.getByRole("button", { name: /Dumbbell Bicep Curl/ }).first().click();
+  await curl.getByRole("button", { name: "Remove Dumbbell Bicep Curl" }).click();
+  await sheet.locator("[data-plan-workout-save]").click();
+  await expect(page.getByText("Saved Upper A")).toBeVisible();
+
+  const edited = upperA.filter((id) => id !== "dumbbell-bicep-curl").map((id) => (id === "dumbbell-shrug" ? "barbell-shrug" : id)).sort();
+  await expect((await openPlanView(page)).locator('[data-plan-workout="Upper A"]')).toContainText("Barbell Shrug");
+  expect(await planned("Upper A")).toEqual(edited);
+  expect(await planned("Upper B")).toEqual(upperB);
 });

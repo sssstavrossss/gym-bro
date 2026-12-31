@@ -28,6 +28,14 @@ export function asSent(exercise: PlanExercise): PlanExercise {
   return lean ? { ...made, sets: Math.max(1, exercise.sets - lean) } : made;
 }
 
+/** An exercise a priority brought in is the person's own once they swap it, and keeps the sets it shows. */
+export function asOwn(exercise: PlanExercise): PlanExercise {
+  if (!exercise.added) return exercise;
+  const { added: _added, lean = 0, ...own } = exercise;
+  // Sets the priority added on top are still its own to work out again.
+  return lean > 0 ? { ...own, lean } : own;
+}
+
 /** The step weeks of the plan's block: the server's, else the usual (weeks 3 and 5). */
 export function stepWeeksOf(plan: Partial<Pick<Plan, "stepWeeks">>, numbers: TrainingNumbers = NUMBERS): number[] {
   return plan.stepWeeks ?? numbers.priorities.stepWeeks;
