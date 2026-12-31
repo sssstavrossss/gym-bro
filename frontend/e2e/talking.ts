@@ -2,7 +2,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Frame, type Page } from "./base";
 import { ask, type Answers, type ToolResult } from "./chat";
 
-interface Plan { weekdays: number[]; workouts: { name: string; exercises: { exerciseId: string }[] }[] }
+interface Plan { weekdays: number[]; workouts: { id: string; name: string; exercises: { exerciseId: string }[] }[] }
 
 /** Somebody with their profile filled in, and an AI connected to it that may prepare plans. */
 export async function talking(page: Page, named: string) {
@@ -30,7 +30,12 @@ export async function talking(page: Page, named: string) {
   await send("put", `/api/ai/connections/${connection.id}`, { rights: ["food", "training", "plans"] });
   const answers: Answers = (name, args) => ask<ToolResult>(page, key, "tools/call", { name, arguments: args });
   const plans = async () => (await (await page.request.get("/api/plan", { headers })).json() as { plans: Plan[] }).plans;
-  return { key, answers, make, plans };
+  /** A workout of the first plan gets another name, as in the app. */
+  const rename = async (from: string, name: string) => {
+    const { id, exercises } = (await plans())[0].workouts.find((one) => one.name === from)!;
+    await send("put", `/api/plan/workouts/${id}`, { name, exercises });
+  };
+  return { key, answers, make, plans, rename };
 }
 
 /** How a card that saves something says it stands. */
