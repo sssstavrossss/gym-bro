@@ -121,7 +121,8 @@ public sealed record BlockDiet(string? AtStart, int? HeldAt);
 /// nothing is added. A group or muscle starts at the top of the range too, comes earlier in its workouts, and gains
 /// sets at the block's steps (<see cref="StepWeeks"/>). Others give up sets so a workout at its peak still fits the
 /// time. Everything it changes is in an exercise's <see cref="PlanExercise.Lean"/>, <see cref="PlanExercise.Grow"/>
-/// and <see cref="PlanExercise.Added"/>, worked out again from nothing each time, so Balanced undoes it.
+/// and <see cref="PlanExercise.Added"/>, so Balanced undoes it. The sets are worked out again from nothing each time,
+/// what's brought in only when the answers change: an edit keeps the exercises the person left (<see cref="Apply"/>).
 /// </summary>
 public static class Growth
 {
@@ -261,10 +262,13 @@ public static class Growth
     private static PlanExercise Made(PlanExercise item) => item with { Lean = 0, Grow = 0, RestSeconds = item.RestSeconds + item.RestCut, RestCut = 0 };
 
     /// <summary>
-    /// An exercise a priority brought in as the person's own, once they changed it. One that came in with fewer sets than
-    /// made (<paramref name="lean"/>) keeps the sets it showed.
+    /// An exercise a priority brought in as the person's own, once they changed it, with <paramref name="lean"/> sets more
+    /// or fewer than made.
     /// </summary>
-    public static PlanExercise Own(PlanExercise item, int lean) => item with { Added = false, Sets = Math.Max(1, item.Sets + Math.Min(0, lean)), Lean = 0 };
+    private static PlanExercise Own(PlanExercise item, int lean) => item with { Added = false, GoesWith = null, Sets = Math.Max(1, item.Sets + lean), Lean = 0 };
+
+    /// <summary>One that came in with fewer sets than made keeps the sets it shows. What was added on top is worked out again.</summary>
+    public static PlanExercise Own(PlanExercise item) => Own(item, Math.Min(0, item.Lean));
 
     /// <summary>An exercise a priority brought in before, as made, and its place in the workout.</summary>
     private sealed record BroughtIn(int At, PlanExercise Exercise);
@@ -305,14 +309,17 @@ public static class Growth
                 }
 
                 var old = was.FirstOrDefault(other => other.Added && other.ExerciseId == item.ExerciseId);
-                if (old is not null && Made(item) == Made(old) && !item.Superset && next is not { Superset: true })
+                var grouped = item.Superset || next is { Superset: true };
+                if (old is not null && !grouped && Made(old) == Made(item) with { GoesWith = old.GoesWith })
                 {
-                    left.Add(new BroughtIn(exercises.Count, Made(item)));
+                    left.Add(new BroughtIn(exercises.Count, Made(old)));
                     exercises.Add(item);
                 }
                 else
                 {
-                    exercises.Add(Own(item, old?.Lean ?? 0));
+                    // The priorities don't change the sets in a superset, so it goes in with all it shows.
+                    var lean = old?.Lean ?? 0;
+                    exercises.Add(Own(item, grouped ? lean : Math.Min(0, lean)));
                 }
             }
 
@@ -322,6 +329,25 @@ public static class Growth
 
         return (settled, had);
     }
+
+    /// <summary>
+    /// The workouts after a change that can be undone: what a priority brought in that wasn't there
+    /// <paramref name="before"/> it goes with <paramref name="change"/> (<see cref="PlanExercise.GoesWith"/>).
+    /// </summary>
+    public static IReadOnlyList<PlanWorkout> Tied(IReadOnlyList<PlanWorkout> workouts, IReadOnlyList<PlanWorkout> before, string change) =>
+        [.. workouts.Select(workout =>
+        {
+            var was = before.FirstOrDefault(item => item.Id == workout.Id)?.Exercises.Where(item => item.Added).Select(item => item.ExerciseId).ToList() ?? [];
+            return workout with { Exercises = [.. workout.Exercises.Select(item => item.Added && !was.Contains(item.ExerciseId) ? item with { GoesWith = change } : item)] };
+        })];
+
+    /// <summary>The workouts without what only came in because of <paramref name="change"/>, now that it's undone.</summary>
+    public static IReadOnlyList<PlanWorkout> Without(IReadOnlyList<PlanWorkout> workouts, string change, int planMinutes) =>
+        [.. workouts.Select(workout =>
+        {
+            List<PlanExercise> exercises = [.. workout.Exercises.Where(item => !item.Added || item.GoesWith != change)];
+            return exercises.Count == workout.Exercises.Count ? workout : workout with { Exercises = exercises, Minutes = PlanGenerator.Minutes(exercises, planMinutes) };
+        })];
 
     /// <summary>
     /// A group's or muscle's muscles with nothing in the plan that trains them as a main muscle, even after trying to

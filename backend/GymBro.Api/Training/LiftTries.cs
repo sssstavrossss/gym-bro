@@ -425,26 +425,33 @@ public static class LiftTries
     private static IReadOnlyList<PlanWorkout> Apply(TryPlan plan, string exerciseId, IReadOnlyDictionary<Guid, PlanExercise> edits, ExerciseLibrary library)
     {
         var answers = PlanRules.AnswersOf(plan.Plan);
-        return PlanGenerator.Grown(
+        var grown = PlanGenerator.Grown(
             [.. plan.Workouts.Select(workout => edits.TryGetValue(workout.Id, out var edit)
                 ? PlanEdits.Change(workout, At(workout, exerciseId), edit, answers, library)
                 : workout)],
             answers,
             library,
             before: plan.Workouts);
+        return Growth.Tied(grown, plan.Workouts, exerciseId);
     }
 
     /// <summary>
     /// The try's changes taken out, wherever the plan still has them (<see cref="IndexOf"/>). Only what the try changed
-    /// goes back: the rest of the exercise and the workout stay as they are now. A workout that's then as it was before
-    /// any try gets back its minutes and whether it was edited. <c>Taken</c> are the changes undone, for
-    /// <see cref="PutIn"/> to make again.
+    /// goes back: the rest of the exercise and the workout stay as they are now, without what a priority only brought in
+    /// because of the try. A workout that's then as it was before any try gets back its minutes and whether it was edited.
+    /// <c>Taken</c> are the changes undone, for <see cref="PutIn"/> to make again.
     /// </summary>
     public static (IReadOnlyList<PlanWorkout> Workouts, TryChanges Taken) TakeOut(
         IReadOnlyList<PlanWorkout> workouts, TryChanges changes, PlanAnswers answers, ExerciseLibrary library)
     {
+        if (changes.Workouts is not [{ Was.ExerciseId: var lift }, ..])
+        {
+            return (workouts, changes);
+        }
+
         var taken = new List<TryChange>();
-        var result = workouts.Select(workout =>
+        var without = Growth.Without(workouts, lift, answers.Minutes);
+        var result = without.Select(workout =>
         {
             if (changes.Workouts.FirstOrDefault(item => item.WorkoutId == workout.Id) is not { } change
                 || Turned(workout, change.Was, change.After, answers, library) is not { } restored)
@@ -455,12 +462,17 @@ public static class LiftTries
             taken.Add(change);
             return ByHand(restored) == change.Before ? restored with { Edited = change.Edited, Minutes = change.Minutes } : restored;
         }).ToList();
-        return (taken.Count == 0 ? workouts : PlanGenerator.Grown(result, answers, library, before: workouts), changes with { Workouts = taken });
+        return (taken.Count == 0 ? workouts : PlanGenerator.Grown(result, answers, library, before: without), changes with { Workouts = taken });
     }
 
     /// <summary>Changes taken out made again, where the plan still has what going back left.</summary>
     public static IReadOnlyList<PlanWorkout> PutIn(IReadOnlyList<PlanWorkout> workouts, TryChanges changes, PlanAnswers answers, ExerciseLibrary library)
     {
+        if (changes.Workouts is not [{ Was.ExerciseId: var lift }, ..])
+        {
+            return workouts;
+        }
+
         var made = false;
         var result = workouts.Select(workout =>
         {
@@ -473,7 +485,7 @@ public static class LiftTries
             made = true;
             return again;
         }).ToList();
-        return made ? PlanGenerator.Grown(result, answers, library, before: workouts) : workouts;
+        return made ? Growth.Tied(PlanGenerator.Grown(result, answers, library, before: workouts), workouts, lift) : workouts;
     }
 
     /// <summary>
@@ -614,9 +626,9 @@ public static class LiftTries
     }
 
     /// <summary>
-    /// The workouts whose lift a try can change. One a priority brought in is left out: it's brought in again from
-    /// nothing each time, so a change to it wouldn't stay. So is one another lift's swap brought in, which leaves when
-    /// that swap ends.
+    /// The workouts whose lift a try can change. One a priority brought in is left out: a change would make it the
+    /// person's own, and going back couldn't tell. So is one another lift's swap brought in, which leaves when that swap
+    /// ends.
     /// </summary>
     private static IEnumerable<(PlanWorkout Workout, int At)> Spots(TryPlan plan, string exerciseId) =>
         plan.Workouts.Select(workout => (workout, at: At(workout, exerciseId)))

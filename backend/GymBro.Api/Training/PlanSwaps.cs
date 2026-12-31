@@ -35,7 +35,7 @@ public static class PlanSwaps
     {
         // An exercise a priority brought in is the person's own once they picked it. A block's swap on it ends too.
         var was = workout.Exercises[at] with { Origin = null, SwappedFrom = null };
-        was = was.Added ? Growth.Own(was, was.Lean) : was;
+        was = was.Added ? Growth.Own(was) : was;
         if (TargetOf(from) == TargetOf(to))
         {
             return was with { ExerciseId = to.Id };

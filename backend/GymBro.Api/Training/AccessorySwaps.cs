@@ -166,12 +166,12 @@ public static class AccessorySwaps
                 .ToList();
             return Mobility.Attach(workout with { Exercises = exercises, Minutes = PlanGenerator.Minutes(exercises, answers.Minutes) }, answers, library);
         }).ToList();
-        return PlanGenerator.Grown(result, answers, library, before: workouts);
+        return Growth.Tied(PlanGenerator.Grown(result, answers, library, before: workouts), workouts, Event);
     }
 
     /// <summary>
-    /// The block's swaps undone: each swapped exercise back to the one it replaced. One stands when either of the two
-    /// is <paramref name="held"/>.
+    /// The block's swaps undone: each swapped exercise back to the one it replaced, without what a priority only brought
+    /// in because of them. One stands when either of the two is <paramref name="held"/>.
     /// </summary>
     public static IReadOnlyList<PlanWorkout> Revert(IReadOnlyList<PlanWorkout> workouts, PlanAnswers answers, ExerciseLibrary library, IReadOnlyCollection<string> held)
     {
@@ -181,7 +181,8 @@ public static class AccessorySwaps
             return workouts;
         }
 
-        var result = workouts.Select(workout =>
+        var without = Growth.Without(workouts, Event, answers.Minutes);
+        var result = without.Select(workout =>
         {
             if (!workout.Exercises.Any(Back))
             {
@@ -194,14 +195,17 @@ public static class AccessorySwaps
                 .ToList();
             return Mobility.Attach(workout with { Exercises = exercises, Minutes = PlanGenerator.Minutes(exercises, answers.Minutes) }, answers, library);
         }).ToList();
-        return PlanGenerator.Grown(result, answers, library, before: workouts);
+        return Growth.Tied(PlanGenerator.Grown(result, answers, library, before: without), without, Event);
     }
 
     /// <summary>The last block's swaps settled: they're the plan's own now, so this block's answer can't undo them.</summary>
     public static IReadOnlyList<PlanWorkout> Settle(IReadOnlyList<PlanWorkout> workouts) =>
-        [.. workouts.Select(workout => workout.Exercises.Any(Swapped)
-            ? workout with { Exercises = [.. workout.Exercises.Select(item => item with { SwappedFrom = null })] }
-            : workout)];
+    [
+        .. workouts.Select(workout => workout with
+        {
+            Exercises = [.. workout.Exercises.Select(item => item with { SwappedFrom = null, GoesWith = item.GoesWith == Event ? null : item.GoesWith })],
+        }),
+    ];
 
     /// <summary>
     /// Workouts made again from the answers (<paramref name="made"/>, the same ids as <paramref name="before"/>) get
@@ -234,7 +238,7 @@ public static class AccessorySwaps
 
             return exercises.SequenceEqual(workout.Exercises) ? workout : Mobility.Attach(workout with { Exercises = exercises, Minutes = PlanGenerator.Minutes(exercises, answers.Minutes) }, answers, library);
         }).ToList();
-        return changed ? PlanGenerator.Grown(result, answers, library, before: made) : made;
+        return changed ? Growth.Tied(PlanGenerator.Grown(result, answers, library, before: made), made, Event) : made;
     }
 
     private static string Original(PlanExercise exercise) => exercise.Origin ?? exercise.ExerciseId;
