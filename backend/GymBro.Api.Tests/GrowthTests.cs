@@ -431,6 +431,95 @@ public sealed class GrowthApiTests(ApiFactory factory)
         Assert.Equal(HttpStatusCode.BadRequest, badSettings.StatusCode);
     }
 
+    /// <summary>An exercise as the workout editor sends it: the sets and rest as made, without what the priorities did to them.</summary>
+    private static Dictionary<string, object?> Sent(JsonElement item) => new()
+    {
+        ["exerciseId"] = item.GetProperty("exerciseId").GetString(),
+        ["sets"] = item.GetProperty("sets").GetInt32(),
+        ["repMin"] = item.GetProperty("repMin").GetInt32(),
+        ["repMax"] = item.GetProperty("repMax").GetInt32(),
+        ["restSeconds"] = item.GetProperty("restSeconds").GetInt32() + (item.TryGetProperty("restCut", out var cut) ? cut.GetInt32() : 0),
+        ["added"] = Added(item),
+    };
+
+    private static bool Added(JsonElement item) => item.TryGetProperty("added", out var added) && added.GetBoolean();
+
+    private static JsonElement[] Exercises(JsonElement plan, string workout) =>
+        [.. plan.GetProperty("workouts").EnumerateArray().Single(item => item.GetProperty("name").GetString() == workout).GetProperty("exercises").EnumerateArray()];
+
+    private static string?[] Names(JsonElement plan, string workout) => [.. Exercises(plan, workout).Select(item => item.GetProperty("exerciseId").GetString())];
+
+    /// <summary>A workout saved from the editor with one exercise changed, or left out when <paramref name="change"/> says false.</summary>
+    private static async Task<JsonElement> Edit(HttpClient client, JsonElement plan, string workout, string exerciseId, Func<Dictionary<string, object?>, bool> change)
+    {
+        var id = plan.GetProperty("workouts").EnumerateArray().Single(item => item.GetProperty("name").GetString() == workout).GetProperty("id").GetGuid();
+        var exercises = Exercises(plan, workout).Select(Sent).Where(item => (string?)item["exerciseId"] != exerciseId || change(item)).ToArray();
+        var response = await client.PutAsJsonAsync($"/api/plan/workouts/{id}", new { exercises });
+        Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync());
+        return await response.Content.ReadFromJsonAsync<JsonElement>();
+    }
+
+    /// <summary>
+    /// Traps and biceps first on four days: each upper body workout gets a shrug and a curl. What the person does to one
+    /// of them holds, also through the next save of the same workout and a change of the warm-up.
+    /// </summary>
+    [Theory]
+    [InlineData("swapped")]
+    [InlineData("taken out")]
+    [InlineData("changed")]
+    public async Task What_the_person_does_to_a_brought_in_exercise_holds(string what)
+    {
+        factory.Clock.UtcNow = new DateTimeOffset(2026, 12, 14, 9, 0, 0, TimeSpan.Zero);
+        using var client = factory.AsUser(TestData.NewUser("plan-growth-edit"));
+        string[] picks = ["muscle:traps", "muscle:biceps"];
+        var plan = await Put(client, Answers(picks), HttpStatusCode.Created);
+        Assert.True(Added(Exercises(plan, "Upper A").Single(item => item.GetProperty("exerciseId").GetString() == "dumbbell-shrug")));
+
+        void Holds(JsonElement now)
+        {
+            var names = Names(now, "Upper A");
+            Assert.Equal(what == "changed", names.Contains("dumbbell-shrug"));
+            Assert.Equal(what == "swapped", names.Contains("barbell-shrug"));
+            // The other upper body workout's own shrug stays as it was.
+            Assert.Contains("dumbbell-shrug", Names(now, "Upper B"));
+            if (what == "changed")
+            {
+                var shrug = Exercises(now, "Upper A").Single(item => item.GetProperty("exerciseId").GetString() == "dumbbell-shrug");
+                Assert.Equal((5, 15, 20), (shrug.GetProperty("sets").GetInt32(), shrug.GetProperty("repMin").GetInt32(), shrug.GetProperty("repMax").GetInt32()));
+            }
+        }
+
+        // An app from before this still sends `added` with the exercise that was swapped in.
+        var edited = await Edit(client, plan, "Upper A", "dumbbell-shrug", item =>
+        {
+            if (what == "swapped")
+            {
+                item["exerciseId"] = "barbell-shrug";
+            }
+            else if (what == "changed")
+            {
+                (item["sets"], item["repMin"], item["repMax"]) = (5, 15, 20);
+            }
+
+            return what != "taken out";
+        });
+        Holds(edited);
+
+        var again = await Edit(client, edited, "Upper A", "barbell-bench-press-medium-grip", _ => true);
+        Holds(again);
+        Assert.Equal(Workouts(edited), Workouts(again));
+
+        var planId = plan.GetProperty("id").GetGuid();
+        var warm = await client.PutAsJsonAsync("/api/plan", new { goal = "muscle", weekdays = new[] { 0, 1, 3, 4 }, minutes = 60, experience = "some", equipment = new[] { "gym" }, goEasy = Array.Empty<string>(), timeZone = "UTC", planId, priorities = picks, warmUp = true });
+        Holds(await warm.Content.ReadFromJsonAsync<JsonElement>());
+
+        // It's the person's own from then on, so Balanced leaves it.
+        var balanced = await Put(client, Answers([], planId), HttpStatusCode.OK);
+        Assert.Equal(what == "swapped", Names(balanced, "Upper A").Contains("barbell-shrug"));
+        Assert.Equal(what == "changed", Names(balanced, "Upper A").Contains("dumbbell-shrug"));
+        Assert.DoesNotContain("dumbbell-shrug", Names(balanced, "Upper B"));
+    }
+
     [Fact]
     public async Task The_next_blocks_steps_follow_how_the_last_was_answered()
     {

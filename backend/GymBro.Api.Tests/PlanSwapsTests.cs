@@ -105,6 +105,30 @@ public sealed class PlanSwapsTests
         Assert.False(PlanSwaps.Has(now, added.ExerciseId));
     }
 
+    /// <summary>
+    /// The priority muscle still has the new exercise, so nothing brings the old one back next to it, nor another one
+    /// the priorities had put elsewhere: the plan's own ones, and one a priority brought in.
+    /// </summary>
+    [Theory]
+    [InlineData("muscle:traps,muscle:biceps", new[] { 0, 1, 3, 4 }, 75, "Upper A", "dumbbell-bicep-curl", "hammer-curls")]
+    [InlineData("group:arms", new[] { 0, 1, 2, 3, 4 }, 60, "Push", "triceps-pushdown", "standing-dumbbell-triceps-extension")]
+    [InlineData("muscle:traps,muscle:quads", new[] { 0, 1, 2, 3, 4 }, 60, null, "dumbbell-shrug", "barbell-shrug")]
+    [InlineData("muscle:chest,muscle:calves", new[] { 0, 1, 3, 4 }, 45, null, "standing-calf-raises", "seated-calf-raise")]
+    public void No_priority_brings_the_old_one_back_next_to_the_new_one(string priorities, int[] days, int minutes, string? name, string from, string to)
+    {
+        var answers = Answers(priorities.Split(','), days, minutes);
+        var plan = PlanGenerator.Generate(answers, Library);
+        var ids = plan.Where(item => (name is null || item.Name == name) && PlanSwaps.Has(item, from) && !PlanSwaps.Has(item, to)).Select(item => item.Id).ToList();
+        Assert.NotEmpty(ids);
+
+        var (after, swapped) = PlanSwaps.Swap(plan, ids, Find(from), Find(to), answers, Library);
+
+        Assert.Equal(ids, swapped);
+        Assert.All(plan.Zip(after), pair => Assert.Equal(
+            [.. pair.First.Exercises.Select(item => ids.Contains(pair.First.Id) && item.ExerciseId == from ? to : item.ExerciseId).Order()],
+            pair.Second.Exercises.Select(item => item.ExerciseId).Order()));
+    }
+
     /// <summary>With these picks, the calf raise a priority brought in comes back next to the one it was swapped for.</summary>
     [Fact]
     public void Where_a_priority_adds_the_old_exercise_right_back_it_stays()
