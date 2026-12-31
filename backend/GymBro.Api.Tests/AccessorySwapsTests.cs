@@ -10,13 +10,13 @@ public sealed class AccessorySwapsRulesTests
 {
     private static readonly ExerciseLibrary Library = ExerciseCatalog.Current;
 
-    private static PlanAnswers Answers(string[]? priorities = null, string[]? goEasy = null, string[]? equipment = null)
+    private static PlanAnswers Answers(string[]? priorities = null, string[]? goEasy = null, string[]? equipment = null, int[]? weekdays = null, int minutes = 60)
     {
         var (answers, error) = PlanRules.Check(new PlanRequest
         {
             Goal = "muscle",
-            Weekdays = [0, 1, 3, 4],
-            Minutes = 60,
+            Weekdays = [.. weekdays ?? [0, 1, 3, 4]],
+            Minutes = minutes,
             Experience = "some",
             Equipment = [.. equipment ?? ["gym"]],
             GoEasy = [.. goEasy ?? []],
@@ -117,6 +117,29 @@ public sealed class AccessorySwapsRulesTests
         var further = AccessorySwaps.Apply(settled, next, answers, Library);
         var back = AccessorySwaps.Revert(further, answers, Library, []);
         Assert.Equal(Shape(settled), Shape(back));
+    }
+
+    /// <summary>
+    /// Core first in too little time for the lower back: another row leaves the time for it. It comes in with the block's
+    /// swaps and leaves with them, until the next block's answer makes them the plan's own.
+    /// </summary>
+    [Fact]
+    public void What_came_in_because_of_the_swaps_leaves_with_them()
+    {
+        const string brought = "hyperextensions-back-extensions";
+        var answers = Answers(["group:core"], weekdays: [0, 3], minutes: 45);
+        var workouts = PlanGenerator.Generate(answers, Library);
+        var swapped = AccessorySwaps.Apply(workouts, AccessorySwaps.Offer(workouts, answers, Library, 2, []), answers, Library);
+        bool Has(IReadOnlyList<PlanWorkout> plan) => plan.Any(workout => workout.Exercises.Any(item => item.ExerciseId == brought));
+
+        Assert.False(Has(workouts));
+        Assert.True(Has(swapped));
+        Assert.Equal(Shape(workouts), Shape(AccessorySwaps.Revert(swapped, answers, Library, [])));
+
+        var settled = AccessorySwaps.Settle(swapped);
+        var next = AccessorySwaps.Apply(settled, AccessorySwaps.Offer(settled, answers, Library, 3, []), answers, Library);
+        Assert.NotEqual(Shape(settled), Shape(next));
+        Assert.Equal(Shape(settled), Shape(AccessorySwaps.Revert(next, answers, Library, [])));
     }
 }
 

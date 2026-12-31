@@ -450,6 +450,58 @@ public sealed class LiftTriesRulesTests
         }
     }
 
+    /// <summary>
+    /// A try can leave a priority muscle with nothing, or make the time for one that had none: what comes in for it then
+    /// leaves with the try.
+    /// </summary>
+    [Theory]
+    [InlineData("strength", 45, "group:core", "barbell-deadlift", TryKinds.Swap, "hyperextensions-back-extensions")]
+    [InlineData("muscle", 30, "muscle:hamstrings", "stiff-legged-dumbbell-deadlift", TryKinds.Swap, "lying-leg-curls")]
+    [InlineData("muscle", 45, "group:legs", "barbell-squat", TryKinds.Sets, "standing-calf-raises")]
+    public void What_came_in_because_of_a_try_leaves_with_it(string goal, int minutes, string priority, string lift, string kind, string brought)
+    {
+        var plan = Plan([], priorities: [priority]);
+        (plan.Plan.Goal, plan.Plan.Minutes) = (goal, minutes);
+        var answers = PlanRules.AnswersOf(plan.Plan);
+        plan = plan with { Workouts = PlanGenerator.Generate(answers, Library) };
+        bool Has(IReadOnlyList<PlanWorkout> workouts) => workouts.Any(workout => workout.Exercises.Any(item => item.Added && item.ExerciseId == brought));
+
+        var tried = Option(plan, kind, lift)!;
+        Assert.False(Has(plan.Workouts));
+        Assert.True(Has(tried.Workouts));
+        Assert.Equal(Shape(plan.Workouts), Shape(LiftTries.TakeOut(tried.Workouts, tried.Changes, answers, Library).Workouts));
+
+        // Also after a save of the workouts in between, as the editor sends them, and once going back was undone.
+        var saved = PlanGenerator.Grown(Sent(tried.Workouts), answers, Library, before: tried.Workouts);
+        var (back, taken) = LiftTries.TakeOut(saved, tried.Changes, answers, Library);
+        Assert.Equal(Shape(plan.Workouts), Shape(back));
+        var again = LiftTries.PutIn(back, taken, answers, Library);
+        Assert.Equal(Shape(tried.Workouts), Shape(again));
+        Assert.Equal(Shape(plan.Workouts), Shape(LiftTries.TakeOut(again, tried.Changes, answers, Library).Workouts));
+
+        // What the person changed is their own, and stays.
+        var own = tried.Workouts.Select(workout => workout with
+        {
+            Exercises = [.. workout.Exercises.Select(item => item.ExerciseId == brought ? item with { RepMin = 5, RepMax = 7 } : item)],
+        });
+        var kept = PlanGenerator.Grown(Sent([.. own]), answers, Library, before: tried.Workouts);
+        Assert.Contains(LiftTries.TakeOut(kept, tried.Changes, answers, Library).Workouts.SelectMany(workout => workout.Exercises), item => item.ExerciseId == brought && !item.Added);
+    }
+
+    /// <summary>The workouts as the editor sends them: as made, with only what a priority brought in marked.</summary>
+    private static IReadOnlyList<PlanWorkout> Sent(IReadOnlyList<PlanWorkout> workouts) =>
+    [
+        .. workouts.Select(workout => workout with
+        {
+            Exercises =
+            [
+                .. workout.Exercises.Select(item => new PlanExercise(
+                    item.ExerciseId, item.Sets, item.RepMin, item.RepMax, item.Seconds, item.RestSeconds + item.RestCut, item.Metres, item.Superset, item.Format, item.Minutes,
+                    Added: item.Added, Origin: item.Origin, SwappedFrom: item.SwappedFrom)),
+            ],
+        }),
+    ];
+
     [Fact]
     public void An_option_says_what_else_in_the_plan_makes_room_for_it()
     {

@@ -328,6 +328,22 @@ public sealed class GrowthRulesTests
         }
     }
 
+    /// <summary>In a superset the priorities can't add to an exercise's sets, so one they brought in goes in with the sets it shows.</summary>
+    [Fact]
+    public void A_brought_in_exercise_put_in_a_superset_keeps_the_sets_it_shows()
+    {
+        var answers = Answers(["muscle:chest"], [0, 3], 30);
+        var plan = PlanGenerator.Generate(answers, Library);
+        var workout = plan.Single(each => each.Exercises.Skip(1).Any(item => item.Added && item.Lean > 0));
+        var shown = workout.Exercises.Single(item => item.Added);
+
+        List<PlanExercise> sent = [.. workout.Exercises.Select(item => item with { Lean = 0, Grow = 0, RestSeconds = item.RestSeconds + item.RestCut, RestCut = 0, Superset = item == shown })];
+        var saved = PlanGenerator.Grown([.. plan.Select(each => each == workout ? each with { Exercises = sent, Edited = true } : each)], answers, Library, before: plan);
+
+        var own = saved.Single(each => each.Id == workout.Id).Exercises.Single(item => item.ExerciseId == shown.ExerciseId);
+        Assert.Equal((shown.Base, true, false), (own.Base, own.Superset, own.Added));
+    }
+
     private static List<string> Ids(PlanWorkout workout) => [.. workout.Exercises.Select(item => item.ExerciseId)];
 
     /// <summary>The plan with one of its exercises changed: each one swapped for another like it, given a set more, and taken out.</summary>
