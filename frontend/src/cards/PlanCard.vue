@@ -56,7 +56,7 @@ function tap({ is, off }: Act) {
 </script>
 
 <template>
-  <section class="card" :class="{ past: look?.past }" :aria-label="plan ? `Gym Bro, plan: ${plan.name}` : 'Gym Bro, plan'" :aria-busy="state.now.is === 'loading'">
+  <section class="card" :class="{ past: look?.past }" :aria-label="plan && look ? `Gym Bro plan, ${look.tag.toLowerCase()}: ${plan.name}` : 'Gym Bro plan'" :aria-busy="state.now.is === 'loading'">
     <template v-if="plan && look">
       <header class="head">
         <div>
