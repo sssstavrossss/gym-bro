@@ -920,7 +920,7 @@ A plan is made from the setup's answers by fixed rules, not AI (`training_plans`
 
 ## Connected AIs
 
-An AI the person already uses, Claude Code first, can read their Gym Bro through `/mcp` and talk about it. The one thing it can change is the plan: where that's switched on it drafts one, and the person saves it. The code is in `Ai/`, every limit in `Ai/AiLimits.cs`, and it is a plain MCP server, so any AI that speaks MCP with a header works. An AI can also sign in instead, when that is switched on.
+An AI the person already uses, Claude Code first, can read their Gym Bro through `/mcp` and talk about it. The one thing it can change is the plan: where that's switched on it drafts a new one or swaps exercises in the one running, and the person saves it. The code is in `Ai/`, every limit in `Ai/AiLimits.cs`, and it is a plain MCP server, so any AI that speaks MCP with a header works. An AI can also sign in instead, when that is switched on.
 
 - **A key is a connection.** Settings → Your data → Connected AIs → Make a key (`Ai/AiConnections.cs`). A key is `gb_` and 256 random bits, works for 90 days, and is shown once: only its SHA-256 is stored (`ai_tokens`). A person can have five. Disconnect deletes the row and its calls, and the key opens nothing from then on. A key that has run out stays in the list, saying so, until it is disconnected.
 - **What it may do.** Each connection has its own rights (`Ai/AiRights.cs`): see food and weight, see training, see notes and life events, and prepare plans. The first two are on in a new connection, the others are off. A right is read on every call, so a switch counts from the next question. A right added in a later version is off for every connection made before.
@@ -940,6 +940,8 @@ An AI the person already uses, Claude Code first, can read their Gym Bro through
 | `save_plan` | training, and prepare plans | Saves a draft as the plan, as Add a plan does |
 | `undo_plan` | training, and prepare plans | Takes a saved draft back, until a workout of it is done |
 | `check_plan` | training, and prepare plans | How a draft stands, for its card only: still to save, saved, older or out of date |
+| `prepare_swap` | training, and prepare plans | Exercises to swap in the plan running now, not saved yet: each workout that changes and the next day it comes up, with what comes in for what. A card in the chat. See *Cards* |
+| `save_swap`, `undo_swap`, `check_swap` | training, and prepare plans | The same for a change from `prepare_swap` as the three above do for a draft |
 | `get_next_workout` | training | Each plan's next workout as Train shows it: today's sets, the weight and reps to try set by set, last time's sets, and why it differs from the plan |
 | `get_strength` | training | How each lift is going (up, flat, going down, coming back) and the sets a week each muscle gets next to the aim. For one exercise: its estimated max and best, its last 10 weeks, since when, what's being tried and what else could be |
 | `get_log_overview` | food, training or notes | What there is: for food, weigh-ins and workouts the first and last day, the days logged, the last 28 days and the longest gap. Also the burn and whether it's measured, how many plans and life events there are, and what the app never keeps |
@@ -953,6 +955,10 @@ An AI the person already uses, Claude Code first, can read their Gym Bro through
   - **What's saved is what was shown.** A draft is kept as the answers it was made from (`ai_plan_drafts`), the latest 20 of a connection. Saving makes the plan again, and only goes on when it's the same plan. When the running plan, Your training or the rules changed it, the draft is out of date. A newer draft of the same connection makes the ones before it older, and those can't be saved either.
   - **Saving is Add a plan's own saving** (`Training/PlanSaves.cs`): the plan of that kind that was running moves to Past plans, and Your training takes the answers. `undo_plan` puts both back, for as long as Undo in the app would: no workout done from it, and not changed since. What the person set in Your training after saving stays.
   - **Asking twice changes nothing.** A draft that's saved answers that it is. Only a save or an undo that did something is in *What it did*.
+- **A swap in the running plan** (`Ai/AiPlanSwaps.cs`) follows the same two rules: a swap is made as in a draft, and only the person's yes saves it. A change is kept as what was asked for, with a mark of the plan it was made for (`ai_plan_swaps`, the latest 20 of a connection and every saved one), and is saved only while the plan is still that one. It counts from the next time each workout comes up, which the app's own rules say (`rules/nextWorkout.ts`). Workouts already logged stay as they are. A newer change makes the one before it older, so the AI passes every swap that isn't saved yet. Swaps in two plans are two changes.
+  - **Saving is Edit plan's own saving of a workout.** The plan's history gets the change, and what should grow first is worked out again over the whole plan. When that changes another exercise's sets, the answer names it.
+  - **`undo_swap`** puts the workouts back as they were, until one of the changed ones is done or the plan is changed again.
+  - **For one day** a swap is made in the workout, in the app, and the AI says so.
 - **How strong you are is the app's answer too.** `get_strength` (`Ai/AiStrength.cs`) runs the rules behind Progress and an exercise's page (`lib/plateau.ts`, `lib/behind.ts`, `lib/liftTries.ts`) the same way, and says it in the app's own words. It names what a stuck lift could try, and the person picks one in the app. An exercise can be asked for by its name here or in Strong or Hevy, or by a few words that fit only one lift done. Without the food and weight right, it's worked out without a weigh-in, a target or any food (`Training/CardNumbers.cs`), so neither a cut nor a change in body weight can be worked out from the answer. A lift the app calls holding or going up on your cut can then be flat or going down here. A lift that body weight is part of, such as a pull-up, counts the same made-up body weight for everyone. Its reps, what's being tried for it and which workouts were lighter are told. Its kg aren't, and neither is how it's going, unless it's too early to say or it hasn't been done lately. `leftOut` names food and weight every time.
 - **How it works is hints, never formulas.** `how_it_works` (`Ai/AiHow.cs`) says what goes in, what moves it, what doesn't count and who decides. It never gives a percentage, a limit, a window or a step, because a coach may bring formulas of their own, and it tells the AI to say so and not to guess. A test fails on any digit in it, and on a number in words there, in a tool's description or in the server's instructions. The app's own (i) texts say more and aren't copied there. A new rule that people will ask about gets a topic.
 - **What's in the log.** `get_log_overview` (`Ai/AiLog.cs`) counts days, and names what's switched off in `leftOut`. A fasting day counts as logged, a workout skipped doesn't, and today counts only once it has something. A gap that is still running counts too.
@@ -964,7 +970,7 @@ An AI the person already uses, Claude Code first, can read their Gym Bro through
 
 ### Cards
 
-A chat that can show MCP Apps, like Claude on the web and phone, draws the answers of `show_week` and `draft_plan` as cards. Any other AI, like Claude Code, gets the same as text.
+A chat that can show MCP Apps, like Claude on the web and phone, draws the answers of `show_week`, `draft_plan` and `prepare_swap` as cards. Any other AI, like Claude Code, gets the same as text.
 
 **The week card** (`show_week`)
 
@@ -980,10 +986,15 @@ A chat that can show MCP Apps, like Claude on the web and phone, draws the answe
 - **When a tap fails**, the card says whether anything changed, or that it can't know, and the button tries again. Saving twice is safe. No tap moves the card, whatever it answers.
 - **Where a chat passes no taps on**, the card shows the plan, where to save one in the app, and Open in Gym Bro.
 
-**Both**
+**The swap card** (`prepare_swap`)
+
+- **What's on it.** The plan's name, and each workout that changes with the day it changes from, soonest first: the new exercise, the one it stands in for, and its sets. Several swaps share one card and one tap. Under them is what to know first, and what saving it keeps.
+- **Save change** works like Save plan, and so do Undo, a card that's behind, a tap that fails and a chat that passes no taps on. The two cards share that part (`cards/SavingCard.vue`, `lib/aiSaving.ts`), and hear of each other's taps: a new plan saved on one puts the other out of date.
+
+**All three**
 
 - **A page with nobody's data in it** (`Ai/AiCards.cs`, `Ai/cards/*.html`). The chat fetches the page once, keeps it, and hands it each answer. It has everything inside, because a chat lets it fetch nothing, so it uses the phone's own font instead of Inter. An old chat draws its old answer with the newest card, so a card's address stays, and names in the answer are added but never changed or dropped.
-- **Where they're written.** `frontend/src/cards`, with the words in `lib/aiWeekCard.ts` and `lib/aiPlanCard.ts` and the talk with the chat in `cards/host.ts`. After changing any of it, run `npm run cards` in `frontend/` and commit the pages it writes. `npm test` fails while one is old. `e2e/ai-cards.spec.ts` and `e2e/ai-plan-card.spec.ts` show them in a small made-up chat (`e2e/chat.ts`) under the same limits.
+- **Where they're written.** `frontend/src/cards`, with the words in `lib/aiWeekCard.ts`, `lib/aiPlanCard.ts` and `lib/aiSwapCard.ts` and the talk with the chat in `cards/host.ts`. After changing any of it, run `npm run cards` in `frontend/` and commit the pages it writes. `npm test` fails while one is old. `e2e/ai-cards.spec.ts`, `e2e/ai-plan-card.spec.ts` and `e2e/ai-swap-card.spec.ts` show them in a small made-up chat (`e2e/chat.ts`) under the same limits.
 
 ### Signing in instead of a key
 
