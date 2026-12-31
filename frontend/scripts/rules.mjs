@@ -14,7 +14,7 @@ export async function bundleRules() {
     root: at(".."), configFile: false, logLevel: "error",
     // Drops Vue, which some of these files import for the app and no rule uses.
     define: { "process.env.NODE_ENV": '"production"' },
-    build: { write: false, minify: false, target: "es2022", lib: { entry: at("../src/rules/nextWorkout.ts"), formats: ["iife"], name: "Rules" } },
+    build: { write: false, minify: false, target: "es2022", lib: { entry: at("../src/rules/index.ts"), formats: ["iife"], name: "Rules" } },
   });
   return `// Made from frontend/src/rules by \`npm run rules\`. Change the rules there, not here.\n${output[0].code}`;
 }

@@ -382,17 +382,17 @@ export function optionWords(option: LiftTryOption, ctx: WordsContext): OptionWor
   };
 }
 
-/** The things to try by hand, for a lift that's in no plan. */
-export const BY_HAND: Record<LiftReading, { title: string; text: string }[]> = {
+/** The things to try by hand, for a lift that's in no plan, and what each is as an option in one. */
+export const BY_HAND: Record<LiftReading, { kind: LiftTryKind; title: string; text: string }[]> = {
   flat: [
-    { title: "Add a set", text: "One more set each time you do it" },
-    { title: "Change the reps", text: "Fewer reps with more weight, or more reps with less" },
-    { title: "Swap it for a while", text: "A close movement, then back to this one" },
+    { kind: "sets", title: "Add a set", text: "One more set each time you do it" },
+    { kind: "reps", title: "Change the reps", text: "Fewer reps with more weight, or more reps with less" },
+    { kind: "swap", title: "Swap it for a while", text: "A close movement, then back to this one" },
   ],
   slip: [
-    { title: "Start a little lighter", text: "Take some weight off and climb again from there" },
-    { title: "Take a lighter week", text: "Half the sets for a week" },
-    { title: "Change the reps", text: "Fewer reps with more weight, or more reps with less" },
+    { kind: "easier", title: "Start a little lighter", text: "Take some weight off and climb again from there" },
+    { kind: "lighter", title: "Take a lighter week", text: "Half the sets for a week" },
+    { kind: "reps", title: "Change the reps", text: "Fewer reps with more weight, or more reps with less" },
   ],
 };
 
