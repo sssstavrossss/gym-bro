@@ -1,5 +1,5 @@
 /** Settings → Connected AIs (README → Connected AIs): the words and the command. */
-import { dayMonth, diffDays, timeInZone, todayInZone, weekdayShort } from "./dates";
+import { addDays, dayMonth, diffDays, timeInZone, todayInZone, weekdayShort } from "./dates";
 import { dateSpan } from "./planHistory";
 
 /** What an AI may see, as the server names it (`AiRights`). */
@@ -146,7 +146,7 @@ const LOOKED: Record<string, { icon: string; what: string }> = {
 /** "Looked at food, 22 – 28 Dec". A tool this version of the app doesn't know still gets a line. */
 export function callLine(call: Pick<AiCall, "tool" | "from" | "to">): { icon: string; text: string } {
   if (call.tool === "get_week" && call.from) return { icon: "list", text: `Looked at the week of ${dayMonth(call.from)}` };
-  if (call.tool === "show_week" && call.from) return { icon: "list", text: `Showed the week of ${dayMonth(call.from)}` };
+  if (call.tool === "show_week" && call.from) return { icon: "list", text: `Showed the week of ${dayMonth(addDays(call.from, 7))} and the one before` };
   if (call.tool === "get_plan") return { icon: "cal", text: "Looked at your plans" };
   if (call.tool === "get_next_workout") return { icon: "dumbbell", text: "Looked at your next workout" };
   if (call.tool === "get_strength") return { icon: "dumbbell", text: "Looked at your strength" };

@@ -407,7 +407,7 @@ public sealed class ConnectedAiTests(ApiFactory factory)
         var shown = result.StructuredContent!.Value;
         Assert.Equal(Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text, shown.GetRawText());
         Assert.Equal(ApiFactory.AppUrl + "/progress", shown.GetProperty("openAt").GetString());
-        Assert.Equal([("show_week", "2026-12-21", "2026-12-27")], (await Calls(person, id)).Select(call => (Date(call, "tool"), Date(call, "from"), Date(call, "to"))));
+        Assert.Equal([("show_week", "2026-12-14", "2026-12-27")], (await Calls(person, id)).Select(call => (Date(call, "tool"), Date(call, "from"), Date(call, "to"))));
 
         var week = await Ask(ai, "get_week", ("weekOf", "2026-12-25"));
         Assert.All(week.EnumerateObject(), part => Assert.Equal(part.Value.GetRawText(), shown.GetProperty(part.Name).GetRawText()));
