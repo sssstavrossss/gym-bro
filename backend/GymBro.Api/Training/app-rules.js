@@ -2,7 +2,7 @@
 var Rules = (function(exports) {
   "use strict";
   const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
-  MONTHS.map((m) => m.slice(0, 3));
+  const MON3 = MONTHS.map((m) => m.slice(0, 3));
   const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
   function parse(isoDate) {
     const [y, m, d] = isoDate.split("-").map(Number);
@@ -20,12 +20,48 @@ var Rules = (function(exports) {
   function diffDays(a, b) {
     return Math.round((parse(a).getTime() - parse(b).getTime()) / 864e5);
   }
+  function range$1(from, to) {
+    const out = [];
+    for (let d = from; d <= to; d = addDays(d, 1)) out.push(d);
+    return out;
+  }
   function weekStart$1(isoDate) {
     const d = parse(isoDate);
     const dow = (d.getDay() + 6) % 7;
     return addDays(isoDate, -dow);
   }
+  const dayNum = (isoDate) => parse(isoDate).getDate();
   const weekdayShort = (isoDate) => DAYS[parse(isoDate).getDay()].slice(0, 3);
+  const dayMonth = (isoDate) => `${dayNum(isoDate)} ${MON3[parse(isoDate).getMonth()]}`;
+  const residue = 1e-8;
+  function snap(value) {
+    return Math.round(value / residue) * residue;
+  }
+  function roundHalfAwayFromZero(value, digits = 1) {
+    if (!Number.isFinite(value)) return value;
+    const negative = value < 0;
+    const factor = 10 ** digits;
+    const scaled = snap(Math.abs(value) * factor);
+    const whole = Math.floor(scaled);
+    const fraction = snap(scaled - whole);
+    const away = fraction >= 0.5 ? whole + 1 : whole;
+    const rounded = away / factor;
+    return negative ? -rounded : rounded;
+  }
+  function formatDecimal(value, digits = 1) {
+    if (!Number.isFinite(value)) return "";
+    const factor = 10 ** digits;
+    const magnitude = roundHalfAwayFromZero(Math.abs(value), digits);
+    const scaled = Math.round(snap(magnitude * factor));
+    const whole = Math.trunc(scaled / factor);
+    const body = digits <= 0 ? String(whole) : `${whole}.${String(scaled % factor).padStart(digits, "0")}`;
+    return value < 0 && scaled !== 0 ? `-${body}` : body;
+  }
+  function signed(n, digits = 1) {
+    const text = formatDecimal(n, digits);
+    if (!text.startsWith("-")) return roundHalfAwayFromZero(n, digits) === 0 ? text : `+${text}`;
+    return `−${text.slice(1)}`;
+  }
   const estimatedMax$1 = { "maxReps": 20, "roughAbove": 10, "spreads": [{ "toFailure": 5, "spread": 0.03 }, { "toFailure": 10, "spread": 0.05 }, { "toFailure": 15, "spread": 0.08 }, { "toFailure": 30, "spread": 0.12 }] };
   const sameWithin = 0.01;
   const records = { "weight_reps": ["estimatedMax", "heaviest", "repRecord", "bestSet", "bestSession"], "reps": ["mostReps", "mostRepsSession"], "time": ["longestTime", "mostTimeSession"], "distance_time": ["longestDistance", "longestTime", "bestPace"], "weight_distance": ["heaviest", "longestDistance"] };
@@ -75,8 +111,8 @@ var Rules = (function(exports) {
     recap
   };
   const NUMBERS = json;
-  function weekStart(day, numbers = NUMBERS) {
-    const date = /* @__PURE__ */ new Date(`${day}T00:00:00Z`);
+  function weekStart(day2, numbers = NUMBERS) {
+    const date = /* @__PURE__ */ new Date(`${day2}T00:00:00Z`);
     const index = (date.getUTCDay() + 6) % 7;
     date.setUTCDate(date.getUTCDate() - (index - numbers.weekStartsOn + 7) % 7);
     return date.toISOString().slice(0, 10);
@@ -268,8 +304,54 @@ var Rules = (function(exports) {
     }
     return Math.max(5, Math.round(seconds / 300) * 5);
   }
+  const PRIORITY_KINDS = [
+    { value: "area", label: "Areas" },
+    { value: "group", label: "Groups" },
+    { value: "muscle", label: "Muscles" }
+  ];
+  const NAMES = {
+    muscle: {
+      chest: "Chest",
+      back: "Back",
+      traps: "Traps",
+      shoulders: "Shoulders",
+      biceps: "Biceps",
+      triceps: "Triceps",
+      forearms: "Forearms",
+      abs: "Abs",
+      quads: "Quads",
+      hamstrings: "Hamstrings",
+      glutes: "Glutes",
+      calves: "Calves",
+      "lower-back": "Lower back"
+    }
+  };
+  function listOf(kind, settings) {
+    return kind === "area" ? settings.areas : kind === "group" ? settings.groups : settings.muscles;
+  }
+  function pickOf$1(value, numbers = NUMBERS) {
+    const [kind, id, ...rest] = value.split(":");
+    if (rest.length || !PRIORITY_KINDS.some((item) => item.value === kind)) return null;
+    return listOf(kind, numbers.priorities).some((item) => item.id === id) ? { kind, id } : null;
+  }
+  function picksOf(values, numbers = NUMBERS) {
+    const picks = (values ?? []).map((value) => pickOf$1(value, numbers)).filter((pick) => pick != null);
+    const rank = (pick) => PRIORITY_KINDS.findIndex((item) => item.value === pick.kind) * 100 + listOf(pick.kind, numbers.priorities).findIndex((item) => item.id === pick.id);
+    return picks.sort((a, b) => rank(a) - rank(b));
+  }
+  function musclesOf(pick, numbers = NUMBERS) {
+    if (pick.kind === "muscle") return [pick.id];
+    return listOf(pick.kind, numbers.priorities).find((item) => item.id === pick.id)?.muscles ?? [];
+  }
   function listed$2(items) {
     return items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
+  }
+  function volumeAim(experience, numbers = NUMBERS) {
+    const aims = numbers.volume.aims;
+    return aims[experience ?? ""] ?? aims.some;
+  }
+  function muscleName(id) {
+    return NAMES.muscle[id] ?? id;
   }
   const ownIds = (plan) => /* @__PURE__ */ new Set([...plan.workouts.map((item) => item.id), ...plan.turns?.order ?? []]);
   function mergeOrder(has, before) {
@@ -597,8 +679,8 @@ var Rules = (function(exports) {
     const days = [];
     const taken = [];
     let date = doneToday ? addDays(today, 1) : today;
-    const movedTo = (day) => week.moves.find((move) => move.to === day) ?? null;
-    const trains = (day) => !!movedTo(day) || plan.weekdays.includes(weekdayOf(day)) && !week.moves.some((move) => move.from === day);
+    const movedTo = (day2) => week.moves.find((move) => move.to === day2) ?? null;
+    const trains = (day2) => !!movedTo(day2) || plan.weekdays.includes(weekdayOf(day2)) && !week.moves.some((move) => move.from === day2);
     const at = workoutsFrom(plan.workouts, next.turns, week.swaps);
     let position = next.head ?? next.position;
     for (let guard = 0; taken.length < count && guard < 7 * (count + 1) + 400; guard++, date = addDays(date, 1)) {
@@ -607,14 +689,14 @@ var Rules = (function(exports) {
       const skipped = skip(date, taken, workout);
       if (skipped === true) continue;
       const from = movedTo(date)?.from;
-      const day = { date, workout, position, ...turnId === workout.id ? {} : { turnId }, ...from ? { from } : {} };
+      const day2 = { date, workout, position, ...turnId === workout.id ? {} : { turnId }, ...from ? { from } : {} };
       position++;
       if (skipped === "out" || skipped === "race") {
-        if (keepOut) days.push({ ...day, out: skipped === "out" ? "legs" : "race" });
+        if (keepOut) days.push({ ...day2, out: skipped === "out" ? "legs" : "race" });
         continue;
       }
-      days.push(day);
-      taken.push(day);
+      days.push(day2);
+      taken.push(day2);
     }
     return days;
   }
@@ -648,7 +730,7 @@ var Rules = (function(exports) {
     for (const item of across?.off ?? []) if (item.workout === workoutId) offs.set(item.exerciseId, (offs.get(item.exerciseId) ?? 0) + item.sets);
     return offs;
   }
-  function trim(exercises, offs, setsOf) {
+  function trim(exercises, offs, setsOf2) {
     const kept = [];
     const dropped = [];
     let sets = 0;
@@ -664,7 +746,7 @@ var Rules = (function(exports) {
       const joined = item.superset && lostHead ? { ...item, superset: false } : item;
       lostHead = false;
       sets += cut;
-      kept.push(cut ? { ...joined, sets: Math.max(1, setsOf(item) - cut), grow: 0 } : joined);
+      kept.push(cut ? { ...joined, sets: Math.max(1, setsOf2(item) - cut), grow: 0 } : joined);
     }
     return { exercises: kept, sets, dropped };
   }
@@ -706,16 +788,16 @@ var Rules = (function(exports) {
   const raceDays = (mode, numbers = NUMBERS) => numbers.race.types[raceType(mode)] ?? numbers.race.types.other;
   const DAY_FORMAT = new Intl.DateTimeFormat("en-GB", { weekday: "short", day: "numeric", month: "short" });
   const raceDate = (date) => DAY_FORMAT.format(/* @__PURE__ */ new Date(`${date}T12:00:00`));
-  const dayShort = (date) => WEEKDAYS[weekdayOf(date)].slice(0, 3);
+  const dayShort$1 = (date) => WEEKDAYS[weekdayOf(date)].slice(0, 3);
   const listed$1 = (items) => items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
   function ownWindow(event, numbers) {
     const days = raceDays(event.mode, numbers);
-    const day = event.from;
+    const day2 = event.from;
     const skipped = event.answer === "skipped";
-    const legsFrom = addDays(day, -days.legs);
+    const legsFrom = addDays(day2, -days.legs);
     return {
       id: event.id,
-      day,
+      day: day2,
       type: raceType(event.mode),
       title: raceTitle(event),
       km: days.km,
@@ -723,12 +805,12 @@ var Rules = (function(exports) {
       skipped,
       raced: event.answer === "raced",
       seconds: event.seconds ?? null,
-      taperFrom: addDays(day, -days.taper),
-      weekFrom: addDays(day, -(numbers.race.weekDays - 1)),
+      taperFrom: addDays(day2, -days.taper),
+      weekFrom: addDays(day2, -(numbers.race.weekDays - 1)),
       legsFrom,
-      easyTo: skipped ? day : addDays(day, days.easy),
-      before: addDays(day, -1),
-      after: skipped ? null : addDays(day, 1),
+      easyTo: skipped ? day2 : addDays(day2, days.easy),
+      before: addDays(day2, -1),
+      after: skipped ? null : addDays(day2, 1),
       noLegsFrom: legsFrom
     };
   }
@@ -741,10 +823,10 @@ var Rules = (function(exports) {
   function runsFor(kind, workout) {
     return kind === "cardio" || kind === "hybrid" && (conditioning(workout) || isRunName(workout.name));
   }
-  function raceWaits(windows, day, kind) {
-    return windows.some((race2) => day === race2.day || kind !== "mobility" && day === race2.after || lifting(kind) && day === race2.before);
+  function raceWaits(windows, day2, kind) {
+    return windows.some((race2) => day2 === race2.day || kind !== "mobility" && day2 === race2.after || lifting(kind) && day2 === race2.before);
   }
-  const legsOut = (windows, day) => windows.find((race2) => race2.noLegsFrom <= day && day <= race2.easyTo) ?? null;
+  const legsOut = (windows, day2) => windows.find((race2) => race2.noLegsFrom <= day2 && day2 <= race2.easyTo) ?? null;
   function raceSkip(windows, kind, loadOf2, today) {
     return (date, workout) => {
       const race2 = windows.find((item) => item.day === date);
@@ -759,11 +841,11 @@ var Rules = (function(exports) {
     const first = windows.reduce((min, race2) => race2.noLegsFrom < min ? race2.noLegsFrom : min, today);
     const comes = workoutsFrom(plan.workouts, turns);
     let at = position;
-    let day = from > first ? from : first;
-    for (let guard = 0; day < today && guard < 400; guard++, day = addDays(day, 1)) {
-      if (!plan.weekdays.includes(weekdayOf(day)) || waits2(day) || raceWaits(windows, day, plan.kind)) continue;
+    let day2 = from > first ? from : first;
+    for (let guard = 0; day2 < today && guard < 400; guard++, day2 = addDays(day2, 1)) {
+      if (!plan.weekdays.includes(weekdayOf(day2)) || waits2(day2) || raceWaits(windows, day2, plan.kind)) continue;
       const { workout } = comes(at);
-      if (!runsFor(plan.kind, workout) && loadOf2(workout.id) === "legs" && legsOut(windows, day)) at++;
+      if (!runsFor(plan.kind, workout) && loadOf2(workout.id) === "legs" && legsOut(windows, day2)) at++;
     }
     return at;
   }
@@ -905,18 +987,18 @@ var Rules = (function(exports) {
     const parts = [];
     if (kind !== "mobility" && near.some((race2) => race2.day === today && !race2.skipped)) parts.push("Tomorrow every plan rests.");
     if (lifting(kind)) {
-      const outs = coming.filter((day) => day.out === "legs");
+      const outs = coming.filter((day2) => day2.out === "legs");
       const held = near.find((race2) => race2.noLegsFrom <= today && today <= race2.easyTo);
-      if (outs.length) parts.push(`${listed$1(outs.map((day) => `${day.workout.name} on ${dayShort(day.date)}`))} ${outs.length > 1 ? "are" : "is"} left out; upper days carry on.`);
+      if (outs.length) parts.push(`${listed$1(outs.map((day2) => `${day2.workout.name} on ${dayShort$1(day2.date)}`))} ${outs.length > 1 ? "are" : "is"} left out; upper days carry on.`);
       else if (held) parts.push(`No heavy legs until ${raceDate(held.easyTo)}.`);
     }
     if (kind === "cardio" || kind === "hybrid") {
-      const first = coming.find((day) => !day.out);
+      const first = coming.find((day2) => !day2.out);
       for (const race2 of near) {
-        const before = coming.find((day) => day.date === race2.before && !day.out && runsFor(kind, day.workout));
-        if (before && before.date > today && before !== first && !keeps(before)) parts.push(`${dayShort(before.date)}: ${numbers.race.dayBeforeMinutes} minutes easy, the day before.`);
-        const instead = coming.find((day) => day.date === race2.day && day.out === "race");
-        if (instead) parts.push(`${race2.day === today ? "Today" : dayShort(race2.day)}: the race, as ${WEEKDAYS[weekdayOf(race2.day)]}'s ${instead.workout.name.toLowerCase()}.`);
+        const before = coming.find((day2) => day2.date === race2.before && !day2.out && runsFor(kind, day2.workout));
+        if (before && before.date > today && before !== first && !keeps(before)) parts.push(`${dayShort$1(before.date)}: ${numbers.race.dayBeforeMinutes} minutes easy, the day before.`);
+        const instead = coming.find((day2) => day2.date === race2.day && day2.out === "race");
+        if (instead) parts.push(`${race2.day === today ? "Today" : dayShort$1(race2.day)}: the race, as ${WEEKDAYS[weekdayOf(race2.day)]}'s ${instead.workout.name.toLowerCase()}.`);
         if (race2.day < today && today <= race2.easyTo && race2.after) parts.push(`Back to plan from ${raceDate(addDays(race2.easyTo, 1))}.`);
       }
     }
@@ -932,13 +1014,13 @@ var Rules = (function(exports) {
   NUMBERS.life.bikeFor;
   const isLive = (event, today) => event.from <= today && today <= event.to;
   const waits = (event) => event.kind === "away" && event.mode === "none" || event.kind === "sick" && event.mode === "rest";
-  function waitsOn(events, day) {
-    return events.find((event) => waits(event) && isLive(event, day)) ?? null;
+  function waitsOn(events, day2) {
+    return events.find((event) => waits(event) && isLive(event, day2)) ?? null;
   }
   function backOn(events, today) {
-    let day = today;
-    for (let guard = 0; guard < 800 && waitsOn(events, day); guard++) day = addDays(day, 1);
-    return day === today ? null : day;
+    let day2 = today;
+    for (let guard = 0; guard < 800 && waitsOn(events, day2); guard++) day2 = addDays(day2, 1);
+    return day2 === today ? null : day2;
   }
   function liveOf(events, today, kind, mode) {
     return events.find((event) => event.kind === kind && (mode == null || event.mode === mode) && isLive(event, today)) ?? null;
@@ -956,8 +1038,8 @@ var Rules = (function(exports) {
       date: today
     };
   }
-  function trimmed(exercises, minutes, planMinutes, setsOf = (exercise) => exercise.sets, numbers = NUMBERS) {
-    const time = (list2) => estimateMinutes(list2.map((item) => ({ ...item, sets: setsOf(item) })), planMinutes);
+  function trimmed(exercises, minutes, planMinutes, setsOf2 = (exercise) => exercise.sets, numbers = NUMBERS) {
+    const time = (list2) => estimateMinutes(list2.map((item) => ({ ...item, sets: setsOf2(item) })), planMinutes);
     let list = [...exercises];
     while (list.length > numbers.life.mainLifts && time(list) > minutes) list = list.slice(0, -1);
     return list;
@@ -982,14 +1064,14 @@ var Rules = (function(exports) {
     const fewer = (item) => shorter && repeats(item) ? item : { ...item, sets: Math.max(1, Math.round(item.sets * numbers.life.lighterSets)) };
     if (ease || already && !next.lighter && base !== next.workout.exercises) exercises = exercises.map(fewer);
     else if (eased.length) exercises = exercises.map((item) => eased.includes(item.exerciseId) ? fewer(item) : item);
-    const setsOf = (item) => next.lighter ? weekSets(item, true) : item.sets;
+    const setsOf2 = (item) => next.lighter ? weekSets(item, true) : item.sets;
     const minutes = fits.length ? Math.min(...fits) : null;
-    const kept = minutes != null ? trimmed(exercises, minutes, plan.minutes, setsOf, numbers) : exercises;
+    const kept = minutes != null ? trimmed(exercises, minutes, plan.minutes, setsOf2, numbers) : exercises;
     const dropped = exercises.slice(kept.length).map((item) => item.exerciseId);
     const retime = (minutes != null || ease || eased.length > 0 || remade != null && !remade.bike) && kept.length > 0;
     return {
       ...next,
-      workout: { ...next.workout, exercises: kept, minutes: retime ? estimateMinutes(kept.map((item) => ({ ...item, sets: setsOf(item) })), plan.minutes) : next.workout.minutes },
+      workout: { ...next.workout, exercises: kept, minutes: retime ? estimateMinutes(kept.map((item) => ({ ...item, sets: setsOf2(item) })), plan.minutes) : next.workout.minutes },
       rir: ease ? next.rir + numbers.life.lighterRir : next.rir,
       life: {
         lighter: ease ? today.lighter ? "sick" : "rested" : null,
@@ -1016,9 +1098,13 @@ var Rules = (function(exports) {
       const keep = busyDays(events, planId, date);
       if (keep == null) return false;
       const week = weekStart$1(date);
-      const already = taken.filter((day) => weekStart$1(day.date) === week).length + (week === thisWeek ? doneThisWeek2 : 0);
+      const already = taken.filter((day2) => weekStart$1(day2.date) === week).length + (week === thisWeek ? doneThisWeek2 : 0);
       return already >= keep;
     };
+  }
+  function awaySpans(events, today) {
+    const races = raceWindows(events).filter((race2) => !race2.skipped && (race2.weekFrom ?? race2.before) <= today).map((race2) => ({ start: race2.weekFrom ?? race2.before, end: race2.easyTo }));
+    return [...events.filter((event) => waits(event) && event.from <= today).map((event) => ({ start: event.from, end: event.to })), ...races].map((span) => ({ ...span, days: diffDays(span.end, span.start) + 1 }));
   }
   function easeFrom(last, evenOff = false) {
     const back = last?.back;
@@ -1032,6 +1118,7 @@ var Rules = (function(exports) {
     if (item.category !== "strength" || item.measure === "weight_reps" && loadStep(item.equipment) != null) return null;
     return suggestMore(sets, target, item.measure, item.mechanic, target ? null : planned);
   }
+  const dayShort = (date) => WEEKDAYS[weekdayOf(date)].slice(0, 3);
   const inWeek = (change, week) => (change.week ?? week) === week;
   function weekShape(changes, planId, today, numbers = NUMBERS) {
     const week = weekStart(today, numbers);
@@ -1098,12 +1185,12 @@ var Rules = (function(exports) {
     const from = last ? addDays(last, 1) : current.startDate;
     const near = facts.races.filter((race2) => addDays(race2.easyTo, NUMBERS.race.backDays) >= (from < today ? from : today));
     if (!near.length) return { next: first, on: null };
-    const head = passedOut({ ...current, kind: kindOfPlan(current) }, first.position, from, today, near, loadOf(current), (day2) => !!waitsOn(facts.events, day2), first.turns);
+    const head = passedOut({ ...current, kind: kindOfPlan(current) }, first.position, from, today, near, loadOf(current), (day22) => !!waitsOn(facts.events, day22), first.turns);
     const doneToday = rows.some((row) => row.date === today);
-    const day = projectDays(current, { ...first, position: head }, today, doneToday, 1, planSkip(current, facts), weekOf(current, facts))[0] ?? null;
-    const position = day?.position ?? head;
+    const day2 = projectDays(current, { ...first, position: head }, today, doneToday, 1, planSkip(current, facts), weekOf(current, facts))[0] ?? null;
+    const position = day2?.position ?? head;
     const next = position === first.position ? first : upNext(current, waiting, position) ?? first;
-    return { next: { ...next, head }, on: day?.date ?? null };
+    return { next: { ...next, head }, on: day2?.date ?? null };
   }
   function raceShaped(next, current, on, facts) {
     if (!on) return next;
@@ -1194,7 +1281,7 @@ var Rules = (function(exports) {
     say(back && `Every plan waits until ${raceDate(back)}`, true);
     const asks = plan.back && plan.back.choice == null && !plan.back.told;
     say(asks && `${returnLine(plan.back, next, plan.blockWeeks)}. Train asks first whether to start the block again, pick up there, make a new plan or end it`);
-    const from = days.find((day) => !day.out)?.from;
+    const from = days.find((day2) => !day2.out)?.from;
     say(!back && from && `Moved from ${weekdayShort(from)}, just this week`);
     const swapped = weekShape(facts.week, plan.id, today).swaps[next.position] != null && next.turnId !== next.workout.id;
     say(swapped && `In ${plan.workouts.find((item) => item.id === next.turnId)?.name ?? "another workout"}'s place, just this week`);
@@ -1219,13 +1306,13 @@ var Rules = (function(exports) {
     else if (race2?.role === "back") say(`First legs workout back after a race (${race2.title}): fewer sets, and more reps left in reserve`, true);
     else if (race2) say(`${race2.title}: ${race2.line}`, true);
     if (back) return why;
-    const coming = days.filter((day) => !day.out);
+    const coming = days.filter((day2) => !day2.out);
     const weeks = weeksNow(plan, facts.waiting);
-    say(raceNote(kindOfPlan(plan), days, facts.races, today, (day) => ownTaper(plan.workouts, comingWeek(weeks, coming.indexOf(day)), true)), true);
+    say(raceNote(kindOfPlan(plan), days, facts.races, today, (day2) => ownTaper(plan.workouts, comingWeek(weeks, coming.indexOf(day2)), true)), true);
     return why;
   }
-  function nextOf(day, facts) {
-    const { plan, next, days } = day;
+  function nextOf(day2, facts) {
+    const { plan, next, days } = day2;
     const own = upNext(plan, [], next.position);
     const made = plan.workouts.find((item) => item.id === next.workout.id) ?? own.workout;
     const weeks = weeksNow(plan, facts.waiting);
@@ -1254,7 +1341,7 @@ var Rules = (function(exports) {
       plannedMinutes: unless(next.race?.minutes?.was ?? workoutMinutes(plan, made, weeks, own.lighter), minutes),
       sets,
       plannedSets: unless(totalSets(made.exercises, madeSets), sets),
-      why: whyOf(day, facts),
+      why: whyOf(day2, facts),
       exercises: main.map((item) => {
         const { exercise, target } = item;
         const at = made.exercises.findIndex((one) => one.exerciseId === exercise.exerciseId);
@@ -1281,9 +1368,623 @@ var Rules = (function(exports) {
   function nextWorkouts({ rests, previous, items, ...given }) {
     const facts = { ...given, plans: given.plans.map(asShown), races: raceWindows(given.events), waiting: [], rests, previous, items };
     const soonest = (workout) => workout.on ?? "9999";
-    return planDays(facts).map((day) => nextOf(day, facts)).sort((a, b) => soonest(a) < soonest(b) ? -1 : soonest(a) > soonest(b) ? 1 : 0);
+    return planDays(facts).map((day2) => nextOf(day2, facts)).sort((a, b) => soonest(a) < soonest(b) ? -1 : soonest(a) > soonest(b) ? 1 : 0);
   }
+  const FOLD = {
+    /** A stretch with nothing in it folds at this many empty days. */
+    minGapDays: 14,
+    /** The plot's width on a phone (the card less the y labels), for sizing a band in days before the chart is drawn. */
+    plotW: 290,
+    /** A band's width on the plot, by how long the gap was: [under this many days, px]. Three widths at most. */
+    bandPx: [[28, 20], [90, 28], [Infinity, 36]],
+    /** The gap's length inside its band: one unit, the nearest one. */
+    length: {
+      /** Under this many days it's weeks (2w–7w). */
+      weeksUnder: 49,
+      /** Then months (2mo–11mo), at this many days a month, until a year. */
+      monthDays: 30.44,
+      monthsUnder: 12,
+      /** Then years, to the nearest step (½: 1y, 1½y, 2y). */
+      yearDays: 365.25,
+      yearStep: 0.5
+    },
+    /** The dates either side of a band, in a row over the plot. */
+    tags: {
+      rowPx: 20,
+      /** Clear of the band's dashed edge (which is 1px, inside the band), and of the row's top. */
+      clearPx: 2,
+      edgePx: 1,
+      /** Between two tags, at least. */
+      apartPx: 4,
+      /** Text to box edge, both sides together. */
+      padPx: 10,
+      /** The row runs over the y labels too, so a gap near today keeps its right tag. */
+      overYLabelsPx: 34
+    },
+    /** A gap's length inside its band on the plot, read bottom to top. */
+    label: { bottomPx: 6 },
+    /** A bar a week on the plot. */
+    bars: {
+      /** Of the week's width. */
+      ofWeek: 0.55,
+      minPx: 2,
+      maxPx: 14,
+      /** Kept clear of a band's edge. */
+      clearPx: 3,
+      /** Between two bars, at least: a bar held in at the plot's edge goes no nearer its neighbour, it's cut instead. */
+      apartPx: 4
+    },
+    /** The strip under the chart. */
+    strip: {
+      /** A band is at least this wide, so its length fits on it. */
+      bandMinPx: 11,
+      /** A week's bar takes this much of the week. */
+      barOfWeek: 5 / 7,
+      clearPx: 2,
+      apartPx: 1,
+      minPx: 1,
+      /** The box's grip hides when a band is this near it, so it never sits on a gap's length. */
+      gripClearPx: 5
+    },
+    /** The dates row under the plot. */
+    axis: {
+      /** Labels at least this far apart. */
+      apartPx: 8,
+      /** Month starts at least this far apart. */
+      monthApartPx: 40,
+      /** The year sits this far right of its line. */
+      yearInsetPx: 3,
+      /** With fewer labels than this, the window's first and last days are added. */
+      fewLabels: 3
+    },
+    /** All fits the plot; past this many days it's drawn at the 6-month scale (months on the axis), else the 30-day. */
+    allMonthsOver: 100
+  };
+  const gapPx = (days, cfg = FOLD) => cfg.bandPx.find(([under]) => days < under)[1];
+  function gapShort(days, cfg = FOLD.length) {
+    if (days < cfg.weeksUnder) return `${Math.max(1, Math.round(days / 7))}w`;
+    const months = Math.round(days / cfg.monthDays);
+    if (months < cfg.monthsUnder) return `${Math.max(2, months)}mo`;
+    const years = Math.max(1, Math.round(days / cfg.yearDays / cfg.yearStep) * cfg.yearStep);
+    const whole = Math.floor(years);
+    return `${whole}${years - whole ? "½" : ""}y`;
+  }
+  function foldDays(days, empty, band, cfg = FOLD) {
+    const out = [];
+    const folds = [];
+    for (let at = 0; at < days.length; ) {
+      if (!empty(days[at])) {
+        out.push(days[at++]);
+        continue;
+      }
+      let end = at;
+      while (end < days.length && empty(days[end])) end++;
+      const length = end - at;
+      if (at > 0 && length >= cfg.minGapDays) {
+        const keep = band(length);
+        out.push(days[at]);
+        const from = out.length;
+        if (length > keep + 2) {
+          const head = Math.ceil(keep / 2);
+          out.push(...days.slice(at + 1, at + 1 + head), ...days.slice(end - 1 - (keep - head), end - 1));
+        } else {
+          out.push(...days.slice(at + 1, end - 1));
+        }
+        folds.push({ from, to: out.length, days: length, short: gapShort(length, cfg.length), start: days[at].date, end: days[end - 1].date, px: gapPx(length, cfg) });
+        out.push(days[end - 1]);
+      } else {
+        out.push(...days.slice(at, end));
+      }
+      at = end;
+    }
+    return { days: out, folds };
+  }
+  ({
+    strength: `How your strength changed over these dates. Each exercise is only compared with itself, so starting or stopping one doesn't move the line, and your first ${NUMBERS.card.strength.fit.fromTime - 1} times on it don't count. Light weeks don't count either, whether your plan set them or your log shows one. Changes too small to tell from day-to-day ups and downs say Steady.`,
+    week: `The week against your usual: the average of your last ${NUMBERS.card.week.usual.weeks} whole weeks, whatever the dates, stepping over breaks of ${FOLD.minGapDays / 7} weeks or more. After ${NUMBERS.card.week.usual.freshStartWeeks} weeks or more away it starts again, from ${NUMBERS.card.week.usual.minWeeks} weeks. A week still going is compared by the same day. Tap a number for its weeks on the chart. Effort is the average RIR of your working sets: lower is harder. Under the numbers, each plan's own week: a dot a planned day (filled when done, a ring once its day has passed) and its sets or minutes against what it planned, lighter weeks and days life took out included. Only the plan's workouts count there, and ones you linked to it as extra. The grid is sets per muscle a week, a helping muscle's as half.`
+  });
+  ({
+    strength: `The thinner line is your protein: each week's average grams a day, against your dashed target, dotted across a week with fewer than ${NUMBERS.card.protein.minDays} days logged.`,
+    week: `Protein is your average grams a day against your own target, and the same per kg of your trend weight. A day is full at ${Math.round(NUMBERS.review.proteinHit * 100)}% of the target or more, lighter when short. Days with nothing logged, or under ${NUMBERS.card.protein.enoughKcal === 0.5 ? "half" : `${Math.round(NUMBERS.card.protein.enoughKcal * 100)}% of`} your calories, don't count, and today counts once it's over. In studies, muscle gains level off at around 1.6 g/kg a day.`
+  });
+  const trainedDay = (day2) => Object.keys(day2.lifts).length > 0 || !!day2.vo2;
+  function cardDays(answer) {
+    const byDate = /* @__PURE__ */ new Map();
+    const at = (date) => {
+      let day2 = byDate.get(date);
+      if (!day2) byDate.set(date, day2 = { date, lifts: {}, relative: null, vo2: null });
+      return day2;
+    };
+    for (const lift of answer.lifts) for (const point of lift.points) at(point.date).lifts[lift.exerciseId] = point;
+    for (const point of answer.relative) at(point.date).relative = point;
+    for (const point of answer.vo2) at(point.date).vo2 = point;
+    return range$1(answer.from, answer.to).map((date) => byDate.get(date) ?? { date, lifts: {}, relative: null, vo2: null });
+  }
+  const EXERCISE_AREAS = [
+    { id: "all", label: "All" },
+    { id: "chest", label: "Chest", muscles: ["chest"] },
+    { id: "back", label: "Back", muscles: ["lats", "middle-back", "lower-back", "traps"] },
+    { id: "shoulders", label: "Shoulders", muscles: ["shoulders", "neck"] },
+    { id: "arms", label: "Arms", muscles: ["biceps", "triceps", "forearms"] },
+    { id: "legs", label: "Legs", muscles: ["quadriceps", "hamstrings", "glutes", "calves", "abductors", "adductors"] },
+    { id: "core", label: "Core", muscles: ["abdominals"] },
+    { id: "cardio", label: "Cardio", category: "cardio" },
+    { id: "stretching", label: "Stretching", category: "stretching" }
+  ];
+  EXERCISE_AREAS.filter((area) => area.id === "all" || area.muscles);
+  const COMMON_EXERCISES = [
+    "barbell-squat",
+    "barbell-bench-press-medium-grip",
+    "barbell-deadlift",
+    "bent-over-barbell-row",
+    "standing-military-press",
+    "pullups",
+    "pushups",
+    "romanian-deadlift",
+    "dumbbell-bench-press",
+    "leg-press",
+    "wide-grip-lat-pulldown",
+    "seated-cable-rows",
+    "barbell-hip-thrust",
+    "incline-dumbbell-press",
+    "goblet-squat",
+    "dumbbell-lunges",
+    "side-lateral-raise",
+    "barbell-curl",
+    "triceps-pushdown",
+    "lying-leg-curls",
+    "plank",
+    "power-clean",
+    "clean-and-jerk",
+    "snatch",
+    "push-press",
+    "run",
+    "rowing-stationary",
+    "skierg",
+    "sled-push",
+    "sled-pull",
+    "wall-ball",
+    "farmers-walk",
+    "kettlebell-swing",
+    "burpee-broad-jump",
+    "sandbag-lunge",
+    "fan-bike"
+  ];
+  new Map(COMMON_EXERCISES.map((id, at) => [id, at]));
+  const NEAR = 3;
+  function fitStrength(days, weights, cfg) {
+    const ids = Object.keys(weights);
+    const place = new Map(ids.map((id, index) => [id, index]));
+    const times = ids.map(() => 0);
+    const done = [];
+    const counted = [];
+    days.forEach(({ date, lifts }, index) => {
+      const today = Object.keys(lifts).filter((id) => place.has(id));
+      if (!today.length) return;
+      const day2 = diffDays(date, days[0].date);
+      done.push(day2);
+      for (const id of today) {
+        const lift = place.get(id);
+        if (++times[lift] >= cfg.fromTime && !lifts[id].light) counted.push({ index, day: day2, lift, value: lifts[id].value });
+      }
+    });
+    const line = days.map(() => null);
+    if (!counted.length) return line;
+    const first = counted[0].day;
+    const readings = counted.map(({ index, day: day2, lift, value }) => {
+      const week = Math.floor((day2 - first) / 7);
+      return { index, week, part: (day2 - first) / 7 - week, lift, y: Math.log(value), hold: weights[ids[lift]] / cfg.dayNoise ** 2 };
+    });
+    const weeks = readings.at(-1).week + 2;
+    const smooth = smoothLine(weeks, ids.length, done.map((day2) => day2 - first), cfg);
+    const trust = readings.map(() => 1);
+    let answer = new Float64Array(0);
+    const strengthAt = ({ week, part }) => answer[week] * (1 - part) + answer[week + 1] * part;
+    for (let round = 0; round < cfg.rounds; round++) {
+      const equations = { weeks: smooth.weeks.slice(), lifts: smooth.lifts.slice() };
+      readings.forEach((reading, i) => addReading(equations, ids.length, reading, reading.hold * trust[i]));
+      answer = solve(equations, weeks, ids.length);
+      readings.forEach((reading, i) => {
+        const off = Math.abs(reading.y - strengthAt(reading) - answer[weeks + reading.lift]) / cfg.dayNoise;
+        trust[i] = off > cfg.farOff ? cfg.farOff / off : 1;
+      });
+    }
+    for (const reading of readings) line[reading.index] = Math.exp(strengthAt(reading));
+    return line;
+  }
+  function smoothLine(weeks, lifts, done, cfg) {
+    const wide = NEAR + lifts + 1;
+    const equations = { weeks: new Float64Array(weeks * wide), lifts: new Float64Array(lifts * (lifts + 1)) };
+    const ask = (week, parts, hold) => {
+      for (let i = 0; i < parts.length; i++) {
+        for (let j = i; j < parts.length; j++) equations.weeks[(week + i) * wide + j - i] += hold * parts[i] * parts[j];
+      }
+    };
+    ask(0, [1], 1e6);
+    for (let week = 0; week < weeks; week++) ask(week, [1], 1e-6);
+    for (let lift = 0; lift < lifts; lift++) equations.lifts[lift * (lifts + 1) + lift] = 1e-6;
+    const inBreak = new Array(weeks).fill(false);
+    for (let i = 1; i < done.length; i++) {
+      if (done[i] - done[i - 1] > cfg.breakDays) inBreak.fill(true, Math.max(0, Math.ceil(done[i - 1] / 7)), Math.max(0, Math.floor(done[i] / 7) + 1));
+    }
+    for (let week = 0; week + 1 < weeks; week++) ask(week, [-1, 1], 1 / cfg.perWeek ** 2);
+    for (let week = 0; week + 2 < weeks; week++) {
+      const pace = cfg.paceChange * (inBreak[week] || inBreak[week + 1] || inBreak[week + 2] ? cfg.breakPace : 1);
+      ask(week, [1, -2, 1], 1 / pace ** 2);
+    }
+    return equations;
+  }
+  function addReading(equations, lifts, { week, part, lift, y }, hold) {
+    const wide = NEAR + lifts + 1;
+    const now = week * wide;
+    const next = now + wide;
+    equations.weeks[now] += hold * (1 - part) ** 2;
+    equations.weeks[now + 1] += hold * (1 - part) * part;
+    equations.weeks[now + NEAR + lift] += hold * (1 - part);
+    equations.weeks[now + wide - 1] += hold * (1 - part) * y;
+    equations.weeks[next] += hold * part ** 2;
+    equations.weeks[next + NEAR + lift] += hold * part;
+    equations.weeks[next + wide - 1] += hold * part * y;
+    equations.lifts[lift * (lifts + 1) + lift] += hold;
+    equations.lifts[lift * (lifts + 1) + lifts] += hold * y;
+  }
+  function solve({ weeks: near, lifts: own }, weeks, lifts) {
+    const wide = NEAR + lifts + 1;
+    const row = lifts + 1;
+    for (let week = 0; week < weeks; week++) {
+      const at = week * wide;
+      for (let step = 1; step < NEAR && week + step < weeks; step++) {
+        const share = near[at + step] / near[at];
+        const to = at + step * wide;
+        for (let i = step; i < NEAR; i++) near[to + i - step] -= share * near[at + i];
+        for (let i = NEAR; i < wide; i++) near[to + i] -= share * near[at + i];
+      }
+      for (let lift = 0; lift < lifts; lift++) {
+        const share = near[at + NEAR + lift] / near[at];
+        if (share) for (let i = lift; i < row; i++) own[lift * row + i] -= share * near[at + NEAR + i];
+      }
+    }
+    for (let lift = 0; lift < lifts; lift++) {
+      for (let other = lift + 1; other < lifts; other++) {
+        const share = own[lift * row + other] / own[lift * row + lift];
+        if (share) for (let i = other; i < row; i++) own[other * row + i] -= share * own[lift * row + i];
+      }
+    }
+    const answer = new Float64Array(weeks + lifts);
+    for (let lift = lifts - 1; lift >= 0; lift--) {
+      let left = own[lift * row + lifts];
+      for (let i = lift + 1; i < lifts; i++) left -= own[lift * row + i] * answer[weeks + i];
+      answer[weeks + lift] = left / own[lift * row + lift];
+    }
+    for (let week = weeks - 1; week >= 0; week--) {
+      const at = week * wide;
+      let left = near[at + wide - 1];
+      for (let step = 1; step < NEAR && week + step < weeks; step++) left -= near[at + step] * answer[week + step];
+      for (let lift = 0; lift < lifts; lift++) left -= near[at + NEAR + lift] * answer[weeks + lift];
+      answer[week] = left / near[at];
+    }
+    return answer;
+  }
+  function countedLifts(answer, numbers = NUMBERS) {
+    const { fromTime } = numbers.card.strength.fit;
+    return answer.lifts.filter((lift) => lift.points.slice(fromTime - 1).some((point) => !point.light)).map((lift) => lift.exerciseId);
+  }
+  function liftWeights(muscle, lifts, muscles, numbers = NUMBERS) {
+    const weights = {};
+    for (const id of lifts) {
+      if (muscle == null) weights[id] = muscles[id]?.isolation ? numbers.card.strength.isolation : 1;
+      else if (muscles[id]?.main.includes(muscle)) weights[id] = 1;
+      else if (muscles[id]?.helping.includes(muscle)) weights[id] = numbers.card.strength.helping;
+    }
+    return weights;
+  }
+  function strengthSeries(days, weights, numbers = NUMBERS) {
+    const line = fitStrength(days, weights, numbers.card.strength.fit);
+    const top = Math.max(...line.map((value) => value ?? 0));
+    return days.map(({ date }, i) => {
+      const value = line[i];
+      return { date, value: value == null ? null : value / top * 100 };
+    });
+  }
+  function noiseOf(lifts, numbers = NUMBERS) {
+    const { share, few, fewLifts } = numbers.card.strength.steady;
+    return (lifts <= fewLifts ? few : share) * 100;
+  }
+  function usualWeeks(shown, firstDay, breaks, numbers = NUMBERS, away = []) {
+    const cfg = numbers.card.week.usual;
+    if (!firstDay) return [];
+    const fresh = [...breaks].reverse().find((gap) => gap.end < shown && gap.days >= cfg.freshStartWeeks * 7);
+    const out = [];
+    for (let back = 1; back <= cfg.lookBackWeeks && out.length < cfg.weeks; back++) {
+      const start = addDays(shown, -7 * back);
+      const end = addDays(start, 6);
+      if (start < firstDay || fresh && start <= fresh.end) break;
+      if ([...breaks, ...away].some((gap) => start <= gap.end && end >= gap.start)) continue;
+      out.push(start);
+    }
+    return out;
+  }
+  const aimExperience = (plans) => (plans.find((plan) => ["gym", "hybrid"].includes(kindOfPlan(plan))) ?? plans[0])?.experience ?? null;
+  const growingFirst = (plans, picked) => [...new Set(picksOf([...plans.flatMap((plan) => plan.priorities ?? []), ...picked]).flatMap((pick) => musclesOf(pick)))];
+  function behindWeeks(answer, away, numbers = NUMBERS) {
+    const days = cardDays(answer);
+    const { folds } = foldDays(days, (day2) => !trainedDay(day2), () => 6);
+    return usualWeeks(weekStart(answer.to, numbers), days.find(trainedDay)?.date ?? null, folds, numbers, away);
+  }
+  const median = (values) => {
+    if (!values.length) return 0;
+    const sorted = [...values].sort((a, b) => a - b);
+    const mid = Math.floor(sorted.length / 2);
+    return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+  };
+  function behindOf(weeks, counted, aim, growing, numbers = NUMBERS) {
+    const cfg = numbers.behind;
+    if (counted.length < cfg.minWeeks) return null;
+    const byStart = new Map(weeks.map((week) => [week.start, week]));
+    const of = (start, muscles, key) => Math.max(0, ...muscles.map((muscle) => byStart.get(start)?.muscles?.[muscle]?.[key] ?? 0));
+    const base = numbers.priorities.muscles.map(({ id, muscles }) => {
+      const perWeek = counted.map((start) => of(start, muscles, "sets"));
+      const sets = perWeek.reduce((sum, value) => sum + value, 0) / counted.length;
+      const mainDays = counted.reduce((sum, start) => sum + of(start, muscles, "days"), 0);
+      return {
+        id,
+        name: muscleName(id),
+        sets,
+        under: perWeek.filter((value) => value < aim.low).length,
+        growing: growing.includes(id),
+        helping: sets > 0 && mainDays === 0,
+        minor: cfg.never.includes(id)
+      };
+    });
+    const middle = median(base.filter((row) => !row.minor).map((row) => row.sets));
+    const most = Math.ceil(cfg.mostWeeks * counted.length - 1e-9);
+    const rows = base.map((row) => {
+      const share = !row.minor && middle > 0 ? row.sets / middle : null;
+      const behind2 = share != null && !row.growing && row.under >= most && row.sets < aim.low && share < cfg.share;
+      return { ...row, share, behind: behind2 };
+    });
+    const rowOf = (id) => rows.find((row) => row.id === id);
+    const pairs = cfg.pairs.flatMap(([a, b]) => {
+      const one = rowOf(a);
+      const two = rowOf(b);
+      if (!one || !two) return [];
+      const big = Math.max(one.sets, two.sets);
+      return [{ ids: [a, b], names: [one.name, two.name], sets: [one.sets, two.sets], drifted: big > 0 && Math.min(one.sets, two.sets) < cfg.pairWithin * big }];
+    });
+    return { weeks: counted.length, aim, middle, rows, pairs, pick: pickOf(rows, pairs) };
+  }
+  function pickOf(rows, pairs) {
+    const furthest = rows.filter((row) => row.behind).sort((a, b) => a.share - b.share)[0];
+    if (furthest) return { id: furthest.id, name: furthest.name, why: "behind", pair: null };
+    const apart = pairs.filter((pair) => pair.drifted).map((pair) => ({ pair, side: pair.sets[0] <= pair.sets[1] ? 0 : 1, ratio: Math.min(...pair.sets) / Math.max(...pair.sets) })).filter((item) => !rows.find((row) => row.id === item.pair.ids[item.side])?.growing).sort((a, b) => a.ratio - b.ratio)[0];
+    return apart ? { id: apart.pair.ids[apart.side], name: apart.pair.names[apart.side], why: "pair", pair: apart.pair } : null;
+  }
+  const setsText = (value) => formatDecimal(Math.round(value * 2) / 2, 1).replace(/\.0$/, "");
+  function underWords(share) {
+    if (share < 0.5) return "under half what your other muscles get";
+    if (share < 2 / 3) return "under two thirds of what your other muscles get";
+    return "less than your other muscles get";
+  }
+  function pairWords(pair) {
+    const small = pair.sets[0] <= pair.sets[1] ? 0 : 1;
+    const big = 1 - small;
+    const out = pair.sets[big] > 0 ? Math.round(pair.sets[small] / pair.sets[big] * 10) : 0;
+    return `${pair.names[small]} get about ${out} sets for every 10 of ${pair.names[big]}`;
+  }
+  function pickLine(behind2) {
+    const pick = behind2.pick;
+    if (!pick) return "";
+    if (pick.why === "pair" && pick.pair) return `${pairWords(pick.pair)}, over your last ${behind2.weeks} weeks.`;
+    const row = behind2.rows.find((item) => item.id === pick.id);
+    return `${row.name} got about ${setsText(row.sets)} sets a week over your last ${behind2.weeks} weeks: under the ${behind2.aim.low}–${behind2.aim.high} aim, and ${underWords(row.share ?? 0)}.`;
+  }
+  new Map(COMMON_EXERCISES.map((id, at) => [id, at]));
+  const plural = (count, word) => `${Number(count.toFixed(1))} ${word}${count === 1 ? "" : "s"}`;
+  const rangeText = (item) => item.repMin === item.repMax ? `${item.repMin}` : `${item.repMin}–${item.repMax}`;
+  const day = (date) => `${dayShort(date)} ${dayMonth(date)}`;
+  const sentence = (text) => text.replace(/^./, (first) => first.toUpperCase());
+  const BY_HAND = {
+    flat: [
+      { kind: "sets", title: "Add a set", text: "One more set each time you do it" },
+      { kind: "reps", title: "Change the reps", text: "Fewer reps with more weight, or more reps with less" },
+      { kind: "swap", title: "Swap it for a while", text: "A close movement, then back to this one" }
+    ],
+    slip: [
+      { kind: "easier", title: "Start a little lighter", text: "Take some weight off and climb again from there" },
+      { kind: "lighter", title: "Take a lighter week", text: "Half the sets for a week" },
+      { kind: "reps", title: "Change the reps", text: "Fewer reps with more weight, or more reps with less" }
+    ]
+  };
+  function tryName(tried) {
+    if (tried.kind === "sets") return tried.sets == null ? "another set" : "1 more set";
+    if (tried.kind === "reps") return tried.reps ? `${rangeText(tried.reps)} reps` : "other reps";
+    if (tried.kind === "swap") return "a swap";
+    return tried.kind === "easier" ? "easier sets" : "a lighter week";
+  }
+  const tryingText = (tried) => `trying ${tryName(tried)}`;
+  const weeksOf = (tried) => plural(Math.round(diffDays(tried.until, tried.from) / 7), "week");
+  function tryingDetail(tried) {
+    const end = dayMonth(tried.until);
+    const then = tried.kind === "swap" ? `back on ${end}` : tried.kind === "easier" || tried.kind === "lighter" ? `ends ${end}` : `result on ${end}`;
+    return `From ${day(tried.from)} · ${then}`;
+  }
+  const overTitle = (tried) => `${weeksOf(tried)} with ${tryName(tried)}`;
+  function overLine(change) {
+    const since = change == null ? "" : `${Math.abs(change) < 1 ? "No change" : `${change > 0 ? "Up" : "Down"} ${Math.abs(Math.round(change))}%`} since. `;
+    return `${since}Keep it, or go back to how it was?`;
+  }
+  const flagged = (read) => read?.kind === "flat" || read?.kind === "slip";
+  const valueOn = (line, date) => {
+    for (let i = line.length - 1; i >= 0; i--) if (line[i].date <= date) return line[i];
+    return void 0;
+  };
+  function readLine(history, weights, main, numbers) {
+    const cfg = numbers.plateau;
+    const { breakDays } = numbers.card.strength.fit;
+    const { today, light } = history;
+    const ids = Object.keys(weights);
+    const days = history.days.filter((day2) => ids.some((id) => day2.lifts[id]));
+    const trained = days.filter((day2) => main.some((id) => day2.lifts[id])).map((day2) => day2.date);
+    const workouts = days.filter((day2) => main.some((id) => day2.lifts[id] && !day2.lifts[id].light)).map((day2) => day2.date);
+    const lightIn = (from2, to) => light.filter((start2) => start2 > from2 && start2 <= to).length;
+    const before = (day2) => {
+      let weeks = cfg.weeks;
+      while (weeks < cfg.weeks + lightIn(addDays(day2, -7 * weeks), day2)) weeks++;
+      return addDays(day2, -7 * weeks);
+    };
+    const from = before(today);
+    const few = { kind: "few", weeks: 0, change: 0, since: from, workouts: workouts.filter((date) => date > from).length };
+    const latest = trained.at(-1);
+    if (!latest || diffDays(today, latest) > breakDays) return few;
+    let resumed = trained.length - 1;
+    while (resumed > 0 && diffDays(trained[resumed], trained[resumed - 1]) <= breakDays) resumed--;
+    const back = resumed > 0 ? trained[resumed] : "";
+    const lineOn = (day2) => strengthSeries(days.filter((item) => item.date <= day2), weights, numbers).flatMap(({ date, value }) => value == null ? [] : [{ date, value }]);
+    const whole = lineOn(today);
+    const line = whole.filter((point) => point.date >= back);
+    if (back > from) {
+      const left = valueOn(whole, trained[resumed - 1]);
+      const now2 = line.at(-1);
+      if (!left || !now2) return few;
+      const change2 = now2.value / left.value * 100;
+      if (Math.round(change2) >= 100) return few;
+      return {
+        kind: "back",
+        weeks: Math.max(1, Math.round(diffDays(today, back) / 7)),
+        change: change2,
+        since: back,
+        workouts: workouts.filter((date) => date >= back).length
+      };
+    }
+    if (few.workouts < cfg.workouts) return few;
+    for (let week = 0; week < cfg.reads; week++) {
+      const day2 = addDays(today, -7 * week);
+      const points = week ? lineOn(day2).filter((point) => point.date >= back) : line;
+      const end = valueOn(points, day2);
+      const start2 = valueOn(points, before(day2));
+      if (!end || !start2) return few;
+      const rise = end.value / start2.value - 1;
+      if (rise >= cfg.rise) return { ...few, kind: "up", weeks: cfg.weeks, change: rise * 100, since: start2.date };
+    }
+    const now = line.at(-1);
+    const noise = noiseOf(ids.length, numbers) / 100;
+    const highest = (points) => points.reduce((best, point) => point.value >= best.value ? point : best);
+    const start = valueOn(line, from);
+    const under = (value) => now.value < value * (1 - noise);
+    let climbed = line.indexOf(start);
+    while (climbed > 0 && line[climbed - 1].value >= now.value * (1 - noise)) climbed--;
+    const top = highest(line.slice(climbed));
+    const fallen = under(top.value);
+    const flatSince = () => {
+      let first = line.length - 1;
+      while (first > 0 && Math.abs(line[first - 1].value / now.value - 1) <= noise) first--;
+      const here = line.slice(first);
+      const near = here.find((point) => point.value >= highest(here).value / (1 + cfg.rise));
+      return near.date < start.date ? near : start;
+    };
+    const counted = fallen ? top : flatSince();
+    const looked = counted.date > from ? counted.date : from;
+    const cutsPast = (day2) => history.phases.filter((phase) => phase.kind === "cut" && phase.to > day2);
+    const mostly = (cuts, day2) => cuts.reduce((sum, phase) => sum + diffDays(phase.to, phase.from > day2 ? phase.from : day2), 0) > diffDays(today, day2) / 2;
+    const recent = cutsPast(looked);
+    const holding = mostly(recent, looked) || mostly(recent, counted.date);
+    const over = cutsPast(counted.date);
+    const readFrom = holding ? recent.map((phase) => phase.from).sort()[0] : !fallen && mostly(over, counted.date) ? over.map((phase) => phase.to).sort().at(-1) : counted.date;
+    const since = readFrom > counted.date ? valueOn(line, readFrom) : counted;
+    const change = now.value / since.value - 1;
+    const onCut = change >= cfg.rise ? "up" : "holding";
+    return {
+      kind: holding ? onCut : fallen ? "slip" : "flat",
+      weeks: Math.max(1, Math.round(diffDays(today, since.date) / 7) - lightIn(since.date, today)),
+      change: change * 100,
+      since: since.date,
+      workouts: workouts.filter((date) => date > since.date).length,
+      dropped: holding ? under(since.value) : fallen
+    };
+  }
+  const lightStarts = (answer, numbers = NUMBERS) => [...new Set(answer.lifts.flatMap((lift) => lift.points.filter((point) => point.light).map((point) => weekStart(point.date, numbers))))].sort();
+  function changeSince(answer, id, from, numbers = NUMBERS) {
+    const line = strengthSeries(cardDays(answer).filter((day2) => day2.lifts[id]), { [id]: 1 }, numbers).flatMap(({ date, value }) => value == null ? [] : [{ date, value }]);
+    const then = valueOn(line, addDays(from, -1)) ?? line[0];
+    const now = line.at(-1);
+    return then && now && now.date >= from ? (now.value / then.value - 1) * 100 : null;
+  }
+  function readAll(answer, numbers = NUMBERS, quiet = /* @__PURE__ */ new Set()) {
+    const counted = countedLifts(answer, numbers);
+    const muscles = answer.muscles ?? {};
+    const history = {
+      days: cardDays(answer),
+      today: answer.to,
+      phases: answer.phases ?? [],
+      light: lightStarts(answer, numbers)
+    };
+    const lifts = Object.fromEntries(counted.map((id) => {
+      const read = readLine(history, { [id]: 1 }, [id], numbers);
+      return [id, quiet.has(id) && flagged(read) ? { ...read, kind: "quiet" } : read];
+    }));
+    const ids = [...new Set(counted.flatMap((id) => muscles[id]?.main ?? []))];
+    return {
+      lifts,
+      muscles: Object.fromEntries(ids.flatMap((muscle) => {
+        const main = counted.filter((id) => muscles[id]?.main.includes(muscle));
+        if (!main.some((id) => flagged(lifts[id]) || lifts[id].kind === "holding")) return [];
+        const own = readLine(history, liftWeights(muscle, counted, muscles, numbers), main, numbers);
+        const unbacked = flagged(own) && !main.some((id) => flagged(lifts[id]));
+        return [[muscle, unbacked ? { ...own, kind: "up" } : own]];
+      }))
+    };
+  }
+  const percent = (change) => Math.abs(Math.round(change));
+  const weeksText = (weeks) => `${weeks} ${weeks === 1 ? "week" : "weeks"}`;
+  function readText(read) {
+    if (read?.kind === "flat") return `Flat for about ${weeksText(read.weeks)}`;
+    if (read?.kind === "slip") return `Down ${percent(read.change)}% in ${weeksText(read.weeks)}`;
+    if (read?.kind === "holding") return read.dropped ? `Down ${percent(read.change)}% on your cut` : "Holding on your cut";
+    if (read?.kind === "back") return `At ${Math.round(read.change)}% of before your break`;
+    return "";
+  }
+  function rowText(read) {
+    if (read?.kind === "up") return `${signed(Math.round(read.change), 0)}% in ${weeksText(read.weeks)}`;
+    if (read?.kind === "flat") return `about ${weeksText(read.weeks)}`;
+    if (read?.kind === "slip") return `down ${percent(read.change)}% since ${dayMonth(read.since)}`;
+    if (read?.kind === "holding") return read.dropped ? `down ${percent(read.change)}% since ${dayMonth(read.since)}` : `no change since ${dayMonth(read.since)}`;
+    if (read?.kind === "back") return `${Math.round(read.change)}% of before`;
+    return "";
+  }
+  function liftsOf({ numbers, tries }) {
+    const quiet = new Map(tries.filter((item) => item.state === "quiet").map((item) => [item.exerciseId, item.quietUntil]));
+    const reads = readAll(numbers, NUMBERS, new Set(quiet.keys())).lifts;
+    const { breakDays } = NUMBERS.card.strength.fit;
+    return numbers.lifts.map(({ exerciseId: id, points }) => {
+      const read = reads[id];
+      const kind = read?.kind ?? "few";
+      const tried = tries.find((item) => item.exerciseId === id && item.state !== "quiet");
+      const until = kind === "quiet" && quiet.get(id);
+      return {
+        id,
+        kind: kind === "few" && diffDays(numbers.to, points.at(-1).date) > breakDays ? "away" : kind,
+        says: until ? `Left alone until ${dayMonth(until)}` : readText(read) || rowText(read) || null,
+        since: read?.weeks ? read.since : null,
+        workouts: read?.weeks ? read.workouts : null,
+        trying: !tried ? null : tried.state === "over" ? `${overTitle(tried)}. ${overLine(changeSince(numbers, id, tried.from))}` : `${sentence(tryingText(tried))}. ${tryingDetail(tried)}`,
+        couldTry: flagged(read) ? BY_HAND[read.kind].filter((way) => way.kind !== tried?.kind).map((way) => ({ kind: way.kind, text: `${way.title}: ${way.text.toLowerCase()}` })) : []
+      };
+    });
+  }
+  function setsOf({ numbers, plans, events, priorities: priorities2 }) {
+    const aim = volumeAim(aimExperience(plans));
+    const weeks = behindWeeks(numbers, awaySpans(events, numbers.to));
+    const behind2 = behindOf(numbers.weeks, weeks, aim, growingFirst(plans, priorities2));
+    return {
+      weeks: weeks.length,
+      aim: { low: aim.low, high: aim.high },
+      muscles: behind2?.rows.map((row) => ({ name: row.name, sets: Number(setsText(row.sets)), leftBehind: row.behind, growingFirst: row.growing })) ?? [],
+      says: behind2 && pickLine(behind2) || null
+    };
+  }
+  const strength = (facts) => ({ lifts: liftsOf(facts), sets: setsOf(facts) });
   exports.nextWorkouts = nextWorkouts;
+  exports.strength = strength;
   Object.defineProperty(exports, Symbol.toStringTag, { value: "Module" });
   return exports;
 })({});

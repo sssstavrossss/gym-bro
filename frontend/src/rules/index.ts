@@ -1,0 +1,3 @@
+// The rules the server runs (`npm run rules` bundles this file). Each takes its facts and gives its answer as plain JSON.
+export { nextWorkouts } from "./nextWorkout";
+export { strength } from "./strength";
