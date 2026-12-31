@@ -175,6 +175,46 @@ public sealed partial class ConnectedAiTests
         Assert.DoesNotContain(standIn, string.Join(" ", Exercises(await PlanNow(ai))));
     }
 
+    /// <summary>Whichever tool looks at the plan first that day, it's the plan Train would show.</summary>
+    [Theory]
+    [InlineData("get_plan")]
+    [InlineData("get_swaps")]
+    [InlineData("draft_plan")]
+    public async Task A_stuck_lift_is_back_in_the_plan_the_day_its_stand_ins_weeks_are_over(string tool)
+    {
+        var user = TestData.NewUser("ai-lift-back");
+        using var person = await SignInAs(user);
+        await MakePlan(person);
+        await Save(Weeks(user, 20, ago => [(Bench, Stuck(ago))]));
+        await using var ai = await Drafting(person);
+        var tried = await person.PutAsJsonAsync($"/api/plan/tries/{Bench}", new { answer = "swap" });
+        Assert.True(tried.IsSuccessStatusCode, await tried.Content.ReadAsStringAsync());
+        var standIn = Date((await Ask(ai, "get_strength", ("exercise", "bench press"))), "swappedFor")!;
+        await Db(async db =>
+        {
+            var until = (await db.LiftTries.SingleAsync(row => row.UserId == user)).Until;
+            factory.Clock.UtcNow = Now.AddDays(until.DayNumber - Dec(29).DayNumber);
+        });
+
+        if (tool == "get_plan")
+        {
+            var plan = string.Join(" ", Exercises(await PlanNow(ai)));
+            Assert.DoesNotContain(standIn, plan);
+            Assert.Contains("Barbell Bench Press", plan);
+        }
+        else if (tool == "get_swaps")
+        {
+            Assert.NotEmpty(Strings(await Ask(ai, "get_swaps", ("exercise", "Barbell Bench Press - Medium Grip")), "in"));
+        }
+        else
+        {
+            // Opening Train puts the lift back too. That isn't a change that makes the draft out of date.
+            var id = await Draft(ai, ShorterWithMoreBack);
+            Assert.True((await person.GetAsync("/api/plan")).IsSuccessStatusCode);
+            Assert.Equal("saved", Date(await Ask(ai, "save_plan", id), "state"));
+        }
+    }
+
     [Fact]
     public async Task What_was_in_for_good_can_come_back_whatever_was_tried_with_it_later()
     {
