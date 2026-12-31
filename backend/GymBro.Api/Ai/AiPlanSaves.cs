@@ -117,6 +117,20 @@ public static class AiPlanSaves
         return person.Sign(now);
     }
 
+    /// <summary>The plan of one of the connection's own drafts, for a question about it.</summary>
+    internal static async Task<AiPlanDrafts.Made> DraftedAsync(AppDbContext db, AiPerson person, AiCaller caller, string draft, CancellationToken cancellationToken)
+    {
+        var row = Guid.TryParse(draft, out var id) ? await Of(db, caller).AsNoTracking().FirstOrDefaultAsync(item => item.Id == id, cancellationToken) : null;
+        if (row?.PlanId is not null)
+        {
+            throw new McpException("That draft was saved. Call this without `draft` to look in the plan they have now.");
+        }
+
+        return row is not null && await AgainAsync(db, person, row, cancellationToken) is { } made
+            ? made
+            : throw new McpException("That draft can't be used any more. Call draft_plan again with everything said so far, and use the new `draft`.");
+    }
+
     /// <summary>A connection's own drafts. One AI can't see or save what another drafted.</summary>
     private static IQueryable<AiPlanDraft> Of(AppDbContext db, AiCaller caller) =>
         db.AiPlanDrafts.Where(row => row.UserId == caller.UserId && row.ConnectionId == caller.ConnectionId);

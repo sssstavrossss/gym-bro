@@ -18,7 +18,8 @@ public sealed record AiDraftAsk(
     string? Goal = null,
     string? Experience = null,
     IReadOnlyList<string>? Equipment = null,
-    IReadOnlyList<string>? GrowFirst = null);
+    IReadOnlyList<string>? GrowFirst = null,
+    IReadOnlyList<AiSwapAsk>? Swaps = null);
 
 /// <summary>A draft as the AI and its card read it. The card saves it by <paramref name="Draft"/>.</summary>
 public sealed record AiDraftAnswer(
@@ -30,6 +31,7 @@ public sealed record AiDraftAnswer(
     int WeeksInBlock,
     IReadOnlyList<string> Said,
     IReadOnlyList<string> FromGymBro,
+    IReadOnlyList<AiSwapped>? Swapped,
     IReadOnlyList<string> GrowFirst,
     IReadOnlyList<AiDraftWorkout> Workouts,
     IReadOnlyList<AiDraftMuscle> SetsAWeek,
@@ -120,11 +122,14 @@ public static class AiPlanDrafts
     }
 
     /// <summary>
-    /// The plan that what was said makes with what Gym Bro has now. <paramref name="Active"/> is every plan running now.
+    /// The plan that what was said makes with what Gym Bro has now. <paramref name="Picked"/> is Gym Bro's own, before
+    /// the swaps, and <paramref name="Active"/> is every plan running now.
     /// </summary>
     internal sealed record Made(
-        Heard Said, AiKnown Known, PlanAnswers Answers, string Kind, IReadOnlyList<PlanWorkout> Workouts, IReadOnlyList<TrainingPlan> Active)
+        Heard Said, AiKnown Known, PlanAnswers Answers, string Kind, IReadOnlyList<PlanWorkout> Picked, AiSwaps.Swapping Swaps, IReadOnlyList<TrainingPlan> Active)
     {
+        public IReadOnlyList<PlanWorkout> Workouts => Swaps.Workouts;
+
         /// <summary>The plan it takes over from.</summary>
         public TrainingPlan? Before => Active.FirstOrDefault(row => row.Kind == Kind);
 
@@ -149,7 +154,8 @@ public static class AiPlanDrafts
         var known = await KnownAsync(db, userId, active, cancellationToken);
         var said = Said(ask);
         var answers = Answers(said, known);
-        return new Made(said, known, answers, PlanKinds.Of(answers.Split), PlanGenerator.Generate(answers, ExerciseCatalog.Current), active);
+        var picked = PlanGenerator.Generate(answers, ExerciseCatalog.Current);
+        return new Made(said, known, answers, PlanKinds.Of(answers.Split), picked, AiSwaps.Apply(picked, ask.Swaps ?? [], answers), active);
     }
 
     public static async Task<AiDraftAnswer> MakeAsync(
@@ -157,7 +163,7 @@ public static class AiPlanDrafts
     {
         var withNotes = caller.MaySee(AiRights.Notes);
         var made = await WorkOutAsync(db, person.UserId, ask, cancellationToken);
-        var (said, known, answers, kind, workouts, _) = made;
+        var (said, answers, kind, workouts) = (made.Said, made.Answers, made.Kind, made.Workouts);
         var start = await StartAsync(db, person, kind, answers.Weekdays, workouts, cancellationToken);
         var firstOn = FirstOn(start, workouts);
         return person.Sign(new AiDraftAnswer(
@@ -169,15 +175,17 @@ public static class AiPlanDrafts
             PlanRules.BlockWeeks,
             SaidWords(said, answers),
             KnownWords(said, answers, withNotes),
+            AiSwaps.Made(made.Swaps) is { Count: > 0 } swapped ? swapped : null,
             GrowWords(Growing(answers)),
             [.. workouts.Select((workout, index) =>
             {
-                var exercises = AiPlans.ExercisesOf(workout.Exercises, week: 1, stepWeeks: [], lighter: false);
+                IReadOnlyList<AiPlanExercise> exercises = [.. AiPlans.ExercisesOf(workout.Exercises, week: 1, stepWeeks: [], lighter: false)
+                    .Zip(workout.Exercises, (exercise, item) => exercise with { InsteadOf = made.Swaps.InsteadOfIn(workout.Id, item.ExerciseId) })];
                 return new AiDraftWorkout(workout.Name, firstOn[index], workout.Minutes, exercises.Sum(exercise => exercise.Sets), exercises);
             })],
             Muscles(workouts, answers, made.Before),
             OnceMade(made, start, person.Today, withNotes),
-            WorthKnowing(workouts, answers, said, withNotes) is { Count: > 0 } lines ? lines : null,
+            WorthKnowing(made, withNotes) is { Count: > 0 } lines ? lines : null,
             caller.ShowsCards ? SaveOnCard : SaveWhenAsked,
             Advice,
             openAt)
@@ -199,8 +207,8 @@ public static class AiPlanDrafts
 
     private static Heard Said(AiDraftAsk ask) => new(
         [.. ask.Days.Select(Day)],
-        Find(Areas, "goEasyOn", ask.GoEasyOn),
-        Find(Areas, "fineAgain", ask.FineAgain ?? []),
+        Easy("goEasyOn", ask.GoEasyOn),
+        Easy("fineAgain", ask.FineAgain ?? []),
         ask.Minutes,
         ask.Goal is null ? null : Find(Goals, "goal", ask.Goal),
         ask.Experience is null ? null : Find(Levels, "experience", ask.Experience),
@@ -215,6 +223,9 @@ public static class AiPlanDrafts
         var day = Array.FindIndex(AiPlans.DayNames, name => starts.Any(start => name.StartsWith(start, StringComparison.OrdinalIgnoreCase)));
         return day >= 0 ? day : throw NotOne("days", said, AiPlans.DayNames);
     }
+
+    /// <summary>What to go easy on, as it was said, in the setup's own ids.</summary>
+    internal static IReadOnlyList<string> Easy(string name, IEnumerable<string> said) => Find(Areas, name, said);
 
     private static IReadOnlyList<string> Find(IReadOnlyList<Choice> choices, string name, IEnumerable<string> said) => [.. said.Select(word => Find(choices, name, word)).Distinct()];
 
@@ -471,10 +482,17 @@ public static class AiPlanDrafts
         return changes;
     }
 
-    private static List<string> WorthKnowing(IReadOnlyList<PlanWorkout> workouts, PlanAnswers answers, Heard said, bool withNotes)
+    private static List<string> WorthKnowing(Made made, bool withNotes)
     {
-        var lines = new List<string>();
-        if (Unmet(workouts, answers) is { Count: > 0 } unmet)
+        var (said, answers) = (made.Said, made.Answers);
+        List<string> lines = [.. made.Swaps.Says, .. AiSwaps.Notes(made.Swaps, answers, withNotes ? answers.GoEasy : said.GoEasyOn)];
+        var unmet = Unmet(made.Picked, answers);
+        if (Unmet(made.Workouts, answers).Except(unmet).ToList() is { Count: > 0 } lost)
+        {
+            lines.Add($"With what's swapped, nothing in it trains {And([.. lost.Select(Words)])} as a main muscle.");
+        }
+
+        if (unmet.Count > 0)
         {
             // Without the notes right, a muscle that only an area Gym Bro has leaves out would give the area away.
             var hidden = withNotes ? [] : answers.GoEasy.Except(said.GoEasyOn).ToList();
@@ -517,7 +535,7 @@ public static class AiPlanDrafts
 
     private static string EasyLine(IEnumerable<string> joints) => $"easy on {And(EasyWords(joints))}";
 
-    private static string And(IReadOnlyList<string> items) => items.Count < 2 ? string.Concat(items) : $"{string.Join(", ", items.SkipLast(1))} and {items[^1]}";
+    internal static string And(IReadOnlyList<string> items) => items.Count < 2 ? string.Concat(items) : $"{string.Join(", ", items.SkipLast(1))} and {items[^1]}";
 
     /// <summary>"lower-back" as "lower back".</summary>
     private static string Words(string id) => id.Replace('-', ' ');

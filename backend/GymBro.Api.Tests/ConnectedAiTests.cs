@@ -22,7 +22,7 @@ public sealed partial class ConnectedAiTests(ApiFactory factory)
     // Tuesday 29 December 2026; its week starts on Monday the 28th.
     private static readonly DateTimeOffset Now = new(2026, 12, 29, 12, 0, 0, TimeSpan.Zero);
 
-    private static readonly string[] ToolNames = ["check_plan", "draft_plan", "get_food", "get_log_overview", "get_next_workout", "get_plan", "get_strength", "get_week", "get_weight", "get_workouts", "how_it_works", "save_plan", "show_week", "undo_plan"];
+    private static readonly string[] ToolNames = ["check_plan", "draft_plan", "get_food", "get_log_overview", "get_next_workout", "get_plan", "get_strength", "get_swaps", "get_week", "get_weight", "get_workouts", "how_it_works", "save_plan", "show_week", "undo_plan"];
 
     [Fact]
     public async Task A_key_opens_the_tools_and_nothing_else()
@@ -176,7 +176,7 @@ public sealed partial class ConnectedAiTests(ApiFactory factory)
 
         foreach (var tool in ToolNames.Except(SavingTools))
         {
-            var text = await Text(ai, tool, tool == "draft_plan" ? [.. EverythingAsked] : []);
+            var text = await Text(ai, tool, tool == "draft_plan" ? EverythingAsked : Needed(tool));
             Assert.DoesNotContain("3333", text);
             Assert.DoesNotContain("111", text);
             Assert.DoesNotContain("222", text);
@@ -1017,9 +1017,11 @@ public sealed partial class ConnectedAiTests(ApiFactory factory)
         await using var ai = await Open((await Connect(person)).Key);
         foreach (var tool in ToolNames.Except([.. SavingTools, "draft_plan", "how_it_works"]))
         {
-            Assert.Equal("2026-12-29", Date(await Ask(ai, tool), "today"));
+            Assert.Equal("2026-12-29", Date(await Ask(ai, tool, Needed(tool)), "today"));
         }
     }
+
+    private static (string Name, object? Value)[] Needed(string tool) => tool == "get_swaps" ? [("exercise", "Barbell Squat")] : [];
 
     [Theory]
     [InlineData("get_food", "from", "yesterday", "`from` must be a date like 2026-10-24.")]
