@@ -31,6 +31,7 @@ public static class AiServer
         - For how the app works something out, call how_it_works. It gives hints, not formulas, so never make up a formula or its numbers.
         - get_log_overview says how far back the log goes and where it has gaps. Look there before you judge months.
         - For a new plan, let draft_plan make it and don't write one yourself. Ask what it says to ask first. A draft isn't saved until the person says so, and `toUseIt` says how.
+        - When an exercise doesn't suit them, get_swaps has what fits instead. Let them pick before you change a draft.
         """;
 
     /// <summary>How every answer is written.</summary>

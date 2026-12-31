@@ -148,6 +148,21 @@ public static class CoreExercises
         new("hyperextensions-with-no-hyperextension-bench", Slot.LowerBack, [Kit.Bodyweight], [Joints.LowerBack], Hard: true),
     ];
 
+    /// <summary>
+    /// What an exercise outside this list probably loads: what at least half of the ones here do that train the same
+    /// main muscle in the same way (compound or not, push or pull).
+    /// </summary>
+    public static IReadOnlyList<string> LikelyLoads(Exercise exercise, ExerciseLibrary library)
+    {
+        var alike = All.DistinctBy(item => item.Id)
+            .Where(item => library.Find(item.Id) is { } core
+                && core.PrimaryMuscles.FirstOrDefault() == exercise.PrimaryMuscles.FirstOrDefault()
+                && core.Mechanic == exercise.Mechanic
+                && core.Force == exercise.Force)
+            .ToList();
+        return [.. alike.SelectMany(item => item.Loads).GroupBy(area => area, StringComparer.Ordinal).Where(area => area.Count() * 2 >= alike.Count).Select(area => area.Key)];
+    }
+
     /// <summary>The ones that fit: the kit is there, nothing loads a go-easy area, and the level and goal allow it.</summary>
     public static IReadOnlyList<CoreExercise> Fitting(Slot slot, IReadOnlySet<string> kit, IReadOnlyCollection<string> goEasy, string experience, string goal) =>
         All.Where(item => item.Slot == slot

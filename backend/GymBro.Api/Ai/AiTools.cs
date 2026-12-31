@@ -94,7 +94,7 @@ public sealed class AiTools(AppDbContext db, AiCaller caller, TimeProvider clock
     [McpServerTool(Name = "draft_plan", Title = "Draft a plan", ReadOnly = true, Idempotent = true, OpenWorld = false)]
     [McpMeta("ui", JsonValue = $$"""{"resourceUri":"{{AiCards.Plan}}"}""")]
     [Sees(AiRights.Training, AndDoes = AiRights.Plans)]
-    [Description("Drafts a Gym or Hybrid plan with the app's own rules, for when the person wants a new plan or a different one. Drafting saves nothing. The person sees the draft on a card with every workout on it: say what stands out and don't repeat it all. Where a chat can't show cards, tell them the workouts and what changes yourself. Before the first draft, call get_plan to see what the app already knows, then ask which days suit them and whether anything hurts right now, and say that someone with a heart condition should check with a doctor first. Don't fill those in yourself. Every call starts from nothing: to change a draft, call again with everything said so far and the change. The app picks the exercises, the sets and the split, so don't write a plan of your own and don't change the draft's numbers. `setsAWeek` compares with the plan it takes over from. It can't swap a single exercise, or make a Cardio or Mobility plan: the person does that in Gym Bro, in Train.")]
+    [Description("Drafts a Gym or Hybrid plan with the app's own rules, for when the person wants a new plan or a different one. Drafting saves nothing. The person sees the draft on a card with every workout on it: say what stands out and don't repeat it all. Where a chat can't show cards, tell them the workouts and what changes yourself. Before the first draft, call get_plan to see what the app already knows, then ask which days suit them and whether anything hurts right now, and say that someone with a heart condition should check with a doctor first. Don't fill those in yourself. Every call starts from nothing: to change a draft, call again with everything said so far and the change. The app picks the exercises, the sets and the split, so don't write a plan of your own and don't change the draft's numbers. Swap an exercise only when they ask for it, and call get_swaps first when they don't say for what. `worthKnowing` has what couldn't be swapped: say so. `setsAWeek` compares with the plan it takes over from. It can't make a Cardio or Mobility plan: the person does that in Gym Bro, in Train.")]
     public async Task<CallToolResult> DraftPlan(
         [Description("The days they train, like Monday. Ask them.")] string[] days,
         [Description("What hurts or needs care, from: shoulders, elbows, wrists, lower back, hips, knees, ankles. Ask them, and pass an empty list when nothing does. It adds to what the app has.")] string[] goEasyOn,
@@ -104,14 +104,25 @@ public sealed class AiTools(AppDbContext db, AiCaller caller, TimeProvider clock
         [Description("How much they have lifted before: new, some or experienced. What the app has when left out.")] string? experience = null,
         [Description("What they train with, from: full gym, home gym, dumbbells, kettlebells, body weight. What the app has when left out.")] string[]? equipment = null,
         [Description("What to bring up first, from the muscles: chest, back, traps, shoulders, biceps, triceps, forearms, abs, quads, hamstrings, glutes, calves, lower back; or from the bigger parts: arms, legs, core, upper body, lower body, front of body, back of body. An empty list treats every muscle alike. What the app has when left out.")] string[]? growFirst = null,
+        [Description("Exercises to swap for others the person asked for. The new one keeps the sets, the reps and the rest. Pass every swap agreed so far, in the order they were asked for.")] AiSwapAsk[]? swaps = null,
         CancellationToken cancellationToken = default) =>
         AiCards.Show(await AiPlanDrafts.MakeAsync(
             db,
             await PersonAsync(cancellationToken),
-            new AiDraftAsk(days, goEasyOn, fineAgain, minutes, goal, experience, equipment, growFirst),
+            new AiDraftAsk(days, goEasyOn, fineAgain, minutes, goal, experience, equipment, growFirst, swaps),
             caller,
             signIn.Value.TrainPage,
             cancellationToken));
+
+    [McpServerTool(Name = "get_swaps", Title = "What fits instead", ReadOnly = true, Idempotent = true, OpenWorld = false)]
+    [Sees(AiRights.Training)]
+    [Description("What an exercise can be swapped for, as Swap in the app offers it: the same movement first, then the same main muscle, on the plan's equipment and clear of what to go easy on. It changes nothing. Use it when an exercise is too hard, hurts or bores them and they don't say what they want instead. `alreadyIn` names the workouts that have it already. Offer the few that suit what they said and let them pick. When something hurts, say to have it looked at if it hurts outside training too. A swap for today only is done during the workout, in Gym Bro.")]
+    public async Task<AiSwapsAnswer> GetSwaps(
+        [Description("The exercise to swap, by its name or a few words of it.")] string exercise,
+        [Description("What hurts or needs care right now, from: shoulders, elbows, wrists, lower back, hips, knees, ankles. It adds to what the plan has.")] string[]? goEasyOn = null,
+        [Description("A draft's id from draft_plan, for a swap in that draft. Leave it out for the plan running now.")] string? draft = null,
+        CancellationToken cancellationToken = default) =>
+        await AiSwaps.ReadAsync(db, await PersonAsync(cancellationToken), caller, exercise, goEasyOn ?? [], draft, cancellationToken);
 
     [McpServerTool(Name = "save_plan", Title = "Save a plan", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false)]
     [McpMeta("ui", JsonValue = """{"visibility":["model","app"]}""")]
