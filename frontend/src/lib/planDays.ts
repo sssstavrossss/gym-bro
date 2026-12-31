@@ -73,6 +73,9 @@ export function planSkip(current: Pick<Plan, "id" | "split" | "kind" | "workouts
   };
 }
 
+/** How many weeks ahead a workout's next day is looked for: past the weeks a race keeps heavy legs away. */
+export const WEEKS_AHEAD = 6;
+
 /** A plan not started yet, as its setup has it. */
 export interface NewPlan { kind: PlanKindId; weekdays: readonly number[]; workouts: readonly (PlanWorkout & { load: Load })[] }
 
@@ -134,7 +137,7 @@ export interface PlanDay {
   plan: Plan;
   /** Its next workout, as it would be done today. */
   next: UpNext;
-  /** Its next days, as many as it trains a week. The ones a race leaves out or takes are between them, marked `out`. */
+  /** Its next days, as many as it trains a week unless more were asked for. The ones a race leaves out or takes are between them, marked `out`. */
   days: PlannedDay[];
   /** One of its workouts was done or skipped today: the next one comes from tomorrow. */
   doneToday: boolean;
@@ -143,9 +146,9 @@ export interface PlanDay {
 /**
  * Every running plan's day, for the ones with a workout to come: its next workout made lighter or shorter by life
  * events (docs/training.md → Life events) and this week's lighter legs (docs/training.md → Plans side by side), and
- * its next days.
+ * its next days, `weeks` of them.
  */
-export function planDays(facts: PlanFacts): PlanDay[] {
+export function planDays(facts: PlanFacts, weeks = 1): PlanDay[] {
   const { today } = facts;
   // After resting, the first workout back is lighter, whatever the last one was.
   const lastDone = facts.done.filter((row) => row.status === "done").map((row) => row.date).sort().at(-1) ?? null;
@@ -155,7 +158,7 @@ export function planDays(facts: PlanFacts): PlanDay[] {
     if (!planned) return [];
     const next = legsNext(lifeNext(planned, plan, life), plan, facts.week, today);
     const doneToday = planRows(plan, facts).some((row) => row.date === today);
-    const days = projectDays(plan, next, today, doneToday, plan.weekdays.length, planSkip(plan, facts), weekOf(plan, facts), true);
+    const days = projectDays(plan, next, today, doneToday, plan.weekdays.length * weeks, planSkip(plan, facts), weekOf(plan, facts), true);
     return [{ plan, next, days, doneToday }];
   });
 }
