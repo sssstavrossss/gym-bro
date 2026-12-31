@@ -76,6 +76,15 @@ public static class AiPlanSwaps
 
         public bool SameRest => Was is not null && Was.Shown.RestSeconds == Is.Shown.RestSeconds;
 
+        /// <summary>What its target is in, or null for one that goes as far as it goes.</summary>
+        public string? TargetWord => Is.Shown switch
+        {
+            { Reps: not null } => "reps",
+            { Metres: not null } => "distance",
+            { Seconds: not null } or { Minutes: not null } => "time",
+            _ => null,
+        };
+
         private static (string?, int?, int?, int?) TargetOf(AiPlanExercise exercise) => (exercise.Reps, exercise.Seconds, exercise.Metres, exercise.Minutes);
     }
 
@@ -280,27 +289,24 @@ public static class AiPlanSwaps
 
         var workouts = made.Workouts.Select(item => item.Workout).ToList();
         var ids = workouts.Select(item => (Guid?)item.Id).ToList();
-        var done = await db.WorkoutSessions
-            .Where(item => item.UserId == row.UserId && ids.Contains(item.PlanWorkoutId) && item.Status != WorkoutStatuses.Skipped && item.CreatedAt >= row.SavedAt)
-            .OrderBy(item => item.CreatedAt)
-            .Select(item => item.PlanWorkoutId)
-            .FirstOrDefaultAsync(cancellationToken);
-        if (done is not null)
+        // No name in this line: it can be long, and a card only keeps room for the one it has when it can be undone.
+        if (await db.WorkoutSessions.AnyAsync(
+            item => item.UserId == row.UserId && ids.Contains(item.PlanWorkoutId) && item.Status != WorkoutStatuses.Skipped && item.CreatedAt >= row.SavedAt,
+            cancellationToken))
         {
-            return (new AiDraftNow(AiDraftStates.Saved, [$"It's in your plan. You've done {workouts.First(item => item.Id == done).Name} since, so Undo is gone."]), null);
+            return (new AiDraftNow(AiDraftStates.Saved, [$"It's in your plan. You've done {(ids.Count == 1 ? "that workout" : "one of these workouts")} since, so Undo is gone."]), null);
         }
 
         // It stood in for a stuck lift, and those weeks ended while it was out: back in the plan, nothing would take it out again.
         var swappedOut = made.Swaps.InsteadOf.Values.ToList();
         if (await db.LiftTries.AnyAsync(
             item => item.UserId == row.UserId && item.PlanId == row.PlanId && item.SwapTo != null && swappedOut.Contains(item.SwapTo)
-                && (item.State == TryStates.Back || item.State == TryStates.Replaced) && item.UpdatedAt >= row.SavedAt,
+                && (item.State == TryStates.Back || item.State == TryStates.Replaced) && item.CreatedAt < row.SavedAt && item.UpdatedAt >= row.SavedAt,
             cancellationToken))
         {
             return (new AiDraftNow(AiDraftStates.Saved, ["It's in your plan. What it replaced was only in for a few weeks, so Undo is gone."]), null);
         }
 
-        // Named only when it's one: a card keeps room for this line, and names can be long.
         return (
             new AiDraftNow(
                 AiDraftStates.Saved,
@@ -344,27 +350,33 @@ public static class AiPlanSwaps
     private static string OnceSaved(Made made)
     {
         var swaps = made.Workouts.SelectMany(item => item.Swapped).ToList();
-        var own = swaps.Where(swap => !swap.SameTarget).ToList();
-        IReadOnlyList<string> ownRest = [.. own.Where(swap => !swap.SameRest).Select(swap => swap.Is.Shown.Name).Distinct()];
-        IReadOnlyList<string> ownTarget = [.. own.Select(swap => swap.Is.Shown.Name).Distinct().Except(ownRest)];
-        IReadOnlyList<string> same = Which(swaps.All(swap => swap.SameSets), own.Count == 0 ? TargetWord(swaps) : null, swaps.All(swap => swap.SameRest));
-        IReadOnlyList<string> again = Which(swaps.Any(swap => !swap.SameSets), null, swaps.Any(swap => swap.SameTarget && !swap.SameRest));
+        var own = swaps.Where(swap => !swap.SameTarget).ToLookup(swap => swap.Is.Shown.Name);
+        var same = Which(
+            swaps.All(swap => swap.SameSets),
+            own.Count == 0 ? swaps.Select(swap => swap.TargetWord).OfType<string>().Distinct() : [],
+            swaps.All(swap => swap.SameRest));
+        var again = Which(swaps.Any(swap => !swap.SameSets), [], swaps.Any(swap => swap.SameTarget && !swap.SameRest));
         List<string> lines = [];
         if (same.Count > 0)
         {
             lines.Add($"Same {AiPlanDrafts.And(same)}.");
         }
 
-        if (ownRest.Count > 0)
-        {
-            lines.Add($"{AiPlanDrafts.And(ownRest)} {(ownRest.Count == 1 ? "takes a target and rest of its" : "take a target and rest of their")} own.");
-        }
-
-        if (ownTarget.Count > 0)
-        {
-            lines.Add($"{AiPlanDrafts.And(ownTarget)} {(ownTarget.Count == 1 ? "takes a target of its" : "take a target of their")} own.");
-        }
-
+        lines.AddRange(
+            from exercise in own
+            group exercise.Key by (HasTarget: exercise.Any(swap => swap.TargetWord is not null), OwnRest: exercise.Any(swap => !swap.SameRest)) into kind
+            orderby kind.Key descending
+            select $"{AiPlanDrafts.And([.. kind])} {(kind.Key, kind.Count()) switch
+            {
+                ((true, true), 1) => "takes a target and rest of its own",
+                ((true, true), _) => "take a target and rest of their own",
+                ((true, false), 1) => "takes a target of its own",
+                ((true, false), _) => "take a target of their own",
+                ((false, true), 1) => "has no target, and takes a rest of its own",
+                ((false, true), _) => "have no target, and take a rest of their own",
+                ((false, false), 1) => "has no target",
+                _ => "have no target",
+            }}.");
         if (again.Count > 0)
         {
             lines.Add($"The {AiPlanDrafts.And(again)} {(again is ["rest"] ? "is" : "are")} worked out again for what should grow first.");
@@ -372,14 +384,9 @@ public static class AiPlanSwaps
 
         return string.Join(" ", [.. lines, "What you've logged stays."]);
 
-        static IReadOnlyList<string> Which(bool sets, string? target, bool rest) =>
-            [.. new[] { sets ? "sets" : null, target, rest ? "rest" : null }.OfType<string>()];
+        static IReadOnlyList<string> Which(bool sets, IEnumerable<string> targets, bool rest) =>
+            [.. sets ? ["sets"] : Array.Empty<string>(), .. targets, .. rest ? ["rest"] : Array.Empty<string>()];
     }
-
-    private static string TargetWord(IReadOnlyList<Swapped> swaps) =>
-        swaps.All(swap => swap.Is.Shown.Seconds is not null) ? "time"
-        : swaps.All(swap => swap.Is.Shown.Metres is not null) ? "distance"
-        : "reps";
 
     private static IReadOnlyList<string> WorthKnowing(Made made, AiSwaps.InPlan plan, IReadOnlyList<AiSwaps.InPlan> plans, IReadOnlyCollection<string> easyOn)
     {
