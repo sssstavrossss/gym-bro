@@ -1,0 +1,108 @@
+// The chat around a card: MCP Apps (2026-01-26), which is JSON-RPC over postMessage, and only what a card needs of it.
+import { shallowReactive } from "vue";
+
+type Id = number | string;
+interface Message { jsonrpc?: string; id?: Id; method?: string; params?: unknown; result?: unknown; error?: unknown }
+interface HostContext { theme?: "light" | "dark" }
+interface Hello { hostCapabilities?: { openLinks?: object; serverTools?: object }; hostContext?: HostContext }
+interface ToolResult { structuredContent?: unknown; isError?: boolean }
+
+export type CardState<T> = { is: "loading" } | { is: "ready"; answer: T } | { is: "failed" };
+
+interface State<T> { now: CardState<T>; canOpen: boolean; canRetry: boolean }
+
+export interface Card<T> {
+  state: Readonly<State<T>>;
+  open(url: string): void;
+  retry(): void;
+}
+
+/**
+ * Meets the chat, and shows the answer of the `tool` this card was made for once the chat hands it over. `read` turns
+ * that answer into what the card draws, and throws or gives null when it can't.
+ */
+export function useCard<T>(tool: string, read: (answer: unknown) => T | null): Card<T> {
+  const state = shallowReactive<State<T>>({ now: { is: "loading" }, canOpen: false, canRetry: false });
+  const waiting = new Map<Id, { done: (result: unknown) => void; failed: () => void }>();
+  let asked: unknown = {};
+  let last = 0;
+
+  const send = (message: Message) => window.parent.postMessage({ jsonrpc: "2.0", ...message }, "*");
+  const request = (method: string, params: unknown) => new Promise<unknown>((done, failed) => {
+    const id = ++last;
+    waiting.set(id, { done, failed: () => failed(new Error(method)) });
+    send({ id, method, params });
+  });
+
+  const show = (result: ToolResult | undefined) => {
+    try {
+      const answer = result && !result.isError ? read(result.structuredContent) : null;
+      state.now = answer === null ? { is: "failed" } : { is: "ready", answer };
+    } catch {
+      state.now = { is: "failed" };
+    }
+  };
+  const failed = () => { state.now = { is: "failed" }; };
+
+  // The page is clear around the card's corners only while its colour scheme is the chat's.
+  const dress = (context: HostContext | undefined) => {
+    if (context?.theme) document.documentElement.style.colorScheme = context.theme;
+  };
+
+  const hear: Record<string, (params: never) => void> = {
+    "ui/notifications/tool-input": (params: { arguments?: unknown }) => { asked = params.arguments ?? {}; },
+    "ui/notifications/tool-result": (params: ToolResult) => show(params),
+    "ui/notifications/tool-cancelled": failed,
+    "ui/notifications/host-context-changed": (params: HostContext) => dress(params),
+  };
+
+  window.addEventListener("message", (event: MessageEvent<Message>) => {
+    if (event.source !== window.parent || event.data?.jsonrpc !== "2.0") return;
+    const { id, method, params, result, error } = event.data;
+    if (method === undefined) {
+      const call = waiting.get(id!);
+      waiting.delete(id!);
+      if (error === undefined) call?.done(result);
+      else call?.failed();
+    } else if (id === undefined) {
+      hear[method]?.((params ?? {}) as never);
+    } else {
+      send(method === "ping" || method === "ui/resource-teardown" ? { id, result: {} } : { id, error: { code: -32601, message: `No ${method} here` } });
+    }
+  });
+
+  void request("ui/initialize", {
+    protocolVersion: "2026-01-26",
+    appInfo: { name: "Gym Bro", version: "1.0.0" },
+    appCapabilities: { availableDisplayModes: ["inline"] },
+  }).then((result) => {
+    const { hostCapabilities, hostContext } = result as Hello;
+    state.canOpen = !!hostCapabilities?.openLinks;
+    state.canRetry = !!hostCapabilities?.serverTools;
+    dress(hostContext);
+    send({ method: "ui/notifications/initialized" });
+    keepTold(({ width, height }) => send({ method: "ui/notifications/size-changed", params: { width, height } }));
+  }, failed);
+
+  return {
+    state,
+    // The chat asks before it leaves for a link, and says no by itself.
+    open: (url) => void request("ui/open-link", { url }).catch(() => undefined),
+    retry() {
+      state.now = { is: "loading" };
+      void request("tools/call", { name: tool, arguments: asked }).then((result) => show(result as ToolResult), failed);
+    },
+  };
+}
+
+/** Tells the size the card needs, now and whenever it changes. */
+function keepTold(tell: (size: { width: number; height: number }) => void) {
+  const page = document.documentElement;
+  let told = 0;
+  new ResizeObserver(() => {
+    const height = Math.ceil(page.getBoundingClientRect().height);
+    if (height === told) return;
+    told = height;
+    tell({ width: window.innerWidth, height });
+  }).observe(page);
+}
