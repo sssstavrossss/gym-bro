@@ -14,10 +14,19 @@ const look = computed(() => plan.value && standing(plan.value, { now: now.value,
 const unfolded = ref<number | "sets" | null>(null);
 const unfold = (part: number | "sets") => { unfolded.value = unfolded.value === part ? null : part; };
 
-/** The other plan cards in this chat: a new draft, or a saved one, can leave them behind. */
-const others = new BroadcastChannel("gym-bro-plan");
-others.onmessage = check;
+/** The other plan cards in this chat: a new draft, or a tap on another card, can leave them behind. */
+const others = otherCards();
+if (others) others.onmessage = check;
 watch(plan, check);
+
+/** None in a browser that keeps them apart, as Firefox can. Each card still asks how its draft stands when it's shown. */
+function otherCards() {
+  try {
+    return new BroadcastChannel("gym-bro-plan");
+  } catch {
+    return null;
+  }
+}
 
 function check() {
   if (state.canCall && !look.value?.past) void ask("check");
@@ -44,7 +53,8 @@ async function ask(what: Doing | "check") {
   if (what !== "check") note(tapNote(what, now.value));
   if (now.value.state === before) return;
   word.value = "";
-  if (!look.value?.past) others.postMessage(null);
+  // A card that only found itself behind has nothing to tell.
+  if (what !== "check" || !look.value?.past) others?.postMessage(null);
 }
 
 function tap({ is, off }: Act) {

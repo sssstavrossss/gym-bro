@@ -974,7 +974,7 @@ A chat that can show MCP Apps, like Claude on the web and phone, draws the answe
 
 - **What's on it.** The plan's name, days and block, what the person said apart from what Gym Bro had, each workout with its day, sets and minutes, and the sets a week. A workout opens to its exercises, and Sets a week to every muscle, next to the plan it takes over from. One is open at a time. Under them is what saving it would do.
 - **Save plan** saves it and the card says Saved, with Undo while that's possible and Open in Gym Bro, which leads to Train. Undo makes it a draft again. The AI can't see a tap, so the card tells it after each one.
-- **A card that's behind** steps back in grey and says why. The one before a newer draft is an Older draft and can't be saved. One whose plan or training changed in the app is Out of date, and its button asks in the chat for the same draft again. A card asks Gym Bro how its draft stands when it's shown, so an old chat opened again is right too, and when another plan card in the chat is made or saved.
+- **A card that's behind** steps back in grey and says why. The one before a newer draft is an Older draft and can't be saved. One whose plan or training changed in the app is Out of date, and its button asks in the chat for the same draft again. A card asks Gym Bro how its draft stands when it's shown, so an old chat opened again is right too, and when another plan card in the chat is made, saved or taken back.
 - **When a tap fails**, the card says whether anything changed, or that it can't know, and the button tries again. Saving twice is safe. No tap moves the card, whatever it answers.
 - **Where a chat passes no taps on**, the card shows the plan, where to save one in the app, and Open in Gym Bro.
 
