@@ -81,9 +81,9 @@ public sealed record NewPlanFacts(DateOnly Today, string Kind, IReadOnlyList<int
 /// The days Train would give a plan's workouts if it started today. <paramref name="Firsts"/>: the first day of each, in
 /// the order they come. <paramref name="Why"/>: the life events and races that make them other days than usual.
 /// </summary>
-public sealed record NewPlanStart(IReadOnlyList<NewPlanDay> Firsts, IReadOnlyList<string> Why);
+public sealed record NewPlanStart(IReadOnlyList<PlanWorkoutDay> Firsts, IReadOnlyList<string> Why);
 
-public sealed record NewPlanDay(DateOnly On, Guid WorkoutId);
+public sealed record PlanWorkoutDay(DateOnly On, Guid WorkoutId);
 
 /// <summary>
 /// What the app works out how each lift and muscle is doing from (frontend/src/rules/strength.ts).
@@ -166,6 +166,9 @@ public static class AppRules
 
     /// <summary>Every running plan's next workout, the soonest first.</summary>
     public static IReadOnlyList<NextWorkout> NextWorkouts(NextWorkoutFacts facts) => Run<IReadOnlyList<NextWorkout>>("nextWorkouts", facts, ForPlans);
+
+    /// <summary>The next day of each workout in the running plans, the soonest first. One with no day in sight isn't there.</summary>
+    public static IReadOnlyList<PlanWorkoutDay> NextDays(NextWorkoutFacts facts) => Run<IReadOnlyList<PlanWorkoutDay>>("nextDays", facts, ForPlans);
 
     /// <summary>When a plan that isn't saved yet would start.</summary>
     public static NewPlanStart NewPlanStart(NewPlanFacts facts) => Run<NewPlanStart>("newPlanStart", facts, ForPlans);

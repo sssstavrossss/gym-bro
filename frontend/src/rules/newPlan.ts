@@ -2,7 +2,7 @@
 // days Train would give its workouts if it started today. A connected AI's draft tells them. Facts in and answers out
 // are plain JSON.
 import { backOn, waitsOn, type LifeEntry } from "../lib/life";
-import { startingDays, type NewPlan } from "../lib/planDays";
+import { startingDays, WEEKS_AHEAD, type NewPlan } from "../lib/planDays";
 import { raceDate, raceNote, raceWaits, raceWindows } from "../lib/race";
 
 export interface NewPlanFacts extends NewPlan { today: string; events: readonly LifeEntry[] }
@@ -13,9 +13,6 @@ export interface NewPlanStart {
   /** Why they aren't the plan's usual first days, empty when they are. It's always life events or a race. */
   why: string[];
 }
-
-/** How far ahead a workout's first day is looked for: past the weeks a race keeps heavy legs away. */
-const WEEKS_AHEAD = 6;
 
 export function newPlanStart({ today, events, ...made }: NewPlanFacts): NewPlanStart {
   const daysWith = (known: readonly LifeEntry[]) =>

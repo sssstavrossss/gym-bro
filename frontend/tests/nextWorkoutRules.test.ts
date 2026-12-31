@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { PreviousSets } from "../src/api";
 import type { LifeEntry } from "../src/lib/life";
 import type { Plan, PlanExercise } from "../src/lib/plan";
-import { nextWorkouts, type NextWorkoutFacts } from "../src/rules/nextWorkout";
+import { nextDays, nextWorkouts, type NextWorkoutFacts } from "../src/rules/nextWorkout";
 
 // What the server tells a connected AI to train next (README → Connected AIs). Today is Tuesday 15 December 2026; the
 // plan trains Monday, Wednesday and Friday, its last workout was on Friday, and Lower A is heavy on the legs.
@@ -242,5 +242,27 @@ describe("what to try", () => {
     const first = next({ events: [off], previous: { bench: last({ kg: 100, reps: 8 }, { back }) }, items, done: since });
     expect(first.why.map((item) => item.text).join()).toContain("back after");
     expect(first.exercises[1]).toMatchObject({ sets: 3, plannedSets: 4, tryKg: 90, tryReps: [8, 8, 8], tryWhy: "Easing back in after 4 weeks without it; the usual weight is 100 kg" });
+  });
+});
+
+describe("the next day of each workout", () => {
+  const days = (over: Partial<NextWorkoutFacts> = {}) => nextDays({ today: TODAY, plans: [gym()], week: [], events: [], done, ...over }).map((day) => `${day.on.slice(5)} ${day.workoutId}`);
+
+  it("is the one Train has it on", () => {
+    expect(days()).toEqual(["12-16 Lower A", "12-18 Upper A", "12-21 Lower B"]);
+  });
+
+  it("is there for more workouts than the plan trains a week", () => {
+    expect(days({ plans: [gym({ weekdays: [2] })] })).toEqual(["12-16 Lower A", "12-23 Upper A", "12-30 Lower B"]);
+  });
+
+  it("follows this week's moves, and days away", () => {
+    expect(days({ week: [{ planId: "Gym", week: "2026-12-14", kind: "move", position: 3, from: "2026-12-16", to: "2026-12-17" }] })[0]).toBe("12-17 Lower A");
+    expect(days({ events: [event("away", "2026-12-14", "2026-12-20", { mode: "none" })] })[0]).toBe("12-21 Lower A");
+  });
+
+  it("puts the plans' workouts in one order", () => {
+    const other = gym({ id: "Other", weekdays: [3], workouts: [{ id: "Run", name: "Run", minutes: 30, exercises: [] }], loads: {}, lastPosition: null });
+    expect(days({ plans: [gym(), other] })).toEqual(["12-16 Lower A", "12-17 Run", "12-18 Upper A", "12-21 Lower B"]);
   });
 });

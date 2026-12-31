@@ -1159,6 +1159,7 @@ var Rules = (function(exports) {
       return said === "wait" ? true : said;
     };
   }
+  const WEEKS_AHEAD = 6;
   function startingDays(made, facts, count = new Set(made.weekdays).size) {
     const loads = Object.fromEntries(made.workouts.map(({ id, load }) => [id, { load, read: load }]));
     const skip = planSkip({ id: "", split: "custom", kind: made.kind, workouts: [...made.workouts], loads }, facts);
@@ -1192,7 +1193,7 @@ var Rules = (function(exports) {
     const across = acrossNext(next, current.across, current.minutes, acrossWith(current, facts.plans));
     return across ? raceShaped(across, current, on, facts) : null;
   }
-  function planDays(facts) {
+  function planDays(facts, weeks = 1) {
     const { today } = facts;
     const lastDone = facts.done.filter((row) => row.status === "done").map((row) => row.date).sort().at(-1) ?? null;
     const life2 = lifeToday(facts.events, today, lastDone);
@@ -1201,11 +1202,10 @@ var Rules = (function(exports) {
       if (!planned) return [];
       const next = legsNext(lifeNext(planned, plan, life2), plan, facts.week, today);
       const doneToday = planRows(plan, facts).some((row) => row.date === today);
-      const days = projectDays(plan, next, today, doneToday, plan.weekdays.length, planSkip(plan, facts), weekOf(plan, facts), true);
+      const days = projectDays(plan, next, today, doneToday, plan.weekdays.length * weeks, planSkip(plan, facts), weekOf(plan, facts), true);
       return [{ plan, next, days, doneToday }];
     });
   }
-  const WEEKS_AHEAD = 6;
   function newPlanStart({ today, events, ...made }) {
     const daysWith = (known) => startingDays(made, { today, events: known, races: raceWindows(known), done: [] }, made.weekdays.length * WEEKS_AHEAD);
     const firstsOf = (days2) => made.workouts.flatMap(({ id }) => days2.find((day2) => !day2.out && day2.workout.id === id) ?? []).sort((a, b) => a.position - b.position).map((day2) => ({ on: day2.date, workoutId: day2.workout.id }));
@@ -1399,8 +1399,12 @@ var Rules = (function(exports) {
       comingDays: later.map((item) => ({ on: item.date, workout: item.workout.name }))
     };
   }
-  function nextWorkouts({ rests, previous, items, ...given }) {
-    const facts = { ...given, plans: given.plans.map(asShown), races: raceWindows(given.events), waiting: [], rests, previous, items };
+  const factsOf = ({ rests, previous, items, ...given }) => ({ ...given, plans: given.plans.map(asShown), races: raceWindows(given.events), waiting: [], rests, previous, items });
+  function nextDays(given) {
+    return planDays(factsOf(given), WEEKS_AHEAD).flatMap(({ plan, days }) => plan.workouts.flatMap(({ id }) => days.find((day2) => !day2.out && day2.workout.id === id) ?? [])).sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0).map((day2) => ({ on: day2.date, workoutId: day2.workout.id }));
+  }
+  function nextWorkouts(given) {
+    const facts = factsOf(given);
     const soonest = (workout) => workout.on ?? "9999";
     return planDays(facts).map((day2) => nextOf(day2, facts)).sort((a, b) => soonest(a) < soonest(b) ? -1 : soonest(a) > soonest(b) ? 1 : 0);
   }
@@ -1996,6 +2000,7 @@ var Rules = (function(exports) {
   }
   const strength = (facts) => ({ lifts: liftsOf(facts), sets: setsOf(facts) });
   exports.newPlanStart = newPlanStart;
+  exports.nextDays = nextDays;
   exports.nextWorkouts = nextWorkouts;
   exports.strength = strength;
   Object.defineProperty(exports, Symbol.toStringTag, { value: "Module" });

@@ -9,7 +9,7 @@ import { asShown } from "../lib/growth";
 import { backOn, busyDays, jointWords, kitWords, lifeToday, liveOf } from "../lib/life";
 import { judged, loadNext, moreNext } from "../lib/nextTime";
 import { dayExercises, emptyScratch, finisherOf, hasBlocks, kindOfPlan, oneCircuit, planName, planWeek, returnLine, upNext, workoutSets, type DayExercise, type Plan, type PlanExercise, type PlanWorkout } from "../lib/plan";
-import { planDays, planRows, type PastWorkout, type PlanDay, type PlanFacts } from "../lib/planDays";
+import { planDays, planRows, WEEKS_AHEAD, type PastWorkout, type PlanDay, type PlanFacts } from "../lib/planDays";
 import { awayText, loadTargetOf, perSet } from "../lib/progression";
 import { comingWeek, ownTaper, raceDate, raceNote, raceWindows } from "../lib/race";
 import { isBike, targetLine, weeksNow } from "../lib/runWeeks";
@@ -213,9 +213,20 @@ function nextOf(day: PlanDay, facts: Facts): NextWorkout {
   };
 }
 
+const factsOf = ({ rests, previous, items, ...given }: NextWorkoutFacts): Facts =>
+  ({ ...given, plans: given.plans.map(asShown), races: raceWindows(given.events), waiting: [], rests, previous, items });
+
+/** The next day of each workout in the running plans, the soonest first. One with no day in sight isn't there. */
+export function nextDays(given: NextWorkoutFacts): { on: string; workoutId: string }[] {
+  return planDays(factsOf(given), WEEKS_AHEAD)
+    .flatMap(({ plan, days }) => plan.workouts.flatMap(({ id }) => days.find((day) => !day.out && day.workout.id === id) ?? []))
+    .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0))
+    .map((day) => ({ on: day.date, workoutId: day.workout.id }));
+}
+
 /** Every running plan's next workout, the soonest first, as Train has them. */
-export function nextWorkouts({ rests, previous, items, ...given }: NextWorkoutFacts): NextWorkout[] {
-  const facts: Facts = { ...given, plans: given.plans.map(asShown), races: raceWindows(given.events), waiting: [], rests, previous, items };
+export function nextWorkouts(given: NextWorkoutFacts): NextWorkout[] {
+  const facts = factsOf(given);
   const soonest = (workout: NextWorkout) => workout.on ?? "9999";
   return planDays(facts).map((day) => nextOf(day, facts)).sort((a, b) => (soonest(a) < soonest(b) ? -1 : soonest(a) > soonest(b) ? 1 : 0));
 }
