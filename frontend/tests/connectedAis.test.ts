@@ -75,6 +75,9 @@ describe("connected AIs", () => {
     expect(callLine({ tool: "save_plan", from: null, to: null }).text).toBe("Saved a plan");
     expect(callLine({ tool: "get_swaps", from: null, to: null }).text).toBe("Looked at what fits instead of an exercise");
     expect(callLine({ tool: "undo_plan", from: null, to: null }).text).toBe("Took a saved plan back");
+    expect(callLine({ tool: "prepare_swap", from: null, to: null }).text).toBe("Prepared a swap in your plan");
+    expect(callLine({ tool: "save_swap", from: null, to: null }).text).toBe("Swapped an exercise in your plan");
+    expect(callLine({ tool: "undo_swap", from: null, to: null }).text).toBe("Took a saved swap back");
     expect(callLine({ tool: "get_next_workout", from: null, to: null }).text).toBe("Looked at your next workout");
     expect(callLine({ tool: "get_strength", from: null, to: null }).text).toBe("Looked at your strength");
     expect(callLine({ tool: "get_log_overview", from: null, to: null }).text).toBe("Looked at what's in your log");

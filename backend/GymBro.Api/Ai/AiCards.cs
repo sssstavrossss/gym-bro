@@ -18,17 +18,24 @@ public sealed class AiCards
 
     public const string Plan = "ui://gym-bro/plan";
 
+    public const string Swap = "ui://gym-bro/swap";
+
     private const string Page = "text/html;profile=mcp-app";
 
     private static readonly Lazy<string> WeekPage = new(() => Read("week.html"));
 
     private static readonly Lazy<string> PlanPage = new(() => Read("plan.html"));
 
+    private static readonly Lazy<string> SwapPage = new(() => Read("swap.html"));
+
     [McpServerResource(UriTemplate = Week, Name = "week_card", Title = "Week card", MimeType = Page)]
     public static TextResourceContents WeekCard() => Card(Week, WeekPage);
 
     [McpServerResource(UriTemplate = Plan, Name = "plan_card", Title = "Plan card", MimeType = Page)]
     public static TextResourceContents PlanCard() => Card(Plan, PlanPage);
+
+    [McpServerResource(UriTemplate = Swap, Name = "swap_card", Title = "Swap card", MimeType = Page)]
+    public static TextResourceContents SwapCard() => Card(Swap, SwapPage);
 
     /// <summary>An answer for the AI to read, and the same one for the card to draw.</summary>
     public static CallToolResult Show<T>(T answer) where T : AiAnswer => new()

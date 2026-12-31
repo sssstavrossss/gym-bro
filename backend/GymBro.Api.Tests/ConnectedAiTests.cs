@@ -375,6 +375,7 @@ public sealed partial class ConnectedAiTests(ApiFactory factory)
     [Theory]
     [InlineData("show_week", "ui://gym-bro/week")]
     [InlineData("draft_plan", "ui://gym-bro/plan")]
+    [InlineData("prepare_swap", "ui://gym-bro/swap")]
     public async Task A_card_is_a_page_a_chat_can_read_with_nobodys_data_in_it(string named, string kept)
     {
         using var person = await SignIn("ai-card");
