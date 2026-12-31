@@ -17,6 +17,7 @@ export interface ShownDraft {
   weeksInBlock: number;
   said: string[];
   fromGymBro: string[];
+  swapped?: ShownSwap[];
   growFirst: string[];
   workouts: { name: string; firstOn?: string; minutes: number; sets: number; exercises: ShownExercise[] }[];
   setsAWeek: ShownMuscle[];
@@ -26,8 +27,12 @@ export interface ShownDraft {
   openAt?: string;
 }
 
+/** `in` is missing when it's swapped wherever the plan had it. */
+interface ShownSwap { from: string; to: string; in?: string[] }
+
 interface ShownExercise {
   name: string;
+  insteadOf?: string;
   sets: number;
   reps?: string;
   seconds?: number;
@@ -49,7 +54,7 @@ export interface DraftNow {
   canUndo: boolean;
 }
 
-/** A number for the eye, "10 → 14", and for a screen reader, "from 10 to 14". */
+/** For the eye, "10 → 14", and for a screen reader, "from 10 to 14". */
 interface Change { text: string; said: string }
 
 export interface PlanCardView {
@@ -58,7 +63,8 @@ export interface PlanCardView {
   when: string;
   said: string;
   had: string;
-  workouts: { name: string; firstOn: string | null; sum: string; exercises: { name: string; what: string; joined: boolean }[] }[];
+  swapped: Change[];
+  workouts: { name: string; firstOn: string | null; sum: string; exercises: { name: string; insteadOf?: string; what: string; joined: boolean }[] }[];
   /** Each workout has a day of its own, so its name can carry it. */
   oneADay: boolean;
   sets: { top: { name: string; change: Change } | null; muscles: { name: string; change: Change }[]; caption: string };
@@ -71,17 +77,19 @@ export interface PlanCardView {
 
 export function planCardView(draft: ShownDraft): PlanCardView {
   const off = offLine(draft.leftOut ?? []);
+  const swapped = (draft.swapped ?? []).map(swap);
   return {
     draft: draft.draft,
     name: draft.name,
     when: `${draft.days.length === 7 ? "Every day" : draft.days.map((day) => day.slice(0, 3)).join(", ")} · ${draft.weeksInBlock}-week blocks`,
     said: draft.said.join(" · "),
     had: capital(draft.fromGymBro.join(" · ")),
+    swapped,
     workouts: draft.workouts.map((workout) => ({
       name: workout.name,
       firstOn: workout.firstOn ?? null,
       sum: `${workout.sets} ${workout.sets === 1 ? "set" : "sets"} · ${workout.minutes} min`,
-      exercises: workout.exercises.map((exercise) => ({ name: exercise.name, what: asked(exercise), joined: !!exercise.supersetWithPrevious })),
+      exercises: workout.exercises.map((exercise) => ({ name: exercise.name, insteadOf: exercise.insteadOf, what: asked(exercise), joined: !!exercise.supersetWithPrevious })),
     })),
     oneADay: draft.workouts.length === draft.days.length,
     sets: {
@@ -91,9 +99,15 @@ export function planCardView(draft: ShownDraft): PlanCardView {
     },
     worth: [...(draft.worthKnowing ?? []), ...(off ? [off] : [])],
     onceMade: draft.onceMade,
-    again: `Draft that plan again with the same answers: ${[listed(draft.days), ...draft.said.filter((one) => !/^\d days? a week$/.test(one))].join("; ")}.`,
+    again: `Draft that plan again with the same answers: ${[listed(draft.days), ...draft.said.filter((one) => !/^\d days? a week$/.test(one)), ...swapped.map((one) => one.said)].join("; ")}.`,
     openAt: draft.openAt,
   };
+}
+
+/** "Barbell Squat → Hack Squat", and "Hack Squat instead of Barbell Squat". */
+function swap({ from, to, in: places }: ShownSwap): Change {
+  const where = places ? `, in ${listed(places)}` : "";
+  return { text: `${from} → ${to}${where}`, said: `${to} instead of ${from}${where}` };
 }
 
 /** What the card is busy with for the person. */

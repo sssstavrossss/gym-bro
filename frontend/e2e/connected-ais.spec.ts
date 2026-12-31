@@ -161,7 +161,7 @@ test("An AI prepares a plan once that's switched on, and only next to training",
   await expect(row.locator("[data-ai-calls]")).toContainText("Drafted a plan");
 
   const tall = (await plans.boundingBox())!.height;
-  await expect(plans).toContainText("You save each one yourself");
+  await expect(plans).toContainText("And swaps. You save each one yourself");
   await tap("See training");
   await expect(plans).toContainText("Needs training on too");
   expect((await plans.boundingBox())!.height).toBe(tall);
