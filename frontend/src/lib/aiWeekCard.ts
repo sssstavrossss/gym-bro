@@ -1,7 +1,7 @@
 // The week card a chat shows (README → Connected AIs → Cards): what show_week answers, put into the card's words and
 // graphs. Averages and trends come from the server; only what is on target is judged here, as on Home.
 import { int } from "./format";
-import { periodLabel, weekday, weekdayShort } from "./dates";
+import { spanLabel, weekday, weekdayShort } from "./dates";
 import { macroStatus } from "./macros";
 import { weightText, weightUnitOf } from "./units";
 
@@ -23,7 +23,7 @@ export interface ShownWeek extends WeekParts {
 
 interface WeekParts {
   food?: { averages?: { eaten: { kcal: number; proteinG: number }; target?: { kcal: number; proteinG: number } } };
-  weight?: { weighIns: number; trend?: { kg: number; plusMinusKg: number } };
+  weight?: { trend?: { kg: number; plusMinusKg: number } };
   training?: { workoutsDone: number; plans: { name: string; workoutsPlanned: number; workoutsDone: number }[] };
 }
 
@@ -59,9 +59,12 @@ export interface WeekRow {
   said: string;
 }
 
+/** A line whose end goes when the text is too large for all of it. */
+export type Line = [text: string, more: string];
+
 export interface WeekCardView {
-  title: string;
-  sub: string;
+  title: Line;
+  sub: Line;
   /** Over the week before and this one. */
   heads: [string, string];
   rows: WeekRow[];
@@ -80,7 +83,7 @@ const LEAST_KG = 0.4;
 export function weekCardView(week: ShownWeek): WeekCardView {
   const rows = [weightRow(week), kcalRow(week), proteinRow(week), workoutsRow(week)].filter((row) => row !== null);
   return {
-    title: week.weekIsOver ? spanTitle(week) : "This week so far",
+    title: titleOf(week),
     sub: subOf(week),
     heads: week.weekIsOver ? ["Before", "Week"] : ["Last", "So far"],
     rows,
@@ -90,24 +93,25 @@ export function weekCardView(week: ShownWeek): WeekCardView {
   };
 }
 
-/** The year is only told where it isn't this one: a chat can be read again much later. */
-function spanTitle({ weekStart, weekEnd, today }: ShownWeek): string {
-  const span = periodLabel(weekStart, weekEnd);
+/** A chat can be read again much later, so the running week has its dates too, and one of another year has the year. */
+function titleOf({ weekStart, weekEnd, weekIsOver, today }: ShownWeek): Line {
+  const span = spanLabel(weekStart, weekEnd);
+  if (!weekIsOver) return ["This week", `, ${span}`];
   const year = weekEnd.slice(0, 4);
-  return year === today.slice(0, 4) || span.endsWith(year) ? span : `${span} ${year}`;
+  return [span, year === today.slice(0, 4) ? "" : ` ${year}`];
 }
 
-function subOf(week: ShownWeek): string {
-  if (!week.food) return BESIDE;
+function subOf(week: ShownWeek): Line {
+  if (!week.food) return [BESIDE, ""];
   const over = week.days.filter((day) => day.date < week.today);
   const logged = over.filter((day) => day.kcal !== undefined).length;
   const today = week.weekIsOver ? "" : ", today not counted";
   if (over.some((day) => day.kcal === undefined && !day.fasting)) {
-    return `${logged ? `${logged} of ${over.length} days have food logged` : "No food logged"}${today}`;
+    return [logged ? `Food on ${logged} of ${over.length} days` : "No food logged", today];
   }
-  if (week.weekIsOver) return BESIDE;
-  if (!over.length) return `Just started${today}`;
-  return `${over.length === 1 ? "" : "Monday to "}${weekday(over[over.length - 1].date)}${today}`;
+  if (week.weekIsOver) return [BESIDE, ""];
+  if (!over.length) return ["Just started", today];
+  return [`${over.length === 1 ? "" : "Monday to "}${weekday(over[over.length - 1].date)}`, today];
 }
 
 function weightRow({ weight, before, days, showWeightsIn }: ShownWeek): WeekRow | null {
@@ -120,7 +124,7 @@ function weightRow({ weight, before, days, showWeightsIn }: ShownWeek): WeekRow 
   const span = Math.max(LEAST_KG, Math.max(...known.map((day) => day.kg)) - low);
   return {
     label: "Weight trend",
-    hint: sure ? `± ${sure}` : weight.weighIns ? "too few weigh-ins" : "no weigh-in",
+    hint: sure ? `± ${sure}` : "no weigh-in",
     hintSaid: sure && `give or take ${sure}`,
     before: before.weight?.trend ? weightText(before.weight.trend.kg, unit) : NONE,
     now: trend ? `${weightText(trend.kg, unit)} ${unit}` : NONE,
@@ -144,7 +148,7 @@ function foodRow(
   read: (day: ShownDay) => [eaten: number | undefined, target: number | undefined],
 ): WeekRow {
   const days = week.days.map((day) => ({ day, eaten: read(day)[0], target: read(day)[1] }));
-  const target = averageTarget ?? days.find((day) => day.target)?.target;
+  const target = averageTarget ?? days[days.length - 1].target;
   const share = (eaten: number, own: number | undefined) => eaten / (own || target || 1);
   const most = Math.max(target ? 1 : 0, ...days.map(({ eaten, target: own }) => (eaten === undefined ? 0 : share(eaten, own)))) || 1;
   const bar = ({ day, eaten, target: own }: (typeof days)[number]): Bar | null => {
@@ -172,7 +176,8 @@ function foodRow(
 function workoutsRow({ training, before, days }: ShownWeek): WeekRow | null {
   if (!training) return null;
   const { plans } = training;
-  const others = training.workoutsDone - planned(training).done;
+  const { done, of } = planned(training);
+  const others = of ? training.workoutsDone - done : 0;
   return {
     label: "Workouts",
     hint: !plans.length ? "no plan" : others > 0 ? `and ${others} more` : plans.length > 1 ? `${plans.length} plans` : plans[0].name,
@@ -185,8 +190,9 @@ function workoutsRow({ training, before, days }: ShownWeek): WeekRow | null {
 
 type Training = NonNullable<WeekParts["training"]>;
 
+/** A plan's workouts past what it planned are not another plan's. */
 function planned({ plans }: Training): { done: number; of: number } {
-  return { done: plans.reduce((sum, plan) => sum + plan.workoutsDone, 0), of: plans.reduce((sum, plan) => sum + plan.workoutsPlanned, 0) };
+  return { done: plans.reduce((sum, plan) => sum + Math.min(plan.workoutsDone, plan.workoutsPlanned), 0), of: plans.reduce((sum, plan) => sum + plan.workoutsPlanned, 0) };
 }
 
 function doneText(training: Training): string {
@@ -203,9 +209,9 @@ function offLine(leftOut: string[]): string | null {
 /** One line has room for one mark: the one most likely to be misread. */
 function keyOf(week: ShownWeek, graphs: Graph[]): string {
   const bars = graphs.flatMap((graph) => (graph.kind === "bars" ? graph.bars : []));
-  if (bars.some((bar) => bar?.look === "dash")) return "A dash: nothing logged, so not counted.";
+  if (bars.some((bar) => bar?.look === "dash")) return "A dash: not logged, not counted.";
   if (bars.some((bar) => bar?.look === "open")) return "Outlined: today, still open.";
   if (graphs.some((graph) => graph.kind === "bars" && graph.aim !== null)) return "Dashed: your target. Paler: off target.";
-  if (graphs.some((graph) => graph.kind === "dots" && graph.dots.includes("left"))) return `Outlined: planned, ${week.weekIsOver ? "not done" : "still to do"}.`;
+  if (graphs.some((graph) => graph.kind === "dots" && graph.dots.includes("left"))) return `Outlined: planned, not done${week.weekIsOver ? "" : " yet"}.`;
   return "";
 }

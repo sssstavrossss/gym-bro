@@ -17,6 +17,9 @@ export interface Card<T> {
   retry(): void;
 }
 
+/** How long a try may take. A chat may ask its person first, and an answer that comes later still counts. */
+const TRY_MS = 30_000;
+
 /**
  * Meets the chat, and shows the answer of the `tool` this card was made for once the chat hands it over. `read` turns
  * that answer into what the card draws, and throws or gives null when it can't.
@@ -26,6 +29,7 @@ export function useCard<T>(tool: string, read: (answer: unknown) => T | null): C
   const waiting = new Map<Id, { done: (result: unknown) => void; failed: () => void }>();
   let asked: unknown = {};
   let last = 0;
+  let patience = 0;
 
   const send = (message: Message) => window.parent.postMessage({ jsonrpc: "2.0", ...message }, "*");
   const request = (method: string, params: unknown) => new Promise<unknown>((done, failed) => {
@@ -35,6 +39,7 @@ export function useCard<T>(tool: string, read: (answer: unknown) => T | null): C
   });
 
   const show = (result: ToolResult | undefined) => {
+    clearTimeout(patience);
     try {
       const answer = result && !result.isError ? read(result.structuredContent) : null;
       state.now = answer === null ? { is: "failed" } : { is: "ready", answer };
@@ -42,7 +47,10 @@ export function useCard<T>(tool: string, read: (answer: unknown) => T | null): C
       state.now = { is: "failed" };
     }
   };
-  const failed = () => { state.now = { is: "failed" }; };
+  const failed = () => {
+    clearTimeout(patience);
+    state.now = { is: "failed" };
+  };
 
   // The page is clear around the card's corners only while its colour scheme is the chat's.
   const dress = (context: HostContext | undefined) => {
@@ -90,6 +98,7 @@ export function useCard<T>(tool: string, read: (answer: unknown) => T | null): C
     open: (url) => void request("ui/open-link", { url }).catch(() => undefined),
     retry() {
       state.now = { is: "loading" };
+      patience = window.setTimeout(failed, TRY_MS);
       void request("tools/call", { name: tool, arguments: asked }).then((result) => show(result as ToolResult), failed);
     },
   };
