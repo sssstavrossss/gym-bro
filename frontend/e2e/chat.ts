@@ -112,23 +112,27 @@ export async function cardOf(page: Page, key: string, tool: string): Promise<str
 export const wide = (card: Frame) => card.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 
 /**
- * How high the card is at every width and text size a chat may give it, with letters as wide as an iPhone's in bold,
- * which are wider than this machine's.
+ * The card at every width and text size a chat may give it, with letters as wide as an iPhone's in bold, which are
+ * wider than this machine's: how high it is, or how far what's in it runs over its right edge.
  */
-export const heights = (card: Frame) => card.evaluate(() => {
+const atEverySize = (card: Frame, what: "high" | "over") => card.evaluate((what) => {
   const letters = document.head.appendChild(Object.assign(document.createElement("style"), { textContent: "* { letter-spacing: .06em; }" }));
   const found: Record<string, number> = {};
   for (const text of [16, 17, 19, 21, 23, 26, 30]) {
     document.documentElement.style.fontSize = `${text}px`;
     for (let width = 288; width <= 640; width++) {
       document.body.style.width = `${width}px`;
-      found[`${width} wide, ${text}px text`] = document.querySelector(".card")!.getBoundingClientRect().height;
+      const shown = document.querySelector(".card")!;
+      found[`${width} wide, ${text}px text`] = what === "high" ? shown.getBoundingClientRect().height : shown.scrollWidth - shown.clientWidth;
     }
   }
   letters.remove();
   document.documentElement.style.fontSize = document.body.style.width = "";
   return found;
-});
+}, what);
+export const heights = (card: Frame) => atEverySize(card, "high");
+/** Where something runs over the card's edge. */
+export const spills = async (card: Frame) => Object.entries(await atEverySize(card, "over")).filter(([, over]) => over > 0).map(([at]) => at);
 
 /** Where a card is higher or lower than it was. */
 export const moved = (now: Record<string, number>, before: Record<string, number>) => Object.keys(now).filter((at) => Math.abs(now[at] - before[at]) >= 1);
