@@ -131,21 +131,22 @@ public static class AiPlanSaves
             return (await SavedAsync(db, person, caller, planId, cancellationToken), row, null);
         }
 
-        // One that isn't kept any more is an old one too, as long as others came after it.
         var number = row?.Number ?? 0;
-        if (await Of(db, caller).AnyAsync(item => item.Number > number, cancellationToken))
+        var newer = await Of(db, caller).AnyAsync(item => item.Number > number, cancellationToken);
+        if (row is null)
+        {
+            // It may have been saved, by a connection the person has replaced since.
+            return (new AiDraftNow(newer ? AiDraftStates.Older : AiDraftStates.Changed, ["This draft isn't kept any more. If you saved it, the plan is in Gym Bro."]), null, null);
+        }
+
+        if (newer)
         {
             return (new AiDraftNow(AiDraftStates.Older, ["There's a newer draft, so this one can't be saved."]), row, null);
         }
 
-        if (row is null)
-        {
-            return (new AiDraftNow(AiDraftStates.Changed, ["This draft isn't kept any more, so it can't be saved."]), null, null);
-        }
-
         if (await AgainAsync(db, person, row, cancellationToken) is not { } made)
         {
-            return (new AiDraftNow(AiDraftStates.Changed, ["Your plan or Your training changed in Gym Bro after this draft was made, so it can't be saved."]), row, null);
+            return (new AiDraftNow(AiDraftStates.Changed, ["Your plan, Your training or Gym Bro itself changed after this draft was made, so it can't be saved."]), row, null);
         }
 
         var start = await AiPlanDrafts.StartAsync(db, person, made.Kind, made.Answers.Weekdays, made.Workouts, cancellationToken);

@@ -139,7 +139,7 @@ test("a draft the plan has moved on from can be asked for again", async ({ page 
       await button(shown, "Save plan").click();
     }
     await expect(tag(shown)).toHaveText("Out of date");
-    await expect(shown.getByText("Your plan or Your training changed in Gym Bro after this draft was made, so it can't be saved.")).toBeVisible();
+    await expect(shown.getByText("Your plan, Your training or Gym Bro itself changed after this draft was made, so it can't be saved.")).toBeVisible();
     await flawless(page);
     await button(shown, "Ask for a new draft").click();
     await expect(shown.getByText(mute ? "The chat didn't take that. Ask there for a new draft." : "Asked. Go on in the chat.")).toBeVisible();
@@ -190,8 +190,8 @@ test("no tap moves the card, whatever comes of it", async ({ page }) => {
   await same("not taken back", await after("Undo", FAILED, isSaved), "That didn't work, and the plan is still saved.");
   await same("saved and trained", await after(null, null, like("saved", ["It's saved, and it's running in Gym Bro."])), "It's saved, and it's running in Gym Bro.");
   await same("older", await after(null, null, like("older", ["There's a newer draft, so this one can't be saved."])), "There's a newer draft, so this one can't be saved.");
-  const changed = await after(null, null, like("changed", ["Your plan or Your training changed in Gym Bro after this draft was made, so it can't be saved."]));
-  await same("changed", changed, "Your plan or Your training changed in Gym Bro");
+  const changed = await after(null, null, like("changed", ["Your plan, Your training or Gym Bro itself changed after this draft was made, so it can't be saved."]));
+  await same("changed", changed, "Your plan, Your training or Gym Bro itself changed");
   await button(changed, "Ask for a new draft").click();
   await same("asked", changed, "Asked. Go on in the chat.");
 });

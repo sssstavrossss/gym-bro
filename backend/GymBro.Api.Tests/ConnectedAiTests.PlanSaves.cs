@@ -176,7 +176,7 @@ public sealed partial class ConnectedAiTests
         var standing = await Standing(user);
         var refused = await Ask(ai, "save_plan", id);
         Assert.Equal("changed", Date(refused, "state"));
-        Assert.Equal(["Your plan or Your training changed in Gym Bro after this draft was made, so it can't be saved."], Strings(refused, "says"));
+        Assert.Equal(["Your plan, Your training or Gym Bro itself changed after this draft was made, so it can't be saved."], Strings(refused, "says"));
         Assert.Equal(standing, await Standing(user));
 
         await Minutes(60);
@@ -201,11 +201,13 @@ public sealed partial class ConnectedAiTests
             {
                 var answer = await Ask(other, tool, id);
                 Assert.Equal("changed", Date(answer, "state"));
-                Assert.Equal(["This draft isn't kept any more, so it can't be saved."], Strings(answer, "says"));
+                Assert.Equal(["This draft isn't kept any more. If you saved it, the plan is in Gym Bro."], Strings(answer, "says"));
             }
         }
 
-        Assert.Equal("older", Date(await Ask(ai, "check_plan", ("draft", "the last one")), "state"));
+        var unknown = await Ask(ai, "check_plan", ("draft", "the last one"));
+        Assert.Equal("older", Date(unknown, "state"));
+        Assert.Equal(["This draft isn't kept any more. If you saved it, the plan is in Gym Bro."], Strings(unknown, "says"));
         Assert.Equal("draft", Date(await Ask(ai, "check_plan", id), "state"));
         Assert.Empty((await Ask(ai, "get_plan")).GetProperty("plans").EnumerateArray());
     }
@@ -272,7 +274,7 @@ public sealed partial class ConnectedAiTests
 
         Assert.Equal(HttpStatusCode.OK, (await person.PostAsync("/api/reset/training", null)).StatusCode);
         await Db(async db => Assert.False(await db.AiPlanDrafts.AnyAsync(draft => draft.UserId == user)));
-        Assert.Equal(["This draft isn't kept any more, so it can't be saved."], Strings(await Ask(ai, "save_plan", saved), "says"));
+        Assert.Equal(["This draft isn't kept any more. If you saved it, the plan is in Gym Bro."], Strings(await Ask(ai, "save_plan", saved), "says"));
     }
 
     /// <summary>Somebody done with the setup, so Your training can be saved.</summary>
