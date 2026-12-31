@@ -128,8 +128,7 @@ p, dd, .name, .what { overflow-wrap: anywhere; }
 .what { flex: 1 1 7rem; }
 .sum { color: var(--text-2); }
 
-.acts { display: flex; gap: .5rem; min-height: 44px; }
-.acts .btn { flex: 1 1 0; }
+.acts { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: .5rem; min-height: 44px; }
 .main { border-color: transparent; background: var(--ink); color: var(--on-ink); }
 .main:active { background: var(--text-2); }
 /* A quick answer comes before it fades. */
@@ -144,6 +143,11 @@ p, dd, .name, .what { overflow-wrap: anywhere; }
 @container (max-width: 15.5rem) {
   .head { grid-template-columns: 1fr; }
   .head .layers > * { justify-self: start; }
+}
+/* Two buttons stand on each other, and one alone keeps the room of two, so a tap moves nothing. */
+@container (max-width: 12.5rem) {
+  .acts { grid-auto-flow: row; grid-template-rows: 1fr 1fr; }
+  .acts > :only-child { grid-row: 2; }
 }
 @container (max-width: 9.75rem) { .btn svg { display: none; } }
 </style>
