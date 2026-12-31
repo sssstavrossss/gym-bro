@@ -20,6 +20,8 @@ public sealed class AiTools(AppDbContext db, AiCaller caller, TimeProvider clock
 
     private const string ToText = "Last day, YYYY-MM-DD. Today when left out.";
 
+    private const string DraftText = "The draft's `draft`, from draft_plan.";
+
     [McpServerTool(Name = "get_week", Title = "Your week", ReadOnly = true, Idempotent = true, OpenWorld = false)]
     [Sees(AiRights.Food, AiRights.Training)]
     [Description("One week, Monday to Sunday, in short: average food against the targets, the weight trend, and workouts done against the plans. This is for looking a week up; to show it to the person, use show_week. `records` counts every kind of best (heaviest, estimated max, most reps), so one set can be several. The goal is the one set now, for a past week too.")]
@@ -91,7 +93,7 @@ public sealed class AiTools(AppDbContext db, AiCaller caller, TimeProvider clock
 
     [McpServerTool(Name = "draft_plan", Title = "Draft a plan", ReadOnly = true, Idempotent = true, OpenWorld = false)]
     [Sees(AiRights.Training, AndDoes = AiRights.Plans)]
-    [Description("Drafts a Gym or Hybrid plan with the app's own rules, for when the person wants a new plan or a different one. Nothing is saved. Before the first draft, call get_plan to see what the app already knows, then ask which days suit them and whether anything hurts right now, and say that someone with a heart condition should check with a doctor first. Don't fill those in yourself. Every call starts from nothing: to change a draft, call again with everything said so far and the change. The app picks the exercises, the sets and the split, so don't write a plan of your own and don't change the draft's numbers. `setsAWeek` compares with the plan it takes over from. It can't swap a single exercise, or make a Cardio or Mobility plan: the person does that in Gym Bro, in Train.")]
+    [Description("Drafts a Gym or Hybrid plan with the app's own rules, for when the person wants a new plan or a different one. Drafting saves nothing. Before the first draft, call get_plan to see what the app already knows, then ask which days suit them and whether anything hurts right now, and say that someone with a heart condition should check with a doctor first. Don't fill those in yourself. Every call starts from nothing: to change a draft, call again with everything said so far and the change. The app picks the exercises, the sets and the split, so don't write a plan of your own and don't change the draft's numbers. `setsAWeek` compares with the plan it takes over from. It can't swap a single exercise, or make a Cardio or Mobility plan: the person does that in Gym Bro, in Train.")]
     public async Task<AiDraftAnswer> DraftPlan(
         [Description("The days they train, like Monday. Ask them.")] string[] days,
         [Description("What hurts or needs care, from: shoulders, elbows, wrists, lower back, hips, knees, ankles. Ask them, and pass an empty list when nothing does. It adds to what the app has.")] string[] goEasyOn,
@@ -106,8 +108,30 @@ public sealed class AiTools(AppDbContext db, AiCaller caller, TimeProvider clock
             db,
             await PersonAsync(cancellationToken),
             new AiDraftAsk(days, goEasyOn, fineAgain, minutes, goal, experience, equipment, growFirst),
-            caller.MaySee(AiRights.Notes),
+            caller,
+            signIn.Value.TrainPage,
             cancellationToken);
+
+    [McpServerTool(Name = "save_plan", Title = "Save a plan", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false)]
+    [McpMeta("ui", JsonValue = """{"visibility":["model","app"]}""")]
+    [Sees(AiRights.Training, AndDoes = AiRights.Plans)]
+    [Description("Saves a draft from draft_plan as the person's plan in Gym Bro. Call it only after they saw the draft and said yes to saving it. It takes over from the running plan of its kind, which moves to Past plans. Only the newest draft can be saved, and only while nothing it was made from has changed in Gym Bro. `state` says how it stands after this: `saved`, or why it isn't, in `says`. undo_plan takes it back while `canUndo` is true.")]
+    public async Task<AiDraftNow> SavePlan([Description(DraftText)] string draft, CancellationToken cancellationToken = default) =>
+        await AiPlanSaves.SaveAsync(db, await PersonAsync(cancellationToken), caller, draft, clock.GetUtcNow(), cancellationToken);
+
+    [McpServerTool(Name = "undo_plan", Title = "Undo a saved plan", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false)]
+    [McpMeta("ui", JsonValue = """{"visibility":["model","app"]}""")]
+    [Sees(AiRights.Training, AndDoes = AiRights.Plans)]
+    [Description("Takes back a plan that save_plan saved, when the person asks for that. The plan it took over from runs again, and Your training is as it was. It works until a workout of the plan is done or the plan is changed in Gym Bro. After it the draft can be saved again.")]
+    public async Task<AiDraftNow> UndoPlan([Description(DraftText)] string draft, CancellationToken cancellationToken = default) =>
+        await AiPlanSaves.UndoAsync(db, await PersonAsync(cancellationToken), caller, draft, cancellationToken);
+
+    [McpServerTool(Name = "check_plan", Title = "Check a draft", ReadOnly = true, Idempotent = true, OpenWorld = false)]
+    [McpMeta("ui", JsonValue = """{"visibility":["app"]}""")]
+    [Sees(AiRights.Training, AndDoes = AiRights.Plans)]
+    [Description("How a draft stands now, for its card: whether it can still be saved, or was.")]
+    public async Task<AiDraftNow> CheckPlan([Description(DraftText)] string draft, CancellationToken cancellationToken = default) =>
+        await AiPlanSaves.LookAsync(db, await PersonAsync(cancellationToken), caller, draft, cancellationToken);
 
     [McpServerTool(Name = "get_next_workout", Title = "Next workout", ReadOnly = true, Idempotent = true, OpenWorld = false)]
     [Sees(AiRights.Training)]

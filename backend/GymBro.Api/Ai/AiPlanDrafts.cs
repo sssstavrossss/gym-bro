@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.Security.Cryptography;
+using System.Text.Json;
 using GymBro.Api.Data;
 using GymBro.Api.Endpoints;
 using GymBro.Api.Training;
@@ -18,39 +20,49 @@ public sealed record AiDraftAsk(
     IReadOnlyList<string>? Equipment = null,
     IReadOnlyList<string>? GrowFirst = null);
 
+/// <summary>A draft as the AI and its card read it. The card saves it by <paramref name="Draft"/>.</summary>
 public sealed record AiDraftAnswer(
+    Guid Draft,
+    string State,
     string Name,
     string Kind,
     IReadOnlyList<string> Days,
     int WeeksInBlock,
     IReadOnlyList<string> Said,
     IReadOnlyList<string> FromGymBro,
+    IReadOnlyList<string> GrowFirst,
     IReadOnlyList<AiDraftWorkout> Workouts,
     IReadOnlyList<AiDraftMuscle> SetsAWeek,
     IReadOnlyList<string> OnceMade,
     IReadOnlyList<string>? WorthKnowing,
-    bool Saved,
     string ToUseIt,
-    string Advice) : AiAnswer;
+    string Advice,
+    string? OpenAt) : AiAnswer;
 
 /// <summary>A workout as it is in the first week of the block. <paramref name="FirstOn"/> is null with no day for it in sight.</summary>
 public sealed record AiDraftWorkout(string Name, DateOnly? FirstOn, int Minutes, int Sets, IReadOnlyList<AiPlanExercise> Exercises);
 
-/// <summary>A muscle's sets a week in the draft. <see cref="Now"/> is the plan it takes over from, null without one.</summary>
-public sealed record AiDraftMuscle(string Name, int? Now, int Draft);
+/// <summary>
+/// A muscle's sets a week in the draft. <see cref="Now"/> is the plan it takes over from, null without one.
+/// <see cref="First"/> marks one that grows first.
+/// </summary>
+public sealed record AiDraftMuscle(string Name, int? Now, int Draft, bool? First);
 
 /// <summary>What Gym Bro already has for a new plan: the goal of the plan running now, and Your training.</summary>
 public sealed record AiKnown(string? Goal, TrainingSettings? Training);
 
 /// <summary>
 /// A plan drafted by talking, for a connected AI (README → Connected AIs). The app's own generator makes it from the
-/// setup's answers: what the person said, and what Gym Bro has for the rest. Nothing is saved.
+/// setup's answers: what the person said, and what Gym Bro has for the rest. The plan isn't saved; the draft is kept
+/// so that it can be (<see cref="AiPlanSaves"/>).
 /// </summary>
 public static class AiPlanDrafts
 {
     public const string EasyLeftOut = "areas to go easy on";
 
-    private const string ToUseIt = "Nothing is saved, so say so. To use it, the person makes the same plan in Gym Bro: Train, Add a plan, with these answers.";
+    private const string SaveOnCard = "Nothing is saved yet. The person saves it with Save plan on the card. You can't save it, so don't say you did. If they see no card, they make the same plan in Gym Bro: Train, Add a plan, with these answers.";
+
+    private const string SaveWhenAsked = "Nothing is saved yet, so say so. Ask whether to save it, and call save_plan with this `draft` only after they say yes.";
 
     private const string StartOff = "Some of its first days aren't the usual ones. The reason is under notes and life events, which is switched off.";
 
@@ -107,45 +119,75 @@ public static class AiPlanDrafts
             (profile is null ? null : TrainingSettings.Of(profile)) ?? (plan is null ? null : TrainingSettings.From(PlanRules.AnswersOf(plan))));
     }
 
-    public static async Task<AiDraftAnswer> MakeAsync(AppDbContext db, AiPerson person, AiDraftAsk ask, bool withNotes, CancellationToken cancellationToken)
+    /// <summary>
+    /// The plan that what was said makes with what Gym Bro has now. <paramref name="Active"/> is every plan running now.
+    /// </summary>
+    internal sealed record Made(
+        Heard Said, AiKnown Known, PlanAnswers Answers, string Kind, IReadOnlyList<PlanWorkout> Workouts, IReadOnlyList<TrainingPlan> Active)
     {
-        var active = await db.TrainingPlans.AsNoTracking().Active().Where(row => row.UserId == person.UserId).ToListAsync(cancellationToken);
-        var known = await KnownAsync(db, person.UserId, active, cancellationToken);
+        /// <summary>The plan it takes over from.</summary>
+        public TrainingPlan? Before => Active.FirstOrDefault(row => row.Kind == Kind);
+
+        /// <summary>
+        /// A hash of all the draft shows and says it changes. The generator gives every workout a new id, and Growth
+        /// follows your diet isn't one of the plan's answers, so those are left out.
+        /// </summary>
+        public string Mark => Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(
+            new
+            {
+                Answers,
+                Workouts = Workouts.Select(workout => workout with { Id = Guid.Empty }),
+                Training = Known.Training is { } training ? training with { FollowDiet = null } : null,
+                Before = Before is { } before ? new { before.Id, before.Weekdays, before.Workouts } : null,
+            },
+            AiServer.Json)));
+    }
+
+    internal static async Task<Made> WorkOutAsync(AppDbContext db, string userId, AiDraftAsk ask, CancellationToken cancellationToken)
+    {
+        var active = await db.TrainingPlans.AsNoTracking().Active().Where(row => row.UserId == userId).ToListAsync(cancellationToken);
+        var known = await KnownAsync(db, userId, active, cancellationToken);
         var said = Said(ask);
         var answers = Answers(said, known);
-        var workouts = PlanGenerator.Generate(answers, ExerciseCatalog.Current);
-        var kind = PlanKinds.Of(answers.Split);
-        var before = active.FirstOrDefault(row => row.Kind == kind);
-        var start = await StartAsync(db, person, kind, answers, workouts, cancellationToken);
+        return new Made(said, known, answers, PlanKinds.Of(answers.Split), PlanGenerator.Generate(answers, ExerciseCatalog.Current), active);
+    }
+
+    public static async Task<AiDraftAnswer> MakeAsync(
+        AppDbContext db, AiPerson person, AiDraftAsk ask, AiCaller caller, string? openAt, CancellationToken cancellationToken)
+    {
+        var withNotes = caller.MaySee(AiRights.Notes);
+        var made = await WorkOutAsync(db, person.UserId, ask, cancellationToken);
+        var (said, known, answers, kind, workouts, _) = made;
+        var start = await StartAsync(db, person, kind, answers.Weekdays, workouts, cancellationToken);
+        var firstOn = FirstOn(start, workouts);
         return person.Sign(new AiDraftAnswer(
+            await AiPlanSaves.KeepAsync(db, caller, ask, made.Mark, cancellationToken),
+            AiDraftStates.Draft,
             AiPlans.NameOf(null, kind, answers.Split),
             kind,
             AiPlans.DaysOf(answers.Weekdays),
             PlanRules.BlockWeeks,
             SaidWords(said, answers),
             KnownWords(said, answers, withNotes),
-            [.. workouts.Select(workout =>
+            GrowWords(Growing(answers)),
+            [.. workouts.Select((workout, index) =>
             {
                 var exercises = AiPlans.ExercisesOf(workout.Exercises, week: 1, stepWeeks: [], lighter: false);
-                return new AiDraftWorkout(
-                    workout.Name, start.Firsts.FirstOrDefault(day => day.WorkoutId == workout.Id)?.On, workout.Minutes, exercises.Sum(exercise => exercise.Sets), exercises);
+                return new AiDraftWorkout(workout.Name, firstOn[index], workout.Minutes, exercises.Sum(exercise => exercise.Sets), exercises);
             })],
-            Muscles(workouts, answers, before),
-            [
-                .. StartLines(start, workouts, person.Today, withNotes),
-                .. OnceMade(answers, said, known, before, [.. PlanKinds.Ordered(active).Where(row => row != before)], withNotes),
-            ],
+            Muscles(workouts, answers, made.Before),
+            OnceMade(made, start, person.Today, withNotes),
             WorthKnowing(workouts, answers, said, withNotes) is { Count: > 0 } lines ? lines : null,
-            Saved: false,
-            ToUseIt,
-            Advice)
+            caller.ShowsCards ? SaveOnCard : SaveWhenAsked,
+            Advice,
+            openAt)
         {
             LeftOut = withNotes ? null : ["life events", EasyLeftOut],
         });
     }
 
     /// <summary>What was said, in the setup's own ids.</summary>
-    private sealed record Heard(
+    internal sealed record Heard(
         IReadOnlyList<int> Days,
         IReadOnlyList<string> GoEasyOn,
         IReadOnlyList<string> FineAgain,
@@ -306,9 +348,9 @@ public static class AiPlanDrafts
             words.Add(KitWords(answers.Equipment));
         }
 
-        if (said.GrowFirst is null && Growth.Applies(answers.Split) && answers.Priorities is { Count: > 0 })
+        if (said.GrowFirst is null && Growing(answers) is { Count: > 0 } growing)
         {
-            words.Add(GrowLine(answers.Priorities));
+            words.Add(GrowLine(growing));
         }
 
         if (withNotes && answers.GoEasy.Except(said.GoEasyOn).ToList() is { Count: > 0 } easy)
@@ -330,20 +372,24 @@ public static class AiPlanDrafts
     }
 
     /// <summary>The days Train would have the workouts on if the plan started today, life events and races included.</summary>
-    private static async Task<NewPlanStart> StartAsync(
-        AppDbContext db, AiPerson person, string kind, PlanAnswers answers, IReadOnlyList<PlanWorkout> workouts, CancellationToken cancellationToken)
+    internal static async Task<NewPlanStart> StartAsync(
+        AppDbContext db, AiPerson person, string kind, IReadOnlyList<int> weekdays, IReadOnlyList<PlanWorkout> workouts, CancellationToken cancellationToken)
     {
         var loads = SideBySide.Loads(kind, workouts, ExerciseCatalog.Current, TrainingNumbers.Current.SideBySide);
         return AppRules.NewPlanStart(new NewPlanFacts(
             person.Today,
             kind,
-            answers.Weekdays,
+            weekdays,
             [.. workouts.Select(workout => workout with { Load = loads[workout.Id].Load })],
             (await LifeEndpoints.ListAsync(db, person.UserId, cancellationToken)).Events));
     }
 
+    /// <summary>The first day of each workout, in the plan's order.</summary>
+    internal static IReadOnlyList<DateOnly?> FirstOn(NewPlanStart start, IReadOnlyList<PlanWorkout> workouts) =>
+        [.. workouts.Select(workout => start.Firsts.FirstOrDefault(day => day.WorkoutId == workout.Id)?.On)];
+
     /// <summary>When it starts, and why that isn't sooner. Without the notes right a life event or a race isn't named; that there is one shows anyway.</summary>
-    private static IEnumerable<string> StartLines(NewPlanStart start, IReadOnlyList<PlanWorkout> workouts, DateOnly today, bool withNotes)
+    internal static IEnumerable<string> StartLines(NewPlanStart start, IReadOnlyList<PlanWorkout> workouts, DateOnly today, bool withNotes)
     {
         if (start.Firsts is [var first, ..])
         {
@@ -359,32 +405,32 @@ public static class AiPlanDrafts
 
     private static IReadOnlyList<AiDraftMuscle> Muscles(IReadOnlyList<PlanWorkout> workouts, PlanAnswers answers, TrainingPlan? before)
     {
+        var (steps, area) = Growth.MusclesOf(Growing(answers));
         static int Whole(decimal sets) => (int)Math.Round(sets, MidpointRounding.AwayFromZero);
         var now = before is null ? null : SetsAcross.AWeek(PlanWorkouts.Parse(before.Workouts), before.Weekdays.Length, ExerciseCatalog.Current).ToDictionary(item => item.Muscle, item => Whole(item.Sets));
         return
         [
             .. SetsAcross.AWeek(workouts, answers.Weekdays.Count, ExerciseCatalog.Current)
-                .Select(item => new AiDraftMuscle(Words(item.Muscle), now?[item.Muscle], Whole(item.Sets)))
+                .Select(item => new AiDraftMuscle(Words(item.Muscle), now?[item.Muscle], Whole(item.Sets), steps.Contains(item.Muscle) || area.Contains(item.Muscle) ? true : null))
                 .Where(item => item.Draft > 0 || item.Now > 0),
         ];
     }
 
     /// <summary>What making this plan changes, a sentence each.</summary>
-    private static IReadOnlyList<string> OnceMade(
-        PlanAnswers answers, Heard said, AiKnown known, TrainingPlan? before, IReadOnlyList<TrainingPlan> beside, bool withNotes)
+    internal static IReadOnlyList<string> OnceMade(Made made, NewPlanStart start, DateOnly today, bool withNotes)
     {
-        var lines = new List<string>();
-        if (before is not null)
+        var lines = StartLines(start, made.Workouts, today, withNotes).ToList();
+        if (made.Before is { } before)
         {
             lines.Add($"It takes over from {AiPlans.NameOf(before.Name, before.Kind, before.Split)}, which moves to Past plans with its history.");
         }
 
-        if (beside.Count > 0)
+        if (PlanKinds.Ordered(made.Active).Where(row => row.Kind != made.Kind).ToList() is { Count: > 0 } beside)
         {
             lines.Add($"It runs beside {And([.. beside.Select(row => AiPlans.NameOf(row.Name, row.Kind, row.Split))])}.");
         }
 
-        if (Changes(answers, said, known.Training, withNotes) is { Count: > 0 } changes)
+        if (Changes(made.Answers, made.Said, made.Known.Training, withNotes) is { Count: > 0 } changes)
         {
             lines.Add($"Your training, which the next plan starts from, will say {And(changes)}.");
         }
@@ -453,6 +499,9 @@ public static class AiPlanDrafts
 
         return lines;
     }
+
+    /// <summary>What grows first in it. A Hyrox plan has no such picks.</summary>
+    private static IReadOnlyList<string> Growing(PlanAnswers answers) => Growth.Applies(answers.Split) ? answers.Priorities ?? [] : [];
 
     /// <summary>What was to grow first and has no exercise of its own in the plan.</summary>
     private static IReadOnlyList<string> Unmet(IReadOnlyList<PlanWorkout> workouts, PlanAnswers answers) =>

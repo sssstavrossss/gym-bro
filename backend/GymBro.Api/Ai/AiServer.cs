@@ -19,7 +19,7 @@ public static class AiServer
 
     /// <summary>What every connected AI is told about reading the numbers and drafting a plan, whatever it's asked.</summary>
     private const string Instructions = """
-        Gym Bro is this person's own food, weight and training log. These tools only read; they never change anything.
+        Gym Bro is this person's own food, weight and training log. These tools read it. The one thing that can change is their plan, and only when they save one you drafted.
 
         - For "how is it going" call show_week, which shows the person a card. get_week looks the same week up without showing it. Ask the others for more detail.
         - Weights are always kg. When an answer has `showWeightsIn` or `showFoodIn`, convert to that unit when you talk.
@@ -30,7 +30,7 @@ public static class AiServer
         - `leftOut` names what the person has switched off for you. Say it's switched off and don't guess it.
         - For how the app works something out, call how_it_works. It gives hints, not formulas, so never make up a formula or its numbers.
         - get_log_overview says how far back the log goes and where it has gaps. Look there before you judge months.
-        - For a new plan, let draft_plan make it and don't write one yourself. Ask what it says to ask first. A draft isn't saved, so say so.
+        - For a new plan, let draft_plan make it and don't write one yourself. Ask what it says to ask first. A draft isn't saved until the person says so, and `toUseIt` says how.
         """;
 
     /// <summary>How every answer is written.</summary>
@@ -69,7 +69,7 @@ public static class AiServer
             .WithHttpTransport(options => options.SessionMode = HttpServerSessionMode.Stateless)
             .WithTools<AiTools>(Json)
             .WithResources<AiCards>()
-            .WithRequestFilters(filters => filters.AddCallToolFilter(AiGate.Filter));
+            .WithRequestFilters(filters => filters.AddCallToolFilter(AiGate.Filter).AddListToolsFilter(AiCards.Tools));
         return services;
     }
 

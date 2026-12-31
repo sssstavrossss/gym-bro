@@ -128,7 +128,9 @@ public sealed class AiSignInOptions
     public string AllowPage => AppUrl.Trim().TrimEnd('/') + "/connect";
 
     /// <summary>Where a card's Open in Gym Bro leads. Null while the app's address isn't set.</summary>
-    public string? ProgressPage => string.IsNullOrWhiteSpace(AppUrl) ? null : AppUrl.Trim().TrimEnd('/') + "/progress";
+    public string? ProgressPage => PageAt("/progress");
+
+    public string? TrainPage => PageAt("/train");
 
     /// <summary>Whether this account may connect an AI by signing in. Nobody may while it is off.</summary>
     public bool Allows(string userId, string? email)
@@ -138,6 +140,8 @@ public sealed class AiSignInOptions
             || entry.Equals(userId, StringComparison.OrdinalIgnoreCase)
             || entry.Equals(email, StringComparison.OrdinalIgnoreCase));
     }
+
+    private string? PageAt(string path) => string.IsNullOrWhiteSpace(AppUrl) ? null : AppUrl.Trim().TrimEnd('/') + path;
 
     /// <summary>Stops the start when it is on and can't work, instead of failing in the AI's app later.</summary>
     public void EnsureUsable()

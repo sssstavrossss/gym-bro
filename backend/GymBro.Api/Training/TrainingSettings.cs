@@ -35,6 +35,18 @@ public sealed record TrainingSettings(int Minutes, string Experience, IReadOnlyL
             : (new(checkedKit.Minutes, checkedKit.Experience, checkedKit.Equipment, checkedKit.GoEasy, request.WarmUp ?? false, request.CoolDown ?? false, request.Priorities is null ? null : priorities, request.FollowDiet), null);
     }
 
+    /// <summary>Back to never saved. Growth follows your diet has its own switch, and stays.</summary>
+    public static void Clear(Profile profile)
+    {
+        profile.TrainingMinutes = null;
+        profile.TrainingExperience = null;
+        profile.TrainingEquipment = null;
+        profile.TrainingGoEasy = null;
+        profile.TrainingWarmUp = null;
+        profile.TrainingCoolDown = null;
+        profile.TrainingPriorities = null;
+    }
+
     public void SaveTo(Profile profile)
     {
         profile.TrainingMinutes = Minutes;

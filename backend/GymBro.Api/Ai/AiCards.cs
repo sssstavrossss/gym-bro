@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using ModelContextProtocol;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 
@@ -35,6 +36,30 @@ public sealed class AiCards
         Content = [new TextContentBlock { Text = JsonSerializer.Serialize(answer, AiServer.Json) }],
         StructuredContent = JsonSerializer.SerializeToElement(answer, AiServer.Json),
     };
+
+    /// <summary>
+    /// The tools as each AI gets them. In a chat with cards a tool that changes something is for the card alone, so it
+    /// takes the person's own tap. Elsewhere the AI has it, and asks first.
+    /// </summary>
+    public static McpRequestHandler<ListToolsRequestParams, ListToolsResult> Tools(McpRequestHandler<ListToolsRequestParams, ListToolsResult> next) =>
+        async (context, cancellationToken) =>
+        {
+            var list = await next(context, cancellationToken);
+            if (AiCaller.IsWithCards(context.User))
+            {
+                list.Tools = [.. list.Tools.Select(tool => tool.Annotations?.ReadOnlyHint == false ? ForCards(tool) : tool)];
+            }
+
+            return list;
+        };
+
+    /// <summary>A copy: the tool itself is the same one for everybody.</summary>
+    private static Tool ForCards(Tool tool)
+    {
+        var copy = JsonSerializer.SerializeToElement(tool, McpJsonUtilities.DefaultOptions).Deserialize<Tool>(McpJsonUtilities.DefaultOptions)!;
+        copy.Meta = new JsonObject { ["ui"] = new JsonObject { ["visibility"] = new JsonArray("app") } };
+        return copy;
+    }
 
     private static string Read(string file)
     {
