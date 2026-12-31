@@ -79,8 +79,19 @@ public sealed record BestSet(Guid WorkoutId, DateOnly Date, decimal Kg, int Reps
 /// in any done workout by estimated max, and every record so far (<see cref="Training.Records"/>).
 /// <see cref="Back"/> is set while a lift eases back in after a break (docs/training.md → Long breaks), and
 /// <see cref="Start"/> while a try for a stuck lift has a weight to start at (docs/training.md → Stuck lifts).
+/// <see cref="Normal"/> is the last two the app didn't make lighter, newest first, which the next weight is judged from;
+/// null when those are the latest and the one before it.
 /// </summary>
-public sealed record PreviousSets(Guid WorkoutId, DateOnly Date, IReadOnlyList<WorkoutSetView> Sets, WorkoutSetsOn? Earlier, BestSet? Best, ExerciseRecords Records, EaseBackInfo? Back = null, TryStart? Start = null);
+public sealed record PreviousSets(
+    Guid WorkoutId,
+    DateOnly Date,
+    IReadOnlyList<WorkoutSetView> Sets,
+    WorkoutSetsOn? Earlier,
+    BestSet? Best,
+    ExerciseRecords Records,
+    EaseBackInfo? Back = null,
+    TryStart? Start = null,
+    IReadOnlyList<WorkoutSetsOn>? Normal = null);
 
 /// <summary>
 /// Workouts (docs/training.md, phase 2). The app makes each workout's id and sends the whole workout with
@@ -94,6 +105,9 @@ public static class WorkoutEndpoints
     public const string RangeMessage = "Ask for a range of up to 366 days, from on or before to.";
     public const int MaxRangeDays = 366;
     public const int MaxPreviousExercises = 30;
+
+    /// <summary>How many of a lift's latest workouts are looked through for ones that weren't lighter (<see cref="PreviousSets.Normal"/>).</summary>
+    public const int NormalLookBack = 12;
 
     public static RouteGroupBuilder MapWorkouts(this RouteGroupBuilder api)
     {
@@ -450,29 +464,37 @@ public static class WorkoutEndpoints
         var found = new Dictionary<string, PreviousSets>();
         var breaks = new EaseBackContext(db, userId, except, clock);
         var starts = await LiftTryEndpoints.StartsAsync(db, userId, ids, except, clock, cancellationToken);
+        var times = new Dictionary<string, IReadOnlyList<DoneTime>>();
         foreach (var id in ids)
         {
             var latest = await db.WorkoutSets.AsNoTracking()
                 .Where(set => set.UserId == userId && set.ExerciseId == id && set.SessionId != except)
                 .Join(db.WorkoutSessions.Where(row => row.UserId == userId && row.Status == WorkoutStatuses.Done),
                     set => set.SessionId, row => row.Id, (set, row) => row)
-                .Select(row => new { row.Id, row.LocalDate, Started = row.StartedAt ?? row.CreatedAt })
+                .Select(row => new { row.Id, row.LocalDate, Started = row.StartedAt ?? row.CreatedAt, row.LighterLifts })
                 .Distinct()
                 .OrderByDescending(row => row.LocalDate).ThenByDescending(row => row.Started)
-                .Take(2)
+                .Take(NormalLookBack)
                 .ToListAsync(cancellationToken);
-            if (latest.Count == 0)
+            if (latest.Count > 0)
             {
-                continue;
+                times[id] = [.. latest.Select(row => new DoneTime(row.Id, row.LocalDate, row.LighterLifts))];
             }
+        }
 
-            var sessionIds = latest.Select(row => row.Id).ToList();
+        var unsaid = times.Values.SelectMany(done => done).Where(time => time.LighterLifts is null).Select(time => time.Date).ToHashSet();
+        var lighter = await LighterWorkouts.ReadAsync(db, userId, unsaid, await ProgressEndpoints.TodayAsync(userId, db, clock, cancellationToken), cancellationToken);
+        foreach (var (id, done) in times)
+        {
+            var latest = done.Take(2).ToList();
+            var normal = done.Where(time => !lighter.For(id, time.LighterLifts, time.Date)).Take(2).ToList();
+            var sessionIds = latest.Concat(normal).Select(time => time.Id).Distinct().ToList();
             var sets = await db.WorkoutSets.AsNoTracking()
                 .Where(set => set.UserId == userId && sessionIds.Contains(set.SessionId) && set.ExerciseId == id)
                 .OrderBy(set => set.Position)
                 .ToListAsync(cancellationToken);
-            List<WorkoutSetView> On(Guid session) => sets.Where(set => set.SessionId == session).Select(ToView).ToList();
-            var earlier = latest.Count > 1 ? new WorkoutSetsOn(latest[1].Id, latest[1].LocalDate, On(latest[1].Id)) : null;
+            WorkoutSetsOn On(DoneTime time) => new(time.Id, time.Date, sets.Where(set => set.SessionId == time.Id).Select(ToView).ToList());
+            var earlier = latest.Count > 1 ? On(latest[1]) : null;
 
             // Ordered by kg × (30 + reps + RIR), which ranks like the estimate; the earliest wins a tie.
             var best = await db.WorkoutSets.AsNoTracking()
@@ -492,11 +514,14 @@ public static class WorkoutEndpoints
             var back = CardSets.MeasureOf(id) == ExerciseMeasure.WeightReps ? await breaks.ForAsync(id, cancellationToken) : null;
             // A break wins over a try's weight.
             var start = back is null ? starts.GetValueOrDefault(id) : null;
-            found[id] = new PreviousSets(latest[0].Id, latest[0].LocalDate, On(latest[0].Id), earlier, bestSet, records, back, start);
+            found[id] = new PreviousSets(latest[0].Id, latest[0].Date, On(latest[0]).Sets, earlier, bestSet, records, back, start,
+                normal.SequenceEqual(latest) ? null : [.. normal.Select(On)]);
         }
 
         return found;
     }
+
+    private sealed record DoneTime(Guid Id, DateOnly Date, string[]? LighterLifts);
 
     /// <summary>
     /// The breaks lifts ease back from, for one read of <see cref="PreviousAsync"/>: the trained days and today are read

@@ -39,7 +39,7 @@ import {
 import { dayExercises, placeOf, targetAfter, type PlanExercise, type UpNext } from "../lib/plan";
 import { sessionTimes, type PlanLink } from "../lib/workoutLog";
 import type { RepeatSource } from "../lib/train";
-import { easeFrom, loadNext, moreNext } from "../lib/nextTime";
+import { easeFrom, judged, judgedAfter, loadNext, moreNext } from "../lib/nextTime";
 import { loadTargetOf, suggestLoad, type LoadSuggestion, type LoadTarget, type MoreSuggestion } from "../lib/progression";
 import { newBests, type NewBest } from "../lib/records";
 import { beforeFromDays, nextLine, type Before } from "../lib/workoutDone";
@@ -1026,12 +1026,13 @@ function plannedRange(exerciseId: string): PlanExercise | null {
 export function exerciseLoadTarget(exercise: DraftExercise): LoadTarget | null {
   const item = exerciseItem(exercise.exerciseId);
   if (!item) return null;
-  return loadTargetOf(exercise.target, item.measure, item.mechanic, workout.previous[exercise.exerciseId]?.sets, exercise.target ? null : plannedRange(exercise.exerciseId));
+  const last = workout.previous[exercise.exerciseId];
+  return loadTargetOf(exercise.target, item.measure, item.mechanic, last && judged(last).sets, exercise.target ? null : plannedRange(exercise.exerciseId));
 }
 
 /**
- * The suggested weight for an exercise in the live workout, from its last two times (lib/nextTime.ts), eased after
- * a break. `evenOff` asks what it would be eased to after "Use my usual weights".
+ * The suggested weight for an exercise in the live workout, from its last two times that weren't lighter
+ * (lib/nextTime.ts), eased after a break. `evenOff` asks what it would be eased to after "Use my usual weights".
  */
 export function exerciseSuggestion(exercise: DraftExercise, evenOff = false): LoadSuggestion | null {
   const last = workout.previous[exercise.exerciseId];
@@ -1060,7 +1061,7 @@ export function exerciseMore(exercise: DraftExercise): MoreSuggestion | null {
   const last = workout.previous[exercise.exerciseId];
   const item = exerciseItem(exercise.exerciseId);
   if (!last || !item || exercise.part) return null;
-  return moreNext(last.sets, item, exercise.target, plannedRange(exercise.exerciseId));
+  return moreNext(judged(last), item, exercise.target, plannedRange(exercise.exerciseId));
 }
 
 /** What a set's hints take from the suggestion: the load one, else the body-weight or hold one. */
@@ -1494,22 +1495,23 @@ export function closeSummary(): void {
 }
 
 /**
- * Next time's line for an exercise on Workout done: the load or reps suggested from this workout's sets, with last
- * time's as the one before (as the set table does from the last two). "" when nothing applies.
+ * Next time's line for an exercise on Workout done, as the set table will suggest it: from this workout's sets, with
+ * the last usual time's as the ones before; after a lighter workout, from before it. "" when nothing applies.
  */
 export function doneNext(exercise: Pick<DraftExercise, "exerciseId" | "target" | "part">, sets: readonly DraftSet[]): string {
   const item = exerciseItem(exercise.exerciseId);
   if (!item || exercise.part) return "";
   const planned = exercise.target ? null : plannedRange(exercise.exerciseId);
   const next = exercise.target && targetAfter(exercise.target);
-  const target = loadTargetOf(next, item.measure, item.mechanic, sets, planned);
   // After a break, a good first session back closes part of the gap (the first session is behind it now).
   const before = workout.before[exercise.exerciseId];
   const back = easeFrom(before);
+  const counts = judgedAfter(sets, !!exercise.target?.lighter, before);
+  const target = loadTargetOf(next, item.measure, item.mechanic, counts.sets, planned);
   // A try's weight still waits after a workout that was lighter for the lift.
   const start = exercise.target?.lighter ? before?.start : null;
-  const load = target ? suggestLoad(sets, before?.sets ?? null, target, item.equipment, back && { ...back, first: false }, undefined, start) : null;
-  return nextLine(load, load ? null : moreNext(sets, item, next, planned));
+  const load = target ? suggestLoad(counts.sets, counts.earlier, target, item.equipment, back && { ...back, first: false }, undefined, start) : null;
+  return nextLine(load, load ? null : moreNext(counts, item, next, planned));
 }
 
 /** Workout done's Edit: the workout just finished opens to edit, as from the history. False when it can't be loaded (offline). */

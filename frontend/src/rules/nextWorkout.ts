@@ -7,7 +7,7 @@ import { weekdayShort } from "../lib/dates";
 import type { ExerciseItem } from "../lib/exercises";
 import { asShown } from "../lib/growth";
 import { backOn, busyDays, jointWords, kitWords, lifeToday, liveOf } from "../lib/life";
-import { loadNext, moreNext } from "../lib/nextTime";
+import { judged, loadNext, moreNext } from "../lib/nextTime";
 import { dayExercises, emptyScratch, finisherOf, hasBlocks, kindOfPlan, oneCircuit, planName, planWeek, returnLine, upNext, workoutSets, type DayExercise, type Plan, type PlanExercise, type PlanWorkout } from "../lib/plan";
 import { planDays, planRows, type PastWorkout, type PlanDay, type PlanFacts } from "../lib/planDays";
 import { awayText, loadTargetOf, perSet } from "../lib/progression";
@@ -111,7 +111,8 @@ function toTry({ exercise, sets, target }: DayExercise, facts: Facts): Pick<Next
   const item = facts.items?.[exercise.exerciseId];
   if (!last || !item) return none;
   const eachSet = (values: readonly number[] | undefined) => (values?.length ? Array.from({ length: sets }, (_, index) => perSet(values, index)!) : null);
-  const load = loadTargetOf(target, item.measure, item.mechanic, last.sets);
+  const counts = judged(last);
+  const load = loadTargetOf(target, item.measure, item.mechanic, counts.sets);
   const weight = load && loadNext(last, item, load);
   if (weight) {
     return {
@@ -120,7 +121,7 @@ function toTry({ exercise, sets, target }: DayExercise, facts: Facts): Pick<Next
         : weight.start ? "The first weight of something being tried because this lift was stuck" : null,
     };
   }
-  const more = moreNext(last.sets, item, target);
+  const more = moreNext(counts, item, target);
   return more ? { ...none, tryReps: eachSet(more.reps), trySeconds: eachSet(more.seconds) } : none;
 }
 
