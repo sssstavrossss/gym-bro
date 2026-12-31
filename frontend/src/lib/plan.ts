@@ -575,6 +575,8 @@ export interface UpNext extends WeekEffort {
   position: number;
   /** Whose turn it takes: its own, or another's (a swap). */
   turnId: string;
+  /** With a swap this week: the workout's own place, which its next turn is counted from. */
+  ownPosition?: number;
   /** The plan's turns before it, for its coming days. */
   turns: PlanTurns;
   /** The block, from 1. */
@@ -642,6 +644,9 @@ export interface BlockShape {
   pastDays?: readonly PastDays[];
 }
 
+/** What the effort of a place in the plan comes from (`effortAt`). */
+export type EffortShape = BlockShape & { easeIn?: boolean; lighterWeek?: boolean };
+
 /**
  * Where a place in the sequence sits (server `PlanRecord.BlockAt`): its block and week, from 1, and whether it's an
  * early lighter week. A week is as many workouts as the plan had days a week then: where the days changed (`pastDays`),
@@ -697,7 +702,7 @@ export function blockAt(position: number, plan: BlockShape): { block: number; we
 }
 
 /** A block the plan eases into (Ease in): its first since it began, or started again. */
-export const easesIn = (plan: Pick<Plan, "easeIn"> & BlockShape, block: number) => plan.easeIn && block === (plan.blocksBefore ?? 0) + 1;
+export const easesIn = (plan: EffortShape, block: number): boolean => !!plan.easeIn && block === (plan.blocksBefore ?? 0) + 1;
 
 /** Whose turn it is in a plan, counting the finished workouts still `waiting` to send. */
 export function turnsOf(plan: { workouts: readonly { id: string }[]; lastPosition: number | null; turns?: Plan["turns"] }, waiting: readonly PlanPlace[] = []): PlanTurns {
@@ -760,7 +765,7 @@ export function upNext(
   };
 }
 
-function effortAt(plan: Parameters<typeof upNext>[0], position: number): WeekEffort {
+export function effortAt(plan: EffortShape, position: number): WeekEffort {
   const blockWeeks = Math.max(1, plan.blockWeeks);
   const lighterWeek = plan.lighterWeek ?? true;
   const { block, week, early } = blockAt(position, plan);

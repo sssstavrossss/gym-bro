@@ -46,6 +46,15 @@ describe("the next time after a lighter workout", () => {
     expect(next("squat", done(), { ...sick, ...after(4, true) })).toBe(next("squat", done(), { rir: 4, usualRir: 2, lighter: true, ...after(4, true) }));
     expect(next("squat", done(), { ...sick, ...after(4, true) })).toMatch(/^Next: 100 kg × /);
   });
+
+  it("starts at the weight a stuck lift's try gave it, which the lighter workout left waiting", () => {
+    workout.before = { squat: { workoutId: "w0", date: "2026-12-20", sets: sets({ kg: 100, reps: 6, rir: 3 }), start: { kg: 80, kind: "easier" } } as unknown as PreviousSets };
+    expect(next("squat", done(), { ...sick, ...after(3) })).toBe("Next: 80 kg × 8");
+    // Lighter again next time, it waits on.
+    expect(next("squat", done(), { ...sick, ...after(4, true) })).toMatch(/^Next: 100 kg × /);
+    // A usual workout has started at it already.
+    expect(next("squat", sets({ kg: 80, reps: 8, rir: 2 }), {})).not.toBe("Next: 80 kg × 8");
+  });
 });
 
 describe("the next time after the first workout back", () => {

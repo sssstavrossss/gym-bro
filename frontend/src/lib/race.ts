@@ -5,7 +5,7 @@
 // and the day after rest, then every plan goes on from where it is.
 import { addDays, diffDays } from "./dates";
 import type { LifeEntry } from "./life";
-import { blockAt, conditioning, weekdayOf, weekRir, weekSets, WEEKDAYS, workoutsFrom, type BlockShape, type PlannedDay, type PlanExercise, type PlanWorkout, type UpNext } from "./plan";
+import { blockAt, conditioning, effortAt, weekdayOf, weekRir, weekSets, WEEKDAYS, workoutsFrom, type BlockShape, type EffortShape, type PlannedDay, type PlanExercise, type PlanWorkout, type UpNext } from "./plan";
 import { estimateMinutes } from "./planEdit";
 import { endsWithRace, isRunName, repeatLength, runWords, type RunTarget, type RunWeeks } from "./runWeeks";
 import type { Load } from "./sideBySide";
@@ -219,7 +219,8 @@ export function raceMinutes(minutes: number, numbers: TrainingNumbers = NUMBERS)
   return Math.max(numbers.race.minMinutes, Math.round(minutes / step) * step);
 }
 
-const repeats = (exercise: PlanExercise) => exercise.sets > 1 && (exercise.seconds != null || exercise.metres != null);
+/** Timed or measured pieces done more than once: what a taper takes some of. */
+export const repeats = (exercise: PlanExercise) => exercise.sets > 1 && (exercise.seconds != null || exercise.metres != null);
 const roundTo = (value: number, step: number) => Math.max(step, Math.round(value / step) * step);
 
 /** A run's size, for "was": its repeats (intervals keep their pace), its km, or its minutes. */
@@ -320,7 +321,7 @@ export function raceLighter(
  */
 export function raceNext(
   next: UpNext,
-  plan: BlockShape & { kind: string; lighterWeek?: boolean; minutes: number; workouts?: readonly PlanWorkout[] },
+  plan: EffortShape & { kind: string; minutes: number; workouts: readonly PlanWorkout[] },
   on: string | null,
   windows: readonly RaceWindow[],
   load: Load,
@@ -361,7 +362,9 @@ export function raceNext(
     if (next.lighter) return { ...next, race };
     const lighterRir = weekRir(plan.blockWeeks, plan.blockWeeks, false);
     if (raceLighter(plan, next.position, on, windows, numbers)) {
-      return { ...next, early: true, lighter: true, rir: lighterRir, easing: false, race };
+      // Once it's done, the lighter week is from this place on, and the workout's next turn comes after it.
+      const taken = { ...plan, lighterPlaces: [...(plan.lighterPlaces ?? []), next.position] };
+      return { ...next, early: true, lighter: true, rir: lighterRir, easing: false, after: effortAt(taken, (next.ownPosition ?? next.position) + plan.workouts.length), race };
     }
     return { ...next, lighter: true, rir: lighterRir, easing: false, race };
   }

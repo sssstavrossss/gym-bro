@@ -1498,8 +1498,11 @@ export function doneNext(exercise: Pick<DraftExercise, "exerciseId" | "target" |
   const next = exercise.target && targetAfter(exercise.target);
   const target = loadTargetOf(next, item.measure, item.mechanic, sets, planned);
   // After a break, a good first session back closes part of the gap (the first session is behind it now).
-  const back = easeFrom(workout.before[exercise.exerciseId]);
-  const load = target ? suggestLoad(sets, workout.before[exercise.exerciseId]?.sets ?? null, target, item.equipment, back && { ...back, first: false }) : null;
+  const before = workout.before[exercise.exerciseId];
+  const back = easeFrom(before);
+  // A try's weight still waits after a workout that was lighter for the lift.
+  const start = exercise.target?.lighter ? before?.start : null;
+  const load = target ? suggestLoad(sets, before?.sets ?? null, target, item.equipment, back && { ...back, first: false }, undefined, start) : null;
   return nextLine(load, load ? null : moreNext(sets, item, next, planned));
 }
 

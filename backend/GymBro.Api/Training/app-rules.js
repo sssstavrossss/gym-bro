@@ -486,7 +486,7 @@ var Rules = (function(exports) {
     moveTo(position);
     return { block: blocks + Math.floor(weeks / blockWeeks) + 1, week: weeks % blockWeeks + 1, early };
   }
-  const easesIn = (plan, block) => plan.easeIn && block === (plan.blocksBefore ?? 0) + 1;
+  const easesIn = (plan, block) => !!plan.easeIn && block === (plan.blocksBefore ?? 0) + 1;
   function turnsOf(plan, waiting = []) {
     const ids = plan.workouts.map((item) => item.id);
     const order = mergeOrder(ids, plan.turns?.order ?? ids);
@@ -883,7 +883,8 @@ var Rules = (function(exports) {
       if (next.lighter) return { ...next, race: race2 };
       const lighterRir = weekRir(plan.blockWeeks, plan.blockWeeks, false);
       if (raceLighter(plan, next.position, on, windows, numbers)) {
-        return { ...next, early: true, lighter: true, rir: lighterRir, easing: false, race: race2 };
+        const taken = { ...plan, lighterPlaces: [...plan.lighterPlaces ?? [], next.position] };
+        return { ...next, early: true, lighter: true, rir: lighterRir, easing: false, after: effortAt(taken, (next.ownPosition ?? next.position) + plan.workouts.length), race: race2 };
       }
       return { ...next, lighter: true, rir: lighterRir, easing: false, race: race2 };
     }
@@ -977,7 +978,8 @@ var Rules = (function(exports) {
     if (!ease && !fits.length && !remade && !kit && !eased.length) return next;
     const steps = (next.stepWeeks ?? []).filter((week) => !busy || week !== next.week);
     let exercises = next.lighter ? base : base.map((item) => ({ ...item, sets: weekSets(item, false, next.week, steps, numbers), grow: 0 }));
-    const fewer = (item) => ({ ...item, sets: Math.max(1, Math.round(item.sets * numbers.life.lighterSets)) });
+    const shorter = !!next.race && base === next.workout.exercises;
+    const fewer = (item) => shorter && repeats(item) ? item : { ...item, sets: Math.max(1, Math.round(item.sets * numbers.life.lighterSets)) };
     if (ease || already && !next.lighter && base !== next.workout.exercises) exercises = exercises.map(fewer);
     else if (eased.length) exercises = exercises.map((item) => eased.includes(item.exerciseId) ? fewer(item) : item);
     const setsOf = (item) => next.lighter ? weekSets(item, true) : item.sets;
@@ -1044,8 +1046,9 @@ var Rules = (function(exports) {
     return { moves, swaps };
   }
   function swapNext(next, plan, shape) {
-    if (shape.swaps[next.position] == null) return next;
-    return { ...next, ...workoutsFrom(plan.workouts, next.turns, shape.swaps)(next.position) };
+    const partner = shape.swaps[next.position];
+    if (partner == null) return next;
+    return { ...next, ...workoutsFrom(plan.workouts, next.turns, shape.swaps)(next.position), ownPosition: partner, after: effortAt(plan, partner + plan.workouts.length) };
   }
   function legsNext(next, plan, changes, today, numbers = NUMBERS) {
     const week = weekStart(today, numbers);
