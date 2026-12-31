@@ -8,8 +8,8 @@ export interface ToolResult { structuredContent?: unknown; content: { type: "tex
 interface Chat {
   /** The card's page, as the server hands it out. */
   card: string;
-  /** What the tool answers, first and on each later try. None keeps the card waiting. */
-  results: ToolResult[];
+  /** What the tool answers, first and on each later try. None, or null for a try, keeps the card waiting. */
+  results: (ToolResult | null)[];
   theme?: "light" | "dark";
   /** What this chat can do for a card. */
   can?: { openLinks?: object; serverTools?: object };
@@ -32,7 +32,8 @@ export async function chat(page: Page, { card, results, theme = "dark", can = { 
         say({ method: "ui/notifications/tool-input", params: { arguments: { weekOf: "2026-01-01" } } });
         if (results.length) say({ method: "ui/notifications/tool-result", params: results.shift() });
       } else if (data.method === "tools/call") {
-        say({ id: data.id, result: results.shift() });
+        const result = results.shift();
+        if (result) say({ id: data.id, result });
       } else if (data.method === "ui/open-link") {
         say({ id: data.id, result: {} });
       } else if (data.method === "ui/notifications/size-changed") {
@@ -47,6 +48,10 @@ export async function chat(page: Page, { card, results, theme = "dark", can = { 
   }, { html: card.replace("<head>", `<head><meta http-equiv="Content-Security-Policy" content="${ALLOWED}">`), results, theme, can });
   return (await (await page.waitForSelector("iframe")).contentFrame())!;
 }
+
+/** The chat hands the card its answer, as it may do again later. */
+export const tell = (page: Page, result: ToolResult) =>
+  page.evaluate((params) => document.querySelector("iframe")!.contentWindow!.postMessage({ jsonrpc: "2.0", method: "ui/notifications/tool-result", params }, "*"), result);
 
 /** What the card asked its chat for so far. */
 export const heard = (page: Page, method: string): Promise<{ params: Record<string, unknown> }[]> =>

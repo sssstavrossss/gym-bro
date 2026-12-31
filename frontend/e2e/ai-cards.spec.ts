@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import AxeBuilder from "@axe-core/playwright";
 import { addDays, weekStart } from "../src/lib/dates";
 import { expect, test, type Frame, type Page } from "./base";
-import { chat, heard, type ToolResult } from "./chat";
+import { chat, heard, tell, type ToolResult } from "./chat";
 
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
@@ -66,6 +66,8 @@ const row = (card: Frame, label: string) => card.getByRole("row", { name: label 
 const height = (card: Frame) => card.evaluate(() => document.documentElement.getBoundingClientRect().height);
 const wide = (card: Frame) => card.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 
+const FAILED: ToolResult = { isError: true, content: [{ type: "text", text: "Something went wrong." }] };
+
 /** A card that never got its answer, for its size. */
 const waiting = async (page: Page, card: string) => {
   const frame = await chat(page, { card, results: [] });
@@ -79,7 +81,7 @@ test("a chat shows last week day by day, and opens it in Gym Bro", async ({ page
   const result = await show(monday);
   const shown = await chat(page, { card, results: [result] });
 
-  await expect(shown.getByText("6 of 7 days have food logged")).toBeVisible();
+  await expect(shown.getByText("Food on 6 of 7 days")).toBeVisible();
   await expect(row(shown, "Food a day")).toContainText(/target \d,\d{3} kcal.*2,150.*2,250/);
   await expect(row(shown, "Food a day").getByRole("img")).toHaveAccessibleName(/^Mon 2,250, .*, Sat nothing logged, Sun 2,250$/);
   await expect(row(shown, "Protein a day")).toContainText("150 g");
@@ -109,29 +111,72 @@ test("a narrow card and a big text size keep the numbers", async ({ page }) => {
   ]) {
     await page.setViewportSize({ width, height: 844 });
     const at = card.replace("</style>", `html { font-size: ${text}px !important; }</style>`);
-    const loading = await waiting(page, at);
     const shown = await chat(page, { card: at, results: [structuredClone(result)] });
     const food = row(shown, "Food a day");
     await expect(food.getByText("2,250", { exact: true })).toBeVisible();
     await expect(food.getByText("2,150")).toBeVisible({ visible: before });
     await expect(food.getByRole("img")).toBeVisible({ visible: graph });
     expect(await wide(shown), `${width} wide, ${text}px text`).toBe(0);
-    expect(await height(shown), `${width} wide, ${text}px text`).toBe(loading);
+  }
+});
+
+test("nothing moves when the week comes, whichever week it is", async ({ page }) => {
+  const { card, monday, show } = await setup(page);
+  const over = await show(monday);
+  type Week = { weekIsOver: boolean; today: string; weekStart: string; weekEnd: string; days: { date: string; kcal?: number }[] };
+  const like = (change: (week: Week) => void): ToolResult => {
+    const result = structuredClone(over);
+    change(result.structuredContent as Week);
+    return result;
+  };
+  const logged = (week: Week) => { week.days[5].kcal = 2250; };
+  // Its Sunday is today, and the longest dates there are.
+  const running = (week: Week) => Object.assign(week, { weekIsOver: false, today: week.days[6].date, weekStart: "2026-12-28", weekEnd: "2027-01-03" });
+  const weeks: [string, ToolResult][] = [
+    ["over, a day not logged", over],
+    ["over, every day logged", like(logged)],
+    ["running, a day not logged", like(running)],
+    ["running, every day logged", like((week) => { running(week); logged(week); })],
+    ["failed", FAILED],
+  ];
+  for (const { width, text } of [{ width: 300, text: 16 }, { width: 352, text: 16 }, { width: 390, text: 16 }, { width: 390, text: 20 }, { width: 390, text: 30 }]) {
+    await page.setViewportSize({ width, height: 844 });
+    const at = card.replace("</style>", `html { font-size: ${text}px !important; }</style>`);
+    const loading = await waiting(page, at);
+    for (const [name, result] of weeks) {
+      const shown = await chat(page, { card: at, results: [result] });
+      await expect(shown.locator("[aria-busy=false]")).toBeVisible();
+      expect.soft(await height(shown), `${width} wide, ${text}px text, ${name}`).toBe(loading);
+    }
   }
 });
 
 test("a week that didn't come can be asked for again, where the chat lets a card ask", async ({ page }) => {
   const { card, today, show } = await setup(page);
-  const failed: ToolResult = { isError: true, content: [{ type: "text", text: "Something went wrong." }] };
-  const shown = await chat(page, { card, results: [failed, await show(today)], theme: "light" });
-  await expect(shown.getByText("Gym Bro couldn't show this week. Nothing is lost.")).toBeVisible();
+  const answer = await show(today);
+  const shown = await chat(page, { card, results: [FAILED, answer], theme: "light" });
+  await expect(shown.getByRole("status")).toHaveText("Couldn't load your weekNothing is lost.");
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
   await shown.getByRole("button", { name: "Try again" }).click();
-  await expect(shown.getByRole("heading", { name: "This week so far" })).toBeVisible();
+  await expect(shown.getByRole("heading", { name: /^This week, \d+ .*– \d+ \w{3}$/ })).toBeVisible();
   await expect(row(shown, "Weight trend").getByRole("cell").last()).toHaveText(/^\d\d\.\d kg$/);
   expect((await heard(page, "tools/call"))[0].params).toEqual({ name: "show_week", arguments: { weekOf: "2026-01-01" } });
 
-  const alone = await chat(page, { card, results: [failed], can: {} });
-  await expect(alone.getByText("Gym Bro couldn't show this week. Ask for it again.")).toBeVisible();
+  const alone = await chat(page, { card, results: [FAILED], can: {} });
+  await expect(alone.getByText("Ask for it again.")).toBeVisible();
   await expect(alone.getByRole("button")).toHaveCount(0);
+});
+
+test("a try nobody answers ends, and an answer that comes after all is shown", async ({ page }) => {
+  const { card, today, show } = await setup(page);
+  const answer = await show(today);
+  await page.clock.install();
+  const shown = await chat(page, { card, results: [FAILED, null] });
+  await shown.getByRole("button", { name: "Try again" }).click();
+  await expect(shown.locator("[aria-busy=true]")).toBeVisible();
+  await page.clock.fastForward("00:30");
+  await expect(shown.getByRole("button", { name: "Try again" })).toBeVisible();
+
+  await tell(page, answer);
+  await expect(row(shown, "Weight trend")).toBeVisible();
 });
