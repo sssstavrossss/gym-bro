@@ -54,7 +54,7 @@ describe("connected AIs", () => {
 
   it("says what it looked at", () => {
     expect(callLine({ tool: "get_week", from: "2026-12-21", to: "2026-12-27" }).text).toBe("Looked at the week of 21 Dec");
-    expect(callLine({ tool: "show_week", from: "2026-12-21", to: "2026-12-27" }).text).toBe("Showed the week of 21 Dec");
+    expect(callLine({ tool: "show_week", from: "2026-12-14", to: "2026-12-27" }).text).toBe("Showed the week of 21 Dec and the one before");
     expect(callLine({ tool: "get_food", from: "2026-12-22", to: "2026-12-28" })).toEqual({ icon: "food", text: "Looked at food, 22 – 28 Dec" });
     expect(callLine({ tool: "get_weight", from: "2026-11-30", to: "2026-12-28" }).text).toBe("Looked at weight, 30 Nov – 28 Dec");
     expect(callLine({ tool: "get_workouts", from: "2026-12-28", to: "2026-12-28" }).text).toBe("Looked at workouts, 28 Dec");

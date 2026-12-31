@@ -41,7 +41,7 @@ public sealed class AiTools(AppDbContext db, AiCaller caller, TimeProvider clock
     {
         var person = await PersonAsync(cancellationToken);
         return AiCards.Show(await AiWeek.ReadShownAsync(
-            db, person, WeekOf(person, weekOf), caller.MaySee(AiRights.Food), caller.MaySee(AiRights.Training), signIn.Value.ProgressPage, cancellationToken));
+            db, person, WeekOf(person, weekOf, withTheOneBefore: true), caller.MaySee(AiRights.Food), caller.MaySee(AiRights.Training), signIn.Value.ProgressPage, cancellationToken));
     }
 
     [McpServerTool(Name = "get_food", Title = "Food and targets", ReadOnly = true, Idempotent = true, OpenWorld = false)]
@@ -117,7 +117,7 @@ public sealed class AiTools(AppDbContext db, AiCaller caller, TimeProvider clock
     private Task<AiPerson> PersonAsync(CancellationToken cancellationToken) => AiPerson.ReadAsync(db, caller.UserId, clock, cancellationToken);
 
     /// <summary>The first day of the week a question is about, once it's one the tools can show.</summary>
-    private DateOnly WeekOf(AiPerson person, string? weekOf)
+    private DateOnly WeekOf(AiPerson person, string? weekOf, bool withTheOneBefore = false)
     {
         var numbers = TrainingNumbers.Current;
         var start = numbers.WeekStart(AiDays.Date(weekOf, "weekOf") ?? person.Today);
@@ -132,7 +132,7 @@ public sealed class AiTools(AppDbContext db, AiCaller caller, TimeProvider clock
             throw new McpException($"The oldest week this can show starts on {first:yyyy-MM-dd}.");
         }
 
-        caller.LookedAt(start, start.AddDays(6) < person.Today ? start.AddDays(6) : person.Today);
+        caller.LookedAt(withTheOneBefore ? start.AddDays(-7) : start, start.AddDays(6) < person.Today ? start.AddDays(6) : person.Today);
         return start;
     }
 
