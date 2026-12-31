@@ -930,6 +930,7 @@ An AI the person already uses, Claude Code first, can read their Gym Bro through
 | Tool | Needs | What it answers |
 | --- | --- | --- |
 | `get_week` | food or training | One week in short: average food against the targets, the trend, workouts done against the plans, new bests. Up to 104 weeks back |
+| `show_week` | food or training | The same week as a card in the chat, day by day and next to the week before. See *Cards* |
 | `get_food` | food | Each logged day against that day's targets, and the averages. Up to 92 days, or 7 with every food listed |
 | `get_weight` | food | Weigh-ins, the trend with its plus or minus and pace, the goal, and the burn, as they stood on the last day asked about. The goal is the one set now. Up to 366 days |
 | `get_workouts` | training | Workouts done and skipped, each exercise with its sets and top set. Up to 92 days, or 31 with every set listed |
@@ -949,6 +950,16 @@ An AI the person already uses, Claude Code first, can read their Gym Bro through
 - **Limits.** 120 calls a minute for each connection (429 after that). Two of a person's calls are answered at once and ten more wait (`Ai/AiTurns.cs`); past that the AI is told to ask a few at a time. Two answers about strength are worked out at once over everyone, because each keeps a processor busy. An address may try 60 keys a minute that haven't worked in the last hour (`Ai/AiKeyTries.cs`). Past that nothing is looked up, and the answer is 429 with `Retry-After: 60`. A key that worked in that hour isn't a try, and neither is a token made in it, because many people's AIs call from the same few addresses and one with a wrong key must not shut out the rest. A question over too many days is refused in words, with the most it can cover.
 - **`/.well-known/`** answers 404 at the app's own address. An AI looks there for a way to sign in, and that is only at the door.
 - **Reset data** and **Export** leave connections alone. Their tables cascade from the user row.
+
+### Cards
+
+A chat that can show MCP Apps, like Claude on the web and phone, draws `show_week`'s answer as a card. Any other AI, like Claude Code, gets the same numbers as text.
+
+- **What's on it.** Weight trend, food a day, protein a day and workouts, each with the week before and seven small marks for the days. A bar is pale when the day was off target (as in the app: food within 5 %, protein at or over it), an outline is today or a workout still to do, and a dash is a day with nothing logged. One line under the rows explains one mark, the one easiest to misread. What a connection may not see is left off, and a line says where to turn it on.
+- **When it shows.** When someone asks how a week went or is going. To look a week up on the way to another answer the AI uses `get_week`, which shows nothing.
+- **It only reads.** Its one button, Open in Gym Bro, leads to Progress at `AI_APP_URL`, and isn't there when that isn't set or the chat can't open links. A card that failed has Try again when the chat lets a card ask again.
+- **One page with nobody's data in it** (`Ai/AiCards.cs`, `Ai/cards/week.html`). The chat fetches the page once, keeps it, and hands it each answer. It has everything inside, because a chat lets it fetch nothing, so it uses the phone's own font instead of Inter. An old chat draws its old answer with the newest card, so the card's address stays, and names in the answer are added but never changed or dropped.
+- **Where it's written.** `frontend/src/cards`, with the words and marks in `lib/aiWeekCard.ts` and the talk with the chat in `cards/host.ts`. After changing any of it, run `npm run cards` in `frontend/` and commit the page it writes. `npm test` fails while that page is old. `e2e/ai-cards.spec.ts` shows the card in a small made-up chat (`e2e/chat.ts`) under the same limits.
 
 ### Signing in instead of a key
 
@@ -997,7 +1008,7 @@ dotnet test
 cd frontend && npm run typecheck && npm test && npm run build && npm run e2e
 ```
 
-After changing a training rule in `frontend/src/lib` or `frontend/src/rules`, run `npm run rules` in `frontend/` and commit the file it writes: the server runs the same rules (docs/training.md → *The app's rules on the server*), and `npm test` fails while that file is old.
+After changing a training rule in `frontend/src/lib` or `frontend/src/rules`, run `npm run rules` in `frontend/` and commit the file it writes: the server runs the same rules (docs/training.md → *The app's rules on the server*), and `npm test` fails while that file is old. After changing a chat card, run `npm run cards` the same way (*Connected AIs → Cards*).
 
 Backend tests use Testcontainers Postgres 17 and `TestAuthHandler`. They do not call Entra. The end-to-end smoke test starts the API with `ASPNETCORE_ENVIRONMENT=E2e` and `E2E_AUTH=true` (both are required; that handler is not registered otherwise) and a browser session flag. It needs Postgres on `127.0.0.1:5432` with user, password, and database `gymbro`.
 
