@@ -298,7 +298,7 @@ public sealed partial class ConnectedAiTests
         await using var ai = await Drafting(person);
         var change = await Ask(ai, "prepare_swap", Swaps(("Pullups", "Hammer Curls", null)));
         Assert.Equal("Same reps and rest. The sets are worked out again for what should grow first. What you've logged stays.", Date(change, "onceSaved"));
-        Assert.Equal(["For what should grow first, Gym Bro also changes Seated Cable Rows and Wide-Grip Lat Pulldown."], Strings(change, "worthKnowing"));
+        Assert.Equal(["For what should grow first, Gym Bro also changes Seated Cable Rows."], Strings(change, "worthKnowing"));
 
         await Text(ai, "save_swap", ("change", Date(change, "change")));
         var upper = (await PlanNow(ai)).GetProperty("workouts").EnumerateArray().Single(workout => Date(workout, "name") == "Upper B");
@@ -311,7 +311,7 @@ public sealed partial class ConnectedAiTests
     [InlineData("muscle", "group:arms", "Triceps Pushdown", "Lying Triceps Press", "Same reps and rest. The sets are worked out again for what should grow first.", "Seated Dumbbell Palms-Up Wrist Curl")]
     // The rest it gives up for what should grow is no rest of its own.
     [InlineData("muscle", "muscle:glutes", "Hack Squat", "Bodyweight Squat", "Same sets and reps. The rest is worked out again for what should grow first.", null)]
-    [InlineData("muscle", "muscle:glutes", "Romanian Deadlift", "Kettlebell Swing", "Same reps. The sets and rest are worked out again for what should grow first.", null)]
+    [InlineData("muscle", "muscle:glutes", "Hack Squat", "Kettlebell Swing", "Same reps. The sets and rest are worked out again for what should grow first.", null)]
     [InlineData("fitness", null, "Dead Bug", "Plank", "Same sets and rest. Plank takes a target of its own.", null)]
     // A carry goes as far as it goes.
     [InlineData("muscle", null, "Hack Squat", "Farmer's Walk", "Same sets and rest. Farmer's Walk has no target.", null)]

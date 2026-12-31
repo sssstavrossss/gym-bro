@@ -129,22 +129,26 @@ public sealed class PlanSwapsTests
             pair.Second.Exercises.Select(item => item.ExerciseId).Order()));
     }
 
-    /// <summary>With these picks, the calf raise a priority brought in comes back next to the one it was swapped for.</summary>
+    /// <summary>
+    /// Curls for every shrug leave the traps, which should grow first, with nothing. So a shrug comes back, and that
+    /// workout is left as it was: it doesn't get both.
+    /// </summary>
     [Fact]
-    public void Where_a_priority_adds_the_old_exercise_right_back_it_stays()
+    public void A_priority_left_with_nothing_keeps_the_old_exercise_in_one_workout()
     {
-        var answers = Answers(["muscle:chest", "muscle:calves"], minutes: 45);
+        var answers = Answers(["muscle:traps"]);
         var plan = PlanGenerator.Generate(answers, Library);
-        var ids = plan.Where(item => PlanSwaps.Has(item, "standing-calf-raises") && !PlanSwaps.Has(item, "seated-calf-raise")).Select(item => item.Id).ToList();
+        var ids = plan.Where(item => PlanSwaps.Has(item, "dumbbell-shrug")).Select(item => item.Id).ToList();
+        Assert.True(ids.Count > 1);
 
-        var (after, swapped) = PlanSwaps.Swap(plan, ids, Find("standing-calf-raises"), Find("seated-calf-raise"), answers, Library);
+        var (after, swapped) = PlanSwaps.Swap(plan, ids, Find("dumbbell-shrug"), Find("hammer-curls"), answers, Library);
 
-        Assert.NotEmpty(ids.Except(swapped));
+        Assert.Equal(ids.Count - 1, swapped.Count);
         Assert.All(ids, id =>
         {
             var now = after.Single(item => item.Id == id);
-            Assert.Equal(swapped.Contains(id), PlanSwaps.Has(now, "seated-calf-raise"));
-            Assert.Equal(!swapped.Contains(id), PlanSwaps.Has(now, "standing-calf-raises"));
+            Assert.Equal(swapped.Contains(id), PlanSwaps.Has(now, "hammer-curls"));
+            Assert.Equal(!swapped.Contains(id), PlanSwaps.Has(now, "dumbbell-shrug"));
         });
     }
 }

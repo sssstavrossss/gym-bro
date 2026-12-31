@@ -397,13 +397,13 @@ public sealed class LiftTriesRulesTests
     {
         string[] priorities = ["group:chest"];
         var start = BenchTwice().Workouts;
-        var grown = PlanGenerator.Grown(start, PlanRules.AnswersOf(Plan(start, priorities: priorities).Plan), Library);
+        var grown = PlanGenerator.Grown(start, PlanRules.AnswersOf(Plan(start, priorities: priorities).Plan), Library, before: null);
         Assert.NotEqual(start.Select(item => item.Minutes), grown.Select(item => item.Minutes));
         var planned = Option(Plan(grown, priorities: priorities), TryKinds.Reps)!;
 
         // Balanced since.
         var balanced = PlanRules.AnswersOf(Plan(start).Plan);
-        var (back, _) = LiftTries.TakeOut(PlanGenerator.Grown(planned.Workouts, balanced, Library), planned.Changes, balanced, Library);
+        var (back, _) = LiftTries.TakeOut(PlanGenerator.Grown(planned.Workouts, balanced, Library, before: null), planned.Changes, balanced, Library);
         Assert.Equal(Shape(start), Shape(back));
     }
 
@@ -428,7 +428,7 @@ public sealed class LiftTriesRulesTests
         string[] priorities = ["group:chest"];
         var start = BenchTwice().Workouts;
         var answers = PlanRules.AnswersOf(Plan(start, priorities: priorities).Plan);
-        var grown = PlanGenerator.Grown(start, answers, Library);
+        var grown = PlanGenerator.Grown(start, answers, Library, before: null);
         var plan = Plan(grown, priorities: priorities);
 
         var options = Options(plan, TryReadings.Flat);
@@ -437,7 +437,7 @@ public sealed class LiftTriesRulesTests
         foreach (var planned in options)
         {
             // Worked out again over the change, as after a hand edit.
-            Assert.Equal(Shape(PlanGenerator.Grown(planned.Workouts, answers, Library)), Shape(planned.Workouts));
+            Assert.Equal(Shape(PlanGenerator.Grown(planned.Workouts, answers, Library, before: planned.Workouts)), Shape(planned.Workouts));
             foreach (var change in planned.Option.Changes)
             {
                 var workout = planned.Workouts.Single(item => item.Id == change.WorkoutId);
@@ -458,7 +458,7 @@ public sealed class LiftTriesRulesTests
         // Biceps come first, in too little time for all of it: the curls grow into the time the bench leaves.
         var plan = Plan(BenchTwice().Workouts, priorities: ["muscle:biceps"]);
         plan.Plan.Minutes = 20;
-        plan = plan with { Workouts = PlanGenerator.Grown(plan.Workouts, PlanRules.AnswersOf(plan.Plan), Library) };
+        plan = plan with { Workouts = PlanGenerator.Grown(plan.Workouts, PlanRules.AnswersOf(plan.Plan), Library, before: null) };
         var options = Options(plan, TryReadings.Flat).ToDictionary(item => item.Option.Kind);
 
         var other = Assert.Single(options[TryKinds.Sets].Option.Others!);

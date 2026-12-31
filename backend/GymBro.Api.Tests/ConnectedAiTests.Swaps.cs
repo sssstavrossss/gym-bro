@@ -108,10 +108,26 @@ public sealed partial class ConnectedAiTests
             ],
             Strings(draft, "worthKnowing"));
 
-        // A priority brings its own exercise. Swapping that one would only bring it right back.
-        (string, object?)[] traps = [("days", new[] { "Monday", "Tuesday", "Wednesday", "Friday", "Saturday" }), .. EverythingAsked[1..], ("growFirst", new[] { "traps", "quads" })];
-        var added = await Swapped(ai, traps, ("Dumbbell Shrug", "Barbell Shrug", null));
-        Assert.Contains(Strings(added, "worthKnowing"), line => line!.EndsWith("Dumbbell Shrug: Gym Bro puts it there for what should grow first.", StringComparison.Ordinal));
+        // With nothing else for it in the plan, a muscle that should grow keeps the exercise it has.
+        var last = await Swapped(ai, TrapsFirst, ("Dumbbell Shrug", "Hammer Curls", null));
+        Assert.Contains(Strings(last, "worthKnowing"), line => line!.EndsWith(" keeps Dumbbell Shrug: Gym Bro puts it there for what should grow first.", StringComparison.Ordinal));
+    }
+
+    private static (string, object?)[] TrapsFirst =>
+        [("days", new[] { "Monday", "Tuesday", "Wednesday", "Friday", "Saturday" }), .. EverythingAsked[1..], ("growFirst", new[] { "traps", "quads" })];
+
+    /// <summary>#604: the priority used to bring its own exercise back.</summary>
+    [Fact]
+    public async Task An_exercise_a_priority_brought_in_is_swapped_like_any_other()
+    {
+        using var person = await SignIn("ai-swap-priority");
+        await using var ai = await Drafting(person);
+        var draft = await Swapped(ai, TrapsFirst, ("Dumbbell Shrug", "Barbell Shrug", null));
+        Assert.Equal("""[{"from":"Dumbbell Shrug","to":"Barbell Shrug"}]""", draft.GetProperty("swapped").GetRawText());
+        Assert.DoesNotContain(
+            draft.GetProperty("workouts").EnumerateArray().SelectMany(workout => workout.GetProperty("exercises").EnumerateArray()),
+            item => item.GetProperty("name").GetString() == "Dumbbell Shrug");
+        Assert.False(draft.TryGetProperty("worthKnowing", out _));
     }
 
     [Fact]

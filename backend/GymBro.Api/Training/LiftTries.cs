@@ -430,7 +430,8 @@ public static class LiftTries
                 ? PlanEdits.Change(workout, At(workout, exerciseId), edit, answers, library)
                 : workout)],
             answers,
-            library);
+            library,
+            before: plan.Workouts);
     }
 
     /// <summary>
@@ -454,7 +455,7 @@ public static class LiftTries
             taken.Add(change);
             return ByHand(restored) == change.Before ? restored with { Edited = change.Edited, Minutes = change.Minutes } : restored;
         }).ToList();
-        return (taken.Count == 0 ? workouts : PlanGenerator.Grown(result, answers, library), changes with { Workouts = taken });
+        return (taken.Count == 0 ? workouts : PlanGenerator.Grown(result, answers, library, before: workouts), changes with { Workouts = taken });
     }
 
     /// <summary>Changes taken out made again, where the plan still has what going back left.</summary>
@@ -472,7 +473,7 @@ public static class LiftTries
             made = true;
             return again;
         }).ToList();
-        return made ? PlanGenerator.Grown(result, answers, library) : workouts;
+        return made ? PlanGenerator.Grown(result, answers, library, before: workouts) : workouts;
     }
 
     /// <summary>

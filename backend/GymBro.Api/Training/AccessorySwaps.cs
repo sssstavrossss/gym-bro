@@ -166,7 +166,7 @@ public static class AccessorySwaps
                 .ToList();
             return Mobility.Attach(workout with { Exercises = exercises, Minutes = PlanGenerator.Minutes(exercises, answers.Minutes) }, answers, library);
         }).ToList();
-        return PlanGenerator.Grown(result, answers, library);
+        return PlanGenerator.Grown(result, answers, library, before: workouts);
     }
 
     /// <summary>
@@ -194,7 +194,7 @@ public static class AccessorySwaps
                 .ToList();
             return Mobility.Attach(workout with { Exercises = exercises, Minutes = PlanGenerator.Minutes(exercises, answers.Minutes) }, answers, library);
         }).ToList();
-        return PlanGenerator.Grown(result, answers, library);
+        return PlanGenerator.Grown(result, answers, library, before: workouts);
     }
 
     /// <summary>The last block's swaps settled: they're the plan's own now, so this block's answer can't undo them.</summary>
@@ -234,7 +234,7 @@ public static class AccessorySwaps
 
             return exercises.SequenceEqual(workout.Exercises) ? workout : Mobility.Attach(workout with { Exercises = exercises, Minutes = PlanGenerator.Minutes(exercises, answers.Minutes) }, answers, library);
         }).ToList();
-        return changed ? PlanGenerator.Grown(result, answers, library) : made;
+        return changed ? PlanGenerator.Grown(result, answers, library, before: made) : made;
     }
 
     private static string Original(PlanExercise exercise) => exercise.Origin ?? exercise.ExerciseId;

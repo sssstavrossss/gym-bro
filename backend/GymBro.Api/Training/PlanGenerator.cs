@@ -159,7 +159,7 @@ public static class PlanGenerator
         }
 
         // Priorities change the sets and order last; their warm-ups follow the exercises, so they're made again.
-        return Grown(workouts, answers, library);
+        return Grown(workouts, answers, library, before: null);
     }
 
     private static (List<PlanExercise> Exercises, int Seconds) Fill(Slot[] slots, int variant, IReadOnlySet<string> kit, PlanAnswers answers, ExerciseLibrary library, int reserve = 0)
@@ -297,11 +297,12 @@ public static class PlanGenerator
 
     /// <summary>
     /// The workouts as the answers' priorities make them (<see cref="Growth"/>), with warm-ups and cool-downs made
-    /// again for any workout whose exercises changed.
+    /// again for any workout whose exercises changed. <paramref name="before"/> is the plan an edit was made to, null
+    /// when the answers changed.
     /// </summary>
-    public static IReadOnlyList<PlanWorkout> Grown(IReadOnlyList<PlanWorkout> workouts, PlanAnswers answers, ExerciseLibrary library)
+    public static IReadOnlyList<PlanWorkout> Grown(IReadOnlyList<PlanWorkout> workouts, PlanAnswers answers, ExerciseLibrary library, IReadOnlyList<PlanWorkout>? before)
     {
-        var grown = Growth.Apply(workouts, answers, library);
+        var grown = Growth.Apply(workouts, answers, library, before);
         return [.. grown.Select((workout, index) => ReferenceEquals(workout, workouts[index]) || !(answers.WarmUp || answers.CoolDown)
             ? workout
             : Mobility.Attach(workout, answers, library))];

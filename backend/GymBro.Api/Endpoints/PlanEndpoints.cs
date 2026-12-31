@@ -339,11 +339,12 @@ public static class PlanEndpoints
         // Priorities change only the sets and order (Update plan): a workout never edited is made again from the
         // answers, so Balanced gives it back as it was, and an edited one keeps its edits.
         var library = ExerciseCatalog.Current;
+        var same = before is not null && PlanRules.SameExercises(PlanRules.AnswersOf(before), answers) ? current : null;
         // A plan from the library or a share link keeps all its workouts whatever the days: they take turns, as written.
         IReadOnlyList<PlanWorkout> workouts = lighterOnly ? current : answers.Split == Splits.Custom && before?.Split == Splits.Custom
-            ? PlanGenerator.Grown([.. (PlanSources.Taken(before.Source) ? current : PlanGenerator.KeepCustom(current, answers.Weekdays.Count)).Select(item => Mobility.Attach(item, answers, library))], answers, library)
+            ? PlanGenerator.Grown([.. (PlanSources.Taken(before.Source) ? current : PlanGenerator.KeepCustom(current, answers.Weekdays.Count)).Select(item => Mobility.Attach(item, answers, library))], answers, library, before: same)
             : before is not null && PlanRules.OnlyKeptChanged(PlanRules.AnswersOf(before), answers)
-                ? PlanGenerator.Grown(Kept(current, answers, keep, !PlanRules.SamePriorities(PlanRules.AnswersOf(before), answers)), answers, library)
+                ? PlanGenerator.Grown(Kept(current, answers, keep, !PlanRules.SamePriorities(PlanRules.AnswersOf(before), answers)), answers, library, before: same)
                 : PlanGenerator.Generate(answers, library, keep);
         // Workouts made again keep the accessories swapped between blocks, while they still fit the answers.
         if (!lighterOnly && keep is not null && answers.Split is not (Splits.Custom or Splits.Hyrox))
@@ -531,8 +532,8 @@ public static class PlanEndpoints
             answers,
             ExerciseCatalog.Current);
         workouts[index] = RunWeeks.Kept([was], [workouts[index]])[0];
-        // The priorities are worked out again with the edit, over the whole plan.
-        plan.Workouts = PlanWorkouts.Serialize(scratch ? workouts : PlanGenerator.Grown(workouts, answers, ExerciseCatalog.Current));
+        // The priorities' sets are worked out again with the edit, over the whole plan. The exercises stay as saved.
+        plan.Workouts = PlanWorkouts.Serialize(scratch ? workouts : PlanGenerator.Grown(workouts, answers, ExerciseCatalog.Current, before: PlanWorkouts.Parse(plan.Workouts)));
         plan.UpdatedAt = clock.GetUtcNow();
         var today = await ProgressEndpoints.TodayAsync(userId, db, clock, cancellationToken);
         await PlanRecord.SnapshotAsync(db, plan, PlanVersionReasons.Workout, today, await NextPositionAsync(db, plan, cancellationToken), plan.UpdatedAt, cancellationToken, id);

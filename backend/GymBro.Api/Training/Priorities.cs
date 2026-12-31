@@ -253,10 +253,75 @@ public static class Growth
                 return workout;
             }
 
-            List<PlanExercise> exercises = [.. workout.Exercises.Where(item => !item.Added)
-                .Select(item => item with { Lean = 0, Grow = 0, RestSeconds = item.RestSeconds + item.RestCut, RestCut = 0 })];
+            List<PlanExercise> exercises = [.. workout.Exercises.Where(item => !item.Added).Select(Made)];
             return workout with { Exercises = exercises, Minutes = PlanGenerator.Minutes(exercises, planMinutes) };
         })];
+
+    /// <summary>An exercise as made: without what the priorities did to its sets and rest.</summary>
+    private static PlanExercise Made(PlanExercise item) => item with { Lean = 0, Grow = 0, RestSeconds = item.RestSeconds + item.RestCut, RestCut = 0 };
+
+    /// <summary>
+    /// An exercise a priority brought in as the person's own, once they changed it. One that came in with fewer sets than
+    /// made (<paramref name="lean"/>) keeps the sets it showed.
+    /// </summary>
+    public static PlanExercise Own(PlanExercise item, int lean) => item with { Added = false, Sets = Math.Max(1, item.Sets + Math.Min(0, lean)), Lean = 0 };
+
+    /// <summary>An exercise a priority brought in before, as made, and its place in the workout.</summary>
+    private sealed record BroughtIn(int At, PlanExercise Exercise);
+
+    /// <summary>
+    /// The workouts after an edit, as the person left them: an exercise a priority brought in that isn't as it was in
+    /// <paramref name="before"/> is their own now. <c>Had</c> is what the priorities may bring in, workout by workout: only
+    /// what they had there and the person left as it was, or anything (null) in a new or until now empty one, and
+    /// everywhere without <paramref name="before"/>.
+    /// </summary>
+    private static (IReadOnlyList<PlanWorkout> Workouts, IReadOnlyList<IReadOnlyList<BroughtIn>?> Had) Settle(
+        IReadOnlyList<PlanWorkout> workouts, IReadOnlyList<PlanWorkout>? before, int planMinutes)
+    {
+        if (before is null)
+        {
+            return (workouts, new IReadOnlyList<BroughtIn>?[workouts.Count]);
+        }
+
+        var settled = new List<PlanWorkout>();
+        var had = new List<IReadOnlyList<BroughtIn>?>();
+        foreach (var workout in workouts)
+        {
+            var was = before.FirstOrDefault(item => item.Id == workout.Id)?.Exercises ?? [];
+            var left = new List<BroughtIn>();
+            var exercises = new List<PlanExercise>();
+            foreach (var (item, next) in workout.Exercises.Zip(workout.Exercises.Skip(1).Append(null)))
+            {
+                if (!item.Added)
+                {
+                    exercises.Add(item);
+                    continue;
+                }
+
+                // The person's own one of the same exercise takes its place.
+                if (workout.Exercises.Any(other => !other.Added && other.ExerciseId == item.ExerciseId))
+                {
+                    continue;
+                }
+
+                var old = was.FirstOrDefault(other => other.Added && other.ExerciseId == item.ExerciseId);
+                if (old is not null && Made(item) == Made(old) && !item.Superset && next is not { Superset: true })
+                {
+                    left.Add(new BroughtIn(exercises.Count, Made(item)));
+                    exercises.Add(item);
+                }
+                else
+                {
+                    exercises.Add(Own(item, old?.Lean ?? 0));
+                }
+            }
+
+            settled.Add(exercises.SequenceEqual(workout.Exercises) ? workout : workout with { Exercises = exercises, Minutes = PlanGenerator.Minutes(exercises, planMinutes) });
+            had.Add(was.Count == 0 ? null : left);
+        }
+
+        return (settled, had);
+    }
 
     /// <summary>
     /// A group's or muscle's muscles with nothing in the plan that trains them as a main muscle, even after trying to
@@ -300,18 +365,24 @@ public static class Growth
     /// areas, for an exercise brought in. A workout keeps to the plan's time at its peak week: others give up sets
     /// first, and a priority takes only what fits.
     /// </summary>
-    public static IReadOnlyList<PlanWorkout> Apply(IReadOnlyList<PlanWorkout> workouts, PlanAnswers answers, ExerciseLibrary library, PrioritySettings? settings = null)
+    /// <param name="before">
+    /// The plan an edit was made to: the exercises stay the ones the edit left, and a new one comes in only for a muscle
+    /// the plan then has none for. Null when the answers changed: every exercise a priority brings in is chosen again.
+    /// </param>
+    public static IReadOnlyList<PlanWorkout> Apply(
+        IReadOnlyList<PlanWorkout> workouts, PlanAnswers answers, ExerciseLibrary library, IReadOnlyList<PlanWorkout>? before, PrioritySettings? settings = null)
     {
         settings ??= TrainingNumbers.Current.Priorities;
-        var stripped = Strip(workouts, answers.Minutes);
+        var (settled, had) = Settle(workouts, before, answers.Minutes);
+        var stripped = Strip(settled, answers.Minutes);
         var (steps, area) = MusclesOf(answers.Priorities, settings);
-        if (!Applies(answers.Split) || (steps.Count == 0 && area.Count == 0) || stripped.All(item => item.Exercises.Count == 0))
+        if (!Applies(answers.Split) || (steps.Count == 0 && area.Count == 0) || settled.All(item => item.Exercises.Count == 0))
         {
             return stripped;
         }
 
         var aim = MuscleVolume.TargetFor(answers.Experience);
-        var plan = new Shaping(stripped, answers, library, settings, steps, area, aim.Low);
+        var plan = new Shaping(stripped, had, answers, library, settings, steps, area, aim.Low);
         // An area leans: the others give up sets toward the bottom of the range, which also makes time.
         if (area.Count > 0)
         {
@@ -329,8 +400,10 @@ public static class Growth
         // Then every priority muscle tops up toward the top of the range, as the time allows, and what that brought
         // in gets its steps too.
         plan.Raise(priority, aim.High);
+        plan.PutBack();
         plan.Steps();
 
+        plan.Place();
         plan.Reorder();
         plan.Fit();
         plan.Refill();
@@ -342,6 +415,7 @@ public static class Growth
     {
         private readonly List<PlanWorkout> workouts;
         private readonly List<List<PlanExercise>> exercises;
+        private readonly IReadOnlyList<IReadOnlyList<BroughtIn>?> had;
         private readonly HashSet<int> changed = [];
         private readonly PlanAnswers answers;
         private readonly ExerciseLibrary library;
@@ -356,10 +430,19 @@ public static class Growth
         private readonly int floor;
         private readonly Dictionary<string, decimal> start;
 
-        public Shaping(IReadOnlyList<PlanWorkout> workouts, PlanAnswers answers, ExerciseLibrary library, PrioritySettings settings, HashSet<string> steps, HashSet<string> area, int floor)
+        public Shaping(
+            IReadOnlyList<PlanWorkout> workouts,
+            IReadOnlyList<IReadOnlyList<BroughtIn>?> had,
+            PlanAnswers answers,
+            ExerciseLibrary library,
+            PrioritySettings settings,
+            HashSet<string> steps,
+            HashSet<string> area,
+            int floor)
         {
             this.workouts = [.. workouts];
             exercises = [.. workouts.Select(item => item.Exercises.ToList())];
+            this.had = had;
             this.answers = answers;
             this.library = library;
             this.settings = settings;
@@ -522,12 +605,58 @@ public static class Growth
             }
         }
 
-        /// <summary>A group's or muscle's muscle that no exercise trains as a main one brings one in, if one fits.</summary>
+        /// <summary>
+        /// A group's or muscle's muscle that no exercise trains as a main one brings one in, if one fits. After an edit
+        /// that left the plan with none at all, a new one may come into any workout.
+        /// </summary>
         public void Ensure(string muscle)
         {
-            if (!Candidates(muscle).Any())
+            if (!Candidates(muscle).Any() && !Bring(muscle) && !Has(muscle))
             {
-                Bring(muscle);
+                Bring(muscle, anywhere: true);
+            }
+        }
+
+        /// <summary>The plan has an exercise with this as a main muscle, in a circuit or still to be put back too.</summary>
+        private bool Has(string muscle) => exercises.SelectMany(list => list)
+            .Concat(had.SelectMany(items => items ?? []).Select(item => item.Exercise))
+            .Any(item => library.Find(item.ExerciseId)?.PrimaryMuscles.Intersect(Priorities.LibraryMuscles(muscle, settings)).Any() == true);
+
+        private bool Missing(int workout, string exerciseId) => exercises[workout].All(item => item.ExerciseId != exerciseId);
+
+        private PlanExercise WithFewestSets(PlanExercise exercise) => exercise with { Lean = Math.Min(0, settings.MinSets - exercise.Sets) };
+
+        /// <summary>
+        /// What a workout had from a priority stays through an edit, also where the rules didn't bring it in again (no
+        /// time, or enough sets elsewhere): with its sets where they fit, else with the fewest.
+        /// </summary>
+        public void PutBack()
+        {
+            for (var workout = 0; workout < exercises.Count; workout++)
+            {
+                foreach (var item in (had[workout] ?? []).Select(item => item.Exercise).Where(item => Missing(workout, item.ExerciseId)))
+                {
+                    // Room first: it can put another list in the workout's place.
+                    var fits = Room(workout, PlanGenerator.Duration(item));
+                    exercises[workout].Add(fits ? item : WithFewestSets(item));
+                    changed.Add(workout);
+                }
+            }
+        }
+
+        /// <summary>What a workout had from a priority goes back to its place in it.</summary>
+        public void Place()
+        {
+            for (var workout = 0; workout < exercises.Count; workout++)
+            {
+                // From the front, so everything before each one's place is there already.
+                foreach (var item in had[workout] ?? [])
+                {
+                    var from = exercises[workout].FindIndex(exercise => exercise.ExerciseId == item.Exercise.ExerciseId);
+                    var exercise = exercises[workout][from];
+                    exercises[workout].RemoveAt(from);
+                    exercises[workout].Insert(item.At, exercise);
+                }
             }
         }
 
@@ -593,9 +722,10 @@ public static class Growth
         /// trunk: at least a third of its exercises train it) that has the time. One that doesn't train the muscle yet
         /// comes first, then the most alike, then the shortest; a fly can follow the bench press, but one brought in
         /// for a muscle is enough in a workout. Never the other half's days: no chest work on a leg day. Where its sets
-        /// don't fit, it can come in with the fewest.
+        /// don't fit, it can come in with the fewest. After an edit a workout only gets back what it had, unless
+        /// <paramref name="anywhere"/>.
         /// </summary>
-        private bool Bring(string muscle)
+        private bool Bring(string muscle, bool anywhere = false)
         {
             if (SlotFor(muscle) is not { } slot)
             {
@@ -618,15 +748,18 @@ public static class Growth
                 .ThenBy(Peak))
             {
                 // The plan's other workouts' choice first, so a muscle brought in twice gets the same exercise.
-                var choice = fitting.FirstOrDefault(item => exercises[workout].All(done => done.ExerciseId != item.Id));
+                var choice = (anywhere ? null : had[workout]) is { } left
+                    ? left.Select(item => item.Exercise).FirstOrDefault(item => Trains(item, muscle) && Missing(workout, item.ExerciseId))
+                    : fitting.Where(item => Missing(workout, item.Id))
+                        .Select(item => PlanGenerator.Prescribe(library.Find(item.Id)!, PlanGenerator.Compound(slot), false, answers) with { Added = true })
+                        .FirstOrDefault();
                 if (choice is null)
                 {
                     continue;
                 }
 
-                var prescribed = PlanGenerator.Prescribe(library.Find(choice.Id)!, PlanGenerator.Compound(slot), false, answers) with { Added = true };
                 // Where its sets don't fit, it can come in with the fewest.
-                foreach (var brought in new[] { prescribed, prescribed with { Lean = Math.Min(0, settings.MinSets - prescribed.Sets) } }.Distinct())
+                foreach (var brought in new[] { choice, WithFewestSets(choice) }.Distinct())
                 {
                     if (Room(workout, PlanGenerator.Duration(brought)))
                     {
