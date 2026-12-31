@@ -221,6 +221,20 @@ public sealed class EaseBackEndpointTests(ApiFactory factory)
         Assert.Equal("", await NormalAsync(client));
     }
 
+    // Pressed for another muscle's break, while this lift was trained as usual: its next break is none of that.
+    [Theory]
+    [InlineData(39, false)]
+    [InlineData(20, false)]
+    [InlineData(19, true)] // three weeks away: a break by then
+    public async Task Use_my_usual_weights_is_only_for_breaks_long_enough_that_day(int daysAgo, bool off)
+    {
+        using var client = await BackAsync($"ease-back-other-muscle-{daysAgo}");
+        await Done(client, 40, "barbell-squat", 100, lighter: false);
+        await UsualWeights(client, daysAgo);
+
+        Assert.Equal(off, (await BackOfAsync(client)).GetProperty("off").GetBoolean());
+    }
+
     private async Task<HttpClient> BackAsync(string user)
     {
         factory.Clock.UtcNow = new DateTimeOffset(2026, 12, 4, 12, 0, 0, TimeSpan.Zero);
@@ -248,10 +262,13 @@ public sealed class EaseBackEndpointTests(ApiFactory factory)
     }
 
     /// <summary>How many days ago the squats the next weight is judged from were, newest first.</summary>
-    private static async Task<string> NormalAsync(HttpClient client)
-    {
-        var found = await client.GetFromJsonAsync<JsonElement>("/api/workouts/previous?exercise=barbell-squat");
-        return string.Join(", ", found.GetProperty("exercises").GetProperty("barbell-squat").GetProperty("normal").EnumerateArray()
+    private static async Task<string> NormalAsync(HttpClient client) =>
+        string.Join(", ", (await PreviousAsync(client)).GetProperty("normal").EnumerateArray()
             .Select(time => Today.DayNumber - DateOnly.Parse(time.GetProperty("date").GetString()!).DayNumber));
-    }
+
+    /// <summary>The break the squat eases back in from.</summary>
+    private static async Task<JsonElement> BackOfAsync(HttpClient client) => (await PreviousAsync(client)).GetProperty("back");
+
+    private static async Task<JsonElement> PreviousAsync(HttpClient client) =>
+        (await client.GetFromJsonAsync<JsonElement>("/api/workouts/previous?exercise=barbell-squat")).GetProperty("exercises").GetProperty("barbell-squat");
 }
