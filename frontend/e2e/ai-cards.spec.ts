@@ -2,22 +2,11 @@ import { execFileSync } from "node:child_process";
 import AxeBuilder from "@axe-core/playwright";
 import { addDays, weekStart } from "../src/lib/dates";
 import { expect, test, type Frame, type Page } from "./base";
-import { chat, heard, say, type ToolResult } from "./chat";
+import { ask, cardOf, chat, FAILED, heard, heights, moved, say, wide, type ToolResult } from "./chat";
 
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
 const headers = (oid: string) => ({ "X-Test-Oid": oid, "X-Test-Name": "Test User", "Content-Type": "application/json" });
-
-/** One question to the server the way a chat asks it. */
-async function ask<T>(page: Page, key: string, method: string, params: object): Promise<T> {
-  const answer = await page.request.post("/mcp", {
-    headers: { Authorization: `Bearer ${key}`, Accept: "application/json, text/event-stream", "Content-Type": "application/json" },
-    data: { jsonrpc: "2.0", id: 1, method, params },
-  });
-  const body = await answer.text();
-  expect(answer.ok(), body).toBeTruthy();
-  return JSON.parse(body.slice(body.indexOf("{"))).result as T;
-}
 
 /** Somebody who weighed in for eight days (no older one is taken), ate on every day but last Saturday, and trained twice last week. */
 async function setup(page: Page) {
@@ -55,35 +44,13 @@ async function setup(page: Page) {
     });
   }
   const { key } = await send("post", "/api/ai/connections", {});
-  const { tools } = await ask<{ tools: { name: string; _meta?: { ui?: { resourceUri: string } } }[] }>(page, key, "tools/list", {});
-  const uri = tools.find((tool) => tool.name === "show_week")!._meta!.ui!.resourceUri;
-  const { contents: [{ text: card }] } = await ask<{ contents: { text: string }[] }>(page, key, "resources/read", { uri });
+  const card = await cardOf(page, key, "show_week");
   const show = (weekOf: string) => ask<ToolResult>(page, key, "tools/call", { name: "show_week", arguments: { weekOf } });
   return { card, monday, today, show };
 }
 
 const row = (card: Frame, label: string) => card.getByRole("row", { name: label });
 const height = (card: Frame) => card.evaluate(() => document.documentElement.getBoundingClientRect().height);
-const wide = (card: Frame) => card.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-
-/**
- * How high the card is at every width and text size a chat may give it, with letters as wide as an iPhone's in bold,
- * which are wider than this machine's.
- */
-const heights = (card: Frame) => card.evaluate(() => {
-  document.head.append(Object.assign(document.createElement("style"), { textContent: "* { letter-spacing: .06em; }" }));
-  const found: Record<string, number> = {};
-  for (const text of [16, 17, 19, 21, 23, 26, 30]) {
-    document.documentElement.style.fontSize = `${text}px`;
-    for (let width = 288; width <= 640; width++) {
-      document.body.style.width = `${width}px`;
-      found[`${width} wide, ${text}px text`] = document.querySelector(".card")!.getBoundingClientRect().height;
-    }
-  }
-  return found;
-});
-
-const FAILED: ToolResult = { isError: true, content: [{ type: "text", text: "Something went wrong." }] };
 
 /** A card that never got its answer, for its size. */
 const waiting = async (page: Page, card: string) => {
@@ -168,8 +135,7 @@ test("nothing moves when the week comes, whichever week it is", async ({ page })
     const shown = await chat(page, { card, results: [result], can });
     await expect(shown.locator("[aria-busy=false]")).toBeVisible();
     if (key) await expect(shown.getByText(key)).toBeVisible();
-    const moved = Object.entries(await heights(shown)).filter(([at, height]) => Math.abs(height - loading[at]) >= 1);
-    expect.soft(moved, name).toEqual([]);
+    expect.soft(moved(await heights(shown), loading), name).toEqual([]);
   }
 });
 
