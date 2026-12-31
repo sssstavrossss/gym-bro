@@ -618,10 +618,15 @@ function editing(): DraftWorkout | null {
   return workout.past?.draft ?? workout.active;
 }
 
-/** A set's grey numbers: last time's, and in a live workout today's suggestion. What a tick takes, and what the dock shows. */
+/**
+ * A set's grey numbers: last time's, and in a live workout today's suggestion, with what goes with it (reps in reserve)
+ * from the workout it's judged from. What a tick takes, and what the dock shows.
+ */
 export function hintsFor(exercise: DraftExercise, index: number): ReturnType<typeof setHints> {
   const live = !workout.past && editing() === workout.active;
-  return setHints(exercise, index, workout.previous[exercise.exerciseId]?.sets ?? [], live ? exerciseHint(exercise) : null);
+  const last = workout.previous[exercise.exerciseId];
+  const next = live ? exerciseHint(exercise) : null;
+  return setHints(exercise, index, (next?.beforeLighter ? last?.normal?.[0]?.sets : null) ?? last?.sets ?? [], next);
 }
 
 function find(key: string): DraftExercise | undefined {

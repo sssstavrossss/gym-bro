@@ -80,7 +80,7 @@ public sealed record BestSet(Guid WorkoutId, DateOnly Date, decimal Kg, int Reps
 /// <see cref="Back"/> is set while a lift eases back in after a break (docs/training.md → Long breaks), and
 /// <see cref="Start"/> while a try for a stuck lift has a weight to start at (docs/training.md → Stuck lifts).
 /// <see cref="Normal"/> is the last two the app didn't make lighter, newest first, which the next weight is judged from;
-/// null when those are the latest and the one before it.
+/// null when those are the latest and the one before it, empty once only lighter ones have eased the lift back in.
 /// </summary>
 public sealed record PreviousSets(
     Guid WorkoutId,
@@ -511,9 +511,18 @@ public static class WorkoutEndpoints
                 : new BestSet(best.Id, best.LocalDate, best.Kg, best.Reps, best.Rir, EstimatedMax.Of(SetTypes.Working, best.Kg, best.Reps, best.Rir)!.Value);
             var records = Training.Records.Of(
                 await RecordSetsAsync(db, userId, id, except, cancellationToken), CardSets.MeasureOf(id), TrainingNumbers.Current);
-            var back = CardSets.MeasureOf(id) == ExerciseMeasure.WeightReps ? await breaks.ForAsync(id, cancellationToken) : null;
+            var eases = CardSets.MeasureOf(id) == ExerciseMeasure.WeightReps;
+            var back = eases ? await breaks.ForAsync(id, cancellationToken) : null;
             // A break wins over a try's weight.
             var start = back is null ? starts.GetValueOrDefault(id) : null;
+            // Lighter ones since a break eased the lift back in, so the weight from before it isn't where it is now.
+            // While it's still easing in the app decides, as "Use my usual weights" is turned on and off there.
+            if (eases && back is null && normal.FirstOrDefault() is { } usual
+                && await breaks.EasedAsync(id, usual.Date, done.TakeWhile(time => time != usual).Select(time => time.Date), cancellationToken))
+            {
+                normal = [];
+            }
+
             found[id] = new PreviousSets(latest[0].Id, latest[0].Date, On(latest[0]).Sets, earlier, bestSet, records, back, start,
                 normal.SequenceEqual(latest) ? null : [.. normal.Select(On)]);
         }
@@ -533,7 +542,20 @@ public static class WorkoutEndpoints
         private DateOnly today;
         private DateOnly? offOn;
 
-        public async Task<EaseBackInfo?> ForAsync(string exerciseId, CancellationToken cancellationToken)
+        /// <summary>
+        /// Whether the lift was easing back in on any of <paramref name="days"/>, from a break after <paramref name="before"/>
+        /// that "Use my usual weights" didn't end.
+        /// </summary>
+        public async Task<bool> EasedAsync(string exerciseId, DateOnly before, IEnumerable<DateOnly> days, CancellationToken cancellationToken)
+        {
+            var trained = await TrainedAsync(exerciseId, cancellationToken);
+            return days.Any(day => EaseBack.Gap(trained, day, TrainingNumbers.Current.EaseBack) is { } gap && gap.LastBefore >= before && !Off(gap));
+        }
+
+        private bool Off(MuscleBreak gap) => offOn > gap.LastBefore;
+
+        /// <summary>The days the lift's muscles were trained.</summary>
+        private async Task<List<DateOnly>> TrainedAsync(string exerciseId, CancellationToken cancellationToken)
         {
             if (sets is null)
             {
@@ -548,9 +570,13 @@ public static class WorkoutEndpoints
                 sets = rows.Select(row => (row.LocalDate, row.ExerciseId)).ToList();
             }
 
-            var settings = TrainingNumbers.Current.EaseBack;
-            var muscles = EaseBack.MusclesOf(exerciseId, ExerciseCatalog.Current);
-            if (EaseBack.Gap(EaseBack.TrainedDays(sets, exerciseId, muscles, ExerciseCatalog.Current), today, settings) is not { } gap)
+            return EaseBack.TrainedDays(sets, exerciseId, EaseBack.MusclesOf(exerciseId, ExerciseCatalog.Current), ExerciseCatalog.Current).ToList();
+        }
+
+        public async Task<EaseBackInfo?> ForAsync(string exerciseId, CancellationToken cancellationToken)
+        {
+            var trained = await TrainedAsync(exerciseId, cancellationToken);
+            if (EaseBack.Gap(trained, today, TrainingNumbers.Current.EaseBack) is not { } gap)
             {
                 return null;
             }
@@ -573,7 +599,7 @@ public static class WorkoutEndpoints
                 .OrderBy(set => set.Position)
                 .ToListAsync(cancellationToken);
             return new EaseBackInfo(gap.LastBefore, gap.Back, gap.Days, gap.Share, usual.Id, usual.LocalDate,
-                usualSets.Select(ToView).ToList(), offOn > gap.LastBefore);
+                usualSets.Select(ToView).ToList(), Off(gap));
         }
     }
 
