@@ -16,19 +16,19 @@ public sealed class AiCards
 {
     public const string Week = "ui://gym-bro/week";
 
+    public const string Plan = "ui://gym-bro/plan";
+
     private const string Page = "text/html;profile=mcp-app";
 
     private static readonly Lazy<string> WeekPage = new(() => Read("week.html"));
 
+    private static readonly Lazy<string> PlanPage = new(() => Read("plan.html"));
+
     [McpServerResource(UriTemplate = Week, Name = "week_card", Title = "Week card", MimeType = Page)]
-    public static TextResourceContents WeekCard() => new()
-    {
-        Uri = Week,
-        MimeType = Page,
-        Text = WeekPage.Value,
-        // The card draws its own edge and corners.
-        Meta = new JsonObject { ["ui"] = new JsonObject { ["prefersBorder"] = false } },
-    };
+    public static TextResourceContents WeekCard() => Card(Week, WeekPage);
+
+    [McpServerResource(UriTemplate = Plan, Name = "plan_card", Title = "Plan card", MimeType = Page)]
+    public static TextResourceContents PlanCard() => Card(Plan, PlanPage);
 
     /// <summary>An answer for the AI to read, and the same one for the card to draw.</summary>
     public static CallToolResult Show<T>(T answer) where T : AiAnswer => new()
@@ -60,6 +60,15 @@ public sealed class AiCards
         copy.Meta = new JsonObject { ["ui"] = new JsonObject { ["visibility"] = new JsonArray("app") } };
         return copy;
     }
+
+    private static TextResourceContents Card(string address, Lazy<string> page) => new()
+    {
+        Uri = address,
+        MimeType = Page,
+        Text = page.Value,
+        // The card draws its own edge and corners.
+        Meta = new JsonObject { ["ui"] = new JsonObject { ["prefersBorder"] = false } },
+    };
 
     private static string Read(string file)
     {

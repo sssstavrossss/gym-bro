@@ -486,7 +486,7 @@ public static class AiPlanDrafts
 
             if (unmet.Count > 0)
             {
-                var limits = withNotes || said.GoEasyOn.Count > 0 ? "what they have, what they go easy on and the time" : "what they have and the time";
+                var limits = withNotes || said.GoEasyOn.Count > 0 ? "the equipment, the areas to go easy on and the time" : "the equipment and the time";
                 lines.Add($"Nothing in it trains {And([.. unmet.Select(Words)])} as a main muscle: no exercise fits {limits}.");
             }
         }
