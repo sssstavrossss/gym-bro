@@ -518,7 +518,7 @@ public static class LiftTryEndpoints
     /// <summary>
     /// The weight a running try has each asked-about exercise start at (for a swap, the one swapped to), until it has
     /// been done since. A lighter workout keeps the weights it had, so the app doesn't show the start in one and it
-    /// doesn't count as done.
+    /// doesn't count as done. The app says which exercises it asked for lighter; without that, the day decides.
     /// </summary>
     internal static async Task<IReadOnlyDictionary<string, TryStart>> StartsAsync(
         AppDbContext db, string userId, IReadOnlyList<string> exerciseIds, Guid? except, TimeProvider clock, CancellationToken cancellationToken)
@@ -546,10 +546,11 @@ public static class LiftTryEndpoints
                 .Where(session => session.UserId == userId && session.Status == WorkoutStatuses.Done && session.Id != except
                     && (session.StartedAt ?? session.CreatedAt) >= row.CreatedAt
                     && db.WorkoutSets.Any(set => set.SessionId == session.Id && set.ExerciseId == lift))
-                .Select(session => session.LocalDate)
-                .Distinct()
+                .Select(session => new { session.LocalDate, session.LighterLifts })
                 .ToListAsync(cancellationToken);
-            if (done.Count == 0 || await AllLighterAsync(db, userId, done, today, cancellationToken))
+            var unsaid = done.Where(session => session.LighterLifts is null).Select(session => session.LocalDate).ToList();
+            if (done.All(session => session.LighterLifts?.Contains(lift) ?? true)
+                && (unsaid.Count == 0 || await AllLighterAsync(db, userId, unsaid, today, cancellationToken)))
             {
                 starts[lift] = new TryStart(row.Kg!.Value, row.Kind);
             }

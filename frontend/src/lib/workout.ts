@@ -87,6 +87,8 @@ export interface DraftWorkout {
   pausedSeconds?: number;
   /** Of one waiting to send: the account has it as it was before this change. Kept on this device only. */
   onAccount?: boolean;
+  /** Of one opened from the account, which keeps no targets: the exercises that were lighter, null when it doesn't know. */
+  lighter?: string[] | null;
 }
 
 /** A set as the API sends it back (`GET /api/workouts/previous`). */
@@ -110,6 +112,8 @@ export interface WorkoutRequestBody {
   planWorkoutId: string | null;
   sequencePosition: number | null;
   planTurnId: string | null;
+  /** The exercises it was made lighter for, so a try's start weight waits. Null leaves what the account has. */
+  lighter: string[] | null;
   notes: string | null;
   effort: number | null;
   planLink: "instead" | "extra" | "none" | null;
@@ -337,6 +341,7 @@ export function toRequest(workout: DraftWorkout, timeZone: string): WorkoutReque
     planWorkoutId: workout.plan?.workoutId ?? null,
     sequencePosition: workout.plan?.position ?? null,
     planTurnId: workout.plan?.turnId ?? null,
+    lighter: workout.lighter === undefined ? exercises.filter((exercise) => exercise.target?.lighter).map((exercise) => exercise.exerciseId) : workout.lighter,
     notes: workout.notes?.trim() || null,
     effort: workout.effort ?? null,
     // "instead" only on a plan workout; "extra" with its plan; "none" with nothing (the server checks the same).
@@ -529,7 +534,7 @@ export const savedPlace = (saved: SavedPlace): PlanPlace | null => (saved.planWo
 export function fromSaved(saved: {
   id: string; date: string; name: string | null; startedAt: string | null; endedAt: string | null; sets: readonly SavedSet[];
   status?: string; blocks?: readonly TimedBlockBody[];
-  kind?: string; notes?: string | null; effort?: number | null; planLink?: string | null; plan?: { id: string } | null;
+  kind?: string; notes?: string | null; effort?: number | null; planLink?: string | null; plan?: { id: string } | null; lighter?: string[] | null;
 } & SavedPlace): DraftWorkout {
   const exercises: DraftExercise[] = [];
   let last: { block: number; exerciseId: string } | null = null;
@@ -553,6 +558,7 @@ export function fromSaved(saved: {
     kind: saved.kind ?? null, notes: saved.notes ?? null, effort: saved.effort ?? null,
     planLink: saved.planLink === "instead" || saved.planLink === "extra" || saved.planLink === "none" ? saved.planLink : null,
     linkPlanId: saved.planLink === "extra" || saved.planLink === "instead" ? saved.plan?.id ?? null : null,
+    lighter: saved.lighter ?? null,
   };
 }
 

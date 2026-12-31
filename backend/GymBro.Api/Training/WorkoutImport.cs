@@ -90,6 +90,7 @@ public static class WorkoutImport
         workout.PlanWorkoutId = null;
         workout.SequencePosition = null;
         workout.PlanTurnId = null;
+        workout.Lighter = null;
         var (draft, error) = WorkoutRules.Check(workout, ExerciseCatalog.Current, clientToday, serverToday);
         if (draft is null)
         {

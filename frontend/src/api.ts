@@ -2112,6 +2112,8 @@ export interface WorkoutResponse {
   sequencePosition: number | null;
   /** Whose turn of the plan it took, when that was another's. */
   planTurnId?: string | null;
+  /** The exercises that were lighter in it. Null when the account doesn't know, missing from a copy kept before it was added. */
+  lighter?: string[] | null;
   updatedAt: string;
   sets: SavedSet[];
   /** How it felt: 1, 5 or 10, or null. Missing from a copy kept before it was added. */

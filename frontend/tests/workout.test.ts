@@ -254,6 +254,17 @@ describe("past workouts", () => {
     expect(toRequest(draft, "Europe/Oslo").sets.map((set) => set.block)).toEqual([0, 0, 1, 2]);
   });
 
+  it("tells the account which exercises were lighter, and leaves what it has alone on an edit", () => {
+    const target = { repMin: 6, repMax: 10, seconds: null, rir: 4, restSeconds: 120 };
+    const lifts = [{ ...exercise("squat"), target: { ...target, lighter: true } }, { ...exercise("row"), exerciseId: "row", target }];
+    expect(toRequest(workout(lifts), "UTC").lighter).toEqual(["barbell-squat"]);
+    expect(toRequest(workout([exercise("squat")]), "UTC").lighter).toEqual([]);
+    // A saved workout has no targets: what the account said goes back, and nothing when it didn't know.
+    const kept = { id: "w9", date: "2026-11-23", name: null, startedAt: null, endedAt: null, sets: [saved(60, 10)] };
+    expect(toRequest(fromSaved({ ...kept, lighter: ["barbell-squat"] }), "UTC").lighter).toEqual(["barbell-squat"]);
+    expect(toRequest(fromSaved(kept), "UTC").lighter).toBeNull();
+  });
+
   it("names the day and sums up a history row", () => {
     expect(shortDay("2026-11-23")).toBe("Mon 23 Nov");
     const name = (id: string) => ({ a: "Squat", b: "Bench", c: "Row", d: "Curl" })[id] ?? id;

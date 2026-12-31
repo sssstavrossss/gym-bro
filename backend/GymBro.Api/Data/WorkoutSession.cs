@@ -48,6 +48,12 @@ public sealed class WorkoutSession
     public Guid? PlanTurnId { get; set; }
 
     /// <summary>
+    /// The exercises the app asked for lighter in it, whatever the reason, so a try's weight waited
+    /// (<see cref="Endpoints.LiftTryEndpoints"/>). Null for a workout saved by an app that didn't say.
+    /// </summary>
+    public string[]? LighterLifts { get; set; }
+
+    /// <summary>
     /// Where it sat in its plan when it was saved (docs/training.md, Plan history): the plan, the version it was done
     /// with, and its block and week. Stamped by the server once and kept, so a later change can't rewrite the past.
     /// </summary>
