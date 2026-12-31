@@ -3,6 +3,7 @@ using GymBro.Api.Training;
 namespace GymBro.Api.Tests;
 
 /// <summary>What only running the app's rules on the server can get wrong (docs/training.md → The app's rules on the server).</summary>
+[Collection(AloneCollection.Name)]
 public sealed class AppRulesTests
 {
     [Fact]
@@ -22,4 +23,11 @@ public sealed class AppRulesTests
         Assert.Equal(30, strength.Lifts.Count);
         Assert.All(strength.Lifts, lift => Assert.Equal(LiftReads.Up, lift.Kind));
     }
+}
+
+/// <summary>Runs last, with no test beside it: a rule's time limit also counts its waiting for a busy machine.</summary>
+[CollectionDefinition(Name, DisableParallelization = true)]
+public sealed class AloneCollection
+{
+    public const string Name = "alone";
 }
