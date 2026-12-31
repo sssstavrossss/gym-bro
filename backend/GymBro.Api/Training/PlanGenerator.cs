@@ -22,6 +22,11 @@ namespace GymBro.Api.Training;
 /// the plan was made with, so remaking the workout swaps it in again, and <paramref name="SwappedFrom"/>, the one it
 /// replaced, while the swap can still be changed or undone.
 /// </para>
+/// <para>
+/// <paramref name="GoesWith"/> is on one a priority only brought in because of a change that can still be undone
+/// (<see cref="Growth.Tied"/>), and it leaves with that change: the lift something is tried for (<see cref="LiftTries"/>),
+/// or <see cref="AccessorySwaps.Event"/> for a block's swaps.
+/// </para>
 public sealed record PlanExercise(
     string ExerciseId,
     int Sets,
@@ -38,7 +43,8 @@ public sealed record PlanExercise(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Added = false,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int RestCut = 0,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] string? Origin = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] string? SwappedFrom = null)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] string? SwappedFrom = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] string? GoesWith = null)
 {
     /// <summary>The working sets of an ordinary week, before the block's steps: <see cref="Sets"/> and the lean.</summary>
     [JsonIgnore]
