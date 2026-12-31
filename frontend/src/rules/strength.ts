@@ -14,8 +14,8 @@ import { NUMBERS } from "../lib/trainingNumbers";
 export interface StrengthFacts {
   /** The training numbers over everything, as `GET /api/workouts/numbers?range=all` gives them. */
   numbers: TrainingNumbersResponse;
-  /** Every running plan and what's been answered about the lifts, as `GET /api/plan` gives them. */
-  plans: readonly Plan[];
+  /** What's used of every running plan, and what's been answered about the lifts, as `GET /api/plan` gives them. */
+  plans: readonly Pick<Plan, "kind" | "split" | "experience" | "priorities">[];
   tries: readonly LiftTry[];
   events: readonly LifeEntry[];
   /** Your training's own priorities. */

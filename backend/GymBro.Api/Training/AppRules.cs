@@ -77,10 +77,13 @@ public sealed record ComingDay(DateOnly On, string Workout);
 /// </summary>
 public sealed record StrengthFacts(
     CardNumbers Numbers,
-    IReadOnlyList<PlanView> Plans,
+    IReadOnlyList<StrengthPlan> Plans,
     IReadOnlyList<LiftTryView> Tries,
     IReadOnlyList<LifeEntry> Events,
     IReadOnlyList<string> Priorities);
+
+/// <summary>What the rules use of a running plan. The rest stays out: a plan says when its growth follows a cut.</summary>
+public sealed record StrengthPlan(string Kind, string Split, string Experience, IReadOnlyList<string>? Priorities);
 
 /// <summary>Every lift with an estimated max, the most done first, and the sets a week per muscle, as Progress shows them.</summary>
 public sealed record Strength(IReadOnlyList<LiftStrength> Lifts, WeeklySets Sets);

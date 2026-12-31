@@ -552,24 +552,34 @@ public sealed class ConnectedAiTests(ApiFactory factory)
         Assert.DoesNotContain("Swap it for a while", CouldTry(lift));
     }
 
-    [Fact]
-    public async Task Strength_without_food_and_weight_is_the_same_whatever_the_weight_and_the_target_did()
+    [Theory]
+    [InlineData("the same sets every time")]
+    [InlineData("a heavier set of fewer reps, and more reps without weight")]
+    [InlineData("three weeks without pull-ups")]
+    [InlineData("one bad week")]
+    [InlineData("a plan that grows the chest, with the bench swapped")]
+    public async Task Strength_without_food_and_weight_is_the_same_whatever_the_weight_and_the_target_did(string training)
     {
-        var plain = await StrengthWithoutFood(_ => 80);
-        var cutting = await StrengthWithoutFood(daysAgo => 80 + daysAgo / 14m, cutFrom: new DateOnly(2026, 8, 13));
-        var gaining = await StrengthWithoutFood(daysAgo => 90 - daysAgo / 14m);
-        Assert.Equal(plain, cutting);
-        Assert.Equal(plain, gaining);
+        var plain = await WithoutFood(_ => 90);
+        Assert.Contains("Pullups", plain);
         Assert.DoesNotContain("cut", plain);
+        Assert.Equal(plain, await WithoutFood(daysAgo => 88 + daysAgo / 10m, cutFrom: new DateOnly(2026, 8, 13)));
+        Assert.Equal(plain, await WithoutFood(daysAgo => 108 - daysAgo / 10m));
+        Assert.Equal(plain, await WithoutFood(kg: null));
 
-        async Task<string> StrengthWithoutFood(Func<int, decimal> kg, DateOnly? cutFrom = null)
+        async Task<string> WithoutFood(Func<int, decimal>? kg, DateOnly? cutFrom = null)
         {
-            using var person = await SomeoneWithPullups(kg, cutFrom);
+            using var person = await SomeoneWithPullups(kg, cutFrom, training);
             var (id, key) = await Connect(person);
             await Allow(person, id, "training");
             await using var ai = await Open(key);
-            return string.Join('\n', await Text(ai, "get_strength"), await Text(ai, "get_strength", ("exercise", "bench press")),
-                await Text(ai, "get_strength", ("exercise", "barbell squat")), await Text(ai, "get_strength", ("exercise", "pullups")), await Text(ai, "get_strength", ("exercise", "barbell curl")));
+            var answers = new List<string> { await Text(ai, "get_strength") };
+            foreach (var exercise in new[] { "bench press", "barbell squat", "pullups", "barbell curl" })
+            {
+                answers.Add(await Text(ai, "get_strength", ("exercise", exercise)));
+            }
+
+            return string.Join('\n', answers);
         }
     }
 
@@ -598,7 +608,7 @@ public sealed class ConnectedAiTests(ApiFactory factory)
         }
 
         var week = pullups.GetProperty("byWeek")[0];
-        Assert.Equal("5 reps", week.GetProperty("bestSet").GetString());
+        Assert.Equal("8 reps", week.GetProperty("bestSet").GetString());
         Assert.False(week.TryGetProperty("estimatedMaxKg", out _));
         foreach (var answer in new[] { await Ask(ai, "get_strength"), bench, pullups })
         {
@@ -630,21 +640,42 @@ public sealed class ConnectedAiTests(ApiFactory factory)
     }
 
     /// <summary>
-    /// A bench that got stuck, a squat that goes up, curls and pull-ups with no weight added, a workout twice a week for
-    /// twenty weeks, with what they weighed so many days ago.
+    /// A bench that got stuck, a squat that goes up, curls and pull-ups, twice a week for twenty weeks, with what they
+    /// weighed so many days ago. No <paramref name="kg"/> is someone who never weighs in.
     /// </summary>
-    private async Task<HttpClient> SomeoneWithPullups(Func<int, decimal> kg, DateOnly? cutFrom)
+    private async Task<HttpClient> SomeoneWithPullups(Func<int, decimal>? kg, DateOnly? cutFrom, string training = "the same sets every time")
     {
         var user = $"ai-pullup-{Guid.NewGuid():N}";
         var person = await SignInAs(user);
-        await Save(Weeks(user, 20, ago => [("pullups", null), (Bench, Stuck(ago)), ("barbell-squat", 140 - ago), ("barbell-curl", 30)]));
-        await Save(Enumerable.Range(0, 40).Select(week => week * 5).Select(daysAgo =>
-            new WeighIn { Id = Guid.NewGuid(), UserId = user, LocalDate = Dec(28).AddDays(-daysAgo), Kg = Math.Round(kg(daysAgo), 1) }));
+        await Save(
+            from ago in Enumerable.Range(1, 20)
+            from day in new[] { 0, 3 }
+            let bad = training == "one bad week" && ago == 6 ? 0.92m : 1
+            let pullups = training switch
+            {
+                "a heavier set of fewer reps, and more reps without weight" => new[] { ("pullups", (decimal?)5, 5), ("pullups", null, 7) },
+                "three weeks without pull-ups" when ago is >= 2 and <= 4 => [],
+                _ => [("pullups", null, bad < 1 ? 7 : 8)],
+            }
+            select Workout(user, Monday(ago).AddDays(day), [.. pullups, (Bench, Stuck(ago) * bad, 5), ("barbell-squat", (140 - ago) * bad, 5), ("barbell-curl", 30, 5)]));
+        if (training == "a plan that grows the chest, with the bench swapped")
+        {
+            await MakePlan(person, priorities: ["group:chest"]);
+            var swap = await person.PutAsJsonAsync($"/api/plan/tries/{Bench}", new { answer = "swap" });
+            Assert.True(swap.IsSuccessStatusCode, await swap.Content.ReadAsStringAsync());
+        }
+
+        if (kg is not null)
+        {
+            await Save(Enumerable.Range(0, 40).Select(week => week * 5).Select(daysAgo =>
+                new WeighIn { Id = Guid.NewGuid(), UserId = user, LocalDate = Dec(28).AddDays(-daysAgo), Kg = Math.Round(kg(daysAgo), 1) }));
+        }
+
         if (cutFrom is { } from)
         {
             var cut = Target(user, 1);
             cut.EffectiveDate = from;
-            await Save([cut]);
+            await Save([cut, Food(user, 24, 1500), Food(user, 25, 1600)]);
         }
 
         return person;
@@ -678,16 +709,22 @@ public sealed class ConnectedAiTests(ApiFactory factory)
         let done = lifts(ago)
         where done.Length > 0
         from day in new[] { 0, 3 }
-        let date = Monday(ago).AddDays(day)
-        let at = new DateTimeOffset(date, new TimeOnly(12, 0), TimeSpan.Zero)
-        select new WorkoutSession
+        select Workout(user, Monday(ago).AddDays(day), [.. done.SelectMany(lift => Enumerable.Repeat((lift.Exercise, lift.Kg, 5), 3))]);
+
+    /// <summary>A workout of these sets, each lift's one after the other and two reps short of failure.</summary>
+    private static WorkoutSession Workout(string user, DateOnly date, IReadOnlyList<(string Exercise, decimal? Kg, int Reps)> sets)
+    {
+        var at = new DateTimeOffset(date, new TimeOnly(12, 0), TimeSpan.Zero);
+        var blocks = sets.Select(set => set.Exercise).Distinct().ToList();
+        return new WorkoutSession
         {
             Id = Guid.NewGuid(), UserId = user, LocalDate = date, StartedAt = at, EndedAt = at.AddHours(1), CreatedAt = at, UpdatedAt = at,
-            Sets = [.. done.SelectMany((lift, block) => Enumerable.Range(0, 3).Select(index => new WorkoutSet
+            Sets = [.. sets.Select((set, index) => new WorkoutSet
             {
-                Id = Guid.NewGuid(), UserId = user, ExerciseId = lift.Exercise, Block = block, Position = block * 3 + index, Type = "working", Kg = lift.Kg, Reps = 5, Rir = 2, DoneAt = at,
-            }))],
+                Id = Guid.NewGuid(), UserId = user, ExerciseId = set.Exercise, Block = blocks.IndexOf(set.Exercise), Position = index, Type = "working", Kg = set.Kg, Reps = set.Reps, Rir = 2, DoneAt = at,
+            })],
         };
+    }
 
     [Fact]
     public async Task A_new_person_gets_empty_answers_not_errors()
@@ -849,11 +886,11 @@ public sealed class ConnectedAiTests(ApiFactory factory)
     };
 
     /// <summary>A plan for Monday, Tuesday, Thursday and Friday.</summary>
-    private static async Task<JsonElement> MakePlan(HttpClient client, string goal = "muscle", string equipment = "gym")
+    private static async Task<JsonElement> MakePlan(HttpClient client, string goal = "muscle", string equipment = "gym", string[]? priorities = null)
     {
         var made = await client.PutAsJsonAsync("/api/plan", new
         {
-            goal, weekdays = new[] { 0, 1, 3, 4 }, minutes = 60, experience = "some", equipment = new[] { equipment }, goEasy = Array.Empty<string>(), timeZone = "UTC",
+            goal, weekdays = new[] { 0, 1, 3, 4 }, minutes = 60, experience = "some", equipment = new[] { equipment }, goEasy = Array.Empty<string>(), priorities = priorities ?? [], timeZone = "UTC",
         });
         Assert.True(made.IsSuccessStatusCode, await made.Content.ReadAsStringAsync());
         return await made.Content.ReadFromJsonAsync<JsonElement>();

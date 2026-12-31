@@ -82,16 +82,15 @@ public static class AiStrength
     }
 
     /// <summary>
-    /// Without food and weight the rules aren't told of a cut either. Hiding only the word would leave its dates in when a
-    /// lift's read counts from, whichever way the lift is going.
+    /// Without food and weight the numbers are worked out without them too. Hiding only what's told would leave a cut's
+    /// dates in when a read counts from, and body weight in which set was the best and which week was light.
     /// </summary>
     private static async Task<StrengthFacts> FactsAsync(AppDbContext db, AiPerson person, TimeProvider clock, bool withFood, CancellationToken cancellationToken)
     {
         var running = await PlanEndpoints.AllAsync(db, person.UserId, clock, cancellationToken);
-        var numbers = await CardNumbers.ReadAsync(db, person.UserId, person.Today, "all", cancellationToken);
         return new StrengthFacts(
-            withFood ? numbers : numbers with { Phases = [] },
-            running.Plans,
+            await CardNumbers.ReadAsync(db, person.UserId, person.Today, "all", cancellationToken, foodAndWeight: withFood),
+            [.. running.Plans.Select(plan => new StrengthPlan(plan.Kind, plan.Split, plan.Experience, plan.Priorities))],
             running.Tries,
             (await LifeEndpoints.ListAsync(db, person.UserId, cancellationToken)).Events,
             await db.Profiles.AsNoTracking().Where(row => row.UserId == person.UserId).Select(row => row.TrainingPriorities).FirstOrDefaultAsync(cancellationToken) ?? []);
@@ -164,7 +163,7 @@ public static class AiStrength
 
     private static AiLiftAnswer Of(LiftStrength read, CardLift lift, IReadOnlyList<string>? offered, Strength strength, StrengthFacts facts, bool withFood)
     {
-        // What a pull-up weighs is mostly the person, so without food and weight it has its reps and nothing worked out.
+        // What a pull-up weighs is mostly the person. Without food and weight that part is made up, so only its reps are told.
         var told = withFood || !lift.BodyWeight;
         var (word, says) = Worded(read, lift, withFood);
         var main = facts.Numbers.Muscles[lift.ExerciseId].Main;
@@ -210,7 +209,10 @@ public static class AiStrength
         ? FormattableString.Invariant($"{(point.BodyKg is null ? point.Kg : Tenth(point.Kg)):0.##} kg × {point.Reps}")
         : $"{point.Reps} reps";
 
-    /// <summary>The read, and the app's words for it. Too early and not done lately only count days, so they're always told.</summary>
+    /// <summary>
+    /// The read, and the app's words for it. Without food and weight a body-weight lift is worked out from a made-up
+    /// weight, so only too early and not done lately are told of it.
+    /// </summary>
     private static (string Read, string? Says) Worded(LiftStrength read, CardLift lift, bool withFood) =>
         !withFood && lift.BodyWeight && read.Kind is not (LiftReads.Few or LiftReads.Away)
             ? ("not told", BodyWeightUnsaid)
