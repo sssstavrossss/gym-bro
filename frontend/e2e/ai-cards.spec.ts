@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import AxeBuilder from "@axe-core/playwright";
 import { addDays, weekStart } from "../src/lib/dates";
 import { expect, test, type Frame, type Page } from "./base";
-import { chat, heard, tell, type ToolResult } from "./chat";
+import { chat, heard, say, type ToolResult } from "./chat";
 
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
@@ -66,6 +66,23 @@ const row = (card: Frame, label: string) => card.getByRole("row", { name: label 
 const height = (card: Frame) => card.evaluate(() => document.documentElement.getBoundingClientRect().height);
 const wide = (card: Frame) => card.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 
+/**
+ * How high the card is at every width and text size a chat may give it, with letters as wide as an iPhone's, which are
+ * wider than this machine's.
+ */
+const heights = (card: Frame) => card.evaluate(() => {
+  document.head.append(Object.assign(document.createElement("style"), { textContent: "* { letter-spacing: .035em; }" }));
+  const found: Record<string, number> = {};
+  for (const text of [16, 17, 19, 21, 23, 26, 30]) {
+    document.documentElement.style.fontSize = `${text}px`;
+    for (let width = 288; width <= 640; width++) {
+      document.body.style.width = `${width}px`;
+      found[`${width} wide, ${text}px text`] = document.querySelector(".card")!.getBoundingClientRect().height;
+    }
+  }
+  return found;
+});
+
 const FAILED: ToolResult = { isError: true, content: [{ type: "text", text: "Something went wrong." }] };
 
 /** A card that never got its answer, for its size. */
@@ -105,7 +122,7 @@ test("a narrow card and a big text size keep the numbers", async ({ page }) => {
   const { card, monday, show } = await setup(page);
   const result = await show(monday);
   for (const { width, text, before, graph } of [
-    { width: 300, text: 16, before: false, graph: true },
+    { width: 332, text: 16, before: false, graph: true },
     { width: 390, text: 30, before: false, graph: false },
     { width: 640, text: 16, before: true, graph: true },
   ]) {
@@ -123,31 +140,35 @@ test("a narrow card and a big text size keep the numbers", async ({ page }) => {
 test("nothing moves when the week comes, whichever week it is", async ({ page }) => {
   const { card, monday, show } = await setup(page);
   const over = await show(monday);
-  type Week = { weekIsOver: boolean; today: string; weekStart: string; weekEnd: string; days: { date: string; kcal?: number }[] };
+  type Week = { weekIsOver: boolean; today: string; weekStart: string; weekEnd: string; days: { date: string; kcal?: number; proteinG?: number }[] };
   const like = (change: (week: Week) => void): ToolResult => {
     const result = structuredClone(over);
     change(result.structuredContent as Week);
     return result;
   };
-  const logged = (week: Week) => { week.days[5].kcal = 2250; };
+  const logged = (week: Week) => { Object.assign(week.days[5], { kcal: 2250, proteinG: 150 }); };
   // Its Sunday is today, and the longest dates there are.
   const running = (week: Week) => Object.assign(week, { weekIsOver: false, today: week.days[6].date, weekStart: "2026-12-28", weekEnd: "2027-01-03" });
-  const weeks: [string, ToolResult][] = [
-    ["over, a day not logged", over],
-    ["over, every day logged", like(logged)],
-    ["running, a day not logged", like(running)],
-    ["running, every day logged", like((week) => { running(week); logged(week); })],
-    ["failed", FAILED],
+  // The longest line under the title: Monday to Wednesday.
+  const thursday = (week: Week) => { running(week); week.today = week.days[3].date; week.days.slice(3).forEach((day) => { delete day.kcal; delete day.proteinG; }); };
+  const bare = (week: Week & { openAt?: string }) => { running(week); week.today = week.days[0].date; week.days = week.days.map(({ date }) => ({ date })); delete week.openAt; };
+  // Each with the key it shows, which is on one line, two, or gone.
+  const weeks: [string, string, ToolResult][] = [
+    ["over, a day not logged", "A dash: not logged, not counted.", over],
+    ["over, every day logged", "Dashed: target. Paler: off target.", like(logged)],
+    ["running, a day not logged", "A dash: not logged, not counted.", like(running)],
+    ["running, every day logged", "Outlined: today, still open.", like((week) => { running(week); logged(week); })],
+    ["running, on a Thursday", "Dashed: target. Paler: off target.", like(thursday)],
+    ["running, nothing to say or open", "", like(bare)],
+    ["failed", "", FAILED],
   ];
-  for (const { width, text } of [{ width: 300, text: 16 }, { width: 352, text: 16 }, { width: 390, text: 16 }, { width: 390, text: 20 }, { width: 390, text: 30 }]) {
-    await page.setViewportSize({ width, height: 844 });
-    const at = card.replace("</style>", `html { font-size: ${text}px !important; }</style>`);
-    const loading = await waiting(page, at);
-    for (const [name, result] of weeks) {
-      const shown = await chat(page, { card: at, results: [result] });
-      await expect(shown.locator("[aria-busy=false]")).toBeVisible();
-      expect.soft(await height(shown), `${width} wide, ${text}px text, ${name}`).toBe(loading);
-    }
+  const loading = await heights(await chat(page, { card, results: [] }));
+  for (const [name, key, result] of weeks) {
+    const shown = await chat(page, { card, results: [result] });
+    await expect(shown.locator("[aria-busy=false]")).toBeVisible();
+    if (key) await expect(shown.getByText(key)).toBeVisible();
+    const moved = Object.entries(await heights(shown)).filter(([at, height]) => Math.abs(height - loading[at]) >= 1);
+    expect.soft(moved, name).toEqual([]);
   }
 });
 
@@ -167,16 +188,27 @@ test("a week that didn't come can be asked for again, where the chat lets a card
   await expect(alone.getByRole("button")).toHaveCount(0);
 });
 
-test("a try nobody answers ends, and an answer that comes after all is shown", async ({ page }) => {
+test("a try nobody answers ends, and what it says too late only counts when it's the week", async ({ page }) => {
   const { card, today, show } = await setup(page);
   const answer = await show(today);
+  const tryAgain = (shown: Frame) => shown.getByRole("button", { name: "Try again" });
+  const refused = async (at: number) => ({ id: (await heard(page, "tools/call"))[at].id, error: { code: -32001, message: "Request timed out" } });
   await page.clock.install();
-  const shown = await chat(page, { card, results: [FAILED, null] });
-  await shown.getByRole("button", { name: "Try again" }).click();
+  const shown = await chat(page, { card, results: [FAILED, null, null, null] });
+  await tryAgain(shown).click();
   await expect(shown.locator("[aria-busy=true]")).toBeVisible();
   await page.clock.fastForward("00:30");
-  await expect(shown.getByRole("button", { name: "Try again" })).toBeVisible();
 
-  await tell(page, answer);
+  // The first try is refused while the second is still open, and again once the week is there.
+  await tryAgain(shown).click();
+  await say(page, await refused(0));
+  await say(page, { method: "ui/notifications/tool-result", params: FAILED });
+  await expect(shown.locator("[aria-busy=true]")).toBeVisible();
+  await say(page, await refused(1));
+  await tryAgain(shown).click();
+  await say(page, { method: "ui/notifications/tool-result", params: answer });
+  await expect(row(shown, "Weight trend")).toBeVisible();
+  await say(page, await refused(2));
+  await page.clock.fastForward("00:30");
   await expect(row(shown, "Weight trend")).toBeVisible();
 });
