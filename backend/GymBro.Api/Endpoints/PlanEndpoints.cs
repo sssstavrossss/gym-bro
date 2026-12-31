@@ -247,7 +247,7 @@ public static class PlanEndpoints
             ? await db.TrainingPlans.AsNoTracking().Active().FirstOrDefaultAsync(row => row.Id == planId && row.UserId == userId, cancellationToken)
             : null;
         var workouts = before is not null && !PlanKinds.Scratch(before.Kind)
-            ? WorkoutsFor(before, answers, body.LighterWeek, startOver: false)
+            ? WorkoutsFor(before, await LiftTryEndpoints.RunningAsync(db, before, cancellationToken), answers, body.LighterWeek, startOver: false)
             : PlanGenerator.Generate(answers, ExerciseCatalog.Current);
         var loads = SideBySide.Loads(PlanKinds.Of(answers.Split, body.Kind?.Trim(), before?.Kind), workouts, ExerciseCatalog.Current, TrainingNumbers.Current.SideBySide);
         return Results.Ok(new PlanPreview(
@@ -304,13 +304,14 @@ public static class PlanEndpoints
         }
 
         var startOver = active is not null && body.StartOver == true;
+        IReadOnlyList<TryChanges> tries = active is null ? [] : await LiftTryEndpoints.RunningAsync(db, active, cancellationToken);
         var plan = await PlanSaves.SaveAsync(
             db,
             userId,
             new PlanSave(
                 answers,
                 PlanKinds.Of(answers.Split, body.Kind?.Trim(), active?.Kind),
-                WorkoutsFor(active, answers, body.LighterWeek, startOver),
+                WorkoutsFor(active, tries, answers, body.LighterWeek, startOver),
                 actives,
                 active,
                 startOver,
@@ -324,9 +325,10 @@ public static class PlanEndpoints
     /// <summary>
     /// The workouts a save of these answers gives the plan: <paramref name="before"/>'s, kept through a change that
     /// keeps them, or made again (new ones with none, or starting over). The preview of a change shows these too, so
-    /// Update plan shows what saving does.
+    /// Update plan shows what saving does. <paramref name="tries"/> are the plan's open ones.
     /// </summary>
-    private static IReadOnlyList<PlanWorkout> WorkoutsFor(TrainingPlan? before, PlanAnswers answers, bool? lighterWeek, bool startOver)
+    private static IReadOnlyList<PlanWorkout> WorkoutsFor(
+        TrainingPlan? before, IReadOnlyList<TryChanges> tries, PlanAnswers answers, bool? lighterWeek, bool startOver)
     {
         // The same split keeps its workout ids, so the sequence and the block carry on after a change.
         // Your own plan keeps the workouts you made; a generated one is made again from the answers.
@@ -334,23 +336,29 @@ public static class PlanEndpoints
         var keep = before is not null && before.Split == answers.Split && !startOver ? current.Select(item => item.Id).ToList() : null;
         // Turning the lighter week on or off is a setting: the workouts stay as they are.
         var lighterOnly = before is not null && lighterWeek is { } lighter && lighter != before.LighterWeek && PlanRules.Unchanged(PlanRules.AnswersOf(before), answers);
+        var library = ExerciseCatalog.Current;
+        var yours = answers.Split == Splits.Custom && before?.Split == Splits.Custom;
+        var kept = before is not null && PlanRules.OnlyKeptChanged(PlanRules.AnswersOf(before), answers);
+        var same = before is not null && PlanRules.SameExercises(PlanRules.AnswersOf(before), answers);
         // Kept workouts get their warm-up and cool-down made again, as the answers now ask. Switching only those
         // keeps the workouts as they are, edits and all.
         // Priorities change only the sets and order (Update plan): a workout never edited is made again from the
         // answers, so Balanced gives it back as it was, and an edited one keeps its edits.
-        var library = ExerciseCatalog.Current;
-        var same = before is not null && PlanRules.SameExercises(PlanRules.AnswersOf(before), answers) ? current : null;
-        // A plan from the library or a share link keeps all its workouts whatever the days: they take turns, as written.
-        IReadOnlyList<PlanWorkout> workouts = lighterOnly ? current : answers.Split == Splits.Custom && before?.Split == Splits.Custom
-            ? PlanGenerator.Grown([.. (PlanSources.Taken(before.Source) ? current : PlanGenerator.KeepCustom(current, answers.Weekdays.Count)).Select(item => Mobility.Attach(item, answers, library))], answers, library, before: same)
-            : before is not null && PlanRules.OnlyKeptChanged(PlanRules.AnswersOf(before), answers)
-                ? PlanGenerator.Grown(Kept(current, answers, keep, !PlanRules.SamePriorities(PlanRules.AnswersOf(before), answers)), answers, library, before: same)
-                : PlanGenerator.Generate(answers, library, keep);
-        // Workouts made again keep the accessories swapped between blocks, while they still fit the answers.
-        if (!lighterOnly && keep is not null && answers.Split is not (Splits.Custom or Splits.Hyrox))
+        IReadOnlyList<PlanWorkout> Made(IReadOnlyList<PlanWorkout> from)
         {
-            workouts = AccessorySwaps.Carry(current, workouts, answers, library);
+            // A plan from the library or a share link keeps all its workouts whatever the days: they take turns, as written.
+            var made = yours
+                ? PlanGenerator.Grown([.. (PlanSources.Taken(before!.Source) ? from : PlanGenerator.KeepCustom(from, answers.Weekdays.Count)).Select(item => Mobility.Attach(item, answers, library))], answers, library, before: same ? from : null)
+                : kept
+                    ? PlanGenerator.Grown(Kept(from, answers, keep, !PlanRules.SamePriorities(PlanRules.AnswersOf(before!), answers)), answers, library, before: same ? from : null)
+                    : PlanGenerator.Generate(answers, library, keep);
+            // Workouts made again keep the accessories swapped between blocks, while they still fit the answers.
+            return keep is not null && answers.Split is not (Splits.Custom or Splits.Hyrox) ? AccessorySwaps.Carry(from, made, answers, library) : made;
         }
+
+        var workouts = lighterOnly ? current
+            : (yours || kept) && !same ? LiftTries.WithoutSwaps(current, tries, PlanRules.AnswersOf(before!), answers, library, Made)
+            : Made(current);
 
         // A kept workout keeps its own way to log, its usual time and what it was set to be next to other plans.
         var logs = current.ToDictionary(item => item.Id);
