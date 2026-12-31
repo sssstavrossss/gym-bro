@@ -95,7 +95,7 @@ public sealed class AiTools(AppDbContext db, AiCaller caller, TimeProvider clock
 
     [McpServerTool(Name = "get_strength", Title = "Strength", ReadOnly = true, Idempotent = true, OpenWorld = false)]
     [Sees(AiRights.Training)]
-    [Description("How strong the person is getting, as Progress shows it. Without `exercise`: how every lift is going, the most done first, and the sets a week each muscle gets next to the aim. With `exercise`: that lift's estimated max, its best, the last weeks, how it's going and since when, what's being tried and what else could be. A muscle marked `leftBehind` is the one to look at; the others are fine, even under the aim. An estimated max is worked out from sets, so it's an estimate, not a lift that was done. The person picks what to try in the app, on the lift's page.")]
+    [Description("How strong the person is getting, as Progress shows it. Without `exercise`: how every lift is going, the most done first, and the sets a week each muscle gets next to the aim. With `exercise`: that lift's estimated max, its best, the last weeks, how it's going and since when, what's being tried and what else could be. A muscle marked `leftBehind` is the one to look at; the others are fine, even under the aim. An estimated max is worked out from sets, so it's an estimate, not a lift that was done. With food and weight switched off it can't see a cut, which may be why a lift is flat. The person picks what to try in the app, on the lift's page.")]
     public async Task<AiAnswer> GetStrength(
         [Description("An exercise's name, as this tool or get_workouts gives it. Leave it out for every lift.")] string? exercise = null,
         CancellationToken cancellationToken = default) =>

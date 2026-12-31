@@ -553,35 +553,78 @@ public sealed class ConnectedAiTests(ApiFactory factory)
     }
 
     [Fact]
-    public async Task Body_weight_and_a_cut_stay_out_of_strength_without_food_and_weight()
+    public async Task Strength_without_food_and_weight_is_the_same_whatever_the_weight_and_the_target_did()
     {
-        var user = $"ai-pullup-{Guid.NewGuid():N}";
-        using var person = await SignInAs(user);
-        await Save(Weeks(user, 20, ago => [("pullups", null), (Bench, Stuck(ago))]));
-        await Save(Enumerable.Range(0, 30).Select(week => new WeighIn { Id = Guid.NewGuid(), UserId = user, LocalDate = Dec(28).AddDays(-5 * week), Kg = 77.7m }));
-        var cut = Target(user, 1);
-        cut.EffectiveDate = new DateOnly(2026, 8, 1);
-        await Save([cut]);
+        var plain = await StrengthWithoutFood(_ => 80);
+        var cutting = await StrengthWithoutFood(daysAgo => 80 + daysAgo / 14m, cutFrom: new DateOnly(2026, 8, 13));
+        var gaining = await StrengthWithoutFood(daysAgo => 90 - daysAgo / 14m);
+        Assert.Equal(plain, cutting);
+        Assert.Equal(plain, gaining);
+        Assert.DoesNotContain("cut", plain);
+
+        async Task<string> StrengthWithoutFood(Func<int, decimal> kg, DateOnly? cutFrom = null)
+        {
+            using var person = await SomeoneWithPullups(kg, cutFrom);
+            var (id, key) = await Connect(person);
+            await Allow(person, id, "training");
+            await using var ai = await Open(key);
+            return string.Join('\n', await Text(ai, "get_strength"), await Text(ai, "get_strength", ("exercise", "bench press")),
+                await Text(ai, "get_strength", ("exercise", "barbell squat")), await Text(ai, "get_strength", ("exercise", "pullups")), await Text(ai, "get_strength", ("exercise", "barbell curl")));
+        }
+    }
+
+    [Fact]
+    public async Task What_body_weight_and_a_cut_do_to_strength_needs_food_and_weight()
+    {
+        using var person = await SomeoneWithPullups(daysAgo => 80 + daysAgo / 14m, cutFrom: new DateOnly(2026, 8, 13));
         var (id, key) = await Connect(person);
-        await Allow(person, id, "training");
         await using var ai = await Open(key);
-
-        var bench = await Ask(ai, "get_strength", ("exercise", "bench press"));
-        Assert.Equal("holding", bench.GetProperty("read").GetString());
-        Assert.Equal(["food", "weight"], bench.GetProperty("leftOut").EnumerateArray().Select(item => item.GetString()));
-        Assert.True(bench.TryGetProperty("estimatedMax", out _));
-        var pullups = await Ask(ai, "get_strength", ("exercise", "pullups"));
-        Assert.False(pullups.TryGetProperty("estimatedMax", out _));
-        Assert.Equal("5 reps", pullups.GetProperty("byWeek")[0].GetProperty("bestSet").GetString());
-        Assert.False(pullups.GetProperty("byWeek")[0].TryGetProperty("estimatedMaxKg", out _));
-        Assert.DoesNotContain("cut", (await Text(ai, "get_strength")) + bench + pullups);
-
-        await Allow(person, id, "training", "food");
         Assert.Equal("holding on a cut", (await Ask(ai, "get_strength", ("exercise", "bench press"))).GetProperty("read").GetString());
-        pullups = await Ask(ai, "get_strength", ("exercise", "pullups"));
+        var pullups = await Ask(ai, "get_strength", ("exercise", "pullups"));
         Assert.True(pullups.GetProperty("includesBodyWeight").GetBoolean());
         Assert.True(pullups.GetProperty("estimatedMax").GetProperty("nowKg").GetDecimal() > 77);
         Assert.False(pullups.TryGetProperty("leftOut", out _));
+
+        await Allow(person, id, "training");
+        var bench = await Ask(ai, "get_strength", ("exercise", "bench press"));
+        Assert.Equal("flat", bench.GetProperty("read").GetString());
+        Assert.True(bench.TryGetProperty("estimatedMax", out _));
+        pullups = await Ask(ai, "get_strength", ("exercise", "pullups"));
+        Assert.Equal("not told", pullups.GetProperty("read").GetString());
+        Assert.True(pullups.GetProperty("includesBodyWeight").GetBoolean());
+        foreach (var hidden in new[] { "estimatedMax", "since", "workoutsSince", "couldTry" })
+        {
+            Assert.False(pullups.TryGetProperty(hidden, out _), hidden);
+        }
+
+        var week = pullups.GetProperty("byWeek")[0];
+        Assert.Equal("5 reps", week.GetProperty("bestSet").GetString());
+        Assert.False(week.TryGetProperty("estimatedMaxKg", out _));
+        foreach (var answer in new[] { await Ask(ai, "get_strength"), bench, pullups })
+        {
+            Assert.Equal(["food", "weight"], answer.GetProperty("leftOut").EnumerateArray().Select(item => item.GetString()));
+        }
+    }
+
+    /// <summary>
+    /// A bench that got stuck, a squat that goes up, curls and pull-ups with no weight added, a workout twice a week for
+    /// twenty weeks, with what they weighed so many days ago.
+    /// </summary>
+    private async Task<HttpClient> SomeoneWithPullups(Func<int, decimal> kg, DateOnly? cutFrom)
+    {
+        var user = $"ai-pullup-{Guid.NewGuid():N}";
+        var person = await SignInAs(user);
+        await Save(Weeks(user, 20, ago => [("pullups", null), (Bench, Stuck(ago)), ("barbell-squat", 140 - ago), ("barbell-curl", 30)]));
+        await Save(Enumerable.Range(0, 40).Select(week => week * 5).Select(daysAgo =>
+            new WeighIn { Id = Guid.NewGuid(), UserId = user, LocalDate = Dec(28).AddDays(-daysAgo), Kg = Math.Round(kg(daysAgo), 1) }));
+        if (cutFrom is { } from)
+        {
+            var cut = Target(user, 1);
+            cut.EffectiveDate = from;
+            await Save([cut]);
+        }
+
+        return person;
     }
 
     [Fact]

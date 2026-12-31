@@ -5,7 +5,7 @@ import type { LiftTry, LiftTryKind, TrainingNumbersResponse } from "../api";
 import { aimExperience, behindOf, behindWeeks, growingFirst, pickLine, setsText } from "../lib/behind";
 import { dayMonth, diffDays } from "../lib/dates";
 import { awaySpans, type LifeEntry } from "../lib/life";
-import { BY_HAND, overLine, overTitle, sentence, tryingDetail, tryingText } from "../lib/liftTries";
+import { BY_HAND, OVER_ASKS, changeText, overTitle, sentence, tryingDetail, tryingText } from "../lib/liftTries";
 import type { Plan } from "../lib/plan";
 import { changeSince, flagged, readLifts, readText, rowText, type Kind } from "../lib/plateau";
 import { volumeAim } from "../lib/priorities";
@@ -32,7 +32,9 @@ export interface LiftStrength {
   workouts: number | null;
   /** What's being tried in the plan, or has had its weeks and waits for an answer. */
   trying: string | null;
-  /** What else there is to try, for a stuck lift. The server drops what its plan has no room for. */
+  /** The lift's change since that began, once it waits for an answer. */
+  result: string | null;
+  /** What else there is to try, for a stuck lift with no answer waiting. The server drops what its plan has no room for. */
   couldTry: { kind: LiftTryKind; text: string }[];
 }
 
@@ -55,6 +57,7 @@ function liftsOf({ numbers, tries }: StrengthFacts): LiftStrength[] {
     const read = reads[id];
     const kind = read?.kind ?? "few";
     const tried = tries.find((item) => item.exerciseId === id && item.state !== "quiet");
+    const over = tried?.state === "over";
     const until = kind === "quiet" && quiet.get(id);
     return {
       id,
@@ -62,10 +65,9 @@ function liftsOf({ numbers, tries }: StrengthFacts): LiftStrength[] {
       says: until ? `Left alone until ${dayMonth(until)}` : readText(read) || rowText(read) || null,
       since: read?.weeks ? read.since : null,
       workouts: read?.weeks ? read.workouts : null,
-      trying: !tried ? null : tried.state === "over"
-        ? `${overTitle(tried)}. ${overLine(changeSince(numbers, id, tried.from))}`
-        : `${sentence(tryingText(tried))}. ${tryingDetail(tried)}`,
-      couldTry: flagged(read)
+      trying: tried ? (over ? `${overTitle(tried)}. ${OVER_ASKS}` : `${sentence(tryingText(tried))}. ${tryingDetail(tried)}`) : null,
+      result: over ? changeText(changeSince(numbers, id, tried.from)) : null,
+      couldTry: flagged(read) && !over
         ? BY_HAND[read.kind].filter((way) => way.kind !== tried?.kind).map((way) => ({ kind: way.kind, text: `${way.title}: ${way.text.toLowerCase()}` }))
         : [],
     };
