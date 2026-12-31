@@ -182,8 +182,12 @@ public sealed class EaseBackEndpointTests(ApiFactory factory)
         await Done(client, 40, "barbell-squat", 80, lighter: true);
         Assert.Equal("", await NormalAsync(client));
 
-        await UsualWeights(client, daysAgo: 0);
-        Assert.Equal("", await NormalAsync(client));
+        // Pressed while easing in from the first break, then from the second.
+        foreach (var ago in new[] { 39, 0 })
+        {
+            await UsualWeights(client, ago);
+            Assert.Equal("", await NormalAsync(client));
+        }
     }
 
     [Fact]
@@ -199,6 +203,22 @@ public sealed class EaseBackEndpointTests(ApiFactory factory)
         // The first squats back, at the usual weight: the legs had been trained again for long enough.
         await Done(client, 2, "barbell-squat", 100, lighter: true);
         Assert.Equal("80", await NormalAsync(client));
+    }
+
+    // Usual weights asked for in the first break don't outlast the second, also once that one is over.
+    [Fact]
+    public async Task Previous_has_no_usual_workout_from_before_an_earlier_break_after_the_second_one()
+    {
+        using var client = await BackAsync("ease-back-twice-over");
+        await Done(client, 100, "barbell-squat", 100, lighter: false);
+        await Done(client, 40, "barbell-squat", 80, lighter: true);
+        await UsualWeights(client, daysAgo: 39);
+        foreach (var ago in new[] { 12, 10, 8, 6, 4, 2 })
+        {
+            await Done(client, ago, "leg-press", 150, lighter: false);
+        }
+
+        Assert.Equal("", await NormalAsync(client));
     }
 
     private async Task<HttpClient> BackAsync(string user)
