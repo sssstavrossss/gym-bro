@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import ChartFrame from "./ChartFrame.vue";
-import { axisBounds } from "../lib/chartScale";
+import { axisBounds, changeBounds } from "../lib/chartScale";
 import { bandPaths, bridgesPath, clearest, edgeValues, foldRuns, joinedRuns, runsPath, valueAt, withEdges, type Edges, type OtherLine } from "../lib/linesChart";
 import { evenAxisLabels, valueY } from "../lib/progressChart";
 
@@ -40,8 +40,8 @@ const props = defineProps<{
   format: (value: number) => string;
   /** A y label's text (no unit). */
   axis: (value: number) => string;
-  /** The least the axis covers, so a line that hardly moved doesn't look like it did. */
-  minSpan?: number;
+  /** The line is a change from 0, so 0 is the floor (`changeBounds`), under at least this much axis: one that hardly moved doesn't look like it did. */
+  changeSpan?: number;
   /** Another line drawn on this plot, by day from the window's first: the labels keep off it, and its lowest is named. */
   other?: OtherLine;
   /** Said when the window has no value. */
@@ -63,6 +63,18 @@ const xAt = (index: number) => (index + 0.5) * slot.value;
 
 const points = computed(() => props.days.flatMap((day, index) => (day.value == null ? [] : [{ ...day, index, value: day.value }])));
 const through = computed(() => (props.folds ? withEdges(points.value, props.edges) : points.value));
+/** The marked stretch's days in the window, and its values there. */
+const stretch = computed(() => {
+  const mark = props.mark;
+  if (!mark) return null;
+  const from = props.days.findIndex((day) => day.date >= mark.from);
+  const until = props.days.filter((day) => day.date <= mark.to).length - 1;
+  const inside = points.value.filter((p) => p.index >= from && p.index <= until);
+  return from < 0 || until <= from || !inside.length ? null : { ...mark, first: from, inside };
+});
+/** The stretch's bracket and words, in px: a gap under what they're drawn below, and their own height. */
+const MARK_GAP = 10;
+const MARK_H = 20;
 const scale = computed(() => {
   const values = [
     ...points.value.flatMap((p) => [p.value, p.low ?? p.value, p.high ?? p.value]),
@@ -70,9 +82,9 @@ const scale = computed(() => {
     ...(props.folds ? edgeValues(through.value, props.days.length) : []),
   ];
   if (!values.length) return null;
-  const [low, high] = [Math.min(...values), Math.max(...values)];
-  const spare = Math.max(0, (props.minSpan ?? 0) - (high - low)) / 2;
-  return axisBounds(spare ? [low - spare, high + spare] : values);
+  if (!props.changeSpan) return axisBounds(values);
+  const words = stretch.value && { at: Math.min(...stretch.value.inside.map((p) => p.value)), share: (MARK_GAP + MARK_H - 8) / (H - 16) };
+  return changeBounds(values, props.changeSpan, words);
 });
 const y = (value: number) => (scale.value ? valueY(value, scale.value.lo, scale.value.hi, H) : H);
 const pale = computed(() => props.days.flatMap((day, index) => (day.light == null ? [] : [{ key: day.date, x: xAt(index), y: y(day.light) }])));
@@ -98,7 +110,10 @@ const lines = [
   (at: number) => props.other?.at(at / slot.value - 0.5) ?? null,
 ];
 const PILL_H = 19;
-/** The last value's pill sits left of its dot, above it, or below it where that covers less of the lines. */
+/**
+ * The last value's pill sits left of its dot and above it, or where that covers less of the lines: above the line's
+ * highest point there (a falling line), or below the dot if the marked stretch still fits under it.
+ */
 const last = computed(() => {
   const p = points.value[points.value.length - 1];
   if (!p) return null;
@@ -107,12 +122,32 @@ const last = computed(() => {
   const x = xAt(p.index);
   const left = Math.max(0, x - width - 6);
   const above = { left, top: Math.max(0, y(p.value) - 27), width, height: PILL_H };
+  const highest = Math.min(...[left, left + width / 2, left + width].map((at) => lines[0](at) ?? H));
+  const higher = { ...above, top: Math.max(0, highest - 24) };
   const below = { ...above, top: y(p.value) + 8 };
-  const { top } = (props.other && below.top + PILL_H <= H ? clearest([above, below], lines) : null) ?? above;
+  const fits = below.top + PILL_H + (stretch.value ? MARK_GAP + MARK_H : 0) <= H;
+  const { top } = clearest([above, higher, ...(fits ? [below] : [])], lines) ?? above;
   return { x, y: y(p.value), text, width, left, top, record: !!p.record };
 });
+/**
+ * The marked stretch: a bracket under the line's lowest point in it, its words from its start, and both under the last
+ * value's pill when that would cover them. A stretch that began before the dates shown has no tick at the start.
+ */
+const marked = computed(() => {
+  if (!stretch.value || !slot.value || !scale.value) return null;
+  const { from, text, first, inside } = stretch.value;
+  const open = first === 0 && props.days[0].date > from;
+  const x1 = open ? 0 : xAt(first);
+  const x2 = xAt(inside[inside.length - 1].index);
+  const width = Math.round(text.length * 5.9 + 8);
+  const under = Math.max(...inside.map((p) => y(p.value))) + MARK_GAP;
+  const pill = last.value;
+  const covered = !!pill && pill.left < x2 && pill.left + pill.width > x1 && pill.top < under + 16 && pill.top + PILL_H > under - 5;
+  const top = Math.min(H - MARK_H, covered ? pill.top + PILL_H + MARK_GAP : under);
+  return { x1, x2, y: top, open, text, width, tx: Math.max(0, Math.min(W.value - width, x1 + 2)) };
+});
 const LOW_H = 12;
-/** The other line's lowest value: under its point, beside it or over it, clear of the pill and as clear of the lines as can be. */
+/** The other line's lowest value: under its point, beside it or over it, clear of the pill and the marked stretch, and as clear of the lines as can be. */
 const low = computed(() => {
   const point = props.other?.low;
   if (!point || !slot.value) return null;
@@ -121,33 +156,14 @@ const low = computed(() => {
   const middle = Math.min(W.value - width, Math.max(0, x - width / 2));
   const beside = point.y - LOW_H / 2;
   const pill = last.value;
+  const mark = marked.value;
   const spots = [[middle, point.y + 5], [x + 6, beside], [x - 6 - width, beside], [middle, point.y - 5 - LOW_H]]
     .map(([left, top]) => ({ left, top, width, height: LOW_H }))
     .filter(({ left, top }) => left >= 0 && left + width <= W.value && top >= 0 && top + LOW_H <= H)
-    .filter(({ left, top }) => !pill || left + width < pill.left || left > pill.x + 6 || top + LOW_H < pill.top || top > pill.top + PILL_H);
+    .filter(({ left, top }) => !pill || left + width < pill.left || left > pill.x + 6 || top + LOW_H < pill.top || top > pill.top + PILL_H)
+    .filter(({ left, top }) => !mark || top + LOW_H < mark.y - 5 || left > Math.max(mark.x2, mark.tx + mark.width) || left + width < mark.x1);
   const spot = clearest(spots, lines);
   return spot && { x: spot.left + width / 2, y: spot.top + 9.5, text: point.text };
-});
-/**
- * The marked stretch: a bracket under the line's lowest point in it, its words from its start, and both under the last
- * value's pill when that would cover them. A stretch that began before the dates shown has no tick at the start.
- */
-const marked = computed(() => {
-  const mark = props.mark;
-  if (!mark || !slot.value || !scale.value) return null;
-  const from = props.days.findIndex((day) => day.date >= mark.from);
-  const until = props.days.filter((day) => day.date <= mark.to).length - 1;
-  const inside = points.value.filter((p) => p.index >= from && p.index <= until);
-  if (from < 0 || until <= from || !inside.length) return null;
-  const open = from === 0 && props.days[0].date > mark.from;
-  const x1 = open ? 0 : xAt(from);
-  const x2 = xAt(inside[inside.length - 1].index);
-  const width = Math.round(mark.text.length * 5.9 + 8);
-  const under = Math.max(...inside.map((p) => y(p.value))) + 10;
-  const pill = last.value;
-  const covered = !!pill && pill.left < x2 && pill.left + pill.width > x1 && pill.top < under + 16 && pill.top + PILL_H > under - 5;
-  const top = Math.min(H - 20, covered ? pill.top + PILL_H + 8 : under);
-  return { x1, x2, y: top, open, text: mark.text, tx: Math.max(0, Math.min(W.value - width, x1 + 2)) };
 });
 const yLabels = computed(() => {
   const s = scale.value;
@@ -160,6 +176,7 @@ const yLabels = computed(() => {
     :dates="dates" :range="range" :title="title" :y-labels="yLabels" :empty="points.length || passes || pale.length ? '' : empty" :selected="selected" :pan="pan"
     @update:pan="emit('update:pan', $event)" @span="emit('span', $event)" @width="W = $event"
   >
+    <path v-if="changeSpan && scale" :d="`M0 ${y(0)}H${W}`" stroke="var(--text-tertiary)" stroke-opacity="0.45" fill="none" data-series-start />
     <path v-if="outer" :d="outer" fill="var(--text-primary)" fill-opacity="0.06" data-series-band-outer />
     <path v-if="inner" :d="inner" fill="var(--chart-line)" fill-opacity="0.18" data-series-band />
     <path :d="line" fill="none" stroke="var(--chart-line)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" data-series-line />
@@ -169,14 +186,14 @@ const yLabels = computed(() => {
       <circle v-if="dot.record" :cx="dot.x" :cy="dot.y" r="3.6" fill="var(--chart-line)" data-series-record />
       <circle v-else :cx="dot.x" :cy="dot.y" r="2.8" fill="var(--color-surface)" stroke="var(--chart-line)" stroke-width="1.6" data-series-dot />
     </template>
-    <text v-if="low" :x="low.x" :y="low.y" text-anchor="middle" class="tag" data-series-other-low>{{ low.text }}</text>
+    <text v-if="low" :x="low.x" :y="low.y" text-anchor="middle" class="tag halo" data-series-other-low>{{ low.text }}</text>
     <!-- Held, the readout speaks, so the bracket steps aside as the pill does. -->
     <g v-if="marked && !selected" data-series-mark>
       <path
         :d="`M${marked.x1} ${marked.y - (marked.open ? 0 : 5)}V${marked.y}H${marked.x2}V${marked.y - 5}`"
         fill="none" stroke="var(--text-secondary)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"
       />
-      <text :x="marked.tx" :y="marked.y + 13" class="marktext">{{ marked.text }}</text>
+      <text :x="marked.tx" :y="marked.y + 13" class="marktext halo">{{ marked.text }}</text>
     </g>
     <template v-if="last">
       <circle :cx="last.x" :cy="last.y" r="4" :fill="last.record ? 'var(--chart-line)' : 'var(--color-surface)'" stroke="var(--chart-line)" stroke-width="2.2" :data-series-record="last.record ? '' : undefined" />
@@ -190,5 +207,6 @@ const yLabels = computed(() => {
 </template>
 
 <style scoped>
-.marktext { fill: var(--text-primary); font-size: 11px; font-weight: 600; stroke: var(--color-surface); stroke-width: 3px; paint-order: stroke; stroke-linejoin: round; }
+.marktext { fill: var(--text-primary); font-size: 11px; font-weight: 600; }
+.halo { stroke: var(--color-surface); stroke-width: 3px; paint-order: stroke; stroke-linejoin: round; }
 </style>

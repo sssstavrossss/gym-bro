@@ -608,7 +608,7 @@ onBeforeUnmount(() => {
           :format="pctText"
           :axis="pctAxis"
           :other="proteinBeside"
-          :min-span="NUMBERS.card.strength.minSpan"
+          :change-span="NUMBERS.card.strength.minSpan"
           :mark="mark"
           :empty="strengthEmpty"
           @span="span = $event"

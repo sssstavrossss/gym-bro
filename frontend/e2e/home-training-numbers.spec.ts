@@ -117,12 +117,13 @@ test("Strength is there from the first lift, and says its line starts at the 4th
   await expect(strength.locator("[data-strength-summary] [data-num]")).toHaveText("Steady");
   await expect(strength.locator("[data-strength-best]")).toHaveText("At your best");
   await expect(strength).not.toContainText("Strength starts at");
-  // A level line still has 10 points of axis around no change, so no label repeats.
+  // A level line still has 10 points of axis over no change, which is its bottom, so no label repeats.
   const labels = (await strength.locator(".ylab").allTextContents()).filter(Boolean);
   expect(labels.length).toBeGreaterThan(1);
   expect(new Set(labels).size).toBe(labels.length);
-  expect(labels).toContain("0%");
-  for (const label of labels) expect(label).toMatch(/^([+−][\d.]+|0)%$/);
+  for (const label of labels) expect(label).toMatch(/^(\+[\d.]+|0)%$/);
+  const tops = await strength.locator(".ylab").evaluateAll((els) => els.filter((el) => el.textContent).map((el) => ({ text: el.textContent!.trim(), top: el.getBoundingClientRect().top })));
+  expect(tops.sort((a, b) => b.top - a.top)[0].text).toBe("0%");
 });
 
 test("Strength names a muscle's big lift that's been gone 4 weeks while others go on, in the note's two lines", async ({ page }) => {

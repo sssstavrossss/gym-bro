@@ -26,6 +26,16 @@ export function axisBounds(values: number[]): { lo: number; hi: number; flat: bo
   return { lo, hi: hi - lo < 1e-9 ? lo + 1 : hi, flat: false };
 }
 
+/**
+ * The scale of a line of changes from 0: 0 is the floor, with at least `span` over it, and only values that went under
+ * it open room below. `words` are drawn under a stretch whose lowest value is `at`, and take that `share` of the scale.
+ */
+export function changeBounds(values: number[], span: number, words?: { at: number; share: number } | null): { lo: number; hi: number; flat: boolean } {
+  const low = Math.min(0, ...values);
+  const { lo, hi, flat } = axisBounds([low, Math.max(low + span, ...values)]);
+  return { lo: words ? Math.min(lo, (words.at - words.share * hi) / (1 - words.share)) : lo, hi, flat };
+}
+
 /** Interior grid marks, top to bottom, one decimal. A flat scale labels the value itself. */
 export function axisMarks(low: number, high: number, flat = false): number[] {
   if (flat) {

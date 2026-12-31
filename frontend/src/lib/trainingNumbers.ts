@@ -124,7 +124,7 @@ export interface TrainingNumbers {
       steady: { share: number; few: number; fewLifts: number };
       /** A main compound lift not done for more than this many days, while others go on, is named beside the map. */
       withoutDays: number;
-      /** The least the chart's axis covers, so day-to-day wobble on a level line doesn't look like a swing. */
+      /** The least the chart's axis covers over 0%, so day-to-day wobble on a level line doesn't look like a swing. */
       minSpan: number;
       /** The body map's shades: % of best at or over each is a step darker. */
       tones: number[];
