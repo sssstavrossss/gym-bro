@@ -179,12 +179,12 @@ public sealed partial class ConnectedAiTests
         Assert.True(saved.IsSuccessStatusCode, await saved.Content.ReadAsStringAsync());
         await Allow(person, id, "training", "plans");
         await using var ai = await Open(key);
-        Assert.Equal(["life events", "areas to go easy on"], Strings(await Ask(ai, "get_plan"), "leftOut"));
+        Assert.Equal(["life events", "what to go easy on"], Strings(await Ask(ai, "get_plan"), "leftOut"));
         var days = ("days", (object?)new[] { "Monday", "Wednesday", "Friday" });
         var hidden = await Text(ai, "draft_plan", days, ("goEasyOn", NothingHurts));
         Assert.DoesNotContain("knees", hidden);
         Assert.DoesNotContain("worthKnowing", hidden);
-        Assert.Equal(["life events", "areas to go easy on"], Strings(JsonDocument.Parse(hidden).RootElement, "leftOut"));
+        Assert.Equal(["life events", "what to go easy on"], Strings(JsonDocument.Parse(hidden).RootElement, "leftOut"));
 
         await Allow(person, id, "training", "plans", "notes");
         Assert.Equal(["knees"], Strings((await Ask(ai, "get_plan")).GetProperty("newPlansStartFrom"), "goEasyOn"));
@@ -216,7 +216,7 @@ public sealed partial class ConnectedAiTests
         await Allow(person, id, "training", "plans");
         var hidden = await Ask(ai, "draft_plan", asks);
         Assert.DoesNotContain(NoQuads, hidden.GetRawText());
-        Assert.DoesNotContain("easy on", hidden.GetRawText().Replace("areas to go easy on", "", StringComparison.Ordinal));
+        Assert.DoesNotContain("easy on", hidden.GetRawText().Replace("what to go easy on", "", StringComparison.Ordinal));
 
         // What's missing for another reason is still told, and the reason isn't the hidden one.
         var bodyweight = await Ask(ai, "draft_plan", [.. asks[..2], ("growFirst", new[] { "forearms", "quads" }), ("equipment", new[] { "body weight" })]);
@@ -241,7 +241,7 @@ public sealed partial class ConnectedAiTests
 
         await Allow(person, id, "training", "plans");
         var hidden = await Ask(ai, "draft_plan", asks);
-        Assert.Equal(["life events", "areas to go easy on"], Strings(hidden, "leftOut"));
+        Assert.Equal(["life events", "what to go easy on"], Strings(hidden, "leftOut"));
         Assert.Equal("Some of its first days aren't the usual ones. The reason is under notes and life events, which is switched off.", Strings(hidden, "onceMade")[1]);
 
         await Allow(person, id, "training", "plans", "notes");

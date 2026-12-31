@@ -152,7 +152,7 @@ public sealed partial class ConnectedAiTests
 
         var fits = await Ask(ai, "get_swaps", ("exercise", "plank"));
         Assert.False(fits.TryGetProperty("easyOn", out _));
-        Assert.Equal(["areas to go easy on"], Strings(fits, "leftOut"));
+        Assert.Equal(["what to go easy on"], Strings(fits, "leftOut"));
         Assert.Equal(["knees"], Strings(await Ask(ai, "get_swaps", ("exercise", "plank"), ("goEasyOn", new[] { "knees" })), "easyOn"));
 
         await Allow(person, id, "training", "plans", "notes");

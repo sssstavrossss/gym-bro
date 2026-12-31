@@ -198,7 +198,7 @@ public sealed partial class ConnectedAiTests
 
         var hidden = await Ask(ai, "prepare_swap", press);
         Assert.False(hidden.TryGetProperty("worthKnowing", out _));
-        Assert.Equal(["areas to go easy on"], Strings(hidden, "leftOut"));
+        Assert.Equal(["what to go easy on"], Strings(hidden, "leftOut"));
         // What they say in the chat isn't a secret.
         Assert.Equal([shoulders], Strings(await Ask(ai, "prepare_swap", [.. press, ("goEasyOn", new[] { "shoulders" })]), "worthKnowing"));
 

@@ -90,8 +90,8 @@ describe("a drafted plan in the card's words", () => {
   });
 
   it("adds what's switched off to what's worth knowing", () => {
-    expect(planCardView(draft({ worthKnowing: ["It starts easy."], leftOut: ["life events", "areas to go easy on"] })).worth)
-      .toEqual(["It starts easy.", "Life events and areas to go easy on are off here. You can turn them on in Gym Bro: Settings, Connected AIs."]);
+    expect(planCardView(draft({ worthKnowing: ["It starts easy."], leftOut: ["life events", "what to go easy on"] })).worth)
+      .toEqual(["It starts easy.", "Life events and what to go easy on are off here. You can turn them on in Gym Bro: Settings, Connected AIs."]);
     expect(planCardView(draft()).worth).toEqual([]);
   });
 });
