@@ -798,7 +798,7 @@ public sealed class ConnectedAiTests(ApiFactory factory)
     [Fact]
     public async Task How_it_works_gives_hints_and_never_a_number()
     {
-        const string inWords = @"\b(two|three|four|five|six|seven|eight|nine|ten|twice|double|half|third|quarter|percent)\b|\b(the|a) (day|week|month) (before|after)\b";
+        const string inWords = @"(?i)\b(two|three|four|five|six|seven|eight|nine|ten|twice|double|half|third|quarter|percent)\b|\b(the|a) (day|week|month) (before|after)\b";
         using var person = await SignIn("ai-how");
         await using var ai = await Open((await Connect(person)).Key);
         var topics = (await Ask(ai, "how_it_works")).GetProperty("topics").EnumerateArray().Select(topic => topic.GetString()!).ToList();
