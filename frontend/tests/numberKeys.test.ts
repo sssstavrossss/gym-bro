@@ -112,6 +112,22 @@ describe("typing a number on the keys", () => {
     expect(reads()).toBe("20");
   });
 
+  it("starts a time again with a digit that would take it over the most it can be", () => {
+    const { press, reads, values } = row([["rest.compound", 120]]);
+    press("130");
+    expect(reads()).toBe("1:30");
+    press("2");
+    expect(reads()).toBe("0:02");
+    press("00");
+    expect(reads()).toBe("2:00");
+    // No time starts with a 0: one too many is still nothing.
+    press("0");
+    expect(reads()).toBe("2:00");
+    expect(values[0]).toBe(120);
+    press("1000");
+    expect(reads()).toBe("10:00");
+  });
+
   it("does nothing past a time's six digits", () => {
     const { press, reads, values, tray } = row([["set.seconds", 3600, { max: 360_000 }]]);
     press("41500");

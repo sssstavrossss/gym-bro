@@ -71,7 +71,11 @@ export function stepKeyText(num: Pick<KeyNumber, "format" | "step">): string {
 /** What is typed onto a number so far, and the number it makes. */
 export interface Typed { text: string; value: number }
 
-/** One press. `typed` null starts the number again. Null back: the key does nothing (over the top, or no room for it). */
+/**
+ * One press. `typed` null starts the number again, and so does a digit that would take a time over the most it can be: a
+ * rest's three digits have no room for a fourth, so "200" typed over 1:30 is 2:00. Null back: the key does nothing (over
+ * the top, or no room for it).
+ */
 export function pressNumberKey(num: KeyNumber, typed: string | null, key: string): Typed | null {
   const now = typed ?? "";
   const rubbed = key === "⌫";
@@ -84,7 +88,8 @@ export function pressNumberKey(num: KeyNumber, typed: string | null, key: string
   } else text = rubbed ? now.slice(0, -1) : (now + key).replace(/^0+/, "");
   if (!rubbed && num.format === "num" && typed !== null && text === now) return null;
   const value = typedNumber(num, text);
-  return value == null || value > num.max ? null : { text, value };
+  if (value != null && value <= num.max) return { text, value };
+  return num.format === "clock" && typed && /^[1-9]$/.test(key) ? pressNumberKey(num, null, key) : null;
 }
 
 /** Null: no such number (a time with more than six digits). */
