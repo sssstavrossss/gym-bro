@@ -403,7 +403,59 @@ public sealed class WorkoutEndpointTests(ApiFactory factory)
         Assert.Equal(monday, both.GetProperty("earlier").GetProperty("workoutId").GetGuid());
         Assert.Equal(Today.AddDays(-2), DateOnly.Parse(both.GetProperty("earlier").GetProperty("date").GetString()!));
         Assert.Equal(2, both.GetProperty("earlier").GetProperty("sets").GetArrayLength());
+        // Neither was lighter, so there's nothing more to judge the next weight by.
+        Assert.Equal(JsonValueKind.Null, both.GetProperty("normal").ValueKind);
     }
+
+    [Fact]
+    public async Task Previous_gives_the_last_two_that_werent_lighter_for_the_exercise()
+    {
+        var client = factory.AsUser(TestData.NewUser("workout-previous-lighter"));
+        await Done(8, 77.5m, []);
+        await Done(6, 80, []);
+        await Done(4, 80, ["barbell-squat"]);
+        await Done(2, 80, ["barbell-squat"]);
+
+        var found = await Previous();
+        var squat = found.GetProperty("barbell-squat");
+        Assert.Equal((2, 4), (Ago(squat), Ago(squat.GetProperty("earlier"))));
+        Assert.Equal([(6, 80), (8, 77.5m)], squat.GetProperty("normal").EnumerateArray().Select(time => (Ago(time), time.GetProperty("sets")[0].GetProperty("kg").GetDecimal())));
+        // Another lift in the same workouts was done as usual.
+        Assert.Equal(JsonValueKind.Null, found.GetProperty("barbell-bench-press-medium-grip").GetProperty("normal").ValueKind);
+
+        // A usual one after them, with the lighter ones between the two.
+        await Done(0, 80, []);
+        Assert.Equal([0, 6], (await Previous()).GetProperty("barbell-squat").GetProperty("normal").EnumerateArray().Select(Ago));
+
+        async Task Done(int daysAgo, decimal kg, string[] lighter)
+        {
+            var saved = await client.PutAsJsonAsync($"/api/workouts/{Guid.NewGuid()}", new
+            {
+                date = Today.AddDays(-daysAgo), timeZone = "UTC", lighter, sets = new[] { Set("barbell-squat", kg, 5), Set("barbell-bench-press-medium-grip", 60, 8, block: 1) },
+            });
+            Assert.True(saved.IsSuccessStatusCode, await saved.Content.ReadAsStringAsync());
+        }
+
+        async Task<JsonElement> Previous() =>
+            (await client.GetFromJsonAsync<JsonElement>("/api/workouts/previous?exercise=barbell-squat&exercise=barbell-bench-press-medium-grip")).GetProperty("exercises");
+    }
+
+    // A workout saved before the app said which lifts were lighter goes by the day.
+    [Fact]
+    public async Task Previous_takes_an_older_workout_on_a_day_of_being_unwell_as_a_lighter_one()
+    {
+        var client = factory.AsUser(TestData.NewUser("workout-previous-unwell"));
+        await client.PutAsJsonAsync($"/api/workouts/{Guid.NewGuid()}", Workout(Today.AddDays(-5), null, Set("barbell-squat", 80, 5)));
+        await client.PutAsJsonAsync($"/api/workouts/{Guid.NewGuid()}", Workout(Today.AddDays(-2), null, Set("barbell-squat", 80, 3)));
+        var unwell = await client.PostAsJsonAsync("/api/life", new { kind = "sick", from = Today.AddDays(-3), to = Today.AddDays(-1), mode = "lighter" });
+        Assert.True(unwell.IsSuccessStatusCode, await unwell.Content.ReadAsStringAsync());
+
+        var squat = (await client.GetFromJsonAsync<JsonElement>("/api/workouts/previous?exercise=barbell-squat")).GetProperty("exercises").GetProperty("barbell-squat");
+        Assert.Equal(2, Ago(squat));
+        Assert.Equal([5], squat.GetProperty("normal").EnumerateArray().Select(Ago));
+    }
+
+    private int Ago(JsonElement time) => Today.DayNumber - DateOnly.Parse(time.GetProperty("date").GetString()!).DayNumber;
 
     [Fact]
     public async Task Previous_gives_the_best_working_set_by_estimated_max_from_any_done_workout()

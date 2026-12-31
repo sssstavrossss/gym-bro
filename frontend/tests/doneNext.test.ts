@@ -57,6 +57,32 @@ describe("the next time after a lighter workout", () => {
   });
 });
 
+describe("the next time after more than one lighter workout", () => {
+  const lighterDay = { rir: 4, usualRir: 2, lighter: true, after: { rir: 2, usualRir: 2, lighter: false, easing: false } } as Partial<UpNext>;
+  const time = (date: string, done: DraftSet[]) => ({ workoutId: date, date, sets: done });
+  const before = (exerciseId: string, over: object) => { workout.before = { [exerciseId]: over as unknown as PreviousSets }; };
+
+  it("goes by the last ones that weren't lighter", () => {
+    const short = sets({ kg: 80, reps: 4, rir: 4 });
+    before("squat", { ...time("2026-12-20", short), normal: [time("2026-12-17", sets({ kg: 80, reps: 8, rir: 2 }))] });
+    expect(next("squat", short, lighterDay)).toBe("Next: 82.5 kg × 6");
+    before("pistol", { ...time("2026-12-20", sets({ reps: 4 })), normal: [time("2026-12-17", sets({ reps: 7 }))] });
+    expect(next("pistol", sets({ reps: 4 }), lighterDay)).toBe("Next: 8 reps");
+  });
+
+  it("goes by its own sets when it's a usual one again, with the last usual one before it", () => {
+    const short = sets({ kg: 80, reps: 3, rir: 0 });
+    before("squat", { ...time("2026-12-20", sets({ kg: 80, reps: 6, rir: 4 })), normal: [time("2026-12-17", short)] });
+    expect(next("squat", short, {})).toMatch(/^Next: 72.5 kg × /);
+  });
+
+  it("goes by its own sets when the last usual one was before a break", () => {
+    const usual = time("2026-11-02", sets({ kg: 100, reps: 8, rir: 2 }));
+    before("squat", { ...usual, back: { ...usual, lastBefore: "2026-11-02", back: "2026-12-20", days: 48, share: 0.8, off: false } });
+    expect(next("squat", sets({ kg: 80, reps: 8, rir: 4 }), lighterDay)).toMatch(/^Next: 90 kg × /);
+  });
+});
+
 describe("the next time after the first workout back", () => {
   it.each([["a race", race], ["resting", rested]])("is a usual one again after %s", (_name, day) => {
     expect(next("squat", sets({ kg: 100, reps: 6 }), day)).toBe("Next: 100 kg × 7");
