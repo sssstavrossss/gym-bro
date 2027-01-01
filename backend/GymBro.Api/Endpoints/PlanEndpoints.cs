@@ -725,7 +725,7 @@ public static class PlanEndpoints
         {
             var workouts = PlanWorkouts.Parse(plan.Workouts);
             var renewed = PlanReturns.Renewed(workouts);
-            await LiftTryEndpoints.FollowAsync(db, plan, workouts, renewed, cancellationToken);
+            await LiftTryEndpoints.FollowAsync(db, plan, workouts, renewed, startsAgain: true, cancellationToken);
             plan.ReturnUndo = PlanReturns.Undo.Of(plan, workouts).Serialize();
             plan.Workouts = PlanWorkouts.Serialize(renewed);
             plan.EaseIn = true;
@@ -794,7 +794,7 @@ public static class PlanEndpoints
                 await db.WorkoutSessions
                     .Where(row => row.UserId == plan.UserId && row.PlanId == plan.Id && going.Contains(row.PlanWorkoutId))
                     .ExecuteUpdateAsync(set => set.SetProperty(row => row.PlanBlock, (int?)null).SetProperty(row => row.PlanWeek, (int?)null), cancellationToken);
-                await LiftTryEndpoints.FollowAsync(db, plan, workouts, restored, cancellationToken);
+                await LiftTryEndpoints.FollowAsync(db, plan, workouts, restored, startsAgain: false, cancellationToken);
                 plan.Workouts = PlanWorkouts.Serialize(restored);
                 plan.LighterPlaces = undo.LighterPlaces ?? [];
                 plan.BlocksBefore = undo.BlocksBefore;

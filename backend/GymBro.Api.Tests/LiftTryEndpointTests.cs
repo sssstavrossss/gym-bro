@@ -508,6 +508,8 @@ public sealed class LiftTryEndpointTests(ApiFactory factory)
     [Theory]
     [InlineData("split", "back", true)]
     [InlineData("split", "leave", false)]
+    [InlineData("again", "back", true)]
+    [InlineData("again", "leave", true)]
     [InlineData("again", "leave", false)]
     public async Task A_lighter_week_stays_out_of_a_sequence_started_after_it(string change, string answer, bool answeredFirst)
     {
