@@ -804,8 +804,11 @@ public static class Growth
                 .Where(item => library.Find(item.Id) is { } found && found.PrimaryMuscles.Intersect(names).Any())
                 .ToList();
             var half = upper.Contains(muscle);
-            // In a workout changed by hand abs work doesn't tell which half it's for: an upper day can end with planks.
-            List<string> Telling(int workout, PlanExercise exercise) => [.. Mains(exercise).Where(main => main != Abs || muscle == Abs || !workouts[workout].Edited)];
+            // A full body plan's workout changed by hand can be an upper day that ends with planks by now, so abs work doesn't
+            // tell which half it's for. It does where the day was made with nothing else for that half.
+            bool AbsTell(int workout) => muscle == Abs || !workouts[workout].Edited || !made.TryGetValue(workouts[workout].Id, out var plain)
+                || !plain.Exercises.Any(item => Mains(item).Any(main => main != Abs && upper.Contains(main) == half));
+            List<string> Telling(int workout, PlanExercise exercise) => [.. Mains(exercise).Where(main => main != Abs || AbsTell(workout))];
             int ForHalf(int workout, IReadOnlyList<PlanExercise> list) => list.Count(item => Telling(workout, item).Any(main => upper.Contains(main) == half));
             // By everything in it, so saving a workout as it is doesn't send what comes in elsewhere.
             int Alike(int workout) => exercises[workout].Count(item => Mains(item).Any(main => upper.Contains(main) == half));
