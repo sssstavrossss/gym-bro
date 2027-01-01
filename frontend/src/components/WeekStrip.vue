@@ -577,7 +577,7 @@ onBeforeUnmount(() => {
   /* The 44px box stays centered under the strip, same as before. Pull the empty
      hit under the icon (11px) and the unpainted part of the 16px chevron (5px,
      measured to the stroke) out of the layout so the screen gap starts at the ink. */
-  margin-bottom: calc((var(--space-xs) + var(--space-2xs) + var(--space-l) - var(--control-hit)) / 2 - var(--space-xs));
+  margin-bottom: calc((var(--space-xs) + var(--space-2xs) + var(--space-l) - var(--control-hit)) / 2 - 5px);
 }
 .grab-bar { width: 36px; height: 4px; border-radius: 2px; background: var(--color-border-strong); }
 .chev { transition: transform 340ms cubic-bezier(0.22, 1.05, 0.36, 1); }
