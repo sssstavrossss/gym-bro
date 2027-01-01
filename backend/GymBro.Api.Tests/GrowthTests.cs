@@ -297,6 +297,36 @@ public sealed class GrowthRulesTests
     }
 
     /// <summary>
+    /// A longer workout doesn't leave a priority without an exercise that a shorter one has for it, though its usual
+    /// exercises fill the time (#613).
+    /// </summary>
+    [Theory]
+    [InlineData("strength", "gym")]
+    [InlineData("muscle", "gym")]
+    [InlineData("fitness", "gym")]
+    [InlineData("strength", "dumbbells")]
+    [InlineData("muscle", "dumbbells")]
+    [InlineData("fitness", "dumbbells")]
+    public void A_longer_workout_has_every_priority_a_shorter_one_has(string goal, string equipment)
+    {
+        List<string> lost = [];
+        foreach (var days in new int[][] { [0, 3], [0, 2, 4], [0, 1, 3, 4] })
+        {
+            foreach (var muscle in Settings.Muscles.Select(item => item.Id))
+            {
+                int[] met = [.. new[] { 30, 45, 60, 75, 90 }.Where(minutes =>
+                {
+                    var answers = Answers([$"muscle:{muscle}"], days, minutes, equipment: [equipment], goal: goal);
+                    return Growth.Unmet(PlanGenerator.Generate(answers, Library), answers.Priorities, Library).Count == 0;
+                })];
+                lost.AddRange(new[] { 45, 60, 75, 90 }.Except(met).Where(minutes => met.Any(shorter => shorter < minutes)).Select(minutes => $"{muscle}, {days.Length} days, {minutes} min"));
+            }
+        }
+
+        Assert.Empty(lost);
+    }
+
+    /// <summary>
     /// Every exercise of many plans swapped, changed and taken out, as the editor sends it: the workouts then have the
     /// exercises the edit left. Only for a muscle that should grow and lost its last one does one come in (#604).
     /// </summary>
