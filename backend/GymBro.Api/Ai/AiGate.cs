@@ -78,38 +78,59 @@ public static class AiGate
     /// What a tool has to be told and wasn't, or was told in another form, with how to say it. The SDK's own answer
     /// names nothing, so the AI couldn't put it right.
     /// </summary>
-    private static string NotSaid(McpServerTool tool, CallToolRequestParams? asked)
+    private static string NotSaid(McpServerTool tool, CallToolRequestParams? asked) =>
+        string.Join(" ", Wrongs("", tool.ProtocolTool.InputSchema, name => asked?.Arguments?.TryGetValue(name, out var said) == true ? said : null));
+
+    /// <summary>What's wrong with the parts of an object, each by its path: `foods[0].amount`.</summary>
+    private static IEnumerable<string> Wrongs(string path, JsonElement schema, Func<string, JsonElement?> saidOf)
     {
-        var schema = tool.ProtocolTool.InputSchema;
-        if (!schema.TryGetProperty("properties", out var asks))
+        if (!schema.TryGetProperty("properties", out var parts))
         {
-            return "";
+            return [];
         }
 
         var needed = schema.TryGetProperty("required", out var required) ? required.EnumerateArray().Select(item => item.GetString()).ToHashSet() : [];
-        return string.Join(" ", asks.EnumerateObject().Select(ask =>
+        return parts.EnumerateObject().SelectMany(part =>
         {
-            var wrong = asked?.Arguments?.TryGetValue(ask.Name, out var said) != true || said.ValueKind == JsonValueKind.Null
-                ? needed.Contains(ask.Name) ? "is missing" : null
-                : Fits(ask.Value, said) ? null : $"has to be {FormOf(ask.Value)}";
-            return wrong is null ? null : $"`{ask.Name}` {wrong}. {ask.Value.GetProperty("description").GetString()}";
-        }).OfType<string>());
+            var name = path + part.Name;
+            return saidOf(part.Name) is not { ValueKind: not JsonValueKind.Null } said ? needed.Contains(part.Name) ? [Told("is missing")] : []
+                : Fits(part.Value, said) ? Inside(name, part.Value, said)
+                : [Told($"has to be {FormOf(part.Value)}")];
+
+            string Told(string wrong) => $"`{name}` {wrong}. {(part.Value.TryGetProperty("description", out var how) ? how.GetString() : "")}".TrimEnd();
+        });
     }
+
+    private static IEnumerable<string> Inside(string path, JsonElement schema, JsonElement said) => TypeOf(schema) switch
+    {
+        "object" => Wrongs($"{path}.", schema, name => said.TryGetProperty(name, out var part) ? part : null),
+        "array" => said.EnumerateArray().SelectMany((item, at) => Inside($"{path}[{at}]", schema.GetProperty("items"), item)),
+        _ => [],
+    };
 
     private static bool Fits(JsonElement schema, JsonElement said) => TypeOf(schema) switch
     {
         "array" => said.ValueKind == JsonValueKind.Array && said.EnumerateArray().All(item => Fits(schema.GetProperty("items"), item)),
+        "object" => said.ValueKind == JsonValueKind.Object,
         "string" => said.ValueKind == JsonValueKind.String,
         "integer" => said.ValueKind == JsonValueKind.Number && said.TryGetInt32(out _),
+        "number" => said.ValueKind == JsonValueKind.Number && said.TryGetDecimal(out _),
         "boolean" => said.ValueKind is JsonValueKind.True or JsonValueKind.False,
         _ => true,
     };
 
     private static string FormOf(JsonElement schema) => TypeOf(schema) switch
     {
-        "array" => "a list of words",
+        "array" => TypeOf(schema.GetProperty("items")) switch
+        {
+            "string" => "a list of words",
+            "integer" or "number" => "a list of numbers",
+            _ => "a list of objects",
+        },
+        "object" => "an object",
         "string" => "text",
         "integer" => "a whole number",
+        "number" => "a number",
         _ => "true or false",
     };
 

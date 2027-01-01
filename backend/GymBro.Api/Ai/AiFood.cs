@@ -16,17 +16,19 @@ public sealed record AiNutrients(decimal Kcal, decimal ProteinG, decimal CarbsG,
 
 public sealed record AiTarget(int Kcal, int ProteinG, int CarbsG, int FatG);
 
-public sealed record AiFoodItem(string Time, string Name, decimal Amount, string Unit, decimal? Grams, decimal Kcal, decimal ProteinG, decimal CarbsG, decimal FatG);
+/// <param name="Id">What prepare_meal takes for the same again. Only there for an AI that may log meals.</param>
+public sealed record AiFoodItem(string? Id, string Time, string Name, decimal Amount, string Unit, decimal? Grams, decimal Kcal, decimal ProteinG, decimal CarbsG, decimal FatG);
 
 /// <summary>What was eaten and the targets it was eaten under, for a connected AI (README → Connected AIs).</summary>
 public static class AiFood
 {
-    public static async Task<AiFoodAnswer> ReadAsync(AppDbContext db, AiPerson person, AiDays days, bool withFoods, CancellationToken cancellationToken) =>
-        (await ReadWithTargetsAsync(db, person, days, withFoods, cancellationToken)).Answer;
+    public static async Task<AiFoodAnswer> ReadAsync(
+        AppDbContext db, AiPerson person, AiDays days, bool withFoods, CancellationToken cancellationToken, bool withIds = false) =>
+        (await ReadWithTargetsAsync(db, person, days, withFoods, cancellationToken, withIds)).Answer;
 
     /// <summary>The answer, and the target of any day, logged or not. A day after the last one asked about has that one's.</summary>
     public static async Task<(AiFoodAnswer Answer, Func<DateOnly, AiTarget?> TargetOn)> ReadWithTargetsAsync(
-        AppDbContext db, AiPerson person, AiDays days, bool withFoods, CancellationToken cancellationToken)
+        AppDbContext db, AiPerson person, AiDays days, bool withFoods, CancellationToken cancellationToken, bool withIds = false)
     {
         var entries = db.LogEntries.AsNoTracking()
             .Where(row => row.UserId == person.UserId && row.DeletedAt == null && row.LocalDate >= days.From && row.LocalDate <= days.To);
@@ -57,14 +59,8 @@ public static class AiFood
             .Where(row => row.UserId == person.UserId && row.Fasting && row.LocalDate >= days.From && row.LocalDate <= days.To)
             .Select(row => row.LocalDate)
             .ToHashSetAsync(cancellationToken);
-        var targets = (await db.TargetHistories.AsNoTracking()
-                .Where(row => row.UserId == person.UserId && row.EffectiveDate <= days.To)
-                .OrderBy(row => row.EffectiveDate).ThenBy(row => row.CreatedAt).ThenBy(row => row.Id)
-                .Select(row => new { row.EffectiveDate, row.Kcal, row.ProteinGrams, row.FatGrams, row.CarbGrams })
-                .ToListAsync(cancellationToken))
-            .Select(row => (row.EffectiveDate, row.Kcal, row.ProteinGrams, row.FatGrams, row.CarbGrams))
-            .ToList();
-        var foods = withFoods ? await FoodsAsync(entries, cancellationToken) : null;
+        var targets = await TargetsAsync(db, person.UserId, days.To, cancellationToken);
+        var foods = withFoods ? await FoodsAsync(entries, withIds, cancellationToken) : null;
 
         var shown = eaten.Keys.Union(fasting).Order()
             .Select(date => new AiFoodDay(
@@ -76,6 +72,19 @@ public static class AiFood
             .ToList();
         return (person.Sign(new AiFoodAnswer(days.From, days.To, eaten.Count, Averages(eaten, targets, person.Today), shown)), date => TargetOn(targets, date));
     }
+
+    /// <summary>The target of one day, or null when there was none yet.</summary>
+    public static async Task<AiTarget?> TargetAsync(AppDbContext db, string userId, DateOnly date, CancellationToken cancellationToken) =>
+        TargetOn(await TargetsAsync(db, userId, date, cancellationToken), date);
+
+    private static async Task<List<(DateOnly, int, int, int, int)>> TargetsAsync(AppDbContext db, string userId, DateOnly until, CancellationToken cancellationToken) =>
+        (await db.TargetHistories.AsNoTracking()
+            .Where(row => row.UserId == userId && row.EffectiveDate <= until)
+            .OrderBy(row => row.EffectiveDate).ThenBy(row => row.CreatedAt).ThenBy(row => row.Id)
+            .Select(row => new { row.EffectiveDate, row.Kcal, row.ProteinGrams, row.FatGrams, row.CarbGrams })
+            .ToListAsync(cancellationToken))
+        .Select(row => (row.EffectiveDate, row.Kcal, row.ProteinGrams, row.FatGrams, row.CarbGrams))
+        .ToList();
 
     private static AiFoodAverages? Averages(
         IReadOnlyDictionary<DateOnly, AiNutrients> eaten,
@@ -103,12 +112,13 @@ public static class AiFood
     private static AiTarget? TargetOn(IReadOnlyList<(DateOnly, int, int, int, int)> targets, DateOnly date) =>
         ProgressMath.TargetMacrosAt(targets, date) is { } target ? new AiTarget(target.Kcal, target.Protein, target.Carbs, target.Fat) : null;
 
-    private static async Task<Dictionary<DateOnly, IReadOnlyList<AiFoodItem>>> FoodsAsync(IQueryable<LogEntry> entries, CancellationToken cancellationToken) =>
+    private static async Task<Dictionary<DateOnly, IReadOnlyList<AiFoodItem>>> FoodsAsync(IQueryable<LogEntry> entries, bool withIds, CancellationToken cancellationToken) =>
         (await entries.OrderBy(row => row.LoggedAt).ThenBy(row => row.Id).ToListAsync(cancellationToken))
             .GroupBy(row => row.LocalDate)
             .ToDictionary(day => day.Key, IReadOnlyList<AiFoodItem> (day) =>
             [
                 .. day.Select(row => new AiFoodItem(
+                    withIds ? new AiFoodId(AiFoodId.Entry, row.Id).ToString() : null,
                     row.LoggedAt.ToString("HH:mm"), row.Name, row.Amount, row.Unit, row.Grams,
                     Round(row.Kcal, 0), Round(row.Protein, 1), Round(row.Carbs, 1), Round(row.Fat, 1))),
             ]);
@@ -119,5 +129,8 @@ public static class AiFood
 
     private static decimal? Round(decimal? value, int digits) => value is { } known ? Round(known, digits) : null;
 
-    private static decimal Round(decimal value, int digits) => decimal.Round(value, digits, MidpointRounding.AwayFromZero);
+    /// <summary>An amount as people write it: 60, not 60.00.</summary>
+    internal static decimal Bare(decimal amount) => amount / 1.0000000000000000000000000000m;
+
+    internal static decimal Round(decimal value, int digits) => decimal.Round(value, digits, MidpointRounding.AwayFromZero);
 }
