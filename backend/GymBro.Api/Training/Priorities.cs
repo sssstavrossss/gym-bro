@@ -259,7 +259,7 @@ public static class Growth
         })];
 
     /// <summary>An exercise as made: without what the priorities did to its sets and rest.</summary>
-    private static PlanExercise Made(PlanExercise item) => item with { Lean = 0, Grow = 0, RestSeconds = item.RestSeconds + item.RestCut, RestCut = 0 };
+    public static PlanExercise Made(PlanExercise item) => item with { Lean = 0, Grow = 0, RestSeconds = item.RestSeconds + item.RestCut, RestCut = 0 };
 
     /// <summary>
     /// An exercise a priority brought in as the person's own, once they changed it, with <paramref name="lean"/> sets more

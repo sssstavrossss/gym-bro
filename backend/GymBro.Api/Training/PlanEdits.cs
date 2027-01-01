@@ -174,11 +174,45 @@ public static class PlanEdits
         return (exercises, null);
     }
 
-    /// <summary>One exercise of a workout changed as a hand edit would: its minutes, warm-up and cool-down follow. <see cref="PlanGenerator.Grown"/> is still to do.</summary>
-    public static PlanWorkout Change(PlanWorkout workout, int at, PlanExercise to, PlanAnswers answers, ExerciseLibrary library)
+    /// <summary>
+    /// One exercise of a workout changed as a hand edit would, and back after <paramref name="follows"/>
+    /// (<see cref="PutBack"/>): its minutes, warm-up and cool-down follow. <see cref="PlanGenerator.Grown"/> is still to do.
+    /// </summary>
+    public static PlanWorkout Change(PlanWorkout workout, int at, PlanExercise to, PlanAnswers answers, ExerciseLibrary library, string? follows = null)
     {
         var exercises = workout.Exercises.ToList();
         exercises[at] = to;
+        PutBack(exercises, at, follows);
         return Mobility.Attach(workout with { Exercises = exercises, Minutes = PlanGenerator.Minutes(exercises, answers.Minutes), Edited = true }, answers, library);
+    }
+
+    /// <summary>
+    /// The exercise that was straight before the one at <paramref name="at"/>, when another one is before its stand-in at
+    /// <paramref name="now"/>: the priorities moved that, and <see cref="PutBack"/> needs to know. Null when they didn't.
+    /// </summary>
+    public static string? Follows(IReadOnlyList<PlanExercise> before, int at, IReadOnlyList<PlanExercise> after, int now) =>
+        at > 0 && now > 0 && before[at - 1].ExerciseId is var first && first != after[now - 1].ExerciseId ? first : null;
+
+    /// <summary>
+    /// The exercise at <paramref name="at"/> put after the one it followed, and after what's joined to that. It stays when
+    /// that one is gone, or when it's in a superset by now.
+    /// </summary>
+    public static void PutBack(List<PlanExercise> exercises, int at, string? follows)
+    {
+        bool Joined(int index) => index < exercises.Count && exercises[index].Superset;
+        if (Joined(at) || Joined(at + 1) || !exercises.Any(item => item.ExerciseId == follows))
+        {
+            return;
+        }
+
+        var back = exercises[at];
+        exercises.RemoveAt(at);
+        var to = exercises.FindIndex(item => item.ExerciseId == follows) + 1;
+        while (Joined(to))
+        {
+            to++;
+        }
+
+        exercises.Insert(to, back);
     }
 }

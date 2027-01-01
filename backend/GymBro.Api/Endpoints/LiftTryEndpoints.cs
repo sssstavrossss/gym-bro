@@ -589,16 +589,12 @@ public static class LiftTryEndpoints
             ? await db.TrainingPlans.Active().FirstOrDefaultAsync(plan => plan.Id == planId && plan.UserId == row.UserId, cancellationToken)
             : null;
 
-    /// <summary>What the open answers did to the plan, the first one first.</summary>
-    internal static async Task<IReadOnlyList<TryChanges>> RunningAsync(AppDbContext db, TrainingPlan plan, CancellationToken cancellationToken)
-    {
-        var changes = await db.LiftTries.AsNoTracking()
+    /// <summary>The plan's open answers, the first one first.</summary>
+    internal static async Task<IReadOnlyList<LiftTry>> RunningAsync(AppDbContext db, TrainingPlan plan, CancellationToken cancellationToken) =>
+        await db.LiftTries
             .Where(row => row.UserId == plan.UserId && row.PlanId == plan.Id && row.State == TryStates.Open)
             .OrderBy(row => row.CreatedAt)
-            .Select(row => row.Changes)
             .ToListAsync(cancellationToken);
-        return [.. changes.Select(TryChanges.Parse)];
-    }
 
     /// <summary>An answer's change taken out of its plan: what was undone, or null when its lighter week has begun.</summary>
     private static async Task<TryChanges?> TakeOutAsync(AppDbContext db, TrainingPlan plan, LiftTry row, DateTimeOffset now, CancellationToken cancellationToken)
@@ -649,9 +645,10 @@ public static class LiftTryEndpoints
         }
 
         var workouts = PlanWorkouts.Parse(plan.Workouts);
-        var next = LiftTries.PutIn(workouts, changes, PlanRules.AnswersOf(plan), ExerciseCatalog.Current);
+        var (next, again) = LiftTries.PutIn(workouts, changes, PlanRules.AnswersOf(plan), ExerciseCatalog.Current);
         if (!ReferenceEquals(workouts, next))
         {
+            row.Changes = again.Serialize();
             plan.Workouts = PlanWorkouts.Serialize(next);
             plan.UpdatedAt = now;
         }
