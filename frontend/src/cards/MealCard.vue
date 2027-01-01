@@ -98,7 +98,7 @@ tbody tr:last-child > * { padding-bottom: .625rem; }
 
 /* The amount has a line to itself here. */
 @container (max-width: 14rem) { .amount .layers { width: 5.5rem; } }
-@container (max-width: 12rem) {
+@container (max-width: 13rem) {
   :is(table, thead, tbody) { display: block; }
   tr { display: grid; grid-template-columns: auto 1fr; }
   thead td { display: none; }
