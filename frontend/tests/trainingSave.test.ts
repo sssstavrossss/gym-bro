@@ -246,6 +246,30 @@ it("says nothing went wrong when a change that hung was sent along with the next
   expect(training.value).toMatchObject({ minutes: 45, experience: "new" });
 });
 
+it("keeps a change that failed after the next one took it along, before that one is answered", async () => {
+  const first = saveTraining(minutes(45));
+  await waited();
+  const second = saveTraining({ ...training.value, experience: "new" });
+  await vi.advanceTimersByTimeAsync(10_000);
+  sent[0].fail();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(training.value).toMatchObject({ minutes: 45, experience: "new" });
+  sent[1].answer();
+  expect([await first, await second]).toEqual(["", ""]);
+  expect(training.value).toMatchObject({ minutes: 45, experience: "new" });
+});
+
+it("says a change that hung couldn't be saved, with a plan saved after it", async () => {
+  const change = saveTraining({ ...OLD, warmUp: true });
+  await waited();
+  const saving = savePlan(ANSWERS, null);
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(await saving).toBeNull();
+  sent[0].fail();
+  expect(await change).toContain("wasn't changed");
+  expect(training.value).toMatchObject({ minutes: 90, warmUp: false });
+});
+
 it("shows and sends a plan's answers over a change before it that hangs", async () => {
   const first = saveTraining(minutes(45));
   await waited();
@@ -299,11 +323,12 @@ it("holds a change back ten seconds at most behind one that hangs, and its late 
   expect(sent.map((each) => each.minutes)).toEqual([45, 30]);
   sent[1].answer();
   await second;
+  // The profile asked for then isn't back yet.
+  api.getProfile.mockImplementation(() => new Promise(() => {}));
   sent[0].late();
-  await first;
-  await vi.waitFor(() => expect(api.getProfile).toHaveBeenCalledOnce());
-  await vi.advanceTimersByTimeAsync(0);
+  expect(await first).toBe("");
   expect(training.value.minutes).toBe(30);
+  expect(api.getProfile).toHaveBeenCalledTimes(2);
 });
 
 it("keeps Growth follows your diet off when a plan is saved, which doesn't ask it", async () => {
@@ -339,7 +364,7 @@ describe("Go easy for good", () => {
 
   it("stays when Your training is changed while it's being answered", async () => {
     const answering = answerLifeEvent("sore", "keep");
-    const change = saveTraining(minutes(45));
+    const change = saveTraining({ ...training.value, minutes: 45 });
     await waited();
     expect(sent).toHaveLength(0);
     eased();
@@ -368,7 +393,7 @@ describe("Go easy for good", () => {
 
   it("stays when a change goes before its answer, ten seconds on", async () => {
     const answering = answerLifeEvent("sore", "keep");
-    const change = saveTraining(minutes(45));
+    const change = saveTraining({ ...training.value, minutes: 45 });
     await vi.advanceTimersByTimeAsync(10_000);
     expect(sent).toMatchObject([{ minutes: 45, goEasy: ["knees"] }]);
     sent[0].answer();
@@ -376,6 +401,31 @@ describe("Go easy for good", () => {
     eased();
     await answering;
     expect(training.value).toMatchObject({ minutes: 45, goEasy: ["knees"] });
+  });
+
+  it("stays when more joints are picked before its answer", async () => {
+    const answering = answerLifeEvent("sore", "keep");
+    expect(training.value.goEasy).toEqual(["knees"]);
+    const change = saveTraining({ ...training.value, goEasy: [...training.value.goEasy, "hips"] });
+    await waited();
+    eased();
+    await answering;
+    await vi.waitFor(() => expect(sent).toHaveLength(1));
+    expect([...sent[0].goEasy].sort()).toEqual(["hips", "knees"]);
+    sent[0].answer();
+    await change;
+  });
+
+  it("goes back when it couldn't be saved, and leaves the joints picked since", async () => {
+    api.answerLife.mockRejectedValueOnce(new ServerUnreachable());
+    const answering = answerLifeEvent("sore", "keep");
+    const change = saveTraining({ ...training.value, goEasy: [...training.value.goEasy, "hips"] });
+    expect(await answering).toBeTruthy();
+    expect(training.value.goEasy).toEqual(["hips"]);
+    await waited();
+    expect(sent).toMatchObject([{ goEasy: ["hips"] }]);
+    sent[0].answer();
+    await change;
   });
 
   it("goes again with Undo before the profile is back", async () => {
