@@ -826,6 +826,93 @@ public sealed class AccessorySwapsApiTests(ApiFactory factory)
         Assert.All(end.GetProperty("workouts").EnumerateArray(), workout => Assert.False(workout.GetProperty("edited").GetBoolean()));
     }
 
+    /// <summary>A try is over once what it brought in is out of the plan, so a block's swap to the same exercise isn't its to take back (#634).</summary>
+    [Theory]
+    [InlineData("made again")]
+    [InlineData("by hand")]
+    public async Task A_blocks_swap_to_what_was_tried_before_stands(string how)
+    {
+        factory.Clock.UtcNow = new DateTimeOffset(2026, 12, 14, 9, 0, 0, TimeSpan.Zero);
+        using var client = factory.AsUser(TestData.NewUser("swaps-tried-before"));
+        var (plan, workouts) = await Plan(client);
+        await Skip(client, workouts, 0, 24);
+        var (workout, from, to, _) = Items(await Swaps(client, plan, 1))[0];
+        await Try(client, from, new { answer = "swap" });
+        Assert.Contains(to, Ids(await Current(client)));
+        if (how == "by hand")
+        {
+            await SwapByHand(client, workout, to, from);
+        }
+        else
+        {
+            await MakeAgain(client, plan);
+        }
+
+        await Swap(client, plan, 1, (workout, from));
+        factory.Clock.UtcNow = factory.Clock.UtcNow.AddDays(40);
+
+        Assert.Empty((await client.GetFromJsonAsync<JsonElement>("/api/plan")).GetProperty("tries").EnumerateArray());
+        Assert.Contains(to, Ids(await Current(client)));
+        Assert.Equal(("swapped", 1), Answer(await Swaps(client, plan, 1)));
+    }
+
+    [Fact]
+    public async Task A_plan_made_again_ends_a_try_and_keeps_the_blocks_swap_it_stood_in_for()
+    {
+        factory.Clock.UtcNow = new DateTimeOffset(2026, 12, 14, 9, 0, 0, TimeSpan.Zero);
+        using var client = factory.AsUser(TestData.NewUser("swaps-made-again"));
+        var (plan, workouts) = await Plan(client);
+        await Skip(client, workouts, 0, 24);
+        var (workout, from, to, _) = Items(await Swaps(client, plan, 1))[0];
+        await Swap(client, plan, 1, (workout, from));
+        var swapped = Ids(await Current(client));
+        await Try(client, to, new { answer = "swap" });
+        Assert.DoesNotContain(to, Ids(await Current(client)));
+
+        await MakeAgain(client, plan);
+
+        Assert.Equal(swapped, Ids(await Current(client)));
+        Assert.Equal(("swapped", 1), Answer(await Swaps(client, plan, 1)));
+    }
+
+    /// <summary>With another exercise tried in its place, a swap comes back later, so its answer stays too.</summary>
+    [Theory]
+    [InlineData("reps", "swapped", 1)]
+    [InlineData("swap", "kept", 0)]
+    public async Task An_answer_undone_stays_while_a_try_keeps_one_of_its_swaps(string tried, string state, int count)
+    {
+        factory.Clock.UtcNow = new DateTimeOffset(2026, 12, 14, 9, 0, 0, TimeSpan.Zero);
+        using var client = factory.AsUser(TestData.NewUser("swaps-undone-held"));
+        var (plan, workouts) = await Plan(client);
+        await Skip(client, workouts, 0, 24);
+        var offered = Items(await Swaps(client, plan, 1));
+        var to = offered[0].To;
+        await Swap(client, plan, 1, (offered[0].Workout, offered[0].From), (offered[1].Workout, offered[1].From));
+        await Try(client, to, new { answer = tried });
+        async Task Undo() => Assert.True((await client.DeleteAsync($"/api/plans/{plan}/blocks/1/swaps")).IsSuccessStatusCode);
+
+        await Undo();
+        Assert.DoesNotContain(offered[1].To, Ids(await Current(client)));
+        Assert.Equal((state, count), Answer(await Swaps(client, plan, 1)));
+
+        // The try gone back, the swap can be taken back from the review as well.
+        Assert.True((await client.DeleteAsync($"/api/plan/tries/{to}?answer={tried}")).IsSuccessStatusCode);
+        Assert.Equal(("swapped", 1), Answer(await Swaps(client, plan, 1)));
+        await Undo();
+        Assert.Contains(offered[0].From, Ids(await Current(client)));
+        Assert.Equal((null, 0), Answer(await Swaps(client, plan, 1)));
+    }
+
+    private static async Task<JsonElement> Current(HttpClient client) =>
+        (await client.GetFromJsonAsync<JsonElement>("/api/plan")).GetProperty("plans")[0];
+
+    /// <summary>Edit plan saved with the same answers, which makes the workouts again.</summary>
+    private static async Task MakeAgain(HttpClient client, Guid plan)
+    {
+        var saved = await client.PutAsJsonAsync("/api/plan", Answers(planId: plan));
+        Assert.True(saved.IsSuccessStatusCode, await saved.Content.ReadAsStringAsync());
+    }
+
     private static async Task<List<JsonObject>> Exercises(HttpClient client, Guid workout)
     {
         var plan = (await client.GetFromJsonAsync<JsonElement>("/api/plan")).GetProperty("plans")[0];

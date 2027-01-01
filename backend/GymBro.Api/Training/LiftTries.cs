@@ -540,13 +540,7 @@ public static class LiftTries
         Func<IReadOnlyList<PlanWorkout>, IReadOnlyList<PlanWorkout>> make,
         IReadOnlyList<TryChange>? staying = null)
     {
-        var (without, taken) = (workouts, new Stack<TryChanges>());
-        foreach (var changes in running.Reverse())
-        {
-            (without, var undone) = TakeOut(without, changes, was, library);
-            taken.Push(undone);
-        }
-
+        var (without, taken) = AllOut(workouts, running, was, library);
         var (made, now) = (make(without), new List<TryChanges>());
         if (PlanRules.SameExercises(was, next) && PlanWorkouts.Serialize(made) == PlanWorkouts.Serialize(without))
         {
@@ -560,6 +554,20 @@ public static class LiftTries
         }
 
         return (made, now);
+    }
+
+    /// <summary>The workouts with nothing tried in them, the last try out first, and what was taken out for each.</summary>
+    public static (IReadOnlyList<PlanWorkout> Workouts, IReadOnlyList<TryChanges> Taken) AllOut(
+        IReadOnlyList<PlanWorkout> workouts, IReadOnlyList<TryChanges> running, PlanAnswers answers, ExerciseLibrary library)
+    {
+        var (without, taken) = (workouts, new Stack<TryChanges>());
+        foreach (var changes in running.Reverse())
+        {
+            (without, var undone) = TakeOut(without, changes, answers, library);
+            taken.Push(undone);
+        }
+
+        return (without, [.. taken]);
     }
 
     /// <summary>
@@ -691,12 +699,13 @@ public static class LiftTries
     /// <summary>
     /// Where the workout has the exercise as <paramref name="now"/>, outside a timed block, or -1. Only what differs
     /// from <paramref name="other"/>, the try's other side, has to match, so an exercise given another rest or put in a
-    /// superset by hand is still the try's.
+    /// superset by hand is still the try's. The same exercise brought in by a block's swap isn't a try's swap (#634).
     /// </summary>
     private static int IndexOf(PlanWorkout workout, PlanExercise other, PlanExercise now)
     {
         bool Matches(int at) => workout.Exercises[at] is var item && !item.Added
             && item.ExerciseId == now.ExerciseId
+            && (other.ExerciseId == now.ExerciseId || item.Origin == now.Origin)
             && (other.Sets == now.Sets || item.Sets == now.Sets)
             && (Range(other) == Range(now) || Range(item) == Range(now))
             && !SetsAcross.InCircuit(workout, at);
