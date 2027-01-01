@@ -59,8 +59,17 @@ public sealed class AiTools(AppDbContext db, AiCaller caller, TimeProvider clock
         CancellationToken cancellationToken = default)
     {
         var person = await PersonAsync(cancellationToken);
-        return await AiFood.ReadAsync(db, person, Days(person, from, to, 7, withFoods ? AiLimits.EachFoodDays : AiLimits.FoodDays), withFoods, cancellationToken);
+        var days = Days(person, from, to, 7, withFoods ? AiLimits.EachFoodDays : AiLimits.FoodDays);
+        return await AiFood.ReadAsync(db, person, days, withFoods, cancellationToken, withIds: caller.MaySee(AiRights.Meals));
     }
+
+    [McpServerTool(Name = "find_foods", Title = "Foods to log", ReadOnly = true, Idempotent = true, OpenWorld = false)]
+    [Sees(AiRights.Food, AndDoes = AiRights.Meals)]
+    [Description("Finds foods to log for prepare_meal: their own foods and recipes, and Gym Bro's food tables with what a food holds. Do one search for each food, all in one call. Every word of a search has to be in the food's name, so use few words and everyday ones, in Norwegian before English: “ris kokt”, “egg kokt”, “brød grovt”, “lettmelk”. Use the brand and the product when they name them or a label shows them. When nothing fits, search again with other words before you estimate.")]
+    public async Task<AiFoodSearchAnswer> FindFoods(
+        [Description("What to look for, one search for each food.")] string[] searches,
+        CancellationToken cancellationToken = default) =>
+        await AiFoodSearch.FindAsync(db, await PersonAsync(cancellationToken), searches, cancellationToken);
 
     [McpServerTool(Name = "get_weight", Title = "Weight, trend and burn", ReadOnly = true, Idempotent = true, OpenWorld = false)]
     [Sees(AiRights.Food)]

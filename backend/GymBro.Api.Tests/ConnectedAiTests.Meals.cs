@@ -1,0 +1,123 @@
+using System.Net.Http.Json;
+using System.Text.Json;
+using GymBro.Api.Ai;
+using GymBro.Api.Data;
+using GymBro.Api.Logging;
+using ModelContextProtocol.Client;
+
+namespace GymBro.Api.Tests;
+
+/// <summary>Logging a meal with a connected AI (README → Connected AIs).</summary>
+public sealed partial class ConnectedAiTests
+{
+    [Fact]
+    public async Task Looking_up_foods_to_log_is_off_until_its_switched_on_and_needs_food_too()
+    {
+        using var person = await SignIn("ai-meal-right");
+        var (id, key) = await Connect(person);
+        await using var ai = await Open(key);
+        Assert.DoesNotContain("meals", Rights(await Listed(person)));
+        Assert.StartsWith("The person has not let this connection log meals. They can turn it on", await Refused(ai, "find_foods", Look("rice")));
+        Assert.DoesNotContain("entry:", await Text(ai, "get_food", ("withFoods", true)));
+
+        await Allow(person, id, "meals", "training");
+        Assert.StartsWith("The person has not let this connection see their food and weight. They can turn it on", await Refused(ai, "find_foods", Look("rice")));
+
+        await Allow(person, id, "food", "meals");
+        await Text(ai, "find_foods", Look("rice"));
+        Assert.Equal(["find_foods", "get_food"], (await Calls(person, id)).Select(call => call.GetProperty("tool").GetString()).Order());
+    }
+
+    [Fact]
+    public async Task A_search_finds_what_they_made_first_and_what_they_had_before_next()
+    {
+        var user = TestData.NewUser("ai-meal-find");
+        using var person = await SignInAs(user);
+        var word = Word();
+        var plain = CatalogueFood($"{word}, kokt", 100);
+        var had = CatalogueFood($"{word}, stekt i smør, med salt", 200);
+        had.PieceQuantity = 60;
+        had.PieceLabel = "stk";
+        had.Portions = """[{"id":"dl","name":"desiliter","nameEn":"decilitre","grams":70}]""";
+        await Save([plain, had, Ate(user, 20, had, 2, "piece")]);
+        var mine = await Made(person, "/api/foods", new { name = $"My {word}", kcalPer100 = 300, proteinPer100 = 9, fatPer100 = 3, carbsPer100 = 50, basis = "g" });
+        await Made(person, "/api/recipes", new { name = $"{word} pot", portions = 4, ingredients = new[] { new { foodId = plain.Id, amount = 800, unit = "g" } } });
+        await using var ai = await Logging(person);
+
+        var searches = (await Ask(ai, "find_foods", Look(word, "nothingcalledthis"))).GetProperty("searches").EnumerateArray().ToList();
+        Assert.Equal([word, "nothingcalledthis"], searches.Select(search => search.GetProperty("search").GetString()));
+        Assert.Empty(searches[1].GetProperty("matches").EnumerateArray());
+        var matches = searches[0].GetProperty("matches").EnumerateArray().ToList();
+        Assert.Equal([$"{word} pot", $"My {word}", had.Name, plain.Name], matches.Select(match => match.GetProperty("name").GetString()));
+        Assert.Equal([true, true, false, false], matches.Select(match => match.TryGetProperty("yours", out _)));
+
+        // A recipe by the portion, a food by what it holds in 100 g.
+        Assert.Equal("portion 200", $"{matches[0].GetProperty("per").GetString()} {Number(matches[0], "kcal")}");
+        Assert.Equal("100 g 300", $"{matches[1].GetProperty("per").GetString()} {Number(matches[1], "kcal")}");
+        Assert.Equal($"food:{mine}", matches[1].GetProperty("id").GetString());
+        Assert.Equal("""[{"unit":"g"},{"unit":"stk","grams":60},{"unit":"decilitre","grams":70}]""", matches[2].GetProperty("units").GetRawText());
+        Assert.Equal("""{"amount":2,"unit":"stk"}""", matches[2].GetProperty("usual").GetRawText());
+        Assert.Equal("2026-12-20", Date(matches[2], "lastLogged"));
+        Assert.Equal("""{"amount":100,"unit":"g"}""", matches[3].GetProperty("usual").GetRawText());
+        Assert.False(matches[3].TryGetProperty("lastLogged", out _));
+    }
+
+    [Fact]
+    public async Task Someone_elses_foods_are_never_found()
+    {
+        var word = Word();
+        using var other = await SignIn("ai-meal-other");
+        await Made(other, "/api/foods", new { name = $"Their {word}", kcalPer100 = 300, proteinPer100 = 9, fatPer100 = 3, carbsPer100 = 50, basis = "g" });
+        using var person = await SignIn("ai-meal-mine");
+        await using var ai = await Logging(person);
+        Assert.DoesNotContain("Their", await Text(ai, "find_foods", Look(word)));
+    }
+
+    [Theory]
+    [InlineData("find_foods", """{"searches":[]}""", "Give from 1 to 12 searches at once, one for each food.")]
+    [InlineData("find_foods", """{"searches":"rice"}""", "`searches` has to be a list of words. What to look for")]
+    [InlineData("find_foods", """{"searches":["rice","x"]}""", "“x”: ")]
+    public async Task What_it_cant_take_says_which_part_and_why(string tool, string asks, string why)
+    {
+        using var person = await SignIn("ai-meal-why");
+        await using var ai = await Logging(person);
+        Assert.StartsWith(why, await Refused(ai, tool, [.. JsonDocument.Parse(asks).RootElement.EnumerateObject().Select(ask => (ask.Name, (object?)ask.Value))]));
+    }
+
+    private static (string Name, object? Value) Look(params string[] searches) => ("searches", searches);
+
+    /// <summary>A food's name no other test uses: the tests share one food table.</summary>
+    private static string Word() => $"Zq{string.Concat(Guid.NewGuid().ToString("N")[..10].Select(letter => char.IsDigit(letter) ? (char)('g' + letter - '0') : letter))}";
+
+    private static Food CatalogueFood(string name, decimal kcal) => new()
+    {
+        Id = Guid.NewGuid(),
+        Source = "test",
+        SourceId = $"meal-{Guid.NewGuid():N}",
+        Name = name,
+        Basis = "g",
+        NutrientBasis = NutrientBases.Per100,
+        KcalPer100 = kcal,
+        ProteinPer100 = 10,
+        FatPer100 = 2,
+        CarbsPer100 = 12,
+        UpdatedAt = Now,
+    };
+
+    private static LogEntry Ate(string user, int day, Food food, decimal amount, string unit) =>
+        NewLogEntry.OfFood(new EntryPlace(user, Dec(day), new TimeOnly(12, 0), "UTC", Guid.NewGuid().ToString("N")), food, food.Name, amount, unit, null).Entry!;
+
+    private static async Task<Guid> Made(HttpClient person, string what, object row)
+    {
+        var made = await person.PostAsJsonAsync(what, row);
+        Assert.True(made.IsSuccessStatusCode, await made.Content.ReadAsStringAsync());
+        return (await made.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+    }
+
+    private async Task<McpClient> Logging(HttpClient person)
+    {
+        var (id, key) = await Connect(person);
+        await Allow(person, id, "food", "meals");
+        return await Open(key);
+    }
+}

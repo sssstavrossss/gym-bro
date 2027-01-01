@@ -22,7 +22,7 @@ public sealed partial class ConnectedAiTests(ApiFactory factory)
     // Tuesday 29 December 2026; its week starts on Monday the 28th.
     private static readonly DateTimeOffset Now = new(2026, 12, 29, 12, 0, 0, TimeSpan.Zero);
 
-    private static readonly string[] ToolNames = ["check_plan", "check_swap", "draft_plan", "get_food", "get_log_overview", "get_next_workout", "get_plan", "get_strength", "get_swaps", "get_week", "get_weight", "get_workouts", "how_it_works", "prepare_swap", "save_plan", "save_swap", "show_week", "undo_plan", "undo_swap"];
+    private static readonly string[] ToolNames = ["check_plan", "check_swap", "draft_plan", "find_foods", "get_food", "get_log_overview", "get_next_workout", "get_plan", "get_strength", "get_swaps", "get_week", "get_weight", "get_workouts", "how_it_works", "prepare_swap", "save_plan", "save_swap", "show_week", "undo_plan", "undo_swap"];
 
     [Fact]
     public async Task A_key_opens_the_tools_and_nothing_else()
@@ -171,7 +171,7 @@ public sealed partial class ConnectedAiTests(ApiFactory factory)
         await MakePlan(other);
         await Sick(other, 27);
         var (id, key) = await Connect(person);
-        await Allow(person, id, "food", "training", "notes", "plans");
+        await Allow(person, id, "food", "training", "notes", "plans", "meals");
         await using var ai = await Open(key);
 
         foreach (var tool in ToolNames.Except([.. SavingTools, "prepare_swap"]))
@@ -1016,14 +1016,21 @@ public sealed partial class ConnectedAiTests(ApiFactory factory)
     public async Task A_new_person_gets_empty_answers_not_errors()
     {
         using var person = await SignIn("ai-new");
-        await using var ai = await Open((await Connect(person)).Key);
+        var (id, key) = await Connect(person);
+        await Allow(person, id, "food", "training", "meals");
+        await using var ai = await Open(key);
         foreach (var tool in ToolNames.Except([.. SavingTools, "draft_plan", "how_it_works", "prepare_swap"]))
         {
             Assert.Equal("2026-12-29", Date(await Ask(ai, tool, Needed(tool)), "today"));
         }
     }
 
-    private static (string Name, object? Value)[] Needed(string tool) => tool == "get_swaps" ? [("exercise", "Barbell Squat")] : [];
+    private static (string Name, object? Value)[] Needed(string tool) => tool switch
+    {
+        "get_swaps" => [("exercise", "Barbell Squat")],
+        "find_foods" => [Look("rice")],
+        _ => [],
+    };
 
     [Theory]
     [InlineData("get_food", "from", "yesterday", "`from` must be a date like 2026-10-24.")]

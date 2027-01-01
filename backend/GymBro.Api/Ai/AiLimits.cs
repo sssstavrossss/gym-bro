@@ -42,6 +42,19 @@ public static class AiLimits
     /// <summary>How many exercises can be swapped in one draft, or in one change to a running plan.</summary>
     public const int SwapsAtOnce = 20;
 
+    /// <summary>How many foods can be looked for at once, and how many of those found are shown for each, with how many of their units.</summary>
+    public const int SearchesAtOnce = 12;
+
+    public const int MatchesShown = 5;
+
+    public const int UnitsShown = 8;
+
+    /// <summary>How many foods one meal can have.</summary>
+    public const int FoodsInMeal = 20;
+
+    /// <summary>A food logged this near in time is likely the one being logged again.</summary>
+    public const int SameMealMinutes = 90;
+
     public const int CallsPerMinute = 120;
 
     /// <summary>How many of one person's calls are answered at once, and how many more may wait. An AI asks a few together.</summary>
