@@ -159,8 +159,9 @@ public static class AccessorySwaps
             library);
 
     /// <summary>
-    /// What <paramref name="make"/> gives for other priorities (<paramref name="next"/>) from the workouts without this
-    /// block's swaps, and the swaps put in again, as they were: undone after, they leave the workouts as if never made.
+    /// What <paramref name="make"/> gives for other priorities (<paramref name="next"/>) from the workouts without the
+    /// swaps that aren't settled, and the swaps put in again, as they were: undone after, they leave the workouts as if
+    /// never made.
     /// </summary>
     public static IReadOnlyList<PlanWorkout> WithoutSwaps(
         IReadOnlyList<PlanWorkout> workouts,
@@ -214,30 +215,31 @@ public static class AccessorySwaps
 
     /// <summary>
     /// The block's swaps undone: each swapped exercise back to the one it replaced, as it was and where it was, without
-    /// what a priority only brought in because of them. One stands when either of the two is <paramref name="held"/>, with
-    /// what the plan needs because of it.
+    /// what a priority only brought in because of them. One stands when either of the two is <paramref name="held"/>, or
+    /// when the person has put the replaced one in the workout again, with what the plan needs because of it.
     /// </summary>
     public static IReadOnlyList<PlanWorkout> Revert(IReadOnlyList<PlanWorkout> workouts, PlanAnswers answers, ExerciseLibrary library, IReadOnlyCollection<string> held)
     {
-        bool Back(PlanExercise item) => item.SwappedFrom is { } was && library.Find(was) is not null && !held.Contains(was) && !held.Contains(item.ExerciseId);
-        if (!workouts.Any(workout => workout.Exercises.Any(Back)))
+        bool Back(PlanWorkout workout, PlanExercise item) => item.SwappedFrom is { } was && library.Find(was) is not null && !held.Contains(was) && !held.Contains(item.ExerciseId)
+            && !workout.Exercises.Any(other => other.ExerciseId == was && !other.Added);
+        if (!workouts.Any(workout => workout.Exercises.Any(item => Back(workout, item))))
         {
             return workouts;
         }
 
         var result = workouts.Select(workout =>
         {
-            if (!workout.Exercises.Any(Back))
+            if (!workout.Exercises.Any(item => Back(workout, item)))
             {
                 return workout;
             }
 
-            var exercises = workout.Exercises.Select(exercise => Back(exercise)
+            var exercises = workout.Exercises.Select(exercise => Back(workout, exercise)
                     ? exercise.Replaced?.Exercise
                         ?? Swap(exercise, exercise.SwappedFrom!, answers, library) with { Origin = exercise.SwappedFrom == exercise.Origin ? null : exercise.Origin }
                     : exercise)
                 .ToList();
-            foreach (var swapped in workout.Exercises.Where(Back))
+            foreach (var swapped in workout.Exercises.Where(item => Back(workout, item)))
             {
                 PlanEdits.PutBack(exercises, exercises.FindIndex(item => item.ExerciseId == swapped.SwappedFrom && !item.Added), swapped.Replaced?.Follows);
             }

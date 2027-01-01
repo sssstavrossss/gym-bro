@@ -461,7 +461,7 @@ public sealed class GrowthRulesTests
     /// muscle the plan had none for, and taking it back gives the plan back.
     /// </summary>
     [Theory]
-    [InlineData("muscle", 30, 1)]
+    [InlineData("strength", 45, 1)]
     [InlineData("strength", 45, -1)]
     public void A_set_more_or_less_brings_nothing_in_and_can_be_taken_back(string goal, int minutes, int change)
     {

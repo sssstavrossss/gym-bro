@@ -792,8 +792,9 @@ public static class Growth
             var half = upper.Contains(muscle);
             int Alike(int workout) => exercises[workout].Count(item => Mains(item).Any(main => upper.Contains(main) == half));
             int Trained(int workout) => exercises[workout].Count(item => Mains(item).Any());
-            // A full body plan's workouts are for both halves, also a long one with two leg exercises in seven (#613).
-            bool Same(int workout) => Alike(workout) * 3 >= Trained(workout) || (answers.Split == Splits.FullBody && Alike(workout) > 0);
+            // A full body plan's workouts are for both halves, also a long one with two leg exercises in seven (#613). One
+            // changed by hand can be an upper or a lower day by now: a single exercise, such as a plank, doesn't tell.
+            bool Same(int workout) => Alike(workout) * 3 >= Trained(workout) || (answers.Split == Splits.FullBody && Alike(workout) > (workouts[workout].Edited ? 1 : 0));
             foreach (var workout in Enumerable.Range(0, exercises.Count)
                 .Where(index => exercises[index].Count > 0 && exercises[index].All(Counts) && Same(index)
                     && !exercises[index].Any(item => item.Added && Trains(item, muscle)))
