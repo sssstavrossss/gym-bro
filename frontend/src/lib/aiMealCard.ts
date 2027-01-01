@@ -135,7 +135,7 @@ export function mealCardView(prepared: PreparedMeal, now: MealNow | null, taps: 
     onceSaved: prepared.says ? [prepared.says] : [],
     hint: kept.some(({ guessed }) => guessed) ? "Guessed amounts: tap − or +, or say it." : "Something off? Tap − or +, or say it.",
     again: now?.blocked ? undefined
-      : `Put that meal together again: ${meal.name}, ${dayWords(meal.date, today)?.toLowerCase() ?? `on ${dayMonth(meal.date)}`} at ${meal.time}, with ${listed(kept.map(({ food, at }) => `${food.name} (${amountWords(food, at, setting)})`))}.`,
+      : `Put that meal together again${meal.takesThePlace ? ", in place of what I logged" : ""}: ${meal.name}, ${dayWords(meal.date, today)?.toLowerCase() ?? `on ${dayMonth(meal.date)}`} at ${meal.time}, with ${listed(kept.map(({ food, at }) => `${food.name} (${amountWords(food, at, setting)})`))}.`,
     changed: `The person changed amounts on the card. ${contents(plate)} It isn't logged yet. If you prepare this meal again, give it these amounts.`,
     openAt: prepared.openAt,
   };

@@ -171,6 +171,7 @@ describe("where a meal stands", () => {
   it("asks for the same meal again, with the amounts it has now", () => {
     expect(view({}, {}, { 0: 3, 2: 0 }).again).toBe("Put that meal together again: Breakfast, today at 08:30, with Eggs (3 pieces) and Sourdough bread (1 slice).");
     expect(view({}, { date: "2026-12-28", foods: [EGGS] }).again).toBe("Put that meal together again: Breakfast, on 28 Dec at 08:30, with Eggs (2 pieces).");
+    expect(view({}, { takesThePlace: true, foods: [EGGS] }).again).toBe("Put that meal together again, in place of what I logged: Breakfast, today at 08:30, with Eggs (2 pieces).");
   });
 
   it("says where to log it in a chat that passes no taps on", () => {
