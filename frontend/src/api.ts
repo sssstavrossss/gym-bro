@@ -23,7 +23,7 @@ import type { AnyReview } from "./lib/periodReview";
 import type { PastPlan, PlanBlock, PlanHistory } from "./lib/planHistory";
 import type { Load, WeekChange, WeekChangeBody } from "./lib/sideBySide";
 import type { ReviewSwaps, SwapPick } from "./lib/swaps";
-import type { TrainingSettings } from "./lib/training";
+import { trainingAfter, type TrainingSettings } from "./lib/training";
 import type { LiftProgress } from "./lib/strength";
 import type { TimedBlockBody } from "./lib/timed";
 import type { MuscleSets, VolumeTarget } from "./lib/muscleVolume";
@@ -2412,11 +2412,13 @@ export async function previewPlan(answers: PlanAnswers, planId: string | null = 
  * plan `planId`; `startOver` ends that one and starts a new one from today.
  */
 export async function putPlan(answers: PlanAnswers, timeZone: string, planId: string | null, startOver = false): Promise<Plan> {
-  return shownPlan(await request("/api/plan", {
+  const plan = await shownPlan(await request("/api/plan", {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ ...answers, timeZone, ...(planId ? { planId } : { add: true }), ...(startOver ? { startOver: true } : {}) }),
   }));
+  profileSaved((old) => (old?.profile ? { ...old, profile: { ...old.profile, training: trainingAfter(answers, old.profile.training) } } : null));
+  return plan;
 }
 
 /** A Cardio or Mobility plan from scratch: its name, days, a workout a day and what it logs (`PUT /api/plan` with its kind). */

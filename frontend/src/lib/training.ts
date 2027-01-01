@@ -30,6 +30,11 @@ export function trainingFrom(answers: Pick<PlanAnswers, Exclude<keyof TrainingSe
   };
 }
 
+/** Your training once a plan is saved with these answers, as the server keeps it. A plan doesn't ask about your diet. */
+export function trainingAfter(answers: PlanAnswers, saved: TrainingSettings | null | undefined): TrainingSettings {
+  return trainingFrom({ ...answers, followDiet: saved?.followDiet });
+}
+
 /**
  * The account's, else the current plan's (made before Your training was saved), else the setup's defaults.
  * An account with no equipment saved takes the default, since a plan needs some.

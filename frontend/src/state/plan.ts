@@ -5,7 +5,7 @@ import type { PastPlan, PlanHistory } from "../lib/planHistory";
 import { replaces, type Load, type WeekChange, type WeekChangeBody } from "../lib/sideBySide";
 import type { ReviewSwaps, SwapPick } from "../lib/swaps";
 import { defaultAnswers, kindOfPlan, sortPlans, withSaved, type Plan, type PlanAnswers, type PlanExercise, type PlanGoal, type PlanReturn } from "../lib/plan";
-import { trainingFrom } from "../lib/training";
+import { trainingAfter } from "../lib/training";
 import type { PlanLog } from "../lib/workoutLog";
 import { deviceTimeZone, profile } from "./profile";
 
@@ -164,7 +164,7 @@ export async function savePlan(answers: PlanAnswers, planId: string | null, star
     // One ended (started over, or taken over from): Past plans has it now.
     if (startOver || plan.plans.length < before + (planId ? 0 : 1)) void loadPastPlans();
     // The server keeps the answers as Your training, for the next plan.
-    if (profile.saved) profile.saved = { ...profile.saved, training: trainingFrom(answers) };
+    if (profile.saved) profile.saved = { ...profile.saved, training: trainingAfter(answers, profile.saved.training) };
     return null;
   } catch (error) {
     return error instanceof ApiError ? error.message : PLAN_OFFLINE;
