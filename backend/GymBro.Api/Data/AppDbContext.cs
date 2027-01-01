@@ -86,6 +86,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
 
     public DbSet<AiMeal> AiMeals => Set<AiMeal>();
 
+    public DbSet<AiWeighIn> AiWeighIns => Set<AiWeighIn>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         var user = modelBuilder.Entity<AppUser>();
@@ -1085,5 +1087,24 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
         meal.HasIndex(e => e.MealId);
         meal.HasOne<AiConnection>().WithMany().HasForeignKey(e => e.ConnectionId).OnDelete(DeleteBehavior.Cascade);
         meal.HasOne<AppUser>().WithMany().HasForeignKey(e => e.UserId).OnDelete(DeleteBehavior.Cascade);
+
+        var saidWeighIn = modelBuilder.Entity<AiWeighIn>();
+        saidWeighIn.ToTable("ai_weigh_ins");
+        saidWeighIn.HasKey(e => e.Id);
+        saidWeighIn.Property(e => e.Id).HasColumnName("id").ValueGeneratedNever();
+        saidWeighIn.Property(e => e.Number).HasColumnName("number").UseIdentityAlwaysColumn();
+        saidWeighIn.Property(e => e.ConnectionId).HasColumnName("connection_id");
+        saidWeighIn.Property(e => e.UserId).HasColumnName("user_id").HasMaxLength(64);
+        saidWeighIn.Property(e => e.WeighInId).HasColumnName("weigh_in_id");
+        saidWeighIn.Property(e => e.LocalDate).HasColumnName("local_date");
+        saidWeighIn.Property(e => e.Kg).HasColumnName("kg").HasPrecision(5, 2);
+        saidWeighIn.Property(e => e.Said).HasColumnName("said").HasMaxLength(AiWeighIn.SaidMax);
+        saidWeighIn.Property(e => e.Changes).HasColumnName("changes").HasColumnType("jsonb");
+        saidWeighIn.Property(e => e.LoggedAt).HasColumnName("logged_at");
+        saidWeighIn.HasIndex(e => new { e.ConnectionId, e.Number });
+        saidWeighIn.HasIndex(e => e.UserId);
+        saidWeighIn.HasIndex(e => e.WeighInId);
+        saidWeighIn.HasOne<AiConnection>().WithMany().HasForeignKey(e => e.ConnectionId).OnDelete(DeleteBehavior.Cascade);
+        saidWeighIn.HasOne<AppUser>().WithMany().HasForeignKey(e => e.UserId).OnDelete(DeleteBehavior.Cascade);
     }
 }

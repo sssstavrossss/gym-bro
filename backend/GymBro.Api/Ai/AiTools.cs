@@ -27,6 +27,8 @@ public sealed class AiTools(AppDbContext db, AiCaller caller, TimeProvider clock
 
     private const string MealText = "The meal's `id`, from prepare_meal.";
 
+    private const string WeighInText = "The weigh-in's `id`, from prepare_weigh_in.";
+
     [McpServerTool(Name = "get_week", Title = "Your week", ReadOnly = true, Idempotent = true, OpenWorld = false)]
     [Sees(AiRights.Food, AiRights.Training)]
     [Description("One week, Monday to Sunday, in short: average food against the targets, the weight trend, and workouts done against the plans. This is for looking a week up; to show it to the person, use show_week. `records` counts every kind of best (heaviest, estimated max, most reps), so one set can be several. The goal is the one set now, for a past week too.")]
@@ -110,6 +112,42 @@ public sealed class AiTools(AppDbContext db, AiCaller caller, TimeProvider clock
     [Description("How a meal stands now, for its card: whether it can still be logged, or was.")]
     public async Task<CallToolResult> CheckMeal([Description(MealText)] string meal, CancellationToken cancellationToken = default) =>
         AiCards.Show(await AiMeals.LookAsync(db, await PersonAsync(cancellationToken), caller, meal, signIn.Value.LogPage, cancellationToken));
+
+    [McpServerTool(Name = "prepare_weigh_in", Title = "Prepare a weigh-in", ReadOnly = true, Idempotent = true, OpenWorld = false)]
+    [Sees(AiRights.Food, AiRights.Training, AiRights.Notes, AndDoes = AiRights.Meals)]
+    [Description("Puts a weigh-in together from what the person says or shows the scale said, ready to log. It logs nothing. Gym Bro shows what it does to their trend. Use it only when they want it logged, and never with a weight you guessed. A day keeps one weigh-in, so another for the same day takes the place of the one there, and `says` tells that. For several days, call it once for each. `asks` is there when the number is far from the others: ask them that, like “Did you mean 81.6?”. If they really lost that much without trying, suggest they see a doctor. Judge by the trend, not by this number.")]
+    public async Task<CallToolResult> PrepareWeighIn(
+        [Description("What the scale showed, in `unit`. Give stones as pounds.")] decimal weight,
+        [Description("The unit they said it in: kg or lb.")] string unit,
+        [Description("The day they weighed in, YYYY-MM-DD. Today when left out.")] string? date = null,
+        [Description("When this corrects a weigh-in from prepare_weigh_in, its weight or its day: that one's `id`, logged or not. This one takes its place. `date` stays as it was when left out.")] string? insteadOf = null,
+        CancellationToken cancellationToken = default) =>
+        Show(await AiWeighIns.PrepareAsync(
+            db, await PersonAsync(cancellationToken), caller, new AiWeighInAsk(weight, unit, date, insteadOf), signIn.Value.TodayPage, cancellationToken));
+
+    [McpServerTool(Name = "log_weigh_in", Title = "Log a weigh-in", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false)]
+    [McpMeta("ui", JsonValue = """{"visibility":["model","app"]}""")]
+    [Sees(AiRights.Food, AiRights.Training, AiRights.Notes, AndDoes = AiRights.Meals)]
+    [Description("Logs a weigh-in from prepare_weigh_in in Gym Bro. Call it only after they heard the weight and the day and said yes to logging it. `state` says how it stands after this: `logged`, or why it isn't, in `says`. When `asks` is there, it isn't logged: ask them that first. undo_weigh_in takes it back.")]
+    public async Task<CallToolResult> LogWeighIn(
+        [Description(WeighInText)] string weighIn,
+        [Description("True only when `asks` was there, and they said the number is right.")] bool sure = false,
+        CancellationToken cancellationToken = default) =>
+        Show(await AiWeighIns.LogAsync(db, await PersonAsync(cancellationToken), caller, weighIn, sure, clock, signIn.Value.TodayPage, cancellationToken));
+
+    [McpServerTool(Name = "undo_weigh_in", Title = "Undo a logged weigh-in", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false)]
+    [McpMeta("ui", JsonValue = """{"visibility":["model","app"]}""")]
+    [Sees(AiRights.Food, AiRights.Training, AiRights.Notes, AndDoes = AiRights.Meals)]
+    [Description("Takes a weigh-in that log_weigh_in logged out of the log again, when the person asks for that. If it took the place of another, that one is back. It works until they change that day's weigh-in in Gym Bro. After it the weigh-in can be logged again.")]
+    public async Task<CallToolResult> UndoWeighIn([Description(WeighInText)] string weighIn, CancellationToken cancellationToken = default) =>
+        Show(await AiWeighIns.UndoAsync(db, await PersonAsync(cancellationToken), caller, weighIn, signIn.Value.TodayPage, cancellationToken));
+
+    [McpServerTool(Name = "check_weigh_in", Title = "Check a weigh-in", ReadOnly = true, Idempotent = true, OpenWorld = false)]
+    [McpMeta("ui", JsonValue = """{"visibility":["app"]}""")]
+    [Sees(AiRights.Food, AiRights.Training, AiRights.Notes, AndDoes = AiRights.Meals)]
+    [Description("How a weigh-in stands now, for its card: whether it can still be logged, or was.")]
+    public async Task<CallToolResult> CheckWeighIn([Description(WeighInText)] string weighIn, CancellationToken cancellationToken = default) =>
+        Show(await AiWeighIns.LookAsync(db, await PersonAsync(cancellationToken), caller, weighIn, signIn.Value.TodayPage, cancellationToken));
 
     [McpServerTool(Name = "get_weight", Title = "Weight, trend and burn", ReadOnly = true, Idempotent = true, OpenWorld = false)]
     [Sees(AiRights.Food)]
@@ -253,6 +291,9 @@ public sealed class AiTools(AppDbContext db, AiCaller caller, TimeProvider clock
     [Sees(AiRights.Food, AiRights.Training, AiRights.Notes)]
     [Description("How Gym Bro works something out, in hints: what goes in, what moves it, what doesn't count, and who decides. Use it for any \"how\" or \"why\" about the app's numbers and suggestions instead of guessing. It holds nothing about the person. Topics: " + AiHow.Topics + ".")]
     public object HowItWorks([Description("One of the topics. Leave it out for the list.")] string? topic = null) => AiHow.Read(topic);
+
+    /// <summary>The graph is for the card alone.</summary>
+    private static CallToolResult Show(AiWeighInAnswer answer) => AiCards.Show(answer with { Graph = null }, answer);
 
     private Task<AiPerson> PersonAsync(CancellationToken cancellationToken) => AiPerson.ReadAsync(db, caller.UserId, clock, cancellationToken);
 

@@ -14,13 +14,13 @@ public sealed record AiWeightAnswer(
     decimal? TrendKgPerWeek,
     AiGoal? Goal,
     AiBurn? Burn,
-    IReadOnlyList<AiWeighIn> WeighIns) : AiAnswer;
+    IReadOnlyList<AiReading> WeighIns) : AiAnswer;
 
 /// <summary>The smoothed weight on a day, and how sure it is.</summary>
 public sealed record AiTrend(DateOnly Date, decimal Kg, decimal PlusMinusKg);
 
 /// <summary>A reading and the trend it left. No trend while there are too few readings.</summary>
-public sealed record AiWeighIn(DateOnly Date, decimal Kg, decimal? TrendKg);
+public sealed record AiReading(DateOnly Date, decimal Kg, decimal? TrendKg = null);
 
 public sealed record AiGoal(string Direction, decimal? GoalWeightKg, decimal? KgPerWeek);
 
@@ -62,7 +62,7 @@ public static class AiWeight
             await BurnAsync(db, person, days.To, cancellationToken),
             [
                 .. weighIns.Where(row => row.LocalDate >= days.From)
-                    .Select(row => new AiWeighIn(row.LocalDate, row.Kg, line.GetValueOrDefault(row.LocalDate)?.Kg)),
+                    .Select(row => new AiReading(row.LocalDate, row.Kg, line.GetValueOrDefault(row.LocalDate)?.Kg)),
             ]));
         return (answer, line);
     }

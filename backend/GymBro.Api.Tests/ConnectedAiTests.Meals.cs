@@ -17,7 +17,7 @@ public sealed partial class ConnectedAiTests
         var (id, key) = await Connect(person);
         await using var ai = await Open(key);
         Assert.DoesNotContain("meals", Rights(await Listed(person)));
-        Assert.StartsWith("The person has not let this connection prepare meals. They can turn it on", await Refused(ai, "find_foods", Look("rice")));
+        Assert.StartsWith("The person has not let this connection prepare meals and weigh-ins. They can turn it on", await Refused(ai, "find_foods", Look("rice")));
         Assert.DoesNotContain("entry:", await Text(ai, "get_food", ("withFoods", true)));
 
         await Allow(person, id, "meals", "training");
