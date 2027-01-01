@@ -601,31 +601,39 @@ public static class LiftTryEndpoints
     }
 
     /// <summary>
-    /// The plan's workouts with an answer's change taken out or put in by <paramref name="change"/>, which gets the other
-    /// open tries' changes. The plan has its tries in the order they were made, so a later one that swaps in the same
-    /// workout comes out first and goes in again after (<see cref="LiftTries.SwapTogether"/>). Saved by the caller.
+    /// The plan's workouts with an answer's change taken out, or put in again (<paramref name="goesIn"/>). The plan has
+    /// its tries in the order they were made, so a later one that swaps in the same workout comes out first and goes in
+    /// again after (<see cref="LiftTries.SwapTogether"/>). Saved by the caller.
     /// </summary>
     private static async Task<(IReadOnlyList<PlanWorkout> Workouts, TryChanges Changes)> InOrderAsync(
         AppDbContext db,
         TrainingPlan plan,
         LiftTry row,
         TryChanges changes,
-        Func<IReadOnlyList<PlanWorkout>, IReadOnlyList<TryChange>, PlanAnswers, (IReadOnlyList<PlanWorkout> Workouts, TryChanges Changes)> change,
+        bool goesIn,
         CancellationToken cancellationToken)
     {
         var others = (await RunningAsync(db, plan, cancellationToken)).Where(other => other.Id != row.Id).Select(other => (Row: other, Changes: TryChanges.Parse(other.Changes))).ToList();
         var later = others.Where(other => other.Row.CreatedAt > row.CreatedAt && LiftTries.SwapTogether(changes, other.Changes)).ToList();
-        IReadOnlyList<TryChange> staying = [.. others.Except(later).SelectMany(other => other.Changes.Workouts)];
-        var (answers, done) = (PlanRules.AnswersOf(plan), changes);
+        List<TryChange> staying = [.. others.Except(later).SelectMany(other => other.Changes.Workouts)];
+        var (answers, library, done) = (PlanRules.AnswersOf(plan), ExerciseCatalog.Current, changes);
         var (workouts, running) = LiftTries.WithoutTries(
             PlanWorkouts.Parse(plan.Workouts),
             [.. later.Select(other => other.Changes)],
             answers,
             answers,
-            ExerciseCatalog.Current,
+            library,
             from =>
             {
-                (from, done) = change(from, staying, answers);
+                if (!goesIn)
+                {
+                    (from, done) = LiftTries.TakeOut(from, changes, answers, library);
+                    return from;
+                }
+
+                (from, done) = LiftTries.PutIn(from, changes, staying, answers, library);
+                // In the plan now, so the later ones know it from what's there without any try.
+                staying.AddRange(done.Workouts);
                 return from;
             },
             staying);
@@ -657,8 +665,7 @@ public static class LiftTryEndpoints
             return changes;
         }
 
-        var (workouts, taken) = await InOrderAsync(
-            db, plan, row, changes, (from, _, answers) => LiftTries.TakeOut(from, changes, answers, ExerciseCatalog.Current), cancellationToken);
+        var (workouts, taken) = await InOrderAsync(db, plan, row, changes, goesIn: false, cancellationToken);
         if (taken.Workouts.Count > 0)
         {
             plan.Workouts = PlanWorkouts.Serialize(workouts);
@@ -686,8 +693,7 @@ public static class LiftTryEndpoints
             return;
         }
 
-        var (workouts, again) = await InOrderAsync(
-            db, plan, row, changes, (from, others, answers) => LiftTries.PutIn(from, changes, others, answers, ExerciseCatalog.Current), cancellationToken);
+        var (workouts, again) = await InOrderAsync(db, plan, row, changes, goesIn: true, cancellationToken);
         // The same ones back when nothing went in.
         if (!ReferenceEquals(changes, again))
         {

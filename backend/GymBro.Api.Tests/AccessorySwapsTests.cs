@@ -794,6 +794,38 @@ public sealed class AccessorySwapsApiTests(ApiFactory factory)
         }
     }
 
+    /// <summary>The swap that went back in and the later one had each to know of the other, or the workout stayed marked as edited.</summary>
+    [Fact]
+    public async Task A_swap_put_in_again_leaves_the_workout_unedited_when_every_try_goes_back()
+    {
+        const string Squat = "barbell-squat";
+        const string Bench = "barbell-bench-press-medium-grip";
+        const string Row = "bent-over-barbell-row";
+        factory.Clock.UtcNow = new DateTimeOffset(2026, 12, 14, 9, 0, 0, TimeSpan.Zero);
+        using var client = factory.AsUser(TestData.NewUser("swaps-undone-back"));
+        var start = await (await client.PutAsJsonAsync("/api/plan", Answers(weekdays: [0, 3]))).Content.ReadFromJsonAsync<JsonElement>();
+
+        async Task Tried(string lift, string answer)
+        {
+            factory.Clock.UtcNow = factory.Clock.UtcNow.AddMinutes(1);
+            await Try(client, lift, new { answer });
+        }
+
+        await Tried(Squat, "swap");
+        await Tried(Bench, "swap");
+        await Tried(Squat, "back");
+        Assert.True((await client.DeleteAsync($"/api/plan/tries/{Squat}?answer=back")).IsSuccessStatusCode);
+        await Tried(Row, "reps");
+        foreach (var lift in new[] { Squat, Row, Bench })
+        {
+            await Tried(lift, "back");
+        }
+
+        var end = (await client.GetFromJsonAsync<JsonElement>("/api/plan")).GetProperty("plans")[0];
+        Assert.Equal(Ids(start), Ids(end));
+        Assert.All(end.GetProperty("workouts").EnumerateArray(), workout => Assert.False(workout.GetProperty("edited").GetBoolean()));
+    }
+
     private static async Task<List<JsonObject>> Exercises(HttpClient client, Guid workout)
     {
         var plan = (await client.GetFromJsonAsync<JsonElement>("/api/plan")).GetProperty("plans")[0];
