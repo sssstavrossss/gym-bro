@@ -84,6 +84,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
 
     public DbSet<AiPlanSwap> AiPlanSwaps => Set<AiPlanSwap>();
 
+    public DbSet<AiMeal> AiMeals => Set<AiMeal>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         var user = modelBuilder.Entity<AppUser>();
@@ -1063,5 +1065,25 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
         swap.HasOne<AiConnection>().WithMany().HasForeignKey(e => e.ConnectionId).OnDelete(DeleteBehavior.Cascade);
         swap.HasOne<AppUser>().WithMany().HasForeignKey(e => e.UserId).OnDelete(DeleteBehavior.Cascade);
         swap.HasOne<TrainingPlan>().WithMany().HasForeignKey(e => e.PlanId).OnDelete(DeleteBehavior.Cascade);
+
+        var meal = modelBuilder.Entity<AiMeal>();
+        meal.ToTable("ai_meals");
+        meal.HasKey(e => e.Id);
+        meal.Property(e => e.Id).HasColumnName("id").ValueGeneratedNever();
+        meal.Property(e => e.Number).HasColumnName("number").UseIdentityAlwaysColumn();
+        meal.Property(e => e.ConnectionId).HasColumnName("connection_id");
+        meal.Property(e => e.UserId).HasColumnName("user_id").HasMaxLength(64);
+        meal.Property(e => e.MealId).HasColumnName("meal_id");
+        meal.Property(e => e.Name).HasColumnName("name").HasMaxLength(AiMeal.NameMax);
+        meal.Property(e => e.LocalDate).HasColumnName("local_date");
+        meal.Property(e => e.Time).HasColumnName("time");
+        meal.Property(e => e.Foods).HasColumnName("foods").HasColumnType("jsonb");
+        meal.Property(e => e.Entries).HasColumnName("entries").HasColumnType("jsonb");
+        meal.Property(e => e.LoggedAt).HasColumnName("logged_at");
+        meal.HasIndex(e => new { e.ConnectionId, e.Number });
+        meal.HasIndex(e => e.UserId);
+        meal.HasIndex(e => e.MealId);
+        meal.HasOne<AiConnection>().WithMany().HasForeignKey(e => e.ConnectionId).OnDelete(DeleteBehavior.Cascade);
+        meal.HasOne<AppUser>().WithMany().HasForeignKey(e => e.UserId).OnDelete(DeleteBehavior.Cascade);
     }
 }

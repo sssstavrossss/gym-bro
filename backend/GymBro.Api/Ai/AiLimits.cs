@@ -36,7 +36,7 @@ public static class AiLimits
     /// <summary>How many of a connection's latest calls are kept.</summary>
     public const int CallsKept = 200;
 
-    /// <summary>How many of a connection's latest plan drafts are kept, and of its swaps for a running plan. Saved ones stay, for Undo.</summary>
+    /// <summary>How many of a connection's latest plan drafts are kept, of its swaps for a running plan, and of its meals that aren't logged. Saved plans and swaps stay, for Undo.</summary>
     public const int DraftsKept = 20;
 
     /// <summary>How many exercises can be swapped in one draft, or in one change to a running plan.</summary>
@@ -51,6 +51,9 @@ public static class AiLimits
 
     /// <summary>How many foods one meal can have.</summary>
     public const int FoodsInMeal = 20;
+
+    /// <summary>How many of a connection's latest logged meals are kept, for Undo and corrections. Those not logged are kept as drafts are.</summary>
+    public const int MealsKept = 200;
 
     /// <summary>A food logged this near in time is likely the one being logged again.</summary>
     public const int SameMealMinutes = 90;
