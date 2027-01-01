@@ -171,7 +171,7 @@ public sealed partial class ConnectedAiTests
         Assert.Contains("29 12:00 Soup 2 serving 600", after);
 
         Assert.Equal("changed You changed it in Gym Bro since, so undo it there.", await StateOf(ai, "undo_meal", first));
-        Assert.Equal("stale You changed what you logged in Gym Bro since, so this can't take its place.", await StateOf(ai, "log_meal", second));
+        Assert.Equal("blocked You changed what you logged in Gym Bro since, so change the rest of it there.", await StateOf(ai, "log_meal", second));
         Assert.StartsWith("They changed that meal in Gym Bro since they logged it", await Refused(ai, "prepare_meal", InsteadOf(first), Foods(Estimate("Stew", 400))));
         Assert.Equal(after, await InLog(user));
         Assert.Equal(700, Number((await Ask(ai, "check_meal", first)).GetProperty("meal").GetProperty("dayWithIt"), "kcal"));
