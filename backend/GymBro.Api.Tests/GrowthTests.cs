@@ -239,6 +239,35 @@ public sealed class GrowthRulesTests
         Assert.Contains(grown.SelectMany(item => item.Exercises), item => item.Added);
     }
 
+    /// <summary>A full body plan the person turned into an upper and a lower day, each with one exercise of the other half, is trained that way (#613).</summary>
+    [Theory]
+    [InlineData("muscle:chest", 0)]
+    [InlineData("muscle:biceps", 0)]
+    [InlineData("muscle:hamstrings", 1)]
+    [InlineData("muscle:calves", 1)]
+    public void A_full_body_plan_made_an_upper_and_a_lower_day_by_hand_keeps_them(string priority, int day)
+    {
+        string[][] days =
+        [
+            ["barbell-bench-press-medium-grip", "bent-over-barbell-row", "standing-military-press", "barbell-curl", "plank"],
+            ["barbell-squat", "romanian-deadlift", "leg-press", "standing-calf-raises", "pullups"],
+        ];
+        var answers = Answers(null, [0, 3], 75);
+        IReadOnlyList<PlanWorkout> own =
+        [
+            .. PlanGenerator.Generate(answers, Library).Zip(days, (workout, ids) => workout with
+            {
+                Exercises = [.. ids.Select(id => PlanGenerator.Prescribe(Library.Find(id)!, true, false, answers))],
+                Edited = true,
+            }),
+        ];
+
+        var grown = PlanGenerator.Grown(own, Answers([priority], [0, 3], 75), Library, before: null);
+
+        Assert.Contains(grown[day].Exercises, item => item.Added);
+        Assert.DoesNotContain(grown[1 - day].Exercises, item => item.Added);
+    }
+
     [Fact]
     public void Rests_go_15_seconds_shorter_for_room_before_a_workout_runs_over()
     {
