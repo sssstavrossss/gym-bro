@@ -419,26 +419,43 @@ public static class AiMeals
         var row = found.Row;
         // Its own, or those it takes the place of.
         var own = EntriesOf(found.Last).Select(entry => entry.Id).ToArray();
-        var names = foods.Where(food => food.LeftOut != true).Select(food => food.Name).ToArray();
+        var names = foods.Where(food => food.LeftOut != true).Select(food => food.Name).Distinct().ToArray();
         var at = LogEntryRules.LocalTimestamp(row.LocalDate, row.Time);
         var (from, to) = (at.AddMinutes(-AiLimits.SameMealMinutes), at.AddMinutes(AiLimits.SameMealMinutes));
-        var near = await db.LogEntries.AsNoTracking()
+        var logged = await db.LogEntries.AsNoTracking()
             .Where(entry => entry.UserId == row.UserId && entry.LocalDate == row.LocalDate && entry.DeletedAt == null && !own.Contains(entry.Id))
             .Where(entry => names.Contains(entry.Name) && entry.LoggedAt >= from && entry.LoggedAt <= to)
-            .OrderBy(entry => entry.LoggedAt)
             .Select(entry => new { entry.Name, entry.LoggedAt })
             .ToListAsync(cancellationToken);
-        if (near.Count == 0)
+        if (logged.Count == 0)
         {
             return null;
         }
 
-        var (count, time) = (near.DistinctBy(entry => entry.Name).Count(), $"{near[0].LoggedAt:HH:mm}");
-        var name = near[0].Name.Length <= AiLimits.NameInSentence ? near[0].Name : "one of its foods";
-        var again = count == 1 ? $"{name} at {time}" : $"{count} of its foods around {time}";
+        // Each food's nearest one: an earlier coffee isn't the one they'd log twice.
+        var near = logged.GroupBy(entry => entry.Name)
+            .Select(same => same.MinBy(entry => (entry.LoggedAt - at).Duration())!)
+            .OrderBy(entry => Array.IndexOf(names, entry.Name))
+            .ToList();
+        var times = near.Select(entry => $"{entry.LoggedAt:HH:mm}").Distinct().ToList();
+        var there = $"{Named([.. near.Select(entry => entry.Name)])} {(times.Count == 1 ? $"at {times[0]}" : "around that time")}";
+        var (whole, them) = (near.Count == names.Length, near.Count == 1 ? "it" : "them");
         return found.State == AiMealStates.Draft
-            ? $"Your log already has {again}. Log this only if you had it twice."
-            : $"Your log has {again} too, so undo this if you had it once.";
+            ? $"Your log already has {there}. {(whole ? "Log this only if you had it twice." : $"Leave {them} out if you had {them} once.")}"
+            : $"Your log has {there} too, so {(whole ? "undo this if you had it once." : $"take {(near.Count == 1 ? "one" : "those")} out in Gym Bro if you had {them} once.")}";
+    }
+
+    /// <summary>Foods as a card's sentence has room for them: each by name, else the first and how many more.</summary>
+    private static string Named(IReadOnlyList<string> names)
+    {
+        if (AiPlanDrafts.And(names) is { Length: <= AiLimits.NamesInSentence } all)
+        {
+            return all;
+        }
+
+        var more = names.Count == 1 ? "" : $" and {names.Count - 1} more";
+        var room = AiLimits.NamesInSentence - more.Length;
+        return (names[0].Length <= room ? names[0] : $"{string.Concat(names[0].EnumerateRunes().Take(room - 1)).TrimEnd()}…") + more;
     }
 
     /// <summary>A connection's own meals. One AI can't see or log what another put together.</summary>

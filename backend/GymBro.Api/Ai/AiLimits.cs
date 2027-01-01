@@ -58,8 +58,8 @@ public static class AiLimits
     /// <summary>A food logged this near in time is likely the one being logged again.</summary>
     public const int SameMealMinutes = 90;
 
-    /// <summary>A food's name up to this long fits in a sentence on a card, in the room the card keeps for its words.</summary>
-    public const int NameInSentence = 40;
+    /// <summary>Foods' names up to this long in all fit in a sentence on a card, in the room the card keeps for its words.</summary>
+    public const int NamesInSentence = 30;
 
     public const int CallsPerMinute = 120;
 
