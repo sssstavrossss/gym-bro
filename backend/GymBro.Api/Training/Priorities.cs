@@ -858,8 +858,8 @@ public static class Growth
         }
 
         /// <summary>
-        /// A group's or muscle's exercises come earlier: straight after the workout's first exercise, in their order.
-        /// The rest keep their order, supersets and circuits included.
+        /// A group's or muscle's exercises come earlier: straight after the workout's first exercise, and what's joined
+        /// to it, in their order. The rest keep their order, supersets and circuits included.
         /// </summary>
         public void Reorder()
         {
@@ -876,9 +876,10 @@ public static class Growth
                     continue;
                 }
 
-                var rest = Enumerable.Range(1, list.Count - 1).ToList();
+                var first = 1 + list.Skip(1).TakeWhile(item => item.Superset).Count();
+                var rest = Enumerable.Range(first, list.Count - first).ToList();
                 var moving = rest.Where(index => Shapeable(workout, index) && steps.Any(muscle => Trains(list[index], muscle))).ToList();
-                var ordered = list.Take(1).Concat(moving.Select(index => list[index])).Concat(rest.Except(moving).Select(index => list[index])).ToList();
+                var ordered = list.Take(first).Concat(moving.Select(index => list[index])).Concat(rest.Except(moving).Select(index => list[index])).ToList();
                 if (!ordered.SequenceEqual(list))
                 {
                     exercises[workout] = ordered;
