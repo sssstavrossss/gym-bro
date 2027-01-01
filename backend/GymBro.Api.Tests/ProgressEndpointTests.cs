@@ -305,6 +305,39 @@ public sealed class ProgressEndpointTests(ApiFactory factory)
         throw new InvalidOperationException($"Missing {date}.");
     }
 
+    [Fact]
+    public async Task With_only_today_logged_there_is_no_average_yet()
+    {
+        factory.Clock.UtcNow = new DateTimeOffset(2026, 11, 10, 9, 0, 0, TimeSpan.Zero);
+        using var client = factory.AsUser(TestData.NewUser("progress-first-day"));
+        await Setup(client, "2026-11-10");
+        Assert.Equal(HttpStatusCode.Created, (await client.PostAsync("/api/log-entries", Json(Quick("p-first", "2026-11-10", "600", "20")))).StatusCode);
+
+        var intake = (await client.GetFromJsonAsync<JsonElement>("/api/progress?range=7d")).GetProperty("intake");
+        Assert.Equal(1, intake.GetProperty("loggedDays").GetInt32());
+        Assert.Equal(JsonValueKind.Null, intake.GetProperty("averageKcal").ValueKind);
+        Assert.Equal(JsonValueKind.Null, intake.GetProperty("averageProtein").ValueKind);
+    }
+
+    [Fact]
+    public async Task The_average_takes_a_day_in_once_it_is_over_where_the_user_is()
+    {
+        using var client = factory.AsUser(TestData.NewUser("progress-zone"));
+        factory.Clock.UtcNow = new DateTimeOffset(2026, 11, 10, 9, 0, 0, TimeSpan.Zero);
+        await TestData.PutWeighIn(client, "2026-11-10", """{"kg":83.6,"timeZone":"Asia/Tokyo"}""");
+        await TestData.PutProfile(client, TestData.Profile(timeZone: "Asia/Tokyo"));
+        Assert.Equal(HttpStatusCode.Created, (await client.PostAsync("/api/log-entries", Json(Quick("p-tokyo", "2026-11-10", "600", "20").Replace("UTC", "Asia/Tokyo", StringComparison.Ordinal)))).StatusCode);
+
+        async Task<JsonElement> AverageKcal() =>
+            (await client.GetFromJsonAsync<JsonElement>("/api/progress?range=7d")).GetProperty("intake").GetProperty("averageKcal");
+
+        // 23:59 in Tokyo, then midnight, with the 10th still going on in UTC.
+        factory.Clock.UtcNow = new DateTimeOffset(2026, 11, 10, 14, 59, 0, TimeSpan.Zero);
+        Assert.Equal(JsonValueKind.Null, (await AverageKcal()).ValueKind);
+        factory.Clock.UtcNow = new DateTimeOffset(2026, 11, 10, 15, 0, 0, TimeSpan.Zero);
+        Assert.Equal(600m, (await AverageKcal()).GetDecimal());
+    }
+
     private static async Task Setup(HttpClient client, string date, string kg = "83.6")
     {
         await TestData.PutWeighIn(client, date, $$"""{"kg":{{kg}},"timeZone":"UTC"}""");

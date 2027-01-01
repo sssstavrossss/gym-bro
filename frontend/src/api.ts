@@ -1135,7 +1135,7 @@ export interface NutrientWeekResponse {
   from: string;
   to: string;
   loggedDays: number;
-  /** Daily average over the logged days, by nutrient key. Empty when no day is logged. */
+  /** Daily average over the logged days before today, by nutrient key. Empty when there are none. */
   average: Record<string, number | null>;
 }
 
