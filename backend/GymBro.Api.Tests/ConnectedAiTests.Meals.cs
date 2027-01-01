@@ -63,6 +63,27 @@ public sealed partial class ConnectedAiTests
     }
 
     [Fact]
+    public async Task Their_own_portion_is_the_usual_one_where_the_food_has_a_portion_too()
+    {
+        var user = TestData.NewUser("ai-meal-portion");
+        using var person = await SetUp(user);
+        var word = Word();
+        var food = CatalogueFood(word, 100);
+        food.ServingQuantity = 150;
+        food.ServingLabel = "portion";
+        await Save([food]);
+        await Made(person, $"/api/foods/{food.Id}/servings", new { name = "portion", grams = 250 });
+        await using var ai = await Logging(person);
+
+        var match = (await Ask(ai, "find_foods", Look(word))).GetProperty("searches")[0].GetProperty("matches")[0];
+        Assert.Equal("""{"amount":1,"unit":"portion (250 g)"}""", match.GetProperty("usual").GetRawText());
+        var made = await Ask(ai, "prepare_meal", Foods(new { id = $"food:{food.Id}" }, new { id = $"food:{food.Id}", amount = 1, unit = "portion" }));
+        Assert.Equal([$"{word} 1 portion (250 g) 250 25 30 5 guessed", $"{word} 1 portion 150 15 18 3"], Shown(made.GetProperty("meal")));
+        await Text(ai, "log_meal", TheMeal(made));
+        Assert.Equal([$"29 12:00 {word} 1 portion 250", $"29 12:00 {word} 1 serving 150"], await InLog(user));
+    }
+
+    [Fact]
     public async Task Someone_elses_foods_are_never_found()
     {
         var word = Word();

@@ -149,7 +149,7 @@ public static class AiMealFoods
             ({ }, null) => throw new McpException($"Say the `unit` of {name}'s `amount`. {known}"),
             // "A glass of milk" says how much. Rice in grams doesn't.
             (null, { Key: not ("g" or "ml") } unit) => (1, unit, ask.Guessed == true),
-            _ => (usual.Amount, AiFoodUnits.Find(units, usual.Unit)!, true),
+            _ => (usual.Amount, AiFoodUnits.Kept(units, usual), true),
         };
     }
 
