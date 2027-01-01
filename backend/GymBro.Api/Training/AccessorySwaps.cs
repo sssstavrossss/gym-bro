@@ -105,7 +105,7 @@ public static class AccessorySwaps
         var items = new List<SwapItem>();
         foreach (var workout in workouts.Where(workout => !workout.Exercises.Any(Swapped)))
         {
-            if (made?.GetValueOrDefault(workout.Id) is { } swap && workout.Exercises.Any(item => item.ExerciseId == swap.SwappedFrom && !item.Added))
+            if (made?.GetValueOrDefault(workout.Id) is { } swap && HasReplaced(workout, swap))
             {
                 items.Add(Item(workout, swap.SwappedFrom!, swap.ExerciseId, SlotOf(swap.SwappedFrom!, swap.ExerciseId)));
                 continue;
@@ -148,7 +148,16 @@ public static class AccessorySwaps
     public static IReadOnlyDictionary<Guid, PlanExercise> Made(IReadOnlyList<PlanWorkout> workouts) =>
         workouts.Where(workout => workout.Exercises.Any(Swapped)).ToDictionary(workout => workout.Id, workout => workout.Exercises.First(Swapped));
 
+    /// <summary>
+    /// How many exercises the block's swaps took out of the workouts. One the person has put in again isn't swapped any
+    /// more, though what came in for it stands (#619).
+    /// </summary>
+    public static int Count(IReadOnlyList<PlanWorkout> workouts) => Made(workouts).Count(swap => !HasReplaced(workouts.First(workout => workout.Id == swap.Key), swap.Value));
+
     private static bool Swapped(PlanExercise exercise) => exercise.SwappedFrom is not null;
+
+    /// <summary>The workout has the exercise that <paramref name="swap"/> replaced.</summary>
+    private static bool HasReplaced(PlanWorkout workout, PlanExercise swap) => workout.Exercises.Any(item => item.ExerciseId == swap.SwappedFrom && !item.Added);
 
     /// <summary>The workouts with the picked swaps made, their sets and warm-ups worked out again.</summary>
     public static IReadOnlyList<PlanWorkout> Apply(IReadOnlyList<PlanWorkout> workouts, IReadOnlyList<SwapItem> picked, PlanAnswers answers, ExerciseLibrary library) =>
@@ -221,7 +230,7 @@ public static class AccessorySwaps
     public static IReadOnlyList<PlanWorkout> Revert(IReadOnlyList<PlanWorkout> workouts, PlanAnswers answers, ExerciseLibrary library, IReadOnlyCollection<string> held)
     {
         bool Back(PlanWorkout workout, PlanExercise item) => item.SwappedFrom is { } was && library.Find(was) is not null && !held.Contains(was) && !held.Contains(item.ExerciseId)
-            && !workout.Exercises.Any(other => other.ExerciseId == was && !other.Added);
+            && !HasReplaced(workout, item);
         if (!workouts.Any(workout => workout.Exercises.Any(item => Back(workout, item))))
         {
             return workouts;

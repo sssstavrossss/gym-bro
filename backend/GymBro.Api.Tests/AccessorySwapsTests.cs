@@ -201,7 +201,7 @@ public sealed class AccessorySwapsRulesTests
 
     /// <summary>
     /// The person picks the exercise a swap took out again, for another one. It stays, its stand-in beside it, when the
-    /// swap is undone and when the priorities change (#615).
+    /// swap is undone and when the priorities change (#615). It no longer counts as swapped (#619).
     /// </summary>
     [Fact]
     public void An_exercise_picked_again_stays_beside_its_stand_in()
@@ -212,6 +212,7 @@ public sealed class AccessorySwapsRulesTests
         var swapped = AccessorySwaps.Apply(workouts, offer, answers, Library);
 
         Assert.NotEmpty(offer);
+        Assert.Equal(offer.Count, AccessorySwaps.Count(swapped));
         foreach (var item in offer)
         {
             List<string> Own(IReadOnlyList<PlanWorkout> plan) =>
@@ -220,7 +221,9 @@ public sealed class AccessorySwapsRulesTests
             var (picked, _) = PlanSwaps.Swap(swapped, [item.WorkoutId], Library.Find(other)!, Library.Find(item.From)!, answers, Library);
 
             Assert.Contains(item.From, Own(picked));
-            Assert.Equal(Own(picked), Own(AccessorySwaps.Revert(picked, answers, Library, [])));
+            var kept = AccessorySwaps.Revert(picked, answers, Library, []);
+            Assert.Equal(Own(picked), Own(kept));
+            Assert.Equal((offer.Count - 1, 0), (AccessorySwaps.Count(picked), AccessorySwaps.Count(kept)));
             Assert.Equal(Own(picked), Own(AccessorySwaps.WithoutSwaps(picked, answers, others, Library, from => PlanGenerator.Grown(from, others, Library, before: null))));
         }
     }

@@ -642,7 +642,7 @@ public static class BlockReviews
             }
 
             result = picked.Count > 0 ? AccessorySwaps.Apply(before, picked, PlanRules.AnswersOf(plan), ExerciseCatalog.Current) : before;
-            var detail = AccessorySwaps.Detail(AccessorySwaps.Made(result).Count);
+            var detail = AccessorySwaps.Detail(AccessorySwaps.Count(result));
             if (answer is null)
             {
                 db.TrainingPlanEvents.Add(PlanRecord.Event(plan, AccessorySwaps.Event, today, now, block, detail));
