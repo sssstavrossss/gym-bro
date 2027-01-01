@@ -199,6 +199,32 @@ public sealed class AccessorySwapsRulesTests
         Assert.Equal(Shape(settled), Shape(AccessorySwaps.Revert(next, answers, Library, [])));
     }
 
+    /// <summary>
+    /// The person picks the exercise a swap took out again, for another one. It stays, its stand-in beside it, when the
+    /// swap is undone and when the priorities change (#615).
+    /// </summary>
+    [Fact]
+    public void An_exercise_picked_again_stays_beside_its_stand_in()
+    {
+        var (answers, others) = (Answers(), Answers(["group:arms"]));
+        var workouts = PlanGenerator.Generate(answers, Library);
+        var offer = AccessorySwaps.Offer(workouts, answers, Library, 2, []);
+        var swapped = AccessorySwaps.Apply(workouts, offer, answers, Library);
+
+        Assert.NotEmpty(offer);
+        foreach (var item in offer)
+        {
+            List<string> Own(IReadOnlyList<PlanWorkout> plan) =>
+                [.. plan.Single(workout => workout.Id == item.WorkoutId).Exercises.Where(each => !each.Added).Select(each => each.ExerciseId).Order()];
+            var other = Own(swapped).First(id => id != item.To);
+            var (picked, _) = PlanSwaps.Swap(swapped, [item.WorkoutId], Library.Find(other)!, Library.Find(item.From)!, answers, Library);
+
+            Assert.Contains(item.From, Own(picked));
+            Assert.Equal(Own(picked), Own(AccessorySwaps.Revert(picked, answers, Library, [])));
+            Assert.Equal(Own(picked), Own(AccessorySwaps.WithoutSwaps(picked, answers, others, Library, from => PlanGenerator.Grown(from, others, Library, before: null))));
+        }
+    }
+
     /// <summary>A priority muscle that had nothing before the block's swaps gets nothing because of them.</summary>
     [Fact]
     public void Swaps_bring_nothing_in_for_a_muscle_that_had_nothing()
