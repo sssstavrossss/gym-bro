@@ -396,8 +396,7 @@ public static class LiftTries
             }
 
             views.Add(new TryWorkout(workout.Id, workout.Name, View(was), View(now), workout.Minutes, after.Minutes));
-            var change = Running(plan).FirstOrDefault(change => change.WorkoutId == workout.Id) ?? Of(workout, was, now, plan.Plan.Minutes);
-            changes.Add(change with { Was = was, After = now, Follows = PlanEdits.Follows(workout.Exercises, at, after.Exercises, IndexOf(after, was, edit)) });
+            changes.Add(Of(workout, at, after, IndexOf(after, was, edit), Running(plan), plan.Plan.Minutes));
         }
 
         return views.Count == 0 ? null : new TryPlanned(
@@ -487,10 +486,10 @@ public static class LiftTries
     /// <summary>
     /// Changes taken out made again, where the plan still has what going back left and not yet what a swap brings in
     /// (<see cref="AccessorySwaps.WithoutSwaps"/>). <c>Changes</c> has those as they are this time, the plan may have
-    /// changed in between, and the others as they were.
+    /// changed in between, and the others as they were. <paramref name="others"/> are what the other open tries did.
     /// </summary>
     public static (IReadOnlyList<PlanWorkout> Workouts, TryChanges Changes) PutIn(
-        IReadOnlyList<PlanWorkout> workouts, TryChanges changes, PlanAnswers answers, ExerciseLibrary library)
+        IReadOnlyList<PlanWorkout> workouts, TryChanges changes, IEnumerable<TryChange> others, PlanAnswers answers, ExerciseLibrary library)
     {
         if (changes.Workouts is not [{ Was.ExerciseId: var lift }, ..])
         {
@@ -516,11 +515,11 @@ public static class LiftTries
         }
 
         var tied = Growth.Tied(PlanGenerator.Grown(result, answers, library, before: workouts), workouts, lift);
+        var running = others.Where(other => Holds(workouts, other)).ToList();
         TryChange Again(TryChange change)
         {
             var (was, now) = (workouts.First(item => item.Id == change.WorkoutId), tied.First(item => item.Id == change.WorkoutId));
-            var (at, to) = (IndexOf(was, change.After, change.Was), IndexOf(now, change.Was, change.After));
-            return change with { Was = was.Exercises[at], After = now.Exercises[to], Follows = PlanEdits.Follows(was.Exercises, at, now.Exercises, to) };
+            return Of(was, IndexOf(was, change.After, change.Was), now, IndexOf(now, change.Was, change.After), running, answers.Minutes);
         }
 
         return (tied, changes with { Workouts = [.. changes.Workouts.Select(change => made.Contains(change.WorkoutId) ? Again(change) : change)] });
@@ -546,24 +545,29 @@ public static class LiftTries
             taken.Push(undone);
         }
 
-        var without = make(workouts);
-        var (made, now) = (without, new List<TryChanges>());
+        var (made, now) = (make(workouts), new List<TryChanges>());
         foreach (var (changes, undone) in running.Zip(taken))
         {
-            (made, var again) = PutIn(
-                made,
-                undone with { Workouts = [.. undone.Workouts.Select(change => without.FirstOrDefault(item => item.Id == change.WorkoutId) is { } workout ? Of(workout, change.Was, change.After, next.Minutes) : change)] },
-                next,
-                library);
+            (made, var again) = PutIn(made, undone, now.SelectMany(item => item.Workouts).ToList(), next, library);
             now.Add(changes with { Workouts = [.. changes.Workouts.Select(change => again.Workouts.FirstOrDefault(item => item.WorkoutId == change.WorkoutId) ?? change)] });
         }
 
         return (made, now);
     }
 
-    /// <summary>A change to a workout with no try in it yet.</summary>
-    private static TryChange Of(PlanWorkout workout, PlanExercise was, PlanExercise after, int planMinutes) =>
-        new(workout.Id, was, after, workout.Edited, Growth.Strip([workout], planMinutes)[0].Minutes, ByHand(workout));
+    /// <summary>A change to a workout, which knows the workout with no try in it from one <paramref name="running"/> there already.</summary>
+    private static TryChange Of(PlanWorkout was, int at, PlanWorkout now, int to, IEnumerable<TryChange> running, int planMinutes)
+    {
+        var first = running.FirstOrDefault(other => other.WorkoutId == was.Id);
+        return new TryChange(
+            was.Id,
+            was.Exercises[at],
+            now.Exercises[to],
+            first?.Edited ?? was.Edited,
+            first?.Minutes ?? Growth.Strip([was], planMinutes)[0].Minutes,
+            first?.Before ?? ByHand(was),
+            PlanEdits.Follows(was.Exercises, at, now.Exercises, to));
+    }
 
     /// <summary>
     /// The workout with its exercise as <paramref name="now"/> turned to <paramref name="to"/>, and back after

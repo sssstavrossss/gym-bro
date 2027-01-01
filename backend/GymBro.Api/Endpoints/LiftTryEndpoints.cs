@@ -645,7 +645,8 @@ public static class LiftTryEndpoints
         }
 
         var workouts = PlanWorkouts.Parse(plan.Workouts);
-        var (next, again) = LiftTries.PutIn(workouts, changes, PlanRules.AnswersOf(plan), ExerciseCatalog.Current);
+        var others = (await RunningAsync(db, plan, cancellationToken)).Where(other => other.Id != row.Id).SelectMany(other => TryChanges.Parse(other.Changes).Workouts);
+        var (next, again) = LiftTries.PutIn(workouts, changes, others, PlanRules.AnswersOf(plan), ExerciseCatalog.Current);
         if (!ReferenceEquals(workouts, next))
         {
             row.Changes = again.Serialize();
