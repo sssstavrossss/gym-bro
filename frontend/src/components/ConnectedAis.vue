@@ -154,7 +154,7 @@ onBeforeUnmount(() => { leftSaving = leftSaving.then(saver.settled); });
       </section>
 
       <section v-else-if="!rows.length" class="col group intro" aria-label="Connect an AI">
-        <p class="t-body c2 m0">Ask about your training and food in the AI you already use. It sees only what you allow, and changes nothing.</p>
+        <p class="t-body c2 m0">Ask about your training and food in the AI you already use. It sees only what you allow, and saves nothing without you.</p>
         <WaysIn v-if="address" :address="address" :disabled="off" @key="make" />
         <template v-else>
           <button type="button" class="btn primary block t-bodys" :disabled="off" data-ai-make @click="make">Make a key</button>

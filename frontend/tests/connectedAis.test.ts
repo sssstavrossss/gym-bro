@@ -14,6 +14,9 @@ describe("connected AIs", () => {
     expect(connectionLine({ ...key, rights: ["training", "plans"] }, now)).toBe("Sees training · prepares plans");
     // It can't draft one without your training.
     expect(connectionLine({ ...key, rights: ["food", "plans"] }, now)).toBe("Sees food, weight · changes nothing");
+    expect(connectionLine({ ...key, rights: ["food", "meals"] }, now)).toBe("Sees food, weight · prepares meals");
+    expect(connectionLine({ ...key, rights: ["food", "training", "plans", "meals"] }, now)).toBe("Sees food, weight, training · prepares plans and meals");
+    expect(connectionLine({ ...key, rights: ["training", "meals"] }, now)).toBe("Sees training · changes nothing");
   });
 
   it("says that a connection has ended, and why", () => {
@@ -29,11 +32,13 @@ describe("connected AIs", () => {
     expect(toggleRight(["training", "plans"], "notes")).toEqual(["training", "notes", "plans"]);
   });
 
-  it("says that preparing plans needs training, and that it sees nothing by itself", () => {
+  it("says what preparing plans and meals needs, and that they see nothing by themselves", () => {
     expect(rightCaption("plans", ["training"])).toBe("And swaps. You save each one yourself");
     expect(rightCaption("plans", ["plans"])).toBe("Needs training on too");
+    expect(rightCaption("meals", ["food"])).toBe("You log each one yourself");
+    expect(rightCaption("meals", ["training", "meals"])).toBe("Needs food on too");
     expect(rightCaption("food", [])).toBe("What you logged, your targets, your trend");
-    expect(seesSomething(["plans"])).toBe(false);
+    expect(seesSomething(["plans", "meals"])).toBe(false);
     expect(seesSomething(["notes", "plans"])).toBe(true);
   });
 
@@ -82,6 +87,10 @@ describe("connected AIs", () => {
     expect(callLine({ tool: "get_strength", from: null, to: null }).text).toBe("Looked at your strength");
     expect(callLine({ tool: "get_log_overview", from: null, to: null }).text).toBe("Looked at what's in your log");
     expect(callLine({ tool: "how_it_works", from: null, to: null }).text).toBe("Looked up how Gym Bro works");
+    expect(callLine({ tool: "find_foods", from: null, to: null })).toEqual({ icon: "food", text: "Looked for foods to log" });
+    expect(callLine({ tool: "prepare_meal", from: "2026-12-29", to: "2026-12-29" })).toEqual({ icon: "food", text: "Prepared a meal, 29 Dec" });
+    expect(callLine({ tool: "log_meal", from: "2026-12-29", to: "2026-12-29" }).text).toBe("Logged a meal, 29 Dec");
+    expect(callLine({ tool: "undo_meal", from: null, to: null }).text).toBe("Took a logged meal back");
     expect(callLine({ tool: "get_sleep", from: null, to: null })).toEqual({ icon: "list", text: "Looked at your data" });
   });
 
