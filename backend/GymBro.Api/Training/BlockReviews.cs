@@ -587,6 +587,12 @@ public static class BlockReviews
 
         var answer = await SwapEventAsync(db, plan, block, tracked: false, cancellationToken);
         var (state, count) = AccessorySwaps.Parse(answer?.Detail);
+        if (state is not null && SwapCount(plan, data, block) is { } made)
+        {
+            // A swap can also come back after the answer, when a try for what it brought in goes back.
+            (state, count) = (made > 0 ? SwapStates.Swapped : state, made);
+        }
+
         var answers = PlanRules.AnswersOf(plan);
         if (!SwapsOpen(data, block))
         {
@@ -612,6 +618,22 @@ public static class BlockReviews
             answers.GoEasy);
     }
 
+    /// <summary>
+    /// How many of block <paramref name="block"/>'s swaps the plan has now, or had when the next block began: one the
+    /// person put back by hand isn't counted (#628). Null when no version says what the plan held then.
+    /// </summary>
+    private static int? SwapCount(TrainingPlan plan, PlanBlocks data, int block)
+    {
+        if (SwapsOpen(data, block))
+        {
+            return AccessorySwaps.Count(PlanWorkouts.Parse(plan.Workouts));
+        }
+
+        return data.Sessions.Where(row => row.Block > block).Min(row => row.Version) is { } first && data.Versions.TryGetValue(first, out var version)
+            ? AccessorySwaps.Count(version.Content.Workouts)
+            : null;
+    }
+
     /// <summary>The next block hasn't begun: no workout done or skipped in a later block.</summary>
     public static bool SwapsOpen(PlanBlocks data, int block) => !data.Sessions.Any(row => row.Block > block);
 
@@ -623,7 +645,8 @@ public static class BlockReviews
     public static async Task<string?> AnswerSwapsAsync(AppDbContext db, TrainingPlan plan, int block, IReadOnlyList<SwapPick>? picks, DateOnly today, DateTimeOffset now, int fromPosition, CancellationToken cancellationToken)
     {
         var answer = await SwapEventAsync(db, plan, block, tracked: true, cancellationToken);
-        var (before, offer) = await BeforeSwapsAsync(db, plan, PlanWorkouts.Parse(plan.Workouts), block, answered: answer is not null, today, cancellationToken);
+        var workouts = PlanWorkouts.Parse(plan.Workouts);
+        var (before, offer) = await BeforeSwapsAsync(db, plan, workouts, block, answered: answer is not null, today, cancellationToken);
         var result = before;
         if (picks is not null)
         {
@@ -641,7 +664,7 @@ public static class BlockReviews
                 }
             }
 
-            result = picked.Count > 0 ? AccessorySwaps.Apply(before, picked, PlanRules.AnswersOf(plan), ExerciseCatalog.Current) : before;
+            result = picked.Count > 0 ? AccessorySwaps.Apply(before, picked, PlanRules.AnswersOf(plan), ExerciseCatalog.Current, answer is null ? null : AccessorySwaps.Made(workouts)) : before;
             var detail = AccessorySwaps.Detail(AccessorySwaps.Count(result));
             if (answer is null)
             {

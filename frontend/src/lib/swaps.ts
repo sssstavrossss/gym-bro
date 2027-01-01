@@ -23,7 +23,7 @@ export interface SwapItem {
 export interface ReviewSwaps {
   block: number;
   state: "swapped" | "kept" | null;
-  /** How many were swapped. */
+  /** How many the plan has, or had when the next block began: none once they're all put back by hand. */
   count: number;
   /** Until the next block's first workout: after it, the answer stands. */
   open: boolean;
@@ -61,6 +61,7 @@ export function swapWhy(item: Pick<SwapItem, "slot" | "fromKit" | "kit">): strin
 
 /** The review's row: "Swap 4 accessories for block 2?", then how it was answered. */
 export function swapsTitle(swaps: ReviewSwaps): string {
+  if (swaps.state === "swapped" && !swaps.count) return `No swaps left for block ${swaps.block}`;
   if (swaps.state === "swapped") return `${accessories(swaps.count)} swapped for block ${swaps.block}`;
   if (swaps.state === "kept") return `Block ${swaps.block} keeps every exercise`;
   return `Swap ${accessories(swaps.items.length)} for block ${swaps.block}?`;

@@ -498,7 +498,7 @@ public sealed partial class ConnectedAiTests
 
     /// <summary>A block's review counts a swap only while what it took out is still out of the workout (#619).</summary>
     [Fact]
-    public async Task An_exercise_put_in_again_after_a_blocks_swap_is_not_counted_when_answering_again()
+    public async Task An_exercise_put_in_again_after_a_blocks_swap_is_not_counted()
     {
         using var person = await SignInAs(TestData.NewUser("ai-swap-count"));
         await MakePlan(person);
@@ -533,6 +533,8 @@ public sealed partial class ConnectedAiTests
         var saved = await Ask(ai, "save_swap", await Change(ai, (Name(other), Name(from), Date(workout, "name"))));
         Assert.Equal("saved", Date(saved, "state"));
 
+        var review = (await person.GetFromJsonAsync<JsonElement>($"{block}/review")).GetProperty("swaps");
+        Assert.Equal(("swapped", 0), (Date(review, "state"), review.GetProperty("count").GetInt32()));
         Assert.Equal(("kept", 0), await Answer());
         var now = Exercises(await PlanNow(ai)).Single(line => line.StartsWith(Date(workout, "name")!, StringComparison.Ordinal));
         Assert.Contains($"\"{Name(from)}\"", now);

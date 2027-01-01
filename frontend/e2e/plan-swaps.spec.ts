@@ -1,5 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "./base";
+import { openPlanView } from "./planView";
 
 // Plans that grow between blocks (docs/training.md → Plans that grow, Swaps): a block's review offers the next block
 // one accessory swap a workout, opt in row by row, until the next block's first workout; and a muscle under its aim
@@ -19,7 +20,7 @@ test.beforeEach(async ({ page }) => {
 
 const day = (offset: number) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
 
-type PlanWorkout = { id: string; name: string; exercises: { exerciseId: string }[] };
+type PlanWorkout = { id: string; name: string; exercises: { exerciseId: string; sets: number }[] };
 
 async function setup(page: Page, name: string): Promise<{ oid: string; workouts: PlanWorkout[]; places: number }> {
   const oid = `e2e-${name}-${Date.now()}-${test.info().project.name}`;
@@ -128,6 +129,44 @@ test("a block over: its review offers accessory swaps for the next block, row by
   await row.click();
   await swaps.locator("[data-swaps-keep]").click();
   await expect(row).toContainText("Block 2 keeps every exercise");
+});
+
+test("a workout changed after its swap keeps it, and the review counts what's left", async ({ page }) => {
+  await page.goto("/");
+  const { oid, workouts, places } = await setup(page, "plan-swaps-edited");
+  await logBlock(page, oid, workouts, places);
+  const plans = async () => (await (await page.request.get("/api/plan", { headers: headers(oid) })).json()) as { plans: { id: string; workouts: PlanWorkout[] }[] };
+  const block = `/api/plans/${(await plans()).plans[0].id}/blocks/1`;
+  const offered = ((await (await page.request.get(`${block}/review`, { headers: headers(oid) })).json()) as { swaps: { items: { workoutId: string; from: string; to: string }[] } }).swaps.items;
+  const swapped = await page.request.put(`${block}/swaps`, { headers: headers(oid), data: { swap: offered.slice(0, 1).map((item) => ({ workoutId: item.workoutId, exerciseId: item.from })) } });
+  expect(swapped.ok(), await swapped.text()).toBeTruthy();
+
+  const edit = async (change: (exercises: PlanWorkout["exercises"]) => unknown) => {
+    const { exercises } = (await plans()).plans[0].workouts.find((workout) => workout.id === offered[0].workoutId)!;
+    change(exercises);
+    const saved = await page.request.put(`/api/plan/workouts/${offered[0].workoutId}`, { headers: headers(oid), data: { exercises } });
+    expect(saved.ok(), await saved.text()).toBeTruthy();
+  };
+  // A set more on the first exercise: the swap is still there to take back.
+  await edit((exercises) => exercises[0].sets++);
+  await page.goto("/train");
+  await page.locator('[data-up-next] [data-review-due="1"]').click();
+  const row = page.getByRole("dialog", { name: "Block 1 review" }).locator("[data-review-swaps]");
+  await expect(row).toContainText("1 accessory swapped for block 2");
+  const height = (await row.boundingBox())?.height;
+  await row.click();
+  const swaps = page.getByRole("dialog", { name: "Swaps for block 2" });
+  await expect(swaps.locator("[data-swaps-swap]")).toHaveText("Swap 1");
+
+  // The exercise picked again by hand: nothing is swapped any more. A review seen before opens from the plan's History.
+  await edit((exercises) => (exercises.find((exercise) => exercise.exerciseId === offered[0].to)!.exerciseId = offered[0].from));
+  await page.goto("/train");
+  const view = await openPlanView(page);
+  await view.getByRole("radio", { name: "History" }).click();
+  await view.locator('[data-plan-review="1"]').click();
+  await expect(row).toContainText("No swaps left for block 2");
+  await expect(row).toContainText("Change it until block 2's first workout");
+  expect((await row.boundingBox())?.height).toBeCloseTo(height!, 0);
 });
 
 test("a muscle under its aim: Apply grows it first next block, with Undo", async ({ page }) => {
