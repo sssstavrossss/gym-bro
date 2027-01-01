@@ -113,28 +113,34 @@ export const wide = (card: Frame) => card.evaluate(() => document.documentElemen
 
 /**
  * The card at every width and text size a chat may give it, with letters as wide as an iPhone's in bold, which are
- * wider than this machine's: how high it is, or how far what's in it runs over its right edge.
+ * wider than this machine's: how high it is, and how far what's in it runs over its right edge. A slow machine takes
+ * seconds for it, so both are read from the one layout.
  */
-const atEverySize = (card: Frame, what: "high" | "over") => card.evaluate((what) => {
+const atEverySize = (card: Frame) => card.evaluate(() => {
   const letters = document.head.appendChild(Object.assign(document.createElement("style"), { textContent: "* { letter-spacing: .06em; }" }));
-  const found: Record<string, number> = {};
+  const high: Record<string, number> = {};
+  const over: Record<string, number> = {};
   for (const text of [16, 17, 19, 21, 23, 26, 30]) {
     document.documentElement.style.fontSize = `${text}px`;
     for (let width = 288; width <= 640; width++) {
       document.body.style.width = `${width}px`;
       const shown = document.querySelector(".card")!;
-      found[`${width} wide, ${text}px text`] = what === "high" ? shown.getBoundingClientRect().height : shown.scrollWidth - shown.clientWidth;
+      const at = `${width} wide, ${text}px text`;
+      high[at] = shown.getBoundingClientRect().height;
+      over[at] = shown.scrollWidth - shown.clientWidth;
     }
   }
   letters.remove();
   document.documentElement.style.fontSize = document.body.style.width = "";
-  return found;
-}, what);
-export const heights = (card: Frame) => atEverySize(card, "high");
-/** Where something runs over the card's edge. */
-export const spills = async (card: Frame) => Object.entries(await atEverySize(card, "over")).filter(([, over]) => over > 0).map(([at]) => at);
+  return { high, over };
+});
+export const heights = async (card: Frame) => (await atEverySize(card)).high;
 
-/** Where a card is higher or lower than it was. */
-export const moved = (now: Record<string, number>, before: Record<string, number>) => Object.keys(now).filter((at) => Math.abs(now[at] - before[at]) >= 1);
+/** Where a card is higher or lower than it was, and where something runs over its edge. */
+export async function misfits(card: Frame, before: Record<string, number>): Promise<{ moved: string[]; spills: string[] }> {
+  const { high, over } = await atEverySize(card);
+  const at = Object.keys(high);
+  return { moved: at.filter((one) => Math.abs(high[one] - before[one]) >= 1), spills: at.filter((one) => over[one] > 0) };
+}
 
 export const FAILED: ToolResult = { isError: true, content: [{ type: "text", text: "Something went wrong." }] };

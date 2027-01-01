@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import AxeBuilder from "@axe-core/playwright";
 import { addDays, weekStart } from "../src/lib/dates";
 import { expect, test, type Frame, type Page } from "./base";
-import { ask, cardOf, chat, FAILED, heard, heights, moved, say, wide, type ToolResult } from "./chat";
+import { ask, cardOf, chat, FAILED, heard, heights, misfits, say, wide, type ToolResult } from "./chat";
 
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
@@ -135,7 +135,7 @@ test("nothing moves when the week comes, whichever week it is", async ({ page })
     const shown = await chat(page, { card, results: [result], can });
     await expect(shown.locator("[aria-busy=false]")).toBeVisible();
     if (key) await expect(shown.getByText(key)).toBeVisible();
-    expect.soft(moved(await heights(shown), loading), name).toEqual([]);
+    expect.soft((await misfits(shown, loading)).moved, name).toEqual([]);
   }
 });
 

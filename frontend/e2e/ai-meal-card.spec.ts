@@ -1,5 +1,5 @@
 import { expect, test, type Frame, type Page } from "./base";
-import { below, cardOf, chat, FAILED, heard, heights, moved, spills, wide, type ToolResult } from "./chat";
+import { below, cardOf, chat, FAILED, heard, heights, misfits, wide, type ToolResult } from "./chat";
 import { button, flawless, tag, talking } from "./talking";
 
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
@@ -187,8 +187,7 @@ test("no tap moves the card, whatever comes of it", async ({ page }) => {
   const before = await heights(await after(null, null));
   const same = async (what: string, shown: Frame, words: string) => {
     await expect(shown.getByText(words).filter({ visible: true }).first()).toBeVisible();
-    expect.soft(moved(await heights(shown), before), what).toEqual([]);
-    expect.soft(await spills(shown), what).toEqual([]);
+    expect.soft(await misfits(shown, before), what).toEqual({ moved: [], spills: [] });
   };
   const changing = await after(null, null);
   await button(changing, "More Hard boiled eggs from the farm down the road, with mustard").click();
