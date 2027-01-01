@@ -875,6 +875,29 @@ public sealed class AccessorySwapsApiTests(ApiFactory factory)
         Assert.Equal(("swapped", 1), Answer(await Swaps(client, plan, 1)));
     }
 
+    /// <summary>A try that had ended before the plan was made again is over too, so undoing its end doesn't put it in.</summary>
+    [Theory]
+    [InlineData("reps")]
+    [InlineData("back")]
+    public async Task Undoing_what_ended_a_try_leaves_a_plan_made_again_as_it_is(string ended)
+    {
+        factory.Clock.UtcNow = new DateTimeOffset(2026, 12, 14, 9, 0, 0, TimeSpan.Zero);
+        using var client = factory.AsUser(TestData.NewUser("swaps-ended-before"));
+        var (plan, workouts) = await Plan(client);
+        await Skip(client, workouts, 0, 24);
+        var (_, from, to, _) = Items(await Swaps(client, plan, 1))[0];
+        await Try(client, from, new { answer = "swap" });
+        Assert.Contains(to, Ids(await Current(client)));
+        await Try(client, from, new { answer = ended });
+        await MakeAgain(client, plan);
+        var made = (await Current(client)).GetProperty("workouts").GetRawText();
+
+        Assert.True((await client.DeleteAsync($"/api/plan/tries/{from}?answer={ended}")).IsSuccessStatusCode);
+
+        Assert.Equal(made, (await Current(client)).GetProperty("workouts").GetRawText());
+        Assert.Empty((await client.GetFromJsonAsync<JsonElement>("/api/plan")).GetProperty("tries").EnumerateArray());
+    }
+
     /// <summary>With another exercise tried in its place, a swap comes back later, so its answer stays too.</summary>
     [Theory]
     [InlineData("reps", "swapped", 1)]
