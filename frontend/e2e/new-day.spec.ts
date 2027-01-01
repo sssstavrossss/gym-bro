@@ -139,6 +139,18 @@ test("a weigh-in goes to the new day after a morning that began with no signal",
   await expect.poll(weighedOn).toEqual({ today: 82.5, yesterday: 83.6 });
 });
 
+test("the muscles' last weeks are asked for again on a new day", async ({ page }) => {
+  const asked: string[] = [];
+  page.on("request", (request) => { if (request.url().includes("/api/workouts/numbers?range=all")) asked.push(request.url()); });
+  const { nextMorning } = await openedLastNight(page, "/progress");
+  await page.getByRole("radiogroup", { name: "Show" }).getByRole("radio", { name: "Strength" }).click();
+  await expect(page.locator("[data-behind-card]")).toBeVisible();
+  await page.waitForLoadState("networkidle");
+  const before = asked.length;
+  await nextMorning();
+  await expect.poll(() => asked.length).toBeGreaterThan(before);
+});
+
 test("another day being looked at stays when a new day begins", async ({ page }) => {
   const { nextMorning } = await openedLastNight(page, "/today");
   const title = page.getByRole("heading", { level: 1 });
