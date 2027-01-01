@@ -782,16 +782,6 @@ public sealed record WeightChartResponse(
     FreshStartResponse? FreshStart,
     IReadOnlyList<WeightChartPoint> Series);
 
-public sealed record WeightChartPoint(
-    DateOnly Date,
-    decimal? TrendKg,
-    decimal? WeighInKg,
-    decimal? BandKg,
-    bool RealWeighIn,
-    bool Estimated,
-    bool Gap,
-    bool Measured);
-
 public sealed record WeighInWriteResponse(
     DateOnly LocalDate,
     decimal Kg,

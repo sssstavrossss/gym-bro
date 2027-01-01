@@ -29,10 +29,6 @@ public static class WeighInEndpoints
 
     public const string OnlyWeighIn = "only_weigh_in";
 
-    public const string DateWindowMessage = "A new weigh-in has to be from 7 days ago through today.";
-
-    public const string OnlyWeighInMessage = "This is your only weigh-in, so it can't be deleted. Edit it instead.";
-
     public static RouteGroupBuilder MapWeighIns(this RouteGroupBuilder api)
     {
         api.MapPut("/weigh-ins/{date}", Put);
@@ -72,29 +68,21 @@ public static class WeighInEndpoints
         }
 
         var latestAllowed = await LatestAllowedAsync(principal, body.TimeZone, db, clock, cancellationToken);
-        if (localDate > latestAllowed)
-        {
-            return ApiResults.Error("That date is in the future.");
-        }
-
-        await users.UpsertAsync(principal, cancellationToken);
         var userId = Caller.Id(principal);
         var existing = await db.WeighIns.FirstOrDefaultAsync(
             row => row.UserId == userId && row.LocalDate == localDate,
             cancellationToken);
-        if (existing is null && localDate < latestAllowed.AddDays(-TrendWeight.WeighInWindowDays))
+        if (WeighInRules.RejectDay(localDate, latestAllowed, existing is not null) is { } wrongDay)
         {
-            return ApiResults.Error(DateWindowMessage);
+            return ApiResults.Error(wrongDay);
         }
 
-        var kg = decimal.Round(body.Kg, 2, MidpointRounding.AwayFromZero);
-        if (!body.Confirm)
+        await users.UpsertAsync(principal, cancellationToken);
+        var kg = body.Kg;
+        if (!body.Confirm
+            && WeighInRules.Doubt(await WeighInRules.ReadAsync(db, userId, cancellationToken), localDate, kg, existing is not null) is { } doubt)
         {
-            var guard = await TypoGuardAsync(db, userId, localDate, kg, existing is null, cancellationToken);
-            if (guard is not null)
-            {
-                return guard;
-            }
+            return Ask(doubt);
         }
 
         var replaced = existing is not null;
@@ -156,7 +144,7 @@ public static class WeighInEndpoints
         {
             return Results.Json(new
             {
-                error = OnlyWeighInMessage,
+                error = WeighInRules.OnlyWeighInMessage,
                 code = OnlyWeighIn,
             }, statusCode: StatusCodes.Status409Conflict);
         }
@@ -283,7 +271,7 @@ public static class WeighInEndpoints
             return denied;
         }
 
-        var length = days ?? 30;
+        var length = days ?? WeightChart.Days;
         if (length < 1 || length > 366)
         {
             return ApiResults.Error("Ask for between 1 and 366 days.");
@@ -293,28 +281,6 @@ public static class WeighInEndpoints
         var today = await TodayAsync(principal, db, clock, cancellationToken);
         var asOf = date ?? today;
         var weight = await WeightReader.ReadAsync(db, userId, asOf, cancellationToken);
-        var start = asOf.AddDays(-(length - 1));
-        var byDate = weight.Series.Days.ToDictionary(day => day.Date);
-        var series = new List<WeightChartPoint>(length);
-        for (var cursor = start; cursor <= asOf; cursor = cursor.AddDays(1))
-        {
-            if (!byDate.TryGetValue(cursor, out var day))
-            {
-                series.Add(new WeightChartPoint(cursor, null, null, null, false, false, false, false));
-                continue;
-            }
-
-            series.Add(new WeightChartPoint(
-                cursor,
-                day.Gap ? null : day.TrendKg,
-                day.WeighInKg,
-                day.Gap ? null : day.BandKg,
-                day.Real,
-                day.Estimated,
-                day.Gap,
-                day.Measured && !day.Gap));
-        }
-
         return Results.Ok(new WeightChartResponse(
             asOf,
             length,
@@ -323,7 +289,7 @@ public static class WeighInEndpoints
             weight.Reasons,
             weight.GoalReached,
             ProfileEndpoints.ToFreshStart(weight),
-            series));
+            WeightChart.Points(weight.Series, length)));
     }
 
     /// <summary>
@@ -416,61 +382,17 @@ public static class WeighInEndpoints
         return Results.Ok(new FreshStartDecisionResponse(true, true, ProfileEndpoints.ToTargets(row)));
     }
 
-    /// <summary>
-    /// Compares with the trend on the day before <paramref name="localDate"/>.
-    /// The threshold grows by 1 kg per full week since the previous real weigh-in.
-    /// A date before the setup weigh-in has no earlier trend, so it is compared with that weigh-in.
-    /// </summary>
-    private static async Task<IResult?> TypoGuardAsync(
-        AppDbContext db,
-        string userId,
-        DateOnly localDate,
-        decimal kg,
-        bool isNewDate,
-        CancellationToken cancellationToken)
+    private static IResult Ask(WeighInDoubt doubt)
     {
-        var previous = await WeightReader.ReadAsync(db, userId, localDate.AddDays(-1), cancellationToken);
-        decimal? reference = previous.TrendKg;
-        var daysSince = 0;
-        if (reference is not null && previous.LatestDate is DateOnly last)
-        {
-            daysSince = localDate.DayNumber - last.DayNumber;
-        }
-        else if (isNewDate)
-        {
-            var setup = await db.WeighIns.AsNoTracking()
-                .Where(row => row.UserId == userId)
-                .OrderBy(row => row.LocalDate)
-                .Select(row => new { row.LocalDate, row.Kg })
-                .FirstOrDefaultAsync(cancellationToken);
-            if (setup is not null && setup.LocalDate > localDate)
-            {
-                reference = TrendWeight.Publish(setup.Kg);
-                daysSince = setup.LocalDate.DayNumber - localDate.DayNumber;
-            }
-        }
-
-        if (reference is not decimal trend)
-        {
-            return null;
-        }
-
-        var limit = TrendWeight.TypoThresholdKg(daysSince);
-        var difference = kg - trend;
-        if (Math.Abs(difference) <= limit)
-        {
-            return null;
-        }
-
-        var direction = difference < 0 ? "below" : "above";
+        var direction = doubt.OffKg < 0 ? "below" : "above";
         return Results.Json(new
         {
-            error = $"Is {TrendWeight.FormatOneDecimal(kg)} kg right? That's {TrendWeight.FormatOneDecimal(Math.Abs(difference))} kg {direction} your trend ({TrendWeight.FormatOneDecimal(trend)} kg). Nothing is saved until you choose.",
+            error = $"Is {TrendWeight.FormatOneDecimal(doubt.Kg)} kg right? That's {TrendWeight.FormatOneDecimal(Math.Abs(doubt.OffKg))} kg {direction} your trend ({TrendWeight.FormatOneDecimal(doubt.TrendKg)} kg). Nothing is saved until you choose.",
             code = ConfirmWeighIn,
-            kg,
-            localDate,
-            previousTrendKg = trend,
-            limitKg = limit,
+            kg = doubt.Kg,
+            localDate = doubt.Date,
+            previousTrendKg = doubt.TrendKg,
+            limitKg = doubt.LimitKg,
         }, statusCode: StatusCodes.Status409Conflict);
     }
 
@@ -503,9 +425,9 @@ public static class WeighInEndpoints
             return (0, null, false, "Enter a weight, using a comma or a point.");
         }
 
-        if (!NutritionMath.AtMostTwoDecimals(kg) || kg < 30 || kg > 300)
+        if (!WeighInRules.Allowed(kg))
         {
-            return (0, null, false, "Weight should be between 30 and 300 kg, with at most two decimals.");
+            return (0, null, false, WeighInRules.RangeMessage);
         }
 
         string? timeZone = null;
