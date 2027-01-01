@@ -6,6 +6,7 @@ using GymBro.Api.Data;
 using GymBro.Api.Endpoints;
 using GymBro.Api.Hosting;
 using GymBro.Api.Nutrition;
+using GymBro.Api.Profiles;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -90,7 +91,7 @@ public sealed class WeightEdgeCaseTests(ApiFactory factory)
         var body = await removed.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal(WeighInEndpoints.OnlyWeighIn, body.GetProperty("code").GetString());
         Assert.NotEqual(WeighInEndpoints.ConfirmWeighIn, body.GetProperty("code").GetString());
-        Assert.Equal(WeighInEndpoints.OnlyWeighInMessage, body.GetProperty("error").GetString());
+        Assert.Equal(WeighInRules.OnlyWeighInMessage, body.GetProperty("error").GetString());
         Assert.Equal(83.6m, await KgOn(client, today));
     }
 
@@ -422,7 +423,7 @@ public sealed class WeightEdgeCaseTests(ApiFactory factory)
         var tooOld = await client.PutAsync($"/api/weigh-ins/{Iso(today.AddDays(-8))}", Json(WeighIn(80m)));
         Assert.Equal(HttpStatusCode.BadRequest, tooOld.StatusCode);
         var body = await tooOld.Content.ReadFromJsonAsync<JsonElement>();
-        Assert.Equal(WeighInEndpoints.DateWindowMessage, body.GetProperty("error").GetString());
+        Assert.Equal(WeighInRules.DateWindowMessage, body.GetProperty("error").GetString());
 
         var edge = await client.PutAsync($"/api/weigh-ins/{Iso(today.AddDays(-7))}", Json(WeighIn(80m)));
         Assert.Equal(HttpStatusCode.Created, edge.StatusCode);
@@ -448,7 +449,7 @@ public sealed class WeightEdgeCaseTests(ApiFactory factory)
         var outside = await client.PutAsync($"/api/weigh-ins/{Iso(moved)}", Json(WeighIn(82m)));
         Assert.Equal(HttpStatusCode.BadRequest, outside.StatusCode);
         var body = await outside.Content.ReadFromJsonAsync<JsonElement>();
-        Assert.Equal(WeighInEndpoints.DateWindowMessage, body.GetProperty("error").GetString());
+        Assert.Equal(WeighInRules.DateWindowMessage, body.GetProperty("error").GetString());
         Assert.Equal(81m, await KgOn(client, old));
         var listed = await client.GetFromJsonAsync<JsonElement>($"/api/weigh-ins?from={Iso(moved)}&to={Iso(moved)}");
         Assert.Equal(0, listed.GetProperty("weighIns").GetArrayLength());
@@ -463,7 +464,7 @@ public sealed class WeightEdgeCaseTests(ApiFactory factory)
         var rejected = await client.PutAsync("/api/weigh-ins/2000-01-01", Json(WeighIn(80m)));
         Assert.Equal(HttpStatusCode.BadRequest, rejected.StatusCode);
         var body = await rejected.Content.ReadFromJsonAsync<JsonElement>();
-        Assert.Equal(WeighInEndpoints.DateWindowMessage, body.GetProperty("error").GetString());
+        Assert.Equal(WeighInRules.DateWindowMessage, body.GetProperty("error").GetString());
         Assert.Equal(0, await Count(client));
     }
 
