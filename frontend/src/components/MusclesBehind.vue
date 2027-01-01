@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
 import Bar from "./Bar.vue";
 import BehindRing from "./BehindRing.vue";
 import Icon from "./Icon.vue";
@@ -8,7 +8,8 @@ import {
   behindInfo, behindScale, behindSub, growLabel, notYetLine, pairLine, pairName, pairSets, pickLine, setsText, tagOf,
 } from "../lib/behind";
 import { NUMBERS } from "../lib/trainingNumbers";
-import { behind, behindAim, behindCounted, behindExperience, behindLoaded, loadBehind } from "../state/behind";
+import { behind, behindAim, behindCounted, behindExperience, behindLoaded, loadBehind, refreshNumbers } from "../state/behind";
+import { dayNow } from "../state/newDay";
 import { openGrowFirst } from "../ui";
 
 /**
@@ -20,6 +21,8 @@ onMounted(async () => {
   await loadBehind();
   failed.value = !behindLoaded.value;
 });
+// A new week moves the weeks it's over.
+watch(dayNow, () => void refreshNumbers());
 
 const title = `Last ${NUMBERS.card.week.usual.weeks} weeks`;
 const info = behindInfo();
