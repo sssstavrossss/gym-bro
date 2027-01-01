@@ -59,9 +59,11 @@ export function comingUp({ workouts }: SwapCardView, now: SavingNow | null) {
 }
 
 export const SWAP: SavingWords = {
-  tools: "swap",
+  tools: { save: "save_swap", undo: "undo_swap", check: "check_swap" },
+  to: "plan",
   tags: { draft: "Not saved", saved: "Saved", older: "Older", changed: "Out of date" },
   save: "Save change",
+  saving: "Saving…",
   ask: ["Ask again"],
   byHand: "Swap it in Gym Bro: in Train, open the workout from the plan and tap Swap.",
   trouble: {

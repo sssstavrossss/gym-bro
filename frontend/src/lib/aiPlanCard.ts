@@ -92,9 +92,11 @@ function swap({ from, to, in: places }: ShownSwap): Change {
 }
 
 export const PLAN: SavingWords = {
-  tools: "plan",
+  tools: { save: "save_plan", undo: "undo_plan", check: "check_plan" },
+  to: "plan",
   tags: { draft: "Draft", saved: "Saved", older: "Older draft", changed: "Out of date" },
   save: "Save plan",
+  saving: "Saving…",
   ask: ["Ask", " for a new draft"],
   byHand: "Save it in Gym Bro: Train, Add a plan, with these answers.",
   trouble: {
