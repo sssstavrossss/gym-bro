@@ -67,8 +67,9 @@ function decodePng(buf: Buffer) {
   return { width, height, channels, rows };
 }
 
-/** Lowest painted chevron pixel to the macro card, versus the gap under that card. */
+/** Lowest painted chevron pixel to the macro card, versus the gap under that card. Measured once nothing moves. */
 async function paintedGap(page: Page) {
+  await page.waitForFunction(() => document.getAnimations().every((item) => item.playState !== "running"));
   const box = await page.evaluate(() => {
     const svg = document.querySelector(".chev")!.getBoundingClientRect();
     const stage = document.querySelector(".homeweek .stage")!.getBoundingClientRect();
@@ -127,6 +128,8 @@ test("the painted chevron sits one block gap above the macro card", async ({ pag
       fatSetting: "normal", fatPercent: 25, timeZone: when.zone,
     },
   })).ok()).toBeTruthy();
+  // Nothing between the chevron and the macro card: a suggestion there would be measured instead of the chevron (#623).
+  expect((await page.request.put("/api/profile/settings", { headers: headers(oid), data: { homeHidden: ["suggestions", "training"] } })).ok()).toBeTruthy();
   await page.addInitScript((id) => {
     sessionStorage.setItem("gymbro-e2e", "1");
     sessionStorage.setItem("gymbro-e2e-oid", id);
