@@ -126,6 +126,8 @@ public sealed record BlockDiet(string? AtStart, int? HeldAt);
 /// </summary>
 public static class Growth
 {
+    private const string Abs = "abs";
+
     /// <summary>A Gym plan grows; a Hyrox plan's strength days wait for mixing plans (step E).</summary>
     public static bool Applies(string split) => split != Splits.Hyrox;
 
@@ -400,7 +402,7 @@ public static class Growth
         "biceps" => Slot.Biceps,
         "triceps" => Slot.Triceps,
         "forearms" => Slot.Forearms,
-        "abs" => Slot.Core,
+        Abs => Slot.Core,
         "quads" => Slot.QuadIsolation,
         "hamstrings" => Slot.HamstringIsolation,
         "glutes" => Slot.Glutes,
@@ -439,6 +441,8 @@ public static class Growth
             plan.Lower();
         }
 
+        var ungrown = plan.Now();
+
         // Growing comes first: a group or muscle with no exercise brings one in, then gets its steps.
         var priority = settings.Muscles.Select(item => item.Id).Where(id => steps.Contains(id) || area.Contains(id)).ToList();
         foreach (var muscle in priority.Where(steps.Contains))
@@ -454,8 +458,9 @@ public static class Growth
         plan.Steps();
 
         plan.Place();
-        plan.Reorder();
         plan.Fit();
+        plan.GiveBack(ungrown);
+        plan.Reorder();
         plan.Refill();
         return plan.Result();
     }
@@ -480,6 +485,9 @@ public static class Growth
         private readonly int stepCount;
         private readonly int floor;
         private readonly Dictionary<string, decimal> start;
+
+        /// <summary>A full body plan as the answers make it, when one of its workouts is changed by hand.</summary>
+        private readonly IReadOnlyDictionary<Guid, PlanWorkout> made;
 
         public Shaping(
             IReadOnlyList<PlanWorkout> workouts,
@@ -511,7 +519,13 @@ public static class Growth
             stepCount = settings.StepWeeks.Count;
             this.floor = floor;
             start = settings.Muscles.ToDictionary(item => item.Id, item => Volume(item.Id));
+            made = answers.Split == Splits.FullBody && workouts.Any(item => item.Edited)
+                ? PlanGenerator.Generate(answers with { Priorities = null }, library, [.. workouts.Select(item => item.Id)]).ToDictionary(item => item.Id)
+                : new Dictionary<Guid, PlanWorkout>();
         }
+
+        /// <summary>Every workout's exercises at this moment.</summary>
+        public IReadOnlyList<IReadOnlyList<PlanExercise>> Now() => [.. exercises.Select(list => list.ToList())];
 
         private IReadOnlyList<string> Primary(PlanExercise exercise) => Counts(exercise) ? library.Find(exercise.ExerciseId)?.PrimaryMuscles ?? [] : [];
 
@@ -790,11 +804,18 @@ public static class Growth
                 .Where(item => library.Find(item.Id) is { } found && found.PrimaryMuscles.Intersect(names).Any())
                 .ToList();
             var half = upper.Contains(muscle);
+            // In a workout changed by hand abs work doesn't tell which half it's for: an upper day can end with planks.
+            List<string> Telling(int workout, PlanExercise exercise) => [.. Mains(exercise).Where(main => main != Abs || muscle == Abs || !workouts[workout].Edited)];
+            int ForHalf(int workout, IReadOnlyList<PlanExercise> list) => list.Count(item => Telling(workout, item).Any(main => upper.Contains(main) == half));
+            // By everything in it, so saving a workout as it is doesn't send what comes in elsewhere.
             int Alike(int workout) => exercises[workout].Count(item => Mains(item).Any(main => upper.Contains(main) == half));
-            int Trained(int workout) => exercises[workout].Count(item => Mains(item).Any());
+            int Trained(int workout) => exercises[workout].Count(item => Telling(workout, item).Count > 0);
             // A full body plan's workouts are for both halves, also a long one with two leg exercises in seven (#613). One
-            // changed by hand can be an upper or a lower day by now: a single exercise, such as a plank, doesn't tell.
-            bool Same(int workout) => Alike(workout) * 3 >= Trained(workout) || (answers.Split == Splits.FullBody && Alike(workout) > (workouts[workout].Edited ? 1 : 0));
+            // changed by hand can be an upper or a lower day by now: where it was made with two or more for a half, a
+            // single one doesn't tell (#618).
+            int Enough(int workout) => made.TryGetValue(workouts[workout].Id, out var plain) && workouts[workout].Edited ? Math.Clamp(ForHalf(workout, plain.Exercises), 1, 2) : 1;
+            bool Same(int workout) => ForHalf(workout, exercises[workout]) is > 0 and var alike
+                && (alike * 3 >= Trained(workout) || (answers.Split == Splits.FullBody && alike >= Enough(workout)));
             foreach (var workout in Enumerable.Range(0, exercises.Count)
                 .Where(index => exercises[index].Count > 0 && exercises[index].All(Counts) && Same(index)
                     && !exercises[index].Any(item => item.Added && Trains(item, muscle)))
@@ -1012,6 +1033,22 @@ public static class Growth
                     {
                         break;
                     }
+                }
+            }
+        }
+
+        /// <summary>
+        /// A workout where nothing came in or grew after all goes back to what it was in <paramref name="ungrown"/>: what
+        /// gave up sets or rest for it gave them up for nothing (#616).
+        /// </summary>
+        public void GiveBack(IReadOnlyList<IReadOnlyList<PlanExercise>> ungrown)
+        {
+            foreach (var workout in changed.Where(index => !exercises[index].Any(item => item.Added || item.Grow > 0 || item.Lean > 0)).ToList())
+            {
+                exercises[workout] = [.. ungrown[workout]];
+                if (exercises[workout].SequenceEqual(workouts[workout].Exercises))
+                {
+                    changed.Remove(workout);
                 }
             }
         }

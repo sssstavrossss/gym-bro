@@ -239,7 +239,10 @@ public sealed class GrowthRulesTests
         Assert.Contains(grown.SelectMany(item => item.Exercises), item => item.Added);
     }
 
-    /// <summary>A full body plan the person turned into an upper and a lower day, each with one exercise of the other half, is trained that way (#613).</summary>
+    /// <summary>
+    /// A full body plan the person turned into an upper and a lower day is trained that way: one exercise of the other
+    /// half (#613), or core work at the end (#618), doesn't tell.
+    /// </summary>
     [Theory]
     [InlineData("muscle:chest", 0)]
     [InlineData("muscle:biceps", 0)]
@@ -249,7 +252,7 @@ public sealed class GrowthRulesTests
     {
         string[][] days =
         [
-            ["barbell-bench-press-medium-grip", "bent-over-barbell-row", "standing-military-press", "barbell-curl", "plank"],
+            ["barbell-bench-press-medium-grip", "bent-over-barbell-row", "standing-military-press", "barbell-curl", "plank", "hanging-leg-raise"],
             ["barbell-squat", "romanian-deadlift", "leg-press", "standing-calf-raises", "pullups"],
         ];
         var answers = Answers(null, [0, 3], 75);
@@ -266,6 +269,77 @@ public sealed class GrowthRulesTests
 
         Assert.Contains(grown[day].Exercises, item => item.Added);
         Assert.DoesNotContain(grown[1 - day].Exercises, item => item.Added);
+    }
+
+    /// <summary>A workout saved as it is keeps what a priority gave it, also once the priority went off and on again (#618).</summary>
+    [Theory]
+    [InlineData("muscle:quads", new[] { 0, 3 }, 45, "new")]
+    [InlineData("muscle:hamstrings", new[] { 0, 2, 4 }, 75, "some")]
+    [InlineData("muscle:abs", new[] { 0, 3 }, 90, "experienced")]
+    [InlineData("group:legs", new[] { 0, 1, 3, 4 }, 60, "some")]
+    public void A_workout_saved_unchanged_keeps_a_prioritys_sets(string priority, int[] days, int minutes, string experience)
+    {
+        var (priorities, balanced) = (Answers([priority], days, minutes, experience), Answers(null, days, minutes, experience));
+        var plan = PlanGenerator.Generate(priorities, Library);
+        IReadOnlyList<PlanWorkout> saved = [.. plan.Select(workout => workout with { Edited = true })];
+
+        Assert.Equal(Shape(saved), Shape(PlanGenerator.Grown(saved, priorities, Library, before: plan)));
+        var off = PlanGenerator.Grown(saved, balanced, Library, before: null);
+        Assert.Equal(Shape(saved), Shape(PlanGenerator.Grown(off, priorities, Library, before: null)));
+    }
+
+    /// <summary>
+    /// Sets added by hand can leave no room for a priority: a workout where it gets nothing then keeps its sets and rests,
+    /// and working it out again changes nothing (#616).
+    /// </summary>
+    [Theory]
+    [InlineData("strength", 75, "muscle:shoulders")]
+    [InlineData("strength", 75, "muscle:hamstrings")]
+    [InlineData("muscle", 45, "muscle:shoulders")]
+    public void A_workout_where_a_priority_gets_nothing_gives_up_nothing(string goal, int minutes, string priority)
+    {
+        var answers = Answers([priority], [0, 2, 4], minutes, goal: goal);
+        var plain = PlanGenerator.Generate(Answers(null, [0, 2, 4], minutes, goal: goal), Library);
+        var gotNothing = 0;
+        foreach (var (day, item) in Enumerable.Range(0, plain.Count).SelectMany(day => new[] { 1, 2 }.Select(item => (day, item))))
+        {
+            IReadOnlyList<PlanWorkout> own =
+            [
+                .. plain.Select((workout, index) => index != day ? workout : workout with
+                {
+                    Exercises = [.. workout.Exercises.Select((exercise, at) => at == item ? exercise with { Sets = 5 } : exercise)],
+                    Edited = true,
+                }),
+            ];
+
+            var grown = PlanGenerator.Grown(own, answers, Library, before: null);
+
+            foreach (var (workout, before) in grown.Zip(own).Where(pair => !pair.First.Exercises.Any(exercise => exercise.Added || exercise.Grow > 0 || exercise.Lean > 0)))
+            {
+                gotNothing++;
+                // A priority's own exercises still come earlier in it.
+                Assert.Equal(before.Exercises.OrderBy(exercise => exercise.ExerciseId), workout.Exercises.OrderBy(exercise => exercise.ExerciseId));
+            }
+
+            Assert.Equal(Shape(grown), Shape(PlanGenerator.Grown(grown, answers, Library, before: grown)));
+        }
+
+        Assert.NotEqual(0, gotNothing);
+    }
+
+    /// <summary>A short plan nobody changed can have no room for a priority either: where it gets nothing, a workout is as Balanced makes it (#616).</summary>
+    [Theory]
+    [InlineData("muscle:chest", new[] { 0, 3 })]
+    [InlineData("muscle:lower-back", new[] { 0, 1, 3, 4 })]
+    public void A_short_workout_where_a_priority_gets_nothing_is_as_made(string priority, int[] days)
+    {
+        var plain = PlanGenerator.Generate(Answers(null, days, 30, goal: "strength"), Library);
+        var grown = PlanGenerator.Generate(Answers([priority], days, 30, goal: "strength"), Library);
+
+        var gotNothing = grown.Zip(plain).Where(pair => !pair.First.Exercises.Any(item => item.Added || item.Grow > 0 || item.Lean > 0)).ToList();
+
+        Assert.NotEmpty(gotNothing);
+        Assert.All(gotNothing, pair => Assert.Equal((pair.Second.Minutes, Shape([pair.Second])), (pair.First.Minutes, Shape([pair.First]))));
     }
 
     [Fact]
