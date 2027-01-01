@@ -246,6 +246,18 @@ it("says nothing went wrong when a change that hung was sent along with the next
   expect(training.value).toMatchObject({ minutes: 45, experience: "new" });
 });
 
+it("says nothing went wrong when a change that hung was taken along by one that changed the same again", async () => {
+  const first = saveTraining(minutes(45));
+  await waited();
+  const second = saveTraining(minutes(30));
+  await vi.advanceTimersByTimeAsync(10_000);
+  sent[1].answer();
+  await second;
+  sent[0].fail();
+  expect(await first).toBe("");
+  expect(training.value.minutes).toBe(30);
+});
+
 it("keeps a change that failed after the next one took it along, before that one is answered", async () => {
   const first = saveTraining(minutes(45));
   await waited();
@@ -268,6 +280,17 @@ it("says a change that hung couldn't be saved, with a plan saved after it", asyn
   sent[0].fail();
   expect(await change).toContain("wasn't changed");
   expect(training.value).toMatchObject({ minutes: 90, warmUp: false });
+});
+
+it("says nothing went wrong when a change that hung came with the plan saved after it", async () => {
+  const slow = saveTraining({ ...training.value, minutes: 90 });
+  await waited();
+  const planned = savePlan(ANSWERS, null);
+  await vi.advanceTimersByTimeAsync(10_000);
+  await planned;
+  sent[0].fail();
+  expect(await slow).toBe("");
+  expect(training.value.minutes).toBe(90);
 });
 
 it("shows and sends a plan's answers over a change before it that hangs", async () => {
@@ -347,6 +370,20 @@ describe("Go easy for good", () => {
     }));
     // The profile hasn't loaded again yet.
     api.getProfile.mockImplementation(() => new Promise(() => {}));
+  });
+
+  it("says nothing went wrong when a change before it that hung came with a plan saved after it", async () => {
+    const slow = saveTraining(minutes(90));
+    await waited();
+    const answering = answerLifeEvent("sore", "keep");
+    const planned = savePlan({ ...ANSWERS, goEasy: ["knees"] }, null);
+    await vi.advanceTimersByTimeAsync(20_000);
+    await planned;
+    sent[0].fail();
+    expect(await slow).toBe("");
+    eased();
+    await answering;
+    expect(training.value).toMatchObject({ minutes: 90, goEasy: ["knees"] });
   });
 
   it("stays when Your training is changed before the profile is back", async () => {

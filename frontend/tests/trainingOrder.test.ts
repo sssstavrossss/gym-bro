@@ -78,19 +78,29 @@ async function run(seed: number): Promise<string[]> {
   longest = 0;
   // Each change of the length is a minute longer, so what the server took last can be told.
   let length = 100;
-  const listen = (minutes: number, save: Promise<string | null>, plans = false) => said.push(save.then((error) => {
+  // Taps less than 400 ms apart are saved together and share one answer, which is about all of them: a plan can have
+  // brought one of two lengths, or the length and not the hips.
+  let together = { taps: 0 };
+  let tappedAt = -Infinity;
+  const tap = (next: Partial<TrainingSettings>) => {
+    if (Date.now() - tappedAt >= 400) together = { taps: 0 };
+    tappedAt = Date.now();
+    together.taps++;
+    return saveTraining({ ...training.value, ...next });
+  };
+  const listen = (minutes: number, save: Promise<string | null>, excused: () => boolean) => said.push(save.then((error) => {
     if (!error && longest < minutes) wrong.push(`${minutes} min never reached the server, and nothing was said`);
-    // A plan that couldn't be saved says so, even when a change after it took its answers along.
-    if (error && !plans && account.minutes === minutes && !lost.has(minutes)) wrong.push(`${minutes} min is on the server, but "${error}"`);
+    if (error && !excused() && account.minutes === minutes && !lost.has(minutes)) wrong.push(`${minutes} min is on the server, but "${error}"`);
   }));
   const acts: [string, () => void][] = [
-    ["length", () => { length += 1; listen(length, saveTraining({ ...training.value, minutes: length })); }],
-    ["hips", () => { said.push(saveTraining({ ...training.value, goEasy: training.value.goEasy.includes("hips") ? training.value.goEasy.filter((joint) => joint !== "hips") : [...training.value.goEasy, "hips"] })); }],
+    ["length", () => { length += 1; const save = tap({ minutes: length }), shared = together; listen(length, save, () => shared.taps > 1); }],
+    ["hips", () => { said.push(tap({ goEasy: training.value.goEasy.includes("hips") ? training.value.goEasy.filter((joint) => joint !== "hips") : [...training.value.goEasy, "hips"] })); }],
     ["plan", () => {
       if (plan.saving) return;
-      length += 1;
-      const { minutes: _, ...rest } = training.value;
-      listen(length, savePlan({ ...rest, minutes: length, goal: "muscle", weekdays: [0, 2], easeIn: null, split: null }, null), true);
+      // A plan starts from what Your training shows, and its length may be changed.
+      const minutes = roll(2) ? ++length : training.value.minutes;
+      // One that couldn't be saved says so, even when a change after it took its answers along.
+      listen(minutes, savePlan({ ...training.value, minutes, goal: "muscle", weekdays: [0, 2], easeIn: null, split: null }, null), () => true);
     }],
     ["knees", () => { said.push(answerLifeEvent("sore", "keep")); }],
   ];

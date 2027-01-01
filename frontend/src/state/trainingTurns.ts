@@ -1,5 +1,5 @@
 import { shallowRef } from "vue";
-import { trainingOf, type TrainingChanging, type TrainingSettings } from "../lib/training";
+import { sameTraining, trainingOf, type TrainingChanging, type TrainingSettings } from "../lib/training";
 import { plan } from "./plan";
 import { loadProfile, profile } from "./profile";
 
@@ -44,7 +44,9 @@ export async function trainingInTurn(change: TrainingChanging, save: (training: 
   try {
     await queue(turn, save);
   } catch (failure) {
-    if (!turn.there) throw failure;
+    const has = after(turns.value.filter((each) => each.there));
+    // A plan saved meanwhile may have brought the same.
+    if (!turn.there && !sameTraining(change(has), has)) throw failure;
   }
 }
 
