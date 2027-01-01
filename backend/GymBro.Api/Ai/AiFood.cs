@@ -16,7 +16,7 @@ public sealed record AiNutrients(decimal Kcal, decimal ProteinG, decimal CarbsG,
 
 public sealed record AiTarget(int Kcal, int ProteinG, int CarbsG, int FatG);
 
-/// <param name="Id">What prepare_meal takes for the same again. Only there for an AI that may log meals.</param>
+/// <param name="Id">What prepare_meal takes for the same again. Only there for an AI that may prepare meals.</param>
 public sealed record AiFoodItem(string? Id, string Time, string Name, decimal Amount, string Unit, decimal? Grams, decimal Kcal, decimal ProteinG, decimal CarbsG, decimal FatG);
 
 /// <summary>What was eaten and the targets it was eaten under, for a connected AI (README → Connected AIs).</summary>

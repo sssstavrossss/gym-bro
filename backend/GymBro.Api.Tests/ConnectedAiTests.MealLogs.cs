@@ -308,7 +308,7 @@ public sealed partial class ConnectedAiTests
         await Allow(person, connection, "food");
         foreach (var tool in LoggingTools)
         {
-            Assert.StartsWith("The person has not let this connection log meals.", await Refused(ai, tool, TheMeal(made)));
+            Assert.StartsWith("The person has not let this connection prepare meals.", await Refused(ai, tool, TheMeal(made)));
         }
 
         await Allow(person, connection, "food", "meals");
