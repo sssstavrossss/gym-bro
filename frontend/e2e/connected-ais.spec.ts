@@ -168,6 +168,52 @@ test("An AI prepares a plan once that's switched on, and only next to training",
   await expect(row.locator("[data-ai-line]")).toHaveText("Sees food, weight · changes nothing");
 });
 
+test("An AI prepares and logs a meal once that's switched on, and only next to food", async ({ page }) => {
+  const { oid, today } = await setup(page, "ai-meal");
+  const made = await page.request.post("/api/ai/connections", { headers: headers(oid), data: {} });
+  expect(made.ok(), await made.text()).toBeTruthy();
+  const { key } = await made.json();
+  const answer = async (name: string, args: object) => (await page.request.post("/mcp", ask(key, name, args))).text();
+  const prepare = () => answer("prepare_meal", { foods: [{ name: "Tomato soup", amount: 300, unit: "g", kcal: 210, proteinG: 6, carbsG: 30, fatG: 7 }] });
+  expect(await prepare()).toContain("has not let this connection prepare meals");
+
+  await page.goto("/profile");
+  await page.getByRole("button", { name: "Settings" }).click();
+  await page.getByRole("dialog", { name: "Settings" }).getByRole("button", { name: "Connected AIs" }).click();
+  const row = page.getByRole("dialog", { name: "Connected AIs" }).locator("[data-ai-row]");
+  const line = row.locator("[data-ai-line]");
+  await row.getByRole("button", { name: "Claude Code" }).click();
+  const meals = row.getByRole("switch", { name: "Prepare meals" });
+  await expect(meals).toHaveAttribute("aria-checked", "false");
+  const tap = async (name: string) => {
+    const saved = page.waitForResponse((response) => response.request().method() === "PUT" && response.url().includes("/api/ai/connections/"));
+    await row.getByRole("switch", { name }).click();
+    expect((await saved).status()).toBe(204);
+  };
+  await tap("Prepare meals");
+  await expect(line).toHaveText("Sees food, weight, training · prepares meals");
+
+  // Claude Code shows no cards, so it logs on the person's yes.
+  const [, meal] = /\\?"id\\?":\s*\\?"([0-9a-f-]{36})/.exec(await prepare())!;
+  const inLog = async () => (await page.request.get(`/api/log-entries?date=${today}`, { headers: headers(oid) })).text();
+  expect(await inLog()).not.toContain("Tomato soup");
+  await answer("log_meal", { meal });
+  expect(await inLog()).toContain("Tomato soup");
+  await row.getByRole("button", { name: "Claude Code" }).click();
+  await row.getByRole("button", { name: "Claude Code" }).click();
+  await expect(row.locator("[data-ai-calls]")).toContainText("Logged a meal");
+
+  await tap("Prepare plans");
+  await expect(line).toHaveText("Sees food, weight, training · prepares plans and meals");
+  const tall = (await meals.boundingBox())!.height;
+  await expect(meals).toContainText("You log each one yourself");
+  await tap("See food and weight");
+  await expect(meals).toContainText("Needs food on too");
+  expect((await meals.boundingBox())!.height).toBe(tall);
+  await expect(line).toHaveText("Sees training · prepares plans");
+  expect(await prepare()).toContain("has not let this connection");
+});
+
 test("An AI is told the workout Train shows, on a lighter day too", async ({ page }) => {
   const { oid, zone, today } = await setup(page, "ai-next");
   const bench = "barbell-bench-press-medium-grip";
