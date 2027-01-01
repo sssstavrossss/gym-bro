@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { rateStat, trendExtent, trendShapes, type TrendSample } from "../src/lib/weightTrend";
+import { plotOf, rateStat, trendExtent, trendShapes, type TrendSample } from "../src/lib/weightTrend";
 
 const x = (i: number) => i * 10;
 const y = (v: number) => 100 - v;
@@ -44,6 +44,19 @@ describe("trendShapes", () => {
 describe("trendExtent", () => {
   it("fits the likely range, not the faint outer one", () => {
     expect(trendExtent([day(null), day(80, 0.5), day(81, null)])).toEqual([79.5, 80.5, 81]);
+  });
+});
+
+describe("plotOf", () => {
+  const point = { date: "2026-12-30", trendKg: 80.2, weighInKg: 80.2, bandKg: 0.3, realWeighIn: false, estimated: true, gap: false, measured: true };
+
+  it("takes the trend from each day, and a dot only from a real weigh-in", () => {
+    const plot = plotOf([point, { ...point, date: "2026-12-31", trendKg: 80.3, weighInKg: 80.9, realWeighIn: true, estimated: false, measured: false }]);
+    expect(plot.days).toEqual([
+      { date: "2026-12-30", trendKg: 80.2, trendBandKg: 0.3, trendMeasured: true },
+      { date: "2026-12-31", trendKg: 80.3, trendBandKg: 0.3, trendMeasured: false },
+    ]);
+    expect(plot.weighIns).toEqual([{ date: "2026-12-31", kg: 80.9 }]);
   });
 });
 

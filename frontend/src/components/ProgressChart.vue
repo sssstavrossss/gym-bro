@@ -1,20 +1,18 @@
 <script setup lang="ts">
 import { computed, ref, useId } from "vue";
 import ChartFrame from "./ChartFrame.vue";
+import WeightTrendPlot from "./WeightTrendPlot.vue";
 import type { ProgressDay } from "../api";
-import { axisBounds } from "../lib/chartScale";
-import { formatDecimal, int } from "../lib/format";
-import { kgTo } from "../lib/units";
+import { int } from "../lib/format";
 import { weightUnit } from "../state/units";
-import { evenAxisLabels, valueY, type IntakeDay } from "../lib/progressChart";
-import { bridgesPath, edgeValues } from "../lib/linesChart";
-import { trendExtent, trendShapes, type TrendSample } from "../lib/weightTrend";
+import { valueY, type IntakeDay } from "../lib/progressChart";
+import type { TrendEdges } from "../lib/weightTrend";
 import { burnScale, burnShapes, lastBurn, measuredDays, type BurnSample } from "../lib/burnChart";
 import { barWidth, goalKind, intakeScale, LINE_WORDS, targetSteps, type ProgressPage } from "../lib/progressCard";
 
 /**
- * One page of the Home Progress card: the weight trend, the burn, or a nutrient's bars, drawn in ChartFrame (its
- * width, axes and sideways scroll for All).
+ * One page of the Home Progress card: the weight trend (WeightTrendPlot), the burn, or a nutrient's bars, drawn in
+ * ChartFrame (its width, axes and sideways scroll for All).
  */
 const props = defineProps<{
   page: ProgressPage;
@@ -27,14 +25,8 @@ const props = defineProps<{
   unit: string;
   /** Pixels from the right end, shared by every page so a swipe keeps the same stretch of time. */
   pan: number;
-  /** Weight page: a weight being typed (kg), drawn as a hollow dot on the selected day. */
-  preview?: number | null;
-  /**
-   * On a card that folds gaps: the trend's nearest values outside the window (kg, at a day index from the window's
-   * first day). The trend then crosses a fresh start's gap as a dashed bridge, and runs on to the plot's edge when the
-   * window starts or ends in one, instead of stopping (README → Gaps fold on Home's charts).
-   */
-  trendEdges?: { before?: { at: number; kg: number }; after?: { at: number; kg: number } } | null;
+  /** Weight page, on a card that folds gaps. */
+  trendEdges?: TrendEdges | null;
 }>();
 const emit = defineEmits<{ "update:pan": [value: number]; span: [value: { from: string; to: string } | null] }>();
 
@@ -48,67 +40,6 @@ const slot = computed(() => (n.value ? W.value / n.value : 0));
 function xAt(index: number) {
   return (index + 0.5) * slot.value;
 }
-
-// Weight, in the shown unit, so the axis steps work in pounds the way they do in kilograms.
-const shownWeighIns = computed(() => props.weighIns.map((row) => ({ date: row.date, value: kgTo(row.kg, weightUnit()) })));
-const trendSamples = computed<TrendSample[]>(() => props.days.map((day) => ({
-  trend: day.trendKg == null ? null : kgTo(day.trendKg, weightUnit()),
-  band: day.trendBandKg == null ? null : kgTo(day.trendBandKg, weightUnit()),
-  measured: day.trendMeasured ?? false,
-})));
-/** The trend's values the bridges join: the window's, with the edges outside it when the window ends in a gap. */
-const trendThrough = computed(() => {
-  const edges = props.trendEdges;
-  if (!edges) return null;
-  const list = trendSamples.value.flatMap((sample, index) => (sample.trend == null ? [] : [{ index, value: sample.trend }]));
-  const at = (edge: { at: number; kg: number }) => ({ index: edge.at, value: kgTo(edge.kg, weightUnit()) });
-  if (edges.before && trendSamples.value[0]?.trend == null) list.unshift(at(edges.before));
-  if (edges.after && trendSamples.value[trendSamples.value.length - 1]?.trend == null) list.push(at(edges.after));
-  return list;
-});
-const weightScale = computed(() => {
-  const values = [
-    ...shownWeighIns.value.map((row) => row.value),
-    ...trendExtent(trendSamples.value),
-    ...(trendThrough.value ? edgeValues(trendThrough.value, n.value) : []),
-  ];
-  return values.length ? axisBounds(values) : null;
-});
-function wy(value: number) {
-  const scale = weightScale.value;
-  return scale ? valueY(value, scale.lo, scale.hi, H) : H;
-}
-const shapes = computed(() => trendShapes(trendSamples.value, xAt, wy));
-/** Each stretch with no trend between two values (a fresh start's gap), as one dashed step. */
-const trendBridge = computed(() => {
-  const list = trendThrough.value;
-  if (!list) return "";
-  const runs: { x: number; y: number }[][] = [];
-  list.forEach((point, i) => {
-    if (!i || point.index - list[i - 1].index > 1) runs.push([]);
-    runs[runs.length - 1].push({ x: xAt(point.index), y: wy(point.value) });
-  });
-  return bridgesPath(runs);
-});
-const weightDots = computed(() => {
-  const index = new Map(props.days.map((day, i) => [day.date, i]));
-  return shownWeighIns.value.flatMap((row) => {
-    const i = index.get(row.date);
-    return i == null ? [] : [{ key: row.date, x: xAt(i), y: wy(row.value) }];
-  });
-});
-const dotRadius = computed(() => (slot.value < 2.5 ? 1.6 : slot.value < 8 ? 2.2 : 2.8));
-const lastTrend = computed(() => {
-  for (let i = trendSamples.value.length - 1; i >= 0; i -= 1) {
-    const value = trendSamples.value[i].trend;
-    if (value != null) return { x: xAt(i), y: wy(value), text: formatDecimal(value) };
-  }
-  return null;
-});
-const weightTicks = computed(() => {
-  const scale = weightScale.value;
-  return scale ? evenAxisLabels(scale.lo, scale.hi, scale.flat) : [];
-});
 
 // Burn: the daily burn over the BMR, the gap between them shaded, the spread a faint band around the burn.
 const burnSamples = computed<BurnSample[]>(() => props.days.map((day) => ({
@@ -201,39 +132,26 @@ const stepLabel = computed(() => {
 
 // Axes
 const yLabels = computed(() => {
-  if (props.page === "weight") return weightTicks.value.map((mark) => ({ key: `w${mark}`, top: wy(mark), text: formatDecimal(mark) }));
   if (props.page === "burn") return (bScale.value?.ticks ?? []).map((mark) => ({ key: `b${mark}`, top: by(mark), text: int(mark) }));
   return scale.value.ticks.map((mark) => ({ key: `i${mark}`, top: iy(mark), text: int(mark) }));
 });
-const marker = computed(() => {
-  const index = props.days.findIndex((day) => day.date === props.selected);
-  return index < 0 ? null : xAt(index);
-});
-
-const previewDot = computed(() => {
-  if (props.page !== "weight" || props.preview == null || marker.value == null || !weightScale.value) return null;
-  // Kept inside the plot, so a value far off the scale does not rescale the chart while you type.
-  const y = Math.min(H - 5, Math.max(5, wy(kgTo(props.preview, weightUnit()))));
-  return { x: marker.value, y };
-});
-
 const empty = computed(() => {
-  if (props.page === "weight") return weightScale.value ? "" : "No weigh-ins in this range.";
   if (props.page === "burn") return bScale.value ? "" : "No burn estimate in this range.";
   return bars.value.length || steps.value.length ? "" : "Nothing logged in this range.";
 });
-
 </script>
 
 <template>
+  <WeightTrendPlot
+    v-if="page === 'weight'" :title="title" :range="range" :days="days" :weigh-ins="weighIns" :weight-unit="weightUnit()"
+    :selected="selected" :pan="pan" :trend-edges="trendEdges" @update:pan="emit('update:pan', $event)" @span="emit('span', $event)"
+  />
   <ChartFrame
+    v-else
     :dates="dates" :range="range" :title="title" :y-labels="yLabels" :empty="empty" :selected="selected" :pan="pan"
     @update:pan="emit('update:pan', $event)" @span="emit('span', $event)" @width="W = $event"
   >
-      <defs v-if="page === 'weight'">
-        <clipPath :id="`wplot-${uid}`"><rect x="0" y="0" :width="W" :height="H" /></clipPath>
-      </defs>
-      <defs v-else-if="page === 'burn'">
+      <defs v-if="page === 'burn'">
         <!-- The spread is clipped to the gridlines, so a formula burn's ±350 doesn't spill past the axis. -->
         <clipPath :id="`bplot-${uid}`"><rect x="0" :y="burnTop - 2" :width="W" :height="burnBottom - burnTop + 4" /></clipPath>
         <linearGradient :id="`bfade-${uid}`" x1="0" y1="0" x2="0" y2="1">
@@ -255,21 +173,7 @@ const empty = computed(() => {
           <rect width="3" height="6" fill="var(--over-mark)" />
         </pattern>
       </defs>
-      <template v-if="page === 'weight'">
-        <!-- Possible range (±2σ) in a faint neutral, then the likely range (±1σ) in the chart colour. -->
-        <path v-if="shapes.outer" :d="shapes.outer" :clip-path="`url(#wplot-${uid})`" fill="var(--text-primary)" fill-opacity="0.06" data-band-outer />
-        <path v-if="shapes.inner" :d="shapes.inner" :clip-path="`url(#wplot-${uid})`" fill="var(--chart-line)" fill-opacity="0.18" data-band />
-        <circle v-for="dot in weightDots" :key="dot.key" :cx="dot.x" :cy="dot.y" :r="dotRadius" fill="var(--chart-line)" fill-opacity="0.4" />
-        <path v-if="trendBridge" :d="trendBridge" :clip-path="`url(#wplot-${uid})`" fill="none" stroke="var(--chart-line)" stroke-opacity="0.75" stroke-width="2" stroke-linecap="round" stroke-dasharray="1 5" data-trend-bridge />
-        <path v-if="shapes.dashed" :d="shapes.dashed" fill="none" stroke="var(--chart-line)" stroke-opacity="0.75" stroke-width="2" stroke-linecap="round" stroke-dasharray="1 5" data-trend-dashed />
-        <path v-if="shapes.solid" :d="shapes.solid" fill="none" stroke="var(--chart-line)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" data-trend-solid />
-        <template v-if="lastTrend">
-          <circle :cx="lastTrend.x" :cy="lastTrend.y" r="4" fill="var(--color-surface)" stroke="var(--chart-line)" stroke-width="2.2" />
-          <rect :x="lastTrend.x - 48" :y="Math.max(0, lastTrend.y - 27)" width="42" height="18" rx="9" fill="var(--color-surface-2)" />
-          <text :x="lastTrend.x - 27" :y="Math.max(0, lastTrend.y - 27) + 12.5" text-anchor="middle" class="pill" data-trend-label>{{ lastTrend.text }}</text>
-        </template>
-      </template>
-      <template v-else-if="page === 'burn'">
+      <template v-if="page === 'burn'">
         <g v-if="burn" :clip-path="`url(#bplot-${uid})`">
           <path :d="burn.shapes.activity" :fill="`url(#bfade-${uid})`" data-burn-activity />
           <path :d="burn.shapes.spread" fill="var(--chart-line)" fill-opacity="0.08" data-burn-spread />
@@ -300,10 +204,6 @@ const empty = computed(() => {
           <rect :x="stepLabel.x - stepLabel.width" :y="stepLabel.y - 10" :width="stepLabel.width" height="13" rx="4" fill="var(--color-surface)" fill-opacity="0.85" />
           <text :x="stepLabel.x - 4" :y="stepLabel.y" text-anchor="end" class="tag" data-target-label>{{ stepLabel.text }}</text>
         </template>
-      </template>
-      <template v-if="previewDot">
-        <line :x1="previewDot.x" :x2="previewDot.x" :y1="previewDot.y + 6" :y2="H" stroke="var(--text-primary)" stroke-opacity="0.25" stroke-dasharray="2 3" />
-        <circle :cx="previewDot.x" :cy="previewDot.y" r="5" fill="var(--color-surface)" stroke="var(--text-primary)" stroke-width="2" data-preview />
       </template>
   </ChartFrame>
 </template>
