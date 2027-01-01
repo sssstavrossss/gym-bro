@@ -1,3 +1,4 @@
+import type { ProgressDay, WeightChartPoint } from "../api";
 import { formatDecimal, roundHalfAwayFromZero } from "./format";
 import { kgTo, type WeightUnit } from "./units";
 
@@ -6,6 +7,23 @@ export interface TrendSample {
   trend: number | null;
   band: number | null;
   measured: boolean;
+}
+
+/** What the weight graph (WeightTrendPlot) reads of a day, kg. */
+export type TrendDay = Pick<ProgressDay, "date" | "trendKg" | "trendBandKg" | "trendMeasured">;
+
+/** The trend's nearest values outside the window, kg, at a day index from the window's first day. */
+export interface TrendEdges {
+  before?: { at: number; kg: number };
+  after?: { at: number; kg: number };
+}
+
+/** The server's series (`/weight/chart`, and the one a weigh-in card gets) as the weight graph takes it. */
+export function plotOf(series: readonly WeightChartPoint[]): { days: TrendDay[]; weighIns: { date: string; kg: number }[] } {
+  return {
+    days: series.map((point) => ({ date: point.date, trendKg: point.trendKg, trendBandKg: point.bandKg, trendMeasured: point.measured })),
+    weighIns: series.flatMap((point) => (point.realWeighIn && point.weighInKg != null ? [{ date: point.date, kg: point.weighInKg }] : [])),
+  };
 }
 
 /** SVG paths for the weight chart. */

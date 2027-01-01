@@ -8,9 +8,8 @@ import Icon from "./Icon.vue";
 import InlineDial from "./InlineDial.vue";
 import InfoTip from "./InfoTip.vue";
 import NumberKeys from "./NumberKeys.vue";
-import ProgressChart from "./ProgressChart.vue";
 import WeighReading from "./WeighReading.vue";
-import type { ProgressDay } from "../api";
+import WeightTrendPlot from "./WeightTrendPlot.vue";
 import { dayMonth, diffDays, shortDate, todayIso } from "../lib/dates";
 import { kgTo, toKg, typoGuardDetail, weightRange } from "../lib/units";
 import { nudgeTenth, parseDecimal } from "../lib/numbers";
@@ -19,6 +18,7 @@ import { keyNumber, leftNumber } from "../lib/numberKeys";
 import { pickers } from "../lib/pickers";
 import { useNumberTray } from "../lib/useNumberTray";
 import { earliestNewWeighInDate, gapLabel, isFreshStart, isLowAccuracy, newWeighInDates, trendChange } from "../lib/weightDisplay";
+import { plotOf } from "../lib/weightTrend";
 import { profile, removeWeighIn, saveWeighIn } from "../state/profile";
 import { weightUnit, wt, wtSigned, wtUnit } from "../state/units";
 import { closeSheet, toast, toastError, ui } from "../ui";
@@ -214,12 +214,7 @@ const fresh = computed(() => isFreshStart(profile.weight));
 const week = computed(() => trendChange(profile.chart?.series, 7, fresh.value));
 
 /** The same chart as Home's Progress → Weight, fed from the sheet's 30-day series. */
-const chartDays = computed<ProgressDay[]>(() => (profile.chart?.series ?? []).map((point) => ({
-  date: point.date, trendKg: point.trendKg, trendBandKg: point.bandKg, trendMeasured: point.measured, logged: false, kcal: null, protein: null, targetKcal: null, targetProtein: null,
-})));
-const chartWeighIns = computed(() => (profile.chart?.series ?? []).flatMap((point) => (
-  point.realWeighIn && point.weighInKg != null ? [{ date: point.date, kg: point.weighInKg }] : []
-)));
+const plot = computed(() => plotOf(profile.chart?.series ?? []));
 /** How far the typed weight sits from the trend, in the shown unit. */
 const trendNote = computed(() => (parsed.value == null ? "" : fromTrend(parsed.value)));
 const saveLabel = computed(() => (parsed.value == null ? "Save" : `Save ${wtUnit(parsed.value)}`));
@@ -447,7 +442,7 @@ const diffText = computed(() => (
         </span>
         <InfoTip label="What is the trend?">The trend smooths out day-to-day swings (water, salt, food), so one high or low weigh-in barely moves it.<template v-if="low"> It is low accuracy until you weigh in 2+ times a week.</template></InfoTip>
       </div>
-      <ProgressChart page="weight" title="Weight" range="30d" :days="chartDays" :intake="[]" :weigh-ins="chartWeighIns" :selected="ui.weightDate" unit="" :pan="0" :preview="parsed" />
+      <WeightTrendPlot title="Weight" range="30d" :days="plot.days" :weigh-ins="plot.weighIns" :weight-unit="weightUnit()" :selected="ui.weightDate" :pan="0" :preview="parsed" />
     </section>
     <div v-if="fresh && profile.weight?.freshStart" class="card outline fresh">
       <span class="t-bodys">Fresh start</span>
