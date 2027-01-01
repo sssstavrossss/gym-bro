@@ -185,6 +185,8 @@ test("An AI prepares and logs a meal once that's switched on, and only next to f
   await row.getByRole("button", { name: "Claude Code" }).click();
   const meals = row.getByRole("switch", { name: "Prepare meals" });
   await expect(meals).toHaveAttribute("aria-checked", "false");
+  const head = async () => (await row.getByRole("button", { name: "Claude Code" }).boundingBox())!.height;
+  const high = await head();
   const tap = async (name: string) => {
     const saved = page.waitForResponse((response) => response.request().method() === "PUT" && response.url().includes("/api/ai/connections/"));
     await row.getByRole("switch", { name }).click();
@@ -205,6 +207,7 @@ test("An AI prepares and logs a meal once that's switched on, and only next to f
 
   await tap("Prepare plans");
   await expect(line).toHaveText("Sees food, weight, training · prepares plans and meals");
+  expect(await head()).toBe(high);
   const tall = (await meals.boundingBox())!.height;
   await expect(meals).toContainText("You log each one yourself");
   await tap("See food and weight");
