@@ -108,6 +108,25 @@ test("a correction takes the place of the logged meal, and nothing counts twice"
   await expect.poll(async () => (await told(page)).at(-1)).toBe("The person tapped Undo on the card. The meal isn't logged. What they logged before it is back in the log.");
 });
 
+test("two cards for the same meal say so, before and after both are logged", async ({ page }) => {
+  const { card, oats, prepare, answers, inLog } = await setup(page);
+  const first = await chat(page, { card, results: [await prepare([oats, EGGS])], answers, together: true });
+  const second = await below(page, { card, results: [await prepare([oats, EGGS])] });
+  await expect(says(second, "In your log")).toHaveCount(0);
+  await button(first, "Log 2 foods").click();
+  await expect(says(second, /^Your log already has 2 of its foods around \d\d:\d\d\. Log this only if you had it twice\.$/)).toBeVisible();
+  await flawless(page);
+
+  await button(second, "Log 2 foods").click();
+  await expect(tag(second)).toHaveText("Logged");
+  const both = /^In your log\. Undo takes it out again\. Your log has 2 of its foods around \d\d:\d\d too, so undo this if you had it once\.$/;
+  await expect(says(second, both)).toBeVisible();
+  await expect(says(first, both)).toBeVisible();
+  await button(second, "Undo").click();
+  await expect(says(first, /^In your log\. Undo takes it out again\.$/)).toBeVisible();
+  expect(await inLog()).toEqual(["Boiled eggs 2", "Fictional oats 60"]);
+});
+
 test("a meal the person changed in Gym Bro is left to them", async ({ page }) => {
   const { card, food, oats, prepare, answers, send, entries, inLog } = await setup(page);
   const first = await prepare([oats, EGGS]);
@@ -156,7 +175,7 @@ test("no tap moves the card, whatever comes of it", async ({ page }) => {
   const meal = idOf(result);
   const real = async (tool: string) => (await answers(tool, { meal }))!;
   const [isDraft, isLogged] = [await real("check_meal"), await real("log_meal")];
-  const like = (state: string, words: string): ToolResult => ({ content: [], structuredContent: { ...(isDraft.structuredContent as object), state, says: words, canUndo: false } });
+  const like = (state: string, words: string, canUndo = false): ToolResult => ({ content: [], structuredContent: { ...(isDraft.structuredContent as object), state, says: words, canUndo } });
   await page.clock.install();
   /** The card once `tap` was answered, or with no answer yet. */
   const after = async (tap: string | null, answer: ToolResult | null, check: ToolResult = isDraft) => {
@@ -184,6 +203,9 @@ test("no tap moves the card, whatever comes of it", async ({ page }) => {
   await page.clock.fastForward("00:30");
   await same("no answer", silent, "Gym Bro didn't answer, so it may not be logged.");
   await same("not taken out", await after("Undo", FAILED, isLogged), "That didn't work, and it's still in your log.");
+  const long = "Scrambled eggs on rye with smoked salmon";
+  await same("twice", await after(null, null, like("draft", `You took it out in Gym Bro. You can log it again here. Your log already has ${long} at 12:00. Log this only if you had it twice.`)), "Log this only if you had it twice.");
+  await same("logged twice", await after(null, null, like("logged", `In your log. Undo puts back the one before it. Your log has ${long} at 12:00 too, so undo this if you had it once.`, true)), "so undo this if you had it once.");
   await same("replaced", await after(null, null, like("replaced", "You corrected this one further down.")), "You corrected this one further down.");
   await same("older", await after(null, null, like("older", "There's a newer one further down.")), "There's a newer one further down.");
   await same("blocked", await after(null, null, like("blocked", "You changed what you logged in Gym Bro since, so change the rest of it there.")), "You changed what you logged in Gym Bro since");
