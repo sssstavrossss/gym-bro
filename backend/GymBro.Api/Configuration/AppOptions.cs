@@ -132,6 +132,8 @@ public sealed class AiSignInOptions
 
     public string? TrainPage => PageAt("/train");
 
+    public string? LogPage => PageAt("/log");
+
     /// <summary>Whether this account may connect an AI by signing in. Nobody may while it is off.</summary>
     public bool Allows(string userId, string? email)
     {

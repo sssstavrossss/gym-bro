@@ -47,7 +47,7 @@ public static class DataReset
     }
 
     /// <summary>
-    /// The food log (deleted entries too), closed and fasting days, and the logged-meal list Describe offers again.
+    /// The food log (deleted entries too), closed and fasting days, the meals a connected AI put together, and the logged-meal list Describe offers again.
     /// With <paramref name="foods"/>, also the caller's own foods (their servings and basis checks go with them),
     /// recipes and saved groups; a serving of their own on a catalogue food stays. Meal
     /// descriptions stay as usage rows (they count toward the daily limit) but are no longer offered as recent.
@@ -58,6 +58,7 @@ public static class DataReset
         var entries = await db.LogEntries.CountAsync(row => row.UserId == userId && row.DeletedAt == null, cancellationToken);
         await db.LogEntries.Where(row => row.UserId == userId).ExecuteDeleteAsync(cancellationToken);
         await db.DayStatuses.Where(row => row.UserId == userId).ExecuteDeleteAsync(cancellationToken);
+        await db.AiMeals.Where(row => row.UserId == userId).ExecuteDeleteAsync(cancellationToken);
         await db.MealDescriptions.Where(row => row.UserId == userId && row.Kind == MealKinds.Meal && row.LoggedAt != null)
             .ExecuteUpdateAsync(set => set.SetProperty(row => row.LoggedAt, (DateTimeOffset?)null), cancellationToken);
 

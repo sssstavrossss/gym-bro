@@ -77,9 +77,18 @@ public sealed partial class ConnectedAiTests
     [InlineData("find_foods", """{"searches":[]}""", "Give from 1 to 12 searches at once, one for each food.")]
     [InlineData("find_foods", """{"searches":"rice"}""", "`searches` has to be a list of words. What to look for")]
     [InlineData("find_foods", """{"searches":["rice","x"]}""", "“x”: ")]
+    [InlineData("prepare_meal", """{"foods":[]}""", "Give from 1 to 20 `foods`, all that's in the meal.")]
+    [InlineData("prepare_meal", """{"foods":[{"name":"Soup"}]}""", "Soup has no `id`, so give your own estimate of all of `kcal`")]
+    [InlineData("prepare_meal", """{"foods":[{"amount":2}]}""", "A food needs its `id`. Look it up with find_foods.")]
+    [InlineData("prepare_meal", """{"foods":[{"id":"rice"}]}""", "`rice` isn't a food's `id`.")]
+    [InlineData("prepare_meal", """{"foods":[{"id":"food:00000000-0000-0000-0000-000000000001","kcal":100}]}""", "Give a food's own numbers only without an `id`.")]
+    [InlineData("prepare_meal", """{"foods":[{"name":"Soup","amount":"lots"}]}""", "`foods[0].amount` has to be a number.")]
+    [InlineData("prepare_meal", """{"foods":[{"name":"Soup"}],"time":"noon"}""", "Use a time like 08:15.")]
+    [InlineData("prepare_meal", """{"foods":[{"name":"Soup"}],"date":"2026-12-01","time":"12:00"}""", "That date is before you set up Gym Bro.")]
+    [InlineData("prepare_meal", """{"foods":[{"name":"Soup"}],"insteadOf":"lunch"}""", "The meal in `insteadOf` isn't one from prepare_meal")]
     public async Task What_it_cant_take_says_which_part_and_why(string tool, string asks, string why)
     {
-        using var person = await SignIn("ai-meal-why");
+        using var person = await SetUp(TestData.NewUser("ai-meal-why"));
         await using var ai = await Logging(person);
         Assert.StartsWith(why, await Refused(ai, tool, [.. JsonDocument.Parse(asks).RootElement.EnumerateObject().Select(ask => (ask.Name, (object?)ask.Value))]));
     }

@@ -252,18 +252,23 @@ public sealed partial class ConnectedAiTests
     {
         using var person = await SignIn("ai-save-card");
         var (connection, key) = await Connect(person);
-        await Allow(person, connection, "training", "plans");
+        await Allow(person, connection, "food", "training", "plans", "meals");
         await Db(async db =>
         {
             (await db.AiConnections.SingleAsync(row => row.Id == connection)).ClientId = app;
             await db.SaveChangesAsync();
         });
         await using var ai = await Open(key);
-        var seenBy = (await ai.ListToolsAsync()).Where(tool => SavingTools.Contains(tool.Name))
+        var seenBy = (await ai.ListToolsAsync()).Where(tool => SavingTools.Contains(tool.Name) || LoggingTools.Contains(tool.Name))
             .ToDictionary(tool => tool.Name, tool => tool.ProtocolTool.Meta!["ui"]!["visibility"]!.ToJsonString());
         const string card = """["app"]""";
         var saving = cards ? card : """["model","app"]""";
-        Assert.Equal(new() { ["check_plan"] = card, ["check_swap"] = card, ["save_plan"] = saving, ["save_swap"] = saving, ["undo_plan"] = saving, ["undo_swap"] = saving }, seenBy);
+        Assert.Equal(
+            [
+                ("check_meal", card), ("check_plan", card), ("check_swap", card), ("log_meal", saving), ("save_plan", saving), ("save_swap", saving),
+                ("undo_meal", saving), ("undo_plan", saving), ("undo_swap", saving),
+            ],
+            seenBy.Select(tool => (tool.Key, tool.Value)).Order());
 
         var next = Date(await Ask(ai, "draft_plan", EverythingAsked), "toUseIt");
         Assert.StartsWith(cards ? "Nothing is saved yet. The person saves it with Save plan on the card." : "Nothing is saved yet, so say so. Ask whether to save it", next);

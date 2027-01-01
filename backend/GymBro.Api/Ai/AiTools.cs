@@ -25,6 +25,8 @@ public sealed class AiTools(AppDbContext db, AiCaller caller, TimeProvider clock
 
     private const string ChangeText = "The change's `change`, from prepare_swap.";
 
+    private const string MealText = "The meal's `id`, from prepare_meal.";
+
     [McpServerTool(Name = "get_week", Title = "Your week", ReadOnly = true, Idempotent = true, OpenWorld = false)]
     [Sees(AiRights.Food, AiRights.Training)]
     [Description("One week, Monday to Sunday, in short: average food against the targets, the weight trend, and workouts done against the plans. This is for looking a week up; to show it to the person, use show_week. `records` counts every kind of best (heaviest, estimated max, most reps), so one set can be several. The goal is the one set now, for a past week too.")]
@@ -70,6 +72,43 @@ public sealed class AiTools(AppDbContext db, AiCaller caller, TimeProvider clock
         [Description("What to look for, one search for each food.")] string[] searches,
         CancellationToken cancellationToken = default) =>
         await AiFoodSearch.FindAsync(db, await PersonAsync(cancellationToken), searches, cancellationToken);
+
+    [McpServerTool(Name = "prepare_meal", Title = "Prepare a meal", ReadOnly = true, Idempotent = true, OpenWorld = false)]
+    [Sees(AiRights.Food, AndDoes = AiRights.Meals)]
+    [Description("Puts a meal together from what the person says or shows they ate, ready to log. It logs nothing. Look its foods up with find_foods first. Gym Bro works out the calories and macros, and shows them on a card with the day they add to. `guessed` marks an amount they didn't say. A food with `from` has the numbers you gave, and the rest are Gym Bro's. Round the numbers when you talk. `worthKnowing` has what to check with them: say it. Use it only when they want something logged, and for food they had or are having. Asked only how many calories something has, answer from find_foods.")]
+    public async Task<CallToolResult> PrepareMeal(
+        [Description("All that's in the meal, each food on its own.")] AiMealFoodAsk[] foods,
+        [Description("What to call the meal, like Lunch.")] string? name = null,
+        [Description("The day they had it, YYYY-MM-DD. Today when left out.")] string? date = null,
+        [Description("About when they had it, on their clock, like 13:10. Now when left out. Another day needs it.")] string? time = null,
+        [Description("When this corrects a meal from prepare_meal or adds to it: that meal's `id`, logged or not. This one takes its place, so give every food again. `name`, `date` and `time` stay as they were when left out.")] string? insteadOf = null,
+        CancellationToken cancellationToken = default) =>
+        AiCards.Show(await AiMeals.PrepareAsync(
+            db, await PersonAsync(cancellationToken), caller, new AiMealAsk(foods, name, date, time, insteadOf), clock, signIn.Value.LogPage, cancellationToken));
+
+    [McpServerTool(Name = "log_meal", Title = "Log a meal", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false)]
+    [McpMeta("ui", JsonValue = """{"visibility":["model","app"]}""")]
+    [Sees(AiRights.Food, AndDoes = AiRights.Meals)]
+    [Description("Logs a meal from prepare_meal in the person's log in Gym Bro, each food on its own. Call it only after they heard what's in it and said yes to logging it. One that corrects a logged meal takes its place. `state` says how it stands after this: `logged`, or why it isn't, in `says`. undo_meal takes it back.")]
+    public async Task<CallToolResult> LogMeal(
+        [Description(MealText)] string meal,
+        [Description("For the card, where the person changes amounts: each food's amount, in the meal's order, and 0 to leave it out. Leave it out to log the meal as it is.")] decimal[]? amounts = null,
+        CancellationToken cancellationToken = default) =>
+        AiCards.Show(await AiMeals.LogAsync(db, await PersonAsync(cancellationToken), caller, meal, amounts, clock, signIn.Value.LogPage, cancellationToken));
+
+    [McpServerTool(Name = "undo_meal", Title = "Undo a logged meal", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false)]
+    [McpMeta("ui", JsonValue = """{"visibility":["model","app"]}""")]
+    [Sees(AiRights.Food, AndDoes = AiRights.Meals)]
+    [Description("Takes a meal that log_meal logged out of the log again, when the person asks for that. If it took the place of another, that one is back. It works until they change the meal in Gym Bro. After it the meal can be logged again.")]
+    public async Task<CallToolResult> UndoMeal([Description(MealText)] string meal, CancellationToken cancellationToken = default) =>
+        AiCards.Show(await AiMeals.UndoAsync(db, await PersonAsync(cancellationToken), caller, meal, clock, signIn.Value.LogPage, cancellationToken));
+
+    [McpServerTool(Name = "check_meal", Title = "Check a meal", ReadOnly = true, Idempotent = true, OpenWorld = false)]
+    [McpMeta("ui", JsonValue = """{"visibility":["app"]}""")]
+    [Sees(AiRights.Food, AndDoes = AiRights.Meals)]
+    [Description("How a meal stands now, for its card: whether it can still be logged, or was.")]
+    public async Task<CallToolResult> CheckMeal([Description(MealText)] string meal, CancellationToken cancellationToken = default) =>
+        AiCards.Show(await AiMeals.LookAsync(db, await PersonAsync(cancellationToken), caller, meal, signIn.Value.LogPage, cancellationToken));
 
     [McpServerTool(Name = "get_weight", Title = "Weight, trend and burn", ReadOnly = true, Idempotent = true, OpenWorld = false)]
     [Sees(AiRights.Food)]
