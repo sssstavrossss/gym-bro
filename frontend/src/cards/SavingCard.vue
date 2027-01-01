@@ -75,7 +75,7 @@ async function ask(what: Doing | "check") {
 function tap({ is, off }: Act) {
   if (off) return;
   if (is === "open") open(view.value!.openAt!);
-  else if (is === "ask") void say(view.value!.again).then((sent) => { word.value = props.words.asked[sent ? "sent" : "refused"]; });
+  else if (is === "ask") void say(view.value!.again!).then((sent) => { word.value = props.words.asked[sent ? "sent" : "refused"]; });
   else void ask(is);
 }
 </script>

@@ -26,14 +26,16 @@ export interface Savable {
   key: Record<string, string>;
   /** What saving it is told besides. */
   saveWith?: object;
+  /** What the button that saves it says, when that isn't the same for every one. */
+  save?: string;
   /** There's nothing in it to save. */
   empty?: boolean;
   worth: string[];
   onceSaved: string[];
   /** Said while Gym Bro has nothing to say about it. */
   hint?: string;
-  /** Asks the AI for the same thing again, in the person's words. */
-  again: string;
+  /** Asks the AI for the same thing again, in the person's words. Missing when asking won't help. */
+  again?: string;
   openAt?: string;
 }
 
@@ -87,14 +89,15 @@ export function standing(words: SavingWords, view: Savable, { now, doing, word }
   const says = can.canCall ? (now?.says ?? view.onceSaved) : [...view.onceSaved, words.byHand];
   const notes = word ? [word] : says.length || !view.hint ? says : [view.hint];
   const open: Act[] = view.openAt && can.canOpen ? [{ is: "open", words: ["Open", " in Gym Bro"] }] : [];
+  const label = view.save ?? words.save;
   const save = (text: string, off = false): Act => ({ is: "save", words: [text], main: true, off });
-  const behind = () => [save(words.save, true)];
+  const behind = () => [save(label, true)];
   const acts: Record<SavingNow["state"], () => Act[]> = {
-    draft: () => (can.canCall ? [save(doing ? words.saving : word && !view.empty ? "Try again" : words.save, !!doing || view.empty)] : open),
+    draft: () => (can.canCall ? [save(doing ? words.saving : word && !view.empty ? "Try again" : label, !!doing || view.empty)] : open),
     saved: () => [...(now?.canUndo ? [{ is: "undo", words: [doing ? "Undoing…" : "Undo"], off: !!doing } satisfies Act] : []), ...open],
     replaced: behind,
     older: behind,
-    changed: () => [{ is: "ask", words: words.ask }],
+    changed: () => (view.again ? [{ is: "ask", words: words.ask }] : open),
   };
   return { tag: words.tags[state] ?? words.tags.older, notes, acts: acts[state](), past: isPast(state) };
 }
