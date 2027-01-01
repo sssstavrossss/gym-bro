@@ -1,4 +1,4 @@
-import { reactive, watch } from "vue";
+import { nextTick, reactive, watch } from "vue";
 import {
   ApiError,
   AuthRedirect,
@@ -209,6 +209,8 @@ export const profile = reactive({
 });
 
 let hydrating = false;
+/** How many saves have answered. Each is newer than a load asked for before it. */
+let answeredSaves = 0;
 
 function readDraft(): Draft | null {
   if (!boot.accountId) return null;
@@ -366,6 +368,7 @@ function fatAllowed(setting: MacroSetting, percent: number): boolean {
 }
 
 function applyState(state: ProfileStateResponse): void {
+  answeredSaves++;
   profile.saved = state.profile;
   profile.weight = state.weight;
   profile.targets = state.targets;
@@ -403,44 +406,52 @@ function fail(error: unknown): void {
   profile.error = "Something went wrong.";
 }
 
-export async function loadProfile(): Promise<void> {
+/** Shows a loaded profile, with what's typed on the form and not saved yet still on it. */
+async function showLoaded(state: ProfileStateResponse): Promise<void> {
   hydrating = true;
+  profile.saved = state.profile;
+  profile.weight = state.weight;
+  profile.targets = state.targets;
+  profile.citation = state.citation;
+  profile.openFoodFacts = state.openFoodFacts ?? "";
+  const draft = readDraft();
+  if (draft) {
+    profile.form = { ...emptyForm(), ...draft.form };
+    profile.hasSaved = state.profile !== null;
+    // Units are the account's. A draft typed before they changed elsewhere moves to them.
+    if (state.profile) {
+      convertFormUnits(profile.form, weightUnitOf(state.profile.weightUnit), heightUnitOf(state.profile.heightUnit), state.profile);
+    }
+  } else if (state.profile) {
+    profile.form = formFromProfile(state.profile);
+    profile.hasSaved = true;
+  } else {
+    profile.form = emptyForm();
+    profile.hasSaved = false;
+  }
+  profile.error = "";
+  // The form's watchers run before the next tick: what was loaded isn't typed.
+  await nextTick();
+  hydrating = false;
+}
+
+export async function loadProfile(): Promise<void> {
+  const before = answeredSaves;
   try {
     const state = await getProfile();
     profile.offline = false;
-    profile.saved = state.profile;
-    profile.weight = state.weight;
-    profile.targets = state.targets;
-    profile.citation = state.citation;
-    profile.openFoodFacts = state.openFoodFacts ?? "";
-    const draft = readDraft();
-    if (draft) {
-      profile.form = { ...emptyForm(), ...draft.form };
-      profile.hasSaved = state.profile !== null;
-      // Units are the account's. A draft typed before they changed elsewhere moves to them.
-      if (state.profile) {
-        convertFormUnits(profile.form, weightUnitOf(state.profile.weightUnit), heightUnitOf(state.profile.heightUnit), state.profile);
-      }
-    } else if (state.profile) {
-      profile.form = formFromProfile(state.profile);
-      profile.hasSaved = true;
-    } else {
-      profile.form = emptyForm();
-      profile.hasSaved = false;
-    }
-    profile.error = "";
-    if (state.profile) await loadChart();
+    if (answeredSaves === before) await showLoaded(state);
+    if (profile.saved) await loadChart();
   } catch (error) {
     const draft = readDraft();
     if (draft) profile.form = { ...emptyForm(), ...draft.form };
     if (error instanceof ServerUnreachable) {
       profile.offline = true;
-      profile.hasSaved = draft?.hasSaved ?? false;
+      // A profile that loaded earlier is still there.
+      profile.hasSaved ||= draft?.hasSaved ?? false;
     } else {
       fail(error);
     }
-  } finally {
-    hydrating = false;
   }
 }
 
@@ -643,9 +654,7 @@ export async function saveSetup(): Promise<boolean> {
   }
   profile.saving = true;
   try {
-    // The server checks the date against today in the zone sent, so take today from that same zone.
-    const zone = profile.form.timeZone || deviceTimeZone();
-    const written = await putWeighIn(todayInZone(zone), kg, zone);
+    const written = await putWeighIn(weighInToday(), kg, weighInZone());
     if (written.confirm) {
       profile.error = "Enter your starting weight. A later weigh-in can be confirmed in the weight sheet.";
       return false;
@@ -668,13 +677,18 @@ export async function saveSetup(): Promise<boolean> {
   }
 }
 
+const weighInZone = (): string => profile.form.timeZone || deviceTimeZone();
+
+/** Today for a weigh-in. The server checks its date against today in the zone sent, so it comes from that same zone. */
+export const weighInToday = (): string => todayInZone(weighInZone());
+
 export async function saveWeighIn(date: string, kg: number, confirm = false): Promise<WeighInWriteResult | null> {
   if (Math.abs(Math.round(kg * 100) - kg * 100) > 1e-6 || kg < 30 || kg > 300) {
     profile.error = weightRangeError("Weight", profile.form.weightUnit);
     return null;
   }
   try {
-    const result = await putWeighIn(date, kg, profile.form.timeZone || deviceTimeZone(), confirm);
+    const result = await putWeighIn(date, kg, weighInZone(), confirm);
     if (result.confirm) {
       profile.error = "";
       return result;

@@ -15,7 +15,7 @@ import PromptStack from "../components/PromptStack.vue";
 import Timeline from "../components/Timeline.vue";
 import WeekStrip from "../components/WeekStrip.vue";
 import WeightChart from "../components/WeightChart.vue";
-import { addDays, dayMonth, dayNum, diffDays, shortDate, spanLabel, todayInZone, weekday, weekdayShort, weekStart } from "../lib/dates";
+import { addDays, dayMonth, dayNum, diffDays, shortDate, spanLabel, weekday, weekdayShort, weekStart } from "../lib/dates";
 import { int } from "../lib/format";
 import { HOME_SECTIONS } from "../lib/homeSections";
 import { screenLayoutFromFlags } from "../lib/layout";
@@ -29,7 +29,8 @@ import { lastPlanDate } from "../lib/dayLog";
 import { loadDay, onLogChange, totalsOf, viewed } from "../state/log";
 import { sectionShown } from "../state/homeSections";
 import { describe, loadDescribe } from "../state/describe";
-import { deviceTimeZone, profile } from "../state/profile";
+import { dayNow as today } from "../state/newDay";
+import { profile } from "../state/profile";
 import { weightUnit, wt, wtUnit } from "../state/units";
 import { loadWeekDays, weekCache } from "../state/week";
 import { useRoute } from "vue-router";
@@ -66,7 +67,6 @@ const showGoal = computed(() => {
   return !goalDismissed(boot.accountId, latest, String(goal));
 });
 const tip = "The trend smooths out day-to-day swings from water, salt and food. Each weigh-in moves it 10% of the way, so one high or low reading barely changes it. Your targets use the trend, not single weigh-ins.";
-const today = computed(() => viewed.today || todayInZone(deviceTimeZone()));
 const selected = ref(today.value);
 // A new day began while Home was open (state/newDay.ts): today moves on to it, and another day being looked at stays.
 watch(today, (value, before) => {
@@ -133,7 +133,7 @@ function refreshWeek() {
 }
 watch([layout, today, () => viewed.loggedDates.join("|")], refreshWeek, { immediate: true });
 onLogChange(refreshWeek);
-const logHref = computed(() => `/log/${selected.value}`);
+const logHref = computed(() => (selected.value === today.value ? "/log" : `/log/${selected.value}`));
 const weekRows = computed(() => {
   weekCache.stamp;
   return weekDates.value.map((date) => {

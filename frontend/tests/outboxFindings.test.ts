@@ -342,7 +342,6 @@ afterEach(async () => {
   log.entries = [];
   log.date = "";
   viewed.date = "";
-  viewed.today = "";
   viewed.entries = [];
   ui.editEntryId = null;
   ui.selected = [];

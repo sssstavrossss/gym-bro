@@ -299,6 +299,7 @@ function setExpanded(next: boolean) {
 }
 // The calendar's colours come from the server's totals, so they follow the log.
 onLogChange(() => { if (expanded.value) void loadShades(); });
+watch(() => props.today, () => { if (expanded.value) void loadShades(); });
 async function loadShades() {
   try {
     const data = await getProgress("90d");

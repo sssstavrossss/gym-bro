@@ -10,7 +10,7 @@ import InfoTip from "./InfoTip.vue";
 import NumberKeys from "./NumberKeys.vue";
 import WeighReading from "./WeighReading.vue";
 import WeightTrendPlot from "./WeightTrendPlot.vue";
-import { dayMonth, diffDays, shortDate, todayIso } from "../lib/dates";
+import { dayMonth, diffDays, shortDate } from "../lib/dates";
 import { kgTo, toKg, typoGuardDetail, weightRange } from "../lib/units";
 import { nudgeTenth, parseDecimal } from "../lib/numbers";
 import { DIAL_PRESETS, dialSpec, weightDial } from "../lib/dial";
@@ -19,7 +19,8 @@ import { pickers } from "../lib/pickers";
 import { useNumberTray } from "../lib/useNumberTray";
 import { earliestNewWeighInDate, gapLabel, isFreshStart, isLowAccuracy, newWeighInDates, trendChange } from "../lib/weightDisplay";
 import { plotOf } from "../lib/weightTrend";
-import { profile, removeWeighIn, saveWeighIn } from "../state/profile";
+import { dayNow } from "../state/newDay";
+import { profile, removeWeighIn, saveWeighIn, weighInToday } from "../state/profile";
 import { weightUnit, wt, wtSigned, wtUnit } from "../state/units";
 import { closeSheet, toast, toastError, ui } from "../ui";
 import { keyboardEntry } from "../lib/viewport";
@@ -39,7 +40,12 @@ const dayBelow = ref(false);
 const dayRoot = ref<HTMLElement | null>(null);
 let dayObserver: ResizeObserver | undefined;
 
-const today = computed(() => profile.weight?.asOf || todayIso());
+const today = computed(() => {
+  // Taken again each time it opens, and when a new day begins while it's open.
+  open.value;
+  dayNow.value;
+  return weighInToday();
+});
 const selected = computed(() => profile.weighIns.find((row) => row.localDate === ui.weightDate) ?? null);
 const ownKg = computed(() => selected.value?.kg);
 const dayOptions = computed(() => {

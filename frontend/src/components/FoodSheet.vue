@@ -21,7 +21,7 @@ import PageAction from "./PageAction.vue";
 import { FOOD_PAGES, groupsEmptyDetail, groupsEmptyTitle, groupsNote, newFoodDetail, newRecipeDetail, searchesServer, type FoodPage } from "../lib/foodPages";
 import { sessionLines, sessionRows } from "../lib/addSession";
 import { activateMark, activateRow, type Selection } from "../lib/selection";
-import { dayMonth, todayInZone } from "../lib/dates";
+import { dayMonth } from "../lib/dates";
 import { focusField, primeKeyboard } from "../lib/focusField";
 import { int } from "../lib/format";
 import { useFoodAmount } from "../lib/useFoodAmount";
@@ -74,6 +74,7 @@ import { dialSpec, quickDial } from "../lib/dial";
 import { overPicker, pickers } from "../lib/pickers";
 import { keyboardEntry } from "../lib/viewport";
 import { connection } from "../state/connection";
+import { dayNow as foodToday } from "../state/newDay";
 import { deviceTimeZone, foodCountry } from "../state/profile";
 import { afterTitle, entriesOn, targetOn } from "../state/foodDay";
 import { findEntry, onLogChange, removeEntries, removeEntry, saveQuickAdd, totalsOf, updateFoodAmount, updateQuickAdd, viewed, type LogEntry } from "../state/log";
@@ -90,7 +91,6 @@ import { closeFoodLayer, closeSheet, editAdded, openDialRow, endAddedPick, leave
 
 const open = computed(() => ui.sheet === "food");
 const editing = computed(() => findEntry(ui.editEntryId));
-const foodToday = computed(() => viewed.today || todayInZone(deviceTimeZone()));
 /** Any day but today, earlier or planned, needs a picked time, never now. */
 const otherDay = computed(() => ui.foodDate !== foodToday.value);
 const needTime = computed(() => addNeedsTime(ui.foodDate, foodToday.value, time.value, Boolean(editing.value)));

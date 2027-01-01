@@ -39,15 +39,16 @@ async function openedLastNight(page: Page, path: string) {
   }
 
   // Until the night is over the phone's clock is yesterday's, and so is the day the server says it is. That answer is
-  // changed in the page: WebKit asks `page.route` nothing about a tab's second load.
+  // changed in the page, and so is having no signal: WebKit asks `page.route` nothing about a tab's second load.
   await page.addInitScript(([id, day]) => {
     sessionStorage.setItem("gymbro-e2e", "1");
     sessionStorage.setItem("gymbro-e2e-oid", id);
     const real = window.fetch;
     window.fetch = async (input, init) => {
-      const response = await real(input, init);
       const url = input instanceof Request ? input.url : String(input);
-      if (!url.includes("/api/log-days?") || document.documentElement.dataset.morning) return response;
+      if (localStorage.getItem("e2e-no-signal") && url.includes("/api/")) throw new TypeError("Failed to fetch");
+      const response = await real(input, init);
+      if (!url.includes("/api/log-days?") || localStorage.getItem("e2e-morning")) return response;
       return Response.json({ ...(await response.json()), today: day });
     };
   }, [oid, yesterday]);
@@ -58,9 +59,26 @@ async function openedLastNight(page: Page, path: string) {
     async nextMorning() {
       await page.clock.setFixedTime(now);
       await page.evaluate(() => {
-        document.documentElement.dataset.morning = "yes";
+        localStorage.setItem("e2e-morning", "yes");
         document.dispatchEvent(new Event("visibilitychange"));
       });
+    },
+    /** The phone has no signal from here on, with what the app loaded last night kept on it. */
+    async loseSignal() {
+      await page.waitForLoadState("networkidle");
+      await page.evaluate(() => localStorage.setItem("e2e-no-signal", "yes"));
+    },
+    async findSignal() {
+      await page.evaluate(() => {
+        localStorage.removeItem("e2e-no-signal");
+        window.dispatchEvent(new Event("online"));
+      });
+    },
+    async weighedOn() {
+      const answer = await page.request.get("/api/weigh-ins", { headers });
+      expect(answer.ok(), await answer.text()).toBeTruthy();
+      const kg = new Map(((await answer.json()) as { weighIns: { localDate: string; kg: number }[] }).weighIns.map((row) => [row.localDate, row.kg]));
+      return { today: kg.get(today), yesterday: kg.get(yesterday) };
     },
     async loggedOn(day: "today" | "yesterday") {
       const answer = await page.request.get(`/api/log-entries?date=${day === "today" ? today : yesterday}`, { headers });
@@ -70,22 +88,56 @@ async function openedLastNight(page: Page, path: string) {
   };
 }
 
+async function quickAdd(page: Page) {
+  await page.getByRole("button", { name: "Add", exact: true }).click();
+  await page.getByRole("dialog", { name: "Add" }).getByRole("button", { name: "Quick add", exact: true }).click();
+  const food = page.getByRole("dialog", { name: "Add food" });
+  await food.getByLabel("Calories").fill("300");
+  await food.getByRole("button", { name: /^Add/ }).click();
+  await food.getByRole("button", { name: "Done" }).click();
+  await expect(page.getByText("Fictional evening oats")).toHaveCount(0);
+}
+
 for (const [name, path] of [["Home", "/today"], ["Log", "/log"]]) {
   test(`${name} left open overnight is on the new day, and food added goes to it`, async ({ page }) => {
     const { nextMorning, loggedOn } = await openedLastNight(page, path);
     await expect(page.getByText("Fictional evening oats")).toBeVisible();
     await nextMorning();
-
-    await page.getByRole("button", { name: "Add", exact: true }).click();
-    await page.getByRole("dialog", { name: "Add" }).getByRole("button", { name: "Quick add", exact: true }).click();
-    const food = page.getByRole("dialog", { name: "Add food" });
-    await food.getByLabel("Calories").fill("300");
-    await food.getByRole("button", { name: /^Add/ }).click();
+    await quickAdd(page);
     await expect.poll(async () => ({ today: await loggedOn("today"), yesterday: await loggedOn("yesterday") })).toEqual({ today: [300], yesterday: [400] });
-    await food.getByRole("button", { name: "Done" }).click();
-    await expect(page.getByText("Fictional evening oats")).toHaveCount(0);
   });
+
+  for (const [how, opens] of [["left open overnight", false], ["opened in the morning", true]] as const) {
+    test(`${name} ${how} with no signal is on the new day too`, async ({ page }) => {
+      const { nextMorning, loseSignal, findSignal, loggedOn } = await openedLastNight(page, path);
+      await expect(page.getByText("Fictional evening oats")).toBeVisible();
+      await loseSignal();
+      await nextMorning();
+      if (opens) await page.reload();
+      await expect(page.getByText(/^Offline/)).toBeVisible();
+      await quickAdd(page);
+      await findSignal();
+      await expect.poll(async () => ({ today: await loggedOn("today"), yesterday: await loggedOn("yesterday") })).toEqual({ today: [300], yesterday: [400] });
+    });
+  }
 }
+
+test("a weigh-in goes to the new day after a morning that began with no signal", async ({ page }) => {
+  const { nextMorning, loseSignal, findSignal, weighedOn } = await openedLastNight(page, "/today");
+  await expect(page.getByText("Fictional evening oats")).toBeVisible();
+  await loseSignal();
+  await nextMorning();
+  await expect(page.getByText(/^Offline/)).toBeVisible();
+  await findSignal();
+  await expect(page.getByText(/^Offline/)).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Add", exact: true }).click();
+  await page.getByRole("dialog", { name: "Add" }).getByRole("button", { name: "Weight", exact: true }).click();
+  const weight = page.getByRole("dialog", { name: "Log weight" });
+  await weight.locator("input").fill("82.5");
+  await weight.getByRole("button", { name: /^Save/ }).click();
+  await expect.poll(weighedOn).toEqual({ today: 82.5, yesterday: 83.6 });
+});
 
 test("another day being looked at stays when a new day begins", async ({ page }) => {
   const { nextMorning } = await openedLastNight(page, "/today");

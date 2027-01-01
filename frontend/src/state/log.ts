@@ -19,7 +19,7 @@ import {
   type TargetsResponse,
 } from "../api";
 import { byTime, lastPlanDate } from "../lib/dayLog";
-import { addDays, timeInZone, todayInZone, todayIso, weekStart } from "../lib/dates";
+import { addDays, timeInZone, weekStart } from "../lib/dates";
 import { sentToast } from "../lib/offline";
 import {
   asQuickAdd,
@@ -37,6 +37,7 @@ import {
 import { connection } from "./connection";
 import { dayList, entriesSince, forgetKeptDays, keptEntries, heardGoneSince, heardRows } from "./dayLists";
 import { hasSendable, outbox, sendQueued, serverIdOf, setOps, settleOps, type QueuedOp } from "./outbox";
+import { dayNow } from "./newDay";
 import { deviceTimeZone } from "./profile";
 import { toast, toastError, ui } from "../ui";
 
@@ -115,7 +116,6 @@ export const viewed = reactive({
   complete: false,
   fasting: false,
   setupDate: "",
-  today: "",
   loggedDates: [] as string[],
   loading: false,
   loaded: false,
@@ -126,6 +126,9 @@ export const viewed = reactive({
   /** Offline, and this day was never loaded on this phone: only what was queued here shows. */
   missing: false,
 });
+
+/** The day being looked at: the one asked for while it's on its way, else the one on screen. */
+export const dayInView = (): string => viewed.pendingDate || viewed.date;
 
 export interface DayTotals {
   kcal: number;
@@ -307,7 +310,7 @@ let generation = 0;
 
 export async function loadToday(): Promise<void> {
   const gen = ++generation;
-  const date = todayIso();
+  const date = dayNow.value;
   log.loading = true;
   try {
     await dayList(date);
@@ -376,7 +379,7 @@ function showCached(snap: CachedDay): void {
   viewed.loaded = true;
   viewed.pendingDate = "";
   viewed.dim = false;
-  if (snap.date === viewed.today) {
+  if (snap.date === dayNow.value) {
     log.date = snap.date;
     log.entries = viewed.entries.map((row) => ({ ...row }));
     log.loaded = true;
@@ -436,9 +439,9 @@ function showMissing(date: string): void {
   viewed.loaded = true;
 }
 
-function prefetchDay(date: string, zone: string, today: string, setupDate: string | null): void {
+function prefetchDay(date: string, zone: string, setupDate: string | null): void {
   // Before setup or past the plan window the server refuses the day (400), so there is nothing to fetch.
-  if (!date || date > lastPlanDate(today) || (setupDate && date < setupDate) || dayCache.has(date) || prefetching.has(date)) return;
+  if (!date || date > lastPlanDate(dayNow.value) || (setupDate && date < setupDate) || dayCache.has(date) || prefetching.has(date)) return;
   const job = fetchDay(date, zone).then((snap) => {
     if (!dayCache.has(snap.date)) dayCache.set(snap.date, snap);
   }).catch(() => {
@@ -454,8 +457,8 @@ let viewGeneration = 0;
 export async function loadDay(date: string): Promise<void> {
   const gen = ++viewGeneration;
   const zone = deviceTimeZone();
-  const clientToday = todayInZone(zone);
-  const asked = date > lastPlanDate(clientToday) ? lastPlanDate(clientToday) : date;
+  const last = lastPlanDate(dayNow.value);
+  const asked = date > last ? last : date;
   const cached = dayCache.get(asked);
   if (cached) showCached(cached);
   else if (viewed.loaded) holdPrevious(asked);
@@ -464,17 +467,15 @@ export async function loadDay(date: string): Promise<void> {
     const week: LogDaysResponse | null = await orOffline(listLogDays(weekStart(asked), addDays(weekStart(asked), 6), zone), null);
     if (gen !== viewGeneration) return;
     const setupDate = week?.setupDate ?? viewed.setupDate;
-    const today = week?.today || clientToday;
-    const day = asked > lastPlanDate(today) ? lastPlanDate(today) : setupDate && asked < setupDate ? setupDate : asked;
+    const day = setupDate && asked < setupDate ? setupDate : asked;
     const snap = await fetchDay(day, zone);
     if (gen !== viewGeneration) return;
     viewed.setupDate = setupDate;
-    viewed.today = today;
     if (week) viewed.loggedDates = week.loggedDates;
     dayCache.set(snap.date, snap);
     showCached(snap);
-    prefetchDay(addDays(snap.date, -1), zone, today, setupDate);
-    prefetchDay(addDays(snap.date, 1), zone, today, setupDate);
+    prefetchDay(addDays(snap.date, -1), zone, setupDate);
+    prefetchDay(addDays(snap.date, 1), zone, setupDate);
   } catch (error) {
     if (gen !== viewGeneration) return;
     viewed.loaded = true;
@@ -934,7 +935,8 @@ function followServerIds(): void {
 
 /** Refreshes today and the open day from the server, with what is still queued on top. */
 async function reloadShown(): Promise<void> {
-  await Promise.all([loadToday(), viewed.date ? loadDay(viewed.date) : Promise.resolve()]);
+  const day = dayInView();
+  await Promise.all([loadToday(), day ? loadDay(day) : Promise.resolve()]);
   bump([log.date, viewed.date].filter(Boolean));
 }
 

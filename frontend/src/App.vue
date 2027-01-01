@@ -57,7 +57,7 @@ import { boot } from "./state/boot";
 import { followDeviceZone, loadProfile, profile, retryLoad } from "./state/profile";
 import { refreshInbox } from "./state/inbox";
 import { openKeptLink } from "./state/keptLink";
-import { loadToday, sendQueue, viewed } from "./state/log";
+import { dayInView, loadToday, sendQueue, viewed } from "./state/log";
 import { followDay } from "./state/newDay";
 import { startRestTimer } from "./state/restTimer";
 import { sendRests } from "./state/exerciseRests";
@@ -188,7 +188,7 @@ function onKey(event: KeyboardEvent) {
   if (effect.effect === "none") return;
   event.preventDefault();
   const onDay = route.path.startsWith("/log") || route.path.startsWith("/today");
-  const day = onDay && viewed.date ? viewed.date : undefined;
+  const day = (onDay && dayInView()) || undefined;
   if (effect.action === "add") openFood("search", day);
   else if (effect.action === "quick") openFood("quick", day);
   else if (effect.action === "weight") openWeight();
