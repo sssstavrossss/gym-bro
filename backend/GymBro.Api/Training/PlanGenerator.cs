@@ -54,6 +54,9 @@ public sealed record PlanExercise(
 
     /// <summary>The exercise with no swap between blocks on it: another one is in its place by now.</summary>
     public PlanExercise Unswapped() => this with { Origin = null, SwappedFrom = null, Replaced = null };
+
+    /// <summary>The exercise with its swap the plan's own, so it can't be undone any more.</summary>
+    public PlanExercise Settled() => this with { SwappedFrom = null, Replaced = null };
 }
 
 /// <summary>

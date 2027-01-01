@@ -639,8 +639,9 @@ public static class BlockReviews
 
     /// <summary>
     /// Answers block <paramref name="block"/>'s swaps: the picked ones made (none keeps every exercise), replacing an
-    /// earlier answer. The last block's swaps are settled first, so this can't undo them. With <paramref name="picks"/>
-    /// null, undoes the answer. The picks must be ones offered (else the error). Call SaveChanges after.
+    /// earlier answer. The last block's swaps are settled first, in what a try gives back too, so this can't undo them.
+    /// With <paramref name="picks"/> null, undoes the answer. The picks must be ones offered (else the error). Call
+    /// SaveChanges after.
     /// </summary>
     public static async Task<string?> AnswerSwapsAsync(AppDbContext db, TrainingPlan plan, int block, IReadOnlyList<SwapPick>? picks, DateOnly today, DateTimeOffset now, int fromPosition, CancellationToken cancellationToken)
     {
@@ -668,6 +669,11 @@ public static class BlockReviews
             var detail = AccessorySwaps.Detail(AccessorySwaps.Count(result));
             if (answer is null)
             {
+                foreach (var row in await db.LiftTries.Where(row => row.UserId == plan.UserId && row.PlanId == plan.Id).ToListAsync(cancellationToken))
+                {
+                    row.Changes = TryChanges.Parse(row.Changes).Settled().Serialize();
+                }
+
                 db.TrainingPlanEvents.Add(PlanRecord.Event(plan, AccessorySwaps.Event, today, now, block, detail));
             }
             else

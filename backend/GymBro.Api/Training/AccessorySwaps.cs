@@ -161,21 +161,12 @@ public static class AccessorySwaps
 
     /// <summary>
     /// The exercises of a workout the person saved, with the swaps they had <paramref name="before"/>: changing a
-    /// workout doesn't answer the swaps, so they can still be taken back (#628). Once undone, the exercise replaced goes
-    /// where the person put its stand-in.
+    /// workout doesn't answer the swaps, so they can still be taken back (#628).
     /// </summary>
-    public static IReadOnlyList<PlanExercise> Kept(IReadOnlyList<PlanExercise> saved, IReadOnlyList<PlanExercise> before)
-    {
-        return [.. saved.Select(item => before.FirstOrDefault(other => other.ExerciseId == item.ExerciseId) is { } was
-            ? item with { Origin = was.Origin, SwappedFrom = was.SwappedFrom, Replaced = Moved(item) && was.Replaced is { } replaced ? replaced with { Follows = null } : was.Replaced }
+    public static IReadOnlyList<PlanExercise> Kept(IReadOnlyList<PlanExercise> saved, IReadOnlyList<PlanExercise> before) =>
+        [.. saved.Select(item => before.FirstOrDefault(other => other.ExerciseId == item.ExerciseId) is { } was
+            ? item with { Origin = was.Origin, SwappedFrom = was.SwappedFrom, Replaced = was.Replaced }
             : item)];
-
-        bool Moved(PlanExercise item) => After(saved, before, item) != After(before, saved, item);
-
-        // The one it comes after, of those in both.
-        static string? After(IReadOnlyList<PlanExercise> exercises, IReadOnlyList<PlanExercise> others, PlanExercise item) =>
-            exercises.TakeWhile(other => other.ExerciseId != item.ExerciseId).LastOrDefault(one => others.Any(other => other.ExerciseId == one.ExerciseId))?.ExerciseId;
-    }
 
     /// <summary>
     /// The workouts with the picked swaps made, their sets and warm-ups worked out again. One already
@@ -288,7 +279,7 @@ public static class AccessorySwaps
     [
         .. Growth.Untied(workouts, Event).Select(workout => workout with
         {
-            Exercises = [.. workout.Exercises.Select(item => item with { SwappedFrom = null, Replaced = null })],
+            Exercises = [.. workout.Exercises.Select(item => item.Settled())],
         }),
     ];
 

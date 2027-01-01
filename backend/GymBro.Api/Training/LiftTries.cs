@@ -129,6 +129,20 @@ public sealed record TryChanges(IReadOnlyList<TryChange> Workouts, int? LighterF
     /// <summary>The changes under the workouts' new ids, for a plan whose sequence starts again.</summary>
     public TryChanges Renamed(IReadOnlyDictionary<Guid, Guid> ids) =>
         this with { Workouts = [.. Workouts.Select(change => change with { WorkoutId = ids.GetValueOrDefault(change.WorkoutId, change.WorkoutId) })] };
+
+    /// <summary>The changes once a block's swaps are settled (<see cref="AccessorySwaps.Settle"/>): what goes back isn't a swap to undo.</summary>
+    public TryChanges Settled() => this with
+    {
+        Workouts =
+        [
+            .. Workouts.Select(change => change with
+            {
+                Was = change.Was.Settled(),
+                After = change.After.Settled(),
+                Before = PlanWorkouts.Serialize(AccessorySwaps.Settle(PlanWorkouts.Parse(change.Before))),
+            }),
+        ],
+    };
 }
 
 /// <summary>An option with what Confirm does: the plan's workouts after it, what to remember, and the weight to start at.</summary>
