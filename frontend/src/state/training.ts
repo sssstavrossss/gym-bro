@@ -1,17 +1,18 @@
 import { computed, ref, shallowRef } from "vue";
 import { ApiError, putSettings, ServerUnreachable } from "../api";
-import { changed, easyOn, trainingFrom, trainingOf, type TrainingSettings } from "../lib/training";
+import { changed, sameTraining, trainingFrom, type TrainingSettings } from "../lib/training";
 import { loadPlan, plan } from "./plan";
-import { loadProfile, profile } from "./profile";
-import { inTurn } from "./trainingTurns";
+import { profile } from "./profile";
+import { accountTraining, inTurn, shownTraining } from "./trainingTurns";
 
-/** Changes the server hasn't taken yet. They show over the account's, which a profile loaded or a plan saved meanwhile can change. */
-const unsaved = shallowRef<Partial<TrainingSettings> | null>(null);
+/** What's being changed: it's sent a moment after the last tap. */
+const unsaved = shallowRef<Partial<TrainingSettings>>({});
 
-const account = () => trainingOf(profile.saved?.training, plan.plans[0] ?? null);
-
-/** Your training (README → Your training): the account's, else the plan's, else the defaults. */
-export const training = computed<TrainingSettings>(() => ({ ...account(), ...unsaved.value }));
+/** Your training (README → Your training), with the changes that aren't saved yet. A profile loaded again with the same is no change. */
+export const training = computed<TrainingSettings>((was) => {
+  const now = { ...shownTraining(), ...unsaved.value };
+  return was && sameTraining(now, was) ? was : now;
+});
 
 /** Counts Your training's saves, for what's fitted to it on the server (the plan library) to fetch again. */
 export const trainingSaves = ref(0);
@@ -21,44 +22,37 @@ let waiting: ((error: string) => void)[] = [];
 
 /**
  * Saves Your training on the account. The sheet shows the change at once; it is sent a moment after the last
- * tap, so quick taps send once, and goes back if the save fails. Resolves with an error, or "".
+ * tap, and goes back when it couldn't be saved. Returns "" once saved, or what went wrong.
  */
 export function saveTraining(next: TrainingSettings): Promise<string> {
   if (!profile.saved) return Promise.resolve("Set up your profile first.");
   unsaved.value = { ...unsaved.value, ...changed(trainingFrom(next), training.value) };
   window.clearTimeout(timer);
-  timer = window.setTimeout(() => void inTurn(send), 400);
+  timer = window.setTimeout(() => {
+    const done = waiting;
+    waiting = [];
+    void send(unsaved.value).then((error) => { for (const resolve of done) resolve(error); });
+    unsaved.value = {};
+  }, 400);
   return new Promise((resolve) => waiting.push(resolve));
 }
 
-/** Go easy for good: the server has put these joints in Your training. */
-export function easedForGood(joints: readonly string[]): void {
-  if (profile.saved) profile.saved = { ...profile.saved, training: easyOn(account(), joints) };
-}
-
-async function send(newest: () => boolean): Promise<void> {
-  const change = unsaved.value;
-  // The save before this one took it along.
-  if (!change) return;
-  const was = profile.saved?.training;
-  const done = waiting;
-  waiting = [];
-  let error = "";
+async function send(change: Partial<TrainingSettings>): Promise<string> {
   try {
-    const saved = await putSettings({ training: training.value });
-    if (!newest()) void loadProfile();
-    else if (profile.saved && saved.training) profile.saved = { ...profile.saved, training: saved.training };
+    await inTurn({ change: (training) => ({ ...training, ...change }), shown: true }, async (training) => {
+      const was = profile.saved?.training;
+      const { training: switched } = await putSettings({ training });
+      // Every plan takes the warm-up and cool-down switches on the server: fetch them again to show them.
+      // Growth follows your diet changes each plan's steps (docs/training.md → Life events): fetch them again too.
+      const dieted = (was?.followDiet ?? true) !== (switched?.followDiet ?? true);
+      if (switched && (dieted || plan.plans.some((each) => each.warmUp !== switched.warmUp || each.coolDown !== switched.coolDown))) void loadPlan();
+    });
     trainingSaves.value++;
-    // Every plan takes the warm-up and cool-down switches on the server: fetch them again to show them.
-    // Growth follows your diet changes each plan's steps (docs/training.md → Life events): fetch them again too.
-    const switched = saved.training;
-    const dieted = (was?.followDiet ?? true) !== (switched?.followDiet ?? true);
-    if (switched && (dieted || plan.plans.some((each) => each.warmUp !== switched.warmUp || each.coolDown !== switched.coolDown))) void loadPlan();
+    return "";
   } catch (failure) {
-    error = failure instanceof ServerUnreachable ? "You're offline, so Your training wasn't changed."
+    // The save after it took it along.
+    if (sameTraining({ ...accountTraining(), ...change }, accountTraining())) return "";
+    return failure instanceof ServerUnreachable ? "You're offline, so Your training wasn't changed."
       : failure instanceof ApiError ? failure.message : "Couldn't save Your training.";
   }
-  // One made while this was on its way goes next, and stays on screen until then.
-  if (unsaved.value === change) unsaved.value = null;
-  for (const resolve of done) resolve(error);
 }

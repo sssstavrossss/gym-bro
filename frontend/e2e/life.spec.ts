@@ -285,9 +285,15 @@ test("Knees better? Go easy for good adds them to Your training, and the swaps s
   await expect(card).toContainText("Four weeks of going easy ended");
   await expect(card).toContainText("If it isn't better, see a doctor or physio.");
   await card.locator('[data-life-answer="keep"]').click();
-  await expect(page.locator(".toast").filter({ hasText: "Knees added to Go easy on" })).toBeVisible();
-  await expect.poll(async () => (await (await page.request.get("/api/profile", { headers: headers(oid) })).json()).profile.training?.goEasy).toEqual(["knees"]);
+  const toast = page.locator(".toast").filter({ hasText: "Knees added to Go easy on" });
+  await expect(toast).toBeVisible();
+  const goEasy = async () => (await (await page.request.get("/api/profile", { headers: headers(oid) })).json()).profile.training?.goEasy;
+  await expect.poll(goEasy).toEqual(["knees"]);
   await expect(card).toBeHidden();
   await expect(page.locator("[data-training-behind]")).toContainText("Until you update it, the swaps for your knees stay.");
   await expect(page.locator("[data-training-update]")).toHaveText("Update plan");
+
+  await toast.getByRole("button", { name: "Undo" }).click();
+  await expect.poll(goEasy).toEqual([]);
+  await expect(card.locator("[data-life-title]")).toHaveText("Knees better?");
 });
