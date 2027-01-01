@@ -500,7 +500,6 @@ public static class LiftTries
         var result = workouts.Select(workout =>
         {
             if (changes.Workouts.FirstOrDefault(item => item.WorkoutId == workout.Id) is not { } change
-                || (change.IsSwap && PlanSwaps.Has(workout, change.After.ExerciseId))
                 || Turned(workout, change.After, change.Was, answers, library) is not { } again)
             {
                 return workout;
@@ -528,7 +527,9 @@ public static class LiftTries
     /// <summary>
     /// The workouts <paramref name="make"/> gives for other answers from the plan with nothing tried in it, and the
     /// running tries in it again. Made around a stand-in, they would lose what it makes needless for good, and keep for
-    /// good what only it needs. <c>Running</c> are the tries as they are in the new workouts.
+    /// good what only it needs. <c>Running</c> are the tries as they are in the new workouts. With the same answers and
+    /// nothing made of them, everything stays as it is, so it isn't shared out again around what was changed by hand.
+    /// <paramref name="staying"/> are other open tries that stay in the plan meanwhile.
     /// </summary>
     public static (IReadOnlyList<PlanWorkout> Workouts, IReadOnlyList<TryChanges> Running) WithoutTries(
         IReadOnlyList<PlanWorkout> workouts,
@@ -536,24 +537,37 @@ public static class LiftTries
         PlanAnswers was,
         PlanAnswers next,
         ExerciseLibrary library,
-        Func<IReadOnlyList<PlanWorkout>, IReadOnlyList<PlanWorkout>> make)
+        Func<IReadOnlyList<PlanWorkout>, IReadOnlyList<PlanWorkout>> make,
+        IReadOnlyList<TryChange>? staying = null)
     {
-        var taken = new Stack<TryChanges>();
+        var (without, taken) = (workouts, new Stack<TryChanges>());
         foreach (var changes in running.Reverse())
         {
-            (workouts, var undone) = TakeOut(workouts, changes, was, library);
+            (without, var undone) = TakeOut(without, changes, was, library);
             taken.Push(undone);
         }
 
-        var (made, now) = (make(workouts), new List<TryChanges>());
+        var (made, now) = (make(without), new List<TryChanges>());
+        if (PlanRules.SameExercises(was, next) && PlanWorkouts.Serialize(made) == PlanWorkouts.Serialize(without))
+        {
+            return (workouts, running);
+        }
+
         foreach (var (changes, undone) in running.Zip(taken))
         {
-            (made, var again) = PutIn(made, undone, now.SelectMany(item => item.Workouts).ToList(), next, library);
+            (made, var again) = PutIn(made, undone, [.. staying ?? [], .. now.SelectMany(item => item.Workouts)], next, library);
             now.Add(changes with { Workouts = [.. changes.Workouts.Select(change => again.Workouts.FirstOrDefault(item => item.WorkoutId == change.WorkoutId) ?? change)] });
         }
 
         return (made, now);
     }
+
+    /// <summary>
+    /// Whether two tries each swap an exercise in the same workout. The later one only knows where its lift was by what it
+    /// came after then, so the earlier one comes out, or goes in again, with the later one out of the way.
+    /// </summary>
+    public static bool SwapTogether(TryChanges one, TryChanges other) =>
+        one.Workouts.Any(change => change.IsSwap && other.Workouts.Any(item => item.IsSwap && item.WorkoutId == change.WorkoutId));
 
     /// <summary>A change to a workout, which knows the workout with no try in it from one <paramref name="running"/> there already.</summary>
     private static TryChange Of(PlanWorkout was, int at, PlanWorkout now, int to, IEnumerable<TryChange> running, int planMinutes)
@@ -571,12 +585,13 @@ public static class LiftTries
 
     /// <summary>
     /// The workout with its exercise as <paramref name="now"/> turned to <paramref name="to"/>, and back after
-    /// <paramref name="follows"/>, or null when it doesn't have it so, or already has the one it would become.
+    /// <paramref name="follows"/>, or null when it doesn't have it so, or already has the one it would become (#632):
+    /// the two would be one, and the workout's own would be lost.
     /// </summary>
     private static PlanWorkout? Turned(PlanWorkout workout, PlanExercise to, PlanExercise now, PlanAnswers answers, ExerciseLibrary library, string? follows = null)
     {
         if (IndexOf(workout, to, now) is not (>= 0 and var at)
-            || (to.ExerciseId != now.ExerciseId && workout.Exercises.Any(item => item.ExerciseId == to.ExerciseId && !item.Added)))
+            || (to.ExerciseId != now.ExerciseId && PlanSwaps.Has(workout, to.ExerciseId)))
         {
             return null;
         }
@@ -627,8 +642,13 @@ public static class LiftTries
         _ => row.SwapTo is { } to ? [row.ExerciseId, to] : [row.ExerciseId],
     };
 
+    /// <summary>
+    /// Whether the workout still has the try's change. What a swap brought in doesn't stand in for a lift that's in the
+    /// workout again, unless that only came in because of the try.
+    /// </summary>
     private static bool Holds(IReadOnlyList<PlanWorkout> workouts, TryChange change) =>
-        workouts.Any(workout => workout.Id == change.WorkoutId && IndexOf(workout, change.Was, change.After) >= 0);
+        workouts.Any(workout => workout.Id == change.WorkoutId && IndexOf(workout, change.Was, change.After) >= 0
+            && !(change.IsSwap && workout.Exercises.Any(item => item.ExerciseId == change.Was.ExerciseId && item.GoesWith != change.Was.ExerciseId)));
 
     /// <summary>What the open tries of other lifts still have in the plan.</summary>
     private static IEnumerable<TryChange> Running(TryPlan plan) => plan.Others.Where(change => Holds(plan.Workouts, change));

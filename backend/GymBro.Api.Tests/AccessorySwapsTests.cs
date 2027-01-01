@@ -277,12 +277,12 @@ public sealed class AccessorySwapsRulesTests
 [Collection(ApiCollection.Name)]
 public sealed class AccessorySwapsApiTests(ApiFactory factory)
 {
-    private static object Answers(string[]? priorities = null, Guid? planId = null, string goal = "muscle", int[]? weekdays = null, int minutes = 60, string equipment = "gym") => new
+    private static object Answers(string[]? priorities = null, Guid? planId = null, string goal = "muscle", int[]? weekdays = null, int minutes = 60, string equipment = "gym", string experience = "some") => new
     {
         goal,
         weekdays = weekdays ?? [0, 1, 3, 4],
         minutes,
-        experience = "some",
+        experience,
         equipment = new[] { equipment },
         goEasy = Array.Empty<string>(),
         timeZone = "UTC",
@@ -660,6 +660,137 @@ public sealed class AccessorySwapsApiTests(ApiFactory factory)
             }
 
             Assert.Equal(expected, Ids(await Current(swapClient)));
+        }
+    }
+
+    /// <summary>
+    /// A swap is tried back to what the block's swap replaced, and then new priorities bring in the stand-in of their own.
+    /// Both are in the workout, so the try is over there, and giving it up leaves the plan alone (#632).
+    /// </summary>
+    [Fact]
+    public async Task A_try_is_over_when_a_priority_brings_its_lift_back()
+    {
+        const string Pullover = "straight-arm-dumbbell-pullover";
+        const string Pulldown = "wide-grip-lat-pulldown";
+        factory.Clock.UtcNow = new DateTimeOffset(2026, 12, 14, 9, 0, 0, TimeSpan.Zero);
+        using var client = factory.AsUser(TestData.NewUser("plan-swaps-try-over"));
+        object Asked(string[] priorities, Guid? planId = null) => Answers(priorities, planId, weekdays: [0, 3], experience: "new");
+        var plan = await (await client.PutAsJsonAsync("/api/plan", Asked(["muscle:lower-back", "muscle:chest"]))).Content.ReadFromJsonAsync<JsonElement>();
+        var id = plan.GetProperty("id").GetGuid();
+        await Skip(client, [.. plan.GetProperty("workouts").EnumerateArray().Select(item => item.GetProperty("id").GetGuid())], 0, 12);
+        var (workout, _, _, _) = Items(await Swaps(client, id, 1)).Single(item => item.From == Pullover && item.To == Pulldown);
+        await Swap(client, id, 1, (workout, Pullover));
+        await Try(client, Pulldown, new { answer = "swap" });
+        Assert.Equal("trying", await State());
+        Assert.Contains(Pullover, await There());
+
+        var saved = await client.PutAsJsonAsync("/api/plan", Asked(["area:upper", "muscle:triceps"], id));
+        Assert.True(saved.IsSuccessStatusCode, await saved.Content.ReadAsStringAsync());
+        var expected = await There();
+        Assert.Contains(Pullover, expected);
+        Assert.Contains(Pulldown, expected);
+        Assert.NotEqual("trying", await State());
+        await client.PutAsJsonAsync($"/api/plan/tries/{Pulldown}", new { answer = "back" });
+        Assert.Equal(expected, await There());
+
+        async Task<IReadOnlyList<string>> There() => [.. (await Exercises(client, workout)).Select(item => (string)item["exerciseId"]!)];
+        async Task<string?> State() => (await client.GetFromJsonAsync<JsonElement>("/api/plan")).GetProperty("tries").EnumerateArray()
+            .Where(item => item.GetProperty("exerciseId").GetString() == Pulldown).Select(item => item.GetProperty("state").GetString()).SingleOrDefault();
+    }
+
+    /// <summary>
+    /// Keeping every exercise changes nothing, also while two lifts are tried in a plan whose workouts were changed by
+    /// hand since its priorities were shared out.
+    /// </summary>
+    [Fact]
+    public async Task Keeping_every_exercise_changes_nothing_while_lifts_are_tried()
+    {
+        const string Curls = "lying-leg-curls";
+        factory.Clock.UtcNow = new DateTimeOffset(2026, 12, 14, 9, 0, 0, TimeSpan.Zero);
+        using var client = factory.AsUser(TestData.NewUser("plan-swaps-keep-all"));
+        var asked = Answers(["muscle:traps", "group:legs", "muscle:lower-back"], goal: "strength", minutes: 45, experience: "new");
+        var plan = await (await client.PutAsJsonAsync("/api/plan", asked)).Content.ReadFromJsonAsync<JsonElement>();
+        await Skip(client, [.. plan.GetProperty("workouts").EnumerateArray().Select(item => item.GetProperty("id").GetGuid())], 0, 24);
+        await Try(client, "barbell-bench-press-medium-grip", new { answer = "swap" });
+        await Try(client, "barbell-deadlift", new { answer = "swap" });
+        var lower = plan.GetProperty("workouts").EnumerateArray().First(item => item.GetProperty("exercises").EnumerateArray().Any(exercise => exercise.GetProperty("exerciseId").GetString() == Curls)).GetProperty("id").GetGuid();
+        await Save(client, lower, (await Exercises(client, lower)).Where(item => (string?)item["exerciseId"] != Curls));
+
+        var before = await Shown();
+        await Swap(client, plan.GetProperty("id").GetGuid(), 1);
+        Assert.Equal(before, await Shown());
+
+        async Task<string> Shown()
+        {
+            var all = await client.GetFromJsonAsync<JsonElement>("/api/plan");
+            return all.GetProperty("plans")[0].GetProperty("workouts").GetRawText() + all.GetProperty("tries").GetRawText();
+        }
+    }
+
+    /// <summary>
+    /// Two swaps tried in one workout, and new priorities that move what they brought in. Whatever order they go back in,
+    /// also when both are over on the same day, each lift is where it was and nobody edited the workout.
+    /// </summary>
+    [Theory]
+    [InlineData("in order")]
+    [InlineData("latest first")]
+    [InlineData("on their own")]
+    [InlineData("after an undo")]
+    public async Task Two_swaps_tried_in_one_workout_go_back_in_any_order(string how)
+    {
+        const string Bench = "barbell-bench-press-medium-grip";
+        const string Deadlift = "romanian-deadlift";
+        factory.Clock.UtcNow = new DateTimeOffset(2026, 12, 14, 9, 0, 0, TimeSpan.Zero);
+        object Asked(string[]? priorities = null, Guid? planId = null) => Answers(priorities, planId, weekdays: [0, 3], minutes: 75);
+
+        async Task<(string Shape, HttpClient Client)> Made(bool tried)
+        {
+            var client = factory.AsUser(TestData.NewUser($"swaps-two-{how[..5].Trim()}-{tried}"));
+            var id = (await (await client.PutAsJsonAsync("/api/plan", Asked())).Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+            foreach (var lift in tried ? new[] { Bench, Deadlift } : [])
+            {
+                factory.Clock.UtcNow = factory.Clock.UtcNow.AddMinutes(1);
+                await Try(client, lift, new { answer = "swap" });
+            }
+
+            var saved = await client.PutAsJsonAsync("/api/plan", Asked(["group:back"], id));
+            Assert.True(saved.IsSuccessStatusCode, await saved.Content.ReadAsStringAsync());
+            return (await Shape(client), client);
+        }
+
+        static async Task<string> Shape(HttpClient client)
+        {
+            var plan = (await client.GetFromJsonAsync<JsonElement>("/api/plan")).GetProperty("plans")[0];
+            return string.Join(", ", Ids(plan)) + " " + string.Join(", ", plan.GetProperty("workouts").EnumerateArray().Select(item => item.GetProperty("edited").GetBoolean()));
+        }
+
+        var (expected, plainClient) = await Made(tried: false);
+        var (swapped, client) = await Made(tried: true);
+        using (plainClient)
+        using (client)
+        {
+            Assert.DoesNotContain(Bench, swapped);
+            Assert.DoesNotContain(Deadlift, swapped);
+            if (how == "on their own")
+            {
+                factory.Clock.UtcNow = factory.Clock.UtcNow.AddDays(7 * TrainingNumbers.Current.Plateau.Tries.Weeks + 1);
+            }
+            else
+            {
+                if (how == "after an undo")
+                {
+                    await Try(client, Bench, new { answer = "back" });
+                    Assert.True((await client.DeleteAsync($"/api/plan/tries/{Bench}?answer=back")).IsSuccessStatusCode);
+                    Assert.Equal(swapped, await Shape(client));
+                }
+
+                foreach (var lift in how == "latest first" ? new[] { Deadlift, Bench } : [Bench, Deadlift])
+                {
+                    await Try(client, lift, new { answer = "back" });
+                }
+            }
+
+            Assert.Equal(expected, await Shape(client));
         }
     }
 
