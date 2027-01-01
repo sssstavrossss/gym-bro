@@ -105,6 +105,7 @@ test("a correction takes the place of the logged meal, and nothing counts twice"
   await button(newer, "Undo").click();
   await expect(tag(older)).toHaveText("Logged");
   expect(await inLog()).toEqual(["Boiled eggs 2", "Fictional oats 60"]);
+  await expect.poll(async () => (await told(page)).at(-1)).toBe("The person tapped Undo on the card. The meal isn't logged. What they logged before it is back in the log.");
 });
 
 test("a meal the person changed in Gym Bro is left to them", async ({ page }) => {
