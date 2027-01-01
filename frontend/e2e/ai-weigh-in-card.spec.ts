@@ -164,7 +164,7 @@ test("an earlier day, in pounds, and one the person changed in Gym Bro since", a
   await expect(tag(shown)).toHaveText("Logged");
   await weigh(1, 81.2);
   const again = await chat(page, { card, results: [result], answers });
-  await expect(says(again, "You changed that day in Gym Bro since, so change it there.")).toBeVisible();
+  await expect(says(again, "That day's weigh-in was changed since, so change it in Gym Bro.")).toBeVisible();
   await expect(again.getByRole("button")).toHaveText(["Open in Gym Bro"]);
   expect(await on(1)).toBe(81.2);
 
@@ -174,14 +174,15 @@ test("an earlier day, in pounds, and one the person changed in Gym Bro since", a
   await expect(pounds.locator("[data-trend-label]")).toHaveText(/^1[78]\d\.\d$/);
 });
 
-test("with food and weight off, the card has the number and nothing else", async ({ page }) => {
+test("with food and weight off, the card has the number and asks if it's right", async ({ page }) => {
   const { card, prepare, answers, send, on } = await setup(page);
   const [{ id }] = await send("get", "/api/ai/connections") as { id: string }[];
   await send("put", `/api/ai/connections/${id}`, { rights: ["training", "meals"] });
   const shown = await chat(page, { card, results: [await prepare(81.6)], answers });
   await expect(shown.locator(".number")).toHaveText("81.6 kg");
   await expect(shown.locator(".picture, dl")).toHaveCount(0);
-  await button(shown, "Log 81.6 kg").click();
+  await expect(says(shown, "Is that number right?")).toBeVisible();
+  await button(shown, "Yes, log 81.6 kg").click();
   await expect(tag(shown)).toHaveText("Logged");
   expect(await on(0)).toBe(81.6);
   await flawless(page);
@@ -233,6 +234,6 @@ test("no tap moves the card, whatever comes of it", async ({ page }) => {
   await same("not taken out", await after("Undo", FAILED, isLogged), "That didn't work, and it's still in your log.");
   await same("replaced", await after(null, null, like("replaced", "A later one took its place.")), "A later one took its place.");
   await same("older", await after(null, null, like("older", "There's a newer one further down.")), "There's a newer one further down.");
-  await same("changed", await after(null, null, like("changed", "You changed that day in Gym Bro since, so change it there.")), "You changed that day in Gym Bro since");
+  await same("changed", await after(null, null, like("changed", "That day's weigh-in was changed since, so change it in Gym Bro.")), "That day's weigh-in was changed since");
   await same("late", await after(null, null, like("late", "That day is too long ago to log now.")), "That day is too long ago to log now.");
 });

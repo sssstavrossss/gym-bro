@@ -113,6 +113,13 @@ public sealed partial class ConnectedAiTests
             Assert.Equal("replaced A later one took its place.", Stands(await Ask(ai, "check_weigh_in", earlier)));
         }
 
+        // One that's only prepared changes nothing about which weigh-in took its place.
+        var another = TheWeighIn(await Ask(ai, "prepare_weigh_in", [.. Scale(79.4m), ("date", "2026-12-27")]));
+        await Text(ai, "log_weigh_in", another);
+        await Text(ai, "prepare_weigh_in", [.. Scale(79.4m), ("date", "2026-12-26"), ("insteadOf", another.Value)]);
+        Assert.Equal("replaced A later one took its place.", Stands(await Ask(ai, "check_weigh_in", day)));
+        await Text(ai, "undo_weigh_in", another);
+
         Assert.Equal("draft Put back as it was.", Stands(await Ask(ai, "undo_weigh_in", day)));
         Assert.Equal(["26 80.4", "27 80.2", "28 80", "29 79.5"], await Weighed(person));
         Assert.Equal("logged In your log. Undo brings 79.1 kg back.", Stands(await Ask(ai, "check_weigh_in", number)));
@@ -141,7 +148,7 @@ public sealed partial class ConnectedAiTests
         foreach (var tool in WeighInTools)
         {
             var answer = await Ask(ai, tool, id);
-            Assert.Equal("changed You changed that day in Gym Bro since, so change it there.", Stands(answer));
+            Assert.Equal("changed That day's weigh-in was changed since, so change it in Gym Bro.", Stands(answer));
             Assert.False(answer.GetProperty("canUndo").GetBoolean());
         }
 
@@ -265,18 +272,52 @@ public sealed partial class ConnectedAiTests
     }
 
     [Fact]
+    public async Task A_weigh_in_logged_in_the_app_stays_when_the_day_is_corrected_here_and_the_answer_says_so()
+    {
+        var user = TestData.NewUser("ai-weigh-stays");
+        using var person = await SetUp(user);
+        await Save([Weight(user, 27, 80.2m), Weight(user, 29, 79.6m)]);
+        await using var ai = await Logging(person);
+        var there = TheWeighIn(await Ask(ai, "prepare_weigh_in", Scale(79.6m)));
+        var made = await Ask(ai, "prepare_weigh_in", [.. Scale(79.6m), ("date", "2026-12-27"), ("insteadOf", there.Value)]);
+        const string too = "79.6 kg is in your log today too. If that's wrong, take it out in Gym Bro.";
+        Assert.Equal($"draft Takes the place of 80.2 kg, already there on Sun 27 Dec. {too}", Stands(made));
+        Assert.Equal($"logged In your log. Undo brings 80.2 kg back. {too}", Stands(await Ask(ai, "log_weigh_in", TheWeighIn(made))));
+        Assert.Equal(["27 79.6", "28 80", "29 79.6"], await Weighed(person));
+        Assert.Equal(HttpStatusCode.NoContent, (await person.DeleteAsync("/api/weigh-ins/2026-12-29")).StatusCode);
+        Assert.Equal("logged In your log. Undo brings 80.2 kg back.", Stands(await Ask(ai, "check_weigh_in", TheWeighIn(made))));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task With_food_and_weight_off_every_number_is_asked_about_in_the_same_words(bool cards)
+    {
+        var user = TestData.NewUser($"ai-weigh-guess-{cards}");
+        using var person = await SetUp(user);
+        await using var ai = await (cards ? WithCards(person, "training") : Logging(person, "training"));
+        foreach (var kg in new[] { 80m, 69, 91.5m })
+        {
+            var made = await Ask(ai, "prepare_weigh_in", Scale(kg));
+            Assert.Equal("Is that number right?", Date(made, "asks"));
+            Assert.Equal("draft", Stands(made));
+            var unsure = await Ask(ai, "log_weigh_in", TheWeighIn(made));
+            Assert.Equal(("Is that number right?", "draft"), (Date(unsure, "asks"), Stands(unsure)));
+            Assert.Equal("Is that number right?", Date(await Drawn(ai, "check_weigh_in", TheWeighIn(made)), "asks"));
+            Assert.Equal(["28 80"], await Weighed(person));
+        }
+    }
+
+    [Fact]
     public async Task With_food_and_weight_off_the_ai_hears_its_own_number_and_no_other()
     {
         var user = TestData.NewUser("ai-weigh-hidden");
         using var person = await SetUp(user);
         await Save([Weight(user, 29, 79.9m)]);
-        var (connection, key) = await Connect(person);
-        await Allow(person, connection, "training", "meals");
-        await using var ai = await Open(key);
+        await using var ai = await Logging(person, "training");
         var made = await Ask(ai, "prepare_weigh_in", Scale(69));
         var id = TheWeighIn(made);
         Assert.Equal("draft Takes the place of the one already there today.", Stands(made));
-        Assert.Equal("That's far from your other weigh-ins. Is it right?", Date(made, "asks"));
         Assert.Equal(["food", "weight"], Strings(made, "leftOut"));
         Assert.Equal($$"""{"id":"{{id.Value}}","date":"2026-12-29","kg":69,"takesThePlace":true}""", made.GetProperty("weighIn").GetRawText());
         Assert.Equal("logged In your log. Undo brings back the one before it.", Stands(await Ask(ai, "log_weigh_in", id, ("sure", true))));
@@ -358,6 +399,12 @@ public sealed partial class ConnectedAiTests
         Assert.StartsWith("The weigh-in in `insteadOf` isn't one from prepare_weigh_in", await Refused(other, "prepare_weigh_in", [.. Scale(79.5m), ("insteadOf", id.Value)]));
         Assert.StartsWith("Save your profile", await Refused(theirs, "prepare_weigh_in", Scale(79.6m)));
         Assert.Equal(["28 80"], await Weighed(person));
+
+        // Another AI's weigh-in that day isn't a change made in the app.
+        await Text(ai, "log_weigh_in", id);
+        Later();
+        await Text(other, "log_weigh_in", TheWeighIn(await Ask(other, "prepare_weigh_in", Scale(79.4m))));
+        Assert.Equal("changed That day's weigh-in was changed since, so change it in Gym Bro.", Stands(await Ask(ai, "check_weigh_in", id)));
     }
 
     [Fact]
@@ -415,10 +462,10 @@ public sealed partial class ConnectedAiTests
     private void Later() => factory.Clock.UtcNow = factory.Clock.UtcNow.AddMinutes(1);
 
     /// <summary>A chat that shows our cards.</summary>
-    private async Task<McpClient> WithCards(HttpClient person)
+    private async Task<McpClient> WithCards(HttpClient person, string sees = "food")
     {
         var (connection, key) = await Connect(person);
-        await Allow(person, connection, "food", "meals");
+        await Allow(person, connection, sees, "meals");
         await Db(async db =>
         {
             (await db.AiConnections.SingleAsync(row => row.Id == connection)).ClientId = AiClient.ClaudeId;

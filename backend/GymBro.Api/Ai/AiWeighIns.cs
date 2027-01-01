@@ -20,7 +20,7 @@ public static class AiWeighInStates
     /// <summary>It was logged, and a later one took its place.</summary>
     public const string Replaced = "replaced";
 
-    /// <summary>It was logged, and that day's weigh-in was changed in the app since.</summary>
+    /// <summary>It was logged, and that day's weigh-in was changed since, in the app or by another AI.</summary>
     public const string Changed = "changed";
 
     /// <summary>It isn't logged and can't be: there is a newer one.</summary>
@@ -35,7 +35,7 @@ public sealed record AiWeighInAsk(decimal Weight, string Unit, string? Date, str
 
 /// <param name="State">One of <see cref="AiWeighInStates"/>.</param>
 /// <param name="Says">What became of it, or what logging it does, in words for the person. Null when there's nothing to say.</param>
-/// <param name="Asks">What to ask the person before it's logged: the number is far from the others.</param>
+/// <param name="Asks">What to ask the person before it's logged: the number is far from the others, or the AI can't see them.</param>
 /// <param name="WeighIn">Null for one that isn't kept any more.</param>
 /// <param name="Graph">The app's weight graph with this weigh-in in it. Only a card gets it.</param>
 public sealed record AiWeighInAnswer(
@@ -79,7 +79,7 @@ public static class AiWeighIns
 {
     private const string Correct = "When they correct it, before or after logging, prepare it again with this `id` as `insteadOf`. A weigh-in on another day is a new one, without `insteadOf`.";
 
-    private const string LogOnCard = $"Nothing is logged yet. The person logs it with the button on the card. You can't log it, so don't say you did. When `asks` is there, ask them that too: a number far from the others is often a slip. {Correct} If they see no card, they log it in Gym Bro.";
+    private const string LogOnCard = $"Nothing is logged yet. The person logs it with the button on the card. You can't log it, so don't say you did. When `asks` is there, ask them that too. {Correct} If they see no card, they log it in Gym Bro.";
 
     private const string LogWhenAsked = $"Nothing is logged yet, so say so. Tell them the weight and the day, and what `says` holds. Ask whether to log it, and call log_weigh_in with this `id` only after they say yes. When `asks` is there, ask that, and pass `sure` only after they say the number is right. {Correct}";
 
@@ -93,7 +93,7 @@ public static class AiWeighIns
         public string State => this switch
         {
             _ when Stands(Row) => AiWeighInStates.Logged,
-            { Row.LoggedAt: not null } when Newer.Any(row => row.LoggedAt is not null) => AiWeighInStates.Replaced,
+            { Row.LoggedAt: not null } when Newer.Any(row => row.LoggedAt is not null) || Others.Any(row => row.LocalDate == Row.LocalDate && Stands(row)) => AiWeighInStates.Replaced,
             { Row.LoggedAt: not null } when There is not null => AiWeighInStates.Changed,
             _ when Newer.Any() => AiWeighInStates.Older,
             { IsThereAlready: true } => AiWeighInStates.Logged,
@@ -105,6 +105,11 @@ public static class AiWeighIns
 
         /// <summary>The version of it that's in the log on another day, for this one to take out of there.</summary>
         public AiWeighIn? MovesFrom => Others.FirstOrDefault(row => row.WeighInId == Row.WeighInId && row.LocalDate != Row.LocalDate && Stands(row));
+
+        /// <summary>The day that still has what this one corrects, when it wasn't logged here and so isn't taken out.</summary>
+        public DateOnly? StaysOn => SeesWeight && MovesFrom is null
+            ? Others.FirstOrDefault(row => row.WeighInId == Row.WeighInId && row.Number < Row.Number && row.LocalDate != Row.LocalDate && Log.GetValueOrDefault(row.LocalDate)?.Kg == row.Kg)?.LocalDate
+            : null;
 
         /// <summary>The same weight is there without it. An AI that can't see the weight isn't told.</summary>
         public bool IsThereAlready => SeesWeight && There?.Kg == Row.Kg && MovesFrom is null;
@@ -200,14 +205,14 @@ public static class AiWeighIns
             : person.Sign(NotKept);
     }
 
-    /// <param name="sure">The person was asked whether a number far from the others is right, and it is.</param>
+    /// <param name="sure">The person was asked what <see cref="AiWeighInAnswer.Asks"/> has, and the number is right.</param>
     public static async Task<AiWeighInAnswer> LogAsync(
         AppDbContext db, AiPerson person, AiCaller caller, string weighIn, bool sure, TimeProvider clock, string? openAt, CancellationToken cancellationToken)
     {
         await using var hold = await AiHold.BeginAsync(db, person.UserId, cancellationToken);
         var days = await HoldDaysAsync(db, person.UserId, cancellationToken);
         var found = await FindAsync(db, person, caller, weighIn, cancellationToken);
-        if (found is not { State: AiWeighInStates.Draft } || (!sure && DoubtOf(found) is not null))
+        if (found is not { State: AiWeighInStates.Draft } || (!sure && Asks(found, UnitOf(person)) is not null))
         {
             caller.ChangedNothing();
             return found is null ? person.Sign(NotKept) : await AnswerAsync(db, person, caller, found, openAt, cancellationToken);
@@ -369,15 +374,25 @@ public static class AiWeighIns
         return copy;
     }
 
-    private static WeighInDoubt? DoubtOf(Found found) => found.State == AiWeighInStates.Draft
-        ? WeighInRules.Doubt(InOrder(WithIt(found)), found.Row.LocalDate, found.Row.Kg, found.There is not null)
-        : null;
-
-    private static string? Asks(Found found, string unit) => DoubtOf(found) is not { } doubt ? null
-        : !found.SeesWeight ? "That's far from your other weigh-ins. Is it right?"
-        : $"{WeightUnits.Text(Math.Abs(doubt.OffKg), unit)} {(doubt.OffKg < 0 ? "under" : "over")} your trend. Is that right?";
+    /// <summary>An AI that can't see the weight is given the same for every number, or trying a few would tell it the trend.</summary>
+    private static string? Asks(Found found, string unit) => found switch
+    {
+        { State: not AiWeighInStates.Draft } => null,
+        { SeesWeight: false } => "Is that number right?",
+        _ => WeighInRules.Doubt(InOrder(WithIt(found)), found.Row.LocalDate, found.Row.Kg, found.There is not null) is { } doubt
+            ? $"{WeightUnits.Text(Math.Abs(doubt.OffKg), unit)} {(doubt.OffKg < 0 ? "under" : "over")} your trend. Is that right?"
+            : null,
+    };
 
     private static string? Says(Found found, string unit)
+    {
+        var stands = Standing(found, unit);
+        return found is { State: AiWeighInStates.Draft or AiWeighInStates.Logged, StaysOn: { } day }
+            ? $"{stands} {WeightUnits.Text(found.Log[day].Kg, unit)} is in your log {On(day, found.Today)} too. If that's wrong, take it out in Gym Bro.".TrimStart()
+            : stands;
+    }
+
+    private static string? Standing(Found found, string unit)
     {
         var there = found.There is { } now ? found.SeesWeight ? $"{WeightUnits.Text(now.Kg, unit)}, already there" : "the one already there" : null;
         return found.State switch
@@ -391,7 +406,7 @@ public static class AiWeighIns
                 : "In your log. Undo brings back the one before it.",
             AiWeighInStates.Logged => "In your log. Undo takes it out again.",
             AiWeighInStates.Replaced => "A later one took its place.",
-            AiWeighInStates.Changed => "You changed that day in Gym Bro since, so change it there.",
+            AiWeighInStates.Changed => "That day's weigh-in was changed since, so change it in Gym Bro.",
             AiWeighInStates.Older => "There's a newer one further down.",
             AiWeighInStates.Late => "That day is too long ago to log now.",
             _ when found.MovesFrom is { } from => $"Moves it here from {DayName(from.LocalDate, found.Today)}{(there is null ? "" : $", in the place of {there}")}.",

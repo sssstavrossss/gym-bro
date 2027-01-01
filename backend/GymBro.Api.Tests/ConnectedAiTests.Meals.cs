@@ -144,10 +144,10 @@ public sealed partial class ConnectedAiTests
         return (await made.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
     }
 
-    private async Task<McpClient> Logging(HttpClient person)
+    private async Task<McpClient> Logging(HttpClient person, string sees = "food")
     {
         var (id, key) = await Connect(person);
-        await Allow(person, id, "food", "meals");
+        await Allow(person, id, sees, "meals");
         return await Open(key);
     }
 }
