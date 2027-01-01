@@ -5,7 +5,7 @@ import Icon from "./Icon.vue";
 import PickChip from "./PickChip.vue";
 import Segmented from "./Segmented.vue";
 import { previewLife } from "../api";
-import { addDays, diffDays, shortDate, spanLabel, todayInZone, weekStart } from "../lib/dates";
+import { addDays, diffDays, shortDate, spanLabel, weekStart } from "../lib/dates";
 import { bodyOf, clash, jointWords, LIFE_KINDS, savedToast, sickWords, swapLine, trimmed, type LifeBody } from "../lib/life";
 import { EQUIPMENT, JOINTS, planName, scratchKind, toggled, type EquipmentPreset, type Joint, type LifeWorkout } from "../lib/plan";
 import { RACE_TYPES, raceDate, raceSteps, raceTitle, raceType, whenTo, wouldNest, type RaceType } from "../lib/race";
@@ -13,7 +13,7 @@ import { NUMBERS } from "../lib/trainingNumbers";
 import { exercises } from "../state/exercises";
 import { deleteLifeEvent, life, saveLife } from "../state/life";
 import { plan as plans } from "../state/plan";
-import { deviceTimeZone } from "../state/profile";
+import { dayNow as today } from "../state/newDay";
 import { racePlans } from "../state/sideBySide";
 import { closeLife, pickLife, toast, toastError, ui, type LifeView } from "../ui";
 
@@ -30,7 +30,6 @@ const open = computed(() => ui.sheet === "life" || (ui.lifeOver && ui.sheet !== 
 watch(() => ui.sheet, () => { ui.lifeOver = false; });
 const view = computed(() => ui.life.view);
 const editing = computed(() => (ui.life.id ? life.events.find((event) => event.id === ui.life.id) ?? null : null));
-const today = computed(() => todayInZone(deviceTimeZone()));
 const back = computed(() => (ui.life.fromPick ? () => { ui.life = { view: "pick", id: null, fromPick: false }; } : null));
 const names = computed(() => plans.plans.map((item) => planName(item)));
 const everyPlan = computed(() => {

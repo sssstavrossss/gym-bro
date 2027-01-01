@@ -12,6 +12,7 @@ import { maxText } from "../lib/records";
 import { changeLine, liftsUp, sparkline } from "../lib/strength";
 import { numbersAtHand } from "../state/behind";
 import { exercises, loadExercises } from "../state/exercises";
+import { dayNow } from "../state/newDay";
 import { plateau, tryOf, usePlateau } from "../state/plateau";
 import { openExercise } from "../ui";
 
@@ -56,7 +57,7 @@ onMounted(() => {
   void load();
   if (!exercises.items.length) void loadExercises();
 });
-watch(() => props.range, () => void load());
+watch([() => props.range, dayNow], () => void load());
 
 const nameOf = (id: string) => exercises.items.find((item) => item.id === id)?.name ?? id;
 const period = computed(() => (data.value ? spanLabel(data.value.from, data.value.to) : ""));

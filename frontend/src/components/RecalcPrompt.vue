@@ -4,6 +4,7 @@ import Icon from "./Icon.vue";
 import { dismissRecalculateBanner, getRecalculateBanner } from "../api";
 import { connection } from "../state/connection";
 import { refreshInbox } from "../state/inbox";
+import { dayNow } from "../state/newDay";
 import { openRecalculate, toastError, ui } from "../ui";
 
 /**
@@ -30,12 +31,14 @@ async function dismiss() {
   }
 }
 onMounted(() => { void load(); });
+function again() {
+  void load();
+  void refreshInbox();
+}
 watch(() => ui.sheet, (sheet, previous) => {
-  if (previous === "recalculate" && sheet !== "recalculate") {
-    void load();
-    void refreshInbox();
-  }
+  if (previous === "recalculate" && sheet !== "recalculate") again();
 });
+watch(dayNow, again);
 /** Home's suggestion stack needs to know whether this card shows. */
 watch(() => show.value && !connection.offline, (value) => emit("shown", value), { immediate: true });
 </script>

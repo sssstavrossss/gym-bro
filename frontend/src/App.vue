@@ -58,6 +58,7 @@ import { followDeviceZone, loadProfile, profile, retryLoad } from "./state/profi
 import { refreshInbox } from "./state/inbox";
 import { openKeptLink } from "./state/keptLink";
 import { loadToday, sendQueue, viewed } from "./state/log";
+import { followDay } from "./state/newDay";
 import { startRestTimer } from "./state/restTimer";
 import { sendRests } from "./state/exerciseRests";
 import { sendFoodPicker } from "./state/foodPicker";
@@ -82,6 +83,7 @@ onMounted(async () => {
   window.addEventListener("keydown", onKey);
   // A rest's end sounds wherever the app is, not only on the workout sheet.
   startRestTimer();
+  followDay();
   const e2e = e2eSession();
   if (e2e) {
     boot.accountId = e2e.oid;

@@ -1,9 +1,8 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { todayInZone } from "../lib/dates";
 import { blockNote, dayNames, dayWords, eachMinutes, mobilityLine, planKindOf, splitLabel, WEEKDAYS, weekdayOf, workoutLine, type PlanPreview } from "../lib/plan";
 import { exercises } from "../state/exercises";
-import { deviceTimeZone } from "../state/profile";
+import { dayNow as today } from "../state/newDay";
 import { startingDays } from "../state/sideBySide";
 
 // What a plan makes, before it starts: its split and block, the week, and each workout with its days and exercises. The
@@ -12,7 +11,6 @@ import { startingDays } from "../state/sideBySide";
 const props = withDefaults(defineProps<{ preview: PlanPreview; weekdays: number[]; minutes: number; strip?: boolean; lighterWeek?: boolean }>(), { strip: true, lighterWeek: true });
 
 const nameOf = (id: string) => exercises.items.find((item) => item.id === id)?.name ?? id;
-const today = computed(() => todayInZone(deviceTimeZone()));
 const coming = computed(() => {
   const { split, workouts, loads } = props.preview;
   const made = { kind: planKindOf(split), weekdays: props.weekdays, workouts: workouts.map((item, at) => ({ ...item, load: loads?.[at] ?? "none" })) };

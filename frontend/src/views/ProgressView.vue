@@ -9,6 +9,7 @@ import { ApiError, getProgress, ServerUnreachable, type ProgressDay, type Progre
 import { dayMonth, spanLabel } from "../lib/dates";
 import { formatDecimal, int } from "../lib/format";
 import { kgTo } from "../lib/units";
+import { dayNow } from "../state/newDay";
 import { progressView as view, type ProgressView } from "../state/progressView";
 import { weightUnit, wtSigned, wtUnit } from "../state/units";
 import { screenLayoutFromFlags } from "../lib/layout";
@@ -65,7 +66,7 @@ async function load() {
 }
 
 onMounted(() => { if (view.value === "body") void load(); });
-watch(range, () => { if (view.value === "body") void load(); });
+watch([range, dayNow], () => { if (view.value === "body") void load(); });
 
 const weight = computed(() => data.value?.weight ?? null);
 const intake = computed(() => data.value?.intake ?? null);

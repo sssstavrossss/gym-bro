@@ -7,7 +7,7 @@ import Segmented from "./Segmented.vue";
 import ShareMenu from "./ShareMenu.vue";
 import SwitchRow from "./SwitchRow.vue";
 import { acrossFoot, acrossRows, acrossWorkout, giveLine, mainLine, type AcrossNames } from "../lib/across";
-import { dayMonth, todayInZone } from "../lib/dates";
+import { dayMonth } from "../lib/dates";
 import { kindOfPlan, mobilityLine, planLine, planName, planWeek, scratchKind, workoutLine, type PlanWorkout } from "../lib/plan";
 import { growLine, stepWeeksOf, unmetLine, workoutGrowLine } from "../lib/growth";
 import { lifeHistory } from "../lib/life";
@@ -21,7 +21,7 @@ import { life as lifeEvents, loadLife } from "../state/life";
 import { logOf, logTag, planLog, planLogToast, PLAN_LOGS, sessionLine, type PlanLog } from "../lib/workoutLog";
 import { deletePast, loadPlanHistory, mainPlanId, pastPlans, plan, PLAN_OFFLINE, planById, planOfKind, repeatWeek, setMainPlan, setPlanLog, useAgain } from "../state/plan";
 import { acrossWith, againFirst, planNext } from "../state/sideBySide";
-import { deviceTimeZone } from "../state/profile";
+import { dayNow as today } from "../state/newDay";
 import { copyAndSay, reopenShare, sendAndSay, sharePlan, stopShare } from "../state/share";
 import { workout } from "../state/workout";
 import { LINK_STOPPED, shareLink, type TextPlan } from "../lib/share";
@@ -173,7 +173,6 @@ const workouts = computed<PlanWorkout[]>(() => {
   return history.value?.versions.at(-1)?.content?.workouts ?? [];
 });
 
-const today = computed(() => todayInZone(deviceTimeZone()));
 const stats = computed(() => (history.value ? historyStats(history.value, today.value) : []));
 const rows = computed(() => {
   if (!history.value) return [];

@@ -50,6 +50,7 @@ import { cardPages, pageOrder } from "../state/cardPages";
 import { connection } from "../state/connection";
 import { diet as dietNow } from "../state/cut";
 import { life, loadLife } from "../state/life";
+import { dayNow } from "../state/newDay";
 import { loadPlan, plan as planState } from "../state/plan";
 import { plateau, tryOf } from "../state/plateau";
 import { onLogChange } from "../state/log";
@@ -180,6 +181,10 @@ onLogChange((dates) => {
   if (!data.value || (data.value.earliest != null && (hasProtein(data.value.weeks) || dates.some((date) => date <= today.value)))) void load(true);
 });
 watch(() => `${profile.weight?.latestDate ?? ""}:${profile.weight?.trendKg ?? ""}:${profile.targets?.effectiveDate ?? ""}:${profile.targets?.kcal ?? ""}`, () => { void load(); });
+watch(dayNow, () => {
+  void load(true);
+  void loadPlanBlocks();
+});
 
 function pickRange(value: string) {
   if (value === range.value || !(ranges as readonly string[]).includes(value)) return;

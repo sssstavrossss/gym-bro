@@ -18,6 +18,7 @@ import { rateStat } from "../lib/weightTrend";
 import { cardPages, pageOrder } from "../state/cardPages";
 import { connection } from "../state/connection";
 import { onLogChange } from "../state/log";
+import { dayNow } from "../state/newDay";
 import { profile } from "../state/profile";
 import { weightUnit, wt, wtUnit } from "../state/units";
 import { openCardPages, openOffline, openWeight, toastError } from "../ui";
@@ -134,6 +135,8 @@ async function load() {
     if (error instanceof ApiError) toastError(error.message);
   }
 }
+
+watch(dayNow, () => void load());
 
 function pickRange(value: string) {
   if (value === range.value || !(ranges as readonly string[]).includes(value)) return;
