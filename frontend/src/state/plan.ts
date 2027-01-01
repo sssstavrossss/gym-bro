@@ -159,8 +159,9 @@ export async function savePlan(answers: PlanAnswers, planId: string | null, star
   if (plan.saving) return null;
   plan.saving = true;
   try {
-    // The server keeps the answers as Your training, for the next plan.
-    await inTurn({ change: (training) => trainingAfter(answers, training), shown: false }, async () => {
+    // The server keeps the answers as Your training, for the next plan. Shown before that, a save that fails would
+    // take them out of the plan being set up, which follows Your training.
+    await inTurn((training) => trainingAfter(answers, training), false, async () => {
       const before = plan.plans.length;
       const saved = markRaw(await putPlan(answers, deviceTimeZone(), planId, startOver));
       take(withSaved(plan.plans, saved, startOver ? planId : null));

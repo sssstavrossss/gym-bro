@@ -52,6 +52,16 @@ export function changed(next: TrainingSettings, now: TrainingSettings): Partial<
 
 export const sameTraining = (one: TrainingSettings, other: TrainingSettings): boolean => Object.keys(changed(one, other)).length === 0;
 
+/** What a change makes of Your training, whatever it is by then. */
+export type TrainingChanging = (training: TrainingSettings) => TrainingSettings;
+
+/** What was changed from `was` to `next`. Go easy on goes joint by joint: Go easy for good adds to it too. */
+export function changing(was: TrainingSettings, next: TrainingSettings): TrainingChanging {
+  const on = next.goEasy.filter((joint) => !was.goEasy.includes(joint));
+  const off = was.goEasy.filter((joint) => !next.goEasy.includes(joint));
+  return (training) => easyOn({ ...training, ...changed(next, was), goEasy: training.goEasy.filter((joint) => !off.includes(joint)) }, on);
+}
+
 /** Go easy for good: these joints join Go easy on. */
 export function easyOn(training: TrainingSettings, joints: readonly string[]): TrainingSettings {
   const all: readonly string[] = [...training.goEasy, ...joints];

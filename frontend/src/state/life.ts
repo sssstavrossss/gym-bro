@@ -59,7 +59,7 @@ export const deleteLifeEvent = (id: string) => send(() => deleteLife(id));
 export async function answerLifeEvent(id: string, answer: SoreAnswer): Promise<string | null> {
   if (answer !== "keep") return send(() => answerLife(id, answer));
   const joints = jointsOf(life.events, id);
-  const error = await send(() => inTurn({ change: (training) => easyOn(training, joints), shown: false }, () => answerLife(id, answer)));
+  const error = await send(() => inTurn((training) => easyOn(training, joints), true, () => answerLife(id, answer)));
   if (!error) void loadProfile();
   return error;
 }
