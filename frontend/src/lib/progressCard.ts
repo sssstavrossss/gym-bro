@@ -84,7 +84,11 @@ export function targetSteps(days: readonly IntakeDay[]): TargetStep[] {
   return steps;
 }
 
+/** In an average's place while today, which isn't over, is all there is. */
+export const NO_FULL_DAY = "no full day yet";
+
 export interface IntakeStats {
+  /** Over the logged days before today, which isn't over: null when there are none. */
   average: number | null;
   /** Target on the last day that had one. */
   target: number | null;
@@ -94,14 +98,15 @@ export interface IntakeStats {
   hit: number;
 }
 
-export function intakeStats(days: readonly IntakeDay[], kind: GoalKind): IntakeStats {
+export function intakeStats(days: readonly IntakeDay[], kind: GoalKind, today: string): IntakeStats {
   const logged = days.filter((day) => day.logged && day.value != null);
-  const sum = logged.reduce((total, day) => total + (day.value ?? 0), 0);
+  const full = logged.filter((day) => day.date < today);
+  const sum = full.reduce((total, day) => total + (day.value ?? 0), 0);
   let target: number | null = null;
   for (const day of days) if (day.target != null) target = day.target;
   const hit = logged.filter((day) => metGoal(day.value, day.target, kind)).length;
   return {
-    average: logged.length ? sum / logged.length : null,
+    average: full.length ? sum / full.length : null,
     target,
     logged: logged.length,
     total: days.length,

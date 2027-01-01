@@ -164,7 +164,10 @@ test("a food log fetches only the week around it, compressed, and the card shows
   await page.keyboard.press("Escape");
 
   await expect(logged.locator("[data-num]")).toHaveText("1 day");
-  await expect(calories.locator(".cell").filter({ hasText: "Average" }).locator("[data-num]")).toHaveText("900");
+  // Today isn't over, so there is no average of it yet.
+  const average = calories.locator(".cell").filter({ hasText: "Average" });
+  await expect(average.locator("[data-num]")).toHaveText("–");
+  await expect(average).toContainText("no full day yet");
   // Just today's week again, not the whole history.
   expect(asked.slice(1).map((row) => new URL(row.url).search)).toEqual(["?range=7d"]);
 });

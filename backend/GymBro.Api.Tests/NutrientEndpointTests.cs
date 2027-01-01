@@ -28,15 +28,21 @@ public sealed class NutrientEndpointTests(ApiFactory factory)
         await LogFood(client, "week-1", "2026-11-16", bar, 100);
         await LogFood(client, "week-2", "2026-11-18", bar, 200);
         await QuickAdd(client, "week-quick", "2026-11-18");
+        // Today isn't over, and tomorrow is only planned.
+        await LogFood(client, "week-today", "2026-11-20", bar, 1000);
+        await LogFood(client, "week-planned", "2026-11-21", bar, 1000);
 
         var week = await client.GetFromJsonAsync<JsonElement>("/api/nutrients/week?date=2026-11-20");
         Assert.Equal("2026-11-14", week.GetProperty("from").GetString());
         Assert.Equal("2026-11-20", week.GetProperty("to").GetString());
-        // Two logged days: 50 mg and 100 mg of vitamin C. Days without a log are left out.
+        // Two logged days that are over: 50 mg and 100 mg of vitamin C. Days without a log are left out.
         Assert.Equal(2, week.GetProperty("loggedDays").GetInt32());
         Assert.Equal(75m, week.GetProperty("average").GetProperty("vitaminC").GetDecimal());
         Assert.Equal(3m, week.GetProperty("average").GetProperty("iron").GetDecimal());
         Assert.Equal(0m, week.GetProperty("average").GetProperty("zinc").GetDecimal());
+        var planned = await client.GetFromJsonAsync<JsonElement>("/api/nutrients/week?date=2026-11-21");
+        Assert.Equal(2, planned.GetProperty("loggedDays").GetInt32());
+        Assert.Equal(75m, planned.GetProperty("average").GetProperty("vitaminC").GetDecimal());
 
         var early = await client.GetFromJsonAsync<JsonElement>("/api/nutrients/week?date=2026-11-17");
         Assert.Equal(1, early.GetProperty("loggedDays").GetInt32());

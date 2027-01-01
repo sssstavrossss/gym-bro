@@ -91,8 +91,8 @@ public sealed record ReviewMuscle(string Muscle, decimal Sets, bool Under, int B
 
 /// <summary>
 /// Body and food over the block: the trend weight at its start and end and the change a week, the aim's (from the
-/// goal), the diet phase most of it was on (and whether all of it), the average kcal on days logged and the target's
-/// on those days, the days protein was hit, the days with food logged, and the block's days.
+/// goal), the diet phase most of it was on (and whether all of it), the average kcal on days logged that are over
+/// and the target's on those days, the days protein was hit, the days with food logged, and the block's days.
 /// </summary>
 public sealed record ReviewBody(
     decimal? FromKg,
@@ -180,8 +180,11 @@ public sealed record BlockReviewView(
     ReviewSwaps? Swaps = null,
     IReadOnlyList<Guid>? With = null);
 
-/// <summary>A day of food: kcal and protein logged, and the target's on that day.</summary>
-public sealed record ReviewFoodDay(DateOnly Date, decimal Kcal, decimal Protein, int? TargetKcal, int? TargetProtein);
+/// <summary>
+/// A day of food: kcal and protein logged, and the target's on that day. A block can end today, which isn't
+/// <paramref name="Over"/>: it's logged, but out of the average.
+/// </summary>
+public sealed record ReviewFoodDay(DateOnly Date, decimal Kcal, decimal Protein, int? TargetKcal, int? TargetProtein, bool Over);
 
 /// <summary>What a review is worked out from; the loader (<see cref="BlockReviews"/>) reads it, scoped to the caller.</summary>
 public sealed record ReviewInput(
@@ -542,7 +545,8 @@ public static class BlockReview
             ? Math.Round((finish.Kg - start.Kg) * 7 / days, 2, MidpointRounding.AwayFromZero)
             : null;
         var food = foodDays.Where(day => day.Date >= from && day.Date <= to).ToList();
-        var withTarget = food.Where(day => day.TargetKcal is not null).ToList();
+        var over = food.Where(day => day.Over).ToList();
+        var withTarget = over.Where(day => day.TargetKcal is not null).ToList();
         return new ReviewBody(
             start is null ? null : Round1(start.Kg),
             finish is null ? null : Round1(finish.Kg),
@@ -550,7 +554,7 @@ public static class BlockReview
             aimRateKg,
             phase.Kind,
             phase.All,
-            food.Count > 0 ? (int)Math.Round(food.Average(day => day.Kcal), MidpointRounding.AwayFromZero) : null,
+            over.Count > 0 ? (int)Math.Round(over.Average(day => day.Kcal), MidpointRounding.AwayFromZero) : null,
             withTarget.Count > 0 ? (int)Math.Round(withTarget.Average(day => (decimal)day.TargetKcal!.Value), MidpointRounding.AwayFromZero) : null,
             food.Count(day => day.TargetProtein is { } target && target > 0 && day.Protein >= target * settings.ProteinHit),
             food.Count,

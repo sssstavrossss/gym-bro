@@ -22,6 +22,7 @@ public static class NutrientEndpoints
         ClaimsPrincipal principal,
         string? date,
         AppDbContext db,
+        TimeProvider clock,
         CancellationToken cancellationToken)
     {
         if (Caller.MissingOid(principal) is { } denied)
@@ -39,7 +40,7 @@ public static class NutrientEndpoints
         var rows = await db.LogEntries.AsNoTracking()
             .Where(row => row.UserId == userId && row.DeletedAt == null && row.LocalDate >= from && row.LocalDate <= to)
             .ToListAsync(cancellationToken);
-        var week = NutrientWeek.Average(rows);
+        var week = NutrientWeek.Average(rows, await ProgressEndpoints.TodayAsync(userId, db, clock, cancellationToken));
         return Results.Ok(new { from, to, loggedDays = week.LoggedDays, average = week.Average });
     }
 

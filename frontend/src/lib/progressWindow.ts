@@ -77,7 +77,7 @@ export interface StripShape {
   line: string;
   /** Its band (value ± spread), one closed shape per unbroken stretch. */
   band: string;
-  /** A bar a week: the average of its logged days. A bar a day is a blur at this size. */
+  /** A bar a week: the average of its logged days that are over. A bar a day is a blur at this size. */
   bars: StripBar[];
   /** The week's line (target, minimum or limit), dashed across each bar's week. */
   target: string;
@@ -120,14 +120,14 @@ export function lineStrip(dates: readonly string[], points: readonly { value: nu
   return { line, band, bars: [], target: "", months };
 }
 
-/** A bar a week for an intake page, ending today, with the week's line. A bar off its line is drawn fainter. */
-export function weekBarStrip(days: readonly { date: string; logged: boolean; value: number | null; target: number | null }[], kind: GoalKind, height = STRIP_HEIGHT): StripShape {
+/** A bar a week for an intake page, the last one's week ending `today`, with the week's line. A bar off its line is drawn fainter. */
+export function weekBarStrip(days: readonly { date: string; logged: boolean; value: number | null; target: number | null }[], kind: GoalKind, today: string, height = STRIP_HEIGHT): StripShape {
   const months = monthStarts(days.map((day) => day.date));
   const weeks: { start: number; length: number; average: number | null; target: number | null }[] = [];
   for (let end = days.length; end > 0; end -= 7) {
     const start = Math.max(0, end - 7);
     const week = days.slice(start, end);
-    const logged = week.flatMap((day) => (day.logged && day.value != null ? [day.value] : []));
+    const logged = week.flatMap((day) => (day.logged && day.value != null && day.date < today ? [day.value] : []));
     const lines = week.flatMap((day) => (day.target != null ? [day.target] : []));
     weeks.unshift({
       start,

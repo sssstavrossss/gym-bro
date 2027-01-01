@@ -95,15 +95,19 @@ describe("progress window", () => {
 
   it("draws a bar a week ending today, fainter off its line", () => {
     const list = dates(17).map((date, i) => ({ date, logged: i !== 16, value: i === 16 ? null : i < 10 ? 2000 : 3000, target: 2000 }));
-    const shape = weekBarStrip(list, "target");
+    const today = list[16].date;
+    const shape = weekBarStrip(list, "target", today);
     // weeks: days 10–16 (3000 avg, off), 3–9 (2000, on), 0–2 (2000, on)
     expect(shape.bars.map((bar) => [bar.x, bar.w, bar.off])).toEqual([[1, 1, false], [4, 5, false], [11, 5, true]]);
     expect(shape.bars[2].h).toBeGreaterThan(shape.bars[1].h);
     expect(shape.target.match(/M/g)).toHaveLength(3);
     // a two-day stub at the start is too thin to draw
-    expect(weekBarStrip(list.slice(1), "target").bars).toHaveLength(2);
+    expect(weekBarStrip(list.slice(1), "target", today).bars).toHaveLength(2);
     // a limit is met under it
-    expect(weekBarStrip(list, "limit").bars.every((bar) => !bar.off || bar.x === 11)).toBe(true);
+    expect(weekBarStrip(list, "limit", today).bars.every((bar) => !bar.off || bar.x === 11)).toBe(true);
+    // what's logged today doesn't move its week's bar until the day is over
+    const logged = list.map((day) => (day.date === today ? { ...day, logged: true, value: 200 } : day));
+    expect(weekBarStrip(logged, "target", today).bars).toEqual(shape.bars);
   });
 });
 

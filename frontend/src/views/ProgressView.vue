@@ -196,12 +196,12 @@ function weighInOn(date: string): string {
         <div class="stat">
           <span class="t-cap c2">Average calories</span>
           <span class="t-ns num" data-num>{{ kcalText }}</span>
-          <span class="t-label c2">{{ intake?.loggedDays ? "kcal on logged days" : loggedNote }}</span>
+          <span class="t-label c2">{{ intake?.averageKcal != null ? "kcal on logged days" : intake?.loggedDays ? "No full day yet" : loggedNote }}</span>
         </div>
         <div class="stat">
           <span class="t-cap c2">Average protein</span>
           <span class="t-ns num" data-num>{{ proteinText }}</span>
-          <span class="t-label c2">{{ intake?.loggedDays ? "g on logged days" : "No logged days" }}</span>
+          <span class="t-label c2">{{ intake?.averageProtein != null ? "g on logged days" : intake?.loggedDays ? "No full day yet" : "No logged days" }}</span>
         </div>
         <div class="stat">
           <span class="t-cap c2">Logged days</span>
@@ -209,7 +209,7 @@ function weighInOn(date: string): string {
           <span class="t-label c2">{{ loggedNote }}</span>
         </div>
       </section>
-      <p class="t-label c2 note">Averages use days you logged food. A day with no entry is left out, not treated as zero. Weight uses only saved weigh-ins.</p>
+      <p class="t-label c2 note">Averages use days you logged food. A day with no entry is left out, not treated as zero, and so is today until it's over. Weight uses only saved weigh-ins.</p>
 
       <div class="charts">
         <section class="card chart">

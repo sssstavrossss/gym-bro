@@ -3,6 +3,7 @@
 import type { CardWeek, WeekProtein } from "../api";
 import { addDays, dayMonth, weekdayShort } from "./dates";
 import { formatDecimal, int } from "./format";
+import { NO_FULL_DAY } from "./progressCard";
 import type { LineWeek } from "./proteinLine";
 import type { WeekBar } from "./trainingCard";
 import { NUMBERS, weekStart, type TrainingNumbers } from "./trainingNumbers";
@@ -20,7 +21,7 @@ export const reached = (protein: WeekProtein, numbers: TrainingNumbers = NUMBERS
 
 const perKg = (protein: WeekProtein) => (protein.perKg == null ? "" : `${formatDecimal(protein.perKg, 1)} g/kg`);
 /** Why a week has no average: this week's days aren't over, an older one had too few. */
-const whyNone = (current: boolean) => (current ? "no full day yet" : "not enough logged");
+const whyNone = (current: boolean) => (current ? NO_FULL_DAY : "not enough logged");
 
 /** A week's bar day: its state from the server, and how tall it stands. */
 export interface TileDay { state: WeekProtein["days"][number]["state"]; letter: string; px: number }

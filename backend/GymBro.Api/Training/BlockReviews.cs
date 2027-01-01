@@ -409,7 +409,7 @@ public static class BlockReviews
             .Select(day =>
             {
                 var target = ProgressMath.TargetAt(targetRows, day.Date);
-                return new ReviewFoodDay(day.Date, day.Kcal, day.Protein, target?.Kcal, target?.Protein);
+                return new ReviewFoodDay(day.Date, day.Kcal, day.Protein, target?.Kcal, target?.Protein, day.Date < today);
             })
             .ToList();
         var phases = TrainingCard.Phases(targets.Select(row => (row.EffectiveDate, row.Kcal, row.Tdee)).ToList(), to, numbers.Card.Phases);
