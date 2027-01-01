@@ -770,7 +770,7 @@ public static class Growth
         /// <summary>
         /// Brings in an exercise for a priority muscle: the first of its slot that fits the kit and the go-easy areas
         /// and isn't in the workout yet, into a workout for the same half of the body (the upper body, or the legs and
-        /// trunk: at least a third of its exercises train it) that has the time. One that doesn't train the muscle yet
+        /// trunk: at least a third of its exercises train it, or it's a full body plan's) that has the time. One that doesn't train the muscle yet
         /// comes first, then the most alike, then the shortest; a fly can follow the bench press, but one brought in
         /// for a muscle is enough in a workout. Never the other half's days: no chest work on a leg day. Where its sets
         /// don't fit, it can come in with the fewest. After an edit a workout only gets back what it had, unless
@@ -792,8 +792,10 @@ public static class Growth
             var half = upper.Contains(muscle);
             int Alike(int workout) => exercises[workout].Count(item => Mains(item).Any(main => upper.Contains(main) == half));
             int Trained(int workout) => exercises[workout].Count(item => Mains(item).Any());
+            // A full body plan's workouts are for both halves, also a long one with two leg exercises in seven (#613).
+            bool Same(int workout) => Alike(workout) * 3 >= Trained(workout) || (answers.Split == Splits.FullBody && Alike(workout) > 0);
             foreach (var workout in Enumerable.Range(0, exercises.Count)
-                .Where(index => exercises[index].Count > 0 && exercises[index].All(Counts) && Alike(index) * 3 >= Trained(index)
+                .Where(index => exercises[index].Count > 0 && exercises[index].All(Counts) && Same(index)
                     && !exercises[index].Any(item => item.Added && Trains(item, muscle)))
                 .OrderBy(index => exercises[index].Any(item => Trains(item, muscle)))
                 .ThenByDescending(Alike)
