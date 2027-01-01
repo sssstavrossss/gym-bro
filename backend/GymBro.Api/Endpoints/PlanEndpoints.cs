@@ -306,9 +306,16 @@ public static class PlanEndpoints
         var startOver = active is not null && body.StartOver == true;
         IReadOnlyList<LiftTry> tries = active is null ? [] : await LiftTryEndpoints.RunningAsync(db, active, cancellationToken);
         var (workouts, running) = WorkoutsFor(active, tries, answers, body.LighterWeek, startOver);
-        foreach (var (row, changes) in tries.Zip(running))
+        if (running is null)
         {
-            row.Changes = changes.Serialize();
+            await LiftTryEndpoints.OverAsync(db, active!, cancellationToken);
+        }
+        else
+        {
+            foreach (var (row, changes) in tries.Zip(running))
+            {
+                row.Changes = changes.Serialize();
+            }
         }
 
         var plan = await PlanSaves.SaveAsync(
@@ -332,9 +339,9 @@ public static class PlanEndpoints
     /// The workouts a save of these answers gives the plan: <paramref name="before"/>'s, kept through a change that
     /// keeps them, or made again (new ones with none, or starting over). The preview of a change shows these too, so
     /// Update plan shows what saving does. <paramref name="tries"/> are the plan's open ones, and <c>Running</c> what each
-    /// did to these workouts.
+    /// did to these workouts: null when they were made again, where nothing is tried.
     /// </summary>
-    private static (IReadOnlyList<PlanWorkout> Workouts, IReadOnlyList<TryChanges> Running) WorkoutsFor(
+    private static (IReadOnlyList<PlanWorkout> Workouts, IReadOnlyList<TryChanges>? Running) WorkoutsFor(
         TrainingPlan? before, IReadOnlyList<LiftTry> tries, PlanAnswers answers, bool? lighterWeek, bool startOver)
     {
         // The same split keeps its workout ids, so the sequence and the block carry on after a change.
@@ -379,10 +386,8 @@ public static class PlanEndpoints
                 : LiftTries.WithoutTries(current, changes, were, answers, library, from => AccessorySwaps.WithoutSwaps(from, were, answers, library, Made));
         }
 
-        // Nothing is tried in workouts made again, so the tries are over for good: a swap made later to the same
-        // exercise isn't theirs to take back (#634). Starting over leaves them with the plan that ends.
-        var made = Made(LiftTries.AllOut(current, changes, were, library).Workouts);
-        return (made, startOver ? changes : [.. changes.Select(item => item with { Workouts = [] })]);
+        // Starting over leaves the tries with the plan that ends.
+        return (Made(LiftTries.AllOut(current, changes, were, library).Workouts), startOver ? changes : null);
     }
 
     /// <summary>

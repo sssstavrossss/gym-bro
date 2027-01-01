@@ -474,6 +474,14 @@ public static class LiftTryEndpoints
     internal static Task EditedByHandAsync(AppDbContext db, TrainingPlan plan, Guid workoutId, CancellationToken cancellationToken) =>
         RewriteAsync(db, plan, changes => changes.EditedByHand(workoutId), cancellationToken);
 
+    /// <summary>
+    /// The plan's workouts were made again, so every try of it is over for good, one that had ended too: undoing its end
+    /// or what replaced it puts nothing in, and a swap made later to the same exercise isn't its to take back (#634).
+    /// Saved by the caller.
+    /// </summary>
+    internal static Task OverAsync(AppDbContext db, TrainingPlan plan, CancellationToken cancellationToken) =>
+        RewriteAsync(db, plan, changes => changes with { Workouts = [] }, cancellationToken);
+
     private static async Task RewriteAsync(AppDbContext db, TrainingPlan plan, Func<TryChanges, TryChanges> rewrite, CancellationToken cancellationToken)
     {
         foreach (var row in await db.LiftTries.Where(row => row.PlanId == plan.Id && row.UserId == plan.UserId).ToListAsync(cancellationToken))
