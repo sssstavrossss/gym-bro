@@ -24,8 +24,11 @@ public static class AiMealStates
     /// <summary>It isn't logged and can't be: there is a newer one.</summary>
     public const string Older = "older";
 
-    /// <summary>It isn't logged and can't be: something it was made from, or takes the place of, was changed in the app since.</summary>
+    /// <summary>It isn't logged and can't be: a food in it was changed in the app since. Made again, it can.</summary>
     public const string Stale = "stale";
+
+    /// <summary>It isn't logged and can't be: what it would take the place of was changed in the app since. Only the person can change that now.</summary>
+    public const string Blocked = "blocked";
 }
 
 /// <summary>What the AI says was eaten. What's left out of a correction is as in the meal it corrects.</summary>
@@ -99,7 +102,7 @@ public static class AiMeals
             { LastInLog: InLog.AsLogged } when Row == Last => AiMealStates.Logged,
             { LastInLog: InLog.ChangedSince } when Row == Last => AiMealStates.Changed,
             { Newest: false } => AiMealStates.Older,
-            { LastInLog: InLog.ChangedSince } => AiMealStates.Stale,
+            { LastInLog: InLog.ChangedSince } => AiMealStates.Blocked,
             _ => AiMealStates.Draft,
         };
 
@@ -116,7 +119,7 @@ public static class AiMeals
             AiMealStates.Changed => "You changed it in Gym Bro since, so undo it there.",
             AiMealStates.Replaced => "You corrected this one further down.",
             AiMealStates.Older => "There's a newer one further down.",
-            AiMealStates.Stale => "You changed what you logged in Gym Bro since, so this can't take its place.",
+            AiMealStates.Blocked => "You changed what you logged in Gym Bro since, so change the rest of it there.",
             _ when TakesThePlace => "Takes the place of what you logged.",
             _ when Row.LoggedAt is not null => "You took it out in Gym Bro. You can log it again here.",
             _ => null,
