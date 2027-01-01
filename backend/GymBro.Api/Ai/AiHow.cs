@@ -192,7 +192,7 @@ public static class AiHow
         new("what an AI may do")
         {
             WhatItIs = "Read, and where the person switched that on, draft a plan or put a meal together. It counts only when they say so, and they can take it back. An AI can't log anything else, or change or delete what they logged themselves. The person does that in the app.",
-            AboutAis = "The person chooses what each AI may do: see food and weight, see training, see notes and life events, prepare plans, and log meals. Notes, plans and meals are off until they turn them on. `leftOut` in an answer names what's switched off.",
+            AboutAis = "The person chooses what each AI may do: see food and weight, see training, see notes and life events, prepare plans, and prepare meals. Notes, plans and meals are off until they turn them on. `leftOut` in an answer names what's switched off.",
             UsedFor = "Talking about what's in the log, thinking about what to do next, a new plan too, and logging a meal by talking about it.",
             WhoDecides = "The person. They can switch any of it off, or disconnect the AI, at any time.",
             InTheApp = "Settings, Your data, Connected AIs.",

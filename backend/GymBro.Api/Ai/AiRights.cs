@@ -36,7 +36,7 @@ public static class AiRights
         new(Training, true, "training"),
         new(Notes, false, "notes and life events"),
         new(Plans, false, "prepare plans", "A plan you write yourself isn't Gym Bro's."),
-        new(Meals, false, "log meals", "Nothing you work out yourself is in their log."),
+        new(Meals, false, "prepare meals", "Nothing you work out yourself is in their log."),
     ];
 
     public static string[] AtStart() => [.. All.Where(right => right.AtStart).Select(right => right.Key)];
