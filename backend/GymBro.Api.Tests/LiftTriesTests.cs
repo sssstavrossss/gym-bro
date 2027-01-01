@@ -481,6 +481,27 @@ public sealed class LiftTriesRulesTests
         Assert.Contains(LiftTries.TakeOut(kept, tried.Changes, answers, Library).Workouts.SelectMany(workout => workout.Exercises), item => item.ExerciseId == brought && !item.Added);
     }
 
+    /// <summary>
+    /// The stand-in trains the priority and the lift doesn't, so it moves up in the workout. Going back puts the lift
+    /// where it was, and the workout is again as the app made it (#610).
+    /// </summary>
+    [Theory]
+    [InlineData("muscle", 60, "muscle:lower-back", "romanian-deadlift")]
+    [InlineData("muscle", 75, "muscle:lower-back", "romanian-deadlift")]
+    [InlineData("muscle", 60, "group:core", "romanian-deadlift")]
+    [InlineData("muscle", 60, "group:legs", "romanian-deadlift")]
+    public void Going_back_puts_the_lift_where_it_was(string goal, int minutes, string priority, string lift)
+    {
+        var (plan, answers) = Generated(goal, minutes, priority);
+        var tried = Option(plan, TryKinds.Swap, lift)!;
+        var change = tried.Changes.Workouts[0];
+        int Place(IReadOnlyList<PlanWorkout> workouts, string id) =>
+            workouts.Single(workout => workout.Id == change.WorkoutId).Exercises.Select(item => item.ExerciseId).ToList().IndexOf(id);
+
+        Assert.True(Place(tried.Workouts, change.After.ExerciseId) < Place(plan.Workouts, lift));
+        Assert.Equal(Shape(plan.Workouts), Shape(LiftTries.TakeOut(tried.Workouts, tried.Changes, answers, Library).Workouts));
+    }
+
     /// <summary>A plan as its answers make it, on Monday and Thursday.</summary>
     private static (TryPlan Plan, PlanAnswers Answers) Generated(string goal, int minutes, string priority)
     {

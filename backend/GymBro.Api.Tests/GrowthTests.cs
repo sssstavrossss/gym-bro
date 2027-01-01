@@ -330,6 +330,31 @@ public sealed class GrowthRulesTests
         }
     }
 
+    /// <summary>
+    /// A workout's first exercise stays first, with the ones joined to it by hand: a priority's exercises come after the
+    /// whole superset, never into it (#612).
+    /// </summary>
+    [Theory]
+    [InlineData("group:legs", 45)]
+    [InlineData("group:legs", 60)]
+    [InlineData("group:core", 60)]
+    [InlineData("group:shoulders", 45)]
+    [InlineData("muscle:hamstrings", 60)]
+    public void A_superset_with_the_first_exercise_stays_together(string priority, int minutes)
+    {
+        var answers = Answers([priority], minutes: minutes);
+        var plan = PlanGenerator.Generate(answers, Library);
+        foreach (var workout in plan)
+        {
+            List<PlanExercise> sent = [.. workout.Exercises.Select((item, place) => item with { Lean = 0, Grow = 0, RestSeconds = item.RestSeconds + item.RestCut, RestCut = 0, Superset = place == 1 })];
+            var saved = PlanGenerator.Grown([.. plan.Select(each => each == workout ? each with { Exercises = sent, Edited = true } : each)], answers, Library, before: plan)
+                .Single(each => each.Id == workout.Id);
+
+            Assert.Equal(Ids(workout).Take(2), Ids(saved).Take(2));
+            Assert.Equal([saved.Exercises[1]], saved.Exercises.Where(item => item.Superset));
+        }
+    }
+
     /// <summary>In a superset the priorities can't add to an exercise's sets, so one they brought in goes in with the sets it shows.</summary>
     [Fact]
     public void A_brought_in_exercise_put_in_a_superset_keeps_the_sets_it_shows()

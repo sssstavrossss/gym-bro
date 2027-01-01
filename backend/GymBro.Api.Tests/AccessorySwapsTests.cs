@@ -155,6 +155,50 @@ public sealed class AccessorySwapsRulesTests
         Assert.True(Has(AccessorySwaps.Revert(next, answers, Library, [])));
     }
 
+    /// <summary>One that trains the priority where the other didn't moves up in the workout. Undone, the other is where it was (#610).</summary>
+    [Theory]
+    [InlineData("muscle:glutes", 60, 3)]
+    [InlineData("muscle:hamstrings", 75, 2)]
+    public void A_swap_undone_puts_the_exercise_where_it_was(string priority, int minutes, int block)
+    {
+        var answers = Answers([priority], weekdays: [0, 1], minutes: minutes);
+        var workouts = PlanGenerator.Generate(answers, Library);
+        var offer = AccessorySwaps.Offer(workouts, answers, Library, block, []);
+        var swapped = AccessorySwaps.Apply(workouts, offer, answers, Library);
+        int Place(IReadOnlyList<PlanWorkout> plan, SwapItem item, string id) =>
+            plan.Single(workout => workout.Id == item.WorkoutId).Exercises.Select(each => each.ExerciseId).ToList().IndexOf(id);
+
+        Assert.Contains(offer, item => Place(swapped, item, item.To) < Place(workouts, item, item.From));
+        Assert.Equal(Shape(workouts), Shape(AccessorySwaps.Revert(swapped, answers, Library, [])));
+    }
+
+    /// <summary>An exercise the person gave their own sets, reps and rest has them again once its swap is undone (#611).</summary>
+    [Fact]
+    public void A_swap_undone_gives_the_exercise_the_persons_own_sets_reps_and_rest()
+    {
+        var answers = Answers(weekdays: [0, 3]);
+        var made = PlanGenerator.Generate(answers, Library);
+        IReadOnlyList<PlanWorkout> plan =
+        [
+            .. made.Select(workout =>
+            {
+                List<PlanExercise> own = [.. workout.Exercises.Select(item => item.RepMin is null ? item : item with { Sets = 4, RepMin = 6, RepMax = 9, RestSeconds = 200 })];
+                return workout with { Exercises = own, Edited = true, Minutes = PlanGenerator.Minutes(own, answers.Minutes) };
+            }),
+        ];
+        var offer = AccessorySwaps.Offer(plan, answers, Library, 2, []);
+        var swapped = AccessorySwaps.Apply(plan, offer, answers, Library);
+
+        Assert.NotEmpty(offer);
+        Assert.Equal(Shape(plan), Shape(AccessorySwaps.Revert(swapped, answers, Library, [])));
+
+        // Kept and swapped again the next block: the second one undone gives the first one's.
+        var settled = AccessorySwaps.Settle(swapped);
+        var next = AccessorySwaps.Apply(settled, AccessorySwaps.Offer(settled, answers, Library, 3, []), answers, Library);
+        Assert.NotEqual(Shape(settled), Shape(next));
+        Assert.Equal(Shape(settled), Shape(AccessorySwaps.Revert(next, answers, Library, [])));
+    }
+
     /// <summary>A priority muscle that had nothing before the block's swaps gets nothing because of them.</summary>
     [Fact]
     public void Swaps_bring_nothing_in_for_a_muscle_that_had_nothing()
