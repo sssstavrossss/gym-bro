@@ -20,7 +20,8 @@ namespace GymBro.Api.Training;
 /// <para>
 /// An accessory swapped between blocks (<see cref="AccessorySwaps"/>) keeps <paramref name="Origin"/>, the exercise
 /// the plan was made with, so remaking the workout swaps it in again, and <paramref name="SwappedFrom"/>, the one it
-/// replaced, while the swap can still be changed or undone.
+/// replaced, while the swap can still be changed or undone. <paramref name="Replaced"/> is that one as it was, to give
+/// back then (null on a swap from before it was kept).
 /// </para>
 /// <para>
 /// <paramref name="GoesWith"/> is on one a priority only brought in because of a change (<see cref="Growth.Tied"/>), and
@@ -44,12 +45,22 @@ public sealed record PlanExercise(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int RestCut = 0,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] string? Origin = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] string? SwappedFrom = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] string? GoesWith = null)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] string? GoesWith = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] Replaced? Replaced = null)
 {
     /// <summary>The working sets of an ordinary week, before the block's steps: <see cref="Sets"/> and the lean.</summary>
     [JsonIgnore]
     public int Base => Math.Max(1, Sets + Lean);
+
+    /// <summary>The exercise with no swap between blocks on it: another one is in its place by now.</summary>
+    public PlanExercise Unswapped() => this with { Origin = null, SwappedFrom = null, Replaced = null };
 }
+
+/// <summary>
+/// The exercise a swap between blocks replaced, without what the priorities did to it, and the one it came after when
+/// they moved its stand-in (<see cref="PlanEdits.Follows"/>).
+/// </summary>
+public sealed record Replaced(PlanExercise Exercise, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Follows = null);
 
 /// <summary>
 /// A workout in the plan's sequence, like Upper A. Its id is what a session done from it points at.

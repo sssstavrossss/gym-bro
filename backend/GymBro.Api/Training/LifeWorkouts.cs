@@ -81,7 +81,7 @@ public static class LifeWorkouts
                 if (bike && library.Find(settings.Bike) is { } cycle && taken.Add(cycle.Id))
                 {
                     // The same minutes on the bike: a run's distance becomes its time.
-                    made[index] = item with { ExerciseId = cycle.Id, Seconds = item.Seconds ?? (item.Metres is null ? null : PlanGenerator.Work(item)), Metres = null, Origin = null, SwappedFrom = null };
+                    made[index] = item.Unswapped() with { ExerciseId = cycle.Id, Seconds = item.Seconds ?? (item.Metres is null ? null : PlanGenerator.Work(item)), Metres = null };
                     swaps.Add(new LifeSwap(item.ExerciseId, cycle.Id));
                 }
 
@@ -360,13 +360,13 @@ public static class LifeWorkouts
     {
         if (was.Metres is not null)
         {
-            return was with { ExerciseId = to.Id, Origin = null, SwappedFrom = null };
+            return was.Unswapped() with { ExerciseId = to.Id };
         }
 
         var slots = SlotsOf(from.Id).ToList();
         var compound = slots.Count > 0 ? slots.Any(PlanGenerator.Compound) : from.Mechanic == "compound";
         var made = PlanGenerator.Prescribe(to, compound, first, answers);
-        return was with
+        return was.Unswapped() with
         {
             ExerciseId = to.Id,
             RepMin = made.RepMin,
@@ -374,8 +374,6 @@ public static class LifeWorkouts
             Seconds = made.Seconds,
             // No rest before a superset's next one stays none.
             RestSeconds = was.RestSeconds == 0 ? 0 : Math.Max(made.RestSeconds - was.RestCut, Math.Min(made.RestSeconds, TrainingNumbers.Current.Priorities.RestFloor)),
-            Origin = null,
-            SwappedFrom = null,
         };
     }
 

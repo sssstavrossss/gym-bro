@@ -34,7 +34,7 @@ public static class PlanSwaps
     private static PlanExercise InPlaceOf(PlanWorkout workout, int at, Exercise from, Exercise to, PlanAnswers answers)
     {
         // An exercise a priority brought in is the person's own once they picked it. A block's swap on it ends too.
-        var was = workout.Exercises[at] with { Origin = null, SwappedFrom = null };
+        var was = workout.Exercises[at].Unswapped();
         was = was.Added ? Growth.Own(was) : was;
         if (TargetOf(from) == TargetOf(to))
         {

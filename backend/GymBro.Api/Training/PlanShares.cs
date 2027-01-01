@@ -104,7 +104,7 @@ public static class PlanShares
                 continue;
             }
 
-            var shared = item with { RestSeconds = item.RestSeconds + item.RestCut, Lean = 0, Grow = 0, RestCut = 0, Origin = null, SwappedFrom = null };
+            var shared = item.Unswapped() with { RestSeconds = item.RestSeconds + item.RestCut, Lean = 0, Grow = 0, RestCut = 0 };
             if (shared.Superset && (kept.Count == 0 || gone is not null))
             {
                 shared = shared with { Superset = false, Format = gone?.Format ?? shared.Format, Minutes = gone?.Minutes ?? shared.Minutes };

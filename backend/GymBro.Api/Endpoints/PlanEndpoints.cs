@@ -247,7 +247,7 @@ public static class PlanEndpoints
             ? await db.TrainingPlans.AsNoTracking().Active().FirstOrDefaultAsync(row => row.Id == planId && row.UserId == userId, cancellationToken)
             : null;
         var workouts = before is not null && !PlanKinds.Scratch(before.Kind)
-            ? WorkoutsFor(before, await LiftTryEndpoints.RunningAsync(db, before, cancellationToken), answers, body.LighterWeek, startOver: false)
+            ? WorkoutsFor(before, await LiftTryEndpoints.RunningAsync(db, before, cancellationToken), answers, body.LighterWeek, startOver: false).Workouts
             : PlanGenerator.Generate(answers, ExerciseCatalog.Current);
         var loads = SideBySide.Loads(PlanKinds.Of(answers.Split, body.Kind?.Trim(), before?.Kind), workouts, ExerciseCatalog.Current, TrainingNumbers.Current.SideBySide);
         return Results.Ok(new PlanPreview(
@@ -304,14 +304,20 @@ public static class PlanEndpoints
         }
 
         var startOver = active is not null && body.StartOver == true;
-        IReadOnlyList<TryChanges> tries = active is null ? [] : await LiftTryEndpoints.RunningAsync(db, active, cancellationToken);
+        IReadOnlyList<LiftTry> tries = active is null ? [] : await LiftTryEndpoints.RunningAsync(db, active, cancellationToken);
+        var (workouts, running) = WorkoutsFor(active, tries, answers, body.LighterWeek, startOver);
+        foreach (var (row, changes) in tries.Zip(running))
+        {
+            row.Changes = changes.Serialize();
+        }
+
         var plan = await PlanSaves.SaveAsync(
             db,
             userId,
             new PlanSave(
                 answers,
                 PlanKinds.Of(answers.Split, body.Kind?.Trim(), active?.Kind),
-                WorkoutsFor(active, tries, answers, body.LighterWeek, startOver),
+                workouts,
                 actives,
                 active,
                 startOver,
@@ -325,10 +331,11 @@ public static class PlanEndpoints
     /// <summary>
     /// The workouts a save of these answers gives the plan: <paramref name="before"/>'s, kept through a change that
     /// keeps them, or made again (new ones with none, or starting over). The preview of a change shows these too, so
-    /// Update plan shows what saving does. <paramref name="tries"/> are the plan's open ones.
+    /// Update plan shows what saving does. <paramref name="tries"/> are the plan's open ones, and <c>Running</c> what each
+    /// did to these workouts.
     /// </summary>
-    private static IReadOnlyList<PlanWorkout> WorkoutsFor(
-        TrainingPlan? before, IReadOnlyList<TryChanges> tries, PlanAnswers answers, bool? lighterWeek, bool startOver)
+    private static (IReadOnlyList<PlanWorkout> Workouts, IReadOnlyList<TryChanges> Running) WorkoutsFor(
+        TrainingPlan? before, IReadOnlyList<LiftTry> tries, PlanAnswers answers, bool? lighterWeek, bool startOver)
     {
         // The same split keeps its workout ids, so the sequence and the block carry on after a change.
         // Your own plan keeps the workouts you made; a generated one is made again from the answers.
@@ -353,16 +360,16 @@ public static class PlanEndpoints
                     ? PlanGenerator.Grown(Kept(from, answers, keep, !PlanRules.SamePriorities(PlanRules.AnswersOf(before!), answers)), answers, library, before: same ? from : null)
                     : PlanGenerator.Generate(answers, library, keep);
             // Workouts made again keep the accessories swapped between blocks, while they still fit the answers.
-            return keep is not null && answers.Split is not (Splits.Custom or Splits.Hyrox) ? AccessorySwaps.Carry(from, made, answers, library) : made;
+            made = keep is not null && answers.Split is not (Splits.Custom or Splits.Hyrox) ? AccessorySwaps.Carry(from, made, answers, library) : made;
+            // A kept workout keeps its own way to log, its usual time and what it was set to be next to other plans.
+            var logs = from.ToDictionary(item => item.Id);
+            return [.. made.Select(item => logs.TryGetValue(item.Id, out var was) ? item with { Log = was.Log, SessionMinutes = was.SessionMinutes, Load = was.Load } : item)];
         }
 
-        var workouts = lighterOnly ? current
-            : (yours || kept) && !same ? LiftTries.WithoutSwaps(current, tries, PlanRules.AnswersOf(before!), answers, library, Made)
-            : Made(current);
-
-        // A kept workout keeps its own way to log, its usual time and what it was set to be next to other plans.
-        var logs = current.ToDictionary(item => item.Id);
-        return [.. workouts.Select(item => logs.TryGetValue(item.Id, out var was) ? item with { Log = was.Log, SessionMinutes = was.SessionMinutes, Load = was.Load } : item)];
+        IReadOnlyList<TryChanges> changes = [.. tries.Select(row => TryChanges.Parse(row.Changes))];
+        return lighterOnly ? (current, changes)
+            : (yours || kept) && !same ? LiftTries.WithoutTries(current, changes, PlanRules.AnswersOf(before!), answers, library, Made)
+            : (Made(current), changes);
     }
 
     /// <summary>

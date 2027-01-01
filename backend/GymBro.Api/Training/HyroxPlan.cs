@@ -175,7 +175,7 @@ public static class HyroxPlan
 
         var option = options.Skip(1).FirstOrDefault(item => item.Kit.Any(kit.Contains) && !item.Loads.Any(goEasy.Contains)
             && library.Find(item.Id) is not null && !taken.Contains(item.Id));
-        return option is null ? null : was with
+        return option is null ? null : was.Unswapped() with
         {
             ExerciseId = option.Id,
             RepMin = option.Reps,
@@ -183,8 +183,6 @@ public static class HyroxPlan
             Seconds = option.Seconds,
             // A bike goes twice as far as a run in the same time.
             Metres = option.Metres is { } metres && was.Metres is { } before ? before * metres / options[0].Metres!.Value : option.Metres,
-            Origin = null,
-            SwappedFrom = null,
         };
     }
 }

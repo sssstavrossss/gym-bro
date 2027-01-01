@@ -155,7 +155,7 @@ public sealed class AccessorySwapsRulesTests
         Assert.True(Has(AccessorySwaps.Revert(next, answers, Library, [])));
     }
 
-    /// <summary>One that trains the priority where the other didn't moves up in the workout. Undone, the other is where it was (#610).</summary>
+    /// <summary>When only one of the two trains the priority, the stand-in has another place in the workout. Undone, the other is where it was (#610).</summary>
     [Theory]
     [InlineData("muscle:glutes", 60, 3)]
     [InlineData("muscle:hamstrings", 75, 2)]
@@ -168,7 +168,7 @@ public sealed class AccessorySwapsRulesTests
         int Place(IReadOnlyList<PlanWorkout> plan, SwapItem item, string id) =>
             plan.Single(workout => workout.Id == item.WorkoutId).Exercises.Select(each => each.ExerciseId).ToList().IndexOf(id);
 
-        Assert.Contains(offer, item => Place(swapped, item, item.To) < Place(workouts, item, item.From));
+        Assert.Contains(offer, item => Place(swapped, item, item.To) != Place(workouts, item, item.From));
         Assert.Equal(Shape(workouts), Shape(AccessorySwaps.Revert(swapped, answers, Library, [])));
     }
 

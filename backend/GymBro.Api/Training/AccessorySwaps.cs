@@ -41,8 +41,9 @@ public static class SwapStates
 /// <para>
 /// A swapped exercise remembers <see cref="PlanExercise.Origin"/>, the one the plan was made with, so remaking the
 /// workouts (a change of priorities) swaps it in again; and <see cref="PlanExercise.SwappedFrom"/>, the one it
-/// replaced this time, so the answer can change or be undone until the next block's first workout. The next block's
-/// answer settles the last one's: its swaps become the plan's own.
+/// replaced this time, with its sets, reps, rest and place (<see cref="PlanExercise.Replaced"/>), so the answer can
+/// change or be undone until the next block's first workout. The next block's answer settles the last one's: its swaps
+/// become the plan's own.
 /// </para>
 /// </summary>
 public static class AccessorySwaps
@@ -161,18 +162,37 @@ public static class AccessorySwaps
             }
 
             var exercises = workout.Exercises.Select(exercise => mine.FirstOrDefault(item => item.From == exercise.ExerciseId && !exercise.Added) is { } swap
-                    ? Swap(exercise, swap.To, answers, library) with { Origin = Original(exercise), SwappedFrom = exercise.ExerciseId }
+                    ? Swap(exercise, swap.To, answers, library) with { Origin = Original(exercise), SwappedFrom = exercise.ExerciseId, Replaced = Was(exercise) }
                     : exercise)
                 .ToList();
             return Mobility.Attach(workout with { Exercises = exercises, Minutes = PlanGenerator.Minutes(exercises, answers.Minutes) }, answers, library);
         }).ToList();
-        return Growth.Tied(PlanGenerator.Grown(result, answers, library, before: workouts), workouts, Event);
+        return Placed(Growth.Tied(PlanGenerator.Grown(result, answers, library, before: workouts), workouts, Event), workouts);
     }
 
+    /// <summary>The exercise a swap replaces, to give back when it's undone.</summary>
+    private static Replaced Was(PlanExercise exercise) => new(Growth.Made(exercise).Unswapped() with { Origin = exercise.Origin });
+
+    /// <summary>The workouts with the swaps that weren't in <paramref name="before"/>, each knowing where the one it replaced was.</summary>
+    private static IReadOnlyList<PlanWorkout> Placed(IReadOnlyList<PlanWorkout> workouts, IReadOnlyList<PlanWorkout> before) =>
+        [.. workouts.Select(workout =>
+        {
+            var was = before.First(item => item.Id == workout.Id).Exercises;
+            PlanExercise Place(PlanExercise item, int now)
+            {
+                var at = item.Replaced is null || was.Any(other => other.ExerciseId == item.ExerciseId)
+                    ? -1
+                    : was.ToList().FindIndex(other => !other.Added && (other.ExerciseId == item.SwappedFrom || other.ExerciseId == item.Origin));
+                return at < 0 ? item : item with { Replaced = item.Replaced! with { Follows = PlanEdits.Follows(was, at, workout.Exercises, now) } };
+            }
+
+            return workout with { Exercises = [.. workout.Exercises.Select(Place)] };
+        })];
+
     /// <summary>
-    /// The block's swaps undone: each swapped exercise back to the one it replaced, without what a priority only brought
-    /// in because of them. One stands when either of the two is <paramref name="held"/>, with what the plan needs because
-    /// of it.
+    /// The block's swaps undone: each swapped exercise back to the one it replaced, as it was and where it was, without
+    /// what a priority only brought in because of them. One stands when either of the two is <paramref name="held"/>, with
+    /// what the plan needs because of it.
     /// </summary>
     public static IReadOnlyList<PlanWorkout> Revert(IReadOnlyList<PlanWorkout> workouts, PlanAnswers answers, ExerciseLibrary library, IReadOnlyCollection<string> held)
     {
@@ -190,9 +210,15 @@ public static class AccessorySwaps
             }
 
             var exercises = workout.Exercises.Select(exercise => Back(exercise)
-                    ? Swap(exercise, exercise.SwappedFrom!, answers, library) with { Origin = exercise.SwappedFrom == exercise.Origin ? null : exercise.Origin, SwappedFrom = null }
+                    ? exercise.Replaced?.Exercise
+                        ?? Swap(exercise, exercise.SwappedFrom!, answers, library) with { Origin = exercise.SwappedFrom == exercise.Origin ? null : exercise.Origin }
                     : exercise)
                 .ToList();
+            foreach (var swapped in workout.Exercises.Where(Back))
+            {
+                PlanEdits.PutBack(exercises, exercises.FindIndex(item => item.ExerciseId == swapped.SwappedFrom && !item.Added), swapped.Replaced?.Follows);
+            }
+
             return Mobility.Attach(workout with { Exercises = exercises, Minutes = PlanGenerator.Minutes(exercises, answers.Minutes) }, answers, library);
         }).ToList();
         var without = Growth.Without(result, Event, answers, library);
@@ -204,7 +230,7 @@ public static class AccessorySwaps
     [
         .. Growth.Untied(workouts, Event).Select(workout => workout with
         {
-            Exercises = [.. workout.Exercises.Select(item => item with { SwappedFrom = null })],
+            Exercises = [.. workout.Exercises.Select(item => item with { SwappedFrom = null, Replaced = null })],
         }),
     ];
 
@@ -233,13 +259,21 @@ public static class AccessorySwaps
                     continue;
                 }
 
-                exercises[index] = Swap(exercises[index], swapped.ExerciseId, answers, library) with { Origin = swapped.Origin, SwappedFrom = swapped.SwappedFrom };
+                var replaced = swapped.SwappedFrom is not { } from ? null
+                    : from == swapped.Origin ? exercises[index]
+                    : Swap(exercises[index], from, answers, library) with { Origin = swapped.Origin };
+                exercises[index] = Swap(exercises[index], swapped.ExerciseId, answers, library) with
+                {
+                    Origin = swapped.Origin,
+                    SwappedFrom = swapped.SwappedFrom,
+                    Replaced = replaced is null ? null : Was(replaced),
+                };
                 changed = true;
             }
 
             return exercises.SequenceEqual(workout.Exercises) ? workout : Mobility.Attach(workout with { Exercises = exercises, Minutes = PlanGenerator.Minutes(exercises, answers.Minutes) }, answers, library);
         }).ToList();
-        return changed ? Growth.Tied(PlanGenerator.Grown(result, answers, library, before: made), made, Event) : made;
+        return changed ? Placed(Growth.Tied(PlanGenerator.Grown(result, answers, library, before: made), made, Event), made) : made;
     }
 
     private static string Original(PlanExercise exercise) => exercise.Origin ?? exercise.ExerciseId;

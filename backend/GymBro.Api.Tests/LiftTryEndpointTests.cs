@@ -367,7 +367,7 @@ public sealed class LiftTryEndpointTests(ApiFactory factory)
     [Theory]
     [InlineData("swap", "dumbbell-lunges", "group:legs", null)]
     [InlineData("swap", "romanian-deadlift", null, "muscle:lower-back")]
-    [InlineData("sets", "dumbbell-lunges", "group:legs", null)]
+    [InlineData("reps", "dumbbell-lunges", "group:legs", null)]
     public async Task A_workout_is_as_the_app_made_it_after_a_try_the_priorities_changed_during(string answer, string lift, string? first, string? then)
     {
         object With(Guid? planId, string? priority) => new
