@@ -394,6 +394,23 @@ public sealed class BlockReviewEndpointTests(ApiFactory factory)
         Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync());
     }
 
+    private static async Task LogFood(HttpClient client, DateOnly day, int kcal, int protein)
+    {
+        var response = await client.PostAsJsonAsync("/api/log-entries", new
+        {
+            idempotencyKey = $"review-{day:yyyy-MM-dd}",
+            localDate = day,
+            timeZone = "UTC",
+            time = "07:00",
+            name = "Fictional stew",
+            kcal,
+            protein,
+            fat = 10,
+            carbs = 30,
+        });
+        Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync());
+    }
+
     private static JsonElement GymPlan(JsonElement plans) =>
         plans.GetProperty("plans").EnumerateArray().First(plan => plan.GetProperty("kind").GetString() == "gym");
 
@@ -402,6 +419,8 @@ public sealed class BlockReviewEndpointTests(ApiFactory factory)
     {
         factory.Clock.UtcNow = new DateTimeOffset(Monday.ToDateTime(new TimeOnly(8, 0)), TimeSpan.Zero);
         var client = factory.AsUser(TestData.NewUser("block-review"));
+        await TestData.PutWeighIn(client, $"{Monday:yyyy-MM-dd}", """{"kg":83.6,"timeZone":"UTC"}""");
+        await TestData.PutProfile(client, TestData.Profile(timeZone: "UTC"));
         var made = await (await client.PutAsJsonAsync("/api/plan", Answers())).Content.ReadFromJsonAsync<JsonElement>();
         var id = made.GetProperty("id").GetGuid();
         var workouts = made.GetProperty("workouts").EnumerateArray().ToList();
@@ -443,6 +462,15 @@ public sealed class BlockReviewEndpointTests(ApiFactory factory)
         Assert.True(review.GetProperty("lifts").GetArrayLength() > 0);
         Assert.Equal(JsonValueKind.Null, review.GetProperty("answer").ValueKind);
         Assert.Equal([hyrox.GetProperty("id").GetGuid()], review.GetProperty("with").EnumerateArray().Select(item => item.GetGuid()).ToArray());
+
+        // The block ended today: its food counts as logged, and is out of the average until the day is over.
+        await LogFood(client, Monday.AddDays(38), 2400, 150);
+        await LogFood(client, Monday.AddDays(39), 300, 20);
+        var body = (await client.GetFromJsonAsync<JsonElement>($"/api/plans/{id}/blocks/1/review")).GetProperty("body");
+        Assert.Equal((2400, 2), (body.GetProperty("kcal").GetInt32(), body.GetProperty("loggedDays").GetInt32()));
+        factory.Clock.UtcNow = factory.Clock.UtcNow.AddDays(1);
+        body = (await client.GetFromJsonAsync<JsonElement>($"/api/plans/{id}/blocks/1/review")).GetProperty("body");
+        Assert.Equal((1350, 2), (body.GetProperty("kcal").GetInt32(), body.GetProperty("loggedDays").GetInt32()));
 
         // History's block has the verdict, not seen yet.
         var block = (await client.GetFromJsonAsync<JsonElement>($"/api/plans/{id}/history")).GetProperty("blocks")[0];

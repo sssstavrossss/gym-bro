@@ -25,10 +25,10 @@ describe("progress card", () => {
 
   it("counts a minimum as reached, a target as within 10%, and a limit as at or under", () => {
     const days = [day("a", 160, 168), day("b", 170, 168), day("c", null, 168), day("d", 180, 168)];
-    expect(intakeStats(days, "minimum")).toEqual({ average: 170, target: 168, logged: 3, total: 4, hit: 2 });
-    expect(intakeStats(days, "target").hit).toBe(3);
-    expect(intakeStats(days, "limit").hit).toBe(1);
-    expect(intakeStats([day("a", null, null)], "target").average).toBeNull();
+    expect(intakeStats(days, "minimum", "e")).toEqual({ average: 170, target: 168, logged: 3, total: 4, hit: 2 });
+    expect(intakeStats(days, "target", "e").hit).toBe(3);
+    expect(intakeStats(days, "limit", "e").hit).toBe(1);
+    expect(intakeStats([day("a", null, null)], "target", "e").average).toBeNull();
     expect(metGoal(25, 25, "limit")).toBe(true);
     expect(metGoal(25.1, 25, "limit")).toBe(false);
     expect(metGoal(10, null, "limit")).toBe(false);
@@ -36,6 +36,13 @@ describe("progress card", () => {
     expect(fiberMinimum("male")).toBe(35);
     expect(fiberMinimum("female")).toBe(25);
     expect(fiberMinimum("")).toBeNull();
+  });
+
+  it("leaves today out of the average, and nowhere else", () => {
+    const days = [day("a", 160, 168), day("b", 170, 168), day("c", 20, 168)];
+    expect(intakeStats(days, "minimum", "c")).toEqual({ average: 165, target: 168, logged: 3, total: 3, hit: 1 });
+    // today is all there is
+    expect(intakeStats(days.slice(2), "minimum", "c")).toMatchObject({ average: null, logged: 1 });
   });
 
   it("labels months and reports the days in view", () => {

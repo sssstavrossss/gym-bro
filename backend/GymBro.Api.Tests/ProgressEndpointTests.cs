@@ -30,7 +30,7 @@ public sealed class ProgressEndpointTests(ApiFactory factory)
     }
 
     [Fact]
-    public async Task Empty_days_stay_empty_and_averages_use_only_logged_days()
+    public async Task Empty_days_stay_empty_and_averages_use_only_logged_days_that_are_over()
     {
         var user = TestData.NewUser("progress-days");
         using var client = factory.AsUser(user);
@@ -57,8 +57,9 @@ public sealed class ProgressEndpointTests(ApiFactory factory)
 
         var intake = body.GetProperty("intake");
         Assert.Equal(2, intake.GetProperty("loggedDays").GetInt32());
-        Assert.Equal(500m, intake.GetProperty("averageKcal").GetDecimal());
-        Assert.Equal(30m, intake.GetProperty("averageProtein").GetDecimal());
+        // Today, 600 kcal so far, isn't over.
+        Assert.Equal(400m, intake.GetProperty("averageKcal").GetDecimal());
+        Assert.Equal(40m, intake.GetProperty("averageProtein").GetDecimal());
 
         var days = body.GetProperty("days");
         Assert.Equal(7, days.GetArrayLength());

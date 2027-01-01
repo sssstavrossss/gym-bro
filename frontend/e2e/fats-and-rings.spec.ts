@@ -1,4 +1,6 @@
+import { execFileSync } from "node:child_process";
 import { expect, test, type APIRequestContext, type Locator, type Page } from "./base";
+import { addDays } from "../src/lib/dates";
 
 function headers(oid: string) {
   return { "X-Test-Oid": oid, "X-Test-Name": "Gym Bro Test", "Content-Type": "application/json" };
@@ -43,6 +45,19 @@ async function seed(request: APIRequestContext, oid: string, date: string) {
   expect((await request.post("/api/log-entries", {
     headers: headers(oid),
     data: { idempotencyKey: `${oid}-bar`, localDate: date, timeZone: zone, time: "12:00", name: "Loose bar", kcal: 300, protein: 10, fat: 10, carbs: 40 },
+  })).ok()).toBeTruthy();
+  return id;
+}
+
+/** 100 g of the test food the day before: half of what it gives today. */
+async function seedDayBefore(request: APIRequestContext, oid: string, date: string, foodId: string) {
+  execFileSync("psql", [
+    "-h", "127.0.0.1", "-U", "gymbro", "-d", "gymbro",
+    "-c", `UPDATE profiles SET created_at = created_at - interval '4 days' WHERE user_id = '${oid}'`,
+  ], { env: { ...process.env, PGPASSWORD: "gymbro" } });
+  expect((await request.post("/api/log-entries", {
+    headers: headers(oid),
+    data: { idempotencyKey: `${oid}-before`, localDate: addDays(date, -1), timeZone: "Europe/Oslo", time: "08:00", foodId, amount: 100, unit: "g", kcal: 1, protein: 1, fat: 1, carbs: 1 },
   })).ok()).toBeTruthy();
 }
 
@@ -122,7 +137,8 @@ test("strict saturated fat limits show on the Fats card", async ({ page }) => {
 
 test("vitamin and mineral rings open a nutrient sheet", async ({ page }) => {
   const oid = `e2e-rings-${Date.now()}`;
-  await seed(page.request, oid, await today(page));
+  const date = await today(page);
+  await seedDayBefore(page.request, oid, date, await seed(page.request, oid, date));
   await signIn(page, oid);
 
   await page.goto("/today");
@@ -135,7 +151,7 @@ test("vitamin and mineral rings open a nutrient sheet", async ({ page }) => {
   await expect(vitaminC).toHaveClass(/\bhit\b/);
   await expect(vitaminC).toHaveAttribute("aria-label", "218% Vit C (Vitamin C, of the daily reference), 240 mg. Details");
   await expect(vitaminC.locator(".pc")).toHaveText("218");
-  // The week's average (this day only) draws the inner ring.
+  // The week's average (yesterday only: today isn't over) draws the inner ring.
   await expect(vitaminC.locator("[data-week-ring]")).toHaveCount(1);
 
   await showPanel(card, "minerals");
@@ -153,7 +169,7 @@ test("vitamin and mineral rings open a nutrient sheet", async ({ page }) => {
   await expect(sheet.locator("[data-reference]")).toHaveText("reference 9 mg · upper limit 40 mg");
   await expect(sheet.locator("[data-amount]")).toHaveText("50 mg");
   await expect(sheet.locator(".overtag")).toHaveText("Above 40 mg");
-  await expect(sheet.locator("[data-week]")).toHaveText("7-day avg 50 mg");
+  await expect(sheet.locator("[data-week]")).toHaveText("7-day avg 25 mg");
   await expect(sheet.locator("[data-day-source]")).toHaveText([/Test liver\s*50 mg/]);
   await expect(sheet.locator("[data-missing]")).toHaveText("No Iron data: Loose bar");
   await expect(sheet.locator("[data-good-source]")).toHaveText([/Test liver\s*25 mg \/ 100 g/]);

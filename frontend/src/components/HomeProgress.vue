@@ -10,7 +10,7 @@ import { countLength, daysOutsideGaps, FOLD, foldForPlot, windowFolds } from "..
 import { formatDecimal, int } from "../lib/format";
 import { fatLimits, fatLimitsOf, sodiumLimitMg, sodiumLimitOf } from "../lib/nutrientCards";
 import type { IntakeDay } from "../lib/progressChart";
-import { fiberMinimum, goalKind, intakeStats, LINE_WORDS, PAGE_TITLES, PROGRESS_PAGES, type IntakePage, type ProgressPage } from "../lib/progressCard";
+import { fiberMinimum, goalKind, intakeStats, LINE_WORDS, NO_FULL_DAY, PAGE_TITLES, PROGRESS_PAGES, type IntakePage, type ProgressPage } from "../lib/progressCard";
 import { lineStrip, patchIntake, patchWindows, weekBarStrip, weightWindow, type StripShape } from "../lib/progressWindow";
 import { useChartHold } from "../lib/useChartHold";
 import { useChartWindow } from "../lib/useChartWindow";
@@ -213,7 +213,7 @@ const strips = computed(() => {
   return Object.fromEntries(pages.value.map((item): [ProgressPage, StripShape] => {
     if (item === "weight") return [item, lineStrip(dates, list.map((day) => ({ value: day.trendKg, spread: day.trendBandKg ?? null })))];
     if (item === "burn") return [item, lineStrip(dates, list.map((day) => ({ value: day.burnKcal ?? null, spread: day.burnSdKcal ?? null })))];
-    return [item, weekBarStrip(intakeOf(item, list), goalKind(item))];
+    return [item, weekBarStrip(intakeOf(item, list), goalKind(item), data.value?.today ?? "")];
   })) as Record<ProgressPage, StripShape>;
 });
 function unitOf(item: ProgressPage) {
@@ -254,13 +254,13 @@ function statsOf(item: ProgressPage): ChartStat[] {
     ];
   }
   const kind = goalKind(item);
-  const stats = intakeStats(intake.value[item], kind);
+  const stats = intakeStats(intake.value[item], kind, data.value?.today ?? "");
   const unit = item === "kcal" ? "" : ` ${unitOf(item)}`;
   const goal = stats.target == null
     ? `no ${kind === "minimum" ? "minimum" : kind}`
     : item === "kcal" ? `of ${int(stats.target)}` : `${LINE_WORDS[kind]} ${int(stats.target)}${unit}`;
   // Sodium's limit is on the chart, so the salt it adds up to goes under the average.
-  const averageSub = item === "sodium" && stats.average != null ? saltText(stats.average) : goal;
+  const averageSub = stats.average == null && stats.logged ? NO_FULL_DAY : item === "sodium" && stats.average != null ? saltText(stats.average) : goal;
   return [
     { label: "Average", value: stats.average == null ? "–" : `${int(stats.average)}${unit}`, sub: averageSub },
     { label: HIT_LABEL[kind], value: `${stats.hit} ${stats.hit === 1 ? "day" : "days"}`, sub: kind === "target" ? "within ±10%" : `of ${stats.logged} logged` },

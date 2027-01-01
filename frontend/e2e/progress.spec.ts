@@ -111,7 +111,9 @@ test.describe("progress", () => {
     await expect(summary.getByText("83.6 kg")).toBeVisible();
     await expect(summary.getByText(/[−-]0\.4 kg/)).toBeVisible();
     await expect(summary.locator(".stat").first().locator(".t-label")).not.toHaveText(/kg/);
-    await expect(summary).toContainText("500");
+    // Today counts as a logged day, but the averages wait until it's over.
+    await expect(summary).toContainText("400kcal");
+    await expect(summary).toContainText("40.0g");
     await expect(summary).toContainText("30");
     await expect(summary.getByText("2", { exact: true })).toBeVisible();
     await expect(page.getByText("Days with no food are left out, not treated as zero.").or(page.getByText(/left out, not treated as zero/))).toBeVisible();
@@ -137,7 +139,7 @@ test.describe("progress", () => {
     }
 
     await page.getByRole("radio", { name: "7 days" }).click();
-    await expect(summary).toContainText("500");
+    await expect(summary).toContainText("400kcal");
     await expectNoSideScroll(page);
 
     await page.setViewportSize({ width: 320, height: 700 });

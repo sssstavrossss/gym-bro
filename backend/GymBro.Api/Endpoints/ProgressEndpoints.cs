@@ -103,6 +103,7 @@ public static class ProgressEndpoints
         decimal kcalSum = 0;
         decimal proteinSum = 0;
         var loggedDays = 0;
+        var fullDays = 0;
         for (var date = from; date <= end; date = date.AddDays(1))
         {
             var target = ProgressMath.TargetMacrosAt(targetRows, date);
@@ -116,8 +117,14 @@ public static class ProgressEndpoints
             }
 
             loggedDays++;
-            kcalSum += intake.Kcal;
-            proteinSum += intake.Protein;
+            // Today isn't over, so what's logged so far would pull the averages down.
+            if (date < today)
+            {
+                fullDays++;
+                kcalSum += intake.Kcal;
+                proteinSum += intake.Protein;
+            }
+
             days.Add(new ProgressDay(date, true, intake.Kcal, intake.Protein, target?.Kcal, target?.Protein, trendKg, intake.Fat, intake.Carbs, target?.Fat, target?.Carbs, intake.Fiber, shown?.BandKg, shown?.Measured ?? false, intake.SaturatedFat, intake.SodiumMg, burn?.Kcal, burn?.BmrKcal, burn?.SdKcal, burn?.Measured ?? false));
         }
 
@@ -141,8 +148,8 @@ public static class ProgressEndpoints
                 trend.RateKgPerWeek),
             new ProgressIntake(
                 loggedDays,
-                ProgressMath.Average(kcalSum, loggedDays, 0),
-                ProgressMath.Average(proteinSum, loggedDays, 1)),
+                ProgressMath.Average(kcalSum, fullDays, 0),
+                ProgressMath.Average(proteinSum, fullDays, 1)),
             days,
             burnNow is null ? null : new ProgressBurn(burnNow.Kcal, burnNow.BmrKcal, burnNow.SdKcal, burnNow.Measured, burnNow.SetOn),
             earliest));
@@ -225,6 +232,7 @@ public sealed record ProgressWeight(
 
 public sealed record ProgressWeighIn(DateOnly Date, decimal Kg);
 
+/// <summary>The days with food logged, and the average of the ones that are over: today isn't.</summary>
 public sealed record ProgressIntake(int LoggedDays, decimal? AverageKcal, decimal? AverageProtein);
 
 public sealed record ProgressDay(

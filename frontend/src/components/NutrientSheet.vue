@@ -74,7 +74,7 @@ watch(() => (open.value ? key.value : ""), (nutrient) => {
           <span v-if="weekValue != null" class="t-label c2 end" data-week>7-day avg <b class="num c1">{{ format(weekValue) }}</b></span>
         </div>
         <Bar :pct="ring.fill" :hit="ring.hit" :over="ring.overLimit" />
-        <span v-if="weekValue != null" class="t-capn c3">Average of the {{ nutrientWeek.loggedDays }} logged {{ nutrientWeek.loggedDays === 1 ? "day" : "days" }} in the 7 days to this one.</span>
+        <span v-if="weekValue != null" class="t-capn c3">Average of the {{ nutrientWeek.loggedDays }} finished {{ nutrientWeek.loggedDays === 1 ? "day" : "days" }} you logged in the 7 to this one.</span>
       </div>
 
       <section class="col gap-s" aria-labelledby="nutrient-day">
