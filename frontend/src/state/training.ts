@@ -1,22 +1,23 @@
 import { computed, ref, shallowRef } from "vue";
 import { ApiError, putSettings, ServerUnreachable } from "../api";
-import { trainingFrom, trainingOf, type TrainingSettings } from "../lib/training";
+import { changed, easyOn, trainingFrom, trainingOf, type TrainingSettings } from "../lib/training";
 import { loadPlan, plan } from "./plan";
-import { profile } from "./profile";
+import { loadProfile, profile } from "./profile";
+import { inTurn } from "./trainingTurns";
 
-/** A change the server hasn't taken yet. It shows over the account's, which a profile loaded meanwhile can bring back as it was. */
-const unsaved = shallowRef<TrainingSettings | null>(null);
+/** Changes the server hasn't taken yet. They show over the account's, which a profile loaded or a plan saved meanwhile can change. */
+const unsaved = shallowRef<Partial<TrainingSettings> | null>(null);
+
+const account = () => trainingOf(profile.saved?.training, plan.plans[0] ?? null);
 
 /** Your training (README → Your training): the account's, else the plan's, else the defaults. */
-export const training = computed<TrainingSettings>(() => trainingOf(unsaved.value ?? profile.saved?.training, plan.plans[0] ?? null));
+export const training = computed<TrainingSettings>(() => ({ ...account(), ...unsaved.value }));
 
 /** Counts Your training's saves, for what's fitted to it on the server (the plan library) to fetch again. */
 export const trainingSaves = ref(0);
 
 let timer: number | undefined;
 let waiting: ((error: string) => void)[] = [];
-/** One save at a time: two on their way could reach the server the other way round. */
-let sending: Promise<void> = Promise.resolve();
 
 /**
  * Saves Your training on the account. The sheet shows the change at once; it is sent a moment after the last
@@ -24,13 +25,18 @@ let sending: Promise<void> = Promise.resolve();
  */
 export function saveTraining(next: TrainingSettings): Promise<string> {
   if (!profile.saved) return Promise.resolve("Set up your profile first.");
-  unsaved.value = trainingFrom(next);
+  unsaved.value = { ...unsaved.value, ...changed(trainingFrom(next), training.value) };
   window.clearTimeout(timer);
-  timer = window.setTimeout(() => { sending = sending.then(send); }, 400);
+  timer = window.setTimeout(() => void inTurn(send), 400);
   return new Promise((resolve) => waiting.push(resolve));
 }
 
-async function send(): Promise<void> {
+/** Go easy for good: the server has put these joints in Your training. */
+export function easedForGood(joints: readonly string[]): void {
+  if (profile.saved) profile.saved = { ...profile.saved, training: easyOn(account(), joints) };
+}
+
+async function send(newest: () => boolean): Promise<void> {
   const change = unsaved.value;
   // The save before this one took it along.
   if (!change) return;
@@ -40,7 +46,8 @@ async function send(): Promise<void> {
   let error = "";
   try {
     const saved = await putSettings({ training: training.value });
-    if (profile.saved && saved.training) profile.saved = { ...profile.saved, training: saved.training };
+    if (!newest()) void loadProfile();
+    else if (profile.saved && saved.training) profile.saved = { ...profile.saved, training: saved.training };
     trainingSaves.value++;
     // Every plan takes the warm-up and cool-down switches on the server: fetch them again to show them.
     // Growth follows your diet changes each plan's steps (docs/training.md → Life events): fetch them again too.

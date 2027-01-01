@@ -18,12 +18,12 @@ import type { LibraryPlan } from "./lib/library";
 import type { PlanShare, SharedPlan } from "./lib/share";
 import type { FromWorkouts, ImportDraft, ImportedPlan, ImportFit, PlanRead } from "./lib/imports";
 import type { LifeWorkout, Plan, PlanAnswers, PlanExercise, PlanPreview, PlanReturn } from "./lib/plan";
-import type { LifeBody, LifeEntry, SoreAnswer } from "./lib/life";
+import { jointsOf, type LifeBody, type LifeEntry, type SoreAnswer } from "./lib/life";
 import type { AnyReview } from "./lib/periodReview";
 import type { PastPlan, PlanBlock, PlanHistory } from "./lib/planHistory";
 import type { Load, WeekChange, WeekChangeBody } from "./lib/sideBySide";
 import type { ReviewSwaps, SwapPick } from "./lib/swaps";
-import { trainingAfter, type TrainingSettings } from "./lib/training";
+import { easyOn, trainingAfter, type TrainingSettings } from "./lib/training";
 import type { LiftProgress } from "./lib/strength";
 import type { TimedBlockBody } from "./lib/timed";
 import type { MuscleSets, VolumeTarget } from "./lib/muscleVolume";
@@ -2756,11 +2756,15 @@ export async function deleteLife(id: string): Promise<LifeEntry[]> {
 
 /** Sore or hurt's question: yes, back in; a week more; or Go easy for good (its joints join Your training's Go easy on). */
 export async function answerLife(id: string, answer: SoreAnswer): Promise<LifeEntry[]> {
-  return lifeList(await request(`/api/life/${encodeURIComponent(id)}/answer`, {
+  const events = await lifeList(await request(`/api/life/${encodeURIComponent(id)}/answer`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ answer }),
   }));
+  if (answer === "keep") {
+    profileSaved((old) => (old?.profile?.training ? { ...old, profile: { ...old.profile, training: easyOn(old.profile.training, jointsOf(events, id)) } } : null));
+  }
+  return events;
 }
 
 /**

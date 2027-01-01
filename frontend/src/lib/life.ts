@@ -259,6 +259,9 @@ export function swapLine(
   return parts.length ? parts.join(" · ") : "No change";
 }
 
+/** The joints of the event `id`. */
+export const jointsOf = (events: readonly LifeEntry[], id: string): string[] => events.find((event) => event.id === id)?.joints ?? [];
+
 /** Sore or hurt asks "Knees better?" from its last day until answered, for `askDays`. */
 export function soreDue(event: LifeEntry, today: string, numbers: TrainingNumbers = NUMBERS): boolean {
   return event.kind === "sore" && event.answer == null && event.from <= today && event.to <= today && diffDays(today, event.to) <= numbers.life.askDays;
