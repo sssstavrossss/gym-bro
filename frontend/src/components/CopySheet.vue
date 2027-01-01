@@ -5,9 +5,9 @@ import BottomSheet from "./BottomSheet.vue";
 import Icon from "./Icon.vue";
 import { acceptCopyDate, copyDates, copyDayLabel, moveStart } from "../lib/copyDays";
 import { lastPlanDate } from "../lib/dayLog";
-import { shortDate, todayInZone } from "../lib/dates";
+import { shortDate } from "../lib/dates";
 import { int } from "../lib/format";
-import { deviceTimeZone } from "../state/profile";
+import { dayNow as today } from "../state/newDay";
 import { copySelected, discardCopies, findEntry, moveSelected, undoMove, viewed, type LogEntry } from "../state/log";
 import { closeCopy, endSelect, toast, ui } from "../ui";
 
@@ -16,7 +16,6 @@ const open = computed(() => ui.sheet === "copy");
 /** Move to… takes the entries off the day they're on, so that day can't be picked. */
 const moving = computed(() => ui.copyMode === "move");
 const verb = computed(() => (moving.value ? "Move" : "Copy"));
-const today = computed(() => viewed.today || todayInZone(deviceTimeZone()));
 const setup = computed(() => viewed.setupDate);
 /** The rows being sent, kept while a move takes them off their day so the sheet doesn't empty under the finger. */
 const sending = ref<LogEntry[] | null>(null);

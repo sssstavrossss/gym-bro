@@ -1,15 +1,24 @@
+import { watch } from "vue";
 import { ping } from "../api";
 import { sendLists, useListsAccount } from "./accountLists";
 import { connection, useAccount, whenBack, whenChance } from "./connection";
 import { useRestsAccount } from "./exerciseRests";
 import { useFoodPickerAccount } from "./foodPicker";
-import { catchUp, sendQueue } from "./log";
+import { catchUp, loadToday, sendQueue } from "./log";
+import { dayNow } from "./newDay";
 import { hasSendable, useOutboxAccount } from "./outbox";
-import { profile, retryLoad } from "./profile";
+import { loadPlan, plan } from "./plan";
+import { profile, retryLoad, weighInToday } from "./profile";
 import { useSetPickerAccount } from "./setPicker";
 import { sendPendingWorkouts, sendWaitingNow, useWorkoutAccount } from "./workout";
 
 let started = false;
+
+/** The profile and the plan, as they are today. */
+function loadPerson(): Promise<void> {
+  if (plan.state === "ready") void loadPlan();
+  return retryLoad();
+}
 
 /**
  * Offline catch-up for the signed-in account: what it still has to send and its last contact time
@@ -28,13 +37,20 @@ export function startSync(accountId: string): void {
   if (started) return;
   started = true;
   whenBack(() => {
-    // Opened offline with no profile kept: load it now that the server answers.
-    void (profile.offline ? retryLoad() : Promise.resolve()).then(sendLists);
+    // Opened offline with no profile kept, or with one kept on an earlier day: load it now that the server answers.
+    const old = profile.offline || (profile.weight && profile.weight.asOf !== weighInToday());
+    void (old ? loadPerson() : Promise.resolve()).then(sendLists);
     void catchUp();
     void sendWaitingNow();
   });
   whenChance(() => {
     void (hasSendable() ? sendQueue() : ping());
+  });
+  // A new day began while the app was open. A card that asks the server for its numbers itself watches the day too.
+  watch(dayNow, () => {
+    if (!profile.hasSaved) return;
+    void loadToday();
+    void loadPerson();
   });
   // A phone asleep holds the timers: a workout whose wait ended meanwhile goes when the app is back in front.
   document.addEventListener("visibilitychange", () => {

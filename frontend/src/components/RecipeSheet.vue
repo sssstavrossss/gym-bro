@@ -12,7 +12,7 @@ import NumberTray from "./NumberTray.vue";
 import NutrientCard from "./NutrientCard.vue";
 import RecipeImport from "./RecipeImport.vue";
 import TimeChip from "./TimeChip.vue";
-import { dayMonth, todayInZone } from "../lib/dates";
+import { dayMonth } from "../lib/dates";
 import { convertAmount, distinctUnits, helpingGrams, parseAmount, servingName, unitsForFood, type CatalogFood, type OwnServing, type UnitChoice } from "../lib/foodAmount";
 import { foodTitle, isForeign, sourceName } from "../lib/foodOrigin";
 import { amountErrorIn, fromShown, isConverted, quickAmountsFor, readField, shownChoices, shownField, shownWeightWord, toShown, type ShownAmount } from "../lib/foodUnits";
@@ -59,9 +59,10 @@ import {
 } from "../lib/recipes";
 import { useIconPick } from "../lib/useIconPick";
 import { afterTitle, entriesOn, targetOn } from "../state/foodDay";
+import { dayNow as foodToday } from "../state/newDay";
 import { deviceTimeZone, foodCountry, profile } from "../state/profile";
 import { foodAmount, foodUnit } from "../state/units";
-import { findEntry, removeEntries, totalsOf, viewed } from "../state/log";
+import { findEntry, removeEntries, totalsOf } from "../state/log";
 import { useRecentFoods } from "../state/recentFoods";
 import { deleteRecipeWithUndo, fetchRecipe, logSavedRecipe, saveRecipe } from "../state/recipes";
 import { chosenRows } from "../lib/describe";
@@ -138,7 +139,6 @@ const { pick: iconPick, auto: iconAuto, reset: resetIcon, write: writeIcon } = u
 let searchGen = 0;
 let searchTimer = 0;
 
-const foodToday = computed(() => viewed.today || todayInZone(deviceTimeZone()));
 /** Any day but today, earlier or planned, needs a picked time, never now. */
 const otherDay = computed(() => ui.foodDate !== foodToday.value);
 const needTime = computed(() => addNeedsTime(ui.foodDate, foodToday.value, time.value, false));

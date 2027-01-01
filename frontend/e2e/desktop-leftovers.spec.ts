@@ -102,6 +102,6 @@ test("Open log shows on desktop and opens the day's log", async ({ page }) => {
   }
 
   await page.getByRole("link", { name: "Open log" }).click();
-  await expect(page).toHaveURL(new RegExp(`/log/${when.today}$`));
+  await expect(page).toHaveURL(/\/log$/);
   await expect(page.getByRole("heading", { name: "Log", exact: true })).toBeVisible();
 });

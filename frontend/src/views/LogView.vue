@@ -14,16 +14,15 @@ import {
   shiftLogDate,
   summaryCells,
 } from "../lib/dayLog";
-import { shortDate, todayInZone } from "../lib/dates";
+import { shortDate } from "../lib/dates";
 import { vp } from "../lib/viewport";
-import { deviceTimeZone } from "../state/profile";
+import { dayNow as today } from "../state/newDay";
 import { loadDay, setFasting, totalsOf, viewed } from "../state/log";
 
 const route = useRoute();
 const router = useRouter();
 const saving = ref(false);
 
-const today = computed(() => viewed.today || todayInZone(deviceTimeZone()));
 const setup = computed(() => viewed.setupDate);
 const requested = computed(() => {
   const raw = typeof route.params.date === "string" ? route.params.date : today.value;

@@ -7,7 +7,7 @@ import { FAN_RADIUS, FAN_ROLL, fanAngle, fanDim, fanDrag, fanDragSpan, fanFade, 
 import { fanShown } from "../lib/fanPages";
 import { fanLayout } from "../state/fanPages";
 import Icon from "./Icon.vue";
-import { viewed } from "../state/log";
+import { dayInView } from "../state/log";
 import { describe, loadDescribe } from "../state/describe";
 import { newPast, quickStart } from "../state/workout";
 import { useBack } from "../back";
@@ -43,7 +43,7 @@ const radius = ref(FAN_RADIUS);
 const route = useRoute();
 function day(): string | undefined {
   const onDay = route.path.startsWith("/log") || route.path.startsWith("/today");
-  return onDay && viewed.date ? viewed.date : undefined;
+  return (onDay && dayInView()) || undefined;
 }
 
 function run(id: FanActionId) {
