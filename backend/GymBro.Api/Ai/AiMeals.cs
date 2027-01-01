@@ -172,7 +172,9 @@ public static class AiMeals
         var made = (await FindAsync(db, caller, id, cancellationToken))!;
         return await AnswerAsync(db, person, caller, made, logPage, cancellationToken) with
         {
-            WorthKnowing = await WorthKnowingAsync(db, made, lines, cancellationToken) is { Count: > 0 } known ? known : null,
+            WorthKnowing = await db.DayStatuses.AnyAsync(day => day.UserId == person.UserId && day.LocalDate == date && day.Fasting, cancellationToken)
+                ? ["They marked that day as fasting in Gym Bro."]
+                : null,
             ToUseIt = caller.ShowsCards ? LogOnCard : LogWhenAsked,
         };
     }
@@ -382,7 +384,7 @@ public static class AiMeals
             .ToListAsync(cancellationToken);
         return person.Sign(new AiMealAnswer(
             found.State,
-            found.Says,
+            await TwiceAsync(db, found, foods, cancellationToken) is { } twice ? $"{found.Says} {twice}".TrimStart() : found.Says,
             CanUndo: found.State == AiMealStates.Logged,
             new AiMealShown(
                 row.Id,
@@ -403,31 +405,40 @@ public static class AiMeals
         return new AiMealSum(AiFood.Bare(all.Kcal), AiFood.Bare(all.ProteinG), AiFood.Bare(all.CarbsG), AiFood.Bare(all.FatG));
     }
 
-    private static async Task<List<string>> WorthKnowingAsync(AppDbContext db, Version found, IReadOnlyList<AiMealLine> lines, CancellationToken cancellationToken)
+    /// <summary>
+    /// What to know when a food in it is in the log at about that time besides this meal, such as from another card for
+    /// the same one (#622). Null when none is. Having something twice is fine, so it never stops a meal.
+    /// </summary>
+    private static async Task<string?> TwiceAsync(AppDbContext db, Version found, IReadOnlyList<AiMealFood> foods, CancellationToken cancellationToken)
     {
+        if (found.State is not (AiMealStates.Draft or AiMealStates.Logged))
+        {
+            return null;
+        }
+
         var row = found.Row;
-        var replaced = EntriesOf(found.Last).Select(entry => entry.Id).ToArray();
+        // Its own, or those it takes the place of.
+        var own = EntriesOf(found.Last).Select(entry => entry.Id).ToArray();
+        var names = foods.Where(food => food.LeftOut != true).Select(food => food.Name).ToArray();
         var at = LogEntryRules.LocalTimestamp(row.LocalDate, row.Time);
         var (from, to) = (at.AddMinutes(-AiLimits.SameMealMinutes), at.AddMinutes(AiLimits.SameMealMinutes));
         var near = await db.LogEntries.AsNoTracking()
-            .Where(entry => entry.UserId == row.UserId && entry.LocalDate == row.LocalDate && entry.DeletedAt == null && !replaced.Contains(entry.Id))
-            .Where(entry => entry.LoggedAt >= from && entry.LoggedAt <= to)
+            .Where(entry => entry.UserId == row.UserId && entry.LocalDate == row.LocalDate && entry.DeletedAt == null && !own.Contains(entry.Id))
+            .Where(entry => names.Contains(entry.Name) && entry.LoggedAt >= from && entry.LoggedAt <= to)
             .OrderBy(entry => entry.LoggedAt)
             .Select(entry => new { entry.Name, entry.LoggedAt })
             .ToListAsync(cancellationToken);
-        List<string> known =
-        [
-            .. from name in lines.Select(line => line.Shown.Name).Distinct()
-               let again = near.Find(entry => entry.Name == name)
-               where again is not null
-               select $"{name} is in the log already at {again.LoggedAt:HH:mm}, and this counts on top of it. If it's the same one, don't log it again.",
-        ];
-        if (await db.DayStatuses.AnyAsync(day => day.UserId == row.UserId && day.LocalDate == row.LocalDate && day.Fasting, cancellationToken))
+        if (near.Count == 0)
         {
-            known.Add("They marked that day as fasting in Gym Bro.");
+            return null;
         }
 
-        return known;
+        var (count, time) = (near.DistinctBy(entry => entry.Name).Count(), $"{near[0].LoggedAt:HH:mm}");
+        var name = near[0].Name.Length <= AiLimits.NameInSentence ? near[0].Name : "one of its foods";
+        var again = count == 1 ? $"{name} at {time}" : $"{count} of its foods around {time}";
+        return found.State == AiMealStates.Draft
+            ? $"Your log already has {again}. Log this only if you had it twice."
+            : $"Your log has {again} too, so undo this if you had it once.";
     }
 
     /// <summary>A connection's own meals. One AI can't see or log what another put together.</summary>

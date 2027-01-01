@@ -285,18 +285,48 @@ public sealed partial class ConnectedAiTests
         await using var ai = await Logging(person);
         var made = await Ask(ai, "prepare_meal", Foods(Estimate("Fictional bar", 200), Estimate("Fictional bar", 200), Estimate("Coffee", 30)));
         Assert.Equal("13:00", Date(made.GetProperty("meal"), "time"));
-        Assert.Equal(
-            [
-                "Fictional bar is in the log already at 12:00, and this counts on top of it. If it's the same one, don't log it again.",
-                "They marked that day as fasting in Gym Bro.",
-            ],
-            Strings(made, "worthKnowing"));
+        Assert.Equal("Your log already has Fictional bar at 12:00. Log this only if you had it twice.", Date(made, "says"));
+        Assert.Equal(["They marked that day as fasting in Gym Bro."], Strings(made, "worthKnowing"));
         await Text(ai, "log_meal", TheMeal(made));
         await Db(async db => Assert.Equal("Europe/Oslo", (await db.LogEntries.SingleAsync(entry => entry.UserId == user && entry.Name == "Coffee")).TimeZone));
 
         // What it takes the place of isn't there twice, and what was eaten much earlier is another one.
-        Assert.Single(Strings(await Ask(ai, "prepare_meal", InsteadOf(TheMeal(made)), Foods(Estimate("Coffee", 60))), "worthKnowing"));
-        Assert.Single(Strings(await Ask(ai, "prepare_meal", ("time", "20:00"), Foods(Estimate("Fictional bar", 200))), "worthKnowing"));
+        Assert.Equal("Takes the place of what you logged.", Date(await Ask(ai, "prepare_meal", InsteadOf(TheMeal(made)), Foods(Estimate("Coffee", 60))), "says"));
+        Assert.False((await Ask(ai, "prepare_meal", ("time", "20:00"), Foods(Estimate("Fictional bar", 200)))).TryGetProperty("says", out _));
+    }
+
+    /// <summary>Asked for twice as new, a meal has two cards, and neither was in the log when they were made (#622).</summary>
+    [Fact]
+    public async Task A_meal_asked_for_twice_says_so_before_and_after_its_logged_again()
+    {
+        var user = TestData.NewUser("ai-meal-twice");
+        using var person = await SetUp(user);
+        await using var ai = await Logging(person);
+        var foods = Foods(Estimate("Porridge", 300), Estimate("Coffee", 30), Estimate("Toast", 120));
+        var (first, second) = (TheMeal(await Ask(ai, "prepare_meal", foods)), TheMeal(await Ask(ai, "prepare_meal", foods)));
+        async Task<string?> Says(string tool, (string, object?) meal) => (await Ask(ai, tool, meal)).TryGetProperty("says", out var says) ? says.GetString() : null;
+
+        Assert.Null(await Says("check_meal", second));
+        Assert.Equal("In your log. Undo takes it out again.", await Says("log_meal", first));
+        Assert.Equal("Your log already has 3 of its foods around 12:00. Log this only if you had it twice.", await Says("check_meal", second));
+
+        // It's a warning: what was had twice is logged twice.
+        const string Twice = "In your log. Undo takes it out again. Your log has 3 of its foods around 12:00 too, so undo this if you had it once.";
+        Assert.Equal(Twice, await Says("log_meal", second));
+        Assert.Equal(Twice, await Says("check_meal", first));
+        Assert.Equal(6, (await InLog(user)).Count());
+        await Text(ai, "undo_meal", second);
+        Assert.Equal("In your log. Undo takes it out again.", await Says("check_meal", first));
+
+        // What they leave out isn't there twice.
+        await Text(ai, "undo_meal", first);
+        await Text(ai, "log_meal", first, ("amounts", new[] { 0, 1, 1 }));
+        Assert.Equal("Your log already has 2 of its foods around 12:00. Log this only if you had it twice.", await Says("check_meal", second));
+        Assert.Equal("In your log. Undo takes it out again. Your log has Toast at 12:00 too, so undo this if you had it once.", Date(await Ask(ai, "log_meal", second, ("amounts", new[] { 1, 0, 1 })), "says"));
+
+        var longer = Foods(Estimate("Hard boiled eggs from the farm down the road", 160));
+        await Text(ai, "log_meal", TheMeal(await Ask(ai, "prepare_meal", longer)));
+        Assert.Equal("Your log already has one of its foods at 12:00. Log this only if you had it twice.", Date(await Ask(ai, "prepare_meal", longer), "says"));
     }
 
     [Fact]
