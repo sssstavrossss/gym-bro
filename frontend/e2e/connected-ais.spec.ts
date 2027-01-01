@@ -183,7 +183,7 @@ test("An AI prepares and logs a meal once that's switched on, and only next to f
   const row = page.getByRole("dialog", { name: "Connected AIs" }).locator("[data-ai-row]");
   const line = row.locator("[data-ai-line]");
   await row.getByRole("button", { name: "Claude Code" }).click();
-  const meals = row.getByRole("switch", { name: "Prepare meals" });
+  const meals = row.getByRole("switch", { name: "Prepare meals and weigh-ins" });
   await expect(meals).toHaveAttribute("aria-checked", "false");
   const head = async () => (await row.getByRole("button", { name: "Claude Code" }).boundingBox())!.height;
   const high = await head();
@@ -192,8 +192,8 @@ test("An AI prepares and logs a meal once that's switched on, and only next to f
     await row.getByRole("switch", { name }).click();
     expect((await saved).status()).toBe(204);
   };
-  await tap("Prepare meals");
-  await expect(line).toHaveText("Sees food, weight, training · prepares meals");
+  await tap("Prepare meals and weigh-ins");
+  await expect(line).toHaveText("Sees food, weight, training · prepares meals and weigh-ins");
 
   // Claude Code shows no cards, so it logs on the person's yes.
   const [, meal] = /\\?"id\\?":\s*\\?"([0-9a-f-]{36})/.exec(await prepare())!;
@@ -206,14 +206,14 @@ test("An AI prepares and logs a meal once that's switched on, and only next to f
   await expect(row.locator("[data-ai-calls]")).toContainText("Logged a meal");
 
   await tap("Prepare plans");
-  await expect(line).toHaveText("Sees food, weight, training · prepares plans and meals");
+  await expect(line).toHaveText("Sees food, weight, training · prepares plans, meals and weigh-ins");
   expect(await head()).toBe(high);
   const tall = (await meals.boundingBox())!.height;
   await expect(meals).toContainText("You log each one yourself");
   await tap("See food and weight");
-  await expect(meals).toContainText("Needs food on too");
+  await expect(meals).toContainText("Meals need food on too");
   expect((await meals.boundingBox())!.height).toBe(tall);
-  await expect(line).toHaveText("Sees training · prepares plans");
+  await expect(line).toHaveText("Sees training · prepares plans and weigh-ins");
   expect(await prepare()).toContain("has not let this connection");
 });
 

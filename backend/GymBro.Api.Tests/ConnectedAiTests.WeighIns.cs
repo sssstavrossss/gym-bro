@@ -28,6 +28,7 @@ public sealed partial class ConnectedAiTests
         Assert.StartsWith("Nothing is logged yet, so say so.", Date(made, "toUseIt"));
         var shown = made.GetProperty("weighIn");
         Assert.Equal("2026-12-29 79.6", $"{Date(shown, "date")} {Number(shown, "kg")}");
+        Assert.False(TakesThePlace(made));
         Assert.Equal("""{"date":"2026-12-28","kg":80.00}""", shown.GetProperty("lastBefore").GetRawText());
         Assert.Equal(["28 80"], await Weighed(person));
 
@@ -64,6 +65,7 @@ public sealed partial class ConnectedAiTests
 
         var made = await Ask(ai, "prepare_weigh_in", Scale(79.6m));
         Assert.Equal("draft Takes the place of 79.9 kg, already there today.", Stands(made));
+        Assert.True(TakesThePlace(made));
         var first = TheWeighIn(made);
         Assert.Equal("logged In your log. Undo brings 79.9 kg back.", Stands(await Ask(ai, "log_weigh_in", first)));
         Later();
@@ -121,6 +123,7 @@ public sealed partial class ConnectedAiTests
         Assert.Equal("2026-12-27", Date(made.GetProperty("weighIn"), "date"));
         made = await Ask(ai, "prepare_weigh_in", [.. Scale(79.3m), ("date", "2026-12-25"), ("insteadOf", day.Value)]);
         Assert.Equal("draft Moves it here from Sun 27 Dec.", Stands(made));
+        Assert.True(TakesThePlace(made));
         await Text(ai, "log_weigh_in", TheWeighIn(made));
         Assert.Equal(["25 79.3", "26 80.4", "27 80.2", "28 80"], await Weighed(person));
     }
@@ -275,7 +278,7 @@ public sealed partial class ConnectedAiTests
         Assert.Equal("draft Takes the place of the one already there today.", Stands(made));
         Assert.Equal("That's far from your other weigh-ins. Is it right?", Date(made, "asks"));
         Assert.Equal(["food", "weight"], Strings(made, "leftOut"));
-        Assert.Equal($$"""{"id":"{{id.Value}}","date":"2026-12-29","kg":69}""", made.GetProperty("weighIn").GetRawText());
+        Assert.Equal($$"""{"id":"{{id.Value}}","date":"2026-12-29","kg":69,"takesThePlace":true}""", made.GetProperty("weighIn").GetRawText());
         Assert.Equal("logged In your log. Undo brings back the one before it.", Stands(await Ask(ai, "log_weigh_in", id, ("sure", true))));
         Assert.Equal("draft The one before it is back.", Stands(await Ask(ai, "undo_weigh_in", id)));
 
@@ -403,6 +406,8 @@ public sealed partial class ConnectedAiTests
     private static (string Name, object? Value)[] Scale(decimal kg) => [("weight", kg), ("unit", "kg")];
 
     private static (string Name, object? Value) TheWeighIn(JsonElement answer) => ("weighIn", Date(answer.GetProperty("weighIn"), "id"));
+
+    private static bool TakesThePlace(JsonElement answer) => answer.GetProperty("weighIn").TryGetProperty("takesThePlace", out _);
 
     private static string Stands(JsonElement answer) => answer.TryGetProperty("says", out var says) ? $"{Date(answer, "state")} {says.GetString()}" : Date(answer, "state")!;
 

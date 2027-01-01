@@ -18,8 +18,11 @@ export interface TrendEdges {
   after?: { at: number; kg: number };
 }
 
+/** What the weight graph is made from, of a day in the server's series. */
+export type WeightGraphDay = Pick<WeightChartPoint, "date" | "trendKg" | "bandKg" | "measured" | "realWeighIn" | "weighInKg">;
+
 /** The server's series (`/weight/chart`, and the one a weigh-in card gets) as the weight graph takes it. */
-export function plotOf(series: readonly WeightChartPoint[]): { days: TrendDay[]; weighIns: { date: string; kg: number }[] } {
+export function plotOf(series: readonly WeightGraphDay[]): { days: TrendDay[]; weighIns: { date: string; kg: number }[] } {
   return {
     days: series.map((point) => ({ date: point.date, trendKg: point.trendKg, trendBandKg: point.bandKg, trendMeasured: point.measured })),
     weighIns: series.flatMap((point) => (point.realWeighIn && point.weighInKg != null ? [{ date: point.date, kg: point.weighInKg }] : [])),

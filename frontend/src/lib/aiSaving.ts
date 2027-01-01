@@ -1,6 +1,6 @@
-// What the plan card, the swap card and the meal card share (README → Connected AIs → Cards): each shows something an AI
-// prepared, which a tap on the card puts in the plan or the log and another takes back. The sentences about what saving
-// changes come from the server, which decides whether it can be saved.
+// What the cards with something to save share (README → Connected AIs → Cards): each shows something an AI prepared,
+// which a tap on the card puts in the plan or the log and another takes back. The sentences about what saving changes
+// come from the server, which decides whether it can be saved.
 import { offLine } from "./aiWeekCard";
 
 /** How it stands (server `AiDraftNow`), as saving, taking back and checking it answer. */
@@ -30,6 +30,8 @@ export interface Savable {
   save?: string;
   /** There's nothing in it to save. */
   empty?: boolean;
+  /** It looks wrong, so this is asked first. Gym Bro says it among its words, and the button that saves it steps back. */
+  asks?: string;
   worth: string[];
   onceSaved: string[];
   /** Said while Gym Bro has nothing to say about it. */
@@ -90,7 +92,7 @@ export function standing(words: SavingWords, view: Savable, { now, doing, word }
   const notes = word ? [word] : says.length || !view.hint ? says : [view.hint];
   const open: Act[] = view.openAt && can.canOpen ? [{ is: "open", words: ["Open", " in Gym Bro"] }] : [];
   const label = view.save ?? words.save;
-  const save = (text: string, off = false): Act => ({ is: "save", words: [text], main: true, off });
+  const save = (text: string, off = false): Act => ({ is: "save", words: [text], main: !view.asks, off });
   const behind = () => [save(label, true)];
   const acts: Record<SavingNow["state"], () => Act[]> = {
     draft: () => (can.canCall ? [save(doing ? words.saving : word && !view.empty ? "Try again" : label, !!doing || view.empty)] : open),

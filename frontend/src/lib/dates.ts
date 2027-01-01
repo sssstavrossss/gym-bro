@@ -78,6 +78,11 @@ export const monthName = (key: string) => `${MONTHS[Number(key.slice(5, 7)) - 1]
 export const shortDate = (isoDate: string) => `${weekdayShort(isoDate)}, ${dayNum(isoDate)} ${MON3[parse(isoDate).getMonth()]}`;
 export const dayMonth = (isoDate: string) => `${dayNum(isoDate)} ${MON3[parse(isoDate).getMonth()]}`;
 export const longDate = (isoDate: string) => `${weekday(isoDate)}, ${dayNum(isoDate)} ${MONTHS[parse(isoDate).getMonth()]}`.toUpperCase();
+/** "Friday 1 January" */
+export const fullDay = (isoDate: string) => `${weekday(isoDate)} ${dayNum(isoDate)} ${MONTHS[parse(isoDate).getMonth()]}`;
+/** What a day close to `today` is called. */
+export const dayWords = (isoDate: string, today: string): string | undefined =>
+  ({ [today]: "Today", [addDays(today, -1)]: "Yesterday", [addDays(today, 1)]: "Tomorrow" })[isoDate];
 export function spanLabel(a: string, b: string): string {
   const sameMonth = a.slice(0, 7) === b.slice(0, 7);
   return sameMonth ? `${dayNum(a)} – ${dayMonth(b)}` : `${dayMonth(a)} – ${dayMonth(b)}`;

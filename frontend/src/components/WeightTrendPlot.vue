@@ -105,11 +105,14 @@ const marker = computed(() => {
   const index = props.days.findIndex((day) => day.date === props.selected);
   return index < 0 ? null : xAt(index);
 });
+/** The preview's radius, and how far its ring reaches with its line. */
+const PREVIEW = { r: 5, reach: 6 };
 const previewDot = computed(() => {
   if (props.preview == null || marker.value == null || !scale.value) return null;
-  // Kept inside the plot, so a value far off the scale does not rescale the chart while you type.
-  const y = Math.min(H - 5, Math.max(5, wy(kgTo(props.preview, props.weightUnit))));
-  return { x: marker.value, y };
+  // Whole inside the plot: a value far off the scale does not rescale the chart while you type, and the last day's
+  // ring isn't cut off at the edge.
+  const inside = (at: number, size: number) => Math.min(size - PREVIEW.reach, Math.max(PREVIEW.reach, at));
+  return { x: inside(marker.value, W.value), y: inside(wy(kgTo(props.preview, props.weightUnit)), H) };
 });
 </script>
 
@@ -134,8 +137,8 @@ const previewDot = computed(() => {
       <text :x="lastTrend.x - 27" :y="Math.max(0, lastTrend.y - 27) + 12.5" text-anchor="middle" class="pill" data-trend-label>{{ lastTrend.text }}</text>
     </template>
     <template v-if="previewDot">
-      <line :x1="previewDot.x" :x2="previewDot.x" :y1="previewDot.y + 6" :y2="H" stroke="var(--text-primary)" stroke-opacity="0.25" stroke-dasharray="2 3" />
-      <circle :cx="previewDot.x" :cy="previewDot.y" r="5" fill="var(--color-surface)" stroke="var(--text-primary)" stroke-width="2" data-preview />
+      <line :x1="previewDot.x" :x2="previewDot.x" :y1="previewDot.y + PREVIEW.reach" :y2="H" stroke="var(--text-primary)" stroke-opacity="0.25" stroke-dasharray="2 3" />
+      <circle :cx="previewDot.x" :cy="previewDot.y" :r="PREVIEW.r" fill="var(--color-surface)" stroke="var(--text-primary)" stroke-width="2" data-preview />
     </template>
   </ChartFrame>
 </template>

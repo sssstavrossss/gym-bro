@@ -52,6 +52,7 @@ public sealed record AiWeighInAnswer(
 /// <param name="LastBefore">The weigh-in before its day.</param>
 /// <param name="TrendBefore">Today's trend without it. None after a long break, when the trend starts over.</param>
 /// <param name="ExpectedKg">What the scale would show that day, going by the last weigh-in and the food since.</param>
+/// <param name="TakesThePlace">Logging it takes another out of the log.</param>
 public sealed record AiWeighInShown(
     Guid Id,
     DateOnly Date,
@@ -60,7 +61,8 @@ public sealed record AiWeighInShown(
     AiTrend? TrendBefore = null,
     AiTrend? TrendWithIt = null,
     bool? TrendStartsOver = null,
-    decimal? ExpectedKg = null);
+    decimal? ExpectedKg = null,
+    bool? TakesThePlace = null);
 
 /// <summary>A day's weigh-in at one moment. With another time it's another one, even when the weight is the same.</summary>
 public sealed record AiWeighInThere(decimal Kg, DateTimeOffset At);
@@ -106,6 +108,8 @@ public static class AiWeighIns
 
         /// <summary>The same weight is there without it. An AI that can't see the weight isn't told.</summary>
         public bool IsThereAlready => SeesWeight && There?.Kg == Row.Kg && MovesFrom is null;
+
+        public bool TakesThePlace => State == AiWeighInStates.Draft && (There is not null || MovesFrom is not null);
 
         /// <summary>What Undo puts back: the days it changed, unless they were changed again since.</summary>
         public IReadOnlyList<AiWeighInChange> Back => Stands(Row) ? [.. ChangesOf(Row).Where(change => Log.GetValueOrDefault(change.Date) == change.Now)] : [];
@@ -300,7 +304,8 @@ public static class AiWeighIns
         var row = found.Row;
         caller.LookedAt(row.LocalDate, row.LocalDate);
         var unit = UnitOf(person);
-        var answer = person.Sign(new AiWeighInAnswer(found.State, Says(found, unit), Asks(found, unit), found.CanUndo, new AiWeighInShown(row.Id, row.LocalDate, row.Kg), OpenAt: openAt));
+        var shown = new AiWeighInShown(row.Id, row.LocalDate, row.Kg, TakesThePlace: found.TakesThePlace ? true : null);
+        var answer = person.Sign(new AiWeighInAnswer(found.State, Says(found, unit), Asks(found, unit), found.CanUndo, shown, OpenAt: openAt));
         if (!found.SeesWeight)
         {
             return answer with { LeftOut = ["food", "weight"] };
@@ -313,7 +318,7 @@ public static class AiWeighIns
         var expected = await ExpectedWeight.ReadAsync(db, person.UserId, row.LocalDate, with, cancellationToken);
         return answer with
         {
-            WeighIn = answer.WeighIn! with
+            WeighIn = shown with
             {
                 LastBefore = with.LastOrDefault(day => day.Date < row.LocalDate) is { Kg: > 0 } last ? new AiReading(last.Date, last.Kg) : null,
                 TrendBefore = startsOver ? null : TrendOf(before),

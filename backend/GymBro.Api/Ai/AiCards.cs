@@ -22,6 +22,8 @@ public sealed class AiCards
 
     public const string Meal = "ui://gym-bro/meal";
 
+    public const string WeighIn = "ui://gym-bro/weigh-in";
+
     private const string Page = "text/html;profile=mcp-app";
 
     private static readonly Lazy<string> WeekPage = new(() => Read("week.html"));
@@ -31,6 +33,8 @@ public sealed class AiCards
     private static readonly Lazy<string> SwapPage = new(() => Read("swap.html"));
 
     private static readonly Lazy<string> MealPage = new(() => Read("meal.html"));
+
+    private static readonly Lazy<string> WeighInPage = new(() => Read("weighIn.html"));
 
     [McpServerResource(UriTemplate = Week, Name = "week_card", Title = "Week card", MimeType = Page)]
     public static TextResourceContents WeekCard() => Card(Week, WeekPage);
@@ -43,6 +47,9 @@ public sealed class AiCards
 
     [McpServerResource(UriTemplate = Meal, Name = "meal_card", Title = "Meal card", MimeType = Page)]
     public static TextResourceContents MealCard() => Card(Meal, MealPage);
+
+    [McpServerResource(UriTemplate = WeighIn, Name = "weigh_in_card", Title = "Weigh-in card", MimeType = Page)]
+    public static TextResourceContents WeighInCard() => Card(WeighIn, WeighInPage);
 
     /// <summary>An answer for the AI to read, and the same one for the card to draw. <paramref name="drawn"/> is for a card that draws more than an AI has use for.</summary>
     public static CallToolResult Show<T>(T answer, T? drawn = null) where T : AiAnswer => new()

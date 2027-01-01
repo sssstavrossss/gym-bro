@@ -14,9 +14,11 @@ describe("connected AIs", () => {
     expect(connectionLine({ ...key, rights: ["training", "plans"] }, now)).toBe("Sees training · prepares plans");
     // It can't draft one without your training.
     expect(connectionLine({ ...key, rights: ["food", "plans"] }, now)).toBe("Sees food, weight · changes nothing");
-    expect(connectionLine({ ...key, rights: ["food", "meals"] }, now)).toBe("Sees food, weight · prepares meals");
-    expect(connectionLine({ ...key, rights: ["food", "training", "plans", "meals"] }, now)).toBe("Sees food, weight, training · prepares plans and meals");
-    expect(connectionLine({ ...key, rights: ["training", "meals"] }, now)).toBe("Sees training · changes nothing");
+    expect(connectionLine({ ...key, rights: ["food", "meals"] }, now)).toBe("Sees food, weight · prepares meals and weigh-ins");
+    expect(connectionLine({ ...key, rights: ["food", "training", "plans", "meals"] }, now)).toBe("Sees food, weight, training · prepares plans, meals and weigh-ins");
+    // A meal is shown with its day, so that needs your food. A weigh-in doesn't.
+    expect(connectionLine({ ...key, rights: ["training", "meals"] }, now)).toBe("Sees training · prepares weigh-ins");
+    expect(connectionLine({ ...key, rights: ["meals"] }, now)).toBe("Sees nothing · changes nothing");
   });
 
   it("says that a connection has ended, and why", () => {
@@ -36,7 +38,7 @@ describe("connected AIs", () => {
     expect(rightCaption("plans", ["training"])).toBe("And swaps. You save each one yourself");
     expect(rightCaption("plans", ["plans"])).toBe("Needs training on too");
     expect(rightCaption("meals", ["food"])).toBe("You log each one yourself");
-    expect(rightCaption("meals", ["training", "meals"])).toBe("Needs food on too");
+    expect(rightCaption("meals", ["training", "meals"])).toBe("Meals need food on too");
     expect(rightCaption("food", [])).toBe("What you logged, your targets, your trend");
     expect(seesSomething(["plans", "meals"])).toBe(false);
     expect(seesSomething(["notes", "plans"])).toBe(true);
@@ -91,6 +93,9 @@ describe("connected AIs", () => {
     expect(callLine({ tool: "prepare_meal", from: "2026-12-29", to: "2026-12-29" })).toEqual({ icon: "food", text: "Prepared a meal, 29 Dec" });
     expect(callLine({ tool: "log_meal", from: "2026-12-29", to: "2026-12-29" }).text).toBe("Logged a meal, 29 Dec");
     expect(callLine({ tool: "undo_meal", from: null, to: null }).text).toBe("Took a logged meal back");
+    expect(callLine({ tool: "prepare_weigh_in", from: "2026-12-29", to: "2026-12-29" })).toEqual({ icon: "scale", text: "Prepared a weigh-in, 29 Dec" });
+    expect(callLine({ tool: "log_weigh_in", from: "2026-12-29", to: "2026-12-29" }).text).toBe("Logged a weigh-in, 29 Dec");
+    expect(callLine({ tool: "undo_weigh_in", from: null, to: null }).text).toBe("Took a logged weigh-in back");
     expect(callLine({ tool: "get_sleep", from: null, to: null })).toEqual({ icon: "list", text: "Looked at your data" });
   });
 

@@ -8,7 +8,7 @@ import { build } from "vite";
 
 const at = (path) => fileURLToPath(new URL(path, import.meta.url));
 
-export const CARDS = ["week", "plan", "swap", "meal"];
+export const CARDS = ["week", "plan", "swap", "meal", "weighIn"];
 
 export const cardFile = (card) => at(`../../backend/GymBro.Api/Ai/cards/${card}.html`);
 

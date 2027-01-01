@@ -3,7 +3,7 @@
 // back or outdated.
 import { listed } from "./aiPlanCard";
 import { worthOf, type Savable, type SavingNow, type SavingWords } from "./aiSaving";
-import { addDays, dayMonth, weekdayShort } from "./dates";
+import { dayMonth, dayWords, weekdayShort } from "./dates";
 import { amountDial, DIAL_PRESETS, helpingStep } from "./dial";
 import { normalizeUnit, round2 } from "./foodAmount";
 import { foodUnitOf, fromShown, shownWeightWord, toShown, type FoodUnit } from "./foodUnits";
@@ -204,9 +204,6 @@ function contents(plate: { food: ShownFood; at: number }[]): string {
   return [kept.length ? `In it: ${kept.join(", ")}.` : "", out.length ? `Left out: ${out.join(", ")}.` : ""].filter(Boolean).join(" ");
 }
 
-const dayWords = (date: string, today: string) =>
-  ({ [today]: "Today", [addDays(today, -1)]: "Yesterday", [addDays(today, 1)]: "Tomorrow" })[date];
-
 export const MEAL: SavingWords = {
   tools: { save: "log_meal", undo: "undo_meal", check: "check_meal" },
   to: "log",
@@ -217,7 +214,7 @@ export const MEAL: SavingWords = {
   byHand: "Log it in Gym Bro, with the + button.",
   trouble: {
     save: {
-      refused: "That didn't get through, and nothing was logged. Try again in a moment. If it keeps happening, see that Prepare meals is on in Gym Bro: Settings, Connected AIs.",
+      refused: "That didn't get through, and nothing was logged. Try again in a moment. If it keeps happening, see that Prepare meals and weigh-ins is on in Gym Bro: Settings, Connected AIs.",
       silent: "Gym Bro didn't answer, so it may not be logged. Try again in a moment. It never logs twice.",
     },
     undo: {
