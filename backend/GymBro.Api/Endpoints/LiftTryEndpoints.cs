@@ -461,18 +461,23 @@ public static class LiftTryEndpoints
 
     /// <summary>
     /// The plan's workouts were given new ids, or their old ones back (<see cref="PlanReturns"/>): its tries follow, in
-    /// order. Saved by the caller.
+    /// order. With <paramref name="startsAgain"/> a lighter week stays with the old sequence: Change brings back a running
+    /// one, and undoing one that had ended puts nothing in the new sequence. Saved by the caller.
     /// </summary>
     internal static Task FollowAsync(
-        AppDbContext db, TrainingPlan plan, IReadOnlyList<PlanWorkout> before, IReadOnlyList<PlanWorkout> after, CancellationToken cancellationToken)
+        AppDbContext db, TrainingPlan plan, IReadOnlyList<PlanWorkout> before, IReadOnlyList<PlanWorkout> after, bool startsAgain, CancellationToken cancellationToken)
     {
         var ids = before.Zip(after).ToDictionary(pair => pair.First.Id, pair => pair.Second.Id);
-        return RewriteAsync(db, plan, changes => changes.Renamed(ids), cancellationToken);
+        return RewriteAsync(
+            db,
+            plan,
+            (row, changes) => startsAgain && row.State != TryStates.Open ? changes.Renamed(ids) with { LighterFrom = null } : changes.Renamed(ids),
+            cancellationToken);
     }
 
     /// <summary>A workout of the plan was saved by hand: it stays marked as edited when a try in it goes back. Saved by the caller.</summary>
     internal static Task EditedByHandAsync(AppDbContext db, TrainingPlan plan, Guid workoutId, CancellationToken cancellationToken) =>
-        RewriteAsync(db, plan, changes => changes.EditedByHand(workoutId), cancellationToken);
+        RewriteAsync(db, plan, (_, changes) => changes.EditedByHand(workoutId), cancellationToken);
 
     /// <summary>
     /// The plan's workouts were made again, so every try of it is over for good, one that had ended too: undoing its end
@@ -480,13 +485,13 @@ public static class LiftTryEndpoints
     /// A lighter week stays with its sequence, so a <paramref name="newSplit"/> ends that too. Saved by the caller.
     /// </summary>
     internal static Task OverAsync(AppDbContext db, TrainingPlan plan, bool newSplit, CancellationToken cancellationToken) =>
-        RewriteAsync(db, plan, changes => new TryChanges([], newSplit ? null : changes.LighterFrom), cancellationToken);
+        RewriteAsync(db, plan, (_, changes) => new TryChanges([], newSplit ? null : changes.LighterFrom), cancellationToken);
 
-    private static async Task RewriteAsync(AppDbContext db, TrainingPlan plan, Func<TryChanges, TryChanges> rewrite, CancellationToken cancellationToken)
+    private static async Task RewriteAsync(AppDbContext db, TrainingPlan plan, Func<LiftTry, TryChanges, TryChanges> rewrite, CancellationToken cancellationToken)
     {
         foreach (var row in await db.LiftTries.Where(row => row.PlanId == plan.Id && row.UserId == plan.UserId).ToListAsync(cancellationToken))
         {
-            row.Changes = rewrite(TryChanges.Parse(row.Changes)).Serialize();
+            row.Changes = rewrite(row, TryChanges.Parse(row.Changes)).Serialize();
         }
     }
 
