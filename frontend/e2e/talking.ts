@@ -4,7 +4,7 @@ import { ask, type Answers, type ToolResult } from "./chat";
 
 interface Plan { weekdays: number[]; workouts: { id: string; name: string; exercises: { exerciseId: string }[] }[] }
 
-/** Somebody with their profile filled in, and an AI connected to it that may prepare plans. */
+/** Somebody with their profile filled in, and an AI connected to it that may prepare plans and meals. */
 export async function talking(page: Page, named: string) {
   const headers = { "X-Test-Oid": `e2e-${named}-${Date.now()}-${test.info().project.name}`, "X-Test-Name": "Test User", "Content-Type": "application/json" };
   await page.goto("/");
@@ -12,7 +12,7 @@ export async function talking(page: Page, named: string) {
     const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
     return { zone, today: new Intl.DateTimeFormat("en-CA", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date()) };
   });
-  const send = async (method: "post" | "put", url: string, data: object) => {
+  const send = async (method: "get" | "post" | "put" | "delete", url: string, data?: object) => {
     const answer = await page.request[method](url, { headers, data });
     expect(answer.ok(), `${url}: ${answer.status()} ${await answer.text()}`).toBeTruthy();
     return answer.json().catch(() => null);
@@ -27,15 +27,15 @@ export async function talking(page: Page, named: string) {
     goal: "muscle", weekdays, minutes: 60, experience: "some", equipment: ["gym"], goEasy: [], priorities: [], warmUp: true, coolDown: true, timeZone: zone,
   });
   const { connection, key } = await send("post", "/api/ai/connections", {});
-  await send("put", `/api/ai/connections/${connection.id}`, { rights: ["food", "training", "plans"] });
+  await send("put", `/api/ai/connections/${connection.id}`, { rights: ["food", "training", "plans", "meals"] });
   const answers: Answers = (name, args) => ask<ToolResult>(page, key, "tools/call", { name, arguments: args });
-  const plans = async () => (await (await page.request.get("/api/plan", { headers })).json() as { plans: Plan[] }).plans;
+  const plans = async () => (await send("get", "/api/plan") as { plans: Plan[] }).plans;
   /** A workout of the first plan gets another name, as in the app. */
   const rename = async (from: string, name: string) => {
     const { id, exercises } = (await plans())[0].workouts.find((one) => one.name === from)!;
     await send("put", `/api/plan/workouts/${id}`, { name, exercises });
   };
-  return { key, answers, make, plans, rename };
+  return { key, answers, make, plans, rename, send, today };
 }
 
 /** How a card that saves something says it stands. */
