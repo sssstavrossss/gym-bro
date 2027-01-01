@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using GymBro.Api.Data;
 using GymBro.Api.Endpoints;
 using GymBro.Api.Training;
@@ -396,6 +397,57 @@ public sealed class LiftTryEndpointTests(ApiFactory factory)
             [.. Workouts(plan).Select(workout => $"{workout.GetProperty("edited").GetBoolean()} {workout.GetProperty("minutes").GetInt32()} {workout.GetProperty("exercises").GetRawText()}")];
 
         Assert.Equal(Shapes(await Planned("try-mark-plain", tried: false)), Shapes(await Planned("try-mark-tried", tried: true)));
+    }
+
+    /// <summary>
+    /// A workout put in another order by hand while something is tried stays marked as edited after going back, also when
+    /// the only exercise passed is one the priorities brought in (#635).
+    /// </summary>
+    [Theory]
+    [InlineData("swap", "barbell-deadlift")]
+    [InlineData("reps", "seated-dumbbell-press")]
+    public async Task A_workout_reordered_by_hand_during_a_try_is_still_edited_after_going_back(string answer, string lift)
+    {
+        async Task<JsonElement> Reordered(string name, bool tried)
+        {
+            factory.Clock.UtcNow = Start;
+            var client = factory.AsUser(TestData.NewUser(name));
+            await Json(
+                await client.PutAsJsonAsync("/api/plan", new
+                {
+                    goal = "strength", weekdays = new[] { 0, 2, 4 }, minutes = 45, experience = "some", equipment = new[] { "gym" },
+                    goEasy = Array.Empty<string>(), timeZone = "UTC", priorities = new[] { "area:rear" },
+                }),
+                HttpStatusCode.Created);
+            await Log(client, Today.AddDays(-1), (lift, 100));
+            if (tried)
+            {
+                await Answer(client, answer, lift);
+            }
+
+            // The editor sends an exercise without what the priorities did to it.
+            var workout = Workouts(await Plan(client))[1];
+            var exercises = workout.GetProperty("exercises").EnumerateArray().Select(item => JsonNode.Parse(item.GetRawText())!.AsObject()).ToList();
+            Assert.True((bool?)exercises[3]["added"]);
+            foreach (var item in exercises)
+            {
+                item["restSeconds"] = (int)item["restSeconds"]! + ((int?)item["restCut"] ?? 0);
+                item.Remove("restCut");
+                item.Remove("lean");
+                item.Remove("grow");
+            }
+
+            var edited = await Json(await client.PutAsJsonAsync(
+                $"/api/plan/workouts/{workout.GetProperty("id").GetGuid()}", new { exercises = new[] { exercises[0], exercises[1], exercises[3], exercises[2] } }));
+            return Workouts(tried ? (await Undo(client, answer, lift)).GetProperty("plan") : edited)[1];
+        }
+
+        static string Shape(JsonElement workout) =>
+            $"{workout.GetProperty("edited").GetBoolean()} {workout.GetProperty("minutes").GetInt32()} {workout.GetProperty("exercises").GetRawText()}";
+
+        var expected = Shape(await Reordered("try-order-plain", tried: false));
+        Assert.StartsWith("True ", expected, StringComparison.Ordinal);
+        Assert.Equal(expected, Shape(await Reordered("try-order-tried", tried: true)));
     }
 
     [Fact]

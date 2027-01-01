@@ -130,6 +130,13 @@ public sealed record TryChanges(IReadOnlyList<TryChange> Workouts, int? LighterF
     public TryChanges Renamed(IReadOnlyDictionary<Guid, Guid> ids) =>
         this with { Workouts = [.. Workouts.Select(change => change with { WorkoutId = ids.GetValueOrDefault(change.WorkoutId, change.WorkoutId) })] };
 
+    /// <summary>
+    /// The changes once the workout was saved by hand, which is the person's own even when <see cref="LiftTries.ByHand"/>
+    /// doesn't see it, as an exercise moved past one the priorities brought in.
+    /// </summary>
+    public TryChanges EditedByHand(Guid workoutId) =>
+        this with { Workouts = [.. Workouts.Select(change => change.WorkoutId == workoutId ? change with { Edited = true } : change)] };
+
     /// <summary>The changes once a block's swaps are settled (<see cref="AccessorySwaps.Settle"/>): what goes back isn't a swap to undo.</summary>
     public TryChanges Settled() => this with
     {

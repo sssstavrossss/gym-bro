@@ -463,13 +463,22 @@ public static class LiftTryEndpoints
     /// The plan's workouts were given new ids, or their old ones back (<see cref="PlanReturns"/>): its tries follow, in
     /// order. Saved by the caller.
     /// </summary>
-    internal static async Task FollowAsync(
+    internal static Task FollowAsync(
         AppDbContext db, TrainingPlan plan, IReadOnlyList<PlanWorkout> before, IReadOnlyList<PlanWorkout> after, CancellationToken cancellationToken)
     {
         var ids = before.Zip(after).ToDictionary(pair => pair.First.Id, pair => pair.Second.Id);
+        return RewriteAsync(db, plan, changes => changes.Renamed(ids), cancellationToken);
+    }
+
+    /// <summary>A workout of the plan was saved by hand: it stays marked as edited when a try in it goes back. Saved by the caller.</summary>
+    internal static Task EditedByHandAsync(AppDbContext db, TrainingPlan plan, Guid workoutId, CancellationToken cancellationToken) =>
+        RewriteAsync(db, plan, changes => changes.EditedByHand(workoutId), cancellationToken);
+
+    private static async Task RewriteAsync(AppDbContext db, TrainingPlan plan, Func<TryChanges, TryChanges> rewrite, CancellationToken cancellationToken)
+    {
         foreach (var row in await db.LiftTries.Where(row => row.PlanId == plan.Id && row.UserId == plan.UserId).ToListAsync(cancellationToken))
         {
-            row.Changes = TryChanges.Parse(row.Changes).Renamed(ids).Serialize();
+            row.Changes = rewrite(TryChanges.Parse(row.Changes)).Serialize();
         }
     }
 
