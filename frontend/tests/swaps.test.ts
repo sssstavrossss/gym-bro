@@ -24,6 +24,7 @@ describe("accessory swaps", () => {
     expect(swapsSub(offer())).toBe("Main lifts stay. A new angle every block helps a muscle grow evenly.");
     expect(swapsTitle(offer({ state: "swapped", count: 1 }))).toBe("1 accessory swapped for block 2");
     expect(swapsSub(offer({ state: "swapped", count: 1 }))).toBe("Change it until block 2's first workout");
+    expect(swapsTitle(offer({ state: "swapped", count: 0 }))).toBe("No swaps left for block 2");
     expect(swapsTitle(offer({ state: "kept" }))).toBe("Block 2 keeps every exercise");
     expect(swapsSub(offer({ state: "kept", open: false }))).toBe("Block 2 has started");
   });

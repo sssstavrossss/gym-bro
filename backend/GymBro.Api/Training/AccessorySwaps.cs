@@ -159,11 +159,35 @@ public static class AccessorySwaps
     /// <summary>The workout has the exercise that <paramref name="swap"/> replaced.</summary>
     private static bool HasReplaced(PlanWorkout workout, PlanExercise swap) => workout.Exercises.Any(item => item.ExerciseId == swap.SwappedFrom && !item.Added);
 
-    /// <summary>The workouts with the picked swaps made, their sets and warm-ups worked out again.</summary>
-    public static IReadOnlyList<PlanWorkout> Apply(IReadOnlyList<PlanWorkout> workouts, IReadOnlyList<SwapItem> picked, PlanAnswers answers, ExerciseLibrary library) =>
+    /// <summary>
+    /// The exercises of a workout the person saved, with the swaps they had <paramref name="before"/>: changing a
+    /// workout doesn't answer the swaps, so they can still be taken back (#628). Once undone, the exercise replaced goes
+    /// where the person put its stand-in.
+    /// </summary>
+    public static IReadOnlyList<PlanExercise> Kept(IReadOnlyList<PlanExercise> saved, IReadOnlyList<PlanExercise> before)
+    {
+        return [.. saved.Select(item => before.FirstOrDefault(other => other.ExerciseId == item.ExerciseId) is { } was
+            ? item with { Origin = was.Origin, SwappedFrom = was.SwappedFrom, Replaced = Moved(item) && was.Replaced is { } replaced ? replaced with { Follows = null } : was.Replaced }
+            : item)];
+
+        bool Moved(PlanExercise item) => After(saved, before, item) != After(before, saved, item);
+
+        // The one it comes after, of those in both.
+        static string? After(IReadOnlyList<PlanExercise> exercises, IReadOnlyList<PlanExercise> others, PlanExercise item) =>
+            exercises.TakeWhile(other => other.ExerciseId != item.ExerciseId).LastOrDefault(one => others.Any(other => other.ExerciseId == one.ExerciseId))?.ExerciseId;
+    }
+
+    /// <summary>
+    /// The workouts with the picked swaps made, their sets and warm-ups worked out again. One already
+    /// <paramref name="made"/> comes in as the person has it by now.
+    /// </summary>
+    public static IReadOnlyList<PlanWorkout> Apply(
+        IReadOnlyList<PlanWorkout> workouts, IReadOnlyList<SwapItem> picked, PlanAnswers answers, ExerciseLibrary library, IReadOnlyDictionary<Guid, PlanExercise>? made = null) =>
         PutIn(
             workouts,
-            (workout, exercise) => picked.FirstOrDefault(item => item.WorkoutId == workout.Id && item.From == exercise.ExerciseId) is { } swap ? Swap(exercise, swap.To, answers, library) : null,
+            (workout, exercise) => picked.FirstOrDefault(item => item.WorkoutId == workout.Id && item.From == exercise.ExerciseId) is not { } swap ? null
+                : made?.GetValueOrDefault(workout.Id) is { } had && had.ExerciseId == swap.To ? Growth.Made(had)
+                : Swap(exercise, swap.To, answers, library),
             answers,
             library);
 

@@ -537,7 +537,7 @@ public static class PlanEndpoints
             workouts[index] with
             {
                 Name = name,
-                Exercises = exercises,
+                Exercises = AccessorySwaps.Kept(exercises, was.Exercises),
                 // A Cardio or Mobility workout with no exercises takes its usual time.
                 Minutes = scratch && exercises.Count == 0 ? body.SessionMinutes ?? workouts[index].SessionMinutes ?? workouts[index].Minutes : PlanGenerator.Minutes(exercises, plan.Minutes),
                 Edited = true,

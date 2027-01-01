@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using GymBro.Api.Training;
 
 namespace GymBro.Api.Tests;
@@ -170,6 +171,34 @@ public sealed class AccessorySwapsRulesTests
 
         Assert.Contains(offer, item => Place(swapped, item, item.To) != Place(workouts, item, item.From));
         Assert.Equal(Shape(workouts), Shape(AccessorySwaps.Revert(swapped, answers, Library, [])));
+    }
+
+    /// <summary>
+    /// The priorities moved the stand-in. The workout changed by hand, the exercise still goes back where it was; unless
+    /// the person moved the stand-in themselves, then it goes there (#628).
+    /// </summary>
+    [Fact]
+    public void A_swap_undone_after_an_edit_puts_the_exercise_where_it_was_or_where_the_person_moved_it()
+    {
+        var answers = Answers(["muscle:glutes"], weekdays: [0, 1]);
+        var workouts = PlanGenerator.Generate(answers, Library);
+        var swapped = AccessorySwaps.Apply(workouts, AccessorySwaps.Offer(workouts, answers, Library, 3, []), answers, Library);
+        var workout = swapped.First(item => item.Exercises.Any(exercise => exercise.Replaced?.Follows is not null));
+        var to = workout.Exercises.First(exercise => exercise.Replaced?.Follows is not null);
+
+        // What the app sends is without the swaps.
+        IReadOnlyList<PlanExercise> Undone(IEnumerable<PlanExercise> saved)
+        {
+            var kept = AccessorySwaps.Kept([.. saved.Select(item => item.Unswapped())], workout.Exercises);
+            return AccessorySwaps.Revert([.. swapped.Select(item => item.Id == workout.Id ? item with { Exercises = kept, Edited = true } : item)], answers, Library, [])
+                .Single(item => item.Id == workout.Id).Exercises;
+        }
+
+        string[] Ids(IEnumerable<PlanExercise> exercises) => [.. exercises.Select(item => item.ExerciseId)];
+
+        Assert.Equal(Ids(workouts.Single(item => item.Id == workout.Id).Exercises), Ids(Undone(workout.Exercises)));
+        var others = workout.Exercises.Where(item => item != to && !item.Added).ToList();
+        Assert.Equal([to.SwappedFrom!, .. Ids(others)], Ids(Undone([to, .. others])).Where(id => id == to.SwappedFrom || others.Any(item => item.ExerciseId == id)));
     }
 
     /// <summary>An exercise the person gave their own sets, reps and rest has them again once its swap is undone (#611).</summary>
@@ -469,6 +498,127 @@ public sealed class AccessorySwapsApiTests(ApiFactory factory)
         Assert.True((await client.DeleteAsync($"/api/plan/tries/{to}?answer=reps")).IsSuccessStatusCode);
         Assert.Contains((workout, from, to, true), Items(await Swaps(client, plan, 1)));
         Assert.DoesNotContain(to, Ids((await Swap(client, plan, 1)).GetProperty("plan")));
+    }
+
+    [Fact]
+    public async Task A_swap_that_comes_back_when_a_try_goes_back_can_be_taken_back()
+    {
+        factory.Clock.UtcNow = new DateTimeOffset(2026, 12, 14, 9, 0, 0, TimeSpan.Zero);
+        using var client = factory.AsUser(TestData.NewUser("plan-swaps-return"));
+        var (plan, workouts) = await Plan(client);
+        await Skip(client, workouts, 0, 24);
+        var (workout, from, to, _) = Items(await Swaps(client, plan, 1))[0];
+        await Swap(client, plan, 1, (workout, from));
+        await Try(client, to, new { answer = "swap" });
+
+        // Another exercise is in its place for the try, so there's no swap to take back.
+        Assert.Equal(("kept", 0), Answer((await Swap(client, plan, 1)).GetProperty("swaps")));
+
+        Assert.True((await client.DeleteAsync($"/api/plan/tries/{to}?answer=swap")).IsSuccessStatusCode);
+        var swaps = await Swaps(client, plan, 1);
+        Assert.Equal(("swapped", 1), Answer(swaps));
+        Assert.Contains((workout, from, to, true), Items(swaps));
+        Assert.Contains(from, Ids((await Swap(client, plan, 1)).GetProperty("plan")));
+    }
+
+    private static async Task<List<JsonObject>> Exercises(HttpClient client, Guid workout)
+    {
+        var plan = (await client.GetFromJsonAsync<JsonElement>("/api/plan")).GetProperty("plans")[0];
+        var exercises = plan.GetProperty("workouts").EnumerateArray().Single(item => item.GetProperty("id").GetGuid() == workout).GetProperty("exercises");
+        return [.. exercises.EnumerateArray().Select(item => JsonNode.Parse(item.GetRawText())!.AsObject())];
+    }
+
+    /// <summary>A workout saved in the app's editor, which sends the whole workout.</summary>
+    private static async Task Save(HttpClient client, Guid workout, IEnumerable<JsonObject> exercises)
+    {
+        var saved = await client.PutAsJsonAsync($"/api/plan/workouts/{workout}", new { exercises });
+        Assert.True(saved.IsSuccessStatusCode, await saved.Content.ReadAsStringAsync());
+    }
+
+    /// <summary>The exercise swapped for another in the editor.</summary>
+    private static async Task SwapByHand(HttpClient client, Guid workout, string from, string to)
+    {
+        var exercises = await Exercises(client, workout);
+        exercises.Single(item => (string?)item["exerciseId"] == from)["exerciseId"] = to;
+        await Save(client, workout, exercises);
+    }
+
+    private static (string? State, int Count) Answer(JsonElement swaps) => (swaps.GetProperty("state").GetString(), swaps.GetProperty("count").GetInt32());
+
+    [Fact]
+    public async Task A_swap_can_still_be_taken_back_after_its_workout_is_edited()
+    {
+        factory.Clock.UtcNow = new DateTimeOffset(2026, 12, 14, 9, 0, 0, TimeSpan.Zero);
+        using var client = factory.AsUser(TestData.NewUser("plan-swaps-edit"));
+        var (plan, workouts) = await Plan(client);
+        await Skip(client, workouts, 0, 24);
+        var (workout, from, to, _) = Items(await Swaps(client, plan, 1))[0];
+        var before = await Exercises(client, workout);
+        await Swap(client, plan, 1, (workout, from));
+
+        // The first exercise gets a set less, and what came in two more.
+        var exercises = await Exercises(client, workout);
+        var sets = (int)exercises[0]["sets"]! - 1;
+        exercises[0]["sets"] = sets;
+        var swapped = exercises.Single(item => (string?)item["exerciseId"] == to);
+        swapped["sets"] = (int)swapped["sets"]! + 2;
+        await Save(client, workout, exercises);
+
+        var swaps = await Swaps(client, plan, 1);
+        Assert.Equal(("swapped", 1), Answer(swaps));
+        Assert.Contains((workout, from, to, true), Items(swaps));
+
+        await Swap(client, plan, 1);
+        before[0]["sets"] = sets;
+        Assert.Equal(before.Select(item => item.ToJsonString()), (await Exercises(client, workout)).Select(item => item.ToJsonString()));
+    }
+
+    /// <summary>Taking one swap back leaves what the person changed in the other.</summary>
+    [Fact]
+    public async Task Answering_again_keeps_the_sets_given_to_what_came_in()
+    {
+        factory.Clock.UtcNow = new DateTimeOffset(2026, 12, 14, 9, 0, 0, TimeSpan.Zero);
+        using var client = factory.AsUser(TestData.NewUser("plan-swaps-own-sets"));
+        var (plan, workouts) = await Plan(client);
+        await Skip(client, workouts, 0, 24);
+        var offered = Items(await Swaps(client, plan, 1));
+        await Swap(client, plan, 1, (offered[0].Workout, offered[0].From), (offered[1].Workout, offered[1].From));
+        var exercises = await Exercises(client, offered[0].Workout);
+        var swapped = exercises.Single(item => (string?)item["exerciseId"] == offered[0].To);
+        swapped["sets"] = (int)swapped["sets"]! + 2;
+        await Save(client, offered[0].Workout, exercises);
+        var own = await Exercises(client, offered[0].Workout);
+
+        await Swap(client, plan, 1, (offered[0].Workout, offered[0].From));
+
+        Assert.Equal(own.Select(item => item.ToJsonString()), (await Exercises(client, offered[0].Workout)).Select(item => item.ToJsonString()));
+        Assert.DoesNotContain(offered[1].To, (await Exercises(client, offered[1].Workout)).Select(item => (string?)item["exerciseId"]));
+    }
+
+    [Fact]
+    public async Task A_blocks_swaps_are_counted_as_the_plan_has_them_until_the_next_block_begins()
+    {
+        factory.Clock.UtcNow = new DateTimeOffset(2026, 12, 14, 9, 0, 0, TimeSpan.Zero);
+        using var client = factory.AsUser(TestData.NewUser("plan-swaps-count"));
+        var (plan, workouts) = await Plan(client);
+        await Skip(client, workouts, 0, 24);
+        var offered = Items(await Swaps(client, plan, 1));
+        Assert.Equal(("swapped", 2), Answer((await Swap(client, plan, 1, (offered[0].Workout, offered[0].From), (offered[1].Workout, offered[1].From))).GetProperty("swaps")));
+
+        // Both put back by hand, then one of them swapped again.
+        await SwapByHand(client, offered[0].Workout, offered[0].To, offered[0].From);
+        Assert.Equal(("swapped", 1), Answer(await Swaps(client, plan, 1)));
+        await SwapByHand(client, offered[1].Workout, offered[1].To, offered[1].From);
+        Assert.Equal(("swapped", 0), Answer(await Swaps(client, plan, 1)));
+        await Swap(client, plan, 1, (offered[1].Workout, offered[1].From));
+
+        // Block 2 begins with that one. Nothing changed after says otherwise, nor does block 2's own answer.
+        await Skip(client, workouts, 24, 25);
+        await SwapByHand(client, offered[1].Workout, offered[1].To, offered[1].From);
+        Assert.Equal(("swapped", 1), Answer(await Swaps(client, plan, 1)));
+        await Skip(client, workouts, 25, 48);
+        await Swap(client, plan, 2);
+        Assert.Equal(("swapped", 1), Answer(await Swaps(client, plan, 1)));
     }
 
     /// <summary>
