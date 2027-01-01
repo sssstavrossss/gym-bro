@@ -11,7 +11,7 @@ import RightSwitches from "./RightSwitches.vue";
 import WaysIn from "./WaysIn.vue";
 import { ApiError, endAiConnection, getAiAddress, getAiCalls, getAiConnections, makeAiConnection, putAiRights } from "../api";
 import { copyText } from "../device/share";
-import { callLine, connectCommand, connectionLine, disconnectWords, endsLine, freshRows, LET_IN, rightsSaver, whenLabel, type AiCall, type AiConnection } from "../lib/connectedAis";
+import { callLine, connectCommand, connectionLine, disconnectWords, endsLine, freshRows, LET_IN, RIGHTS, rightsSaver, whenLabel, type AiCall, type AiConnection } from "../lib/connectedAis";
 import { connection } from "../state/connection";
 import { deviceTimeZone } from "../state/profile";
 import { toast, toastError } from "../ui";
@@ -32,6 +32,7 @@ const busy = ref(false);
 const copyFailed = ref(false);
 const openId = ref<string | null>(null);
 const confirming = ref(false);
+const everyRight = RIGHTS.map((right) => right.key);
 /** What each connection did, by its id. Missing while it loads. */
 const calls = reactive<Record<string, AiCall[] | "failed">>({});
 const off = computed(() => busy.value || connection.offline);
@@ -169,7 +170,11 @@ onBeforeUnmount(() => { leftSaving = leftSaving.then(saver.settled); });
               <span class="disc" aria-hidden="true"><Icon name="sparkle" :size="16" /></span>
               <span class="col grow">
                 <span class="t-body">{{ row.name }}</span>
-                <span class="t-capn c2" data-ai-line>{{ connectionLine(row, now) }}</span>
+                <!-- As high as its longest words while the switches show, so a tap on one moves nothing. -->
+                <span class="t-capn c2 line">
+                  <span v-if="openId === row.id" aria-hidden="true">{{ connectionLine({ ...row, rights: everyRight }, now) }}</span>
+                  <span data-ai-line>{{ connectionLine(row, now) }}</span>
+                </span>
               </span>
               <Icon name="down" :size="16" class="chev" :class="{ flip: openId === row.id }" />
             </button>
@@ -231,6 +236,9 @@ onBeforeUnmount(() => { leftSaving = leftSaving.then(saver.settled); });
 .list > * + * { border-top: 1px solid var(--color-border); }
 .arow { min-height: 56px; width: 100%; display: flex; align-items: center; gap: var(--space-m); padding: var(--space-xs) 0; text-align: left; }
 .arow .grow { min-width: 0; gap: var(--space-2xs); }
+.line { display: grid; }
+.line > * { grid-area: 1 / 1; }
+.line > [aria-hidden] { visibility: hidden; }
 .disc { background: var(--color-surface); }
 .chev { flex: none; color: var(--text-tertiary); }
 .chev.flip { transform: rotate(180deg); }
