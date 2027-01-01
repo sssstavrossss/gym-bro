@@ -1,15 +1,18 @@
-// What the plan card and the swap card share (README → Connected AIs → Cards): each shows something an AI prepared, which
-// a tap on the card puts in the plan and another takes back. The sentences about what saving changes come from the
-// server, which decides whether it can be saved.
+// What the plan card, the swap card and the meal card share (README → Connected AIs → Cards): each shows something an AI
+// prepared, which a tap on the card puts in the plan or the log and another takes back. The sentences about what saving
+// changes come from the server, which decides whether it can be saved.
 import { offLine } from "./aiWeekCard";
 
 /** How it stands (server `AiDraftNow`), as saving, taking back and checking it answer. */
 export interface SavingNow {
-  state: "draft" | "saved" | "older" | "changed";
+  /** `replaced` was saved, until a correction took its place. */
+  state: "draft" | "saved" | "replaced" | "older" | "changed";
   says: string[];
   /** The first day of each workout, null with none in sight. */
   firstOn?: (string | null)[];
   canUndo: boolean;
+  /** What was saved, for the AI, when the person could change it on the card first. */
+  told?: string;
 }
 
 /** What the card is busy with for the person. */
@@ -19,10 +22,16 @@ export type Doing = "save" | "undo";
 export interface Savable {
   name: string;
   sub: string;
-  /** What its save_, undo_ and check_ tools are called with. */
+  /** What its tools are called with. */
   key: Record<string, string>;
+  /** What saving it is told besides. */
+  saveWith?: object;
+  /** There's nothing in it to save. */
+  empty?: boolean;
   worth: string[];
   onceSaved: string[];
+  /** Said while Gym Bro has nothing to say about it. */
+  hint?: string;
   /** Asks the AI for the same thing again, in the person's words. */
   again: string;
   openAt?: string;
@@ -30,10 +39,13 @@ export interface Savable {
 
 /** The words one card has for it. */
 export interface SavingWords {
-  /** Its tools are save_plan, undo_plan and check_plan, or those of the swap. */
-  tools: "plan" | "swap";
-  tags: Record<SavingNow["state"], string>;
+  tools: Record<Doing | "check", string>;
+  /** Where it's saved. What's saved to the same place can leave it behind. */
+  to: "plan" | "log";
+  /** Only a card whose corrections take its place is ever `replaced`. */
+  tags: Record<Exclude<SavingNow["state"], "replaced">, string> & { replaced?: string };
   save: string;
+  saving: string;
   ask: Act["words"];
   /** Where to do it in a chat that passes no taps on. */
   byHand: string;
@@ -72,21 +84,26 @@ interface Now {
 /** What the card says and offers. A chat that can't pass a tap on gets it to read, and where to do it by hand. */
 export function standing(words: SavingWords, view: Savable, { now, doing, word }: Now, can: { canCall: boolean; canOpen: boolean }): Standing {
   const state = now?.state ?? "draft";
-  const says = now?.says ?? [...view.onceSaved, ...(can.canCall ? [] : [words.byHand])];
+  const says = can.canCall ? (now?.says ?? view.onceSaved) : [...view.onceSaved, words.byHand];
+  const notes = word ? [word] : says.length || !view.hint ? says : [view.hint];
   const open: Act[] = view.openAt && can.canOpen ? [{ is: "open", words: ["Open", " in Gym Bro"] }] : [];
   const save = (text: string, off = false): Act => ({ is: "save", words: [text], main: true, off });
+  const behind = () => [save(words.save, true)];
   const acts: Record<SavingNow["state"], () => Act[]> = {
-    draft: () => (can.canCall ? [save(doing ? "Saving…" : word ? "Try again" : words.save, !!doing)] : open),
+    draft: () => (can.canCall ? [save(doing ? words.saving : word && !view.empty ? "Try again" : words.save, !!doing || view.empty)] : open),
     saved: () => [...(now?.canUndo ? [{ is: "undo", words: [doing ? "Undoing…" : "Undo"], off: !!doing } satisfies Act] : []), ...open],
-    older: () => [save(words.save, true)],
+    replaced: behind,
+    older: behind,
     changed: () => [{ is: "ask", words: words.ask }],
   };
-  return { tag: words.tags[state], notes: word ? [word] : says, acts: acts[state](), past: state === "older" || state === "changed" };
+  return { tag: words.tags[state] ?? words.tags.older, notes, acts: acts[state](), past: isPast(state) };
 }
 
+export const isPast = (state: SavingNow["state"]) => state === "replaced" || state === "older" || state === "changed";
+
 /** What the AI is told about a tap it can't see. For one that's past, Gym Bro's own words say all that's known. */
-export function tapNote(words: SavingWords, tapped: Doing, { state, says }: SavingNow): string {
-  const came = { draft: [words.told.not], saved: [words.told.saved, ...says], older: says, changed: says }[state];
+export function tapNote(words: SavingWords, tapped: Doing, { state, says, told }: SavingNow): string {
+  const came = state === "draft" ? [words.told.not] : state === "saved" ? [words.told.saved, ...(told ? [told] : []), ...says] : says;
   return [`The person tapped ${tapped === "save" ? words.save : "Undo"} on the card.`, ...came].join(" ");
 }
 

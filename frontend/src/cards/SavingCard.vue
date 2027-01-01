@@ -1,36 +1,46 @@
-<script setup lang="ts" generic="T extends Savable">
-// A card with something to save in the plan: its head, what saving it changes, and the buttons. What it is goes in the middle.
-import { computed, ref, shallowRef, watch } from "vue";
-import { standing, tapNote, type Act, type Doing, type Savable, type SavingNow, type SavingWords } from "../lib/aiSaving";
+<script setup lang="ts" generic="T extends Savable, N extends SavingNow = SavingNow">
+// A card with something to save in Gym Bro: its head, what saving it changes, and the buttons. What it is goes in the middle.
+import { computed, ref, watch } from "vue";
+import { isPast, standing, tapNote, type Act, type Doing, type Savable, type SavingNow, type SavingWords } from "../lib/aiSaving";
 import type { Card } from "./host";
 import OpenIcon from "./OpenIcon.vue";
 
-const props = defineProps<{ card: Card<T>; words: SavingWords; label: string; failed: string; waiting: string }>();
-defineSlots<{ default(shown: { view: T; now: SavingNow | null }): unknown; fine?(): unknown; bones(): unknown }>();
+const props = defineProps<{
+  card: Card<T>;
+  words: SavingWords;
+  label: string;
+  failed: string;
+  waiting: string;
+  /** How it stands, from what its tools answer, when that's put another way. */
+  read?: (answer: unknown) => N;
+  /** What's different by now from what the card was made with. */
+  fresh?: Partial<Savable>;
+}>();
+/** What Gym Bro last said about it; null before it said anything. */
+const now = defineModel<N | null>("now", { default: null });
+defineSlots<{ default(shown: { view: T; now: N | null; doing: Doing | null }): unknown; fine?(): unknown; bones(): unknown }>();
 
 const { state, open, call, say, note } = props.card;
-const { tools, tags, trouble, asked } = props.words;
-const view = computed(() => (state.now.is === "ready" ? state.now.answer : null));
-const now = shallowRef<SavingNow | null>(null);
+const view = computed(() => (state.now.is === "ready" ? { ...state.now.answer, ...props.fresh } : null));
 const doing = ref<Doing | null>(null);
 const word = ref("");
 const look = computed(() => view.value && standing(props.words, view.value, { now: now.value, doing: doing.value, word: word.value }, state));
 
-/** The other cards in this chat that save to the plan: a newer one, or a tap on another, can leave them behind. */
+/** The other cards in this chat that save to the same place: a newer one, or a tap on another, can leave them behind. */
 const others = otherCards();
 if (others) others.onmessage = check;
-watch(view, check);
+watch(() => state.now, check);
 
 /** None in a browser that keeps them apart, as Firefox can. Each card still asks how it stands when it's shown. */
 function otherCards() {
   try {
-    return new BroadcastChannel("gym-bro-plan");
+    return new BroadcastChannel(`gym-bro-${props.words.to}`);
   } catch {
     return null;
   }
 }
 
-/** An older one stays older. One that's out of date isn't once what changed is taken back. */
+/** An older one stays older. One that's out of date or replaced isn't once what changed is taken back. */
 function check() {
   if (state.canCall && now.value?.state !== "older") void ask("check");
 }
@@ -44,26 +54,28 @@ async function ask(what: Doing | "check") {
     doing.value = what;
     word.value = "";
   }
-  const reply = await call(`${what}_${tools}`, view.value.key);
+  const { key, saveWith } = view.value;
+  const reply = await call(props.words.tools[what], what === "save" ? { ...key, ...saveWith } : key);
   if (mine !== turn) return;
   doing.value = null;
   if (reply.is !== "answer") {
-    if (what !== "check") word.value = trouble[what][reply.is];
+    if (what !== "check") word.value = props.words.trouble[what][reply.is];
     return;
   }
   const before = now.value?.state;
-  now.value = reply.answer as SavingNow;
-  if (what !== "check") note(tapNote(props.words, what, now.value));
-  if (now.value.state === before) return;
+  const answer = props.read ? props.read(reply.answer) : (reply.answer as N);
+  now.value = answer;
+  if (what !== "check") note(tapNote(props.words, what, answer));
+  if (answer.state === before) return;
   word.value = "";
   // A card that only found itself behind has nothing to tell.
-  if (what !== "check" || !look.value?.past) others?.postMessage(null);
+  if (what !== "check" || !isPast(answer.state)) others?.postMessage(null);
 }
 
 function tap({ is, off }: Act) {
   if (off) return;
   if (is === "open") open(view.value!.openAt!);
-  else if (is === "ask") void say(view.value!.again).then((sent) => { word.value = sent ? asked.sent : asked.refused; });
+  else if (is === "ask") void say(view.value!.again).then((sent) => { word.value = props.words.asked[sent ? "sent" : "refused"]; });
   else void ask(is);
 }
 </script>
@@ -77,16 +89,16 @@ function tap({ is, off }: Act) {
           <p class="small quiet">{{ view.sub }}</p>
         </div>
         <p class="layers small">
-          <span v-for="tag in tags" :key="tag" class="tag" aria-hidden="true">{{ tag }}</span>
+          <span v-for="tag in words.tags" :key="tag" class="tag" aria-hidden="true">{{ tag }}</span>
           <span class="tag" :class="{ done: now?.state === 'saved' }" role="status">{{ look.tag }}</span>
         </p>
       </header>
-      <slot :view="view" :now="now" />
+      <slot :view="view" :now="now" :doing="doing" />
       <div v-if="view.worth.length" class="note small"><p v-for="line in view.worth" :key="line">{{ line }}</p></div>
       <!-- As high as its longest words, so a tap moves nothing. -->
       <div class="note small layers">
         <div aria-hidden="true"><p v-for="line in view.onceSaved" :key="line">{{ line }}</p></div>
-        <template v-if="state.canCall"><template v-for="tapped in trouble"><p v-for="line in tapped" :key="line" aria-hidden="true">{{ line }}</p></template></template>
+        <template v-if="state.canCall"><template v-for="tapped in words.trouble"><p v-for="line in tapped" :key="line" aria-hidden="true">{{ line }}</p></template></template>
         <div role="status"><p v-for="line in look.notes" :key="line">{{ line }}</p></div>
       </div>
       <div v-if="state.canCall || look.acts.length" class="acts">
