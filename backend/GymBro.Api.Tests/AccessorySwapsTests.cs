@@ -219,11 +219,11 @@ public sealed class AccessorySwapsRulesTests
 [Collection(ApiCollection.Name)]
 public sealed class AccessorySwapsApiTests(ApiFactory factory)
 {
-    private static object Answers(string[]? priorities = null, Guid? planId = null) => new
+    private static object Answers(string[]? priorities = null, Guid? planId = null, string goal = "muscle", int[]? weekdays = null, int minutes = 60) => new
     {
-        goal = "muscle",
-        weekdays = new[] { 0, 1, 3, 4 },
-        minutes = 60,
+        goal,
+        weekdays = weekdays ?? [0, 1, 3, 4],
+        minutes,
         experience = "some",
         equipment = new[] { "gym" },
         goEasy = Array.Empty<string>(),
@@ -440,5 +440,48 @@ public sealed class AccessorySwapsApiTests(ApiFactory factory)
         Assert.True((await client.DeleteAsync($"/api/plan/tries/{to}?answer=reps")).IsSuccessStatusCode);
         Assert.Contains((workout, from, to, true), Items(await Swaps(client, plan, 1)));
         Assert.DoesNotContain(to, Ids((await Swap(client, plan, 1)).GetProperty("plan")));
+    }
+
+    /// <summary>
+    /// A workout changed by hand keeps its exercises when the priorities change. The deadlift trains the lower back and
+    /// its stand-in doesn't: undone, the swap leaves nothing that only came in because of the stand-in (#615).
+    /// </summary>
+    [Fact]
+    public async Task A_swap_undone_after_the_priorities_changed_leaves_an_edited_workout_as_without_it()
+    {
+        string[] own = ["barbell-squat", "barbell-bench-press-medium-grip", "barbell-deadlift"];
+        factory.Clock.UtcNow = new DateTimeOffset(2026, 12, 14, 9, 0, 0, TimeSpan.Zero);
+
+        async Task<IReadOnlyList<string>> After(bool swap)
+        {
+            using var client = factory.AsUser(TestData.NewUser($"plan-swaps-edited-{swap}"));
+            object Plan(string[]? priorities = null, Guid? planId = null) => Answers(priorities, planId, "strength", [0, 2, 4], 75);
+            async Task<JsonElement> Put(string url, object body)
+            {
+                var saved = await client.PutAsJsonAsync(url, body);
+                Assert.True(saved.IsSuccessStatusCode, await saved.Content.ReadAsStringAsync());
+                return await saved.Content.ReadFromJsonAsync<JsonElement>();
+            }
+
+            var made = await Put("/api/plan", Plan());
+            var (id, workouts) = (made.GetProperty("id").GetGuid(), made.GetProperty("workouts").EnumerateArray().ToList());
+            var edited = workouts[0].GetProperty("id").GetGuid();
+            await Put($"/api/plan/workouts/{edited}", new { exercises = workouts[0].GetProperty("exercises").EnumerateArray().Where(item => own.Contains(item.GetProperty("exerciseId").GetString())) });
+            await Skip(client, [.. workouts.Select(item => item.GetProperty("id").GetGuid())], 0, 18);
+
+            var (workout, from, to, _) = Items(await Swaps(client, id, 1)).Single(item => item.Workout == edited);
+            Assert.Equal("barbell-deadlift", from);
+            if (swap)
+            {
+                await Swap(client, id, 1, (workout, from));
+            }
+
+            var changed = await Put("/api/plan", Plan(["muscle:lower-back"], id));
+            Assert.Equal(swap, Ids(changed).Contains(to));
+            var plan = swap ? (await Swap(client, id, 1)).GetProperty("plan") : changed;
+            return [.. plan.GetProperty("workouts").EnumerateArray().Select(item => item.GetProperty("exercises").GetRawText())];
+        }
+
+        Assert.Equal(await After(swap: false), await After(swap: true));
     }
 }
