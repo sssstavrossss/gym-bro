@@ -240,7 +240,7 @@ public sealed class LiftTriesRulesTests
         // Untouched: byte for byte what it was.
         var (back, taken) = LiftTries.TakeOut(planned.Workouts, planned.Changes, answers, Library);
         Assert.Equal(Shape(plan.Workouts), Shape(back));
-        Assert.Equal(Shape(planned.Workouts), Shape(LiftTries.PutIn(back, taken, answers, Library).Workouts));
+        Assert.Equal(Shape(planned.Workouts), Shape(LiftTries.PutIn(back, taken, [], answers, Library).Workouts));
 
         // Edited by hand since: only the sets go back.
         var a = planned.Workouts[0];
@@ -370,7 +370,7 @@ public sealed class LiftTriesRulesTests
         Assert.True(LiftTries.Present(TryKinds.Sets, Curl, sets.Changes, plan.Plan, edited));
         var (back, taken) = LiftTries.TakeOut(edited, sets.Changes, answers, Library);
         Assert.Equal((Curl, 3, 60), (back[1].Exercises[1].ExerciseId, back[1].Exercises[1].Sets, back[1].Exercises[1].RestSeconds));
-        Assert.Equal(Shape(edited), Shape(LiftTries.PutIn(back, taken, answers, Library).Workouts));
+        Assert.Equal(Shape(edited), Shape(LiftTries.PutIn(back, taken, [], answers, Library).Workouts));
     }
 
     [Fact]
@@ -468,7 +468,7 @@ public sealed class LiftTriesRulesTests
         var saved = PlanGenerator.Grown(Sent(tried.Workouts), answers, Library, before: tried.Workouts);
         var (back, taken) = LiftTries.TakeOut(saved, tried.Changes, answers, Library);
         Assert.Equal(Shape(plan.Workouts), Shape(back));
-        var again = LiftTries.PutIn(back, taken, answers, Library).Workouts;
+        var again = LiftTries.PutIn(back, taken, [], answers, Library).Workouts;
         Assert.Equal(Shape(tried.Workouts), Shape(again));
         Assert.Equal(Shape(plan.Workouts), Shape(LiftTries.TakeOut(again, tried.Changes, answers, Library).Workouts));
 

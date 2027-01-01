@@ -566,6 +566,39 @@ public sealed class AccessorySwapsApiTests(ApiFactory factory)
     }
 
     /// <summary>
+    /// A swap made while something else in its workout is tried, or between giving that up and taking giving up back:
+    /// once the try is over, nobody edited the workout (#631).
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_swap_made_during_a_try_leaves_the_workout_unedited(bool gaveUp)
+    {
+        factory.Clock.UtcNow = new DateTimeOffset(2026, 12, 14, 9, 0, 0, TimeSpan.Zero);
+        using var client = factory.AsUser(TestData.NewUser($"plan-swaps-during-{gaveUp}"));
+        var (plan, workouts) = await Plan(client);
+        await Skip(client, workouts, 0, 24);
+        var (workout, from, to, _) = Items(await Swaps(client, plan, 1))[0];
+        var lift = (string)(await Exercises(client, workout))[0]["exerciseId"]!;
+        await Try(client, lift, new { answer = "reps" });
+        if (gaveUp)
+        {
+            await Try(client, lift, new { answer = "back" });
+        }
+
+        await Swap(client, plan, 1, (workout, from));
+        if (gaveUp)
+        {
+            Assert.True((await client.DeleteAsync($"/api/plan/tries/{lift}?answer=back")).IsSuccessStatusCode);
+        }
+
+        await Try(client, lift, new { answer = "back" });
+        var now = (await client.GetFromJsonAsync<JsonElement>("/api/plan")).GetProperty("plans")[0];
+        Assert.Contains(to, Ids(now));
+        Assert.False(now.GetProperty("workouts").EnumerateArray().Single(item => item.GetProperty("id").GetGuid() == workout).GetProperty("edited").GetBoolean());
+    }
+
+    /// <summary>
     /// New priorities bring in the exercise that already stands in for another. Both are in the workout then, so nothing
     /// stands in for anything, and taking the swap or the try back loses neither (#632).
     /// </summary>
