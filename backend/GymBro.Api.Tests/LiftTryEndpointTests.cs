@@ -360,6 +360,44 @@ public sealed class LiftTryEndpointTests(ApiFactory factory)
         Assert.Equal(expected, Sets(await Plan(over)));
     }
 
+    /// <summary>
+    /// The same plan to the last set, in its order and as the app made it: a workout isn't left marked as edited by hand
+    /// because the priorities changed while something was tried (#610).
+    /// </summary>
+    [Theory]
+    [InlineData("swap", "dumbbell-lunges", "group:legs", null)]
+    [InlineData("swap", "romanian-deadlift", null, "muscle:lower-back")]
+    [InlineData("sets", "dumbbell-lunges", "group:legs", null)]
+    public async Task A_workout_is_as_the_app_made_it_after_a_try_the_priorities_changed_during(string answer, string lift, string? first, string? then)
+    {
+        object With(Guid? planId, string? priority) => new
+        {
+            planId, goal = "muscle", weekdays = new[] { 0, 1, 2 }, minutes = 60, experience = "some",
+            equipment = new[] { "gym" }, goEasy = Array.Empty<string>(), timeZone = "UTC", priorities = priority is null ? [] : new[] { priority },
+        };
+
+        async Task<JsonElement> Planned(string name, bool tried)
+        {
+            factory.Clock.UtcNow = Start;
+            var client = factory.AsUser(TestData.NewUser(name));
+            await Json(await client.PutAsJsonAsync("/api/plan", With(null, first)), HttpStatusCode.Created);
+            await Log(client, Today.AddDays(-1), (lift, 100));
+            var plan = (await Plan(client)).GetProperty("id").GetGuid();
+            if (tried)
+            {
+                await Answer(client, answer, lift);
+            }
+
+            var changed = await Json(await client.PutAsJsonAsync("/api/plan", With(plan, then)));
+            return tried ? (await Undo(client, answer, lift)).GetProperty("plan") : changed;
+        }
+
+        static string[] Shapes(JsonElement plan) =>
+            [.. Workouts(plan).Select(workout => $"{workout.GetProperty("edited").GetBoolean()} {workout.GetProperty("minutes").GetInt32()} {workout.GetProperty("exercises").GetRawText()}")];
+
+        Assert.Equal(Shapes(await Planned("try-mark-plain", tried: false)), Shapes(await Planned("try-mark-tried", tried: true)));
+    }
+
     [Fact]
     public async Task Leave_it_be_is_quiet_and_can_be_undone()
     {
