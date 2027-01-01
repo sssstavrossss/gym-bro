@@ -3,7 +3,7 @@ import { computed, reactive } from "vue";
 import Icon from "./Icon.vue";
 import { dialSpec } from "../lib/dial";
 import { answeredToast, bodyOf, dueLine, dueTitle, endedToast, followLine, isLive, lifeCard, lifeIcon, shownEvents, soreDue, type LifeEntry, type SoreAnswer } from "../lib/life";
-import { planName } from "../lib/plan";
+import { planName, type Joint } from "../lib/plan";
 import { clockText, loggedToast, paceText, RACE_START, raceCard, type RaceWindow } from "../lib/race";
 import { NUMBERS } from "../lib/trainingNumbers";
 import { answerLifeEvent, deleteLifeEvent, endLifeEvent, life, raceResult, saveLife } from "../state/life";
@@ -41,7 +41,7 @@ function change(event: LifeEntry) {
 }
 
 /** Undo puts it back as it was, so it asks again; Go easy for good also takes the joints back out of Your training. */
-function undoing(event: LifeEntry, trainingWas: typeof training.value | null = null) {
+function undoing(event: LifeEntry, goEasyWas: Joint[] | null = null) {
   const was = bodyOf(event);
   return {
     label: "Undo",
@@ -49,20 +49,20 @@ function undoing(event: LifeEntry, trainingWas: typeof training.value | null = n
       // Shortened, it's changed back; gone, it's made again.
       const still = life.events.some((item) => item.id === event.id);
       void saveLife(still ? event.id : null, was).then((failed) => { if (failed) toastError(failed); });
-      if (trainingWas) void saveTraining(trainingWas).then((failed) => { if (failed) toastError(failed); });
+      if (goEasyWas) void saveTraining({ ...training.value, goEasy: goEasyWas }).then((failed) => { if (failed) toastError(failed); });
     },
   };
 }
 
 async function answer(event: LifeEntry, said: SoreAnswer) {
-  const trainingWas = said === "keep" ? { ...training.value } : null;
+  const goEasyWas = said === "keep" ? training.value.goEasy : null;
   const error = await answerLifeEvent(event.id, said);
   if (error) {
     toastError(error);
     return;
   }
   const to = life.events.find((item) => item.id === event.id)?.to ?? event.to;
-  toast(answeredToast(event, said, to), undoing(event, trainingWas));
+  toast(answeredToast(event, said, to), undoing(event, goEasyWas));
 }
 
 // A race: Your time, picked on the number keys before Log it, by race.

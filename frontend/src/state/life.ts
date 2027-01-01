@@ -1,9 +1,9 @@
 import { markRaw, reactive } from "vue";
 import { answerLife, ApiError, deleteLife, endLife, getLife, postRace, putLife } from "../api";
 import { jointsOf, type LifeBody, type LifeEntry, type SoreAnswer } from "../lib/life";
+import { easyOn } from "../lib/training";
 import { loadPlan } from "./plan";
 import { loadProfile } from "./profile";
-import { easedForGood } from "./training";
 import { inTurn } from "./trainingTurns";
 
 /**
@@ -58,11 +58,8 @@ export const deleteLifeEvent = (id: string) => send(() => deleteLife(id));
 /** "Knees better?": Go easy for good changes Your training too, so it's fetched again. */
 export async function answerLifeEvent(id: string, answer: SoreAnswer): Promise<string | null> {
   if (answer !== "keep") return send(() => answerLife(id, answer));
-  const error = await send(() => inTurn(async () => {
-    const events = await answerLife(id, answer);
-    easedForGood(jointsOf(events, id));
-    return events;
-  }));
+  const joints = jointsOf(life.events, id);
+  const error = await send(() => inTurn({ change: (training) => easyOn(training, joints), shown: false }, () => answerLife(id, answer)));
   if (!error) void loadProfile();
   return error;
 }

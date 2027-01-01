@@ -21,7 +21,7 @@ import {
   type ReviewSwaps, type SwapItem, type SwapPick,
 } from "../lib/swaps";
 import { exercises, loadExercises } from "../state/exercises";
-import { answerSwaps, loadBlockReview, markReview, planById, savePlan } from "../state/plan";
+import { answerSwaps, loadBlockReview, markReview, plan as plans, planById, savePlan } from "../state/plan";
 import { dayNow as today } from "../state/newDay";
 import { NUMBERS } from "../lib/trainingNumbers";
 import { closeReview, openPlan, openPlanScratch, openPlanView, openWorkout, toast, toastError, ui } from "../ui";
@@ -415,7 +415,7 @@ async function answerWith(value: AnswerValue) {
         <div v-if="tip" class="row well tip" :data-review-tip="review.tip?.kind">
           <Icon name="info" :size="16" class="c2" />
           <span class="t-capn grow" data-review-tip-line>{{ tipText }}</span>
-          <button v-if="grow && !grown" type="button" class="btn sm secondary t-label" data-review-apply @click="applyGrow">Apply</button>
+          <button v-if="grow && !grown" type="button" class="btn sm secondary t-label" :disabled="plans.saving" data-review-apply @click="applyGrow">Apply</button>
           <button v-else-if="tip.edit && canEdit && !grown" type="button" class="btn sm secondary t-label" data-review-edit @click="editPlan">Edit plan</button>
         </div>
         <!-- The next block's accessory swaps: opt in, a row each, main lifts stay. -->

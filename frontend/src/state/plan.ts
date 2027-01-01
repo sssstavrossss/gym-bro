@@ -7,7 +7,7 @@ import type { ReviewSwaps, SwapPick } from "../lib/swaps";
 import { defaultAnswers, kindOfPlan, sortPlans, withSaved, type Plan, type PlanAnswers, type PlanExercise, type PlanGoal, type PlanReturn } from "../lib/plan";
 import { trainingAfter } from "../lib/training";
 import type { PlanLog } from "../lib/workoutLog";
-import { deviceTimeZone, loadProfile, profile } from "./profile";
+import { deviceTimeZone } from "./profile";
 import { inTurn } from "./trainingTurns";
 
 /**
@@ -159,15 +159,13 @@ export async function savePlan(answers: PlanAnswers, planId: string | null, star
   if (plan.saving) return null;
   plan.saving = true;
   try {
-    await inTurn(async (newest) => {
+    // The server keeps the answers as Your training, for the next plan.
+    await inTurn({ change: (training) => trainingAfter(answers, training), shown: false }, async () => {
       const before = plan.plans.length;
       const saved = markRaw(await putPlan(answers, deviceTimeZone(), planId, startOver));
       take(withSaved(plan.plans, saved, startOver ? planId : null));
       // One ended (started over, or taken over from): Past plans has it now.
       if (startOver || plan.plans.length < before + (planId ? 0 : 1)) void loadPastPlans();
-      // The server keeps the answers as Your training, for the next plan.
-      if (!newest()) void loadProfile();
-      else if (profile.saved) profile.saved = { ...profile.saved, training: trainingAfter(answers, profile.saved.training) };
     });
     return null;
   } catch (error) {

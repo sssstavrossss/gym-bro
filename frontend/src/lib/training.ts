@@ -50,6 +50,8 @@ export function changed(next: TrainingSettings, now: TrainingSettings): Partial<
   return Object.fromEntries(Object.entries(next).filter(([name, value]) => JSON.stringify(value) !== JSON.stringify(now[name as keyof TrainingSettings])));
 }
 
+export const sameTraining = (one: TrainingSettings, other: TrainingSettings): boolean => Object.keys(changed(one, other)).length === 0;
+
 /** Go easy for good: these joints join Go easy on. */
 export function easyOn(training: TrainingSettings, joints: readonly string[]): TrainingSettings {
   const all: readonly string[] = [...training.goEasy, ...joints];
