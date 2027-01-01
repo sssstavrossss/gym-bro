@@ -98,7 +98,7 @@ public static class AiFoodSearch
             food.NutrientBasis == NutrientBases.PerServing ? units[0].Name : food.Basis == "ml" ? "100 ml" : "100 g",
             AiFood.Round(food.KcalPer100, 0), AiFood.Round(food.ProteinPer100, 1), AiFood.Round(food.CarbsPer100, 1), AiFood.Round(food.FatPer100, 1),
             [.. units.Take(AiLimits.UnitsShown).Select(unit => new AiFoodUnit(unit.Name, unit is { Key: not "g", Grams: { } grams } ? AiFood.Bare(grams) : null))],
-            new FoodAmount(AiFood.Bare(usual.Amount), AiFoodUnits.Find(units, usual.Unit)!.Name),
+            new FoodAmount(AiFood.Bare(usual.Amount), AiFoodUnits.Kept(units, usual).Name),
             last?.LocalDate);
     }
 

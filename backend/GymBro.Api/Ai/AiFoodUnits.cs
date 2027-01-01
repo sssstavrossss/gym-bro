@@ -1,5 +1,6 @@
 using GymBro.Api.Data;
 using GymBro.Api.Describe;
+using GymBro.Api.Logging;
 
 namespace GymBro.Api.Ai;
 
@@ -32,6 +33,9 @@ public static class AiFoodUnits
 
         AiUnit? Called(string name) => units.FirstOrDefault(unit => Same(unit.Name, name)) ?? units.FirstOrDefault(unit => Same(unit.Key, name));
     }
+
+    /// <summary>The unit of an amount the app keeps. Two units can share a name, as their own "portion" and the food's.</summary>
+    public static AiUnit Kept(IReadOnlyList<AiUnit> units, FoodAmount amount) => units.First(unit => Same(unit.Key, amount.Unit));
 
     private static bool Same(string one, string other) => string.Equals(one, other, StringComparison.OrdinalIgnoreCase);
 }
