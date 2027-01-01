@@ -133,15 +133,7 @@ public sealed record TryChanges(IReadOnlyList<TryChange> Workouts, int? LighterF
     /// <summary>The changes once a block's swaps are settled (<see cref="AccessorySwaps.Settle"/>): what goes back isn't a swap to undo.</summary>
     public TryChanges Settled() => this with
     {
-        Workouts =
-        [
-            .. Workouts.Select(change => change with
-            {
-                Was = change.Was.Settled(),
-                After = change.After.Settled(),
-                Before = PlanWorkouts.Serialize(AccessorySwaps.Settle(PlanWorkouts.Parse(change.Before))),
-            }),
-        ],
+        Workouts = [.. Workouts.Select(change => change with { Was = change.Was.Settled(), After = change.After.Settled() })],
     };
 }
 
@@ -652,7 +644,7 @@ public static class LiftTries
 
     /// <summary>
     /// A workout as made and edited by hand: what the priorities add or cut taken off, so their being worked out again
-    /// doesn't read as a change.
+    /// doesn't read as a change, and nothing on whether a swap in it can still be undone.
     /// </summary>
     public static string ByHand(PlanWorkout workout) => PlanWorkouts.Serialize(
     [
@@ -660,7 +652,7 @@ public static class LiftTries
             Guid.Empty,
             workout.Name,
             0,
-            [.. workout.Exercises.Where(item => !item.Added).Select(item => item with { Lean = 0, Grow = 0, RestSeconds = item.RestSeconds + item.RestCut, RestCut = 0 })],
+            [.. workout.Exercises.Where(item => !item.Added).Select(item => item.Settled() with { Lean = 0, Grow = 0, RestSeconds = item.RestSeconds + item.RestCut, RestCut = 0 })],
             Log: workout.Log,
             SessionMinutes: workout.SessionMinutes),
     ]);

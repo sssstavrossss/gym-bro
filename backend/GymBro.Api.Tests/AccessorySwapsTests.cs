@@ -543,6 +543,28 @@ public sealed class AccessorySwapsApiTests(ApiFactory factory)
         Assert.False(held.GetProperty("edited").GetBoolean());
     }
 
+    /// <summary>The swap taken back and made again while something else in its workout is tried: once that's over, nobody edited the workout.</summary>
+    [Fact]
+    public async Task A_swap_made_again_during_a_try_leaves_the_workout_unedited()
+    {
+        factory.Clock.UtcNow = new DateTimeOffset(2026, 12, 14, 9, 0, 0, TimeSpan.Zero);
+        using var client = factory.AsUser(TestData.NewUser("plan-swaps-unedited"));
+        var (plan, workouts) = await Plan(client);
+        await Skip(client, workouts, 0, 24);
+        var (workout, from, _, _) = Items(await Swaps(client, plan, 1))[0];
+        var swapped = (await Swap(client, plan, 1, (workout, from))).GetProperty("plan");
+        var lift = Of(swapped).GetProperty("exercises").EnumerateArray().First().GetProperty("exerciseId").GetString()!;
+        await Try(client, lift, new { answer = "reps" });
+        Assert.True((await client.DeleteAsync($"/api/plans/{plan}/blocks/1/swaps")).IsSuccessStatusCode);
+        await Swap(client, plan, 1, (workout, from));
+
+        Assert.True((await client.DeleteAsync($"/api/plan/tries/{lift}?answer=reps")).IsSuccessStatusCode);
+        var now = (await client.GetFromJsonAsync<JsonElement>("/api/plan")).GetProperty("plans")[0];
+        Assert.False(Of(now).GetProperty("edited").GetBoolean());
+
+        JsonElement Of(JsonElement of) => of.GetProperty("workouts").EnumerateArray().Single(item => item.GetProperty("id").GetGuid() == workout);
+    }
+
     private static async Task<List<JsonObject>> Exercises(HttpClient client, Guid workout)
     {
         var plan = (await client.GetFromJsonAsync<JsonElement>("/api/plan")).GetProperty("plans")[0];
