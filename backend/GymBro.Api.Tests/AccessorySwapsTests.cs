@@ -174,11 +174,11 @@ public sealed class AccessorySwapsRulesTests
     }
 
     /// <summary>
-    /// The priorities moved the stand-in. The workout changed by hand, the exercise still goes back where it was; unless
-    /// the person moved the stand-in themselves, then it goes there (#628).
+    /// The priorities moved the stand-in, and do again on each save. The exercise still goes back where it was, wherever
+    /// the person put the stand-in (#628).
     /// </summary>
     [Fact]
-    public void A_swap_undone_after_an_edit_puts_the_exercise_where_it_was_or_where_the_person_moved_it()
+    public void A_swap_undone_after_an_edit_puts_the_exercise_where_it_was()
     {
         var answers = Answers(["muscle:glutes"], weekdays: [0, 1]);
         var workouts = PlanGenerator.Generate(answers, Library);
@@ -190,15 +190,15 @@ public sealed class AccessorySwapsRulesTests
         IReadOnlyList<PlanExercise> Undone(IEnumerable<PlanExercise> saved)
         {
             var kept = AccessorySwaps.Kept([.. saved.Select(item => item.Unswapped())], workout.Exercises);
-            return AccessorySwaps.Revert([.. swapped.Select(item => item.Id == workout.Id ? item with { Exercises = kept, Edited = true } : item)], answers, Library, [])
-                .Single(item => item.Id == workout.Id).Exercises;
+            var edited = PlanGenerator.Grown([.. swapped.Select(item => item.Id == workout.Id ? item with { Exercises = kept, Edited = true } : item)], answers, Library, before: swapped);
+            return AccessorySwaps.Revert(edited, answers, Library, []).Single(item => item.Id == workout.Id).Exercises;
         }
 
         string[] Ids(IEnumerable<PlanExercise> exercises) => [.. exercises.Select(item => item.ExerciseId)];
 
-        Assert.Equal(Ids(workouts.Single(item => item.Id == workout.Id).Exercises), Ids(Undone(workout.Exercises)));
-        var others = workout.Exercises.Where(item => item != to && !item.Added).ToList();
-        Assert.Equal([to.SwappedFrom!, .. Ids(others)], Ids(Undone([to, .. others])).Where(id => id == to.SwappedFrom || others.Any(item => item.ExerciseId == id)));
+        var was = Ids(workouts.Single(item => item.Id == workout.Id).Exercises);
+        Assert.Equal(was, Ids(Undone(workout.Exercises)));
+        Assert.Equal(was, Ids(Undone([.. workout.Exercises.Where(item => item != to), to])));
     }
 
     /// <summary>An exercise the person gave their own sets, reps and rest has them again once its swap is undone (#611).</summary>
@@ -519,6 +519,28 @@ public sealed class AccessorySwapsApiTests(ApiFactory factory)
         Assert.Equal(("swapped", 1), Answer(swaps));
         Assert.Contains((workout, from, to, true), Items(swaps));
         Assert.Contains(from, Ids((await Swap(client, plan, 1)).GetProperty("plan")));
+    }
+
+    /// <summary>Block 2's answer makes block 1's swap the plan's own, also while another exercise is tried in its place.</summary>
+    [Fact]
+    public async Task A_last_blocks_swap_that_comes_back_when_a_try_goes_back_is_not_this_blocks()
+    {
+        factory.Clock.UtcNow = new DateTimeOffset(2026, 12, 14, 9, 0, 0, TimeSpan.Zero);
+        using var client = factory.AsUser(TestData.NewUser("plan-swaps-older"));
+        var (plan, workouts) = await Plan(client);
+        await Skip(client, workouts, 0, 24);
+        var (workout, from, to, _) = Items(await Swaps(client, plan, 1))[0];
+        await Swap(client, plan, 1, (workout, from));
+        await Skip(client, workouts, 24, 48);
+        await Try(client, to, new { answer = "swap" });
+        await Swap(client, plan, 2);
+
+        Assert.True((await client.DeleteAsync($"/api/plan/tries/{to}?answer=swap")).IsSuccessStatusCode);
+        Assert.Equal(("kept", 0), Answer(await Swaps(client, plan, 2)));
+        var kept = (await Swap(client, plan, 2)).GetProperty("plan");
+        Assert.Contains(to, Ids(kept));
+        var held = kept.GetProperty("workouts").EnumerateArray().Single(item => item.GetProperty("id").GetGuid() == workout);
+        Assert.False(held.GetProperty("edited").GetBoolean());
     }
 
     private static async Task<List<JsonObject>> Exercises(HttpClient client, Guid workout)
