@@ -259,14 +259,14 @@ public sealed partial class ConnectedAiTests
             await db.SaveChangesAsync();
         });
         await using var ai = await Open(key);
-        var seenBy = (await ai.ListToolsAsync()).Where(tool => SavingTools.Contains(tool.Name) || LoggingTools.Contains(tool.Name))
+        var seenBy = (await ai.ListToolsAsync()).Where(tool => SavingTools.Union([.. LoggingTools, .. WeighInTools]).Contains(tool.Name))
             .ToDictionary(tool => tool.Name, tool => tool.ProtocolTool.Meta!["ui"]!["visibility"]!.ToJsonString());
         const string card = """["app"]""";
         var saving = cards ? card : """["model","app"]""";
         Assert.Equal(
             [
-                ("check_meal", card), ("check_plan", card), ("check_swap", card), ("log_meal", saving), ("save_plan", saving), ("save_swap", saving),
-                ("undo_meal", saving), ("undo_plan", saving), ("undo_swap", saving),
+                ("check_meal", card), ("check_plan", card), ("check_swap", card), ("check_weigh_in", card), ("log_meal", saving), ("log_weigh_in", saving), ("save_plan", saving), ("save_swap", saving),
+                ("undo_meal", saving), ("undo_plan", saving), ("undo_swap", saving), ("undo_weigh_in", saving),
             ],
             seenBy.Select(tool => (tool.Key, tool.Value)).Order());
 

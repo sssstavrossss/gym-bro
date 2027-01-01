@@ -22,7 +22,7 @@ public sealed partial class ConnectedAiTests(ApiFactory factory)
     // Tuesday 29 December 2026; its week starts on Monday the 28th.
     private static readonly DateTimeOffset Now = new(2026, 12, 29, 12, 0, 0, TimeSpan.Zero);
 
-    private static readonly string[] ToolNames = ["check_meal", "check_plan", "check_swap", "draft_plan", "find_foods", "get_food", "get_log_overview", "get_next_workout", "get_plan", "get_strength", "get_swaps", "get_week", "get_weight", "get_workouts", "how_it_works", "log_meal", "prepare_meal", "prepare_swap", "save_plan", "save_swap", "show_week", "undo_meal", "undo_plan", "undo_swap"];
+    private static readonly string[] ToolNames = ["check_meal", "check_plan", "check_swap", "check_weigh_in", "draft_plan", "find_foods", "get_food", "get_log_overview", "get_next_workout", "get_plan", "get_strength", "get_swaps", "get_week", "get_weight", "get_workouts", "how_it_works", "log_meal", "log_weigh_in", "prepare_meal", "prepare_swap", "prepare_weigh_in", "save_plan", "save_swap", "show_week", "undo_meal", "undo_plan", "undo_swap", "undo_weigh_in"];
 
     [Fact]
     public async Task A_key_opens_the_tools_and_nothing_else()
@@ -174,7 +174,7 @@ public sealed partial class ConnectedAiTests(ApiFactory factory)
         await Allow(person, id, "food", "training", "notes", "plans", "meals");
         await using var ai = await Open(key);
 
-        foreach (var tool in ToolNames.Except([.. SavingTools, .. LoggingTools, "prepare_meal", "prepare_swap"]))
+        foreach (var tool in ToolNames.Except([.. SavingTools, .. LoggingTools, .. WeighInTools, "prepare_meal", "prepare_swap", "prepare_weigh_in"]))
         {
             var text = await Text(ai, tool, tool == "draft_plan" ? EverythingAsked : Needed(tool));
             Assert.DoesNotContain("3333", text);
@@ -1022,7 +1022,7 @@ public sealed partial class ConnectedAiTests(ApiFactory factory)
         var (id, key) = await Connect(person);
         await Allow(person, id, "food", "training", "meals");
         await using var ai = await Open(key);
-        foreach (var tool in ToolNames.Except([.. SavingTools, .. LoggingTools, "draft_plan", "how_it_works", "prepare_meal", "prepare_swap"]))
+        foreach (var tool in ToolNames.Except([.. SavingTools, .. LoggingTools, .. WeighInTools, "draft_plan", "how_it_works", "prepare_meal", "prepare_swap", "prepare_weigh_in"]))
         {
             Assert.Equal("2026-12-29", Date(await Ask(ai, tool, Needed(tool)), "today"));
         }
@@ -1069,7 +1069,7 @@ public sealed partial class ConnectedAiTests(ApiFactory factory)
             Assert.NotEmpty(needs.AnyOf);
             Assert.All(needs.AnyOf.Append(needs.AndDoes ?? needs.AnyOf[0]), right => Assert.NotNull(AiRights.Find(right)));
         });
-        Assert.Equal(["log_meal", "save_plan", "save_swap", "undo_meal", "undo_plan", "undo_swap"], tools.Where(tool => tool.ProtocolTool.Annotations?.ReadOnlyHint != true).Select(tool => tool.ProtocolTool.Name).Order());
+        Assert.Equal(["log_meal", "log_weigh_in", "save_plan", "save_swap", "undo_meal", "undo_plan", "undo_swap", "undo_weigh_in"], tools.Where(tool => tool.ProtocolTool.Annotations?.ReadOnlyHint != true).Select(tool => tool.ProtocolTool.Name).Order());
         Assert.All(tools, tool => Assert.NotEqual(true, tool.ProtocolTool.Annotations?.DestructiveHint));
     }
 

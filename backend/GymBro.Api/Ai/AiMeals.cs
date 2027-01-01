@@ -2,7 +2,6 @@ using System.Text.Json;
 using GymBro.Api.Data;
 using GymBro.Api.Logging;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Storage;
 using ModelContextProtocol;
 
 namespace GymBro.Api.Ai;
@@ -191,7 +190,7 @@ public static class AiMeals
     public static async Task<AiMealAnswer> LogAsync(
         AppDbContext db, AiPerson person, AiCaller caller, string meal, IReadOnlyList<decimal>? amounts, TimeProvider clock, string? logPage, CancellationToken cancellationToken)
     {
-        await using var hold = await HoldAsync(db, person.UserId, cancellationToken);
+        await using var hold = await AiHold.BeginAsync(db, person.UserId, cancellationToken);
         var found = await FindAsync(db, caller, meal, cancellationToken);
         if (found is not { State: AiMealStates.Draft })
         {
@@ -250,7 +249,7 @@ public static class AiMeals
         await db.SaveChangesAsync(cancellationToken);
         await Of(db, caller).Where(item => item.LoggedAt != null)
             .OrderByDescending(item => item.LoggedAt)
-            .Skip(AiLimits.MealsKept)
+            .Skip(AiLimits.LoggedKept)
             .ExecuteDeleteAsync(cancellationToken);
         var answer = await AnswerAsync(db, person, caller, (await FindAsync(db, caller, row.Id, cancellationToken))!, logPage, cancellationToken);
         await hold.CommitAsync(cancellationToken);
@@ -260,7 +259,7 @@ public static class AiMeals
     public static async Task<AiMealAnswer> UndoAsync(
         AppDbContext db, AiPerson person, AiCaller caller, string meal, TimeProvider clock, string? logPage, CancellationToken cancellationToken)
     {
-        await using var hold = await HoldAsync(db, person.UserId, cancellationToken);
+        await using var hold = await AiHold.BeginAsync(db, person.UserId, cancellationToken);
         var found = await FindAsync(db, caller, meal, cancellationToken);
         if (found is not { State: AiMealStates.Logged })
         {
@@ -291,19 +290,6 @@ public static class AiMeals
         await hold.CommitAsync(cancellationToken);
         var done = found.Back.Count > 0 ? "Taken out. What you logged before it is back." : "Taken out of your log again.";
         return answer with { Says = answer.State == AiMealStates.Older ? $"{done} {answer.Says}" : done };
-    }
-
-    /// <summary>
-    /// Begins a transaction that logs or takes back this person's meals alone, so two taps at once log one meal. Read
-    /// the meal after it: what was read before is dropped.
-    /// </summary>
-    private static async Task<IDbContextTransaction> HoldAsync(AppDbContext db, string userId, CancellationToken cancellationToken)
-    {
-        var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
-        db.ChangeTracker.Clear();
-        // Their plans are held with 0 (PlanHold), and don't have to wait for a meal.
-        await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended({userId}, 1))", cancellationToken);
-        return transaction;
     }
 
     private static async Task<string> ZoneAsync(AppDbContext db, AiPerson person, CancellationToken cancellationToken) =>

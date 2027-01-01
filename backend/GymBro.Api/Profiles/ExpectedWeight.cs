@@ -11,10 +11,15 @@ namespace GymBro.Api.Profiles;
 /// </summary>
 public static class ExpectedWeight
 {
+    public static async Task<WeighInExpectation?> ReadAsync(AppDbContext db, string userId, DateOnly date, CancellationToken cancellationToken) =>
+        await ReadAsync(db, userId, date, await WeighInRules.ReadAsync(db, userId, cancellationToken), cancellationToken);
+
+    /// <summary>The same for weigh-ins that may not be logged yet, oldest first. The ones from <paramref name="date"/> on don't count.</summary>
     public static async Task<WeighInExpectation?> ReadAsync(
         AppDbContext db,
         string userId,
         DateOnly date,
+        IReadOnlyList<(DateOnly Date, decimal Kg)> all,
         CancellationToken cancellationToken)
     {
         var profile = await db.Profiles.AsNoTracking().FirstOrDefaultAsync(row => row.UserId == userId, cancellationToken);
@@ -33,11 +38,7 @@ public static class ExpectedWeight
             return null;
         }
 
-        var weight = await WeightReader.ReadAsync(db, userId, date, cancellationToken);
-        var weighIns = weight.Series.Days
-            .Where(day => day.Real && day.WeighInKg is not null && day.Date < date)
-            .Select(day => (day.Date, Kg: day.WeighInKg!.Value))
-            .ToList();
+        var weighIns = all.Where(row => row.Date < date).ToList();
         var created = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(profile.CreatedAt, zone).DateTime);
         var earliest = RecalculatePeriod.Settled(created, RecalculatePeriod.LatestFreshStart(weighIns, date));
 

@@ -27,7 +27,7 @@ public static class AiRights
     /// <summary>Drafting a plan. It needs <see cref="Training"/> too, because a draft starts from what's there.</summary>
     public const string Plans = "plans";
 
-    /// <summary>Preparing a meal to log. It needs <see cref="Food"/> too, because a meal is shown with its day.</summary>
+    /// <summary>Preparing a meal or a weigh-in to log. A meal needs <see cref="Food"/> too, because it's shown with its day.</summary>
     public const string Meals = "meals";
 
     public static readonly IReadOnlyList<AiRight> All =
@@ -36,7 +36,7 @@ public static class AiRights
         new(Training, true, "training"),
         new(Notes, false, "notes and life events"),
         new(Plans, false, "prepare plans", "A plan you write yourself isn't Gym Bro's."),
-        new(Meals, false, "prepare meals", "Nothing you work out yourself is in their log."),
+        new(Meals, false, "prepare meals and weigh-ins", "Nothing you work out yourself is in their log."),
     ];
 
     public static string[] AtStart() => [.. All.Where(right => right.AtStart).Select(right => right.Key)];

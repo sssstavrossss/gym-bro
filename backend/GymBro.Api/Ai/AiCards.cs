@@ -44,11 +44,11 @@ public sealed class AiCards
     [McpServerResource(UriTemplate = Meal, Name = "meal_card", Title = "Meal card", MimeType = Page)]
     public static TextResourceContents MealCard() => Card(Meal, MealPage);
 
-    /// <summary>An answer for the AI to read, and the same one for the card to draw.</summary>
-    public static CallToolResult Show<T>(T answer) where T : AiAnswer => new()
+    /// <summary>An answer for the AI to read, and the same one for the card to draw. <paramref name="drawn"/> is for a card that draws more than an AI has use for.</summary>
+    public static CallToolResult Show<T>(T answer, T? drawn = null) where T : AiAnswer => new()
     {
         Content = [new TextContentBlock { Text = JsonSerializer.Serialize(answer, AiServer.Json) }],
-        StructuredContent = JsonSerializer.SerializeToElement(answer, AiServer.Json),
+        StructuredContent = JsonSerializer.SerializeToElement(drawn ?? answer, AiServer.Json),
     };
 
     /// <summary>
