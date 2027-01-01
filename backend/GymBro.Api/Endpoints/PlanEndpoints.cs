@@ -563,6 +563,7 @@ public static class PlanEndpoints
         // The priorities' sets are worked out again with the edit, over the whole plan. The exercises stay as saved.
         plan.Workouts = PlanWorkouts.Serialize(scratch ? workouts : PlanGenerator.Grown(workouts, answers, ExerciseCatalog.Current, before: PlanWorkouts.Parse(plan.Workouts)));
         plan.UpdatedAt = clock.GetUtcNow();
+        await LiftTryEndpoints.EditedByHandAsync(db, plan, id, cancellationToken);
         var today = await ProgressEndpoints.TodayAsync(userId, db, clock, cancellationToken);
         await PlanRecord.SnapshotAsync(db, plan, PlanVersionReasons.Workout, today, await NextPositionAsync(db, plan, cancellationToken), plan.UpdatedAt, cancellationToken, id);
         await db.SaveChangesAsync(cancellationToken);
