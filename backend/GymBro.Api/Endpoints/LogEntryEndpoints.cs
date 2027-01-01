@@ -87,21 +87,7 @@ public static class LogEntryEndpoints
 
         var time = draft.Time ?? LogEntryRules.NowIn(window.Zone, clock);
         var food = owned.Food;
-        var source = food is null ? LogEntryRules.QuickSource : food.Source;
-        var name = draft.Name;
-        var kcal = draft.Kcal;
-        var protein = draft.Protein;
-        var fat = draft.Fat;
-        var carbs = draft.Carbs;
-        var amount = draft.Amount;
-        var unit = draft.Unit;
-        decimal? grams = null;
-        decimal? saturated = null;
-        decimal? sugars = null;
-        decimal? fiber = null;
-        decimal? salt = null;
-        FoodSnapshot? taken = null;
-        var snapshotUnit = draft.Unit;
+        string? unit = null;
         decimal? ownGrams = null;
         if (food is not null && LogEntryRules.NormalizeUnit(draft.Unit) is null && draft.Unit.Length > 0)
         {
@@ -114,7 +100,7 @@ public static class LogEntryEndpoints
                 return ApiResults.Error(LogEntryRules.MissingServing(draft.Unit));
             }
 
-            snapshotUnit = serving.Name;
+            unit = serving.Name;
             ownGrams = serving.Grams;
         }
         else if (food is null && LogEntryRules.NormalizeUnit(draft.Unit) is null && draft.Unit.Length > 0)
@@ -122,59 +108,21 @@ public static class LogEntryEndpoints
             return ApiResults.Error(LogEntryRules.NeedUnit);
         }
 
-        if (food is not null)
+        var place = new EntryPlace(userId, draft.LocalDate, time, draft.TimeZone, draft.IdempotencyKey, owned.GroupId);
+        var made = food is null
+            ? NewLogEntry.OfNumbers(place, draft.Name, draft.Amount, draft.Unit, draft.Kcal, draft.Protein, draft.Fat, draft.Carbs)
+            : NewLogEntry.OfFood(
+                place,
+                food,
+                FoodSources.DisplayName(food, await FoodCountries.HomeAsync(db, userId, cancellationToken)),
+                draft.Amount,
+                unit ?? draft.Unit,
+                ownGrams);
+        if (made.Entry is not { } entry)
         {
-            var snapshot = LogEntryRules.Snapshot(food, draft.Amount, snapshotUnit, ownGrams);
-            if (snapshot.Error is not null)
-            {
-                return ApiResults.Error(snapshot.Error);
-            }
-
-            var shown = FoodSources.DisplayName(food, await FoodCountries.HomeAsync(db, userId, cancellationToken));
-            name = shown.Length <= 300 ? shown : shown[..300];
-            kcal = snapshot.Kcal;
-            protein = snapshot.Protein;
-            fat = snapshot.Fat;
-            carbs = snapshot.Carbs;
-            unit = snapshot.Unit;
-            grams = snapshot.Grams;
-            saturated = snapshot.SaturatedFat;
-            sugars = snapshot.Sugars;
-            fiber = snapshot.Fiber;
-            salt = snapshot.Salt;
-            taken = snapshot;
+            return ApiResults.Error(made.Error!);
         }
 
-        var entry = new LogEntry
-        {
-            Id = LogEntryIds.Next(),
-            UserId = userId,
-            LocalDate = draft.LocalDate,
-            LoggedAt = LogEntryRules.LocalTimestamp(draft.LocalDate, time),
-            TimeZone = draft.TimeZone.Trim(),
-            GroupId = owned.GroupId,
-            FoodId = food?.Id,
-            FoodOwnerKey = food?.UserId ?? Food.CatalogueOwnerKey,
-            Source = source,
-            SourceId = food?.SourceId,
-            Grams = grams,
-            Name = name,
-            Amount = amount,
-            Unit = unit,
-            Kcal = kcal,
-            Protein = protein,
-            Fat = fat,
-            Carbs = carbs,
-            SaturatedFat = saturated,
-            Sugars = sugars,
-            Fiber = fiber,
-            Salt = salt,
-            IdempotencyKey = draft.IdempotencyKey,
-        };
-        if (food is not null && taken is FoodSnapshot takenSnapshot)
-        {
-            NutrientPanel.ScaleOnto(entry, food, takenSnapshot.Factor);
-        }
         db.LogEntries.Add(entry);
         try
         {
@@ -499,7 +447,10 @@ public static class LogEntryEndpoints
         foreach (var item in needed)
         {
             var source = byId[item.Id];
-            var copy = Clone(source, userId, draft.LocalDate, draft.TimeZone, item.IdempotencyKey);
+            // Exact stored values and no group. The clock time is unchanged; the date is the one asked for.
+            var copy = NewLogEntry.Copy(
+                new EntryPlace(userId, draft.LocalDate, TimeOnly.FromDateTime(source.LoggedAt), draft.TimeZone, item.IdempotencyKey),
+                source);
             db.LogEntries.Add(copy);
             created.Add(copy);
             byKey[copy.IdempotencyKey] = copy;
@@ -537,42 +488,6 @@ public static class LogEntryEndpoints
         return createdAny
             ? Results.Json(payload, statusCode: StatusCodes.Status201Created)
             : Results.Ok(payload);
-    }
-
-    /// <summary>
-    /// Exact stored values, a new id, and no group. The clock time is unchanged; the date is the one asked for.
-    /// </summary>
-    private static LogEntry Clone(LogEntry source, string userId, DateOnly localDate, string timeZone, string idempotencyKey)
-    {
-        var time = TimeOnly.FromDateTime(source.LoggedAt);
-        var copy = new LogEntry
-        {
-            Id = LogEntryIds.Next(),
-            UserId = userId,
-            LocalDate = localDate,
-            LoggedAt = LogEntryRules.LocalTimestamp(localDate, time),
-            TimeZone = timeZone.Trim(),
-            GroupId = null,
-            FoodId = source.FoodId,
-            FoodOwnerKey = source.FoodOwnerKey,
-            Source = source.Source,
-            SourceId = source.SourceId,
-            Grams = source.Grams,
-            Name = source.Name,
-            Amount = source.Amount,
-            Unit = source.Unit,
-            Kcal = source.Kcal,
-            Protein = source.Protein,
-            Fat = source.Fat,
-            Carbs = source.Carbs,
-            SaturatedFat = source.SaturatedFat,
-            Sugars = source.Sugars,
-            Fiber = source.Fiber,
-            Salt = source.Salt,
-            IdempotencyKey = idempotencyKey,
-        };
-        NutrientPanel.Copy(copy, source);
-        return copy;
     }
 
     private static async Task<(string? Error, Food? Food, Guid? GroupId)> OwnFoodAndGroup(
