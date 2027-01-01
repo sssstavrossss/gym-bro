@@ -11,7 +11,7 @@ public sealed class GrowthRulesTests
     private static readonly ExerciseLibrary Library = ExerciseCatalog.Current;
     private static readonly PrioritySettings Settings = TrainingNumbers.Current.Priorities;
 
-    private static PlanAnswers Answers(string[]? priorities = null, int[]? days = null, int minutes = 60, string experience = "some", string[]? equipment = null, string goal = "muscle")
+    private static PlanAnswers Answers(string[]? priorities = null, int[]? days = null, int minutes = 60, string experience = "some", string[]? equipment = null, string goal = "muscle", string[]? goEasy = null, string? split = null)
     {
         var (answers, error) = PlanRules.Check(new PlanRequest
         {
@@ -20,7 +20,8 @@ public sealed class GrowthRulesTests
             Minutes = minutes,
             Experience = experience,
             Equipment = [.. equipment ?? ["gym"]],
-            GoEasy = [],
+            GoEasy = [.. goEasy ?? []],
+            Split = split,
             Priorities = priorities is null ? null : [.. priorities],
         });
         Assert.Null(error);
@@ -277,10 +278,32 @@ public sealed class GrowthRulesTests
     [InlineData("muscle:hamstrings", new[] { 0, 2, 4 }, 75, "some")]
     [InlineData("muscle:abs", new[] { 0, 3 }, 90, "experienced")]
     [InlineData("group:legs", new[] { 0, 1, 3, 4 }, 60, "some")]
-    public void A_workout_saved_unchanged_keeps_a_prioritys_sets(string priority, int[] days, int minutes, string experience)
+    // Abs work is all these have for the glutes' half: a Pull day, and a full body day that goes easy on hips and knees.
+    [InlineData("muscle:glutes", new[] { 0, 2, 4 }, 45, "some", "bodyweight", Splits.PushPullLegs)]
+    [InlineData("muscle:glutes", new[] { 0, 3 }, 45, "new", "kettlebells", null, new[] { Joints.Hips, Joints.Knees })]
+    public void A_workout_saved_unchanged_keeps_a_prioritys_sets(
+        string priority, int[] days, int minutes, string experience, string kit = "gym", string? split = null, string[]? goEasy = null)
     {
-        var (priorities, balanced) = (Answers([priority], days, minutes, experience), Answers(null, days, minutes, experience));
-        var plan = PlanGenerator.Generate(priorities, Library);
+        PlanAnswers With(string[]? picks) => Answers(picks, days, minutes, experience, [kit], goEasy: goEasy, split: split);
+        var priorities = With([priority]);
+        Keeps(PlanGenerator.Generate(priorities, Library), priorities, With(null));
+    }
+
+    /// <summary>A plan from the library too: its second workout's abs work lets back extensions in for a back priority.</summary>
+    [Fact]
+    public void A_library_plans_workout_saved_unchanged_keeps_a_prioritys_sets()
+    {
+        var written = PlanLibrary.Find("short-30")!;
+        var you = PlanLibrary.Default with { Minutes = 75 };
+        var balanced = PlanLibrary.Answers(written, you, [0, 2, 4], 75);
+        var priorities = balanced with { Priorities = ["group:back"] };
+        var fit = PlanLibrary.Fit(written, you, Library, TrainingNumbers.Current.Life);
+        Keeps(PlanLibrary.Workouts(written, fit, priorities, Library), priorities, balanced);
+    }
+
+    private static void Keeps(IReadOnlyList<PlanWorkout> plan, PlanAnswers priorities, PlanAnswers balanced)
+    {
+        Assert.Contains(plan, workout => workout.Exercises.Any(item => item.Added || item.Grow > 0));
         IReadOnlyList<PlanWorkout> saved = [.. plan.Select(workout => workout with { Edited = true })];
 
         Assert.Equal(Shape(saved), Shape(PlanGenerator.Grown(saved, priorities, Library, before: plan)));

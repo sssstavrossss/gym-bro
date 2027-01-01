@@ -496,6 +496,49 @@ public sealed partial class ConnectedAiTests
             Exercises(await PlanNow(ai)));
     }
 
+    /// <summary>A block's review counts a swap only while what it took out is still out of the workout (#619).</summary>
+    [Fact]
+    public async Task An_exercise_put_in_again_after_a_blocks_swap_is_not_counted_when_answering_again()
+    {
+        using var person = await SignInAs(TestData.NewUser("ai-swap-count"));
+        await MakePlan(person);
+        await using var ai = await Drafting(person);
+        var plan = (await person.GetFromJsonAsync<JsonElement>("/api/plan")).GetProperty("plans")[0];
+        var workouts = plan.GetProperty("workouts").EnumerateArray().ToList();
+        for (var position = 0; position < PlanRules.BlockWeeks * workouts.Count; position++)
+        {
+            var planWorkoutId = workouts[position % workouts.Count].GetProperty("id").GetGuid();
+            var skipped = await person.PutAsJsonAsync(
+                $"/api/workouts/{Guid.NewGuid()}",
+                new { date = "2026-12-29", timeZone = "UTC", status = "skipped", planWorkoutId, sequencePosition = position, sets = Array.Empty<object>() });
+            Assert.True(skipped.IsSuccessStatusCode, await skipped.Content.ReadAsStringAsync());
+        }
+
+        var block = $"/api/plans/{plan.GetProperty("id").GetGuid()}/blocks/1";
+        async Task<(string? State, int Count)> Answer(params object[] swap)
+        {
+            var answered = await person.PutAsJsonAsync($"{block}/swaps", new { swap });
+            Assert.True(answered.IsSuccessStatusCode, await answered.Content.ReadAsStringAsync());
+            var swaps = (await answered.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("swaps");
+            return (Date(swaps, "state"), swaps.GetProperty("count").GetInt32());
+        }
+
+        var offer = (await person.GetFromJsonAsync<JsonElement>($"{block}/review")).GetProperty("swaps").GetProperty("items")[0];
+        var (workoutId, from, to) = (offer.GetProperty("workoutId").GetGuid(), Date(offer, "from")!, Date(offer, "to")!);
+        Assert.Equal(("swapped", 1), await Answer(new { workoutId, exerciseId = from }));
+
+        var workout = workouts.Single(item => item.GetProperty("id").GetGuid() == workoutId);
+        var other = workout.GetProperty("exercises").EnumerateArray().Select(item => Date(item, "exerciseId")!).First(exercise => exercise != from);
+        static string Name(string exercise) => ExerciseCatalog.Current.Find(exercise)!.Name;
+        var saved = await Ask(ai, "save_swap", await Change(ai, (Name(other), Name(from), Date(workout, "name"))));
+        Assert.Equal("saved", Date(saved, "state"));
+
+        Assert.Equal(("kept", 0), await Answer());
+        var now = Exercises(await PlanNow(ai)).Single(line => line.StartsWith(Date(workout, "name")!, StringComparison.Ordinal));
+        Assert.Contains($"\"{Name(from)}\"", now);
+        Assert.Contains($"\"{Name(to)}\"", now);
+    }
+
     /// <summary>Swap in the app's workout page, which saves the workout whole.</summary>
     private static async Task SwapInTheApp(HttpClient person, string workout, string from, string to)
     {
