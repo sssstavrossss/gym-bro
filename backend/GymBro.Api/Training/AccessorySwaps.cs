@@ -151,23 +151,46 @@ public static class AccessorySwaps
     private static bool Swapped(PlanExercise exercise) => exercise.SwappedFrom is not null;
 
     /// <summary>The workouts with the picked swaps made, their sets and warm-ups worked out again.</summary>
-    public static IReadOnlyList<PlanWorkout> Apply(IReadOnlyList<PlanWorkout> workouts, IReadOnlyList<SwapItem> picked, PlanAnswers answers, ExerciseLibrary library)
+    public static IReadOnlyList<PlanWorkout> Apply(IReadOnlyList<PlanWorkout> workouts, IReadOnlyList<SwapItem> picked, PlanAnswers answers, ExerciseLibrary library) =>
+        PutIn(
+            workouts,
+            (workout, exercise) => picked.FirstOrDefault(item => item.WorkoutId == workout.Id && item.From == exercise.ExerciseId) is { } swap ? Swap(exercise, swap.To, answers, library) : null,
+            answers,
+            library);
+
+    /// <summary>
+    /// What <paramref name="make"/> gives for other priorities (<paramref name="next"/>) from the workouts without this
+    /// block's swaps, and the swaps put in again, as they were: undone after, they leave the workouts as if never made.
+    /// </summary>
+    public static IReadOnlyList<PlanWorkout> WithoutSwaps(
+        IReadOnlyList<PlanWorkout> workouts,
+        PlanAnswers was,
+        PlanAnswers next,
+        ExerciseLibrary library,
+        Func<IReadOnlyList<PlanWorkout>, IReadOnlyList<PlanWorkout>> make)
+    {
+        var swaps = Made(workouts);
+        return PutIn(
+            make(Revert(workouts, was, library, [])),
+            (workout, exercise) => swaps.GetValueOrDefault(workout.Id) is { } swap && swap.SwappedFrom == exercise.ExerciseId && !workout.Exercises.Any(item => item.ExerciseId == swap.ExerciseId && !item.Added)
+                ? Growth.Made(swap)
+                : null,
+            next,
+            library);
+    }
+
+    /// <summary>The workouts with each exercise <paramref name="standIn"/> gives one for swapped to it.</summary>
+    private static IReadOnlyList<PlanWorkout> PutIn(IReadOnlyList<PlanWorkout> workouts, Func<PlanWorkout, PlanExercise, PlanExercise?> standIn, PlanAnswers answers, ExerciseLibrary library)
     {
         var result = workouts.Select(workout =>
         {
-            var mine = picked.Where(item => item.WorkoutId == workout.Id).ToList();
-            if (mine.Count == 0)
-            {
-                return workout;
-            }
-
-            var exercises = workout.Exercises.Select(exercise => mine.FirstOrDefault(item => item.From == exercise.ExerciseId && !exercise.Added) is { } swap
-                    ? Swap(exercise, swap.To, answers, library) with { Origin = Original(exercise), SwappedFrom = exercise.ExerciseId, Replaced = Was(exercise) }
+            var exercises = workout.Exercises.Select(exercise => !exercise.Added && standIn(workout, exercise) is { } made
+                    ? made with { Superset = exercise.Superset, Origin = Original(exercise), SwappedFrom = exercise.ExerciseId, Replaced = Was(exercise) }
                     : exercise)
                 .ToList();
-            return Mobility.Attach(workout with { Exercises = exercises, Minutes = PlanGenerator.Minutes(exercises, answers.Minutes) }, answers, library);
+            return exercises.SequenceEqual(workout.Exercises) ? workout : Mobility.Attach(workout with { Exercises = exercises, Minutes = PlanGenerator.Minutes(exercises, answers.Minutes) }, answers, library);
         }).ToList();
-        return Placed(Growth.Tied(PlanGenerator.Grown(result, answers, library, before: workouts), workouts, Event), workouts);
+        return result.SequenceEqual(workouts) ? workouts : Placed(Growth.Tied(PlanGenerator.Grown(result, answers, library, before: workouts), workouts, Event), workouts);
     }
 
     /// <summary>The exercise a swap replaces, to give back when it's undone.</summary>

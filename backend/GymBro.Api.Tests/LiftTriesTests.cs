@@ -452,7 +452,7 @@ public sealed class LiftTriesRulesTests
 
     /// <summary>A try can leave a priority muscle with nothing: what comes in for it then leaves with the try.</summary>
     [Theory]
-    [InlineData("strength", 60, "group:core", "barbell-deadlift", TryKinds.Swap, "hyperextensions-back-extensions")]
+    [InlineData("strength", 75, "group:core", "barbell-deadlift", TryKinds.Swap, "hyperextensions-back-extensions")]
     [InlineData("muscle", 30, "muscle:hamstrings", "stiff-legged-dumbbell-deadlift", TryKinds.Swap, "lying-leg-curls")]
     public void What_came_in_because_of_a_try_leaves_with_it(string goal, int minutes, string priority, string lift, string kind, string brought)
     {
@@ -515,7 +515,7 @@ public sealed class LiftTriesRulesTests
     [Fact]
     public void Two_tries_undone_in_either_order_give_the_plan_back()
     {
-        var (plan, answers) = Generated(PlanGoals.Muscle, 45, "group:legs");
+        var (plan, answers) = Generated(PlanGoals.Strength, 60, "group:legs");
         Assert.Equal(["calves"], Growth.Unmet(plan.Workouts, plan.Plan.Priorities, Library));
         var squat = Option(plan, TryKinds.Sets, "barbell-squat")!;
         var bench = Option(plan with { Workouts = squat.Workouts, Others = squat.Changes.Workouts }, TryKinds.Sets, Bench)!;

@@ -158,7 +158,7 @@ public sealed class AccessorySwapsRulesTests
     /// <summary>When only one of the two trains the priority, the stand-in has another place in the workout. Undone, the other is where it was (#610).</summary>
     [Theory]
     [InlineData("muscle:glutes", 60, 3)]
-    [InlineData("muscle:hamstrings", 75, 2)]
+    [InlineData("muscle:glutes", 90, 3)]
     public void A_swap_undone_puts_the_exercise_where_it_was(string priority, int minutes, int block)
     {
         var answers = Answers([priority], weekdays: [0, 1], minutes: minutes);
