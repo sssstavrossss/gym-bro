@@ -376,10 +376,13 @@ public sealed partial class ConnectedAiTests(ApiFactory factory)
     [InlineData("show_week", "ui://gym-bro/week")]
     [InlineData("draft_plan", "ui://gym-bro/plan")]
     [InlineData("prepare_swap", "ui://gym-bro/swap")]
+    [InlineData("prepare_meal", "ui://gym-bro/meal")]
     public async Task A_card_is_a_page_a_chat_can_read_with_nobodys_data_in_it(string named, string kept)
     {
         using var person = await SignIn("ai-card");
-        await using var ai = await Open((await Connect(person)).Key);
+        var (id, key) = await Connect(person);
+        await Allow(person, id, "food", "training", "plans", "meals");
+        await using var ai = await Open(key);
 
         var tool = (await ai.ListToolsAsync()).Single(tool => tool.Name == named);
         var address = tool.ProtocolTool.Meta!["ui"]!["resourceUri"]!.GetValue<string>();

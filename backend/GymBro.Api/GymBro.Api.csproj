@@ -11,6 +11,7 @@
     <EmbeddedResource Include="Ai\cards\week.html" LogicalName="GymBro.Api.Ai.cards.week.html" />
     <EmbeddedResource Include="Ai\cards\plan.html" LogicalName="GymBro.Api.Ai.cards.plan.html" />
     <EmbeddedResource Include="Ai\cards\swap.html" LogicalName="GymBro.Api.Ai.cards.swap.html" />
+    <EmbeddedResource Include="Ai\cards\meal.html" LogicalName="GymBro.Api.Ai.cards.meal.html" />
     <EmbeddedResource Include="Foods\food-alias-lexicon.v2.json" />
     <EmbeddedResource Include="Foods\food-icons.v1.json" />
     <EmbeddedResource Include="Foods\food-measures.v1.json" />
