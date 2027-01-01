@@ -19,7 +19,7 @@ public static class AiServer
 
     /// <summary>What every connected AI is told about reading the numbers and drafting a plan, whatever it's asked.</summary>
     private const string Instructions = """
-        Gym Bro is this person's own food, weight and training log. These tools read it. The one thing that can change is their plan, and only when they save a plan you drafted or a swap you prepared.
+        Gym Bro is this person's own food, weight and training log. These tools read it. What can change is their plan and their food log, and only when they say yes to what you put together for them.
 
         - For "how is it going" call show_week, which shows the person a card. get_week looks the same week up without showing it. Ask the others for more detail.
         - Weights are always kg. When an answer has `showWeightsIn` or `showFoodIn`, convert to that unit when you talk.
@@ -32,6 +32,7 @@ public static class AiServer
         - get_log_overview says how far back the log goes and where it has gaps. Look there before you judge months.
         - For a new plan, let draft_plan make it and don't write one yourself. Ask what it says to ask first. A draft isn't saved until the person says so, and `toUseIt` says how.
         - When an exercise doesn't suit them, get_swaps has what fits instead. Let them pick, then swap it in the draft, or with prepare_swap in the plan they train by now.
+        - When they want something they ate logged, look its foods up with find_foods, then put them together with prepare_meal. The calories come from Gym Bro. Give your own estimate only for a food it doesn't have, and say that it is one. Nothing is logged until the person says so, and `toUseIt` says how. To correct a meal, prepare it again with `insteadOf`.
         """;
 
     /// <summary>How every answer is written.</summary>
