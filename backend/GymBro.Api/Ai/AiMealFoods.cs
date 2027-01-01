@@ -11,7 +11,7 @@ namespace GymBro.Api.Ai;
 
 /// <summary>One food of a meal, as the AI says it. A kept one has its amount and unit filled in.</summary>
 public sealed record AiMealFoodAsk(
-    [property: Description("The food's `id` from find_foods. Or one from get_food, for the same again as it was logged. Leave it out only for your own estimate. With `insteadOf`, a food that stays as it was needs only this, or its `name` for your own estimate.")] string? Id = null,
+    [property: Description("The food's `id` from find_foods. Or one from get_food, for the same again as it was logged. Leave it out only for your own estimate. With `insteadOf`, a food that stays as it was needs only this, or its `name` for your own estimate. One they left out stays out, unless you give its `amount`.")] string? Id = null,
     [property: Description("Only for your own estimate: what to call it.")] string? Name = null,
     [property: Description("How much, in `unit`. Leave both out when they didn't say and you can't tell: it's their usual helping then.")] decimal? Amount = null,
     [property: Description("One of the food's own units. For your own estimate: g, ml, serving, piece, or a short word like slice.")] string? Unit = null,
@@ -159,6 +159,11 @@ public static class AiMealFoods
         if (!RecipeRules.TryLogUnit(unit, out var mode))
         {
             throw new McpException($"{recipe.Name} can't be logged in “{unit}”. {RecipeRules.NeedUnit}");
+        }
+
+        if (mode == RecipeRules.LogMode.Grams && recipe.FinishedGrams is not > 0)
+        {
+            throw new AiFoodGone($"{recipe.Name}: {RecipeRules.NoFinishedWeight}");
         }
 
         if (ask.Amount is null && mode == RecipeRules.LogMode.Grams)

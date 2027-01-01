@@ -237,6 +237,11 @@ public static class AiMeals
         {
             replaced.Entries = Json(EntriesOf(replaced).Select(entry => Now(found.Entries[entry.Id])));
         }
+        else if (found.Before is { } earlier)
+        {
+            // They took the meal out in the app, so an earlier version of it doesn't come back with Undo.
+            earlier.Entries = null;
+        }
 
         var logged = new Queue<AiMealLine>(made.Select(item => item.Line));
         row.Foods = Json(lines.Select(line => line.Shown.LeftOut == true ? line : logged.Dequeue()));
@@ -459,8 +464,10 @@ public static class AiMeals
 
         var logged = versions.Where(row => row.LoggedAt is not null).TakeLast(2).ToList();
         var (last, before) = (logged.LastOrDefault(), logged.Count > 1 ? logged[0] : null);
-        var ids = EntriesOf(last).Concat(EntriesOf(before)).Select(entry => entry.Id).ToList();
-        var entries = await db.LogEntries.Where(entry => entry.UserId == caller.UserId && ids.Contains(entry.Id)).ToDictionaryAsync(entry => entry.Id, cancellationToken);
+        var ids = EntriesOf(last).Concat(EntriesOf(before)).Select(entry => entry.Id).ToArray();
+        // A tap waits for an edit the app is saving, so it can't take out what was just changed.
+        var rows = db.Database.CurrentTransaction is null ? db.LogEntries : db.LogEntries.FromSql($"SELECT * FROM log_entries WHERE user_id = {caller.UserId} AND id = ANY({ids}) ORDER BY id FOR UPDATE");
+        var entries = await rows.Where(entry => entry.UserId == caller.UserId && ids.Contains(entry.Id)).ToDictionaryAsync(entry => entry.Id, cancellationToken);
         return new Version(found, found == versions[^1], last, before, entries);
     }
 

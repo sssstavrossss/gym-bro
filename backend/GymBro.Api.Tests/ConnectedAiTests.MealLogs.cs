@@ -178,6 +178,29 @@ public sealed partial class ConnectedAiTests
     }
 
     [Fact]
+    public async Task A_change_the_app_is_still_saving_is_waited_for()
+    {
+        var user = TestData.NewUser("ai-meal-waits");
+        using var person = await SetUp(user);
+        await using var ai = await Logging(person);
+        var first = TheMeal(await Ask(ai, "prepare_meal", Foods(Estimate("Soup", 300))));
+        await Text(ai, "log_meal", first);
+        var second = TheMeal(await Ask(ai, "prepare_meal", InsteadOf(first), Foods(Estimate("Stew", 400))));
+        var soup = await EntryId(user, "Soup");
+        await Db(async db =>
+        {
+            await using var saving = await db.Database.BeginTransactionAsync();
+            await db.LogEntries.Where(entry => entry.Id == soup).ExecuteUpdateAsync(set => set.SetProperty(entry => entry.Kcal, 350));
+            var tap = StateOf(ai, "log_meal", second);
+            await Task.Delay(500);
+            Assert.False(tap.IsCompleted);
+            await saving.CommitAsync();
+            Assert.Equal("blocked You changed what you logged in Gym Bro since, so change the rest of it there.", await tap);
+        });
+        Assert.Equal(["29 12:00 Soup 1 serving 350"], await InLog(user));
+    }
+
+    [Fact]
     public async Task A_meal_they_took_out_in_the_app_can_be_logged_again()
     {
         var user = TestData.NewUser("ai-meal-deleted");
@@ -194,6 +217,23 @@ public sealed partial class ConnectedAiTests
         var second = TheMeal(await Ask(ai, "prepare_meal", InsteadOf(meal), Foods(Estimate("Stew", 400))));
         Assert.Equal("logged In your log. Undo takes it out again.", await StateOf(ai, "log_meal", second));
         await Text(ai, "undo_meal", second);
+        Assert.Empty(await InLog(user));
+    }
+
+    [Fact]
+    public async Task A_correction_they_took_out_in_the_app_doesnt_bring_back_what_it_corrected()
+    {
+        var user = TestData.NewUser("ai-meal-cleared");
+        using var person = await SetUp(user);
+        await using var ai = await Logging(person);
+        var first = TheMeal(await Ask(ai, "prepare_meal", Foods(Estimate("Soup", 300))));
+        await Text(ai, "log_meal", first);
+        var second = TheMeal(await Ask(ai, "prepare_meal", InsteadOf(first), Foods(Estimate("Stew", 400))));
+        await Text(ai, "log_meal", second);
+        Assert.True((await person.DeleteAsync($"/api/log-entries/{await EntryId(user, "Stew")}")).IsSuccessStatusCode);
+
+        Assert.Equal("logged In your log. Undo takes it out again.", await StateOf(ai, "log_meal", second));
+        Assert.Equal("draft Taken out of your log again.", await StateOf(ai, "undo_meal", second));
         Assert.Empty(await InLog(user));
     }
 
@@ -272,6 +312,27 @@ public sealed partial class ConnectedAiTests
         Assert.Equal("stale A food in it was changed in Gym Bro since, so it can't be logged. Ask for it again.", await StateOf(ai, "log_meal", meal));
         Assert.Empty(await InLog(user));
         Assert.StartsWith($"`food:{mine}` isn't in Gym Bro any more. Look it up with find_foods.", await Refused(ai, "prepare_meal", Foods(bar)));
+    }
+
+    [Fact]
+    public async Task A_recipe_that_lost_its_finished_weight_cant_be_logged_in_grams()
+    {
+        var user = TestData.NewUser("ai-meal-weight");
+        using var person = await SetUp(user);
+        var rice = CatalogueFood(Word(), 100);
+        await Save([rice]);
+        await using var ai = await Logging(person);
+        var pot = await Made(person, "/api/recipes", Pot(600));
+        var meal = TheMeal(await Ask(ai, "prepare_meal", Foods(new { id = $"recipe:{pot}", amount = 300, unit = "g" })));
+        var changed = await person.PutAsJsonAsync($"/api/recipes/{pot}", Pot(null));
+        Assert.True(changed.IsSuccessStatusCode, await changed.Content.ReadAsStringAsync());
+
+        Assert.Equal("stale A food in it was changed in Gym Bro since, so it can't be logged. Ask for it again.", await StateOf(ai, "log_meal", meal));
+        Assert.Empty(await InLog(user));
+        Assert.StartsWith("Fictional pot: This recipe has no finished weight", await Refused(ai, "prepare_meal", Foods(new { id = $"recipe:{pot}", unit = "g" })));
+
+        object Pot(decimal? finishedGrams) =>
+            new { name = "Fictional pot", portions = 4, finishedGrams, ingredients = new[] { new { foodId = rice.Id, amount = 800, unit = "g" } } };
     }
 
     [Fact]
