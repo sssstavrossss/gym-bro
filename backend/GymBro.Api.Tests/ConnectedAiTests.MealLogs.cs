@@ -285,7 +285,7 @@ public sealed partial class ConnectedAiTests
         await using var ai = await Logging(person);
         var made = await Ask(ai, "prepare_meal", Foods(Estimate("Fictional bar", 200), Estimate("Fictional bar", 200), Estimate("Coffee", 30)));
         Assert.Equal("13:00", Date(made.GetProperty("meal"), "time"));
-        Assert.Equal("Your log already has Fictional bar at 12:00. Log this only if you had it twice.", Date(made, "says"));
+        Assert.Equal("Your log already has Fictional bar at 12:00. Leave it out if you had it once.", Date(made, "says"));
         Assert.Equal(["They marked that day as fasting in Gym Bro."], Strings(made, "worthKnowing"));
         await Text(ai, "log_meal", TheMeal(made));
         await Db(async db => Assert.Equal("Europe/Oslo", (await db.LogEntries.SingleAsync(entry => entry.UserId == user && entry.Name == "Coffee")).TimeZone));
@@ -308,10 +308,10 @@ public sealed partial class ConnectedAiTests
 
         Assert.Null(await Says("check_meal", second));
         Assert.Equal("In your log. Undo takes it out again.", await Says("log_meal", first));
-        Assert.Equal("Your log already has 3 of its foods around 12:00. Log this only if you had it twice.", await Says("check_meal", second));
+        Assert.Equal("Your log already has Porridge, Coffee and Toast at 12:00. Log this only if you had it twice.", await Says("check_meal", second));
 
         // It's a warning: what was had twice is logged twice.
-        const string Twice = "In your log. Undo takes it out again. Your log has 3 of its foods around 12:00 too, so undo this if you had it once.";
+        const string Twice = "In your log. Undo takes it out again. Your log has Porridge, Coffee and Toast at 12:00 too, so undo this if you had it once.";
         Assert.Equal(Twice, await Says("log_meal", second));
         Assert.Equal(Twice, await Says("check_meal", first));
         Assert.Equal(6, (await InLog(user)).Count());
@@ -321,12 +321,36 @@ public sealed partial class ConnectedAiTests
         // What they leave out isn't there twice.
         await Text(ai, "undo_meal", first);
         await Text(ai, "log_meal", first, ("amounts", new[] { 0, 1, 1 }));
-        Assert.Equal("Your log already has 2 of its foods around 12:00. Log this only if you had it twice.", await Says("check_meal", second));
-        Assert.Equal("In your log. Undo takes it out again. Your log has Toast at 12:00 too, so undo this if you had it once.", Date(await Ask(ai, "log_meal", second, ("amounts", new[] { 1, 0, 1 })), "says"));
+        Assert.Equal("Your log already has Coffee and Toast at 12:00. Leave them out if you had them once.", await Says("check_meal", second));
+        Assert.Equal("In your log. Undo takes it out again. Your log has Toast at 12:00 too, so take one out in Gym Bro if you had it once.", Date(await Ask(ai, "log_meal", second, ("amounts", new[] { 1, 0, 1 })), "says"));
+    }
 
-        var longer = Foods(Estimate("Hard boiled eggs from the farm down the road", 160));
-        await Text(ai, "log_meal", TheMeal(await Ask(ai, "prepare_meal", longer)));
-        Assert.Equal("Your log already has one of its foods at 12:00. Log this only if you had it twice.", Date(await Ask(ai, "prepare_meal", longer), "says"));
+    /// <summary>The warning names the food and time it would be logged twice, and what to do about only that.</summary>
+    [Fact]
+    public async Task What_a_meal_would_log_twice_is_told_as_it_is_in_the_log()
+    {
+        var user = TestData.NewUser("ai-meal-twice-words");
+        using var person = await SetUp(user);
+        await using var ai = await Logging(person);
+        async Task Log(string time, params object[] foods) => await Text(ai, "log_meal", TheMeal(await Ask(ai, "prepare_meal", ("time", time), Foods(foods))));
+        async Task<string?> Says(params object[] foods) => Date(await Ask(ai, "prepare_meal", ("time", "12:00"), Foods(foods)), "says");
+
+        // An earlier coffee isn't the one that's there twice.
+        await Log("10:45", Estimate("Coffee", 30));
+        Assert.Equal("Your log already has Coffee at 10:45. Log this only if you had it twice.", await Says(Estimate("Coffee", 30)));
+        await Log("12:05", Estimate("Coffee", 30));
+        Assert.Equal("Your log already has Coffee at 12:05. Log this only if you had it twice.", await Says(Estimate("Coffee", 30)));
+
+        // Foods from two times are at neither.
+        await Log("13:20", Estimate("Soup", 200));
+        Assert.Equal("Your log already has Soup and Coffee around that time. Leave them out if you had them once.", await Says(Estimate("Soup", 200), Estimate("Coffee", 30), Estimate("Bread", 90)));
+        Assert.Equal("Your log already has Soup at 13:20. Leave it out if you had it once.", await Says(Estimate("Bread", 90), Estimate("Soup", 200)));
+
+        // Names are cut to the room the card keeps.
+        const string Eggs = "Hard boiled eggs from the farm down the road";
+        await Log("12:00", Estimate(Eggs, 160));
+        Assert.Equal("Your log already has Hard boiled eggs from the far… at 12:00. Log this only if you had it twice.", await Says(Estimate(Eggs, 160)));
+        Assert.Equal("Your log already has Soup and 2 more around that time. Log this only if you had it twice.", await Says(Estimate("Soup", 200), Estimate("Coffee", 30), Estimate(Eggs, 160)));
     }
 
     [Fact]

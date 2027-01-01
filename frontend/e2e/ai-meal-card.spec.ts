@@ -114,12 +114,12 @@ test("two cards for the same meal say so, before and after both are logged", asy
   const second = await below(page, { card, results: [await prepare([oats, EGGS])] });
   await expect(says(second, "In your log")).toHaveCount(0);
   await button(first, "Log 2 foods").click();
-  await expect(says(second, /^Your log already has 2 of its foods around \d\d:\d\d\. Log this only if you had it twice\.$/)).toBeVisible();
+  await expect(says(second, /^Your log already has Fictional oats and Boiled eggs at \d\d:\d\d\. Log this only if you had it twice\.$/)).toBeVisible();
   await flawless(page);
 
   await button(second, "Log 2 foods").click();
   await expect(tag(second)).toHaveText("Logged");
-  const both = /^In your log\. Undo takes it out again\. Your log has 2 of its foods around \d\d:\d\d too, so undo this if you had it once\.$/;
+  const both = /^In your log\. Undo takes it out again\. Your log has Fictional oats and Boiled eggs at \d\d:\d\d too, so undo this if you had it once\.$/;
   await expect(says(second, both)).toBeVisible();
   await expect(says(first, both)).toBeVisible();
   await button(second, "Undo").click();
@@ -203,9 +203,9 @@ test("no tap moves the card, whatever comes of it", async ({ page }) => {
   await page.clock.fastForward("00:30");
   await same("no answer", silent, "Gym Bro didn't answer, so it may not be logged.");
   await same("not taken out", await after("Undo", FAILED, isLogged), "That didn't work, and it's still in your log.");
-  const long = "Scrambled eggs on rye with smoked salmon";
-  await same("twice", await after(null, null, like("draft", `You took it out in Gym Bro. You can log it again here. Your log already has ${long} at 12:00. Log this only if you had it twice.`)), "Log this only if you had it twice.");
-  await same("logged twice", await after(null, null, like("logged", `In your log. Undo puts back the one before it. Your log has ${long} at 12:00 too, so undo this if you had it once.`, true)), "so undo this if you had it once.");
+  const long = "Grilled mackerel w… and 2 more";
+  await same("twice", await after(null, null, like("draft", `You took it out in Gym Bro. You can log it again here. Your log already has ${long} around that time. Leave them out if you had them once.`)), "Leave them out if you had them once.");
+  await same("logged twice", await after(null, null, like("logged", `In your log. Undo puts back the one before it. Your log has ${long} around that time too, so take those out in Gym Bro if you had them once.`, true)), "take those out in Gym Bro if you had them once.");
   await same("replaced", await after(null, null, like("replaced", "You corrected this one further down.")), "You corrected this one further down.");
   await same("older", await after(null, null, like("older", "There's a newer one further down.")), "There's a newer one further down.");
   await same("blocked", await after(null, null, like("blocked", "You changed what you logged in Gym Bro since, so change the rest of it there.")), "You changed what you logged in Gym Bro since");

@@ -92,7 +92,7 @@ public sealed class AiTools(AppDbContext db, AiCaller caller, TimeProvider clock
     [McpServerTool(Name = "log_meal", Title = "Log a meal", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false)]
     [McpMeta("ui", JsonValue = """{"visibility":["model","app"]}""")]
     [Sees(AiRights.Food, AndDoes = AiRights.Meals)]
-    [Description("Logs a meal from prepare_meal in the person's log in Gym Bro, each food on its own. Call it only after they heard what's in it and said yes to logging it. One that corrects a logged meal takes its place. `state` says how it stands after this: `logged`, or why it isn't, in `says`. undo_meal takes it back.")]
+    [Description("Logs a meal from prepare_meal in the person's log in Gym Bro, each food on its own. Call it only after they heard what's in it and said yes to logging it. One that corrects a logged meal takes its place. `state` says how it stands after this. `says` has why it isn't `logged`, or what to check with them when it is, like a food their log had already: say it. undo_meal takes it back.")]
     public async Task<CallToolResult> LogMeal(
         [Description(MealText)] string meal,
         [Description("For the card, where the person changes amounts: each food's amount, in the meal's order, and 0 to leave it out. Leave it out to log the meal as it is.")] decimal[]? amounts = null,
