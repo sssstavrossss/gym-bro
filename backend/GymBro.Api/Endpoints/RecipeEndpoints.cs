@@ -299,44 +299,17 @@ public static class RecipeEndpoints
             return ApiResults.Error(RecipeRules.PickTime);
         }
 
-        var scaled = RecipeRules.ScaleLog(
-            new RecipeRules.Totals(recipe.Kcal, recipe.Protein, recipe.Fat, recipe.Carbs, recipe.SaturatedFat, recipe.Sugars, recipe.Fiber, recipe.Salt),
-            recipe.Portions,
-            recipe.FinishedGrams,
+        var time = draft.Time ?? LogEntryRules.NowIn(window.Zone, clock);
+        var made = NewLogEntry.OfRecipe(
+            new EntryPlace(userId, draft.LocalDate, time, draft.TimeZone, draft.IdempotencyKey),
+            recipe,
             draft.Amount,
             draft.Mode);
-        if (scaled.Error is not null)
+        if (made.Entry is not { } entry)
         {
-            return ApiResults.Error(scaled.Error);
+            return ApiResults.Error(made.Error!);
         }
 
-        var time = draft.Time ?? LogEntryRules.NowIn(window.Zone, clock);
-        var entry = new LogEntry
-        {
-            Id = LogEntryIds.Next(),
-            UserId = userId,
-            LocalDate = draft.LocalDate,
-            LoggedAt = LogEntryRules.LocalTimestamp(draft.LocalDate, time),
-            TimeZone = draft.TimeZone.Trim(),
-            FoodId = null,
-            FoodOwnerKey = Food.CatalogueOwnerKey,
-            Source = RecipeRules.Source,
-            SourceId = recipe.Id.ToString("D"),
-            Grams = scaled.Grams,
-            Name = recipe.Name,
-            Amount = scaled.Amount,
-            Unit = scaled.Unit,
-            Kcal = scaled.Nutrients.Kcal,
-            Protein = scaled.Nutrients.Protein,
-            Fat = scaled.Nutrients.Fat,
-            Carbs = scaled.Nutrients.Carbs,
-            SaturatedFat = scaled.Nutrients.SaturatedFat,
-            Sugars = scaled.Nutrients.Sugars,
-            Fiber = scaled.Nutrients.Fiber,
-            Salt = scaled.Nutrients.Salt,
-            IdempotencyKey = draft.IdempotencyKey,
-        };
-        NutrientPanel.ScaleOnto(entry, recipe, scaled.Factor);
         db.LogEntries.Add(entry);
         try
         {
