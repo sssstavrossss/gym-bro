@@ -27,10 +27,10 @@ public sealed class LiftTryEndpointTests(ApiFactory factory)
         return await response.Content.ReadFromJsonAsync<JsonElement>();
     }
 
-    private static object Answers(string goal = "muscle") => new
+    private static object Answers(string goal = "muscle", int[]? weekdays = null) => new
     {
         goal,
-        weekdays = new[] { 0, 3 },
+        weekdays = weekdays ?? [0, 3],
         minutes = 60,
         experience = "some",
         equipment = new[] { "gym" },
@@ -499,6 +499,43 @@ public sealed class LiftTryEndpointTests(ApiFactory factory)
         // Nor is the lift left alone for a while after the week it never had.
         factory.Clock.UtcNow = Start.AddDays(7);
         Assert.Empty(Tries(await All(client)));
+    }
+
+    /// <summary>
+    /// A new split and Start the block again both start the sequence again, with no lighter week in it. Undoing the
+    /// answer given before or after that puts none at the old place.
+    /// </summary>
+    [Theory]
+    [InlineData("split", "back", true)]
+    [InlineData("split", "leave", false)]
+    [InlineData("again", "leave", false)]
+    public async Task A_lighter_week_stays_out_of_a_sequence_started_after_it(string change, string answer, bool answeredFirst)
+    {
+        var (client, _, _) = await Someone("try-lighter-old");
+        await Answer(client, "lighter");
+        await Log(client, Today, (Row, 50));
+        if (answeredFirst)
+        {
+            await Answer(client, answer);
+        }
+
+        if (change == "split")
+        {
+            await Json(await client.PutAsJsonAsync("/api/plan", Answers(weekdays: [0, 1, 3, 4])));
+        }
+        else
+        {
+            factory.Clock.UtcNow = Start.AddDays(22);
+            await Json(await client.PutAsJsonAsync("/api/plan/return", new { choice = "again" }));
+        }
+
+        if (!answeredFirst)
+        {
+            await Answer(client, answer);
+        }
+
+        Assert.Empty(Tries(await Undo(client, answer)));
+        Assert.Empty(TestData.LighterPlaces(await Plan(client)));
     }
 
     [Fact]
