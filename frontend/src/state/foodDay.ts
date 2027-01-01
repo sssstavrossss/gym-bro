@@ -4,11 +4,10 @@ import { profile } from "./profile";
 
 // The day a food or recipe is being logged to, as the amount screens' macros card shows it.
 
-/** That day's entries: the day open in the log, or today. Another day that isn't loaded has none. */
+/** That day's entries: the day open in the log, or today. Another day, or a new one still on its way, has none. */
 export function entriesOn(date: string, today: string): LogEntry[] {
   if (viewed.date === date) return viewed.entries;
-  if (date === today) return log.entries;
-  return [];
+  return date === today && log.date === date ? log.entries : [];
 }
 
 /** That day's targets for the bars. Null when it has none, or it isn't today and isn't loaded. */

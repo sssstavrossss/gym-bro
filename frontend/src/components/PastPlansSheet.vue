@@ -2,11 +2,10 @@
 import { computed, watch } from "vue";
 import BottomSheet from "./BottomSheet.vue";
 import Icon from "./Icon.vue";
-import { todayInZone } from "../lib/dates";
 import { planName } from "../lib/plan";
 import { endLine, kindIcon, pastLine } from "../lib/planHistory";
 import { loadPastPlans, pastPlans } from "../state/plan";
-import { deviceTimeZone } from "../state/profile";
+import { dayNow as today } from "../state/newDay";
 import { closeSheet, openPlanView, ui } from "../ui";
 
 // Past plans (docs/training.md, Plan history): plans ended or replaced, latest first, each with its dates, how much was
@@ -15,7 +14,6 @@ const open = computed(() => ui.sheet === "past-plans");
 watch(open, (shown) => {
   if (shown) void loadPastPlans();
 });
-const today = computed(() => todayInZone(deviceTimeZone()));
 </script>
 
 <template>

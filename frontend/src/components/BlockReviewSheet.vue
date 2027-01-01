@@ -10,7 +10,6 @@ import {
   aimBand, ANSWERS, answerNote, answerValue, bodyRows, conditioningHeader, conditioningRow, HYBRID_RULE, liftRow, liftsHeader, muscleBars, nextLine,
   reasonLine, reviewSub, setsHeader, statTiles, tipLine, verdictIcon, verdictLabel, VERDICT_RULE, withLine, type AnswerValue, type BlockReview,
 } from "../lib/blockReview";
-import { todayInZone } from "../lib/dates";
 import {
   areaBars, isPeriod, minuteBars, periodNext, periodReason, periodRule, periodSub, periodTiles, periodTip, periodTitle, workoutSection,
   type AnyReview, type PeriodReview,
@@ -23,7 +22,7 @@ import {
 } from "../lib/swaps";
 import { exercises, loadExercises } from "../state/exercises";
 import { answerSwaps, loadBlockReview, markReview, planById, savePlan } from "../state/plan";
-import { deviceTimeZone } from "../state/profile";
+import { dayNow as today } from "../state/newDay";
 import { NUMBERS } from "../lib/trainingNumbers";
 import { closeReview, openPlan, openPlanScratch, openPlanView, openWorkout, toast, toastError, ui } from "../ui";
 
@@ -90,7 +89,6 @@ watch(open, (shown) => {
 }, { immediate: true });
 
 const nameOf = (id: string) => exercises.items.find((item) => item.id === id)?.name ?? id;
-const today = computed(() => todayInZone(deviceTimeZone()));
 const active = computed(() => planById(target.value?.planId));
 // The title waits for nothing: a Cardio or Mobility plan's is its weeks, from the plan already loaded.
 const periodPlan = computed(() => scratchKind(active.value?.kind) || !!period.value);

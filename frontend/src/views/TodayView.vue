@@ -68,8 +68,9 @@ const showGoal = computed(() => {
 const tip = "The trend smooths out day-to-day swings from water, salt and food. Each weigh-in moves it 10% of the way, so one high or low reading barely changes it. Your targets use the trend, not single weigh-ins.";
 const today = computed(() => viewed.today || todayInZone(deviceTimeZone()));
 const selected = ref(today.value);
-watch(today, (value) => {
-  if (selected.value > lastPlanDate(value)) selected.value = value;
+// A new day began while Home was open (state/newDay.ts): today moves on to it, and another day being looked at stays.
+watch(today, (value, before) => {
+  if (selected.value === before || selected.value > lastPlanDate(value)) selected.value = value;
 });
 watch(selected, (value) => { void loadDay(value); }, { immediate: true });
 const shownDay = computed(() => (viewed.loaded && viewed.date ? viewed.date : selected.value));
