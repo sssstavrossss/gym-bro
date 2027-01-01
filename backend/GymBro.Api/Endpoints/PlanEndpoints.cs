@@ -368,7 +368,7 @@ public static class PlanEndpoints
 
         IReadOnlyList<TryChanges> changes = [.. tries.Select(row => TryChanges.Parse(row.Changes))];
         return lighterOnly ? (current, changes)
-            : (yours || kept) && !same ? LiftTries.WithoutTries(current, changes, PlanRules.AnswersOf(before!), answers, library, Made)
+            : (yours || kept) && !same ? LiftTries.WithoutTries(current, changes, PlanRules.AnswersOf(before!), answers, library, from => AccessorySwaps.WithoutSwaps(from, PlanRules.AnswersOf(before!), answers, library, Made))
             : (Made(current), changes);
     }
 
