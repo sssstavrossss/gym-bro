@@ -114,6 +114,7 @@ public sealed class AiTools(AppDbContext db, AiCaller caller, TimeProvider clock
         AiCards.Show(await AiMeals.LookAsync(db, await PersonAsync(cancellationToken), caller, meal, signIn.Value.LogPage, cancellationToken));
 
     [McpServerTool(Name = "prepare_weigh_in", Title = "Prepare a weigh-in", ReadOnly = true, Idempotent = true, OpenWorld = false)]
+    [McpMeta("ui", JsonValue = $$"""{"resourceUri":"{{AiCards.WeighIn}}"}""")]
     [Sees(AiRights.Food, AiRights.Training, AiRights.Notes, AndDoes = AiRights.Meals)]
     [Description("Puts a weigh-in together from what the person says or shows the scale said, ready to log. It logs nothing. Gym Bro shows what it does to their trend. Use it only when they want it logged, and never with a weight you guessed. A day keeps one weigh-in, so another for the same day takes the place of the one there, and `says` tells that. For several days, call it once for each. `asks` is there when the number is far from the others: ask them that, like “Did you mean 81.6?”. If they really lost that much without trying, suggest they see a doctor. Judge by the trend, not by this number.")]
     public async Task<CallToolResult> PrepareWeighIn(

@@ -22,6 +22,8 @@ defineSlots<{ default(shown: { view: T; now: N | null; doing: Doing | null }): u
 
 const { state, open, call, say, note } = props.card;
 const view = computed(() => (state.now.is === "ready" ? { ...state.now.answer, ...props.fresh } : null));
+/** What the card asked when it came. */
+const asked = computed(() => (state.now.is === "ready" ? state.now.answer.asks : undefined));
 const doing = ref<Doing | null>(null);
 const word = ref("");
 const look = computed(() => view.value && standing(props.words, view.value, { now: now.value, doing: doing.value, word: word.value }, state));
@@ -97,9 +99,9 @@ function tap({ is, off }: Act) {
       <div v-if="view.worth.length" class="note small"><p v-for="line in view.worth" :key="line">{{ line }}</p></div>
       <!-- As high as its longest words, so a tap moves nothing. -->
       <div class="note small layers">
-        <div aria-hidden="true"><p v-for="line in view.onceSaved" :key="line">{{ line }}</p></div>
+        <div aria-hidden="true"><p v-for="line in view.onceSaved" :key="line" :class="{ ask: line === asked }">{{ line }}</p></div>
         <template v-if="state.canCall"><template v-for="tapped in words.trouble"><p v-for="line in tapped" :key="line" aria-hidden="true">{{ line }}</p></template></template>
-        <div role="status"><p v-for="line in look.notes" :key="line">{{ line }}</p></div>
+        <div role="status"><p v-for="line in look.notes" :key="line" :class="{ ask: line === view.asks }">{{ line }}</p></div>
       </div>
       <div v-if="state.canCall || look.acts.length" class="acts">
         <button v-for="(act, at) in look.acts" :key="at" type="button" class="btn" :class="{ main: act.main }" :aria-disabled="act.off || undefined" @click="tap(act)">
@@ -140,6 +142,7 @@ p, dd, .name, .what { overflow-wrap: anywhere; }
 .pair { display: flex; flex-wrap: wrap; gap: 0 .5rem; }
 .what { flex: 1 1 7rem; }
 .sum { color: var(--text-2); }
+.ask { color: var(--text); font-weight: 600; }
 
 .acts { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: .5rem; min-height: 44px; }
 .main { border-color: transparent; background: var(--ink); color: var(--on-ink); }

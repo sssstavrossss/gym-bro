@@ -4,9 +4,10 @@ import { ask, type Answers, type ToolResult } from "./chat";
 
 interface Plan { weekdays: number[]; workouts: { id: string; name: string; exercises: { exerciseId: string }[] }[] }
 
-/** Somebody with their profile filled in, and an AI connected to it that may prepare plans and meals. */
+/** Somebody with their profile filled in, and an AI connected to it that may prepare plans, meals and weigh-ins. */
 export async function talking(page: Page, named: string) {
-  const headers = { "X-Test-Oid": `e2e-${named}-${Date.now()}-${test.info().project.name}`, "X-Test-Name": "Test User", "Content-Type": "application/json" };
+  const oid = `e2e-${named}-${Date.now()}-${test.info().project.name}`;
+  const headers = { "X-Test-Oid": oid, "X-Test-Name": "Test User", "Content-Type": "application/json" };
   await page.goto("/");
   const { zone, today } = await page.evaluate(() => {
     const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
@@ -35,7 +36,7 @@ export async function talking(page: Page, named: string) {
     const { id, exercises } = (await plans())[0].workouts.find((one) => one.name === from)!;
     await send("put", `/api/plan/workouts/${id}`, { name, exercises });
   };
-  return { key, answers, make, plans, rename, send, today };
+  return { oid, key, answers, make, plans, rename, send, today, zone };
 }
 
 /** How a card that saves something says it stands. */

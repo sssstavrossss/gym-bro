@@ -1,6 +1,7 @@
 /** Settings → Connected AIs (README → Connected AIs): the words and the command. */
 import { addDays, dayMonth, diffDays, timeInZone, todayInZone, weekdayShort } from "./dates";
 import { dateSpan } from "./planHistory";
+import { listed } from "./priorities";
 
 /** What an AI may do, as the server names it (`AiRights`). */
 export type AiRight = "food" | "training" | "notes" | "plans" | "meals";
@@ -24,19 +25,19 @@ export interface AiCall {
   to: string | null;
 }
 
-/** `short` is what it sees, for one line. Preparing plans and meals is something it does, so those have none. */
+/** `short` is what it sees, for one line. Preparing something is what it does, so that has none. */
 export const RIGHTS: readonly { key: AiRight; title: string; caption: string; short?: string }[] = [
   { key: "food", title: "See food and weight", caption: "What you logged, your targets, your trend", short: "food, weight" },
   { key: "training", title: "See training", caption: "Workouts, plans, strength", short: "training" },
   { key: "notes", title: "See notes and life events", caption: "Illness, injuries, what you wrote", short: "notes" },
   { key: "plans", title: "Prepare plans", caption: "And swaps. You save each one yourself" },
-  { key: "meals", title: "Prepare meals", caption: "You log each one yourself" },
+  { key: "meals", title: "Prepare meals and weigh-ins", caption: "You log each one yourself" },
 ];
 
-/** The line under a switch. A plan starts from your training and a meal is shown with its day, so each says when that's off. */
+/** The line under a switch. A plan starts from your training and a meal is shown with its day, so each says when that's off. A weigh-in needs neither. */
 export function rightCaption(key: AiRight, rights: readonly AiRight[]): string {
   if (key === "plans" && !rights.includes("training")) return "Needs training on too";
-  if (key === "meals" && !rights.includes("food")) return "Needs food on too";
+  if (key === "meals" && !rights.includes("food")) return "Meals need food on too";
   return RIGHTS.find((right) => right.key === key)!.caption;
 }
 
@@ -117,12 +118,12 @@ export function rightsSaver(server: {
   return { tap, recheck, settled: () => queue };
 }
 
-/** Under a connection's name: "Sees food, weight, training · changes nothing", "… · prepares plans and meals", or that it has ended. */
+/** Under a connection's name: "Sees food, weight, training · changes nothing", "… · prepares plans, meals and weigh-ins", or that it has ended. */
 export function connectionLine(connection: Pick<AiConnection, "signedIn" | "rights" | "expiresAt">, now: Date): string {
   if (hasEnded(connection, now)) return connection.signedIn ? "Ended after 90 days without use" : "Its key has ended";
-  const may = (does: AiRight, sees: AiRight) => connection.rights.includes(does) && connection.rights.includes(sees);
-  const prepares = [...(may("plans", "training") ? ["plans"] : []), ...(may("meals", "food") ? ["meals"] : [])];
-  return `Sees ${seen(connection.rights).join(", ") || "nothing"} · ${prepares.length ? `prepares ${prepares.join(" and ")}` : "changes nothing"}`;
+  const may = (...rights: AiRight[]) => rights.every((right) => connection.rights.includes(right));
+  const prepares = [...(may("plans", "training") ? ["plans"] : []), ...(may("meals", "food") ? ["meals"] : []), ...(may("meals") && seesSomething(connection.rights) ? ["weigh-ins"] : [])];
+  return `Sees ${seen(connection.rights).join(", ") || "nothing"} · ${prepares.length ? `prepares ${listed(prepares)}` : "changes nothing"}`;
 }
 
 export function hasEnded(connection: Pick<AiConnection, "expiresAt">, now: Date): boolean {
@@ -140,7 +141,7 @@ export function endsLine(connection: Pick<AiConnection, "signedIn" | "createdAt"
 }
 
 /** What letting an AI in comes to, said before its key is copied or it's allowed. */
-export const LET_IN = "What it reads becomes part of your chat with it. It can't delete anything or see what's switched off here. It can change only your plan and your food log, and only when you save a plan or log a meal it prepared.";
+export const LET_IN = "What it reads becomes part of your chat with it. It can't delete anything or see what's switched off here. It can change only your plan and your log, and only when you save or log what it prepared.";
 
 /** What Disconnect does, said before it does it. */
 export function disconnectWords(connection: Pick<AiConnection, "signedIn">): string {
@@ -166,7 +167,14 @@ const LOOKED: Record<string, { icon: string; what: string }> = {
   get_workouts: { icon: "dumbbell", what: "workouts" },
 };
 
-const MEALS: Record<string, string> = { prepare_meal: "Prepared a meal", log_meal: "Logged a meal", undo_meal: "Took a logged meal back" };
+const LOGGED: Record<string, { icon: string; did: string }> = {
+  prepare_meal: { icon: "food", did: "Prepared a meal" },
+  log_meal: { icon: "food", did: "Logged a meal" },
+  undo_meal: { icon: "food", did: "Took a logged meal back" },
+  prepare_weigh_in: { icon: "scale", did: "Prepared a weigh-in" },
+  log_weigh_in: { icon: "scale", did: "Logged a weigh-in" },
+  undo_weigh_in: { icon: "scale", did: "Took a logged weigh-in back" },
+};
 
 /** "Looked at food, 22 – 28 Dec". A tool this version of the app doesn't know still gets a line. */
 export function callLine(call: Pick<AiCall, "tool" | "from" | "to">): { icon: string; text: string } {
@@ -186,7 +194,8 @@ export function callLine(call: Pick<AiCall, "tool" | "from" | "to">): { icon: st
   if (call.tool === "get_log_overview") return { icon: "list", text: "Looked at what's in your log" };
   if (call.tool === "how_it_works") return { icon: "info", text: "Looked up how Gym Bro works" };
   const days = call.from && call.to ? `, ${dateSpan(call.from, call.to)}` : "";
-  if (MEALS[call.tool]) return { icon: "food", text: `${MEALS[call.tool]}${days}` };
+  const logged = LOGGED[call.tool];
+  if (logged) return { icon: logged.icon, text: `${logged.did}${days}` };
   const { icon, what } = LOOKED[call.tool] ?? { icon: "list", what: "your data" };
   return { icon, text: `Looked at ${what}${days}` };
 }
