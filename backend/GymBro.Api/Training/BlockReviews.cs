@@ -643,9 +643,9 @@ public static class BlockReviews
     /// <summary>
     /// Answers block <paramref name="block"/>'s swaps: the picked ones made (none keeps every exercise), replacing an
     /// earlier answer. The last block's swaps are settled first, in what a try gives back too, so this can't undo them.
-    /// With <paramref name="picks"/> null, undoes the answer. What's being tried for a stuck lift goes in again after, so
-    /// it knows the workouts as they are without it (#631). The picks must be ones offered (else the error). Call
-    /// SaveChanges after.
+    /// With <paramref name="picks"/> null, undoes the answer, which stays while one of its swaps does. What's being tried
+    /// for a stuck lift goes in again after, so it knows the workouts as they are without it (#631). The picks must be
+    /// ones offered (else the error). Call SaveChanges after.
     /// </summary>
     public static async Task<string?> AnswerSwapsAsync(AppDbContext db, TrainingPlan plan, int block, IReadOnlyList<SwapPick>? picks, DateOnly today, DateTimeOffset now, int fromPosition, CancellationToken cancellationToken)
     {
@@ -672,10 +672,14 @@ public static class BlockReviews
             }
         }
 
+        // How many stand with nothing tried in the workouts: one can be behind what a try has in its place.
+        var standing = 0;
         IReadOnlyList<PlanWorkout> Answered(IReadOnlyList<PlanWorkout> from)
         {
             var without = answered ? AccessorySwaps.Revert(from, answers, library, held) : from;
-            return picked.Count > 0 ? AccessorySwaps.Apply(without, picked, answers, library, answered ? AccessorySwaps.Made(workouts) : null) : without;
+            var made = picked.Count > 0 ? AccessorySwaps.Apply(without, picked, answers, library, answered ? AccessorySwaps.Made(workouts) : null) : without;
+            standing = AccessorySwaps.Count(made);
+            return made;
         }
 
         var (result, running) = LiftTries.WithoutTries(
@@ -690,7 +694,11 @@ public static class BlockReviews
             row.Changes = changes.Serialize();
         }
 
-        if (picks is not null)
+        if (answer is not null && picks is null && standing == 0)
+        {
+            db.TrainingPlanEvents.Remove(answer);
+        }
+        else if (answer is not null || picks is not null)
         {
             var detail = AccessorySwaps.Detail(AccessorySwaps.Count(result));
             if (answer is null)
@@ -707,10 +715,6 @@ public static class BlockReviews
                 answer.Detail = detail;
                 answer.On = today;
             }
-        }
-        else if (answer is not null)
-        {
-            db.TrainingPlanEvents.Remove(answer);
         }
 
         var serialized = PlanWorkouts.Serialize(result);

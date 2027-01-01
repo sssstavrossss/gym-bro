@@ -367,9 +367,22 @@ public static class PlanEndpoints
         }
 
         IReadOnlyList<TryChanges> changes = [.. tries.Select(row => TryChanges.Parse(row.Changes))];
-        return lighterOnly ? (current, changes)
-            : (yours || kept) && !same ? LiftTries.WithoutTries(current, changes, PlanRules.AnswersOf(before!), answers, library, from => AccessorySwaps.WithoutSwaps(from, PlanRules.AnswersOf(before!), answers, library, Made))
-            : (Made(current), changes);
+        if (before is null || lighterOnly)
+        {
+            return (before is null ? Made(current) : current, changes);
+        }
+
+        var were = PlanRules.AnswersOf(before);
+        if (yours || kept)
+        {
+            return same ? (Made(current), changes)
+                : LiftTries.WithoutTries(current, changes, were, answers, library, from => AccessorySwaps.WithoutSwaps(from, were, answers, library, Made));
+        }
+
+        // Nothing is tried in workouts made again, so the tries are over for good: a swap made later to the same
+        // exercise isn't theirs to take back (#634). Starting over leaves them with the plan that ends.
+        var made = Made(LiftTries.AllOut(current, changes, were, library).Workouts);
+        return (made, startOver ? changes : [.. changes.Select(item => item with { Workouts = [] })]);
     }
 
     /// <summary>
