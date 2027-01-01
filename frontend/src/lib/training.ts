@@ -45,6 +45,17 @@ export function trainingOf(saved: TrainingSettings | null | undefined, plan: Pla
   return trainingFrom(defaultAnswers());
 }
 
+/** What of `next` differs from `now`. */
+export function changed(next: TrainingSettings, now: TrainingSettings): Partial<TrainingSettings> {
+  return Object.fromEntries(Object.entries(next).filter(([name, value]) => JSON.stringify(value) !== JSON.stringify(now[name as keyof TrainingSettings])));
+}
+
+/** Go easy for good: these joints join Go easy on. */
+export function easyOn(training: TrainingSettings, joints: readonly string[]): TrainingSettings {
+  const all: readonly string[] = [...training.goEasy, ...joints];
+  return { ...training, goEasy: JOINTS.map((item) => item.id).filter((id) => all.includes(id)) };
+}
+
 /** A new plan's answers: the goal and days given, the rest from Your training. */
 export function withTraining(answers: PlanAnswers, training: TrainingSettings): PlanAnswers {
   return { ...answers, ...trainingFrom(training) };

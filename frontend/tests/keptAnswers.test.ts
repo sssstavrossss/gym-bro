@@ -13,7 +13,7 @@ vi.mock("../src/offline/cache", () => ({
 vi.mock("../src/state/connection", () => ({ noteAnswer: () => {}, noteNoAnswer: () => {} }));
 vi.mock("../src/auth/e2e", () => ({ e2eSession: () => ({ oid: "kept-answers" }) }));
 
-const { getProfile, listRecentFoods, putPlan, putProfile, putSettings } = await import("../src/api");
+const { answerLife, getProfile, listRecentFoods, putPlan, putProfile, putSettings } = await import("../src/api");
 type ProfileBody = Parameters<typeof putProfile>[0];
 
 /** Requests on their way, in the order they were sent. */
@@ -87,6 +87,24 @@ it("puts a saved plan's answers in the profile kept for offline, and a profile a
   await vi.waitFor(() => expect(sent).toHaveLength(3));
   sent[2].fail();
   expect(await loading).toEqual({ profile: { goal: "lose", training: { ...before, minutes: 45, goEasy: [], warmUp: true } } });
+});
+
+it("puts Go easy for good's joints in the profile kept for offline, and a profile asked for before is asked again", async () => {
+  const before = { minutes: 60, experience: "some", equipment: ["gym"], goEasy: ["hips"], warmUp: false, coolDown: false, priorities: [], followDiet: false };
+  const after = { ...before, goEasy: ["hips", "knees"] };
+  kept.set("/api/profile", { profile: { training: before } });
+  const loading = getProfile();
+  await vi.waitFor(() => expect(sent).toHaveLength(1));
+  const answering = answerLife("sore", "keep");
+  await vi.waitFor(() => expect(sent).toHaveLength(2));
+  sent[1].reply({ events: [{ id: "other", joints: ["elbows"] }, { id: "sore", joints: ["knees"] }] });
+  await answering;
+
+  sent[0].reply({ profile: { training: before } });
+  await vi.waitFor(() => expect(sent).toHaveLength(3));
+  expect(kept.get("/api/profile")).toEqual({ profile: { training: after } });
+  sent[2].reply({ profile: { training: after } });
+  expect(await loading).toEqual({ profile: { training: after } });
 });
 
 it("keeps the profile as it was saved for offline", async () => {

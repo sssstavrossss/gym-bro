@@ -7,7 +7,8 @@ import type { ReviewSwaps, SwapPick } from "../lib/swaps";
 import { defaultAnswers, kindOfPlan, sortPlans, withSaved, type Plan, type PlanAnswers, type PlanExercise, type PlanGoal, type PlanReturn } from "../lib/plan";
 import { trainingAfter } from "../lib/training";
 import type { PlanLog } from "../lib/workoutLog";
-import { deviceTimeZone, profile } from "./profile";
+import { deviceTimeZone, loadProfile, profile } from "./profile";
+import { inTurn } from "./trainingTurns";
 
 /**
  * The training plans (README → Training plans): every active one, one per kind, Gym first. Offline, the last copy
@@ -158,13 +159,16 @@ export async function savePlan(answers: PlanAnswers, planId: string | null, star
   if (plan.saving) return null;
   plan.saving = true;
   try {
-    const before = plan.plans.length;
-    const saved = markRaw(await putPlan(answers, deviceTimeZone(), planId, startOver));
-    take(withSaved(plan.plans, saved, startOver ? planId : null));
-    // One ended (started over, or taken over from): Past plans has it now.
-    if (startOver || plan.plans.length < before + (planId ? 0 : 1)) void loadPastPlans();
-    // The server keeps the answers as Your training, for the next plan.
-    if (profile.saved) profile.saved = { ...profile.saved, training: trainingAfter(answers, profile.saved.training) };
+    await inTurn(async (newest) => {
+      const before = plan.plans.length;
+      const saved = markRaw(await putPlan(answers, deviceTimeZone(), planId, startOver));
+      take(withSaved(plan.plans, saved, startOver ? planId : null));
+      // One ended (started over, or taken over from): Past plans has it now.
+      if (startOver || plan.plans.length < before + (planId ? 0 : 1)) void loadPastPlans();
+      // The server keeps the answers as Your training, for the next plan.
+      if (!newest()) void loadProfile();
+      else if (profile.saved) profile.saved = { ...profile.saved, training: trainingAfter(answers, profile.saved.training) };
+    });
     return null;
   } catch (error) {
     return error instanceof ApiError ? error.message : PLAN_OFFLINE;
