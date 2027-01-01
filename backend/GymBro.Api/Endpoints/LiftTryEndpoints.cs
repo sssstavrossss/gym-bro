@@ -477,10 +477,10 @@ public static class LiftTryEndpoints
     /// <summary>
     /// The plan's workouts were made again, so every try of it is over for good, one that had ended too: undoing its end
     /// or what replaced it puts nothing in, and a swap made later to the same exercise isn't its to take back (#634).
-    /// Saved by the caller.
+    /// A lighter week stays with its sequence, so a <paramref name="newSplit"/> ends that too. Saved by the caller.
     /// </summary>
-    internal static Task OverAsync(AppDbContext db, TrainingPlan plan, CancellationToken cancellationToken) =>
-        RewriteAsync(db, plan, changes => changes with { Workouts = [] }, cancellationToken);
+    internal static Task OverAsync(AppDbContext db, TrainingPlan plan, bool newSplit, CancellationToken cancellationToken) =>
+        RewriteAsync(db, plan, changes => new TryChanges([], newSplit ? null : changes.LighterFrom), cancellationToken);
 
     private static async Task RewriteAsync(AppDbContext db, TrainingPlan plan, Func<TryChanges, TryChanges> rewrite, CancellationToken cancellationToken)
     {
@@ -670,7 +670,8 @@ public static class LiftTryEndpoints
         {
             if (changes.LighterFrom is not { } from || !plan.LighterPlaces.Contains(from))
             {
-                return changes;
+                // Its sequence started again without it: that place is another workout's now.
+                return changes with { LighterFrom = null };
             }
 
             if ((await PlanRecord.LastPositionAsync(db, plan, cancellationToken) ?? -1) >= from)

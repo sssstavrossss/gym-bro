@@ -308,7 +308,7 @@ public static class PlanEndpoints
         var (workouts, running) = WorkoutsFor(active, tries, answers, body.LighterWeek, startOver);
         if (running is null)
         {
-            await LiftTryEndpoints.OverAsync(db, active!, cancellationToken);
+            await LiftTryEndpoints.OverAsync(db, active!, newSplit: active!.Split != answers.Split, cancellationToken);
         }
         else
         {
