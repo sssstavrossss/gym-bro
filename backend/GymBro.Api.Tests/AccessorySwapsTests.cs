@@ -277,13 +277,13 @@ public sealed class AccessorySwapsRulesTests
 [Collection(ApiCollection.Name)]
 public sealed class AccessorySwapsApiTests(ApiFactory factory)
 {
-    private static object Answers(string[]? priorities = null, Guid? planId = null, string goal = "muscle", int[]? weekdays = null, int minutes = 60) => new
+    private static object Answers(string[]? priorities = null, Guid? planId = null, string goal = "muscle", int[]? weekdays = null, int minutes = 60, string equipment = "gym") => new
     {
         goal,
         weekdays = weekdays ?? [0, 1, 3, 4],
         minutes,
         experience = "some",
-        equipment = new[] { "gym" },
+        equipment = new[] { equipment },
         goEasy = Array.Empty<string>(),
         timeZone = "UTC",
         planId,
@@ -563,6 +563,71 @@ public sealed class AccessorySwapsApiTests(ApiFactory factory)
         Assert.False(Of(now).GetProperty("edited").GetBoolean());
 
         JsonElement Of(JsonElement of) => of.GetProperty("workouts").EnumerateArray().Single(item => item.GetProperty("id").GetGuid() == workout);
+    }
+
+    /// <summary>
+    /// New priorities bring in the exercise that already stands in for another. Both are in the workout then, so nothing
+    /// stands in for anything, and taking the swap or the try back loses neither (#632).
+    /// </summary>
+    [Theory]
+    [InlineData(false, "dumbbells", new[] { 0, 1, 2, 3, 4 }, 60, "hammer-curls")]
+    [InlineData(true, "home", new[] { 0, 3 }, 75, "barbell-curl")]
+    public async Task A_priority_that_brings_in_a_stand_in_keeps_both(bool tried, string equipment, int[] weekdays, int minutes, string standIn)
+    {
+        const string Lift = "dumbbell-bicep-curl";
+        factory.Clock.UtcNow = new DateTimeOffset(2026, 12, 14, 9, 0, 0, TimeSpan.Zero);
+
+        async Task<(HttpClient Client, Guid Id)> Made(string user, bool standsIn)
+        {
+            var client = factory.AsUser(TestData.NewUser($"plan-swaps-both-{tried}-{user}"));
+            var plan = await (await client.PutAsJsonAsync("/api/plan", Answers(weekdays: weekdays, minutes: minutes, equipment: equipment))).Content.ReadFromJsonAsync<JsonElement>();
+            var id = plan.GetProperty("id").GetGuid();
+            IReadOnlyList<Guid> workouts = [.. plan.GetProperty("workouts").EnumerateArray().Select(item => item.GetProperty("id").GetGuid())];
+            await Skip(client, workouts, 0, 6 * weekdays.Length);
+            if (standsIn && tried)
+            {
+                await Try(client, Lift, new { answer = "swap" });
+            }
+            else if (standsIn)
+            {
+                var (workout, from, _, _) = Items(await Swaps(client, id, 1)).Single(item => item.From == Lift && item.To == standIn);
+                await Swap(client, id, 1, (workout, from));
+            }
+
+            Assert.Equal(standsIn, Ids(await Current(client)).Contains(standIn));
+            return (client, id);
+        }
+
+        static async Task<JsonElement> Current(HttpClient client) => (await client.GetFromJsonAsync<JsonElement>("/api/plan")).GetProperty("plans")[0];
+
+        async Task<IReadOnlyList<string>> Biceps(HttpClient client, Guid id)
+        {
+            var saved = await client.PutAsJsonAsync("/api/plan", Answers(["muscle:biceps"], id, weekdays: weekdays, minutes: minutes, equipment: equipment));
+            Assert.True(saved.IsSuccessStatusCode, await saved.Content.ReadAsStringAsync());
+            return [.. Ids(await Current(client))];
+        }
+
+        var (plainClient, plainId) = await Made("plain", standsIn: false);
+        var (swapClient, swapId) = await Made("swap", standsIn: true);
+        using (plainClient)
+        using (swapClient)
+        {
+            var expected = await Biceps(plainClient, plainId);
+            Assert.Contains(Lift, expected);
+            Assert.Contains(standIn, expected);
+            Assert.Equal(expected, await Biceps(swapClient, swapId));
+            if (tried)
+            {
+                await Try(swapClient, Lift, new { answer = "back" });
+            }
+            else
+            {
+                Assert.Equal(("swapped", 0), Answer(await Swaps(swapClient, swapId, 1)));
+                await Swap(swapClient, swapId, 1);
+            }
+
+            Assert.Equal(expected, Ids(await Current(swapClient)));
+        }
     }
 
     private static async Task<List<JsonObject>> Exercises(HttpClient client, Guid workout)

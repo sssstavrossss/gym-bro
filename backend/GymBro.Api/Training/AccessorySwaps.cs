@@ -185,7 +185,8 @@ public static class AccessorySwaps
     /// <summary>
     /// What <paramref name="make"/> gives for other priorities (<paramref name="next"/>) from the workouts without the
     /// swaps that aren't settled, and the swaps put in again, as they were: undone after, they leave the workouts as if
-    /// never made.
+    /// never made. One whose exercise the workout has by then isn't made again (#632): the two would be one, and undoing
+    /// it would lose the workout's own.
     /// </summary>
     public static IReadOnlyList<PlanWorkout> WithoutSwaps(
         IReadOnlyList<PlanWorkout> workouts,
@@ -197,7 +198,7 @@ public static class AccessorySwaps
         var swaps = Made(workouts);
         return PutIn(
             make(Revert(workouts, was, library, [])),
-            (workout, exercise) => swaps.GetValueOrDefault(workout.Id) is { } swap && swap.SwappedFrom == exercise.ExerciseId && !workout.Exercises.Any(item => item.ExerciseId == swap.ExerciseId && !item.Added)
+            (workout, exercise) => swaps.GetValueOrDefault(workout.Id) is { } swap && swap.SwappedFrom == exercise.ExerciseId && !PlanSwaps.Has(workout, swap.ExerciseId)
                 ? Growth.Made(swap)
                 : null,
             next,

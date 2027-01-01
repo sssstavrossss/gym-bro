@@ -485,8 +485,9 @@ public static class LiftTries
     }
 
     /// <summary>
-    /// Changes taken out made again, where the plan still has what going back left. <c>Changes</c> has those as they are
-    /// this time, the plan may have changed in between, and the others as they were.
+    /// Changes taken out made again, where the plan still has what going back left and not yet what a swap brings in
+    /// (<see cref="AccessorySwaps.WithoutSwaps"/>). <c>Changes</c> has those as they are this time, the plan may have
+    /// changed in between, and the others as they were.
     /// </summary>
     public static (IReadOnlyList<PlanWorkout> Workouts, TryChanges Changes) PutIn(
         IReadOnlyList<PlanWorkout> workouts, TryChanges changes, PlanAnswers answers, ExerciseLibrary library)
@@ -500,6 +501,7 @@ public static class LiftTries
         var result = workouts.Select(workout =>
         {
             if (changes.Workouts.FirstOrDefault(item => item.WorkoutId == workout.Id) is not { } change
+                || (change.IsSwap && PlanSwaps.Has(workout, change.After.ExerciseId))
                 || Turned(workout, change.After, change.Was, answers, library) is not { } again)
             {
                 return workout;
