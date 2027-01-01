@@ -71,7 +71,7 @@ export function mealNow({ state, says, canUndo, today, meal }: MealAnswer): Meal
     state: STATES[state],
     says: says ? [says] : [],
     canUndo,
-    told: meal && state === "logged" ? contents(meal.foods.map((food) => ({ food, at: has(food) }))) : undefined,
+    told: meal && (state === "logged" ? contents(meal.foods.map((food) => ({ food, at: has(food) }))) : meal.takesThePlace ? "What they logged before it is back in the log." : undefined),
     today,
     meal,
     blocked: state === "blocked",

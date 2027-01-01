@@ -11,7 +11,7 @@ export interface SavingNow {
   /** The first day of each workout, null with none in sight. */
   firstOn?: (string | null)[];
   canUndo: boolean;
-  /** What was saved, for the AI, when the person could change it on the card first. */
+  /** What else the AI is told after a tap: what was saved, as the person changed it, or what undoing it put back. */
   told?: string;
 }
 
@@ -106,7 +106,8 @@ export const isPast = (state: SavingNow["state"]) => state === "replaced" || sta
 
 /** What the AI is told about a tap it can't see. For one that's past, Gym Bro's own words say all that's known. */
 export function tapNote(words: SavingWords, tapped: Doing, { state, says, told }: SavingNow): string {
-  const came = state === "draft" ? [words.told.not] : state === "saved" ? [words.told.saved, ...(told ? [told] : []), ...says] : says;
+  const also = told ? [told] : [];
+  const came = state === "draft" ? [words.told.not, ...also] : state === "saved" ? [words.told.saved, ...also, ...says] : says;
   return [`The person tapped ${tapped === "save" ? words.save : "Undo"} on the card.`, ...came].join(" ");
 }
 

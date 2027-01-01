@@ -186,5 +186,6 @@ describe("where a meal stands", () => {
     const logged = answer({ state: "logged", says: "In your log. Undo takes it out again." }, { foods: [{ ...EGGS, amount: 3 }, { ...SOUP, leftOut: true }] });
     expect(tapNote(MEAL, "save", mealNow(logged))).toBe("The person tapped Log on the card. The meal is logged. In it: Eggs 3 piece. Left out: Tomato soup. In your log. Undo takes it out again.");
     expect(tapNote(MEAL, "undo", mealNow(answer()))).toBe("The person tapped Undo on the card. The meal isn't logged.");
+    expect(tapNote(MEAL, "undo", mealNow(answer({}, { takesThePlace: true })))).toBe("The person tapped Undo on the card. The meal isn't logged. What they logged before it is back in the log.");
   });
 });
