@@ -432,11 +432,11 @@ public sealed class GrowthRulesTests
     /// muscle the plan had none for, and taking it back gives the plan back.
     /// </summary>
     [Theory]
-    [InlineData("muscle", 1)]
-    [InlineData("strength", -1)]
-    public void A_set_more_or_less_brings_nothing_in_and_can_be_taken_back(string goal, int change)
+    [InlineData("muscle", 30, 1)]
+    [InlineData("strength", 45, -1)]
+    public void A_set_more_or_less_brings_nothing_in_and_can_be_taken_back(string goal, int minutes, int change)
     {
-        var answers = Answers(["group:legs"], [0, 3], 45, goal: goal);
+        var answers = Answers(["group:legs"], [0, 3], minutes, goal: goal);
         var plan = PlanGenerator.Generate(answers, Library);
         Assert.NotEmpty(Growth.Unmet(plan, answers.Priorities, Library));
         foreach (var (workout, item) in plan.SelectMany(each => each.Exercises.Where(item => !item.Added).Select(item => (each, item))))
