@@ -590,11 +590,52 @@ public static class LiftTryEndpoints
             : null;
 
     /// <summary>The plan's open answers, the first one first.</summary>
-    internal static async Task<IReadOnlyList<LiftTry>> RunningAsync(AppDbContext db, TrainingPlan plan, CancellationToken cancellationToken) =>
-        await db.LiftTries
+    internal static async Task<IReadOnlyList<LiftTry>> RunningAsync(AppDbContext db, TrainingPlan plan, CancellationToken cancellationToken)
+    {
+        var rows = await db.LiftTries
             .Where(row => row.UserId == plan.UserId && row.PlanId == plan.Id && row.State == TryStates.Open)
             .OrderBy(row => row.CreatedAt)
             .ToListAsync(cancellationToken);
+        // One may have gone back without being saved yet: several that are over go back together.
+        return [.. rows.Where(row => row.State == TryStates.Open)];
+    }
+
+    /// <summary>
+    /// The plan's workouts with an answer's change taken out or put in by <paramref name="change"/>, which gets the other
+    /// open tries' changes. The plan has its tries in the order they were made, so a later one that swaps in the same
+    /// workout comes out first and goes in again after (<see cref="LiftTries.SwapTogether"/>). Saved by the caller.
+    /// </summary>
+    private static async Task<(IReadOnlyList<PlanWorkout> Workouts, TryChanges Changes)> InOrderAsync(
+        AppDbContext db,
+        TrainingPlan plan,
+        LiftTry row,
+        TryChanges changes,
+        Func<IReadOnlyList<PlanWorkout>, IReadOnlyList<TryChange>, PlanAnswers, (IReadOnlyList<PlanWorkout> Workouts, TryChanges Changes)> change,
+        CancellationToken cancellationToken)
+    {
+        var others = (await RunningAsync(db, plan, cancellationToken)).Where(other => other.Id != row.Id).Select(other => (Row: other, Changes: TryChanges.Parse(other.Changes))).ToList();
+        var later = others.Where(other => other.Row.CreatedAt > row.CreatedAt && LiftTries.SwapTogether(changes, other.Changes)).ToList();
+        IReadOnlyList<TryChange> staying = [.. others.Except(later).SelectMany(other => other.Changes.Workouts)];
+        var (answers, done) = (PlanRules.AnswersOf(plan), changes);
+        var (workouts, running) = LiftTries.WithoutTries(
+            PlanWorkouts.Parse(plan.Workouts),
+            [.. later.Select(other => other.Changes)],
+            answers,
+            answers,
+            ExerciseCatalog.Current,
+            from =>
+            {
+                (from, done) = change(from, staying, answers);
+                return from;
+            },
+            staying);
+        foreach (var (other, now) in later.Zip(running))
+        {
+            other.Row.Changes = now.Serialize();
+        }
+
+        return (workouts, done);
+    }
 
     /// <summary>An answer's change taken out of its plan: what was undone, or null when its lighter week has begun.</summary>
     private static async Task<TryChanges?> TakeOutAsync(AppDbContext db, TrainingPlan plan, LiftTry row, DateTimeOffset now, CancellationToken cancellationToken)
@@ -616,7 +657,8 @@ public static class LiftTryEndpoints
             return changes;
         }
 
-        var (workouts, taken) = LiftTries.TakeOut(PlanWorkouts.Parse(plan.Workouts), changes, PlanRules.AnswersOf(plan), ExerciseCatalog.Current);
+        var (workouts, taken) = await InOrderAsync(
+            db, plan, row, changes, (from, _, answers) => LiftTries.TakeOut(from, changes, answers, ExerciseCatalog.Current), cancellationToken);
         if (taken.Workouts.Count > 0)
         {
             plan.Workouts = PlanWorkouts.Serialize(workouts);
@@ -644,13 +686,13 @@ public static class LiftTryEndpoints
             return;
         }
 
-        var workouts = PlanWorkouts.Parse(plan.Workouts);
-        var others = (await RunningAsync(db, plan, cancellationToken)).Where(other => other.Id != row.Id).SelectMany(other => TryChanges.Parse(other.Changes).Workouts);
-        var (next, again) = LiftTries.PutIn(workouts, changes, others, PlanRules.AnswersOf(plan), ExerciseCatalog.Current);
-        if (!ReferenceEquals(workouts, next))
+        var (workouts, again) = await InOrderAsync(
+            db, plan, row, changes, (from, others, answers) => LiftTries.PutIn(from, changes, others, answers, ExerciseCatalog.Current), cancellationToken);
+        // The same ones back when nothing went in.
+        if (!ReferenceEquals(changes, again))
         {
             row.Changes = again.Serialize();
-            plan.Workouts = PlanWorkouts.Serialize(next);
+            plan.Workouts = PlanWorkouts.Serialize(workouts);
             plan.UpdatedAt = now;
         }
     }

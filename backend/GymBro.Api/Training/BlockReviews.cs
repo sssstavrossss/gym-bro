@@ -656,7 +656,8 @@ public static class BlockReviews
         var library = ExerciseCatalog.Current;
         var tries = await LiftTryEndpoints.RunningAsync(db, plan, cancellationToken);
         var held = Held(tries, plan, workouts, today);
-        var offer = Offer(workouts, BeforeSwaps(workouts, answered, answers, held), block, answered, answers, held);
+        var before = BeforeSwaps(workouts, answered, answers, held);
+        var offer = Offer(workouts, before, block, answered, answers, held);
         var picked = new List<SwapItem>();
         foreach (var pick in picks ?? [])
         {
@@ -673,11 +674,17 @@ public static class BlockReviews
 
         IReadOnlyList<PlanWorkout> Answered(IReadOnlyList<PlanWorkout> from)
         {
-            var before = BeforeSwaps(from, answered, answers, held);
-            return picked.Count > 0 ? AccessorySwaps.Apply(before, picked, answers, library, answered ? AccessorySwaps.Made(workouts) : null) : before;
+            var without = answered ? AccessorySwaps.Revert(from, answers, library, held) : from;
+            return picked.Count > 0 ? AccessorySwaps.Apply(without, picked, answers, library, answered ? AccessorySwaps.Made(workouts) : null) : without;
         }
 
-        var (result, running) = LiftTries.WithoutTries(workouts, [.. tries.Select(row => TryChanges.Parse(row.Changes))], answers, answers, library, Answered);
+        var (result, running) = LiftTries.WithoutTries(
+            answered ? workouts : before,
+            [.. tries.Select(row => TryChanges.Parse(row.Changes)).Select(changes => answered ? changes : changes.Settled())],
+            answers,
+            answers,
+            library,
+            Answered);
         foreach (var (row, changes) in tries.Zip(running))
         {
             row.Changes = changes.Serialize();
