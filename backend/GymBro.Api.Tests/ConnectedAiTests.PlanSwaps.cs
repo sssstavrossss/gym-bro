@@ -548,7 +548,7 @@ public sealed partial class ConnectedAiTests
         using var person = await SignIn("ai-to-change");
         await MakePlan(person);
         await using var ai = await Drafting(person);
-        const string MadeAgain = "Other days or another time make the workouts again.";
+        const string MadeAgain = "Other days or another time make the workouts again, and the plan goes on in the week it's in.";
         Assert.EndsWith(MadeAgain, await ToChange(ai));
 
         await Text(ai, "save_swap", await Change(ai, ("Barbell Squat", "leg press", "Lower A")));
@@ -593,38 +593,53 @@ public sealed partial class ConnectedAiTests
         Assert.DoesNotContain(never, how);
     }
 
-    /// <summary>Other days may give a plan other workouts, and then it starts again. get_plan says which, and the app does it.</summary>
+    /// <summary>Other days may give a plan more workouts or fewer, and it goes on with the rest. get_plan says which, and the app does it.</summary>
     [Theory]
-    [InlineData("hyrox", null, 3, 4, 2, "With 2 days or fewer a week")]
-    [InlineData("hyrox", null, 2, 1, 3, "With 3 days or more a week")]
-    [InlineData("muscle", "push_pull_legs", 3, 5, 6, "With 6 days or more a week")]
-    [InlineData("muscle", "push_pull_legs", 6, 7, 5, "With 5 days or fewer a week")]
-    [InlineData("muscle", "full_body", 3, 7, null, null)]
-    [InlineData("muscle", "upper_lower", 4, 2, null, null)]
-    [InlineData("muscle", "ppl_upper_lower", 5, 3, null, null)]
-    public async Task A_plan_says_with_which_days_it_starts_again(string goal, string? split, int days, int keeps, int? anew, string? says)
+    [InlineData("hyrox", null, 3, 4, 2, "With 2 days or fewer a week it loses", "Runs A, Runs B")]
+    [InlineData("hyrox", null, 2, 1, 3, "With 3 days or more a week it also gets", "Runs A, Runs B")]
+    [InlineData("muscle", "push_pull_legs", 3, 5, 6, "With 6 days or more a week it also gets", "Push B, Pull B, Legs B")]
+    [InlineData("muscle", "push_pull_legs", 6, 7, 5, "With 5 days or fewer a week it loses", "Push B, Pull B, Legs B")]
+    [InlineData("muscle", "full_body", 3, 7, 1, null, null)]
+    [InlineData("muscle", "upper_lower", 4, 2, 7, null, null)]
+    [InlineData("muscle", "ppl_upper_lower", 5, 3, 7, null, null)]
+    public async Task A_plan_says_which_workouts_go_or_come_with_other_days(string goal, string? split, int days, int same, int other, string? says, string? which)
     {
         using var person = await SignIn("ai-to-change-days");
         var had = await Save(days);
         await using var ai = await Open((await Connect(person)).Key);
         var how = await ToChange(ai);
+        Assert.Contains("the plan goes on in the week it's in.", how);
         if (says is null)
         {
-            Assert.DoesNotContain("starts again", how);
+            Assert.DoesNotContain(" a week it ", how);
         }
         else
         {
-            Assert.Contains($"{says} they're other workouts, and the plan starts again from its first week.", how);
+            Assert.EndsWith($"{says} {which}.", how);
         }
 
-        Assert.Equal(had, await Save(keeps));
-        if (anew is { } other)
-        {
-            Assert.Empty(had.Intersect(await Save(other)));
-        }
+        Assert.Equal(had, await Save(same));
+        var then = await Save(other);
+        var changed = had.ExceptBy(then.Select(workout => workout.Id), workout => workout.Id).Concat(then.ExceptBy(had.Select(workout => workout.Id), workout => workout.Id));
+        Assert.Equal(which ?? "", string.Join(", ", changed.Select(workout => workout.Name)));
 
-        async Task<List<Guid>> Save(int count) =>
-            [.. (await MakePlan(person, goal, days: [.. Enumerable.Range(0, count)], split: split)).GetProperty("workouts").EnumerateArray().Select(workout => workout.GetProperty("id").GetGuid())];
+        async Task<List<(Guid Id, string Name)>> Save(int count) =>
+        [
+            .. (await MakePlan(person, goal, days: [.. Enumerable.Range(0, count)], split: split)).GetProperty("workouts").EnumerateArray()
+                .Select(workout => (workout.GetProperty("id").GetGuid(), workout.GetProperty("name").GetString()!)),
+        ];
+    }
+
+    [Fact]
+    public async Task A_workout_that_goes_with_fewer_days_is_called_what_they_call_it()
+    {
+        using var person = await SignIn("ai-to-change-named");
+        var runs = (await MakePlan(person, "hyrox", days: [0, 2, 4], split: null)).GetProperty("workouts")[2];
+        var named = await person.PutAsJsonAsync($"/api/plan/workouts/{runs.GetProperty("id").GetGuid()}", new { name = "Intervals", exercises = runs.GetProperty("exercises") });
+        Assert.True(named.IsSuccessStatusCode, await named.Content.ReadAsStringAsync());
+        await using var ai = await Open((await Connect(person)).Key);
+
+        Assert.EndsWith("it loses Intervals, Runs B.", await ToChange(ai));
     }
 
     private static async Task<string> ToChange(McpClient ai) => Date(await PlanNow(ai), "toChangeIt")!;

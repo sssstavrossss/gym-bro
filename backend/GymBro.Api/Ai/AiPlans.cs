@@ -158,13 +158,21 @@ public static class AiPlans
 
         var changed = string.Join(", ", view.Workouts.Where(workout => workout.Edited).Select(workout => workout.Name));
         var grow = Growth.Applies(view.Split);
-        // Another number of workouts gives all of them new ids, so the sequence starts again (PlanRecord.CarryOnAsync).
-        var anew = Enumerable.Range(1, DayNames.Length).Where(days => PlanGenerator.Sequence(view.Split, days).Count != view.Workouts.Count).ToList();
+        // The days give some splits more workouts or fewer. The ones both have stay (PlanGenerator.Generate).
+        var now = PlanGenerator.Sequence(view.Split, view.Weekdays.Count).Zip(view.Workouts, (item, workout) => item with { Name = workout.Name }).ToList();
+        var others = Enumerable.Range(1, DayNames.Length).Where(days => PlanGenerator.Sequence(view.Split, days).Count != now.Count).ToList();
         return $"{There} It has the days. The time{(grow ? " and Priorities, for more of a muscle, are" : " is")} in Your training, which opens from it. "
             + (grow ? null : "There's no setting for more of one muscle in this plan. ")
-            + "Other days or another time make the workouts again."
+            + "Other days or another time make the workouts again, and the plan goes on in the week it's in."
             + (changed.Length == 0 ? null : $" Swaps and other changes they made to {changed} are lost then{(grow ? ", but not when only Priorities change" : null)}.")
-            + (anew.Count == 0 ? null : $" With {(anew[^1] < view.Weekdays.Count ? $"{anew[^1]} days or fewer" : $"{anew[0]} days or more")} a week they're other workouts, and the plan starts again from its first week.");
+            + (others.Count == 0 ? null
+                : others[^1] < view.Weekdays.Count ? $" With {others[^1]} days or fewer a week it loses {Only(now, others[^1])}."
+                : $" With {others[0]} days or more a week it also gets {Only(PlanGenerator.Sequence(view.Split, others[0]), view.Weekdays.Count)}.");
+
+        string Only(IReadOnlyList<(string Name, string Template, int Variant)> workouts, int notWith) =>
+            string.Join(", ", workouts.ExceptBy(PlanGenerator.Sequence(view.Split, notWith).Select(Trains), Trains).Select(workout => workout.Name));
+
+        static (string Template, int Variant) Trains((string Name, string Template, int Variant) workout) => (workout.Template, workout.Variant);
     }
 
     /// <summary>A workout's exercises with their sets in a week of the block.</summary>

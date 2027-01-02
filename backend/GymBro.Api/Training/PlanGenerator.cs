@@ -124,7 +124,7 @@ public static class PlanGenerator
     /// <summary>The split's workouts in sequence order: a name, a template and which variant of each movement.</summary>
     public static IReadOnlyList<(string Name, string Template, int Variant)> Sequence(string split, int days) => split switch
     {
-        Splits.Custom => [.. Enumerable.Range(0, days).Select(index => (CustomName(index), "", 0))],
+        Splits.Custom => [.. Enumerable.Range(0, days).Select(index => (CustomName(index), "", index))],
         // Hyrox: strength days between circuits of the race's stations, and run intervals from three days a week.
         Splits.Hyrox when days >= 3 =>
             [("Strength A", "full-a", 0), ("Stations A", HyroxPlan.StationsA, 0), ("Runs A", HyroxPlan.RunsA, 0),
@@ -139,19 +139,48 @@ public static class PlanGenerator
     };
 
     /// <summary>
-    /// The plan's workouts. <paramref name="keepIds"/> are the current plan's workout ids: a new plan with the same
-    /// split keeps them, so the sequence carries on where it was instead of starting again at A.
+    /// What each workout of a plan of this split trains, by the plan's workout <paramref name="ids"/>. The days a week
+    /// give some splits another number of workouts, so the number of ids says which sequence they're from.
+    /// </summary>
+    private static IReadOnlyList<(Guid Id, string Template, int Variant)> Trains(string split, IReadOnlyList<Guid> ids)
+    {
+        var sequence = Enumerable.Range(1, 7).Select(days => Sequence(split, days)).FirstOrDefault(item => item.Count == ids.Count) ?? [];
+        return [.. sequence.Zip(ids, (item, id) => (id, item.Template, item.Variant))];
+    }
+
+    /// <summary>
+    /// A plan of this split's workouts after a change of its days, with each one that went after the one left that trains
+    /// the same: Push B's turn was a Push. It's what <see cref="PlanTurns.Kept"/> lists. One with nothing like it left,
+    /// such as Hyrox's Runs, isn't in it and keeps the turn it had. Null for your own, whose workouts train what you gave them.
+    /// </summary>
+    public static IReadOnlyList<Guid>? Listed(string split, IReadOnlyList<PlanWorkout> had, IReadOnlyList<PlanWorkout> has)
+    {
+        if (split == Splits.Custom)
+        {
+            return null;
+        }
+
+        var left = has.Select(item => item.Id).ToHashSet();
+        var was = Trains(split, [.. had.Select(item => item.Id)]);
+        return [.. was.Where(item => left.Contains(item.Id)).SelectMany(item =>
+            was.Where(gone => !left.Contains(gone.Id) && gone.Template == item.Template).Select(gone => gone.Id).Prepend(item.Id))];
+    }
+
+    /// <summary>
+    /// The plan's workouts. <paramref name="keepIds"/> are the ids of the workouts a plan of the same split has now: the
+    /// ones it still has keep them, so the sequence carries on where it was instead of starting again at A.
     /// </summary>
     public static IReadOnlyList<PlanWorkout> Generate(PlanAnswers answers, ExerciseLibrary library, IReadOnlyList<Guid>? keepIds = null, Func<Guid>? newId = null)
     {
         newId ??= Guid.NewGuid;
         var kit = EquipmentPresets.KitOf(answers.Equipment);
         var sequence = Sequence(answers.Split, answers.Weekdays.Count);
+        var ids = Trains(answers.Split, keepIds ?? []).ToDictionary(item => (item.Template, item.Variant), item => item.Id);
         var workouts = new List<PlanWorkout>(sequence.Count);
         for (var index = 0; index < sequence.Count; index++)
         {
             var (name, template, variant) = sequence[index];
-            var id = keepIds is not null && keepIds.Count == sequence.Count ? keepIds[index] : newId();
+            var id = ids.TryGetValue((template, variant), out var kept) ? kept : newId();
             if (answers.Split == Splits.Custom)
             {
                 workouts.Add(new PlanWorkout(id, name, 0, []));
