@@ -726,7 +726,7 @@ public static class PlanEndpoints
             var workouts = PlanWorkouts.Parse(plan.Workouts);
             var renewed = PlanReturns.Renewed(workouts);
             await LiftTryEndpoints.FollowAsync(db, plan, workouts, renewed, startsAgain: true, cancellationToken);
-            plan.ReturnUndo = PlanReturns.Undo.Of(plan, workouts).Serialize();
+            plan.ReturnUndo = PlanReturns.Undo.Of(plan, workouts, renewed).Serialize();
             plan.Workouts = PlanWorkouts.Serialize(renewed);
             plan.EaseIn = true;
             await PlanRecord.RestartAsync(db, plan, cancellationToken);
@@ -781,7 +781,7 @@ public static class PlanEndpoints
         {
             plan.EaseIn = undo.EaseIn;
             var workouts = PlanWorkouts.Parse(plan.Workouts);
-            if (PlanReturns.Restored(workouts, undo) is { } restored)
+            if (PlanReturns.Restored(workouts, PlanTurns.OrderOf(plan), undo) is { } restored)
             {
                 // Every lighter week asked for since belongs to the sequence that goes.
                 while (plan.LastLighter is not null)
@@ -794,11 +794,11 @@ public static class PlanEndpoints
                 await db.WorkoutSessions
                     .Where(row => row.UserId == plan.UserId && row.PlanId == plan.Id && going.Contains(row.PlanWorkoutId))
                     .ExecuteUpdateAsync(set => set.SetProperty(row => row.PlanBlock, (int?)null).SetProperty(row => row.PlanWeek, (int?)null), cancellationToken);
-                await LiftTryEndpoints.FollowAsync(db, plan, workouts, restored, startsAgain: false, cancellationToken);
-                plan.Workouts = PlanWorkouts.Serialize(restored);
+                await LiftTryEndpoints.FollowAsync(db, plan, workouts, restored.Workouts, startsAgain: false, cancellationToken);
+                plan.Workouts = PlanWorkouts.Serialize(restored.Workouts);
                 plan.LighterPlaces = undo.LighterPlaces ?? [];
                 plan.BlocksBefore = undo.BlocksBefore;
-                plan.TurnOrder = [.. undo.TurnOrder ?? []];
+                plan.TurnOrder = restored.TurnOrder;
                 plan.PastDays = PlanRecord.Changed(
                     undo.PastDays ?? [], await NextPositionAsync(db, plan, cancellationToken), undo.Days ?? plan.Weekdays.Length, plan.Weekdays.Length);
                 await PlanRecord.StampAgainAsync(db, plan, cancellationToken);

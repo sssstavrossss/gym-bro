@@ -301,7 +301,7 @@ public static class PeriodReview
             .Select(row => row.Turn!.WorkoutId)
             .Take(facts.Planned)
             .ToList();
-        var coming = PlanTurns.Of(PlanTurns.OrderOf(facts.Plan), until.Select(row => row.Turn!)).Coming([.. facts.Plan.Workouts.Select(workout => workout.Id)]);
+        var coming = PlanTurns.Of(PlanOrder.Of(facts.Plan), until.Select(row => row.Turn!)).Coming([.. facts.Plan.Workouts.Select(workout => workout.Id)]);
         return [.. taken, .. coming.Take(facts.Planned - taken.Count)];
     }
 

@@ -47,14 +47,16 @@ public static class PlanReturns
 
     /// <summary>
     /// What Start the block again replaced: the workouts' ids in order, Ease in, what its blocks were counted from
-    /// (<see cref="BlockCount"/>) and its <see cref="TrainingPlan.TurnOrder"/>. <paramref name="Days"/> is null in one saved before the days were kept.
+    /// (<see cref="BlockCount"/>) and its <see cref="TrainingPlan.TurnOrder"/>. <paramref name="Renewed"/> are the ids it
+    /// gave them, in the same order. <paramref name="Days"/> and <paramref name="Renewed"/> are null in one saved before they were kept.
     /// </summary>
     public sealed record Undo(
         IReadOnlyList<Guid> Ids, bool EaseIn, int[]? LighterPlaces = null, int BlocksBefore = 0, IReadOnlyList<PastDays>? PastDays = null, int? Days = null,
-        IReadOnlyList<Guid>? TurnOrder = null)
+        IReadOnlyList<Guid>? TurnOrder = null, IReadOnlyList<Guid>? Renewed = null)
     {
-        public static Undo Of(TrainingPlan plan, IReadOnlyList<PlanWorkout> workouts) =>
-            new([.. workouts.Select(item => item.Id)], plan.EaseIn, plan.LighterPlaces, plan.BlocksBefore, plan.PastDays, plan.Weekdays.Length, plan.TurnOrder);
+        public static Undo Of(TrainingPlan plan, IReadOnlyList<PlanWorkout> workouts, IReadOnlyList<PlanWorkout> renewed) => new(
+            [.. workouts.Select(item => item.Id)], plan.EaseIn, plan.LighterPlaces, plan.BlocksBefore, plan.PastDays, plan.Weekdays.Length, plan.TurnOrder,
+            [.. renewed.Select(item => item.Id)]);
 
         public string Serialize() => JsonSerializer.Serialize(this);
 
@@ -66,9 +68,21 @@ public static class PlanReturns
         [.. workouts.Select(item => item with { Id = Guid.NewGuid() })];
 
     /// <summary>
-    /// The workouts with the ids they had before, so the sequence goes on from where it was. Null when there aren't as
-    /// many (the days changed since): the new sequence stays.
+    /// The workouts with the ids they had before, so the sequence goes on from where it was, and the plan's
+    /// <see cref="TrainingPlan.TurnOrder"/> with them. One a change of days brought since is new to that sequence, and one it
+    /// dropped since keeps its turn, from the <paramref name="order"/> now. Null when the undo doesn't say which ids it gave
+    /// and there aren't as many workouts: the new sequence stays.
     /// </summary>
-    public static IReadOnlyList<PlanWorkout>? Restored(IReadOnlyList<PlanWorkout> workouts, Undo undo) =>
-        undo.Ids.Count == workouts.Count ? [.. workouts.Select((item, at) => item with { Id = undo.Ids[at] })] : null;
+    public static (IReadOnlyList<PlanWorkout> Workouts, Guid[] TurnOrder)? Restored(IReadOnlyList<PlanWorkout> workouts, IReadOnlyList<Guid> order, Undo undo)
+    {
+        if ((undo.Renewed ?? (undo.Ids.Count == workouts.Count ? [.. workouts.Select(item => item.Id)] : null)) is not { } renewed)
+        {
+            return null;
+        }
+
+        var was = renewed.Zip(undo.Ids).ToDictionary(pair => pair.First, pair => pair.Second);
+        List<PlanWorkout> restored = [.. workouts.Select(item => item with { Id = was.TryGetValue(item.Id, out var id) ? id : Guid.NewGuid() })];
+        var before = undo.TurnOrder is { Count: > 0 } dropped ? dropped : undo.Ids;
+        return (restored, PlanTurns.Kept([.. restored.Select(item => item.Id)], before, [.. order.Where(was.ContainsKey).Select(id => was[id])]));
+    }
 }

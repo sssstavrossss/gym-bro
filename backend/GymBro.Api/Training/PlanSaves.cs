@@ -82,7 +82,7 @@ public static class PlanSaves
         plan.LighterWeek = lighterWeek ?? plan.LighterWeek;
         plan.Workouts = PlanWorkouts.Serialize(startOver ? PlanReturns.Renewed(workouts) : workouts);
         plan.UpdatedAt = now;
-        var next = await PlanRecord.CarryOnAsync(db, plan, had, daysWere, cancellationToken, PlanGenerator.Listed(answers.Split, had, workouts));
+        var next = await PlanRecord.CarryOnAsync(db, plan, had, daysWere, cancellationToken);
         await PlanRecord.SnapshotAsync(db, plan, PlanVersionReasons.Answers, today, next, now, cancellationToken);
         // The next plan starts from these answers (Your training).
         if (await db.Profiles.FirstOrDefaultAsync(row => row.UserId == userId, cancellationToken) is { } profile)

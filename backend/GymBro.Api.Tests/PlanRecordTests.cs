@@ -63,9 +63,10 @@ public sealed class PlanRecordRulesTests
             orders.Add(kept.Length > 0 ? kept : has);
         }
 
-        var turns = PlanTurns.Of(orders[^1], row.Done.Select((item, place) =>
+        PlanOrder Order(IReadOnlyList<Guid> turns) => new(turns, new Dictionary<Guid, string>());
+        var turns = PlanTurns.Of(Order(orders[^1]), row.Done.Select((item, place) =>
         {
-            var order = row.Edits is { } edits ? orders[edits.Count(done => done <= place)] : null;
+            var order = row.Edits is { } edits ? Order(orders[edits.Count(done => done <= place)]) : null;
             return item.Split(" for ") is [var workout, var turn] ? new TurnTaken(place, ids[workout], ids[turn], order) : new TurnTaken(place, ids[item], Order: order);
         }));
 
@@ -142,9 +143,9 @@ public sealed class PlanRecordEndpointTests(ApiFactory factory)
 
     private static async Task<JsonElement> History(HttpClient client, Guid id) => await client.GetFromJsonAsync<JsonElement>($"/api/plans/{id}/history");
 
-    private static async Task<JsonElement> Done(HttpClient client, DateOnly day, Guid workoutId, int position, Guid? id = null)
+    private static async Task<JsonElement> Done(HttpClient client, DateOnly day, Guid workoutId, int position, Guid? id = null, Guid? turnId = null)
     {
-        var response = await client.PutAsJsonAsync($"/api/workouts/{id ?? Guid.NewGuid()}", new { date = day, timeZone = "UTC", status = "done", planWorkoutId = workoutId, sequencePosition = position });
+        var response = await client.PutAsJsonAsync($"/api/workouts/{id ?? Guid.NewGuid()}", new { date = day, timeZone = "UTC", status = "done", planWorkoutId = workoutId, sequencePosition = position, planTurnId = turnId });
         Assert.True(response.IsSuccessStatusCode);
         return await response.Content.ReadFromJsonAsync<JsonElement>();
     }
@@ -554,6 +555,25 @@ public sealed class PlanRecordEndpointTests(ApiFactory factory)
 
     private static string[] Names(JsonElement plan) => [.. plan.GetProperty("workouts").EnumerateArray().Select(item => item.GetProperty("name").GetString()!)];
 
+    /// <summary>
+    /// The names of the next <paramref name="count"/> workouts from <paramref name="place"/>, each done in its turn when
+    /// it's up next. Their stamps go in <paramref name="stamps"/>.
+    /// </summary>
+    private static async Task<List<string>> Went(HttpClient client, JsonElement plan, int place, int count, List<(int, int)>? stamps = null)
+    {
+        var went = new List<string>();
+        for (var end = place + count; place < end; place++)
+        {
+            went.Add(Names(plan)[UpNext(plan)]);
+            var (workout, turn) = TestData.UpNext(plan);
+            var stamp = Stamp(await Done(client, Today.AddDays(place), workout, place, turnId: turn));
+            stamps?.Add(stamp);
+            plan = (await client.GetFromJsonAsync<JsonElement>("/api/plan")).GetProperty("plan");
+        }
+
+        return went;
+    }
+
     [Theory]
     // Push A was the last one done, then Push B: Pull, not Push again.
     [InlineData("push_pull_legs", 6, 5, 1, new[] { "Pull", "Legs", "Push", "Pull" })]
@@ -578,15 +598,7 @@ public sealed class PlanRecordEndpointTests(ApiFactory factory)
 
         var plan = await Saved(client, DaysAWeek(changed, goal, split));
 
-        var went = new List<string>();
-        for (var place = done; place < done + turn.Length; place++)
-        {
-            went.Add(Names(plan)[UpNext(plan)]);
-            await Done(client, Today.AddDays(place), Ids(plan)[UpNext(plan)], place);
-            plan = (await client.GetFromJsonAsync<JsonElement>("/api/plan")).GetProperty("plan");
-        }
-
-        Assert.Equal(turn, went);
+        Assert.Equal(turn, await Went(client, plan, done, turn.Length));
     }
 
     [Theory]
@@ -608,6 +620,79 @@ public sealed class PlanRecordEndpointTests(ApiFactory factory)
         Assert.Equal(Names(fewer)[UpNext(fewer)][..4], Names(back)[UpNext(back)][..4]);
         Assert.Equal(done - 1, LastPosition(back));
         Assert.Equal((1, (done / days) + 1), Stamp(await Done(client, Today.AddDays(done), TestData.UpNext(back).Workout, done)));
+    }
+
+    [Theory]
+    // Push B came in Push A's turn, or Push A in Push B's: with one Push left, that was it.
+    [InlineData(6, 5, new[] { "Push B for Push A" }, new[] { "Pull", "Legs", "Push", "Pull" })]
+    [InlineData(6, 5, new[] { "Push A", "Pull A", "Legs A", "Push A for Push B" }, new[] { "Pull", "Legs", "Push", "Pull" })]
+    // Push B still comes in Pull A's turn: as the Push that's left.
+    [InlineData(6, 5, new[] { "Push A", "Pull A", "Legs A", "Pull A for Push B" }, new[] { "Push", "Legs", "Push", "Pull" })]
+    // Legs and Push came in the turns of Push and Pull: with one of each left, Pull is the one that didn't.
+    [InlineData(6, 5, new[] { "Legs B for Push A", "Push B for Pull A" }, new[] { "Pull", "Push", "Pull", "Legs" })]
+    // Pull still comes in the next Push's turn, which is the new one's.
+    [InlineData(4, 6, new[] { "Push", "Push for Pull", "Legs" }, new[] { "Pull A", "Pull B", "Legs B", "Push A" })]
+    public async Task Days_that_give_another_number_of_workouts_leave_what_a_swap_still_owes(int days, int changed, string[] done, string[] turn)
+    {
+        factory.Clock.UtcNow = Start;
+        var client = factory.AsUser(TestData.NewUser($"plan-owed-{days}-{done.Length}-{done[^1][..4]}"));
+        var made = await Saved(client, DaysAWeek(days, split: "push_pull_legs"));
+        var ids = Names(made).Zip(Ids(made)).ToDictionary(pair => pair.First, pair => pair.Second);
+        factory.Clock.UtcNow = Start.AddDays(60);
+        for (var place = 0; place < done.Length; place++)
+        {
+            var item = done[place].Split(" for ");
+            await Done(client, Today.AddDays(place), ids[item[0]], place, turnId: ids[item[^1]]);
+        }
+
+        var plan = await Saved(client, DaysAWeek(changed, split: "push_pull_legs"));
+        Assert.Equal(turn, await Went(client, plan, done.Length, turn.Length));
+    }
+
+    [Theory]
+    [InlineData("hyrox", 3, 2, 7, "Stations A")]
+    [InlineData("hyrox", 3, 2, 3, "Strength B")]
+    [InlineData("hyrox", 2, 3, 2, "Runs A")]
+    [InlineData("push_pull_legs", 6, 5, 4, "Pull")]
+    [InlineData("push_pull_legs", 5, 6, 3, "Push B")]
+    [InlineData("custom", 4, 3, 7, "Workout A")]
+    public async Task Days_changed_after_Start_the_block_again_are_as_changed_without_it_once_thats_undone(string split, int days, int changed, int done, string next)
+    {
+        async Task<(string Went, string Stamps)> Change(bool again)
+        {
+            factory.Clock.UtcNow = Start;
+            var client = factory.AsUser(TestData.NewUser($"plan-undo-{split[..4]}-{days}-{done}-{(again ? 1 : 0)}"));
+            var goal = split == "hyrox" ? split : "muscle";
+            var ids = Ids(await Saved(client, DaysAWeek(days, goal, split)));
+            factory.Clock.UtcNow = Start.AddDays(60);
+            await Places(client, ids, 0, done);
+            if (again)
+            {
+                Assert.True((await client.PutAsJsonAsync("/api/plan/return", new { choice = "again" })).IsSuccessStatusCode);
+            }
+
+            var plan = await Saved(client, DaysAWeek(changed, goal, split));
+            if (again)
+            {
+                // Skipped since, up to one the change brought: they go with the block started again.
+                for (var place = 0; place < 3; place++)
+                {
+                    var skipped = new { date = Today.AddDays(60), timeZone = "UTC", status = "skipped", planWorkoutId = Ids(plan)[place], sequencePosition = place };
+                    Assert.True((await client.PutAsJsonAsync($"/api/workouts/{Guid.NewGuid()}", skipped)).IsSuccessStatusCode);
+                }
+
+                plan = await (await client.DeleteAsync("/api/plan/return")).Content.ReadFromJsonAsync<JsonElement>();
+            }
+
+            Assert.Equal(done - 1, LastPosition(plan));
+            var stamps = new List<(int, int)>();
+            var went = await Went(client, plan, done, 2 * ids.Length, stamps);
+            return (string.Join(", ", went), string.Join(", ", stamps));
+        }
+
+        var changedOnly = await Change(again: false);
+        Assert.StartsWith(next, changedOnly.Went);
+        Assert.Equal(changedOnly, await Change(again: true));
     }
 
     [Fact]
