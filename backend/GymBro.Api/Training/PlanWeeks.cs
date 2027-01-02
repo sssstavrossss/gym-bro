@@ -200,11 +200,11 @@ public static class PlanWeeks
             return PlannedAt(workout, row.Position!.Value, row.Block, row.Week, shape);
         });
         // Everything its sequence took by the week's end, the places of a workout dropped since too.
-        var turns = PlanTurns.Of(PlanTurns.OrderOf(content), mine
+        var turns = PlanTurns.Of(PlanOrder.Of(content), mine
             .Where(row => row.Date <= end && InSequence(row) && row.WorkoutId is not null)
             .OrderBy(row => row.Date)
             .Select(row => new TurnTaken(
-                row.Position!.Value, row.WorkoutId!.Value, row.TurnId, VersionContent(plan, row.Version) is { } then ? PlanTurns.OrderOf(then) : null)));
+                row.Position!.Value, row.WorkoutId!.Value, row.TurnId, VersionContent(plan, row.Version) is { } then ? PlanOrder.Of(then) : null)));
         var workouts = content.Workouts.ToDictionary(item => item.Id);
         var position = turns.LastPosition ?? -1;
         foreach (var id in turns.Coming(workouts.Keys).Take(Math.Max(0, days.Count - taken.Count)))
