@@ -147,7 +147,7 @@ public sealed record LighterRequest(int Position);
 /// <summary>
 /// What answers would make. <paramref name="Loads"/> is each workout next to other plans (heavy legs, a key run, easy
 /// or neither), in order, so Edit plan's day picker can say what new days would clash with. <paramref name="Turns"/> is
-/// whose turn it would be once the plan they're for is saved so, null for a new one.
+/// whose turn it would be once the plan they're for is saved so, null for a new one and for Cardio and Mobility.
 /// </summary>
 public sealed record PlanPreview(string Split, bool EaseIn, bool WarmUp, bool CoolDown, int BlockWeeks, IReadOnlyList<PlanWorkout> Workouts, IReadOnlyList<string>? Loads = null, PlanTurnsView? Turns = null);
 

@@ -669,6 +669,28 @@ public sealed class PlanRecordEndpointTests(ApiFactory factory)
     }
 
     [Theory]
+    // Six days for a while, and nothing sent from then but a Pull in the turn of Push B, which has gone since.
+    [InlineData(5, new[] { "Push", "Pull", "Legs" }, new[] { "Pull A for Push B" })]
+    [InlineData(6, new string[0], new[] { "Push A", "Pull A", "Legs A", "Pull A for Push B" })]
+    public async Task A_swap_sent_late_takes_its_turn_when_nothing_sent_before_is_from_the_days_that_had_it(int days, string[] done, string[] late)
+    {
+        factory.Clock.UtcNow = Start.AddDays(60);
+        var client = factory.AsUser(TestData.NewUser($"plan-late-{days}"));
+        await PushPullLegs(client, days, done);
+        var six = await Saved(client, DaysAWeek(6, split: "push_pull_legs"));
+        var ids = Names(six).Zip(Ids(six)).ToDictionary(pair => pair.First, pair => pair.Second);
+
+        await Saved(client, DaysAWeek(5, split: "push_pull_legs"));
+        for (var item = 0; item < late.Length; item++)
+        {
+            await InTurn(client, ids, late[item], done.Length + item);
+        }
+
+        var plan = (await client.GetFromJsonAsync<JsonElement>("/api/plan")).GetProperty("plan");
+        Assert.Equal(["Push", "Legs", "Push"], await Went(client, plan, 4, 3));
+    }
+
+    [Theory]
     [InlineData(3, "Push B", "Pull")]
     [InlineData(4, "Pull B", "Legs")]
     [InlineData(5, "Legs B", "Push")]
