@@ -290,6 +290,26 @@ public sealed partial class ConnectedAiTests(ApiFactory factory)
     }
 
     [Fact]
+    public async Task Today_has_its_target_before_anything_is_logged()
+    {
+        var user = TestData.NewUser("ai-food-today");
+        using var person = await SignInAs(user);
+        await Save([Target(user, 1), Food(user, 28, 1900)]);
+        await using var ai = await Open((await Connect(person)).Key);
+
+        var food = await Ask(ai, "get_food", ("withFoods", true));
+        Assert.Equal(["2026-12-28", "2026-12-29"], food.GetProperty("days").EnumerateArray().Select(day => Date(day, "date")));
+        var today = food.GetProperty("days")[1];
+        Assert.Equal(2000, today.GetProperty("target").GetProperty("kcal").GetInt32());
+        Assert.False(today.TryGetProperty("eaten", out _), "nothing logged is unknown, not 0");
+        Assert.False(today.TryGetProperty("foods", out _));
+        Assert.Equal((1, 1), (food.GetProperty("daysLogged").GetInt32(), food.GetProperty("averages").GetProperty("overDays").GetInt32()));
+
+        var before = await Ask(ai, "get_food", ("from", "2026-12-26"), ("to", "2026-12-28"));
+        Assert.Equal(["2026-12-28"], before.GetProperty("days").EnumerateArray().Select(day => Date(day, "date")));
+    }
+
+    [Fact]
     public async Task Fibre_counts_a_food_that_doesnt_say_as_0_once_another_says()
     {
         var user = TestData.NewUser("ai-fibre");
@@ -990,17 +1010,19 @@ public sealed partial class ConnectedAiTests(ApiFactory factory)
         Assert.Equal(leftOut, log.GetProperty("leftOut").EnumerateArray().Select(item => item.GetString()));
     }
 
+    /// <summary>Every text an AI gets has hints, never a formula: no number behind one, in words either.</summary>
+    internal const string NumberInWords = @"(?i)\b(two|three|four|five|six|seven|eight|nine|ten|twice|double|half|third|quarter|percent)\b|\b(the|a) (day|week|month) (before|after)\b";
+
     [Fact]
     public async Task How_it_works_gives_hints_and_never_a_number()
     {
-        const string inWords = @"(?i)\b(two|three|four|five|six|seven|eight|nine|ten|twice|double|half|third|quarter|percent)\b|\b(the|a) (day|week|month) (before|after)\b";
         using var person = await SignIn("ai-how");
         await using var ai = await Open((await Connect(person)).Key);
         var topics = (await Ask(ai, "how_it_works")).GetProperty("topics").EnumerateArray().Select(topic => topic.GetString()!).ToList();
         var offered = (await ai.ListToolsAsync()).Single(tool => tool.Name == "how_it_works").Description;
         Assert.EndsWith($"Topics: {string.Join(", ", topics)}.", offered);
-        Assert.DoesNotMatch(inWords, ai.ServerInstructions!);
-        Assert.All(await ai.ListToolsAsync(), tool => Assert.DoesNotMatch(inWords, tool.Description));
+        Assert.DoesNotMatch(NumberInWords, ai.ServerInstructions!);
+        Assert.All(await ai.ListToolsAsync(), tool => Assert.DoesNotMatch(NumberInWords, tool.Description));
 
         foreach (var topic in topics)
         {
@@ -1008,7 +1030,7 @@ public sealed partial class ConnectedAiTests(ApiFactory factory)
             Assert.Equal(topic, JsonDocument.Parse(text).RootElement.GetProperty("topic").GetString());
             // "Not 100%" is what the app calls a life event.
             Assert.DoesNotMatch("[0-9%]", text.Replace("ot 100%", ""));
-            Assert.DoesNotMatch(inWords, text);
+            Assert.DoesNotMatch(NumberInWords, text);
         }
 
         Assert.Equal("weight trend", (await Ask(ai, "how_it_works", ("topic", "Trend"))).GetProperty("topic").GetString());

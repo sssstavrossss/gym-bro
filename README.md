@@ -931,7 +931,7 @@ An AI the person already uses, Claude Code first, can read their Gym Bro through
 | --- | --- | --- |
 | `get_week` | food or training | One week in short: average food against the targets, the trend, workouts done against the plans, new bests. Up to 104 weeks back |
 | `show_week` | food or training | The same week as a card in the chat, day by day and next to the week before. See *Cards* |
-| `get_food` | food | Each logged day against that day's targets, and the averages. Up to 92 days, or 7 with every food listed |
+| `get_food` | food | Each logged day against that day's targets, and the averages. Today is there with its target before anything is logged. Up to 92 days, or 7 with every food listed |
 | `find_foods` | food, and prepare meals | Foods to log, up to 12 searches at once: their own foods and recipes, and the food tables, each with what it holds, the units it has here, and the person's usual helping |
 | `prepare_meal` | food, and prepare meals | A meal put together from what the person said, not logged yet: each food with its amount and calories, what it adds up to, and the day with it. A card in the chat. See *Cards* |
 | `log_meal`, `undo_meal`, `check_meal` | food, and prepare meals | Logs a meal from `prepare_meal`, takes it out of the log again, and says how it stands |
