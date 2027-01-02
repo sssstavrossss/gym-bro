@@ -523,17 +523,103 @@ public sealed class PlanRecordEndpointTests(ApiFactory factory)
         Assert.Equal([(1, 1), (1, 1), (1, 1), (1, 2)], await Places(client, ids, 0, 4));
     }
 
-    [Fact]
-    public async Task Days_that_give_every_workout_anew_start_a_block_of_its_own()
+    [Theory]
+    // Hyrox turns through six workouts from three days a week and four at two: Strength and Stations stay, Runs go and come.
+    [InlineData("hyrox", "hyrox", 3, 2, new[] { 0, 1, 3, 4 }, new[] { 0, 1, 2, 3 })]
+    [InlineData("hyrox", "hyrox", 2, 3, new[] { 0, 1, 2, 3 }, new[] { 0, 1, 3, 4 })]
+    // Push / Pull / Legs has an A and a B of each from six days a week: the A is the one it had.
+    [InlineData("muscle", "push_pull_legs", 5, 6, new[] { 0, 1, 2 }, new[] { 0, 1, 2 })]
+    [InlineData("muscle", "push_pull_legs", 6, 5, new[] { 0, 1, 2 }, new[] { 0, 1, 2 })]
+    public async Task Days_that_give_another_number_of_workouts_keep_the_ones_both_have_and_the_place_in_the_block(
+        string goal, string split, int days, int changed, int[] kept, int[] now)
     {
         factory.Clock.UtcNow = Start;
-        var client = factory.AsUser(TestData.NewUser("plan-record-hyrox-days"));
-        // Hyrox turns through six workouts at three days a week and four at two: none of them carries on.
-        var before = Ids(await Saved(client, DaysAWeek(3, "hyrox", split: null)));
+        var client = factory.AsUser(TestData.NewUser($"plan-count-{split[..4]}-{days}"));
+        var made = await Saved(client, DaysAWeek(days, goal, split));
+        var (planId, before) = (made.GetProperty("id").GetGuid(), Ids(made));
+        factory.Clock.UtcNow = Start.AddDays(60);
+        // The first week of block 2 is done.
+        Assert.Equal((2, 1), (await Places(client, before, 0, 7 * days))[^1]);
+
+        var plan = await Saved(client, DaysAWeek(changed, goal, split));
+        var ids = Ids(plan);
+        Assert.Equal(kept.Select(at => before[at]), now.Select(at => ids[at]));
+        Assert.Equal(kept.Length, ids.Intersect(before).Count());
+        Assert.Equal((7 * days) - 1, LastPosition(plan));
+
+        Assert.Equal((2, 2), Stamp(await Done(client, Today.AddDays(7 * days), TestData.UpNext(plan).Workout, 7 * days)));
+        var blocks = (await History(client, planId)).GetProperty("blocks").EnumerateArray().ToList();
+        Assert.Equal([(1, 6 * days), (2, days + 1)], blocks.Select(item => (item.GetProperty("block").GetInt32(), item.GetProperty("done").GetInt32())));
+    }
+
+    private static string[] Names(JsonElement plan) => [.. plan.GetProperty("workouts").EnumerateArray().Select(item => item.GetProperty("name").GetString()!)];
+
+    [Theory]
+    // Push A was the last one done, then Push B: Pull, not Push again.
+    [InlineData("push_pull_legs", 6, 5, 1, new[] { "Pull", "Legs", "Push", "Pull" })]
+    [InlineData("push_pull_legs", 6, 5, 4, new[] { "Pull", "Legs", "Push", "Pull" })]
+    [InlineData("push_pull_legs", 6, 5, 6, new[] { "Push", "Pull", "Legs" })]
+    // Legs was the last one done: the new Push B. Push was: Pull, the one it had.
+    [InlineData("push_pull_legs", 5, 6, 3, new[] { "Push B", "Pull B", "Legs B", "Push A" })]
+    [InlineData("push_pull_legs", 5, 6, 4, new[] { "Pull A", "Legs A", "Push B" })]
+    // Runs A was the last one done, or Runs B, and goes: what came after it.
+    [InlineData("hyrox", 3, 2, 3, new[] { "Strength B", "Stations B", "Strength A" })]
+    [InlineData("hyrox", 3, 2, 6, new[] { "Strength A", "Stations A", "Strength B" })]
+    // Stations A was the last one done: the new Runs A.
+    [InlineData("hyrox", 2, 3, 2, new[] { "Runs A", "Strength B", "Stations B", "Runs B" })]
+    public async Task Days_that_give_another_number_of_workouts_leave_the_turns_where_they_were(string split, int days, int changed, int done, string[] turn)
+    {
+        factory.Clock.UtcNow = Start;
+        var client = factory.AsUser(TestData.NewUser($"plan-turns-{split[..4]}-{days}-{done}"));
+        var goal = split == "hyrox" ? split : "muscle";
+        var before = Ids(await Saved(client, DaysAWeek(days, goal, split)));
+        factory.Clock.UtcNow = Start.AddDays(60);
+        await Places(client, before, 0, done);
+
+        var plan = await Saved(client, DaysAWeek(changed, goal, split));
+
+        var went = new List<string>();
+        for (var place = done; place < done + turn.Length; place++)
+        {
+            went.Add(Names(plan)[UpNext(plan)]);
+            await Done(client, Today.AddDays(place), Ids(plan)[UpNext(plan)], place);
+            plan = (await client.GetFromJsonAsync<JsonElement>("/api/plan")).GetProperty("plan");
+        }
+
+        Assert.Equal(turn, went);
+    }
+
+    [Theory]
+    [InlineData("push_pull_legs", 6, 5, 4)]
+    [InlineData("hyrox", 3, 2, 3)]
+    public async Task Days_that_give_another_number_of_workouts_and_back_leave_the_same_kind_next(string split, int days, int changed, int done)
+    {
+        factory.Clock.UtcNow = Start;
+        var client = factory.AsUser(TestData.NewUser($"plan-back-{split[..4]}"));
+        var goal = split == "hyrox" ? split : "muscle";
+        var ids = Ids(await Saved(client, DaysAWeek(days, goal, split)));
+        factory.Clock.UtcNow = Start.AddDays(60);
+        await Places(client, ids, 0, done);
+
+        var fewer = await Saved(client, DaysAWeek(changed, goal, split));
+        var back = await Saved(client, DaysAWeek(days, goal, split));
+
+        // Push B was done: Pull comes, whichever of the two it is. Runs A was: Strength B.
+        Assert.Equal(Names(fewer)[UpNext(fewer)][..4], Names(back)[UpNext(back)][..4]);
+        Assert.Equal(done - 1, LastPosition(back));
+        Assert.Equal((1, (done / days) + 1), Stamp(await Done(client, Today.AddDays(done), TestData.UpNext(back).Workout, done)));
+    }
+
+    [Fact]
+    public async Task A_new_split_starts_a_block_of_its_own()
+    {
+        factory.Clock.UtcNow = Start;
+        var client = factory.AsUser(TestData.NewUser("plan-record-new-split"));
+        var before = Ids(await Saved(client, DaysAWeek(3, split: "push_pull_legs")));
         factory.Clock.UtcNow = Start.AddDays(60);
         Assert.Equal((1, 2), (await Places(client, before, 0, 4))[^1]);
 
-        var ids = Ids(await Saved(client, DaysAWeek(2, "hyrox", split: null)));
+        var ids = Ids(await Saved(client, DaysAWeek(3, split: "full_body")));
         Assert.Empty(ids.Intersect(before));
 
         Assert.Equal((2, 1), Stamp(await Done(client, Today.AddDays(30), ids[0], 0)));
