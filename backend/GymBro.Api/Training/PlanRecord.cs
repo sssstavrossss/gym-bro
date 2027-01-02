@@ -331,6 +331,10 @@ public static class PlanRecord
         return before == now ? [.. kept] : [.. kept, new PastDays(next, before)];
     }
 
+    /// <summary>What the plan stores of its order once it <paramref name="has"/> these in place of the workouts it <paramref name="had"/> (<see cref="PlanTurns.Kept"/>).</summary>
+    public static Guid[] OrderWith(TrainingPlan plan, IReadOnlyList<PlanWorkout> had, IReadOnlyList<Guid> has, IReadOnlyList<Guid>? listed) =>
+        PlanTurns.Kept(has, plan.TurnOrder is { Length: > 0 } order ? order : [.. had.Select(item => item.Id)], listed);
+
     /// <summary>
     /// After an edit gave the plan its days and workouts: the sequence carries on, its weeks so far as long as they were
     /// and the workouts it <paramref name="had"/> and dropped still in its turns (where <paramref name="listed"/> has
@@ -354,7 +358,7 @@ public static class PlanRecord
         }
         else
         {
-            plan.TurnOrder = PlanTurns.Kept(has, plan.TurnOrder is { Length: > 0 } order ? order : [.. had.Select(item => item.Id)], listed);
+            plan.TurnOrder = OrderWith(plan, had, has, listed);
         }
 
         var next = await NextPositionAsync(db, plan, cancellationToken);

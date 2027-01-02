@@ -53,6 +53,16 @@ describe("the day picker's clashes", () => {
     expect(lines(check([0, 2]))).toEqual(["Wed Lower A → Thu Long run"]);
   });
 
+  it("goes on from the turn the server says saving leaves", () => {
+    // Lower B was the last one done and goes with these days. Lower A is the one left like it, so Upper A comes next.
+    workoutHistory.rows = [done(1, "Lower B", "2026-12-10"), done(0, "Lower A", "2026-12-07")];
+    running(gym({ weekdays: [0, 2, 3], lastPosition: 2 }, ["Upper A", "Lower A", "Lower B"]), run([1]));
+    const workouts = ["Upper A", "Lower A"].map(workout);
+    const turns = { order: ["Upper A", "Lower A", "Lower B"], last: "Lower B", instead: {} };
+    expect(lines(daysCheck("Gym", "gym", [0, 2], workouts, MON, turns))).toEqual([]);
+    expect(lines(daysCheck("Gym", "gym", [0, 2], workouts, MON, { ...turns, last: "Upper A" }))).toEqual(["Mon Lower A → Tue Long run"]);
+  });
+
   it("reads them after a change of days", () => {
     // Three a week for a week, then two: the fourth workout, Upper A, comes on the first of the new days.
     workoutHistory.rows = [done(2, "Lower A", "2026-12-11")];

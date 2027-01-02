@@ -244,6 +244,8 @@ export interface PlanPreview {
   workouts: PlanWorkout[];
   /** Each workout next to other plans, in order (Plans side by side). */
   loads?: Load[];
+  /** Whose turn it would be once the plan it's for is saved so. */
+  turns?: Plan["turns"] | null;
 }
 
 export const GOALS: { value: PlanGoal; label: string }[] = [

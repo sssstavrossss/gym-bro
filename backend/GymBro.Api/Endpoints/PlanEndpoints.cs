@@ -146,9 +146,10 @@ public sealed record LighterRequest(int Position);
 /// <summary>What a set of answers would make, before it's saved.</summary>
 /// <summary>
 /// What answers would make. <paramref name="Loads"/> is each workout next to other plans (heavy legs, a key run, easy
-/// or neither), in order, so Edit plan's day picker can say what new days would clash with.
+/// or neither), in order, so Edit plan's day picker can say what new days would clash with. <paramref name="Turns"/> is
+/// whose turn it would be once the plan they're for is saved so, null for a new one.
 /// </summary>
-public sealed record PlanPreview(string Split, bool EaseIn, bool WarmUp, bool CoolDown, int BlockWeeks, IReadOnlyList<PlanWorkout> Workouts, IReadOnlyList<string>? Loads = null);
+public sealed record PlanPreview(string Split, bool EaseIn, bool WarmUp, bool CoolDown, int BlockWeeks, IReadOnlyList<PlanWorkout> Workouts, IReadOnlyList<string>? Loads = null, PlanTurnsView? Turns = null);
 
 /// <summary>
 /// The training plans (docs/training.md, phase 3). Several run at once, one active plan per kind (Gym, Hybrid …).
@@ -252,8 +253,22 @@ public static class PlanEndpoints
         var loads = SideBySide.Loads(PlanKinds.Of(answers.Split, body.Kind?.Trim(), before?.Kind), workouts, ExerciseCatalog.Current, TrainingNumbers.Current.SideBySide);
         return Results.Ok(new PlanPreview(
             answers.Split, answers.EaseIn, answers.WarmUp, answers.CoolDown, PlanRules.BlockWeeks, workouts,
-            [.. workouts.Select(item => loads.TryGetValue(item.Id, out var load) ? load.Load : WorkoutLoads.None)]));
+            [.. workouts.Select(item => loads.TryGetValue(item.Id, out var load) ? load.Load : WorkoutLoads.None)],
+            before is not null && !PlanKinds.Scratch(before.Kind) ? await TurnsWithAsync(db, before, answers.Split, workouts, cancellationToken) : null));
     }
+
+    /// <summary>Whose turn it would be once <paramref name="plan"/>, read only to be shown, is saved with these workouts.</summary>
+    private static async Task<PlanTurnsView> TurnsWithAsync(
+        AppDbContext db, TrainingPlan plan, string split, IReadOnlyList<PlanWorkout> workouts, CancellationToken cancellationToken)
+    {
+        var had = PlanWorkouts.Parse(plan.Workouts);
+        plan.TurnOrder = PlanRecord.OrderWith(plan, had, [.. workouts.Select(item => item.Id)], PlanGenerator.Listed(split, had, workouts));
+        plan.Workouts = PlanWorkouts.Serialize(workouts);
+        plan.Split = split;
+        return View(await PlanTurns.ReadAsync(db, plan, cancellationToken));
+    }
+
+    private static PlanTurnsView View(PlanTurns turns) => new(turns.Order, turns.Last, turns.Instead);
 
     private static async Task<IResult> Put(
         ClaimsPrincipal principal,
@@ -1366,7 +1381,7 @@ public static class PlanEndpoints
         plan.LighterPlaces,
         plan.BlocksBefore,
         plan.PastDays,
-        new PlanTurnsView(turns.Order, turns.Last, turns.Instead),
+        View(turns),
         lifts,
         plan.Kind,
         plan.Log,

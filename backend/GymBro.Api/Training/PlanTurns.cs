@@ -26,9 +26,9 @@ public sealed record PlanOrder(IReadOnlyList<Guid> Turns, IReadOnlyDictionary<Gu
         return new(PlanTurns.Merge(ids, dropped), PlanGenerator.TemplatesOf(split, ids));
     }
 
-    /// <summary>The first of these <paramref name="turns"/> that trains what <paramref name="id"/> did in the order <paramref name="then"/>, else <paramref name="id"/>.</summary>
-    public Guid Alike(Guid id, PlanOrder? then, IEnumerable<Guid> turns) =>
-        then?.Trains.GetValueOrDefault(id) is { } trains ? turns.FirstOrDefault(each => Trains.GetValueOrDefault(each) == trains, id) : id;
+    /// <summary>The first of these <paramref name="turns"/> that trains what <paramref name="id"/> <paramref name="trained"/>, else <paramref name="id"/>.</summary>
+    public Guid Alike(Guid id, IReadOnlyDictionary<Guid, string> trained, IEnumerable<Guid> turns) =>
+        trained.GetValueOrDefault(id) is { } trains ? turns.FirstOrDefault(each => Trains.GetValueOrDefault(each) == trains, id) : id;
 }
 
 /// <summary>
@@ -86,14 +86,17 @@ public sealed record PlanTurns(IReadOnlyList<Guid> Order, int? LastPosition, Gui
     public static PlanTurns Of(PlanOrder now, IEnumerable<TurnTaken> taken)
     {
         var order = now.Turns;
+        var done = taken.Where(item => order.Contains(item.WorkoutId)).ToList();
+        // From every version done from: a swap under way while the days changed is of the one that no longer has its turn.
+        var trained = done.SelectMany(item => item.Order?.Trains ?? new Dictionary<Guid, string>()).DistinctBy(pair => pair.Key).ToDictionary();
         var instead = new Dictionary<Guid, Guid>();
         PlanOrder? had = null;
         TurnTaken? last = null;
         Guid? turn = null;
-        foreach (var item in taken.Where(item => order.Contains(item.WorkoutId)).GroupBy(item => item.Place).OrderBy(place => place.Key).Select(place => place.Last()))
+        foreach (var item in done.GroupBy(item => item.Place).OrderBy(place => place.Key).Select(place => place.Last()))
         {
             var next = After(order, turn).ToList();
-            Guid Left(Guid id) => now.Trains.ContainsKey(id) ? id : now.Alike(id, item.Order, next);
+            Guid Left(Guid id) => now.Trains.ContainsKey(id) ? id : now.Alike(id, trained, next);
             instead = Moved(instead, next, had, item.Order);
             had = item.Order ?? had;
             var workout = Left(item.WorkoutId);
@@ -140,7 +143,7 @@ public sealed record PlanTurns(IReadOnlyList<Guid> Order, int? LastPosition, Gui
         var moved = new Dictionary<Guid, Guid>();
         foreach (var turn in coming.Where(instead.ContainsKey))
         {
-            moved.TryAdd(has.Alike(turn, had, coming), instead[turn]);
+            moved.TryAdd(has.Alike(turn, had.Trains, coming), instead[turn]);
         }
 
         return moved;
