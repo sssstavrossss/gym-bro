@@ -564,11 +564,11 @@ public sealed partial class ConnectedAiTests
     }
 
     [Theory]
-    [InlineData("hyrox", "It has the days. The time is in Your training", "Priorities")]
-    [InlineData("custom", "With fewer days, the last workouts go. Another time in Your training doesn't shorten these workouts.", "again")]
+    [InlineData("hyrox", "The time is in Your training, which opens from it. There's no setting for more of one muscle in this plan.", "Priorities")]
+    [InlineData("custom", "With fewer days the last workouts go, and with more they get empty ones to fill. Another time in Your training doesn't shorten these workouts.", "again")]
     [InlineData("first-steps", "The workouts all stay, whatever the days. Another time in Your training doesn't shorten these workouts.", "again")]
-    [InlineData("desk-reset", "It has the days, and how long each workout takes. A day they take off takes its workout along, and a day they add gets a new one.", "stops following")]
-    [InlineData("start-running", "A workout given another time stops following the plan's weeks.", "Your training")]
+    [InlineData("desk-reset", "It has the days, and how long each workout takes. A day they take off takes its workout along, and a day they add gets a new one. Another time leaves the exercises as they are in Desk reset.", "stops following")]
+    [InlineData("start-running", "A workout given another time stops following the plan's weeks.", "exercises")]
     public async Task How_a_plan_changes_depends_on_where_it_came_from(string which, string says, string never)
     {
         using var person = await SignIn("ai-to-change-kinds");
@@ -591,6 +591,40 @@ public sealed partial class ConnectedAiTests
         Assert.StartsWith("They change it in Gym Bro: this plan on Train, then Edit plan.", how);
         Assert.Contains(says, how);
         Assert.DoesNotContain(never, how);
+    }
+
+    /// <summary>Other days may give a plan other workouts, and then it starts again. get_plan says which, and the app does it.</summary>
+    [Theory]
+    [InlineData("hyrox", null, 3, 4, 2, "With 2 days or fewer a week")]
+    [InlineData("hyrox", null, 2, 1, 3, "With 3 days or more a week")]
+    [InlineData("muscle", "push_pull_legs", 3, 5, 6, "With 6 days or more a week")]
+    [InlineData("muscle", "push_pull_legs", 6, 7, 5, "With 5 days or fewer a week")]
+    [InlineData("muscle", "full_body", 3, 7, null, null)]
+    [InlineData("muscle", "upper_lower", 4, 2, null, null)]
+    [InlineData("muscle", "ppl_upper_lower", 5, 3, null, null)]
+    public async Task A_plan_says_with_which_days_it_starts_again(string goal, string? split, int days, int keeps, int? anew, string? says)
+    {
+        using var person = await SignIn("ai-to-change-days");
+        var had = await Save(days);
+        await using var ai = await Open((await Connect(person)).Key);
+        var how = await ToChange(ai);
+        if (says is null)
+        {
+            Assert.DoesNotContain("starts again", how);
+        }
+        else
+        {
+            Assert.Contains($"{says} they're other workouts, and the plan starts again from its first week.", how);
+        }
+
+        Assert.Equal(had, await Save(keeps));
+        if (anew is { } other)
+        {
+            Assert.Empty(had.Intersect(await Save(other)));
+        }
+
+        async Task<List<Guid>> Save(int count) =>
+            [.. (await MakePlan(person, goal, days: [.. Enumerable.Range(0, count)], split: split)).GetProperty("workouts").EnumerateArray().Select(workout => workout.GetProperty("id").GetGuid())];
     }
 
     private static async Task<string> ToChange(McpClient ai) => Date(await PlanNow(ai), "toChangeIt")!;
