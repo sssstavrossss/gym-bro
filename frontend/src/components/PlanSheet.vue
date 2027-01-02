@@ -139,14 +139,18 @@ const volume = computed(() => {
   );
 });
 
-// The preview follows the answers, a moment after the last change.
+// The preview follows the answers and the plan they're for, a moment after the last change.
 let previewTimer: number | undefined;
 let previewSeq = 0;
-watch([open, answers], ([shown]) => {
+watch([open, answers, target], ([shown]) => {
   window.clearTimeout(previewTimer);
   if (!shown) return;
   previewTimer = window.setTimeout(refreshPreview, 250);
 }, { deep: true });
+// A workout sent from the phone moves the turns on: until the next preview has them, they're the plan's own.
+watch(target, () => {
+  if (preview.value) preview.value.turns = null;
+});
 
 async function refreshPreview() {
   const seq = ++previewSeq;

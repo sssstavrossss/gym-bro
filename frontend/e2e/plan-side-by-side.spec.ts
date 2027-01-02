@@ -133,32 +133,88 @@ test("the plan's sheet has Main plan and each workout's tag; the editor sets a t
   await expect(page.locator(".toast").filter({ hasText: `Saved ${lift}` })).toBeVisible();
 });
 
-test("Edit plan's days clash as the workouts come on Train, not as the plan first had them", async ({ page }) => {
-  // Mondays and Thursdays, and the run on Fridays. The heavy legs start on the Monday.
-  const { oid, lift, workouts, when } = await setup(page, () => ({ gym: [0, 3], run: [4] }));
+/**
+ * Gym on Mondays and Thursdays and the run on Fridays, with as many workouts done before today as leave the heavy legs
+ * coming on the Thursday, as a missed day does. `last` gets the last of them in place of the account.
+ */
+async function legsOnThursday(page: Page, last?: (done: { date: string; name: string; planWorkoutId: string; sequencePosition: number }) => void) {
+  const made = await setup(page, () => ({ gym: [0, 3], run: [4] }));
+  const { oid, workouts, when } = made;
   const other = await page.request.put(`/api/plan/workouts/${workouts[1].id}/load`, { headers: headers(oid), data: { load: "none" } });
   expect(other.ok(), await other.text()).toBeTruthy();
-  // As many done before today as leave the heavy legs coming on the Thursday, as a missed day does.
   const count = when.weekday >= 1 && when.weekday <= 3 ? 2 : 1;
   for (let place = 0; place < count; place++) {
     const date = new Date(`${when.today}T12:00:00Z`);
     date.setUTCDate(date.getUTCDate() - count + place);
-    const saved = await page.request.put(`/api/workouts/${crypto.randomUUID()}`, {
-      headers: headers(oid),
-      data: { date: date.toISOString().slice(0, 10), timeZone: when.zone, name: workouts[place].name, status: "done", planWorkoutId: workouts[place].id, sequencePosition: place },
-    });
+    const done = { date: date.toISOString().slice(0, 10), timeZone: when.zone, name: workouts[place].name, status: "done", planWorkoutId: workouts[place].id, sequencePosition: place };
+    if (last && place === count - 1) {
+      last(done);
+      continue;
+    }
+    const saved = await page.request.put(`/api/workouts/${crypto.randomUUID()}`, { headers: headers(oid), data: done });
     expect(saved.ok(), await saved.text()).toBeTruthy();
   }
-  await page.goto("/train");
+  return made;
+}
+
+async function openEditPlan(page: Page) {
   await page.locator("[data-plan-open]").filter({ hasNotText: "Running" }).first().click();
   await page.locator("[data-plan-edit]").click();
   const edit = page.getByRole("dialog", { name: "Edit plan" });
   await settled(edit);
+  return edit;
+}
+
+test("Edit plan's days clash as the workouts come on Train, not as the plan first had them", async ({ page }) => {
+  // The heavy legs start on the Monday.
+  const { lift } = await legsOnThursday(page);
+  await page.goto("/train");
+  const edit = await openEditPlan(page);
 
   await expect(edit.locator("[data-days-clash-line]")).toContainText(`Thu ${lift} → Fri Long run`);
   // The days it offers have none.
   await edit.locator("[data-days-clash-use]").click();
   await expect(edit.locator("[data-days-clash-none]")).toContainText("No clashes with Running");
+});
+
+test("Edit plan's clashes stay as they are when a workout waiting on the phone goes to the account", async ({ page }) => {
+  const id = crypto.randomUUID();
+  let waiting = "";
+  const { oid, lift } = await legsOnThursday(page, (done) => {
+    waiting = JSON.stringify([{
+      id, date: done.date, startedAt: null, endedAt: null, name: done.name, restEndsAt: null, restFor: 0, exercises: [],
+      plan: { workoutId: done.planWorkoutId, position: done.sequencePosition }, skipped: true,
+    }]);
+  });
+  await page.addInitScript(([account, workouts]) => {
+    localStorage.setItem(`gymbro-workouts-pending:${account}`, workouts);
+    const real = window.fetch.bind(window);
+    window.fetch = (input, init) =>
+      init?.method === "PUT" && String(input).includes("/api/workouts/") && !("e2eSaves" in window)
+        ? Promise.resolve(new Response(JSON.stringify({ error: "Something went wrong." }), { status: 500, headers: { "Content-Type": "application/json" } }))
+        : real(input, init);
+  }, [oid, waiting] as const);
+  await page.clock.install();
+  await page.goto("/train");
+  await expect(page.locator("[data-waiting-status]")).toContainText("Couldn't send it at");
+  const edit = await openEditPlan(page);
+  const clash = edit.locator("[data-days-clash]");
+  await expect(clash).toContainText(`Thu ${lift} → Fri Long run`);
+  await page.waitForLoadState("networkidle");
+
+  const said = await clash.evaluateHandle((line) => {
+    const said = new Set([line.textContent]);
+    new MutationObserver(() => said.add(document.querySelector("[data-days-clash]")?.textContent ?? null)).observe(document.body, { childList: true, subtree: true, characterData: true });
+    Object.assign(window, { e2eSaves: true });
+    return said;
+  });
+  const reloaded = page.waitForResponse((response) => response.url().endsWith("/api/plan") && response.request().method() === "GET");
+  await page.clock.runFor("01:01");
+  await (await reloaded).finished();
+  expect((await page.request.get(`/api/workouts/${id}`, { headers: headers(oid) })).status()).toBe(200);
+  await page.clock.runFor("00:01");
+  await page.waitForLoadState("networkidle");
+  expect(await said.evaluate((lines) => [...lines])).toEqual([await clash.textContent()]);
 });
 
 test("a run plan gets days beside two plans whose heavy legs clash with each other", async ({ page }) => {

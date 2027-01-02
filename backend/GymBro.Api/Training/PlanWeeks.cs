@@ -204,7 +204,8 @@ public static class PlanWeeks
             .Where(row => row.Date <= end && InSequence(row) && row.WorkoutId is not null)
             .OrderBy(row => row.Date)
             .Select(row => new TurnTaken(
-                row.Position!.Value, row.WorkoutId!.Value, row.TurnId, VersionContent(plan, row.Version) is { } then ? PlanOrder.Of(then) : null)));
+                row.Position!.Value, row.WorkoutId!.Value, row.TurnId, VersionContent(plan, row.Version) is { } then ? PlanOrder.Of(then) : null)),
+            plan.Versions?.Select(row => PlanOrder.Of(row.Content)));
         var workouts = content.Workouts.ToDictionary(item => item.Id);
         var position = turns.LastPosition ?? -1;
         foreach (var id in turns.Coming(workouts.Keys).Take(Math.Max(0, days.Count - taken.Count)))
