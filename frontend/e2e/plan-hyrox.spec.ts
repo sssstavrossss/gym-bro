@@ -1,5 +1,5 @@
 import { expect, settled, test, type Page } from "./base";
-import { addPlan, openPlanView } from "./planView";
+import { addPlan, editPlan, openPlanView } from "./planView";
 import { setRow } from "./dial";
 import { closeMenu, dragMode, exerciseMenu } from "./timeline";
 
@@ -86,4 +86,31 @@ test("a Hyrox plan: strength days between station circuits and runs, and Station
   await expect(block.locator("[data-block-clock]")).toContainText("Round 1 of 3");
   for (let round = 0; round < 3; round++) await block.getByRole("button", { name: "Round done" }).click();
   await expect(block.locator("[data-block-score-line]")).toHaveText(/^For time · 0:\d\d$/);
+});
+
+test("a Hyrox plan with a day less keeps its place: what's next stays next, and only the runs go", async ({ page }) => {
+  await page.goto("/");
+  await setup(page);
+  await page.goto("/train");
+  const sheet = await addPlan(page, page.locator("[data-see-plan]"), "Hybrid");
+  await sheet.locator("[data-plan-save]").click();
+  await expect(sheet).toBeHidden();
+
+  const next = page.locator("[data-up-next]");
+  await next.getByRole("button", { name: "Skip Strength A" }).click();
+  await expect(next).toContainText("Stations A");
+
+  await editPlan(page);
+  const edit = page.getByRole("dialog", { name: "Edit plan" });
+  await settled(edit);
+  await edit.locator('[data-plan-days] [aria-pressed="true"]').last().click();
+  await expect(edit.locator('[data-plan-days] [aria-pressed="true"]')).toHaveCount(2);
+  await edit.locator("[data-plan-save]").click();
+  await expect(edit).toBeHidden();
+
+  const view = await openPlanView(page);
+  await expect(view.locator("[data-plan-workout]")).toHaveCount(4);
+  await expect(view.locator('[data-plan-workout^="Runs"]')).toHaveCount(0);
+  await page.getByRole("dialog", { name: "Hyrox" }).getByRole("button", { name: "Close" }).click();
+  await expect(next).toContainText("Stations A");
 });
