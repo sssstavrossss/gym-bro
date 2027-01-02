@@ -161,9 +161,9 @@ type EditedWorkout = PlanWorkout & { load: Load; gone?: boolean };
 
 /**
  * A running plan as it would go on with `days` and `workouts` (in the order they take turns), as the `kind` its goal
- * makes it. Null for a plan not running, or with no days or workouts.
+ * makes it. Null for a plan not running, or with no days or workouts. `saved`: whose turn the server says it would be.
  */
-function editedPlan(planId: string, kind: PlanKindId, days: readonly number[], workouts: readonly EditedWorkout[]): Plan | null {
+function editedPlan(planId: string, kind: PlanKindId, days: readonly number[], workouts: readonly EditedWorkout[], saved?: Plan["turns"] | null): Plan | null {
   const current = plan.plans.find((each) => each.id === planId);
   const kept = workouts.filter((item) => !item.gone);
   if (!current?.workouts.length || !days.length || !kept.length) return null;
@@ -172,7 +172,7 @@ function editedPlan(planId: string, kind: PlanKindId, days: readonly number[], w
   const carriesOn = current.workouts.some((had) => kept.some((item) => item.id === had.id));
   return {
     ...current, kind, weekdays: [...new Set(days)], workouts: kept,
-    ...(carriesOn ? { turns: { ...turns, order: mergeOrder(workouts.map((item) => item.id), turns.order) } } : { turns: undefined, lastPosition: null }),
+    ...(carriesOn ? { turns: saved ?? { ...turns, order: mergeOrder(workouts.map((item) => item.id), turns.order) } } : { turns: undefined, lastPosition: null }),
     loads: Object.fromEntries(kept.map(({ id, load }) => [id, { load, read: load }])),
   };
 }
@@ -193,8 +193,10 @@ export interface DaysCheck {
 }
 
 /** The usual week of the plan so edited against the plans that stay beside it. Null with none, or for a plan not running. */
-export function daysCheck(planId: string, kind: PlanKindId, days: readonly number[], workouts: readonly EditedWorkout[], today: string = todayHere()): DaysCheck | null {
-  const mine = editedPlan(planId, kind, days, workouts);
+export function daysCheck(
+  planId: string, kind: PlanKindId, days: readonly number[], workouts: readonly EditedWorkout[], today: string = todayHere(), saved?: Plan["turns"] | null,
+): DaysCheck | null {
+  const mine = editedPlan(planId, kind, days, workouts, saved);
   const others = besidePlans(kind, plan.plans, planId).flatMap((each) => sidePlan(each, today) ?? []);
   if (!mine || !others.length) return null;
   const rest = others.map((each) => templateOf(each, plan.week, today));

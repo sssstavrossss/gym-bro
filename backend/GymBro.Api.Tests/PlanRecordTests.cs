@@ -622,6 +622,95 @@ public sealed class PlanRecordEndpointTests(ApiFactory factory)
         Assert.Equal((1, (done / days) + 1), Stamp(await Done(client, Today.AddDays(done), TestData.UpNext(back).Workout, done)));
     }
 
+    /// <summary>A Push / Pull / Legs plan of so many days a week with these <paramref name="done"/>, "Push A for Push B" in another's turn.</summary>
+    private static async Task<Dictionary<string, Guid>> PushPullLegs(HttpClient client, int days, string[] done)
+    {
+        var made = await Saved(client, DaysAWeek(days, split: "push_pull_legs"));
+        var ids = Names(made).Zip(Ids(made)).ToDictionary(pair => pair.First, pair => pair.Second);
+        for (var place = 0; place < done.Length; place++)
+        {
+            await InTurn(client, ids, done[place], place);
+        }
+
+        return ids;
+    }
+
+    private static Task<JsonElement> InTurn(HttpClient client, Dictionary<string, Guid> ids, string done, int place)
+    {
+        var item = done.Split(" for ");
+        return Done(client, Today.AddDays(place), ids[item[0]], place, turnId: ids[item[^1]]);
+    }
+
+    private static async Task<JsonElement> Preview(HttpClient client, JsonElement answers, Guid planId)
+    {
+        var body = answers.EnumerateObject().ToDictionary(item => item.Name, item => (object)item.Value);
+        body["planId"] = planId;
+        var response = await client.PostAsJsonAsync("/api/plan/preview", body);
+        Assert.True(response.IsSuccessStatusCode);
+        return await response.Content.ReadFromJsonAsync<JsonElement>();
+    }
+
+    [Theory]
+    // Pull A in Pull B's turn: a Pull's turn, so Legs comes. Pull A in Push B's: Push still comes, in the Pull's.
+    [InlineData(new[] { "Push A", "Pull A", "Legs A", "Push B" }, "Pull A for Pull B", new[] { "Legs", "Push", "Pull" })]
+    [InlineData(new[] { "Push A", "Pull A", "Legs A" }, "Pull A for Push B", new[] { "Push", "Legs", "Push" })]
+    [InlineData(new[] { "Push A", "Pull A", "Legs A", "Push B", "Pull B" }, "Push A for Legs B", new[] { "Legs", "Pull", "Legs" })]
+    public async Task A_swap_under_way_while_the_days_change_takes_the_turn_of_the_one_left_like_it(string[] done, string underWay, string[] turn)
+    {
+        factory.Clock.UtcNow = Start.AddDays(60);
+        var client = factory.AsUser(TestData.NewUser($"plan-underway-{done.Length}"));
+        var ids = await PushPullLegs(client, 6, done);
+
+        await Saved(client, DaysAWeek(5, split: "push_pull_legs"));
+        await InTurn(client, ids, underWay, done.Length);
+
+        var plan = (await client.GetFromJsonAsync<JsonElement>("/api/plan")).GetProperty("plan");
+        Assert.Equal(turn, await Went(client, plan, done.Length + 1, turn.Length));
+    }
+
+    [Theory]
+    [InlineData(3, "Push B", "Pull")]
+    [InlineData(4, "Pull B", "Legs")]
+    [InlineData(5, "Legs B", "Push")]
+    public async Task A_workout_the_days_take_off_stands_after_the_one_left_like_it(int done, string last, string next)
+    {
+        factory.Clock.UtcNow = Start.AddDays(60);
+        var client = factory.AsUser(TestData.NewUser($"plan-beside-{done}"));
+        string[] sequence = ["Push A", "Pull A", "Legs A", "Push B", "Pull B", "Legs B"];
+        var ids = await PushPullLegs(client, 6, sequence[..done]);
+
+        // The phone goes on from the order it has, with the last one not sent yet.
+        var plan = await Saved(client, DaysAWeek(5, split: "push_pull_legs"));
+        var order = plan.GetProperty("turns").GetProperty("order").EnumerateArray().Select(item => item.GetGuid()).ToList();
+        var then = order.Concat(order).Skip(order.IndexOf(ids[last]) + 1).First(Ids(plan).Contains);
+
+        Assert.Equal(next, Names(plan)[Array.IndexOf(Ids(plan), then)]);
+    }
+
+    [Theory]
+    [InlineData("push_pull_legs", 6, 5, 4, "Pull")]
+    [InlineData("push_pull_legs", 5, 6, 3, "Push B")]
+    [InlineData("hyrox", 3, 2, 3, "Strength B")]
+    [InlineData("custom", 4, 3, 4, "Workout A")]
+    [InlineData("full_body", 3, 3, 1, "Full body B")]
+    // Another split: a new sequence, from its first workout.
+    [InlineData("push_pull_legs", 6, 3, 4, "Full body A", "full_body")]
+    public async Task The_preview_of_other_days_says_whose_turn_saving_them_leaves(string split, int days, int changed, int done, string next, string? to = null)
+    {
+        factory.Clock.UtcNow = Start.AddDays(60);
+        var client = factory.AsUser(TestData.NewUser($"plan-preview-{split[..4]}-{days}-{changed}"));
+        var goal = split == "hyrox" ? split : "muscle";
+        var made = await Saved(client, DaysAWeek(days, goal, split));
+        await Places(client, Ids(made), 0, done);
+        var answers = JsonSerializer.SerializeToElement(DaysAWeek(changed, goal, to ?? split));
+
+        var preview = await Preview(client, answers, made.GetProperty("id").GetGuid());
+        var saved = await Saved(client, answers);
+
+        Assert.Equal(next, Names(preview)[UpNext(preview)]);
+        Assert.Equal(next, Names(saved)[UpNext(saved)]);
+    }
+
     [Theory]
     // Push B came in Push A's turn, or Push A in Push B's: with one Push left, that was it.
     [InlineData(6, 5, new[] { "Push B for Push A" }, new[] { "Pull", "Legs", "Push", "Pull" })]
@@ -636,14 +725,8 @@ public sealed class PlanRecordEndpointTests(ApiFactory factory)
     {
         factory.Clock.UtcNow = Start;
         var client = factory.AsUser(TestData.NewUser($"plan-owed-{days}-{done.Length}-{done[^1][..4]}"));
-        var made = await Saved(client, DaysAWeek(days, split: "push_pull_legs"));
-        var ids = Names(made).Zip(Ids(made)).ToDictionary(pair => pair.First, pair => pair.Second);
         factory.Clock.UtcNow = Start.AddDays(60);
-        for (var place = 0; place < done.Length; place++)
-        {
-            var item = done[place].Split(" for ");
-            await Done(client, Today.AddDays(place), ids[item[0]], place, turnId: ids[item[^1]]);
-        }
+        await PushPullLegs(client, days, done);
 
         var plan = await Saved(client, DaysAWeek(changed, split: "push_pull_legs"));
         Assert.Equal(turn, await Went(client, plan, done.Length, turn.Length));

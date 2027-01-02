@@ -153,6 +153,24 @@ public static class PlanGenerator
         split == Splits.Custom ? new Dictionary<Guid, string>() : Trains(split, ids).ToDictionary(item => item.Id, item => item.Template);
 
     /// <summary>
+    /// A plan of this split's workouts after a change of its days, with each one that went after the one left that trains
+    /// the same: Push B's turn was a Push. It's what <see cref="PlanTurns.Kept"/> lists. One with nothing like it left,
+    /// such as Hyrox's Runs, isn't in it and keeps the turn it had. Null for your own, whose workouts train what you gave them.
+    /// </summary>
+    public static IReadOnlyList<Guid>? Listed(string split, IReadOnlyList<PlanWorkout> had, IReadOnlyList<PlanWorkout> has)
+    {
+        if (split == Splits.Custom)
+        {
+            return null;
+        }
+
+        var left = has.Select(item => item.Id).ToHashSet();
+        var was = Trains(split, [.. had.Select(item => item.Id)]);
+        return [.. was.Where(item => left.Contains(item.Id)).SelectMany(item =>
+            was.Where(gone => !left.Contains(gone.Id) && gone.Template == item.Template).Select(gone => gone.Id).Prepend(item.Id))];
+    }
+
+    /// <summary>
     /// The plan's workouts. <paramref name="keepIds"/> are the ids of the workouts a plan of the same split has now: the
     /// ones it still has keep them, so the sequence carries on where it was instead of starting again at A.
     /// </summary>
