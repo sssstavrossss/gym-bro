@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json.Serialization;
 using GymBro.Api.Data;
 using GymBro.Api.Endpoints;
@@ -75,4 +76,12 @@ public sealed record AiDays(DateOnly From, DateOnly To)
 
         return LogEntryRules.TryDate(text.Trim(), out var date) ? date : throw new McpException($"`{name}` must be a date like 2026-10-24.");
     }
+
+    /// <summary>A day up to today, as a person says it: today, yesterday, Fri 2 Jan.</summary>
+    public static string Name(DateOnly date, DateOnly today) => (today.DayNumber - date.DayNumber) switch
+    {
+        0 => "today",
+        1 => "yesterday",
+        _ => date.ToString("ddd d MMM", CultureInfo.InvariantCulture),
+    };
 }

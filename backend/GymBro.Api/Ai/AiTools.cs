@@ -29,6 +29,8 @@ public sealed class AiTools(AppDbContext db, AiCaller caller, TimeProvider clock
 
     private const string WeighInText = "The weigh-in's `id`, from prepare_weigh_in.";
 
+    private const string AskUndoText = "True to ask whether to take it back, when it was done and they want that.";
+
     [McpServerTool(Name = "get_week", Title = "Your week", ReadOnly = true, Idempotent = true, OpenWorld = false)]
     [Sees(AiRights.Food, AiRights.Training)]
     [Description("One week, Monday to Sunday, in short: average food against the targets, the weight trend, and workouts done against the plans. This is for looking a week up; to show it to the person, use show_week. `records` counts every kind of best (heaviest, estimated max, most reps), so one set can be several. The goal is the one set now, for a past week too.")]
@@ -292,6 +294,76 @@ public sealed class AiTools(AppDbContext db, AiCaller caller, TimeProvider clock
     [Sees(AiRights.Food, AiRights.Training, AiRights.Notes)]
     [Description("How Gym Bro works something out, in hints: what goes in, what moves it, what doesn't count, and who decides. Use it for any \"how\" or \"why\" about the app's numbers and suggestions instead of guessing. It holds nothing about the person. Topics: " + AiHow.Topics + ".")]
     public object HowItWorks([Description("One of the topics. Leave it out for the list.")] string? topic = null) => AiHow.Read(topic);
+
+    [McpServerTool(Name = AiQuestion.LogMeal, Title = "Ask to log a meal", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false)]
+    [McpMeta("ui", JsonValue = """{"visibility":["model"]}""")]
+    [Sees(AiRights.Food, AndDoes = AiRights.Meals)]
+    [Description("Asks the person whether to log a meal from prepare_meal. Their app asks them, in a window of its own, and it happens only when they agree there. You don't see the question and can't answer it. Tell them what's in it first. `state` says how it stands after this. `says` has why it isn't `logged`, or what to check with them when it is, like a food their log had already: say it. Without a `state`, the answer says what they said, and nothing was changed.")]
+    public async Task<CallToolResult> AskToLogMeal(
+        RequestContext<CallToolRequestParams> call,
+        [Description(MealText)] string meal,
+        [Description(AskUndoText)] bool undo = false,
+        CancellationToken cancellationToken = default)
+    {
+        var now = await AiMeals.LookAsync(db, await PersonAsync(cancellationToken), caller, meal, signIn.Value.LogPage, cancellationToken);
+        return await AskAsync(call, AiMeals.Question(now, undo), AiCards.Show(now), undo ? "undo_meal" : "log_meal",
+            () => undo ? UndoMeal(meal, cancellationToken) : LogMeal(meal, cancellationToken: cancellationToken));
+    }
+
+    [McpServerTool(Name = AiQuestion.LogWeighIn, Title = "Ask to log a weigh-in", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false)]
+    [McpMeta("ui", JsonValue = """{"visibility":["model"]}""")]
+    [Sees(AiRights.Food, AiRights.Training, AiRights.Notes, AndDoes = AiRights.Meals)]
+    [Description("Asks the person whether to log a weigh-in from prepare_weigh_in. Their app asks them, in a window of its own, and it happens only when they agree there. You don't see the question and can't answer it. Tell them the weight and the day first. What `asks` holds is in the question too. `state` says how it stands after this: `logged`, or why it isn't, in `says`. Without a `state`, the answer says what they said, and nothing was changed.")]
+    public async Task<CallToolResult> AskToLogWeighIn(
+        RequestContext<CallToolRequestParams> call,
+        [Description(WeighInText)] string weighIn,
+        [Description(AskUndoText)] bool undo = false,
+        CancellationToken cancellationToken = default)
+    {
+        var now = await AiWeighIns.LookAsync(db, await PersonAsync(cancellationToken), caller, weighIn, signIn.Value.TodayPage, cancellationToken);
+        return await AskAsync(call, AiWeighIns.Question(now, undo), Show(now), undo ? "undo_weigh_in" : "log_weigh_in",
+            () => undo ? UndoWeighIn(weighIn, cancellationToken) : LogWeighIn(weighIn, sure: now.Asks is not null, cancellationToken));
+    }
+
+    [McpServerTool(Name = AiQuestion.SavePlan, Title = "Ask to save a plan", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false)]
+    [McpMeta("ui", JsonValue = """{"visibility":["model"]}""")]
+    [Sees(AiRights.Training, AndDoes = AiRights.Plans)]
+    [Description("Asks the person whether to save a draft from draft_plan as their plan in Gym Bro. Their app asks them, in a window of its own, and it happens only when they agree there. You don't see the question and can't answer it. Show them the draft first. `state` says how it stands after this: `saved`, or why it isn't, in `says`. It can be undone while `canUndo` is true. Without a `state`, the answer says what they said, and nothing was changed.")]
+    public async Task<CallToolResult> AskToSavePlan(
+        RequestContext<CallToolRequestParams> call,
+        [Description(DraftText)] string draft,
+        [Description(AskUndoText)] bool undo = false,
+        CancellationToken cancellationToken = default)
+    {
+        var (now, question) = await AiPlanSaves.QuestionAsync(db, await WithPlansAsync(cancellationToken), caller, draft, undo, cancellationToken);
+        return await AskAsync(call, question, AiCards.Show(now), undo ? "undo_plan" : "save_plan",
+            () => undo ? UndoPlan(draft, cancellationToken) : SavePlan(draft, cancellationToken));
+    }
+
+    [McpServerTool(Name = AiQuestion.SaveSwap, Title = "Ask to save a swap", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false)]
+    [McpMeta("ui", JsonValue = """{"visibility":["model"]}""")]
+    [Sees(AiRights.Training, AndDoes = AiRights.Plans)]
+    [Description("Asks the person whether to save a change from prepare_swap in their plan in Gym Bro. Their app asks them, in a window of its own, and it happens only when they agree there. You don't see the question and can't answer it. Tell them what changes first. `state` says how it stands after this: `saved`, or why it isn't, in `says`. It can be undone while `canUndo` is true. Without a `state`, the answer says what they said, and nothing was changed.")]
+    public async Task<CallToolResult> AskToSaveSwap(
+        RequestContext<CallToolRequestParams> call,
+        [Description(ChangeText)] string change,
+        [Description(AskUndoText)] bool undo = false,
+        CancellationToken cancellationToken = default)
+    {
+        var (now, question) = await AiPlanSwaps.QuestionAsync(db, await PersonAsync(cancellationToken), caller, change, undo, clock, cancellationToken);
+        return await AskAsync(call, question, AiCards.Show(now), undo ? "undo_swap" : "save_swap",
+            () => undo ? UndoSwap(change, cancellationToken) : SaveSwap(change, cancellationToken));
+    }
+
+    /// <summary>Asks the person, and on their yes does what <paramref name="tool"/> does, as if that was called.</summary>
+    private Task<CallToolResult> AskAsync(RequestContext<CallToolRequestParams> call, string? question, CallToolResult standing, string tool, Func<Task<CallToolResult>> yes) =>
+        AiQuestion.AskAsync(call, question, standing, () =>
+        {
+            // It reads the rows anew: what was read for the question may have changed since.
+            db.ChangeTracker.Clear();
+            caller.GoesOnAs(tool);
+            return yes();
+        });
 
     /// <summary>The graph is for the card alone.</summary>
     private static CallToolResult Show(AiWeighInAnswer answer) => AiCards.Show(answer with { Graph = null }, answer);

@@ -37,6 +37,8 @@ public static class AiPlanSwaps
 
     private const string SaveWhenAsked = "Nothing is saved yet, so say so. Ask whether to save it, and call save_swap with this `change` only after they say yes.";
 
+    private const string SaveInApp = "Nothing is saved yet, so say so. Tell them what changes, then call ask_to_save_swap with this `change`: their app asks them whether to save it, so don't ask that yourself. It's saved only once they agree there.";
+
     /// <summary>The swaps worked out on a plan's workouts.</summary>
     private sealed record Made(Guid PlanId, IReadOnlyList<PlanWorkout> Before, AiSwaps.Swapping Swaps)
     {
@@ -127,7 +129,7 @@ public static class AiPlanSwaps
             [.. made.Workouts.Select(item => new AiChangedWorkout(item.Workout.Name, On(days, item.Workout), [.. item.Swapped.Select(swap => swap.Is.Shown)]))],
             OnceSaved(made),
             WorthKnowing(made, plan, plans, [.. (withNotes ? plan.Answers.GoEasy : []).Union(said)]) is { Count: > 0 } lines ? lines : null,
-            caller.ShowsCards ? SaveOnCard : SaveWhenAsked,
+            caller.ByYes(SaveWhenAsked, SaveOnCard, SaveInApp),
             openAt)
         {
             LeftOut = withNotes ? null : [AiPlanDrafts.EasyLeftOut],
@@ -140,6 +142,16 @@ public static class AiPlanSwaps
         caller.ChangedNothing();
         await using var hold = await PlanHold.BeginAsync(db, person.UserId, cancellationToken);
         return person.Sign((await FindAsync(db, person, caller, change, clock, cancellationToken)).Now);
+    }
+
+    /// <summary>How a change stands, and what the person agrees to before it goes in their plan, or out of it again. That's null when it can't be done now.</summary>
+    public static async Task<(AiDraftNow Now, string? Question)> QuestionAsync(
+        AppDbContext db, AiPerson person, AiCaller caller, string change, bool undo, TimeProvider clock, CancellationToken cancellationToken)
+    {
+        caller.ChangedNothing();
+        await using var hold = await PlanHold.BeginAsync(db, person.UserId, cancellationToken);
+        var (now, kept) = await FindAsync(db, person, caller, change, clock, cancellationToken);
+        return (person.Sign(now), kept is null || (undo ? !now.CanUndo : now.State != AiDraftStates.Draft) ? null : undo ? UndoQuestion(kept) : SaveQuestion(kept));
     }
 
     public static async Task<AiDraftNow> SaveAsync(
@@ -345,6 +357,21 @@ public static class AiPlanSwaps
     private static DateOnly? On(IReadOnlyDictionary<Guid, DateOnly> days, PlanWorkout workout) => days.TryGetValue(workout.Id, out var on) ? on : null;
 
     private static IReadOnlyList<DateOnly?> FirstOn(Made made, IReadOnlyDictionary<Guid, DateOnly> days) => [.. made.Workouts.Select(item => On(days, item.Workout))];
+
+    private static string SaveQuestion(Kept kept) =>
+        $"Change {PlanOf(kept)}? {Each(kept.Made, (now, was) => $"{now} instead of {was}")}. {OnceSaved(kept.Made)}";
+
+    private static string UndoQuestion(Kept kept) =>
+        $"Undo the change to {PlanOf(kept)}? {Each(kept.Made, (now, was) => $"{was} comes back instead of {now}")}.";
+
+    private static string PlanOf(Kept kept) => AiPlans.NameOf(kept.Plan.Name, kept.Plan.Kind, kept.Plan.Split);
+
+    /// <summary>Each exercise that comes in with the one that goes, and the workouts it's for.</summary>
+    private static string Each(Made made, Func<string, string, string> words) => string.Join("; ",
+        from item in made.Workouts
+        from swap in item.Swapped
+        group item.Workout by (Now: swap.Is.Shown.Name, Was: swap.Is.Shown.InsteadOf!) into swap
+        select $"{words(swap.Key.Now, swap.Key.Was)} in {AiPlanDrafts.And(AiSwaps.Names(swap))}");
 
     /// <summary>What saving it changes and keeps. A swap only changes sets, or rest and not the target, to make room for what should grow.</summary>
     private static string OnceSaved(Made made)

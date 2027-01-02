@@ -61,6 +61,9 @@ public static class AiLimits
     /// <summary>Foods' names up to this long in all fit in a sentence on a card, in the room the card keeps for its words.</summary>
     public const int NamesInSentence = 30;
 
+    /// <summary>A longer name is cut in a question that an app puts to the person: with a full meal of them it still fits in the 4,000 characters Claude shows.</summary>
+    public const int NameInQuestion = 60;
+
     public const int CallsPerMinute = 120;
 
     /// <summary>How many of one person's calls are answered at once, and how many more may wait. An AI asks a few together.</summary>

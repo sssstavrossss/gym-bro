@@ -60,6 +60,27 @@ public static class AiPlanSaves
         return person.Sign((await FindAsync(db, person, caller, draft, cancellationToken)).Now);
     }
 
+    /// <summary>How a draft stands, and what the person agrees to before it becomes their plan, or is taken back. That's null when it can't be done now.</summary>
+    public static async Task<(AiDraftNow Now, string? Question)> QuestionAsync(
+        AppDbContext db, AiPerson person, AiCaller caller, string draft, bool undo, CancellationToken cancellationToken)
+    {
+        caller.ChangedNothing();
+        var (now, row, made) = await FindAsync(db, person, caller, draft, cancellationToken);
+        string? question = null;
+        if (undo && now.CanUndo)
+        {
+            var plan = await db.TrainingPlans.AsNoTracking().FirstAsync(item => item.Id == row!.PlanId && item.UserId == person.UserId, cancellationToken);
+            question = $"Undo saving {AiPlans.NameOf(plan.Name, plan.Kind, plan.Split)}? The plan it took over from, if there was one, runs again. Your training goes back to how it was, unless you changed it since.";
+        }
+        else if (!undo && made is not null)
+        {
+            var name = AiPlans.NameOf(null, made.Kind, made.Answers.Split);
+            question = $"Save {name} as your plan, on {AiPlanDrafts.And(AiPlans.DaysOf(made.Answers.Weekdays))}? {string.Join(" ", now.Says)}";
+        }
+
+        return (person.Sign(now), question);
+    }
+
     public static async Task<AiDraftNow> SaveAsync(
         AppDbContext db, AiPerson person, AiCaller caller, string draft, DateTimeOffset at, CancellationToken cancellationToken)
     {

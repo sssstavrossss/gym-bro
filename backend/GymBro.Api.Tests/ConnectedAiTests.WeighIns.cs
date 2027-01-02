@@ -466,11 +466,7 @@ public sealed partial class ConnectedAiTests
     {
         var (connection, key) = await Connect(person);
         await Allow(person, connection, sees, "meals");
-        await Db(async db =>
-        {
-            (await db.AiConnections.SingleAsync(row => row.Id == connection)).ClientId = AiClient.ClaudeId;
-            await db.SaveChangesAsync();
-        });
+        await SignedInFrom(AiClient.ClaudeId, connection);
         return await Open(key);
     }
 

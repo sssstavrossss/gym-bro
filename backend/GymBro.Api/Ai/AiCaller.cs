@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using GymBro.Api.Auth;
 using GymBro.Api.Data;
+using ModelContextProtocol.Server;
 
 namespace GymBro.Api.Ai;
 
@@ -26,8 +27,11 @@ public sealed class AiCaller
 
     public DateOnly? To { get; private set; }
 
-    /// <summary>Whether the app that asks shows our cards in its chats.</summary>
-    public bool ShowsCards { get; private set; }
+    /// <summary>How the person says yes to a change in the app that asks.</summary>
+    public AiYes Yes { get; private set; }
+
+    /// <summary>The tool this call belongs under in "What it did", when it's another than the one called.</summary>
+    public string? Did { get; private set; }
 
     /// <summary>Whether this call belongs in "What it did". It doesn't when it was a card seeing how things stand.</summary>
     public bool Counts { get; private set; } = true;
@@ -41,19 +45,38 @@ public sealed class AiCaller
         ],
         scheme));
 
-    public void SignIn(ClaimsPrincipal principal)
+    public void SignIn(ClaimsPrincipal principal, McpServer request)
     {
         UserId = ClaimsReader.ObjectId(principal) ?? throw new InvalidOperationException("An AI's key names no person.");
         ConnectionId = Guid.Parse(principal.FindFirstValue(ConnectionClaim) ?? throw new InvalidOperationException("Not an AI's key."));
         rights = principal.FindAll(RightClaim).Select(claim => claim.Value).ToHashSet();
-        ShowsCards = IsWithCards(principal);
+        Yes = YesIn(principal, request);
     }
 
-    public static bool IsWithCards(ClaimsPrincipal? principal) => AiClient.ShowsCards(principal?.FindFirstValue(ClientClaim));
+    /// <summary>
+    /// How the person says yes in the app that sends this request. One sign-in can serve several apps: Claude Code uses
+    /// the one made in Claude. So an app without cards is asked through its own window, where it says it has one. Its
+    /// name decides nothing: several apps share one, and anything can send it.
+    /// </summary>
+    public static AiYes YesIn(ClaimsPrincipal? principal, McpServer request) =>
+        !AiClient.ShowsCards(principal?.FindFirstValue(ClientClaim)) ? AiYes.InWords
+        : !AiCards.AreDrawnBy(request.ClientCapabilities) && AiQuestion.IsPossible(request) ? AiYes.InApp
+        : AiYes.OnCard;
 
     public bool MaySee(string right) => rights.Contains(right);
 
     public void LookedAt(DateOnly from, DateOnly to) => (From, To) = (from, to);
 
     public void ChangedNothing() => Counts = false;
+
+    /// <summary>Goes on as another tool, which is the one "What it did" names.</summary>
+    public void GoesOnAs(string tool) => (Did, Counts) = (tool, true);
+
+    /// <summary>What to tell the AI, by how the person says yes.</summary>
+    public string ByYes(string inWords, string onCard, string inApp) => Yes switch
+    {
+        AiYes.OnCard => onCard,
+        AiYes.InApp => inApp,
+        _ => inWords,
+    };
 }

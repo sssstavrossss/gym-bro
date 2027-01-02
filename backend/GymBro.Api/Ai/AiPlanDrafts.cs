@@ -66,6 +66,8 @@ public static class AiPlanDrafts
 
     private const string SaveWhenAsked = "Nothing is saved yet, so say so. Ask whether to save it, and call save_plan with this `draft` only after they say yes.";
 
+    private const string SaveInApp = "Nothing is saved yet, so say so. When they want it, call ask_to_save_plan with this `draft`: their app asks them whether to save it, so don't ask that yourself. It's saved only once they agree there.";
+
     private const string StartOff = "Some of its first days aren't the usual ones. The reason is under notes and life events, which is switched off.";
 
     private const string Advice = "These are training suggestions, not medical advice. Anyone with a heart condition, or who gets chest pain or feels faint when they train, should check with a doctor first.";
@@ -186,7 +188,7 @@ public static class AiPlanDrafts
             Muscles(workouts, answers, made.Before),
             OnceMade(made, start, person.Today, withNotes),
             WorthKnowing(made, withNotes) is { Count: > 0 } lines ? lines : null,
-            caller.ShowsCards ? SaveOnCard : SaveWhenAsked,
+            caller.ByYes(SaveWhenAsked, SaveOnCard, SaveInApp),
             Advice,
             openAt)
         {

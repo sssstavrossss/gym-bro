@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using GymBro.Api.Data;
 using GymBro.Api.Logging;
@@ -76,6 +77,8 @@ public static class AiMeals
     private const string LogOnCard = $"Nothing is logged yet. The person logs it with the button on the card, and can change the amounts there. You can't log it, so don't say you did. {Correct} If they see no card, they log it in Gym Bro.";
 
     private const string LogWhenAsked = $"Nothing is logged yet, so say so. Tell them each food with its amount, which amounts are guessed, and the calories. Ask whether to log it, and call log_meal with this `id` only after they say yes. {Correct}";
+
+    private const string LogInApp = $"Nothing is logged yet, so say so. Tell them each food with its amount, which amounts are guessed, and the calories. Then call ask_to_log_meal with this `id`: their app asks them whether to log it, so don't ask that yourself. It's logged only once they agree there. {Correct}";
 
     private static readonly AiMealAnswer NotKept = new(AiMealStates.Older, "This one isn't kept any more. If you logged it, it's in Gym Bro.", CanUndo: false, Meal: null);
 
@@ -175,7 +178,7 @@ public static class AiMeals
             WorthKnowing = await db.DayStatuses.AnyAsync(day => day.UserId == person.UserId && day.LocalDate == date && day.Fasting, cancellationToken)
                 ? ["They marked that day as fasting in Gym Bro."]
                 : null,
-            ToUseIt = caller.ShowsCards ? LogOnCard : LogWhenAsked,
+            ToUseIt = caller.ByYes(LogWhenAsked, LogOnCard, LogInApp),
         };
     }
 
@@ -397,6 +400,25 @@ public static class AiMeals
                 await AiFood.TargetAsync(db, person.UserId, row.LocalDate, cancellationToken),
                 found.TakesThePlace ? true : null),
             OpenAt: logPage is null ? null : $"{logPage}/{row.LocalDate:yyyy-MM-dd}"));
+    }
+
+    /// <summary>What the person agrees to before a meal goes in their log, or out of it again. Null when that can't be done now.</summary>
+    public static string? Question(AiMealAnswer now, bool undo)
+    {
+        if (now.Meal is not { } meal || (undo ? !now.CanUndo : now.State != AiMealStates.Draft))
+        {
+            return null;
+        }
+
+        var name = $"{meal.Name} for {AiDays.Name(meal.Date, now.Today)} at {meal.Time}";
+        if (undo)
+        {
+            return AiQuestion.Undo(name, now.Says);
+        }
+
+        var foods = string.Join("; ", meal.Foods.Where(food => food.LeftOut != true).Select(food => food.InWords(now.ShowFoodIn)));
+        var question = string.Create(CultureInfo.InvariantCulture, $"Log {name}? {foods}. {meal.Total.Kcal:0} kcal and {meal.Total.ProteinG:0} g protein.");
+        return now.Says is { } says ? $"{question} {says}" : question;
     }
 
     private static AiMealSum Sum(IEnumerable<AiMealSum> each)
