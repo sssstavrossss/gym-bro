@@ -143,22 +143,28 @@ public static class AiPlans
         const string There = "They change it in Gym Bro: this plan on Train, then Edit plan.";
         if (PlanKinds.Scratch(view.Kind))
         {
+            var filled = string.Join(", ", view.Workouts.Where(workout => workout.Exercises.Count > 0).Select(workout => workout.Name).Distinct());
             return $"{There} It has the days, and how long each workout takes. A day they take off takes its workout along, and a day they add gets a new one."
-                + (view.Weeks is null ? null : " A workout given another time stops following the plan's weeks.");
+                + (view.Weeks is null ? null : " A workout given another time stops following the plan's weeks.")
+                + (filled.Length == 0 ? null : $" Another time leaves the exercises as they are in {filled}. For a shorter one they tap that workout in the plan on Train instead of Edit plan, and take exercises out. Each day's workout is changed on its own.");
         }
 
         if (view.Split == Splits.Custom)
         {
-            return $"{There} It has the days. {(PlanSources.Taken(view.Source) ? "The workouts all stay, whatever the days." : "With fewer days, the last workouts go.")} "
-                + "Another time in Your training doesn't shorten these workouts. For that they tap a workout in the plan, and take out sets or exercises. "
+            return $"{There} It has the days. {(PlanSources.Taken(view.Source) ? "The workouts all stay, whatever the days." : "With fewer days the last workouts go, and with more they get empty ones to fill.")} "
+                + "Another time in Your training doesn't shorten these workouts. For that they tap a workout in the plan on Train instead of Edit plan, and take out sets or exercises. "
                 + "For more of a muscle, Priorities is in Your training, which opens from Edit plan.";
         }
 
         var changed = string.Join(", ", view.Workouts.Where(workout => workout.Edited).Select(workout => workout.Name));
         var grow = Growth.Applies(view.Split);
+        // Another number of workouts gives all of them new ids, so the sequence starts again (PlanRecord.CarryOnAsync).
+        var anew = Enumerable.Range(1, DayNames.Length).Where(days => PlanGenerator.Sequence(view.Split, days).Count != view.Workouts.Count).ToList();
         return $"{There} It has the days. The time{(grow ? " and Priorities, for more of a muscle, are" : " is")} in Your training, which opens from it. "
+            + (grow ? null : "There's no setting for more of one muscle in this plan. ")
             + "Other days or another time make the workouts again."
-            + (changed.Length == 0 ? null : $" Swaps and other changes they made to {changed} are lost then{(grow ? ", but not when only Priorities change" : null)}.");
+            + (changed.Length == 0 ? null : $" Swaps and other changes they made to {changed} are lost then{(grow ? ", but not when only Priorities change" : null)}.")
+            + (anew.Count == 0 ? null : $" With {(anew[^1] < view.Weekdays.Count ? $"{anew[^1]} days or fewer" : $"{anew[0]} days or more")} a week they're other workouts, and the plan starts again from its first week.");
     }
 
     /// <summary>A workout's exercises with their sets in a week of the block.</summary>

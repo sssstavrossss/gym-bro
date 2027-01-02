@@ -76,7 +76,7 @@ public sealed class PluginSkillTests
             var text = File.ReadAllText(file);
             Assert.DoesNotContain("://", text);
             Assert.DoesNotMatch(@"(?i)[a-z0-9-]\.[a-z]{2,}", text);
-            Assert.DoesNotMatch(@"(\d\.){3}\d|[\w\]]:\d", text);
+            Assert.DoesNotMatch(@"(\d+\.){3}\d|[\w\]]:\d", text);
         });
 
     private static string Read(string skill) => File.ReadAllText(Path.Combine(Plugin, "skills", skill, "SKILL.md")).ReplaceLineEndings("\n");
