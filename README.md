@@ -1044,6 +1044,26 @@ For AIs that run on somebody else's servers, like Claude on the web and phone, o
 - **Limits.** 60 requests a minute to `/oauth/token` from one address. Here and for keys, an IPv6 network (/64) counts as one address.
 - **Tests** use `RuleClientReader`, which has the known apps' documents as they are and two made-up apps. Nothing leaves the machine.
 
+### The plugin for Claude
+
+`plugin/` is a Claude plugin: the connection above, and six skills that tell Claude how to go about it. A skill starts from plain words, or from its name after a `/`. Claude Code puts `gym-bro:` in front of the name.
+
+| Skill | What Claude does with it |
+| --- | --- |
+| `week` | Shows the week's card, finds what matters most in it and looks up why, then gives one thing to do |
+| `train` | Goes through the next workout with what to try, where to stop when time is short, and swaps for what hurts |
+| `eat` | Works out what's left of today and offers three meals for it, mostly of foods they already eat |
+| `log` | Puts a meal or a weigh-in together from words or a photo |
+| `plan` | Asks four things, drafts a plan and changes it until they're happy, or swaps an exercise |
+| `progress` | Reads months of weight, food and strength together, and says what moved and what's stuck |
+
+- **How it talks.** Like a coach who knows your log: what went well, how it stands next to last time, what slipped and without blame, one thing to do and when, and one question. It's short. It never suggests skipping a meal, and it isn't a doctor. All six end with this same part, word for word.
+- **What a skill says** is which tools to call, in which order, and how to talk about the answer. It repeats nothing the server already says (`AiServer`, the tools' own texts, `how_it_works`). Hints only here too, so there is no number and no formula in it.
+- **Saving works as it does without the plugin.** A skill calls no tool that saves. That's the button on the card, or a yes in an app without cards.
+- **Where Gym Bro is** isn't in the folder, because this repo is public. `AI_PUBLIC_URL=https://… tools/claude-plugin/pack.sh <new dir>` writes a copy with the address in it, outside the repo. That copy can be saved to a Claude account. Someone who already connected Gym Bro there keeps that connection, and has nothing twice.
+- **In Claude** the skills need *Code execution and file creation* on, in its settings. The name `gym-bro` in `plugin.json` can't change once it's listed.
+- **Tests** (`PluginSkillTests`) check that a skill loads in every Claude app, calls only tools that exist and save nothing, holds no number, and that no address is in the folder. How well Claude follows them is tried by hand, with a made-up person in a copy of the app, and never in CI.
+
 ## Offline
 
 Gym Bro keeps working with no connection, whether the phone has no signal or the server is down. Any call that gets no answer, or a 502, 503 or 504, marks the app offline (`frontend/src/state/connection.ts`). The next answer marks it back online.
