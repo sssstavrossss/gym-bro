@@ -55,7 +55,7 @@ public sealed class AiTools(AppDbContext db, AiCaller caller, TimeProvider clock
 
     [McpServerTool(Name = "get_food", Title = "Food and targets", ReadOnly = true, Idempotent = true, OpenWorld = false)]
     [Sees(AiRights.Food)]
-    [Description("What was eaten each day against that day's targets, and the averages. The last 7 days when no dates are given, 92 at most. A day that isn't listed has nothing logged. Today is always listed with its target, and has no `eaten` while nothing is logged yet. A food with no figure for fibre, saturated fat or sodium counts as 0 of it, and a figure none of the foods have is left out: it is unknown, not 0.")]
+    [Description("What was eaten each day against that day's targets, and the averages. The last 7 days when no dates are given, 92 at most. A day that isn't listed has nothing logged. When the dates cover today, it's listed either way, with its target if it has one, and with no `eaten` while nothing is logged yet. A food with no figure for fibre, saturated fat or sodium counts as 0 of it, and a figure none of the foods have is left out: it is unknown, not 0.")]
     public async Task<AiFoodAnswer> GetFood(
         [Description(FromText)] string? from = null,
         [Description(ToText)] string? to = null,
@@ -78,12 +78,12 @@ public sealed class AiTools(AppDbContext db, AiCaller caller, TimeProvider clock
     [McpServerTool(Name = "prepare_meal", Title = "Prepare a meal", ReadOnly = true, Idempotent = true, OpenWorld = false)]
     [McpMeta("ui", JsonValue = $$"""{"resourceUri":"{{AiCards.Meal}}"}""")]
     [Sees(AiRights.Food, AndDoes = AiRights.Meals)]
-    [Description("Puts a meal together from what the person says or shows they ate, ready to log. It logs nothing. Look its foods up with find_foods first. Gym Bro works out the calories and macros, and shows them on a card with the day they add to. `guessed` marks an amount they didn't say. A food with `from` has the numbers you gave, and the rest are Gym Bro's. Round the numbers when you talk. `says` and `worthKnowing` have what to check with them: say it. Use it only when they want something logged, and for food they had or are having. Asked only how many calories something has, answer from find_foods.")]
+    [Description("Puts a meal together from what the person says or shows they ate, ready to log. It logs nothing. Look its foods up with find_foods first. Gym Bro works out the calories and macros, and shows them on a card with the day they add to. `guessed` marks an amount they didn't say. A food with `from` has the numbers you gave, and the rest are Gym Bro's. Round the numbers when you talk. `says` and `worthKnowing` have what to check with them: say it. Use it only when they want something logged, and for food they had, are having or picked for later today. For later, give its `time`. Asked only how many calories something has, answer from find_foods.")]
     public async Task<CallToolResult> PrepareMeal(
         [Description("All that's in the meal, each food on its own.")] AiMealFoodAsk[] foods,
         [Description("What to call the meal, like Lunch.")] string? name = null,
         [Description("The day they had it, YYYY-MM-DD. Today when left out.")] string? date = null,
-        [Description("About when they had it, on their clock, like 13:10. Now when left out. Another day needs it.")] string? time = null,
+        [Description("About when they had it, or will today, on their clock, like 13:10. Now when left out. Another day needs it.")] string? time = null,
         [Description("When this corrects a meal from prepare_meal or adds to it: that meal's `id`, logged or not. This one takes its place, so give every food again. `name`, `date` and `time` stay as they were when left out.")] string? insteadOf = null,
         CancellationToken cancellationToken = default) =>
         AiCards.Show(await AiMeals.PrepareAsync(
