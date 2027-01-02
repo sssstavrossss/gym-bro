@@ -4,6 +4,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using GymBro.Api.Ai;
 using GymBro.Api.Data;
 using GymBro.Api.Training;
@@ -178,7 +179,8 @@ public sealed partial class ConnectedAiTests(ApiFactory factory)
 
         foreach (var tool in ToolNames.Except([.. SavingTools, .. LoggingTools, .. WeighInTools, "prepare_meal", "prepare_swap", "prepare_weigh_in"]))
         {
-            var text = await Text(ai, tool, tool == "draft_plan" ? EverythingAsked : Needed(tool));
+            // Without the ids: they're random, so one can hold these numbers by chance.
+            var text = Regex.Replace(await Text(ai, tool, tool == "draft_plan" ? EverythingAsked : Needed(tool)), "[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}", "");
             Assert.DoesNotContain("3333", text);
             Assert.DoesNotContain("111", text);
             Assert.DoesNotContain("222", text);
