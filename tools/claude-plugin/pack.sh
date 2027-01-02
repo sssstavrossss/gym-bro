@@ -18,13 +18,16 @@ case ${url#*://} in
   "" | *[!A-Za-z0-9.:-]*) echo "AI_PUBLIC_URL is only the address, with nothing after it: $url" >&2; exit 1 ;;
 esac
 
-# Asked of git, so a worktree, another clone or a link into one counts too.
-git --version > /dev/null
+# Any .git above it counts: a worktree, another clone, a link into one, or a repo git itself can't open.
 parent=$(cd -P "$(dirname "$out")" && pwd)
-if env -u GIT_DIR -u GIT_WORK_TREE git -C "$parent" rev-parse --git-dir > /dev/null 2>&1; then
-  echo "Pick a folder outside any git repo: this one gets the address" >&2
-  exit 1
-fi
+above=$parent/new
+while [ "$above" != / ]; do
+  above=$(dirname "$above")
+  if [ -e "$above/.git" ]; then
+    echo "Pick a folder outside any git repo: this one gets the address" >&2
+    exit 1
+  fi
+done
 
 out=$parent/$(basename "$out")
 mkdir "$out"

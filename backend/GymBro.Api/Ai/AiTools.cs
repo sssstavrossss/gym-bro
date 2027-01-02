@@ -178,7 +178,7 @@ public sealed class AiTools(AppDbContext db, AiCaller caller, TimeProvider clock
 
     [McpServerTool(Name = "get_plan", Title = "Training plans", ReadOnly = true, Idempotent = true, OpenWorld = false)]
     [Sees(AiRights.Training)]
-    [Description("The training plans running now: their days, where they are in the block, what comes next, and each workout's exercises with the sets for the week the next workout is in. A plan's workouts come in turn, not on fixed days. These are the plan's own sets. For what to do today or next, with everything the app changes on the day, call get_next_workout. `newPlansStartFrom` is what the app already knows for a new plan. A life event called Not 100% means ill or run down.")]
+    [Description("The training plans running now: their days, where they are in the block, what comes next, and each workout's exercises with the sets for the week the next workout is in. A plan's workouts come in turn, not on fixed days. These are the plan's own sets. For what to do today or next, with everything the app changes on the day, call get_next_workout. `toChangeIt` says how the person changes a plan and keeps it, and what they'd lose. `newPlansStartFrom` is what the app already knows for a new plan. A life event called Not 100% means ill or run down.")]
     public async Task<AiPlansAnswer> GetPlan(CancellationToken cancellationToken = default) =>
         await AiPlans.ReadAsync(db, await WithPlansAsync(cancellationToken), clock, caller.MaySee(AiRights.Notes), cancellationToken);
 

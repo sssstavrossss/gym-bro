@@ -541,6 +541,60 @@ public sealed partial class ConnectedAiTests
         Assert.Contains($"\"{Name(to)}\"", now);
     }
 
+    /// <summary>What get_plan says about changing a plan in the app, and that the app then does it.</summary>
+    [Fact]
+    public async Task A_plan_says_how_to_change_it_and_what_that_loses()
+    {
+        using var person = await SignIn("ai-to-change");
+        await MakePlan(person);
+        await using var ai = await Drafting(person);
+        const string MadeAgain = "Other days or another time make the workouts again.";
+        Assert.EndsWith(MadeAgain, await ToChange(ai));
+
+        await Text(ai, "save_swap", await Change(ai, ("Barbell Squat", "leg press", "Lower A")));
+        Assert.EndsWith($"{MadeAgain} Swaps and other changes they made to Lower A are lost then, but not when only Priorities change.", await ToChange(ai));
+        Assert.Contains("Leg Press", await LowerA());
+        await MakePlan(person, priorities: ["muscle:chest"]);
+        Assert.Contains("Leg Press", await LowerA());
+        await MakePlan(person, priorities: ["muscle:chest"], days: [0, 1, 3, 5]);
+        Assert.Contains("Barbell Squat", await LowerA());
+        Assert.EndsWith(MadeAgain, await ToChange(ai));
+
+        async Task<string> LowerA() => Exercises(await PlanNow(ai)).Single(workout => workout.StartsWith("Lower A", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("hyrox", "It has the days. The time is in Your training", "Priorities")]
+    [InlineData("custom", "With fewer days, the last workouts go. Another time in Your training doesn't shorten these workouts.", "again")]
+    [InlineData("first-steps", "The workouts all stay, whatever the days. Another time in Your training doesn't shorten these workouts.", "again")]
+    [InlineData("desk-reset", "It has the days, and how long each workout takes. A day they take off takes its workout along, and a day they add gets a new one.", "stops following")]
+    [InlineData("start-running", "A workout given another time stops following the plan's weeks.", "Your training")]
+    public async Task How_a_plan_changes_depends_on_where_it_came_from(string which, string says, string never)
+    {
+        using var person = await SignIn("ai-to-change-kinds");
+        if (which is "hyrox")
+        {
+            await MakePlan(person, which);
+        }
+        else if (which is "custom")
+        {
+            await MakePlan(person, split: which);
+        }
+        else
+        {
+            var used = await person.PostAsJsonAsync($"/api/plans/library/{which}", new { weekdays = new[] { 0, 2, 4 } });
+            Assert.True(used.IsSuccessStatusCode, await used.Content.ReadAsStringAsync());
+        }
+
+        await using var ai = await Open((await Connect(person)).Key);
+        var how = await ToChange(ai);
+        Assert.StartsWith("They change it in Gym Bro: this plan on Train, then Edit plan.", how);
+        Assert.Contains(says, how);
+        Assert.DoesNotContain(never, how);
+    }
+
+    private static async Task<string> ToChange(McpClient ai) => Date(await PlanNow(ai), "toChangeIt")!;
+
     /// <summary>Swap in the app's workout page, which saves the workout whole.</summary>
     private static async Task SwapInTheApp(HttpClient person, string workout, string from, string to)
     {

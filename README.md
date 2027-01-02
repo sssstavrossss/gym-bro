@@ -939,7 +939,7 @@ An AI the person already uses, Claude Code first, can read their Gym Bro through
 | `log_weigh_in`, `undo_weigh_in`, `check_weigh_in` | the same | Logs a weigh-in from `prepare_weigh_in`, takes it out of the log again, and says how it stands |
 | `get_weight` | food | Weigh-ins, the trend with its plus or minus and pace, the goal, and the burn, as they stood on the last day asked about. The goal is the one set now. Up to 366 days |
 | `get_workouts` | training | Workouts done and skipped, each exercise with its sets and top set. Up to 92 days, or 31 with every set listed |
-| `get_plan` | training | The plans running now: their days, the block, what comes next, and each workout's exercises with this week's sets. Also what the app already has for a new plan |
+| `get_plan` | training | The plans running now: their days, the block, what comes next, and each workout's exercises with this week's sets. Also how the person changes each plan and keeps it, with what they'd lose (`toChangeIt`), and what the app already has for a new plan |
 | `draft_plan` | training, and prepare plans | A new Gym or Hybrid plan from what the person said, not saved yet: its workouts, with the exercises they swapped, the sets a week next to the plan it takes over from, and what saving it would change. A card in the chat. See *Cards* |
 | `get_swaps` | training | What fits instead of one exercise, in the plan running now or in a draft, and which of those the plan already has |
 | `save_plan` | training, and prepare plans | Saves a draft as the plan, as Add a plan does |
@@ -1054,7 +1054,7 @@ For AIs that run on somebody else's servers, like Claude on the web and phone, o
 | `train` | Goes through the next workout with what to try, where to stop when time is short, and swaps for what hurts |
 | `eat` | Works out what's left of today and offers three meals for it, mostly of foods they already eat |
 | `log` | Puts a meal or a weigh-in together from words or a photo |
-| `plan` | Asks four things, drafts a plan and changes it until they're happy, or swaps an exercise. Other days, shorter workouts or more of one muscle don't need a new plan, so it points to **Edit plan** |
+| `plan` | Asks four things, drafts a plan and changes it until they're happy, or swaps an exercise. Other days, shorter workouts or more of one muscle don't need a new plan, so it says where that is in Gym Bro and what they'd lose (`toChangeIt`) |
 | `progress` | Reads months of weight, food and strength together, and says what moved and what's stuck |
 
 - **How it talks.** Like a coach who knows your log: what went well, how it stands next to last time, what slipped and without blame, one thing to do and when, and one question. It's short. It never suggests skipping a meal or training through pain, and it isn't a doctor. All six end with this same part, word for word.
