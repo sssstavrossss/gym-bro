@@ -244,40 +244,6 @@ public sealed partial class ConnectedAiTests
         }
     }
 
-    [Theory]
-    [InlineData(null, false)]
-    [InlineData(AiClient.ClaudeCodeId, false)]
-    [InlineData(AiClient.ClaudeId, true)]
-    public async Task In_a_chat_with_cards_only_the_card_can_save(string? app, bool cards)
-    {
-        using var person = await SignIn("ai-save-card");
-        var (connection, key) = await Connect(person);
-        await Allow(person, connection, "food", "training", "plans", "meals");
-        await Db(async db =>
-        {
-            (await db.AiConnections.SingleAsync(row => row.Id == connection)).ClientId = app;
-            await db.SaveChangesAsync();
-        });
-        await using var ai = await Open(key);
-        var seenBy = (await ai.ListToolsAsync()).Where(tool => SavingTools.Union([.. LoggingTools, .. WeighInTools]).Contains(tool.Name))
-            .ToDictionary(tool => tool.Name, tool => tool.ProtocolTool.Meta!["ui"]!["visibility"]!.ToJsonString());
-        const string card = """["app"]""";
-        var saving = cards ? card : """["model","app"]""";
-        Assert.Equal(
-            [
-                ("check_meal", card), ("check_plan", card), ("check_swap", card), ("check_weigh_in", card), ("log_meal", saving), ("log_weigh_in", saving), ("save_plan", saving), ("save_swap", saving),
-                ("undo_meal", saving), ("undo_plan", saving), ("undo_swap", saving), ("undo_weigh_in", saving),
-            ],
-            seenBy.Select(tool => (tool.Key, tool.Value)).Order());
-
-        var next = Date(await Ask(ai, "draft_plan", EverythingAsked), "toUseIt");
-        Assert.StartsWith(cards ? "Nothing is saved yet. The person saves it with Save plan on the card." : "Nothing is saved yet, so say so. Ask whether to save it", next);
-
-        await MakePlan(person);
-        next = Date(await Ask(ai, "prepare_swap", Swaps(("Barbell Squat", "leg press", "Lower A"))), "toUseIt");
-        Assert.StartsWith(cards ? "Nothing is saved yet. The person saves it with Save change on the card." : "Nothing is saved yet, so say so. Ask whether to save it", next);
-    }
-
     [Fact]
     public async Task Old_drafts_are_dropped_and_a_reset_drops_them_all()
     {

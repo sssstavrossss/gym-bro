@@ -26,6 +26,9 @@ public sealed class AiCards
 
     private const string Page = "text/html;profile=mcp-app";
 
+    /// <summary>Under this name an app says in each request which cards it draws (MCP Apps).</summary>
+    private const string Drawing = "io.modelcontextprotocol/ui";
+
     private static readonly Lazy<string> WeekPage = new(() => Read("week.html"));
 
     private static readonly Lazy<string> PlanPage = new(() => Read("plan.html"));
@@ -59,20 +62,32 @@ public sealed class AiCards
     };
 
     /// <summary>
-    /// The tools as each AI gets them. In a chat with cards a tool that changes something is for the card alone, so it
-    /// takes the person's own tap. Elsewhere the AI has it, and asks first.
+    /// The tools as each AI gets them. With a sign-in from a chat with cards, a tool that changes something is for the
+    /// card alone, so it takes the person's own tap. An app without cards gets the tools that ask the person instead,
+    /// when it can. With any other sign-in the AI has the tools itself, and asks first.
     /// </summary>
     public static McpRequestHandler<ListToolsRequestParams, ListToolsResult> Tools(McpRequestHandler<ListToolsRequestParams, ListToolsResult> next) =>
         async (context, cancellationToken) =>
         {
             var list = await next(context, cancellationToken);
-            if (AiCaller.IsWithCards(context.User))
-            {
-                list.Tools = [.. list.Tools.Select(tool => tool.Annotations?.ReadOnlyHint == false ? ForCards(tool) : tool)];
-            }
-
+            var yes = AiCaller.YesIn(context.User, context.Server);
+            list.Tools =
+            [
+                .. from tool in list.Tools
+                   let asks = AiQuestion.Tools.Contains(tool.Name)
+                   where !asks || yes == AiYes.InApp
+                   select tool.Annotations?.ReadOnlyHint == false && !asks && yes != AiYes.InWords ? ForCards(tool) : tool,
+            ];
             return list;
         };
+
+    /// <summary>Whether an app says that it draws pages like our cards.</summary>
+    public static bool AreDrawnBy(ClientCapabilities? app) =>
+        app?.Extensions?.TryGetValue(Drawing, out var drawing) == true
+        && drawing is JsonElement { ValueKind: JsonValueKind.Object } said
+        && said.TryGetProperty("mimeTypes", out var pages)
+        && pages.ValueKind == JsonValueKind.Array
+        && pages.EnumerateArray().Any(page => page.ValueKind == JsonValueKind.String && page.ValueEquals(Page));
 
     /// <summary>A copy: the tool itself is the same one for everybody.</summary>
     private static Tool ForCards(Tool tool)

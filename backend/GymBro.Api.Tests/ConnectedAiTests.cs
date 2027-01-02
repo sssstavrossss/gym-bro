@@ -24,6 +24,8 @@ public sealed partial class ConnectedAiTests(ApiFactory factory)
 
     private static readonly string[] ToolNames = ["check_meal", "check_plan", "check_swap", "check_weigh_in", "draft_plan", "find_foods", "get_food", "get_log_overview", "get_next_workout", "get_plan", "get_strength", "get_swaps", "get_week", "get_weight", "get_workouts", "how_it_works", "log_meal", "log_weigh_in", "prepare_meal", "prepare_swap", "prepare_weigh_in", "save_plan", "save_swap", "show_week", "undo_meal", "undo_plan", "undo_swap", "undo_weigh_in"];
 
+    private static readonly string[] AskingTools = ["ask_to_log_meal", "ask_to_log_weigh_in", "ask_to_save_plan", "ask_to_save_swap"];
+
     [Fact]
     public async Task A_key_opens_the_tools_and_nothing_else()
     {
@@ -1085,14 +1087,14 @@ public sealed partial class ConnectedAiTests(ApiFactory factory)
     public void Every_tool_says_what_it_sees_and_only_saving_and_logging_change_anything()
     {
         var tools = factory.Services.GetServices<McpServerTool>().ToList();
-        Assert.Equal(ToolNames, tools.Select(tool => tool.ProtocolTool.Name).Order());
+        Assert.Equal([.. AskingTools, .. ToolNames], tools.Select(tool => tool.ProtocolTool.Name).Order());
         Assert.All(tools, tool =>
         {
             var needs = AiGate.NeedsOf(tool);
             Assert.NotEmpty(needs.AnyOf);
             Assert.All(needs.AnyOf.Append(needs.AndDoes ?? needs.AnyOf[0]), right => Assert.NotNull(AiRights.Find(right)));
         });
-        Assert.Equal(["log_meal", "log_weigh_in", "save_plan", "save_swap", "undo_meal", "undo_plan", "undo_swap", "undo_weigh_in"], tools.Where(tool => tool.ProtocolTool.Annotations?.ReadOnlyHint != true).Select(tool => tool.ProtocolTool.Name).Order());
+        Assert.Equal([.. AskingTools, "log_meal", "log_weigh_in", "save_plan", "save_swap", "undo_meal", "undo_plan", "undo_swap", "undo_weigh_in"], tools.Where(tool => tool.ProtocolTool.Annotations?.ReadOnlyHint != true).Select(tool => tool.ProtocolTool.Name).Order());
         Assert.All(tools, tool => Assert.NotEqual(true, tool.ProtocolTool.Annotations?.DestructiveHint));
     }
 
@@ -1146,10 +1148,20 @@ public sealed partial class ConnectedAiTests(ApiFactory factory)
         return await client.SendAsync(request);
     }
 
-    private async Task<McpClient> Open(string key) => await McpClient.CreateAsync(new HttpClientTransport(
-        new HttpClientTransportOptions { Endpoint = new Uri(factory.Server.BaseAddress, AiServer.Path), TransportMode = HttpTransportMode.StreamableHttp },
-        WithKey(key),
-        ownsHttpClient: true));
+    /// <summary>An AI's app. What it's called and what it can show the person goes with each of its requests.</summary>
+    private async Task<McpClient> Open(string key, McpClientOptions? app = null) => await McpClient.CreateAsync(
+        new HttpClientTransport(
+            new HttpClientTransportOptions { Endpoint = new Uri(factory.Server.BaseAddress, AiServer.Path), TransportMode = HttpTransportMode.StreamableHttp },
+            WithKey(key),
+            ownsHttpClient: true),
+        app);
+
+    /// <summary>A connection made by signing in from an app, where <see cref="Connect"/> makes one with a key.</summary>
+    private async Task SignedInFrom(string? app, Guid connection) => await Db(async db =>
+    {
+        (await db.AiConnections.SingleAsync(row => row.Id == connection)).ClientId = app;
+        await db.SaveChangesAsync();
+    });
 
     private static async Task<CallToolResult> Call(McpClient ai, string tool, params (string Name, object? Value)[] asks) =>
         await ai.CallToolAsync(tool, asks.ToDictionary(ask => ask.Name, ask => ask.Value));

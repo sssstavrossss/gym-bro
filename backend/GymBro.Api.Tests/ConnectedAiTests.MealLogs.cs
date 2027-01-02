@@ -427,11 +427,7 @@ public sealed partial class ConnectedAiTests
         }
 
         await Allow(person, connection, "food", "meals");
-        await Db(async db =>
-        {
-            (await db.AiConnections.SingleAsync(row => row.Id == connection)).ClientId = AiClient.ClaudeId;
-            await db.SaveChangesAsync();
-        });
+        await SignedInFrom(AiClient.ClaudeId, connection);
         await using var chat = await Open(key);
         Assert.StartsWith("Nothing is logged yet. The person logs it with the button on the card", Date(await Ask(chat, "prepare_meal", Foods(Estimate("Soup", 300))), "toUseIt"));
     }

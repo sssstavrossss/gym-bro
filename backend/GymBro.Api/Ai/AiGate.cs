@@ -22,7 +22,7 @@ public static class AiGate
 
             var services = context.Services ?? throw new InvalidOperationException("A tool call needs its request's services.");
             var caller = services.GetRequiredService<AiCaller>();
-            caller.SignIn(context.User ?? throw new InvalidOperationException("A tool call needs a signed-in AI."));
+            caller.SignIn(context.User ?? throw new InvalidOperationException("A tool call needs a signed-in AI."), context.Server);
             if (AiRights.TurnedOff(NeedsOf(tool), caller.MaySee) is { } off)
             {
                 return Refuse(off);
@@ -61,7 +61,7 @@ public static class AiGate
                     Id = Guid.NewGuid(),
                     ConnectionId = caller.ConnectionId,
                     At = services.GetRequiredService<TimeProvider>().GetUtcNow(),
-                    Tool = tool.ProtocolTool.Name,
+                    Tool = caller.Did ?? tool.ProtocolTool.Name,
                     FromDate = caller.From,
                     ToDate = caller.To,
                 },

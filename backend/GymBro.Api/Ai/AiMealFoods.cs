@@ -52,7 +52,15 @@ public sealed record AiMealFood(
     decimal FatG,
     bool? Guessed,
     string? From,
-    bool? LeftOut = null);
+    bool? LeftOut = null)
+{
+    /// <summary>It with its amount and where that's from, as the card has them: "Chicken breast (150 g, guessed)".</summary>
+    public string InWords(string? showFoodIn)
+    {
+        var amount = LogEntryRules.NormalizeUnit(Unit) is "g" or "ml" ? FoodUnits.Text(Amount, Unit, showFoodIn ?? Units.Grams) : $"{FoodUnits.Number(Amount)} × {AiQuestion.Short(Unit)}";
+        return $"{AiQuestion.Short(Name)} ({string.Join(", ", new[] { amount, From ?? (Guessed == true ? "guessed" : null) }.OfType<string>())})";
+    }
+}
 
 /// <summary>A food of a meal: what was said, and what that comes to.</summary>
 public sealed record AiMealLine(AiMealFoodAsk Asked, AiMealFood Shown);

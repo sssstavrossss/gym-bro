@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Text.Json;
 using GymBro.Api.Data;
 using GymBro.Api.Logging;
@@ -82,6 +81,8 @@ public static class AiWeighIns
     private const string LogOnCard = $"Nothing is logged yet. The person logs it with the button on the card. You can't log it, so don't say you did. When `asks` is there, ask them that too. {Correct} If they see no card, they log it in Gym Bro.";
 
     private const string LogWhenAsked = $"Nothing is logged yet, so say so. Tell them the weight and the day, and what `says` holds. Ask whether to log it, and call log_weigh_in with this `id` only after they say yes. When `asks` is there, ask that, and pass `sure` only after they say the number is right. {Correct}";
+
+    private const string LogInApp = $"Nothing is logged yet, so say so. Tell them the weight and the day, and what `says` and `asks` hold. Then call ask_to_log_weigh_in with this `id`: their app asks them whether to log it, so don't ask that yourself. It's logged only once they agree there. {Correct}";
 
     private static readonly AiWeighInAnswer NotKept =
         new(AiWeighInStates.Older, "This one isn't kept any more. If you logged it, it's in Gym Bro.", Asks: null, CanUndo: false, WeighIn: null);
@@ -193,7 +194,7 @@ public static class AiWeighIns
             .Skip(AiLimits.DraftsKept)
             .ExecuteDeleteAsync(cancellationToken);
         var made = (await FindAsync(db, person, caller, id.ToString(), cancellationToken))!;
-        return await AnswerAsync(db, person, caller, made, openAt, cancellationToken) with { ToUseIt = caller.ShowsCards ? LogOnCard : LogWhenAsked };
+        return await AnswerAsync(db, person, caller, made, openAt, cancellationToken) with { ToUseIt = caller.ByYes(LogWhenAsked, LogOnCard, LogInApp) };
     }
 
     public static async Task<AiWeighInAnswer> LookAsync(
@@ -331,7 +332,7 @@ public static class AiWeighIns
                 TrendStartsOver = startsOver ? true : null,
                 ExpectedKg = expected is null ? null : decimal.Round(expected.ExpectedKg, 2, MidpointRounding.AwayFromZero),
             },
-            Graph = caller.ShowsCards && !startsOver ? WeightChart.Points(after, WeightChart.Days) : null,
+            Graph = caller.Yes is not AiYes.InWords && !startsOver ? WeightChart.Points(after, WeightChart.Days) : null,
         };
     }
 
@@ -374,6 +375,18 @@ public static class AiWeighIns
         return copy;
     }
 
+    /// <summary>What the person agrees to before a weigh-in goes in their log, or out of it again. Null when that can't be done now.</summary>
+    public static string? Question(AiWeighInAnswer now, bool undo)
+    {
+        if (now.WeighIn is not { } shown || (undo ? !now.CanUndo : now.State != AiWeighInStates.Draft))
+        {
+            return null;
+        }
+
+        var weighIn = $"{WeightUnits.Text(shown.Kg, now.ShowWeightsIn ?? Units.Kilograms)} for {AiDays.Name(shown.Date, now.Today)}";
+        return undo ? AiQuestion.Undo(weighIn, now.Says) : string.Join(" ", new[] { $"Log {weighIn}?", now.Says, now.Asks }.OfType<string>());
+    }
+
     /// <summary>An AI that can't see the weight is given the same for every number, or trying a few would tell it the trend.</summary>
     private static string? Asks(Found found, string unit) => found switch
     {
@@ -409,7 +422,7 @@ public static class AiWeighIns
             AiWeighInStates.Changed => "That day's weigh-in was changed since, so change it in Gym Bro.",
             AiWeighInStates.Older => "There's a newer one further down.",
             AiWeighInStates.Late => "That day is too long ago to log now.",
-            _ when found.MovesFrom is { } from => $"Moves it here from {DayName(from.LocalDate, found.Today)}{(there is null ? "" : $", in the place of {there}")}.",
+            _ when found.MovesFrom is { } from => $"Moves it here from {AiDays.Name(from.LocalDate, found.Today)}{(there is null ? "" : $", in the place of {there}")}.",
             _ when there is not null => $"Takes the place of {there} {On(found.Row.LocalDate, found.Today)}.",
             _ when found.Row.LoggedAt is not null => "You took it out in Gym Bro. You can log it again here.",
             _ when found.Row.Said is { } said => $"You said {said}.",
@@ -424,14 +437,7 @@ public static class AiWeighIns
         _ => "Taken out of your log again.",
     };
 
-    private static string DayName(DateOnly date, DateOnly today) => (today.DayNumber - date.DayNumber) switch
-    {
-        0 => "today",
-        1 => "yesterday",
-        _ => date.ToString("ddd d MMM", CultureInfo.InvariantCulture),
-    };
-
-    private static string On(DateOnly date, DateOnly today) => today.DayNumber - date.DayNumber > 1 ? $"on {DayName(date, today)}" : DayName(date, today);
+    private static string On(DateOnly date, DateOnly today) => today.DayNumber - date.DayNumber > 1 ? $"on {AiDays.Name(date, today)}" : AiDays.Name(date, today);
 
     private static string UnitOf(AiPerson person) => person.ShowWeightsIn ?? Units.Kilograms;
 
