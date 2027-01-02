@@ -1,4 +1,5 @@
 using System.Net.Http.Json;
+using System.Security.Cryptography;
 using System.Text.Json;
 using GymBro.Api.Ai;
 using GymBro.Api.Profiles;
@@ -235,6 +236,78 @@ public sealed partial class ConnectedAiTests
         Assert.Equal(["28 80", "29 79.9"], await Weighed(person));
     }
 
+    /// <summary>A food counts as it is when it's logged, so that's what the question has.</summary>
+    [Fact]
+    public async Task A_food_changed_since_is_asked_about_as_it_is_now()
+    {
+        var user = TestData.NewUser("ai-ask-changed");
+        using var person = await SetUp(user);
+        var mine = await Made(person, "/api/foods", Bar(300));
+        var window = new Window { Answer = "accept" };
+        await using var ai = await Asking(person, window);
+        var id = TheMeal(await Ask(ai, "prepare_meal", Foods(new { id = $"food:{mine}", amount = 50, unit = "g" }, Estimate("Coffee", 30))));
+        await Change(400);
+        window.Meanwhile = async () =>
+        {
+            window.Meanwhile = null;
+            await Change(500);
+        };
+        Assert.Equal("logged", Date(await Ask(ai, "ask_to_log_meal", id), "state"));
+        Assert.Equal(
+            ["Log Meal for today at 12:00? My bar (50 g); Coffee (1 × serving, estimate). 230 kcal and 5 g protein.", "Log Meal for today at 12:00? My bar (50 g); Coffee (1 × serving, estimate). 280 kcal and 5 g protein."],
+            window.Questions);
+        Assert.Contains("29 12:00 My bar 50 g 250", await InLog(user));
+
+        // Once it's gone there's nothing to say yes to.
+        window.Questions.Clear();
+        await Text(ai, "ask_to_log_meal", id, ("undo", true));
+        Assert.True((await person.DeleteAsync($"/api/foods/{mine}")).IsSuccessStatusCode);
+        Assert.Equal("stale A food in it was changed in Gym Bro since, so it can't be logged. Ask for it again.", await StateOf(ai, "ask_to_log_meal", id));
+        Assert.Single(window.Questions);
+
+        async Task Change(int kcal) => Assert.True((await person.PutAsJsonAsync($"/api/foods/{mine}", Bar(kcal))).IsSuccessStatusCode);
+
+        static object Bar(int kcal) => new { name = "My bar", kcalPer100 = kcal, proteinPer100 = 10, fatPer100 = 3, carbsPer100 = 50, basis = "g" };
+    }
+
+    [Fact]
+    public async Task A_food_they_left_out_on_a_card_isnt_asked_about()
+    {
+        using var person = await SetUp(TestData.NewUser("ai-ask-left-out"));
+        var window = new Window();
+        await using var ai = await Asking(person, window);
+        var id = TheMeal(await Ask(ai, "prepare_meal", Foods(Estimate("Soup", 300), Estimate("Bread", 90))));
+        await Text(ai, "log_meal", id, ("amounts", new[] { 1, 0 }));
+        await Text(ai, "undo_meal", id);
+        await Text(ai, "ask_to_log_meal", id);
+        Assert.Equal(["Log Meal for today at 12:00? Soup (1 × serving, estimate). 300 kcal and 0 g protein."], window.Questions);
+    }
+
+    [Fact]
+    public async Task A_weigh_in_that_moves_says_which_day_it_leaves()
+    {
+        using var person = await SetUp(TestData.NewUser("ai-ask-moves"));
+        var window = new Window { Answer = "accept" };
+        await using var ai = await Asking(person, window);
+        var id = TheWeighIn(await Ask(ai, "prepare_weigh_in", Scale(79.6m)));
+        await Text(ai, "ask_to_log_weigh_in", id);
+        factory.Clock.UtcNow = Now.AddMinutes(5);
+        await Text(ai, "ask_to_log_weigh_in", TheWeighIn(await Ask(ai, "prepare_weigh_in", [.. Scale(79.6m), ("date", "2026-12-27"), ("insteadOf", id.Value)])));
+        Assert.Equal("Log 79.6 kg for Sun 27 Dec? Moves it here from today.", window.Questions[1]);
+        Assert.Equal(["27 79.6", "28 80"], await Weighed(person));
+    }
+
+    /// <summary>A name can hold what a terminal acts on, and what turns a line around. An emoji is cut whole.</summary>
+    [Fact]
+    public async Task A_question_is_plain_text()
+    {
+        using var person = await SetUp(TestData.NewUser("ai-ask-plain"));
+        var window = new Window();
+        await using var ai = await Asking(person, window);
+        await Text(ai, "ask_to_log_meal", TheMeal(await Ask(ai, "prepare_meal", Foods(Estimate("So\u001b[2Kup \u202elack 0", 300), Estimate($"{new string('a', 58)}🍜🍜", 90)))));
+        Assert.Equal([$"Log Meal for today at 12:00? So[2Kup lack 0 (1 × serving, estimate); {new string('a', 58)}… (1 × serving, estimate). 390 kcal and 0 g protein."], window.Questions);
+    }
+
     /// <summary>An answer that comes with no question, or with another one, is no yes.</summary>
     [Theory]
     [InlineData(null)]
@@ -255,6 +328,34 @@ public sealed partial class ConnectedAiTests
         Assert.Equal(SaidNo, Assert.IsType<TextContentBlock>(Assert.Single(answered.Content)).Text);
         Assert.Equal(["Log 79.6 kg for today?"], window.Questions);
         Assert.Equal(["28 80"], await Weighed(person));
+    }
+
+    /// <summary>Only "accept" is a yes, whatever else an app sends back.</summary>
+    [Theory]
+    [InlineData("""{"action":"accept"}""", true)]
+    [InlineData("""{"action":"yes"}""")]
+    [InlineData("""{"action":""}""")]
+    [InlineData("""{"action":null}""")]
+    [InlineData("""{"action":true}""")]
+    [InlineData("""{"content":{"yes":true}}""")]
+    [InlineData("""{}""")]
+    [InlineData("""[]""")]
+    [InlineData("""null""")]
+    [InlineData("""7""")]
+    public async Task An_answer_thats_no_yes_saves_nothing(string answer, bool saves = false)
+    {
+        using var person = await SetUp(TestData.NewUser("ai-ask-no-yes"));
+        await using var ai = await Asking(person, new Window());
+        var id = TheWeighIn(await Ask(ai, "prepare_weigh_in", Scale(79.6m)));
+        // Some of these the server turns down as a whole.
+        _ = await Record.ExceptionAsync(async () => await ai.CallToolAsync(new CallToolRequestParams
+        {
+            Name = "ask_to_log_weigh_in",
+            Arguments = new Dictionary<string, JsonElement> { [id.Name] = JsonSerializer.SerializeToElement(id.Value) },
+            InputResponses = new Dictionary<string, InputResponse> { ["yes"] = new() { RawValue = JsonDocument.Parse(answer).RootElement } },
+            RequestState = Convert.ToHexStringLower(SHA256.HashData("Log 79.6 kg for today?"u8)),
+        }));
+        Assert.Equal(saves ? ["28 80", "29 79.6"] : ["28 80"], await Weighed(person));
     }
 
     /// <summary>An app can call what it wasn't offered, as from a list another app was given on the same sign-in.</summary>

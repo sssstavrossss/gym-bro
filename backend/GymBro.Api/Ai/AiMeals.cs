@@ -186,9 +186,25 @@ public static class AiMeals
         AppDbContext db, AiPerson person, AiCaller caller, string meal, string? logPage, CancellationToken cancellationToken)
     {
         caller.ChangedNothing();
-        return await FindAsync(db, caller, meal, cancellationToken) is { } found
-            ? await AnswerAsync(db, person, caller, found, logPage, cancellationToken)
-            : person.Sign(NotKept);
+        if (await FindAsync(db, caller, meal, cancellationToken) is not { } found)
+        {
+            return person.Sign(NotKept);
+        }
+
+        if (found.State != AiMealStates.Draft)
+        {
+            return await AnswerAsync(db, person, caller, found, logPage, cancellationToken);
+        }
+
+        try
+        {
+            var (lines, _) = await WorkOutAsync(db, person, found.Row, LinesOf(found.Row), cancellationToken);
+            return await AnswerAsync(db, person, caller, found, logPage, cancellationToken, lines);
+        }
+        catch (McpException)
+        {
+            return await StaleAsync(db, person, caller, found, logPage, cancellationToken);
+        }
     }
 
     /// <param name="amounts">What the person made of each food's amount on the card, in the meal's order. 0 leaves it out.</param>
@@ -205,26 +221,20 @@ public static class AiMeals
 
         var row = found.Row;
         var lines = Changed(LinesOf(row), amounts);
-        var kept = lines.Where(line => line.Shown.LeftOut != true).ToList();
-        if (kept.Count == 0)
+        if (lines.All(line => line.Shown.LeftOut == true))
         {
             throw new McpException("Every food is left out, so there's nothing to log.");
         }
 
-        var place = new EntryPlace(person.UserId, row.LocalDate, row.Time, await ZoneAsync(db, person, cancellationToken), "");
-        IReadOnlyList<(AiMealLine Line, LogEntry Entry)> made;
+        IReadOnlyList<LogEntry> made;
         try
         {
-            made = await AiMealFoods.MakeAsync(db, [.. kept.Select(line => line.Asked)], place, cancellationToken);
+            (lines, made) = await WorkOutAsync(db, person, row, lines, cancellationToken);
         }
         catch (AiFoodGone)
         {
             caller.ChangedNothing();
-            return await AnswerAsync(db, person, caller, found, logPage, cancellationToken) with
-            {
-                State = AiMealStates.Stale,
-                Says = "A food in it was changed in Gym Bro since, so it can't be logged. Ask for it again.",
-            };
+            return await StaleAsync(db, person, caller, found, logPage, cancellationToken);
         }
 
         var at = clock.GetUtcNow();
@@ -234,7 +244,7 @@ public static class AiMeals
             found.Entries[entry.Id].DeletedAt = at;
         }
 
-        db.LogEntries.AddRange(made.Select(item => item.Entry));
+        db.LogEntries.AddRange(made);
         // The database gives each entry its revision as it's written.
         await db.SaveChangesAsync(cancellationToken);
         if (replaced is not null)
@@ -247,9 +257,8 @@ public static class AiMeals
             earlier.Entries = null;
         }
 
-        var logged = new Queue<AiMealLine>(made.Select(item => item.Line));
-        row.Foods = Json(lines.Select(line => line.Shown.LeftOut == true ? line : logged.Dequeue()));
-        row.Entries = Json(made.Select(item => Now(item.Entry)));
+        row.Foods = Json(lines);
+        row.Entries = Json(made.Select(Now));
         row.LoggedAt = at;
         await db.SaveChangesAsync(cancellationToken);
         await Of(db, caller).Where(item => item.LoggedAt != null)
@@ -296,6 +305,24 @@ public static class AiMeals
         var done = found.Back.Count > 0 ? "Taken out. What you logged before it is back." : "Taken out of your log again.";
         return answer with { Says = answer.State == AiMealStates.Older ? $"{done} {answer.Says}" : done };
     }
+
+    /// <summary>A meal's foods as they'd be logged now, with their entries. They can have been changed in Gym Bro since it was put together.</summary>
+    private static async Task<(IReadOnlyList<AiMealLine> Lines, IReadOnlyList<LogEntry> Entries)> WorkOutAsync(
+        AppDbContext db, AiPerson person, AiMeal row, IReadOnlyList<AiMealLine> lines, CancellationToken cancellationToken)
+    {
+        var place = new EntryPlace(person.UserId, row.LocalDate, row.Time, await ZoneAsync(db, person, cancellationToken), "");
+        var made = await AiMealFoods.MakeAsync(db, [.. lines.Where(line => line.Shown.LeftOut != true).Select(line => line.Asked)], place, cancellationToken);
+        var now = new Queue<AiMealLine>(made.Select(item => item.Line));
+        return ([.. lines.Select(line => line.Shown.LeftOut == true ? line : now.Dequeue())], [.. made.Select(item => item.Entry)]);
+    }
+
+    private static async Task<AiMealAnswer> StaleAsync(
+        AppDbContext db, AiPerson person, AiCaller caller, Version found, string? logPage, CancellationToken cancellationToken) =>
+        await AnswerAsync(db, person, caller, found, logPage, cancellationToken) with
+        {
+            State = AiMealStates.Stale,
+            Says = "A food in it was changed in Gym Bro since, so it can't be logged. Ask for it again.",
+        };
 
     private static async Task<string> ZoneAsync(AppDbContext db, AiPerson person, CancellationToken cancellationToken) =>
         await db.Profiles.AsNoTracking().Where(row => row.UserId == person.UserId).Select(row => row.TimeZone).FirstOrDefaultAsync(cancellationToken)
@@ -372,12 +399,13 @@ public static class AiMeals
         })];
     }
 
+    /// <param name="lines">Its foods as they are now, when that's not how they're kept.</param>
     private static async Task<AiMealAnswer> AnswerAsync(
-        AppDbContext db, AiPerson person, AiCaller caller, Version found, string? logPage, CancellationToken cancellationToken)
+        AppDbContext db, AiPerson person, AiCaller caller, Version found, string? logPage, CancellationToken cancellationToken, IReadOnlyList<AiMealLine>? lines = null)
     {
         var row = found.Row;
         caller.LookedAt(row.LocalDate, row.LocalDate);
-        var foods = LinesOf(row).Select(line => line.Shown).ToList();
+        var foods = (lines ?? LinesOf(row)).Select(line => line.Shown).ToList();
         var total = Sum(foods.Where(food => food.LeftOut != true).Select(food => new AiMealSum(food.Kcal, food.ProteinG, food.CarbsG, food.FatG)));
         var counts = found.State is AiMealStates.Logged or AiMealStates.Changed or AiMealStates.Replaced;
         var replaced = counts ? [] : EntriesOf(found.Last).Select(entry => entry.Id).ToArray();

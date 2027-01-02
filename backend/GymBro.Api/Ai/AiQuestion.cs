@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using ModelContextProtocol;
@@ -22,7 +23,7 @@ public enum AiYes
 /// <summary>
 /// Asking the person in the app itself (an MCP elicitation), for an app that shows no cards (README → Connected AIs).
 /// A tool answers with a question, the app puts it to the person, and calls the tool again with what they said. The AI
-/// doesn't see the question and can't answer it.
+/// doesn't see the question and can't answer it. That the person did, and not the app for them, rests on the app.
 /// </summary>
 public static class AiQuestion
 {
@@ -61,6 +62,7 @@ public static class AiQuestion
             throw new McpException("This app can't ask them, so nothing was changed. They do it in Gym Bro.");
         }
 
+        question = Plain(question);
         var asked = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(question)));
         if (call.Params is not { RequestState: { } state, InputResponses: { } answers } || state != asked
             || !answers.TryGetValue(Yes, out var answer) || answer.Deserialize(InputResponse.ElicitResultJsonTypeInfo) is not { } said)
@@ -83,7 +85,21 @@ public static class AiQuestion
     public static string Undo(string what, string? says) => $"Undo {what}? {says?.Replace("In your log. ", "")}";
 
     /// <summary>Names can be very long, and an app shows only so much of a question.</summary>
-    public static string Short(string name) => name.Length <= AiLimits.NameInQuestion ? name : $"{name[..(AiLimits.NameInQuestion - 1)].TrimEnd()}…";
+    public static string Short(string name)
+    {
+        if (name.Length <= AiLimits.NameInQuestion)
+        {
+            return name;
+        }
+
+        var end = AiLimits.NameInQuestion - 1;
+        // An emoji is two of these, and half of one can't be shown.
+        return $"{name[..(char.IsHighSurrogate(name[end - 1]) ? end - 1 : end)].TrimEnd()}…";
+    }
+
+    /// <summary>Without what isn't text, which a name can hold: a terminal acts on some of it, and some turns the line around.</summary>
+    private static string Plain(string question) =>
+        string.Concat(question.EnumerateRunes().Where(rune => Rune.GetUnicodeCategory(rune) is not (UnicodeCategory.Control or UnicodeCategory.Format)));
 
     private static CallToolResult Nothing(string says) => new() { Content = [new TextContentBlock { Text = says }] };
 }
