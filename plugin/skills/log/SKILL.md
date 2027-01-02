@@ -9,7 +9,7 @@ Log what they ate, or what the scale said.
 2. Look the foods up with find_foods, then put the meal together with prepare_meal. Leave out an amount you can't tell. Gym Bro fills in what they usually have.
 3. For a weigh-in, use prepare_weigh_in.
 4. Ask something first only when the answer changes a lot, and never more than one question.
-5. Once it's on a card, a sentence is enough: where it leaves their day, or what to check. They log it there. With no card, go through each food with its amount, say what's guessed and give the calories, then ask whether to log it.
+5. Once it's on a card, a sentence is enough: where it leaves their day, or what to check. They log it there. With no card, do what its `toUseIt` says.
 
 Never say it's logged before it is, and never judge what they ate. Water and sets are logged in Gym Bro itself.
 

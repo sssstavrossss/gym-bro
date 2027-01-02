@@ -1214,11 +1214,11 @@ public sealed partial class ConnectedAiTests(ApiFactory factory)
     };
 
     /// <summary>A plan for Monday, Tuesday, Thursday and Friday.</summary>
-    private static async Task<JsonElement> MakePlan(HttpClient client, string goal = "muscle", string equipment = "gym", string[]? priorities = null)
+    private static async Task<JsonElement> MakePlan(HttpClient client, string goal = "muscle", string equipment = "gym", string[]? priorities = null, int[]? days = null, string? split = null)
     {
         var made = await client.PutAsJsonAsync("/api/plan", new
         {
-            goal, weekdays = new[] { 0, 1, 3, 4 }, minutes = 60, experience = "some", equipment = new[] { equipment }, goEasy = Array.Empty<string>(), priorities = priorities ?? [], timeZone = "UTC",
+            goal, split, weekdays = days ?? [0, 1, 3, 4], minutes = 60, experience = "some", equipment = new[] { equipment }, goEasy = Array.Empty<string>(), priorities = priorities ?? [], timeZone = "UTC",
         });
         Assert.True(made.IsSuccessStatusCode, await made.Content.ReadAsStringAsync());
         return await made.Content.ReadFromJsonAsync<JsonElement>();

@@ -17,7 +17,10 @@ public sealed record AiYourTraining(
     bool? WarmUp,
     bool? CoolDown);
 
-/// <summary>A running plan. The block fields are only there for a plan with blocks.</summary>
+/// <summary>
+/// A running plan. The block fields are only there for a plan with blocks. <paramref name="ToChangeIt"/> is how the
+/// person changes it and keeps it, as no tool here does that.
+/// </summary>
 public sealed record AiPlan(
     string Name,
     string Kind,
@@ -30,6 +33,7 @@ public sealed record AiPlan(
     bool? LighterWeek,
     int? RepsInReserve,
     IReadOnlyList<string> ComingUp,
+    string ToChangeIt,
     IReadOnlyList<AiPlanWorkout> Workouts);
 
 /// <summary>A workout of the plan as it is in <see cref="AiPlan.Week"/>.</summary>
@@ -106,7 +110,7 @@ public static class AiPlans
         {
             return new AiPlan(
                 NameOf(view.Name, view.Kind, view.Split), view.Kind, view.Goal, only ? null : view.Main, days,
-                null, view.Weeks?.Week, view.Weeks?.Of, null, null, coming,
+                null, view.Weeks?.Week, view.Weeks?.Of, null, null, coming, ToChange(view),
                 [.. view.Workouts.Select(workout => new AiPlanWorkout(workout.Name, workout.Minutes, RunOf(workout, view.Weeks?.Week), null))]);
         }
 
@@ -118,6 +122,7 @@ public static class AiPlans
             at.Block, at.Week, view.BlockWeeks, lighter ? true : null,
             BlockReview.WeekRir(lighter ? view.BlockWeeks : at.Week, view.BlockWeeks, easing, lighter || view.LighterWeek),
             coming,
+            ToChange(view),
             [
                 .. view.Workouts.Select(workout =>
                 {
@@ -130,6 +135,30 @@ public static class AiPlans
                         ExercisesOf(exercises, at.Week, view.StepWeeks ?? [], lighter));
                 }),
             ]);
+    }
+
+    /// <summary>Other days, shorter workouts or more of a muscle: where that is in the app, and what it costs (lib/plan.ts, remakes and droppedOwn).</summary>
+    private static string ToChange(PlanView view)
+    {
+        const string There = "They change it in Gym Bro: this plan on Train, then Edit plan.";
+        if (PlanKinds.Scratch(view.Kind))
+        {
+            return $"{There} It has the days, and how long each workout takes. A day they take off takes its workout along, and a day they add gets a new one."
+                + (view.Weeks is null ? null : " A workout given another time stops following the plan's weeks.");
+        }
+
+        if (view.Split == Splits.Custom)
+        {
+            return $"{There} It has the days. {(PlanSources.Taken(view.Source) ? "The workouts all stay, whatever the days." : "With fewer days, the last workouts go.")} "
+                + "Another time in Your training doesn't shorten these workouts. For that they tap a workout in the plan, and take out sets or exercises. "
+                + "For more of a muscle, Priorities is in Your training, which opens from Edit plan.";
+        }
+
+        var changed = string.Join(", ", view.Workouts.Where(workout => workout.Edited).Select(workout => workout.Name));
+        var grow = Growth.Applies(view.Split);
+        return $"{There} It has the days. The time{(grow ? " and Priorities, for more of a muscle, are" : " is")} in Your training, which opens from it. "
+            + "Other days or another time make the workouts again."
+            + (changed.Length == 0 ? null : $" Swaps and other changes they made to {changed} are lost then{(grow ? ", but not when only Priorities change" : null)}.");
     }
 
     /// <summary>A workout's exercises with their sets in a week of the block.</summary>
