@@ -62,7 +62,9 @@ public static class AiFood
         var targets = await TargetsAsync(db, person.UserId, days.To, cancellationToken);
         var foods = withFoods ? await FoodsAsync(entries, withIds, cancellationToken) : null;
 
-        var shown = eaten.Keys.Union(fasting).Order()
+        // Today is there with nothing logged too: what's left of it starts from its target.
+        DateOnly[] today = person.Today >= days.From && person.Today <= days.To ? [person.Today] : [];
+        var shown = eaten.Keys.Union(fasting).Union(today).Order()
             .Select(date => new AiFoodDay(
                 date,
                 eaten.TryGetValue(date, out var day) ? Rounded(day) : null,

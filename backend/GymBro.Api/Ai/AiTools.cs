@@ -55,7 +55,7 @@ public sealed class AiTools(AppDbContext db, AiCaller caller, TimeProvider clock
 
     [McpServerTool(Name = "get_food", Title = "Food and targets", ReadOnly = true, Idempotent = true, OpenWorld = false)]
     [Sees(AiRights.Food)]
-    [Description("What was eaten each day against that day's targets, and the averages. The last 7 days when no dates are given, 92 at most. A day that isn't listed has nothing logged. A food with no figure for fibre, saturated fat or sodium counts as 0 of it, and a figure none of the foods have is left out: it is unknown, not 0.")]
+    [Description("What was eaten each day against that day's targets, and the averages. The last 7 days when no dates are given, 92 at most. A day that isn't listed has nothing logged. Today is always listed with its target, and has no `eaten` while nothing is logged yet. A food with no figure for fibre, saturated fat or sodium counts as 0 of it, and a figure none of the foods have is left out: it is unknown, not 0.")]
     public async Task<AiFoodAnswer> GetFood(
         [Description(FromText)] string? from = null,
         [Description(ToText)] string? to = null,
