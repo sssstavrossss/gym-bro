@@ -36,12 +36,16 @@ public sealed class PluginSkillTests
         Assert.DoesNotContain(": ", description);
     }
 
-    /// <summary>Saving is the person's tap or their yes, and the server says how. So a skill names no tool that saves.</summary>
+    /// <summary>
+    /// Saving is the person's tap or their yes, and the server says how. So a skill names no tool that saves, and none
+    /// that only a card can call.
+    /// </summary>
     [Theory]
     [MemberData(nameof(Skills))]
-    public void A_skill_calls_tools_that_exist_and_save_nothing(string skill)
+    public void A_skill_calls_tools_Claude_has_that_save_nothing(string skill)
     {
         var reading = typeof(AiTools).GetMethods()
+            .Where(method => !method.GetCustomAttributes<McpMetaAttribute>().Any(meta => meta.JsonValue == """{"visibility":["app"]}"""))
             .Select(method => method.GetCustomAttribute<McpServerToolAttribute>())
             .Where(tool => tool is { ReadOnly: true })
             .Select(tool => tool!.Name!);
@@ -69,7 +73,9 @@ public sealed class PluginSkillTests
         Assert.All(Directory.GetFiles(Plugin, "*", SearchOption.AllDirectories), file =>
         {
             Assert.NotEqual(".mcp.json", Path.GetFileName(file));
-            Assert.DoesNotContain("://", File.ReadAllText(file));
+            var text = File.ReadAllText(file);
+            Assert.DoesNotContain("://", text);
+            Assert.DoesNotMatch(@"(?i)[a-z0-9-]\.[a-z]{2,}", text);
         });
 
     private static string Read(string skill) => File.ReadAllText(Path.Combine(Plugin, "skills", skill, "SKILL.md")).ReplaceLineEndings("\n");

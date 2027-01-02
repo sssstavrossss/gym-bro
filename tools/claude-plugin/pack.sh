@@ -7,18 +7,26 @@ set -eu
 
 url=${AI_PUBLIC_URL:?the address AIs reach Gym Bro at, as in the deployment\'s .env}
 out=${1:?usage: pack.sh <new dir>}
-repo=$(cd "$(dirname "$0")/../.." && pwd -P)
+repo=$(cd -P "$(dirname "$0")/../.." && pwd)
 
 url=${url%/}
 case $url in
-  *[!A-Za-z0-9.:/-]*) echo "AI_PUBLIC_URL isn't a plain address: $url" >&2; exit 1 ;;
   https://* | http://127.0.0.1:*) ;;
   *) echo "AI_PUBLIC_URL has to start with https://" >&2; exit 1 ;;
 esac
-case $(cd "$(dirname "$out")" && pwd -P)/ in
-  "$repo"/*) echo "Pick a folder outside the repo: this one gets the address" >&2; exit 1 ;;
+case ${url#*://} in
+  "" | *[!A-Za-z0-9.:-]*) echo "AI_PUBLIC_URL is only the address, with nothing after it: $url" >&2; exit 1 ;;
 esac
 
+# Asked of git, so a worktree, another clone or a link into one counts too.
+git --version > /dev/null
+parent=$(cd -P "$(dirname "$out")" && pwd)
+if env -u GIT_DIR -u GIT_WORK_TREE git -C "$parent" rev-parse --git-dir > /dev/null 2>&1; then
+  echo "Pick a folder outside any git repo: this one gets the address" >&2
+  exit 1
+fi
+
+out=$parent/$(basename "$out")
 mkdir "$out"
 cp -R "$repo/plugin/." "$out"
 printf '{\n  "mcpServers": {\n    "gym-bro": {\n      "type": "http",\n      "url": "%s/mcp"\n    }\n  }\n}\n' "$url" > "$out/.mcp.json"
