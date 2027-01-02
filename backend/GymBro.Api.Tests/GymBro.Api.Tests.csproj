@@ -29,6 +29,7 @@
 
   <ItemGroup>
     <Content Include="Fixtures\**\*" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\..\plugin\**\*" LinkBase="Plugin" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

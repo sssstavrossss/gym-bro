@@ -1,0 +1,9 @@
+{
+  "name": "gym-bro",
+  "displayName": "Gym Bro",
+  "version": "1.0.0",
+  "description": "Ask about your training, food and weight, and log by talking. Nothing is saved until you say so.",
+  "author": {
+    "name": "Gym Bro"
+  }
+}
